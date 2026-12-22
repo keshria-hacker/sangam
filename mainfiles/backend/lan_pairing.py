@@ -708,6 +708,18 @@ def tls_serving() -> bool:
     return os.environ.get("SANGAM_TLS") == "1"
 
 
+def desktop_app() -> bool:
+    """True when the desktop shell launched this backend.
+
+    P51B102-D: the shell always serves plain HTTP (its window is
+    loopback; a self-signed TLS listener would break first open),
+    so pairing guidance that says "generate a certificate and
+    restart" is a dead end in the desktop app — the plain states
+    must say so instead of sending the owner in a circle.
+    """
+    return os.environ.get("SANGAM_DESKTOP") == "1"
+
+
 def is_loopback_host(host: str | None) -> bool:
     # FIX11-SEC: fail closed. A missing peer is not proof of
     # loopback (the LAN gate exempted it, and is_trusted_loopback

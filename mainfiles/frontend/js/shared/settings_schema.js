@@ -498,7 +498,7 @@ export const SETTINGS_SCHEMA = [
     description: 'Allow paired phones to connect over plain, unencrypted HTTP on your Wi-Fi. Anyone on the same Wi-Fi could read that traffic — prefer encrypted (TLS) below.',
     type: 'boolean', default: false, category: 'devices' },
   { key: 'LAN_REQUIRE_TLS', label: 'Require encrypted LAN (TLS)',
-    description: 'Off by default: phones pair over plain HTTP on your Wi-Fi (anyone on it can read traffic). Turn on to reject unencrypted LAN connections — generate a certificate in Devices below and restart Sangam first.',
+    description: 'Off by default: phones pair over plain HTTP on your Wi-Fi (anyone on it can read traffic). Turn on to reject unencrypted LAN connections — generate a certificate in Devices below and restart Sangam first. The desktop app does not serve encrypted LAN, so leave this off there or phones cannot pair.',
     type: 'boolean', default: false, category: 'devices' },
 ];
 

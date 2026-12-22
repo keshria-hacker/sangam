@@ -214,6 +214,13 @@ export async function renderDevicesSection(container, options = {}) {
   // can provably (or possibly, unknown) open the page — never when
   // the QR would be dead on arrival.
   const lanState = lanData.state || (lanEnabled ? 'unknown' : 'off');
+  // P51B102-D: the desktop app always serves plain HTTP (loopback
+  // window; no TLS listener), so certificate/restart guidance that
+  // works for start.bat is a dead end here. The server says which
+  // world this is; shell markers are the fallback.
+  const desktopApp = lanData.desktop === true
+    || document.documentElement.classList.contains('sangam-desktop')
+    || Boolean(window.pywebview);
   const lanReachable = lanState === 'reachable' || lanState === 'unknown';
 
   body.innerHTML = `
@@ -237,12 +244,16 @@ export async function renderDevicesSection(container, options = {}) {
         : 'Phone linking is not ready yet — the step to fix it is in “Link your phone” at the top of this page.'}</p>
     ${requireTls
       ? `<p class="settings-hint devices-note">Encrypted LAN (TLS) is required: unencrypted phone
-         connections are rejected. ${lanData.tls ? 'This server is serving TLS.' :
-         'This server is NOT serving TLS yet — generate a certificate below and restart Sangam the usual way.'}</p>`
+         connections are rejected. ${lanData.tls ? 'This server is serving TLS.'
+         : desktopApp ? 'The desktop app does not serve encrypted LAN, so phones cannot pair '
+           + 'until the requirement is turned off above.'
+         : 'This server is NOT serving TLS yet — generate a certificate below and restart Sangam the usual way.'}</p>`
       : `<div class="lan-banner">Phones connect over plain HTTP — anyone on this Wi-Fi can read the
-         traffic. For encryption, generate a certificate below, restart Sangam the usual way
-         (TLS is then automatic), and turn on
-         “Require encrypted LAN (TLS)” above.</div>`}
+         traffic. ${desktopApp
+           ? 'The desktop app does not serve encrypted LAN, so pairing from the app is '
+             + 'unencrypted; your approval on this laptop is still always required.'
+           : 'For encryption, generate a certificate below, restart Sangam the usual way '
+             + '(TLS is then automatic), and turn on “Require encrypted LAN (TLS)” above.'}</div>`}
     ${window.__sangamSwError
       ? `<p class="settings-hint devices-note">Diagnostics: service worker unavailable here
          (${escapeHtml(window.__sangamSwError)}). Install/offline needs HTTPS or localhost;
@@ -380,13 +391,15 @@ export async function renderDevicesSection(container, options = {}) {
         <p class="settings-hint">Phone linking is on, but this run of Sangam is only
           listening on this laptop, so a phone page cannot open yet.</p>
         <ol class="threat-list">
-          <li>Close Sangam.</li>
-          <li>Start it again the usual way (start.bat or <code>python start.py</code>) —
-            with phone linking on, it now also listens on your Wi-Fi.</li>
+          <li>${desktopApp ? 'Close the Sangam app completely.' : 'Close Sangam.'}</li>
+          <li>${desktopApp
+            ? 'Open the Sangam app again — with phone linking on, it now also listens on your Wi-Fi.'
+            : 'Start it again the usual way (start.bat or <code>python start.py</code>) — '
+              + 'with phone linking on, it now also listens on your Wi-Fi.'}</li>
           <li>Come back to this page — the QR code will be here.</li>
         </ol>
-        <p class="settings-hint">On Windows, if the firewall asks, allow Python on
-          <strong>Private networks</strong>.</p>
+        <p class="settings-hint">On Windows, if the firewall asks, allow
+          ${desktopApp ? 'Sangam' : 'Python'} on <strong>Private networks</strong>.</p>
         <button type="button" class="btn-secondary" data-link-recheck>Check again</button>
       </div>`;
     } else if (lanState === 'no_lan_address' || lanState === 'virtual_only') {
@@ -403,12 +416,18 @@ export async function renderDevicesSection(container, options = {}) {
       </div>`;
     } else if (lanState === 'tls_required_not_serving') {
       linkCard.innerHTML = `<div class="pair-card">
-        <p><strong>Encrypted LAN is required but not serving yet</strong> — the phone
+        <p><strong>Encrypted LAN is required but not serving${desktopApp ? ' in the desktop app' : ' yet'}</strong> — the phone
           would be turned away, so no QR is shown.</p>
-        <p class="settings-hint">Either turn the requirement off for now, or generate
-          a certificate below and restart Sangam the usual way.</p>
+        <p class="settings-hint">${desktopApp
+          ? 'The Sangam desktop app does not serve encrypted LAN, and generating a '
+            + 'certificate or restarting will not change that. Turn the requirement off '
+            + 'to pair over your Wi-Fi (that connection is not encrypted — anyone on '
+            + 'the Wi-Fi can read it; approval here is still required), or leave it on '
+            + 'and do not pair from the desktop app.'
+          : 'Either turn the requirement off for now, or generate '
+            + 'a certificate below and restart Sangam the usual way.'}</p>
         <button type="button" class="btn-secondary" data-disable-tls-requirement>Turn off encrypted-LAN requirement</button>
-        <button type="button" class="btn-secondary" data-goto-cert>Generate a certificate instead</button>
+        ${desktopApp ? '' : '<button type="button" class="btn-secondary" data-goto-cert>Generate a certificate instead</button>'}
       </div>`;
       linkCard.querySelector('[data-disable-tls-requirement]')
         .addEventListener('click', (event) => {
@@ -416,7 +435,7 @@ export async function renderDevicesSection(container, options = {}) {
           void applyLanSetting('LAN_REQUIRE_TLS', false,
             (d) => d.require_tls === false, 'Turning off the requirement…');
         });
-      linkCard.querySelector('[data-goto-cert]').addEventListener('click', () => {
+      linkCard.querySelector('[data-goto-cert]')?.addEventListener('click', () => {
         certBlock.scrollIntoView({ behavior: 'smooth', block: 'center' });
         certBlock.querySelector('button')?.focus({ preventScroll: true });
       });
@@ -639,6 +658,18 @@ export async function renderDevicesSection(container, options = {}) {
   }
 
   function renderCert(info) {
+    if (desktopApp) {
+      // P51B102-D: generating here revoked every paired device and
+      // encrypted nothing — the desktop app never serves this
+      // certificate. Plain words, no trap button.
+      certBlock.innerHTML = `<p class="settings-hint">The desktop app does not serve
+        encrypted LAN, so a certificate here would not encrypt phone pairing from
+        the app${info && info.exists ? ' (the certificate on disk is not used by the app)' : ''}.
+        Pairing from the app is over plain HTTP on your Wi-Fi, with your approval
+        on this laptop always required. Certificates apply only when Sangam is
+        run with start.bat / <code>python start.py</code>.</p>`;
+      return;
+    }
     if (info && info.exists && info.fingerprint_sha256) {
       certBlock.innerHTML = `<p>Certificate fingerprint (SHA-256):<br>
         <code class="cert-fingerprint">${escapeHtml(info.fingerprint_sha256)}</code></p>
@@ -770,8 +801,8 @@ export async function renderDevicesSection(container, options = {}) {
         <p class="settings-hint" data-pair-live-note role="status"></p>
         <p class="settings-hint">Exact address in the QR (type it on the phone if scanning
           fails):<br><code class="cert-fingerprint">${escapeHtml(data.pair_url || data.payload)}</code></p>
-        <p class="settings-hint">Certificate fingerprint: <code>${fingerprint
-          ? escapeHtml(fingerprint) : 'none yet — generate a certificate below'}</code></p>
+        ${data.tls ? `<p class="settings-hint">Certificate fingerprint: <code>${fingerprint
+          ? escapeHtml(fingerprint) : 'none yet — generate a certificate below'}</code></p>` : ''}
         <p class="settings-hint">The phone will appear in “Pairings waiting for you” below with its
           name and address — approve it there. The code alone is never enough; it is single-use
           and expires in 5 minutes.</p>
@@ -779,12 +810,12 @@ export async function renderDevicesSection(container, options = {}) {
         <ul class="threat-list">
           <li>Phone and laptop on the <strong>same Wi-Fi</strong> — not guest Wi-Fi,
             mobile data, or a VPN on either device.</li>
-          <li>Windows firewall: if it asked about Python, allow it on
+          <li>Windows firewall: if it asked about ${desktopApp ? 'Sangam' : 'Python'}, allow it on
             <strong>Private networks</strong> (Windows Security → Firewall → Allow an app).</li>
           <li>Type the exact address above into the phone browser instead of scanning.</li>
           ${data.tls ? `<li>Certificate warning on the phone? Compare the fingerprint above,
             then tap Advanced / Show details → Proceed.</li>` : ''}
-          <li>Still stuck? Restart Sangam the usual way, then scan a fresh QR —
+          <li>Still stuck? ${desktopApp ? 'Close and reopen the Sangam app' : 'Restart Sangam the usual way'}, then scan a fresh QR —
             addresses change when the router reassigns them.</li>
         </ul>
       </div>`;

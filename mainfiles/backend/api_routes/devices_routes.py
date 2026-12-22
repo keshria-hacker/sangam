@@ -77,6 +77,7 @@ from ..lan_pairing import (
     bound_host,
     cert_info,
     create_pairing,
+    desktop_app,
     expire_all_pairings,
     find_pairing_by_code,
     find_pairing_by_secret,
@@ -312,6 +313,32 @@ _PROBLEM_DETAILS = {
         "“Require encrypted LAN (TLS)” above."),
 }
 
+# P51B102-D: desktop wording. The desktop app is reopened, not
+# started with start.bat, and it never serves TLS — telling its
+# owner to generate a certificate and restart loops forever with
+# no QR. Say what is true and give the one step that works.
+_DESKTOP_PROBLEM_DETAILS = {
+    "loopback_only": (
+        "Sangam is only listening on this laptop, so a phone cannot open "
+        "the pairing page. Close the Sangam app completely and open it "
+        "again — with phone linking on, it now also listens on your "
+        "Wi-Fi. On Windows, if the firewall asks, allow Sangam on "
+        "Private networks. Then scan a fresh code."),
+    "tls_required_not_serving": (
+        "Encrypted LAN (TLS) is required, but the Sangam desktop app "
+        "does not serve encrypted LAN, so the phone would be turned "
+        "away and no QR is shown. Turn off “Require encrypted LAN "
+        "(TLS)” above to pair over your Wi-Fi (that connection is "
+        "not encrypted — anyone on the Wi-Fi can read it), or leave "
+        "the requirement on and do not pair from the desktop app."),
+}
+
+
+def _problem_detail(problem: str) -> str:
+    if desktop_app() and problem in _DESKTOP_PROBLEM_DETAILS:
+        return _DESKTOP_PROBLEM_DETAILS[problem]
+    return _PROBLEM_DETAILS[problem]
+
 
 def _lan_problem(require_tls: bool, ips: list[str]) -> str | None:
     """Why pairing cannot work right now, or None. An unknown bind
@@ -370,7 +397,7 @@ async def start_pairing(payload: PairingStartIn, request: Request,
     ips = lan_ipv4_addresses()
     problem = _lan_problem(require_tls, ips)
     if problem:
-        raise HTTPException(status_code=409, detail=_PROBLEM_DETAILS[problem])
+        raise HTTPException(status_code=409, detail=_problem_detail(problem))
     store = await get_rate_limit_store()
     allowed, _ = await store.check_limit(
         f"device_pairing_start:{user.id}", PAIRING_START_LIMIT, PAIRING_START_WINDOW_S)
@@ -388,7 +415,11 @@ async def start_pairing(payload: PairingStartIn, request: Request,
         pairing.code = f"{secrets.randbelow(900000) + 100000:06d}"
         pairing._code_hash = _hash_token(pairing.code)
     await _persist_pairing(db, pairing)
-    fingerprint = cert_info()["fingerprint_sha256"] or ""
+    # P51B102-D: a fingerprint is only a check when TLS is actually
+    # serving. Over plain HTTP (always, in the desktop app) showing
+    # one — and putting fp= in the QR — told the phone to compare a
+    # certificate warning that can never appear.
+    fingerprint = (cert_info()["fingerprint_sha256"] or "") if tls_serving() else ""
     base = _pair_url_base(request, ips)
     fragment = f"s={pairing.secret}"
     if fingerprint:
@@ -676,6 +707,7 @@ async def lan_info(request: Request, db: AsyncSession = Depends(get_db),
         "require_tls": require_tls,
         "bound_host": bound,
         "tls": tls_serving(),
+        "desktop": desktop_app(),
         "state": state,
         "problem": problem,
         "reachable": True if state == "reachable" else
@@ -726,7 +758,11 @@ async def regenerate_cert(db: AsyncSession = Depends(get_db),
         "warning": (
             "Regenerating the certificate invalidated all pairings: "
             f"{len(devices)} device(s) revoked and {pairings_expired} pending pairing(s) expired. "
-            "Every device must pair again. Restart with python start.py --lan "
-            "(TLS is served automatically when a certificate exists; --no-tls overrides)."
+            "Every device must pair again. "
+            + ("The desktop app does not serve encrypted LAN, so this "
+               "certificate does not encrypt pairing from the app."
+               if desktop_app() else
+               "Restart with python start.py --lan "
+               "(TLS is served automatically when a certificate exists; --no-tls overrides).")
         ),
     }

@@ -90,23 +90,60 @@ export function renderPairPage() {
     errorEl.classList.remove('hidden');
   }
 
-  function showUnreachable() {
+  function showUnreachable(resume = null) {
     polling = false;
+    // P51B102-D: the fallback address must carry THIS page's port —
+    // the desktop app may run on another port when 8001 was busy,
+    // and the old fixed-port name then opens nothing (or a stranger).
+    const localAddr = `sangam.local${window.location.port ? `:${window.location.port}` : ''}`;
     body.innerHTML = `
       <p><strong>Can't reach your laptop.</strong></p>
       <ul class="pair-ladder">
         <li>Is this phone on the same Wi-Fi as the laptop — not guest
             Wi-Fi, mobile data, or a VPN?</li>
-        <li>Is the laptop awake, with Sangam running and LAN mode on?
-            If you just turned LAN mode on, restart Sangam on the laptop.</li>
-        <li>On Windows, did the firewall allow Python on Private networks?</li>
-        <li>Try <code>sangam.local:8001</code> in the address bar.</li>
+        <li>Is the laptop awake, with Sangam running and phone linking on?
+            If you just turned phone linking on, close Sangam on the
+            laptop and open it again.</li>
+        <li>On Windows, did the firewall allow Sangam on Private networks?</li>
+        <li>Try <code></code> in the address bar.</li>
         <li>Still stuck? Scan a fresh QR code from Settings → Devices.</li>
       </ul>
       <button class="auth-submit" type="button" data-pair-retry>Retry</button>`;
+    body.querySelector('code').textContent = localAddr;
     body.querySelector('[data-pair-retry]').addEventListener('click', () => {
-      window.location.reload();
+      // Mid-pairing, Retry resumes the same pairing (a reload loses
+      // a hand-typed code and the waiting state with it).
+      if (resume) resume();
+      else window.location.reload();
     });
+  }
+
+  function showWaiting(deviceName, note = '') {
+    // FIX20-SEC: the device name is typed by hand on this pre-auth
+    // page — it must land as text, never as markup.
+    body.innerHTML = `
+      <p><strong>Waiting for approval on your laptop…</strong></p>
+      <p class="auth-note">Open Settings → Devices on the laptop and approve
+        “<span data-pair-device-name></span>”. This page continues by itself.</p>
+      <p class="auth-note" data-pair-wait-note role="status"></p>
+      <div class="auth-loading-spinner" aria-hidden="true">
+        <div class="spinner-ring"></div><div class="spinner-dot"></div>
+      </div>`;
+    body.querySelector('[data-pair-device-name]').textContent = deviceName;
+    body.querySelector('[data-pair-wait-note]').textContent = note;
+  }
+
+  function showPairingFinished(title, text) {
+    // P51B102-D: the waiting screen replaced the form, so the old
+    // error element/button were detached — an expired/used code
+    // left this page spinning "Waiting for approval" forever.
+    // Terminal states now replace the waiting screen itself.
+    polling = false;
+    body.innerHTML = `
+      <p><strong></strong></p>
+      <p class="auth-note" data-pair-finished-text></p>`;
+    body.querySelector('strong').textContent = title;
+    body.querySelector('[data-pair-finished-text]').textContent = text;
   }
 
   function showPaired() {
@@ -139,29 +176,48 @@ export function renderPairPage() {
     });
   }
 
-  async function pollClaim(pairingId, credential, delayMs) {
+  async function pollClaim(pairingId, credential, delayMs, deviceName, failures = 0) {
     if (!polling) return;
     let result;
     try {
       result = await postJson('/devices/pairing/claim', { pairing_id: pairingId, ...credential });
     } catch {
-      showUnreachable();
+      // A Wi-Fi blip is not the end of the pairing: keep waiting a
+      // few rounds in plain sight, then offer the ladder with a
+      // Retry that resumes this same pairing.
+      if (failures < 4) {
+        const note = body.querySelector('[data-pair-wait-note]');
+        if (note) note.textContent = 'Connection to the laptop dropped — retrying…';
+        setTimeout(() => pollClaim(pairingId, credential, delayMs, deviceName, failures + 1), 3000);
+      } else {
+        showUnreachable(() => {
+          showWaiting(deviceName, 'Checking again…');
+          polling = true;
+          pollClaim(pairingId, credential, 2000, deviceName);
+        });
+      }
       return;
     }
     if (result.status === 202) {
-      setTimeout(() => pollClaim(pairingId, credential, Math.min(delayMs * 1.5, 5000)), delayMs);
+      const note = body.querySelector('[data-pair-wait-note]');
+      if (note && failures) note.textContent = '';
+      setTimeout(() => pollClaim(pairingId, credential, Math.min(delayMs * 1.5, 5000), deviceName), delayMs);
       return;
     }
-    polling = false;
-    if (result.ok) { showPaired(); return; }
+    if (result.ok) { polling = false; showPaired(); return; }
     if (result.data?.detail === 'pairing_denied') {
-      body.innerHTML = `<p><strong>Pairing was denied on the laptop.</strong></p>
-        <p class="auth-note">Start a new pairing in Settings → Devices and scan the fresh code.</p>`;
+      showPairingFinished('Pairing was denied on the laptop.',
+        'Start a new pairing in Settings → Devices and scan the fresh code.');
       return;
     }
-    showError('This pairing code is no longer valid (expired or already used). '
+    if (result.status === 429) {
+      showPairingFinished('Too many incorrect codes.',
+        'Wait a few minutes, then start a new pairing on the laptop and scan the fresh code.');
+      return;
+    }
+    showPairingFinished('This pairing code is no longer valid.',
+      'It expired (codes last 5 minutes) or was already used. '
       + 'Start a new pairing on the laptop and scan the fresh code.');
-    connectBtn.disabled = false;
   }
 
   connectBtn.addEventListener('click', async () => {
@@ -196,20 +252,9 @@ export function renderPairPage() {
       }
       return;
     }
-    // FIX20-SEC: the device name is typed by hand on this pre-auth
-    // page — it must land as text, never as markup (a name like
-    // '<img src=x onerror=...>' would otherwise run in the page
-    // that is about to receive the device session).
-    body.innerHTML = `
-      <p><strong>Waiting for approval on your laptop…</strong></p>
-      <p class="auth-note">Open Settings → Devices on the laptop and approve
-        “<span data-pair-device-name></span>”. This page continues by itself.</p>
-      <div class="auth-loading-spinner" aria-hidden="true">
-        <div class="spinner-ring"></div><div class="spinner-dot"></div>
-      </div>`;
-    body.querySelector('[data-pair-device-name]').textContent =
-      nameInput.value.trim() || guessDeviceName();
+    const deviceName = nameInput.value.trim() || guessDeviceName();
+    showWaiting(deviceName);
     polling = true;
-    pollClaim(result.data.pairing_id, credential, 2000);
+    pollClaim(result.data.pairing_id, credential, 2000, deviceName);
   });
 }
