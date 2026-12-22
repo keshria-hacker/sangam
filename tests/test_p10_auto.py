@@ -76,7 +76,7 @@ def test_data_transform_filter_sort_pick_aggregate():
     assert outputs["uniq"]["items"] == ["x", "y"]
     bad = {"nodes": [{"id": "x", "type": "data_transform",
                       "config": {"op": "explode"}}], "edges": []}
-    with pytest.raises(WorkflowError, match="data_transform"):
+    with pytest.raises(WorkflowError, match="filter, sort"):
         validate_definition(bad)
 
 

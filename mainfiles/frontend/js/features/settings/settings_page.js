@@ -461,10 +461,13 @@ function hostHasSaveButton(host) {
 function hostUnsaved(host) {
   const state = hostDrafts.get(host);
   if (!state) return false;
-  const saveForm = hostHasSaveButton(host);
+  // P51B111-F: only explicit-Save forms use this marker. A
+  // section with its own action and draft marker (Devices
+  // pairing) was marked unsaved forever after pairing
+  // succeeded, because its name field never gets a Save.
+  if (!hostHasSaveButton(host)) return false;
   for (const el of state.touched) {
     if (!el.isConnected) continue;
-    if (!saveForm && (el.type === 'checkbox' || el.type === 'radio')) continue;
     const base = state.baseline.get(el);
     if (base === undefined
       ? fieldValue(el) !== '' && fieldValue(el) !== 'false'

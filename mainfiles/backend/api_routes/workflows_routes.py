@@ -634,7 +634,8 @@ async def ai_assist_route(payload: AiAssistIn,
     if payload.mode not in ("draft", "edit", "explain", "debug"):
         raise HTTPException(
             status_code=422,
-            detail="mode must be draft, edit, explain, or debug")
+            detail="Choose whether the AI should draft, edit, "
+                   "explain, or debug this workflow.")
     from backend.llm import default_model_id  # noqa: PLC0415 — call-time, lazy route
 
     model = await default_model_id(db, user_id=user.id)
@@ -693,12 +694,14 @@ def _checked_external_url(raw: str) -> str:
     if base is None:
         raise HTTPException(
             status_code=422,
-            detail="Give a full http(s) URL, e.g. http://127.0.0.1:8188")
+            detail="Give the full address of your graph server, "
+                   "for example http://127.0.0.1:8188.")
     if not is_local_url(base):
         raise HTTPException(
             status_code=422,
-            detail="Only a server on this machine or your local network "
-                   "can be connected — Sangam never calls a public host here")
+            detail="Only a server on this machine or your local "
+                   "network can be connected. Sangam never calls "
+                   "a public server here.")
     return base
 
 
@@ -769,7 +772,8 @@ async def external_submit(payload: ExternalSubmitIn,
     if base is None:
         raise HTTPException(
             status_code=409,
-            detail="No graph server configured — connect your own server first")
+            detail="No graph server is connected yet. Connect "
+                   "your own server first.")
     try:
         return await submit_external(base, payload.prompt)
     except GraphCanvasError as exc:
@@ -777,7 +781,8 @@ async def external_submit(payload: ExternalSubmitIn,
     except Exception as exc:  # noqa: BLE001 — unreachable server, said plainly
         raise HTTPException(
             status_code=502,
-            detail=f"Could not reach your graph server ({type(exc).__name__})") from exc
+            detail="Your graph server could not be reached. "
+                   "Check it is running, then try again.") from exc
 
 
 @router.get("/workflows/external/jobs/{prompt_id}")
@@ -790,7 +795,8 @@ async def external_job(prompt_id: str, db: AsyncSession = Depends(get_db),
     if base is None:
         raise HTTPException(
             status_code=409,
-            detail="No graph server configured — connect your own server first")
+            detail="No graph server is connected yet. Connect "
+                   "your own server first.")
     try:
         return await poll_external(base, prompt_id)
     except GraphCanvasError as exc:
@@ -798,7 +804,8 @@ async def external_job(prompt_id: str, db: AsyncSession = Depends(get_db),
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(
             status_code=502,
-            detail=f"Could not reach your graph server ({type(exc).__name__})") from exc
+            detail="Your graph server could not be reached. "
+                   "Check it is running, then try again.") from exc
 
 
 def _pat_workflow_guard(request: Request, definition: dict,
@@ -1108,7 +1115,8 @@ async def list_recent_workflow_runs(db: AsyncSession = Depends(get_db),
     """
     params = PaginationParams(limit=limit)
     if status is not None and status not in RUN_STATUSES:
-        raise HTTPException(status_code=422, detail=f"Unknown run status: {status}")
+        raise HTTPException(status_code=422, detail="That run state is not one Sangam knows. "
+               "Clear the filter or choose a state from the list.")
     # FIX30-C: summaries need node ids + per-node status/prompt
     # only. The old query hauled every run's node_results_json
     # (outputs included) plus its workflow's whole definition —
@@ -1321,8 +1329,8 @@ async def workflow_app_run(workflow_id: str, payload: AppRunIn,
     if unknown:
         raise HTTPException(
             status_code=422,
-            detail=f"Unknown app input(s): {', '.join(unknown)} "
-                   f"(this app takes: {', '.join(sorted(known)) or 'none'})")
+            detail="Some of those inputs are not part of this "
+                   "workflow form. Remove them and try again.")
     run_input = {}
     for name, item in known.items():
         if name in payload.inputs:
@@ -1330,7 +1338,8 @@ async def workflow_app_run(workflow_id: str, payload: AppRunIn,
         elif item.get("default") is not None:
             run_input[name] = item["default"]
         elif item.get("required"):
-            raise HTTPException(status_code=422, detail=f"Missing required input: {name}")
+            raise HTTPException(status_code=422, detail=f"Please fill in {name} before running this "
+               "workflow.")
     # P28-AUTO-AGENT: App Mode is a new run — the daily cap applies
     # (it bypassed the cap entirely before). P31-AUTO-AGENT: it also
     # takes an idempotency key, like the manual run.
@@ -1530,7 +1539,8 @@ async def pause_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(ge
     """
     wf, run = await _get_owned_run(db, user, workflow_id, run_id)
     if run.status != "running":
-        raise HTTPException(status_code=409, detail=f"run is {run.status}, not running")
+        raise HTTPException(status_code=409, detail="This run is not running any more, so it "
+               "cannot be paused.")
     request_workflow_run_pause(run.id)
     await _record_workflow_event(
         db, run, "run.pause_requested",
@@ -1543,7 +1553,8 @@ async def pause_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(ge
         clear_workflow_run_controls(run.id)
         raise HTTPException(
             status_code=409,
-            detail=f"run already finished ({run.status}) — the pause arrived too late")
+            detail="This run already finished, so the pause "
+               "arrived too late.")
     return _run_out(run, _definition_of(wf))
 
 
@@ -1570,7 +1581,8 @@ async def cancel_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(g
     """
     wf, run = await _get_owned_run(db, user, workflow_id, run_id)
     if run.status not in ("running", "paused", "awaiting_input"):
-        raise HTTPException(status_code=409, detail=f"run is {run.status}, not cancellable")
+        raise HTTPException(status_code=409, detail="This run has already finished, so it cannot "
+               "be cancelled.")
     request_workflow_run_cancel(run.id)
     await _record_workflow_event(
         db, run, "run.cancel_requested",
@@ -1620,7 +1632,8 @@ async def cancel_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(g
         clear_workflow_run_controls(run.id)
         raise HTTPException(
             status_code=409,
-            detail=f"run already finished ({run.status}) — the cancel arrived too late")
+            detail="This run already finished, so the cancel "
+               "arrived too late.")
     return _run_out(run, _definition_of(wf))
 
 
@@ -1666,9 +1679,11 @@ async def redirect_run(workflow_id: str, run_id: str, payload: RedirectIn,
     if run.status not in ("paused", "awaiting_input"):
         raise HTTPException(
             status_code=409,
-            detail=f"run is {run.status}; pause it first, then redirect")
+            detail="Pause this run first, then change where it "
+               "goes next.")
     if not payload.input_patch:
-        raise HTTPException(status_code=422, detail="input_patch must be a non-empty object")
+        raise HTTPException(status_code=422, detail="Give at least one changed input for the "
+               "rest of this run.")
     try:
         new_run = await create_resumed_run_row(
             wf, db, run, input_patch=payload.input_patch)
@@ -1732,7 +1747,8 @@ async def webhook_run(workflow_id: str, request: Request, token: str | None = No
     try:
         payload = json.loads(raw_body or b"{}")
     except (ValueError, RecursionError):  # P16-STRESS: deep nesting
-        raise HTTPException(status_code=400, detail="Invalid JSON body") from None
+        raise HTTPException(status_code=400, detail="That request could not be read. Send it "
+               "again in the form this workflow expects.") from None
     wf = await db.get(Workflow, workflow_id)
     authed = False
     if wf and _webhook_token_matches(wf.webhook_token, token):
@@ -1773,7 +1789,8 @@ async def webhook_run(workflow_id: str, request: Request, token: str | None = No
     if len(raw_key) > 128:
         raise HTTPException(
             status_code=422,
-            detail="Idempotency-Key is too long (128 characters max)")
+            detail="That repeat-protection key is too long. "
+               "Keep it to 128 characters or fewer.")
     try:
         _clean_idempotency_key(raw_key or None)
     except ValueError as exc:
@@ -1788,7 +1805,8 @@ async def webhook_run(workflow_id: str, request: Request, token: str | None = No
             return {**_run_out(existing, _definition_of(wf)),
                     "deduplicated": True}
     if not wf.enabled:
-        raise HTTPException(status_code=422, detail="Workflow is disabled")
+        raise HTTPException(status_code=422, detail="This workflow is switched off. Switch it on "
+               "before running it.")
     try:
         run = await run_workflow_row(
             wf, db, payload if isinstance(payload, dict) else {},
