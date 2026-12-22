@@ -6189,8 +6189,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // and send the instant the stopped reply unwound, starting a
     // new generation the user had just cancelled. Their words go
     // back to the message box instead; sending again is a choice.
-    // No focus steal: Escape/mouse-stop already land in the box,
-    // and a voice interrupt keeps its own controls.
+    // P51B113-C: disabling the focused Stop dropped keyboard focus
+    // to <body> for good (the settle refocus checks activeElement,
+    // already body by then). Hand it to the box first, fine pointer
+    // only so a phone tap never summons the keyboard.
     if (queuedMessages.length) {
       clearQueue({ restore: true, focus: false });
       scheduleDraftSnapshot();
@@ -6198,6 +6200,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // P47-UI40: stopping must look stopped at once — a hung provider
     // unwinds slowly, and an unchanged Stop button reads as dead.
     if (elements.stopBtn) {
+      if (document.activeElement === elements.stopBtn
+          && window.matchMedia('(pointer: fine)').matches) {
+        elements.messageInput?.focus({ preventScroll: true });
+      }
       elements.stopBtn.disabled = true;
       elements.stopBtn.setAttribute('aria-label', 'Stopping…');
       elements.stopBtn.title = 'Stopping…';
@@ -6360,8 +6366,19 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       if (!more.id) more.id = 'chatWorkspaceComposerMore';
       moreBtn.setAttribute('aria-controls', more.id);
       const syncMoreDot = () => {
-        const active = more.querySelector(
-          'input[type="checkbox"]:checked, [aria-pressed="true"], .toggle-pill.active');
+        // P51B113-C: the generic selector counted defaults inside
+        // the sub-popovers (Chat mode aria-pressed, Tune Auto), so
+        // merely opening Mode lit the dot and "some are on" lied
+        // forever. Count only real opt-ins: direct toggles, the
+        // sources checkbox, Tools/Plan-first switches, non-Chat mode.
+        const mode = more.querySelector('#modeBtn')?.dataset.mode;
+        const active = (mode && mode !== 'chat')
+          || more.querySelector('#toolsBtn')?.dataset.webOn === 'true'
+          || more.querySelector(
+            ':scope>button[aria-pressed="true"],'
+            + ':scope>label input[type="checkbox"]:checked,'
+            + '[data-skip-model-tools]:checked,'
+            + '[data-agent-plan-first]:checked');
         const dot = moreBtn.querySelector('.composer-more-dot');
         if (dot) dot.hidden = !active;
         moreBtn.setAttribute('aria-label', active
@@ -6504,6 +6521,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       }, { signal });
       more.addEventListener('click', syncMoreDot, { signal });
       more.addEventListener('change', syncMoreDot, { signal });
+      // Mode/web-search can change outside the panel (slash, one-shot
+      // web search turning itself off after a reply): re-sync the dot.
+      document.addEventListener('sangam:mode-changed', syncMoreDot, { signal });
+      document.addEventListener('sangam:settings-changed', syncMoreDot, { signal });
       syncComposerMoreDot = syncMoreDot;
       syncMoreDot();
       // A re-render (model select, chat load) must not silently

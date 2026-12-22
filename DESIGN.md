@@ -303,7 +303,14 @@ state from rest, cancelling dictation returns focus to the mic,
 browser microphone errors name their fix, the composer More
 panel floats above the whole composer on phones too (never over
 the typed draft), and boot never reopens a draft chat over words
-already typed while it loaded (P51B109-C); verify in a
+already typed while it loaded (P51B109-C); the More dot counts
+only real opt-ins (opening Mode/Tune at defaults never lights it,
+one-shot web search clearing clears it), phone recording yields
+secondary composer controls so mic/timer/cancel/Send/Stop stay
+on-screen at 44px, keyboard Stop hands focus to the message box
+before disabling, Speak/mic names and tooltips follow their live
+state with `aria-pressed` from rest, and a stale recognition
+result never resurrects the dictation caption (P51B113-C); verify in a
 real browser at desktop and mobile widths, empty and data-filled.
 
 Do not: add sidebar destinations; copy another product's look, name,

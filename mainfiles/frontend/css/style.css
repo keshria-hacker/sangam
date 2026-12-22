@@ -7461,3 +7461,12 @@ body .composer-controls>[data-format-toggle].pill-control{min-height:36px}}
 .sidebar-search-clear{flex:none;align-self:center;min-width:32px;min-height:32px;
   display:inline-flex;align-items:center;justify-content:center;padding:0;}
 @media (pointer:coarse){.sidebar-search-clear{min-width:44px;min-height:44px;}}
+
+/* P51B113-C: phone recording added timer+cancel beside mic/Send
+   (and Queue+Stop while generating) and pushed Send/Stop off the
+   390px screen (right edges 415/459). While recording, secondary
+   controls yield; mic, timer, cancel, Send/Stop stay 44px. */
+@media (max-width:640px){
+.composer-controls:has(>#micBtn.recording)>
+:is(.model-selector,#attachBtn,#sourcesBtn,[data-format-toggle],.composer-meta){display:none}
+.composer-controls:has(>#micBtn.recording)>#micBtn{margin-inline-start:auto}}
