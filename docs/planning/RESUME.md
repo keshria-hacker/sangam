@@ -1,3 +1,6 @@
+## Phase 51 batch 104 (2026-12-22, perfect existing, deadline today after 21:00 IST, no push/ZIP)
+A REQ-C 29 surfaces have8 partial17 missing4 + surface_actions fix. B ~90 fresh chat/voice forms dictated fraction root 152 passed. C settings search floods/duplicates/dead ends probe50/50 composer29->3 chat52->24. F sheet structured table refs backend+JS XLSX tables ODS database range docs1006 tabs368 journeys12/14 Ollama down honest. G chunk12 120/5 stale rerun125/0, 161 lane files remain. D BLOCKED awaiting owner yes. Seam29 first-load repin449,081/455,000. Counts729/4/0. Records P51B104-A/B/C/F/G.md.
+
 ## Phase 51 batch 103 (2026-12-22, perfect existing, deadline today after 21:00 IST, no push/ZIP)
 A REQ-B H-J final 18 (partial17 missing H3) completes REQ-B 59 rows; p22 pin fixed green. C create surfaces probe53/53 blank-title save/focus, Design focus/Stop, sheet Undo disabled, keyboard leave grid. F sheet spill A1# ANCHORARRAY backend+JS ODS/XLSX docs1002 tabs368 journeys14/14. G chunk11 134/0 twice, 181 lane files remain. B/D BLOCKED awaiting owner yes. Seam19 first-load449,082. Counts729/4/0. Records P51B103-A/C/F/G.md.
 
