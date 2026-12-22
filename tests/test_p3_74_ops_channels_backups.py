@@ -156,7 +156,9 @@ def test_backup_verify_detects_tampering(tmp_path):
     conn.close()
     ok, detail = verify_backup_folder(folder)
     assert ok is False
-    assert "hash mismatch" in detail or "row counts differ" in detail
+    # P51B120-D: plain verify words, no hash/row-count jargon.
+    assert "has changed since the backup" in detail \
+        or "does not match its backup record" in detail
 
 
 def test_backup_retention_prunes_only_marked_folders(tmp_path):
@@ -190,7 +192,7 @@ def test_backup_destination_inside_chroma_refused(tmp_path):
     _seed_db(db)
     chroma = tmp_path / "chromadb"
     chroma.mkdir()
-    with pytest.raises(ValueError, match="vector"):
+    with pytest.raises(ValueError, match="search index"):  # P51B120-D plain
         create_backup(destination=chroma / "backups", db_path=db, chroma_dir=chroma)
     assert validate_backup_config({"retention": 0}) is not None
     assert validate_backup_config({"retention": 101}) is not None

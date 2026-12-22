@@ -399,6 +399,7 @@ export async function renderPersonalizationSection(container) {
       const res = await apiFetch('/user/data-export');
       if (!res.ok) throw new Error(plainApiMessage(res.status));
       const blob = await res.blob();
+      if (!blob.size) throw new Error('Sangam sent an empty file.');
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = 'sangam-my-data.json';
@@ -434,6 +435,11 @@ export async function renderPersonalizationSection(container) {
       && parsed.settings && typeof parsed.settings === 'object'
       && !Array.isArray(parsed.settings)) ? parsed.settings : null;
     if (!settings) { out.textContent = notMyData; return; }
+    if (typeof parsed.version === 'number' && parsed.version > 1) {
+      out.textContent = 'That file was made by a newer Sangam. Update '
+        + 'Sangam first, then import it. Nothing was changed.';
+      return;
+    }
     const count = Object.keys(settings).length;
     if (!count) {
       out.textContent = 'That file has no settings to restore. Nothing was changed.';
@@ -442,7 +448,7 @@ export async function renderPersonalizationSection(container) {
     // Import replaces current settings — ask first, plainly.
     const ok = await showConfirmDialog({
       title: 'Import this file?',
-      message: `Replace your current settings with the ${count} setting${count === 1 ? '' : 's'} in “${file.name}”? Settings in the file overwrite yours; chats are not changed.`,
+      message: `Restore the settings in “${file.name}” (${count} setting${count === 1 ? '' : 's'} in the file)? The settings Sangam can restore will overwrite yours; chats are not changed.`,
       confirmLabel: 'Replace my settings', danger: false,
     });
     if (!ok) { out.textContent = 'Import cancelled. Nothing was changed.'; return; }
@@ -454,14 +460,19 @@ export async function renderPersonalizationSection(container) {
       if (!res.ok) throw new Error(plainApiMessage(res.status, body.detail));
       const applied = Array.isArray(body.applied) ? body.applied : [];
       const skipped = Array.isArray(body.skipped) ? body.skipped : [];
+      // P51B120-D: plain counts, not raw setting names
+      // ("Restored 3 settings: displayName, pinnedModels…").
       out.textContent = applied.length
-        ? `Restored ${applied.length} setting${applied.length === 1 ? '' : 's'}: ${applied.join(', ')}`
-          + (skipped.length ? `. Skipped (not importable here): ${skipped.join(', ')}` : '')
+        ? `Restored ${applied.length} setting${applied.length === 1 ? '' : 's'}.`
+          + (skipped.length
+            ? ` ${skipped.length} setting${skipped.length === 1 ? '' : 's'} in the file could not be restored here and ${skipped.length === 1 ? 'was' : 'were'} skipped.`
+            : '')
         : 'Nothing was restored — none of the settings in that file can be '
-          + 'imported here. Your current settings are unchanged.'
-          + (skipped.length ? ` Skipped: ${skipped.join(', ')}` : '');
+          + 'imported here. Your current settings are unchanged.';
     } catch (err) {
-      out.textContent = `Import failed: ${err.message}`;
+      // A plain refusal already says nothing was changed.
+      out.textContent = /nothing was changed/i.test(err.message)
+        ? err.message : `Import failed: ${err.message}`;
     } finally { importingData = false; }
   });
 }

@@ -92,15 +92,78 @@ def live_chroma_dir() -> Path:
     return Path(env) if env else BASE_DIR / ".chromadb"
 
 
+def validate_backup_destination(destination: Any,
+                                chroma_dir: Path | None = None) -> str | None:
+    """P51B120-D: validate-first, plain, no side effects.
+
+    A mistyped destination (a file, the drive root, inside
+    Sangam's own search index, pasted control characters, an
+    unknown ``~user``) used to start a backup anyway: a failed
+    row in Recent backups and a "Backup failed" notification for
+    what was only a typing mistake — and a NUL byte leaked the
+    raw text "embedded null byte". Only provably-wrong
+    destinations are refused here; a folder that does not exist
+    yet (or a removable drive not plugged in while saving a
+    scheduled backup) is fine — it is created/checked at run
+    time, where a real failure is still recorded."""
+    if destination is None:
+        return None
+    if not isinstance(destination, str):
+        return ("Choose a folder for the backup — "
+                "nothing was backed up.")
+    text = destination.strip()
+    if not text:
+        return None  # blank means Sangam's default backup folder
+    if len(text) > 1000 or any(ord(ch) < 32 or ord(ch) == 127
+                               for ch in text):
+        return ("That destination does not look like a folder path. "
+                "Type or paste a plain folder path and try again — "
+                "nothing was backed up.")
+    try:
+        expanded = Path(text).expanduser()
+    except RuntimeError:
+        expanded = Path(text)  # unknown ~user: refused below
+    if str(expanded).startswith("~"):
+        return ("Sangam could not find that home folder. Use the "
+                "full folder path instead — nothing was backed up.")
+    try:
+        resolved = expanded.resolve()
+    except (OSError, RuntimeError, ValueError):
+        return ("That destination does not look like a folder path. "
+                "Type or paste a plain folder path and try again — "
+                "nothing was backed up.")
+    if resolved == Path(resolved.anchor):
+        return ("Choose a folder for the backup, not the whole "
+                "drive. Nothing was backed up.")
+    chroma_resolved = (Path(chroma_dir) if chroma_dir
+                       else live_chroma_dir()).expanduser().resolve()
+    if resolved == chroma_resolved or chroma_resolved in resolved.parents:
+        return ("That folder is inside Sangam's own search index, "
+                "so the backup would copy itself. Choose a folder "
+                "outside it — nothing was backed up.")
+    # The destination itself, or the nearest part of it that
+    # already exists, being a file means no folder can be made
+    # there (a symlink to a file counts: resolve() followed it).
+    probe = resolved
+    while not probe.exists() and probe.parent != probe:
+        probe = probe.parent
+    if probe.exists() and not probe.is_dir():
+        return ("That destination is a file, not a folder. Choose a "
+                "folder for backups and try again — nothing was "
+                "backed up.")
+    return None
+
+
 def validate_backup_config(config: Any) -> str | None:
     if config is None:
         return None
     if not isinstance(config, dict):
         return ("These backup settings could not be read. "
                 "Open the automation and save it again.")
-    destination = config.get("destination", "")
-    if destination is not None and not isinstance(destination, str):
-        return "Choose a folder for the backup."
+    destination_error = validate_backup_destination(
+        config.get("destination", ""))
+    if destination_error is not None:
+        return destination_error
     retention = config.get("retention", DEFAULT_RETENTION)
     if not isinstance(retention, int) or isinstance(retention, bool) \
             or not 1 <= retention <= MAX_RETENTION:
@@ -156,50 +219,70 @@ def verify_backup_folder(folder: Path) -> tuple[bool, str]:  # noqa: PLR0912 —
     it and compares table row counts to the manifest; hash-verifies
     every manifest file. Returns (ok, human detail)."""
     folder = Path(folder)
+    # P51B120-D: plain verify states. The detail is read by the
+    # owner in Settings; it used to say "manifest.json has no
+    # Sangam backup marker", "hash mismatch chromadb/x.bin" and
+    # "row counts differ for: users" — and a deleted/moved folder
+    # was reported as "not a Sangam backup folder".
+    if not folder.is_dir():
+        return False, ("That backup folder could not be found — it "
+                       "may have been moved or deleted. Run a new "
+                       "backup.")
     manifest_path = folder / "manifest.json"
     if not manifest_path.is_file():
-        return False, "manifest.json is missing — not a Sangam backup folder."
+        return False, ("That folder is not a complete Sangam backup "
+                       "— its backup record is missing. Run a new "
+                       "backup.")
     if manifest_path.stat().st_size > 10_000_000:
-        return False, "manifest.json is too large to be a Sangam manifest."
+        return False, ("This backup's record is damaged or "
+                       "incomplete. Run a new backup.")
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (ValueError, OSError, RecursionError):
         # P51B105-D: plain state — the raw JSON/OS error text told
         # the owner nothing about what to do.
-        return False, ("manifest.json could not be read — this backup "
-                       "folder is damaged or incomplete. Run a new backup.")
-    if not isinstance(manifest, dict):
-        return False, "manifest.json is not a Sangam backup manifest."
-    if manifest.get(MANIFEST_MARKER) != 1:
-        return False, "manifest.json has no Sangam backup marker."
+        return False, ("This backup folder is damaged or incomplete "
+                       "— its backup record could not be read. Run "
+                       "a new backup.")
+    if not isinstance(manifest, dict) or manifest.get(MANIFEST_MARKER) != 1:
+        return False, ("That folder is not a Sangam backup — its "
+                       "backup record does not belong to Sangam. "
+                       "Run a new backup.")
     problems: list[str] = []
     files = manifest.get("files", [])
-    if not isinstance(files, list):
-        return False, "manifest.json files list is malformed."
-    if len(files) > 100_000:
-        return False, "manifest.json lists too many files to verify."
+    if not isinstance(files, list) or len(files) > 100_000:
+        return False, ("This backup's record is damaged or "
+                       "incomplete. Run a new backup.")
     folder_resolved = folder.resolve()
     for entry in files:
         if not isinstance(entry, dict):
-            problems.append("malformed file entry in manifest")
+            problems.append("this backup's record is damaged")
             continue
         rel = entry.get("path", "")
         # P12-STRESS: a hand-edited manifest must not point verify at
         # files outside the backup folder (hash/copy of arbitrary paths).
         target = (folder / rel).resolve() if isinstance(rel, str) else folder
+        # Plain problem words; the saved file's own name is shown
+        # bounded and without control characters (it comes from
+        # the backup record, which a hand edit could poison).
+        shown = "".join(ch for ch in str(rel)
+                        if ord(ch) >= 32 and ord(ch) != 127)[:80]
         if folder_resolved not in target.parents:
-            problems.append(f"file path escapes the backup folder: {rel}")
+            problems.append("the backup record points outside the "
+                            "backup folder")
         elif not target.is_file():
-            problems.append(f"missing file {rel}")
+            problems.append(f"a saved file is missing ({shown})")
         elif _sha256(target) != entry.get("sha256"):
-            problems.append(f"hash mismatch {rel}")
+            problems.append("a saved file has changed since the "
+                            f"backup ({shown})")
     database = manifest.get("database")
     if not isinstance(database, dict):
         database = {}
     db_rel = database.get("path", "sangam.db")
     snapshot = (folder / db_rel).resolve() if isinstance(db_rel, str) else folder
     if folder_resolved not in snapshot.parents:
-        problems.append(f"database path escapes the backup folder: {db_rel}")
+        problems.append("the backup record points outside the "
+                        "backup folder")
         snapshot = folder / "__missing__"
     if snapshot.is_file():
         scratch = Path(tempfile.mkdtemp(prefix="sangam-backup-verify-"))
@@ -212,33 +295,50 @@ def verify_backup_folder(folder: Path) -> tuple[bool, str]:  # noqa: PLR0912 —
             finally:
                 conn.close()
             if integrity != "ok":
-                problems.append(f"integrity_check: {integrity}")
+                problems.append("the saved database is damaged")
             counts = _table_counts(restored)
             expected = database.get("table_counts", {})
             if not isinstance(expected, dict):
-                problems.append("manifest table_counts is malformed")
+                problems.append("this backup's record is damaged")
                 expected = {}
             if counts != expected:
-                differing = sorted(
-                    t for t in set(counts) | set(expected)
-                    if counts.get(t) != expected.get(t))
-                problems.append(f"row counts differ for: {', '.join(differing)}")
-        except (sqlite3.Error, OSError):
+                problems.append("the saved database does not match "
+                                "its backup record")
+        except OSError as exc:
             # P13-STRESS: disk-full copying the snapshot to scratch is
             # a verify failure to report, not an exception to raise.
-            problems.append("the restored database could not be checked — "
-                            "this backup may be damaged; run a new backup")
+            # P51B120-D: say plainly when it is the disk, not the
+            # backup, so the owner frees space instead of
+            # distrusting a good backup.
+            if exc.errno == 28 or "no space" in str(exc).lower():
+                problems.append("there is not enough free space to "
+                                "check this backup — free some "
+                                "space and check again")
+            else:
+                problems.append("the saved database could not be "
+                                "checked — this backup may be damaged")
+        except sqlite3.Error:
+            problems.append("the saved database could not be "
+                            "checked — this backup may be damaged")
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
     else:
-        problems.append(f"missing database snapshot {db_rel}")
+        problems.append("the saved database is missing")
     if problems:
-        return False, "; ".join(problems[:20])[:1000]
+        # De-duplicated, plain, and always ends with the next step.
+        unique = list(dict.fromkeys(problems))
+        return False, ("; ".join(unique[:5])[:900]
+                       + ". Run a new backup.")
     table_counts = database.get("table_counts", {})
     tables = len(table_counts) if isinstance(table_counts, dict) else 0
     files = len(files)
-    return True, (f"Restore verified: DB integrity ok, {tables} table row "
-                  f"counts match, {files} file hashes match.")
+    return True, (f"Restore verified: the saved database opens "
+                  f"cleanly, its {tables} table"
+                  f"{'' if tables == 1 else 's'} "
+                  f"{'matches' if tables == 1 else 'match'} the backup "
+                  f"record, and {files} saved file"
+                  f"{'' if files == 1 else 's'} "
+                  f"{'is' if files == 1 else 'are'} unchanged.")
 
 
 # FIX6-REL: a backup is built in a ``.partial`` folder and renamed
@@ -323,23 +423,33 @@ def create_backup(*, destination: Path, retention: int = DEFAULT_RETENTION,
     """Create one backup folder. Synchronous (call via to_thread).
     Raises ValueError/OSError with an honest message on failure; a
     verification failure returns ok=False with the folder kept."""
-    destination = Path(destination).expanduser()
     source_db = Path(db_path) if db_path else live_db_path()
     source_chroma = Path(chroma_dir) if chroma_dir else live_chroma_dir()
+    # P51B120-D: the same validate-first plain refusals for direct
+    # and scheduled callers (a scheduled destination that became
+    # a file still records a failed run — with plain words, never
+    # "embedded null byte"). Resolving also anchors a relative
+    # destination: the result, list and notification now always
+    # name the full folder, so the owner can actually find it
+    # (a relative path was reported as-is, relative to wherever
+    # the desktop app happened to start).
+    if not str(destination).strip():
+        raise ValueError("Choose a folder for the backup — "
+                         "nothing was backed up.")
+    destination_error = validate_backup_destination(
+        str(destination), chroma_dir=source_chroma)
+    if destination_error is not None:
+        raise ValueError(destination_error)
+    destination = Path(destination).expanduser().resolve()
     if source_db is None:
         # P51B15-B: plain state — this error reaches the
         # customer, and named a raw environment variable.
         raise ValueError("There is no database file to back up in "
-                         "this setup — nothing to snapshot.")
+                         "this setup — nothing was backed up.")
     if not source_db.is_file():
-        raise ValueError(f"Database file not found: {source_db}")
-    dest_resolved = destination.resolve()
-    chroma_resolved = source_chroma.resolve()
-    if dest_resolved == chroma_resolved or chroma_resolved in dest_resolved.parents:
-        raise ValueError("Backup destination must not be inside the vector "
-                         "index directory (the backup would copy itself).")
-    if dest_resolved == Path(dest_resolved.anchor):
-        raise ValueError("Backup destination must not be the filesystem root.")
+        raise ValueError("Sangam's database file could not be "
+                         "found, so there is nothing to back up. "
+                         "Nothing was backed up.")
     destination.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     folder = destination / f"{BACKUP_PREFIX}{stamp}-{uuid.uuid4().hex[:8]}"
@@ -394,7 +504,7 @@ def create_backup(*, destination: Path, retention: int = DEFAULT_RETENTION,
         # folder we just created (never any source data).
         shutil.rmtree(work, ignore_errors=True)
         raise
-    verified, detail = (False, "Verification disabled in backup config.")
+    verified, detail = (False, "Restore was not checked for this backup.")
     if verify:
         verified, detail = verify_backup_folder(folder)
     ok = verified or not verify
@@ -403,7 +513,9 @@ def create_backup(*, destination: Path, retention: int = DEFAULT_RETENTION,
             "verified": verified, "verify_detail": detail,
             "size_bytes": size, "pruned_count": pruned,
             "chromadb_present": chroma_present,
-            "error": None if ok else f"Restore verification failed: {detail}"}
+            "error": None if ok else (
+                "The backup was saved, but its restore check "
+                f"failed: {detail}")}
 
 
 def plain_backup_error(exc: Exception) -> str:
