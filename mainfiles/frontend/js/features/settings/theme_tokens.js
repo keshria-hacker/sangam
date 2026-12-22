@@ -84,6 +84,30 @@ function markInvalid(field) {
 const THEME_MODE_LABELS = { dark: 'Ink (dark)', light: 'Paper (light)', system: 'System', contrast: 'High contrast', oled: 'OLED black' };
 const ACCENT_PRESET_LABELS = { amber: 'Marigold', blue: 'Blue', teal: 'Teal', leaf: 'Leaf', plum: 'Plum', clay: 'Clay' };
 const GROUP_LABELS = new Map(THEME_TOKEN_GROUPS.map((g) => [g.id, g.label]));
+// P51B120-C: plain group names for beginners (catalogue ids unchanged).
+const PLAIN_GROUP_LABELS = { surfaces: 'Backgrounds', semantic: 'Meaning colours',
+  code: 'Code block', radius: 'Corners' };
+const plainGroupLabel = (group) => PLAIN_GROUP_LABELS[group.id] || group.label;
+
+// P51B120-C: validator errors name the field for developers; the
+// person sees plain words and what to do next.
+function plainThemeError(error) {
+  const text = String(error || '');
+  if (text.startsWith('Duplicate saved theme name')) {
+    return 'A saved theme already uses that name. Pick another name.';
+  }
+  if (text.includes('name must be 1-')) {
+    return 'Keep the name to 64 characters or fewer.';
+  }
+  if (text.includes('must be valid JSON')) {
+    return 'Sangam could not read that theme. Paste the whole theme text and try again.';
+  }
+  if (text.startsWith('Unknown') || text.startsWith('Unsupported')
+      || text.includes('kind must be')) {
+    return 'That theme has a part Sangam does not understand, so nothing was imported.';
+  }
+  return text;
+}
 
 function readStoredMap() {
   const parsed = parseStoredThemeTokens(getSetting('customThemeTokens'));
@@ -154,7 +178,7 @@ export function renderThemeTokensSection(container) {
     <div data-saved-themes></div>
     <div class="studio-accent" data-accent-section>
       <h4 class="sp-section-subtitle">Accent</h4>
-      <p class="settings-hint">Any colour, both themes. Soft variant and text-on-accent derive automatically (WCAG AA).</p>
+      <p class="settings-hint">Any colour, both themes. The softer shade and the text colour on it are worked out for you, so text stays readable.</p>
       <div class="studio-row studio-accent-row">
         <input type="color" data-accent-picker aria-label="Pick accent colour" class="studio-picker">
         <input type="text" data-accent-input aria-label="Accent colour (hex or rgb)"
@@ -193,18 +217,18 @@ export function renderThemeTokensSection(container) {
     </div>
     <p class="settings-hint studio-warning" data-contrast-warnings role="status" hidden></p>
     ${disclosureHtml({ summary: 'accepted colour formats',
-      bodyHtml: '<p class="settings-hint">Colours: #rgb, #rrggbb, rgb(), hsl(). Corner roundness: px or rem. Clearing a value restores the preset.</p>' })}
+      bodyHtml: '<p class="settings-hint">Colours: #rgb, #rrggbb, rgb(), hsl(). Corner roundness: px or rem. Clearing a value brings back the ready look colour.</p>' })}
     <details class="sg-disclosure studio-import-export">
       <summary>Show details: import or export a look</summary>
-      <p class="settings-hint">Theme JSON in or out. Invalid imports are refused with a named error.</p>
+      <p class="settings-hint">Bring a saved look in, or take yours out as a file. A look Sangam cannot read is refused and nothing changes.</p>
       <div class="studio-row">
         <button type="button" class="btn-secondary btn-sm" data-export-current-download>Download current theme</button>
         <button type="button" class="btn-secondary btn-sm" data-export-current-copy>Copy current theme</button>
-        <button type="button" class="btn-secondary btn-sm" data-export-dtcg>Download design tokens (DTCG)</button>
+        <button type="button" class="btn-secondary btn-sm" data-export-dtcg>Download colours for design tools</button>
         <button type="button" class="btn-secondary btn-sm" data-import-file-btn>Import from file…</button>
         <input type="file" accept=".json,application/json" data-import-file hidden>
       </div>
-      <label class="studio-label" for="studio-import-paste">Or paste theme JSON</label>
+      <label class="studio-label" for="studio-import-paste">Or paste a theme you copied</label>
       <textarea id="studio-import-paste" data-import-paste rows="3" spellcheck="false" autocomplete="off"
         placeholder='{"kind": "sangam-theme", "version": 1, "name": "My theme", "theme": "dark", "tokens": {}}'></textarea>
       <div class="studio-row">
@@ -277,12 +301,12 @@ export function renderThemeTokensSection(container) {
     warningsEl.hidden = false;
     warningsEl.textContent = failing.map((p) => (
       p.pair === 'accent'
-        ? `Contrast warning: text on the accent colour is ${p.ratio.toFixed(2)}:1, below the 4.5:1 WCAG AA minimum.`
+        ? `Contrast warning: text on the accent colour is ${p.ratio.toFixed(2)}:1, below the readable minimum of 4.5:1.`
         : p.pair === 'accent-text'
-          ? `Contrast warning: the accent colour as text (links, selected states) on the page background is ${p.ratio.toFixed(2)}:1, below the 4.5:1 WCAG AA minimum.`
+          ? `Contrast warning: the accent colour as text (links, selected states) on the page background is ${p.ratio.toFixed(2)}:1, below the readable minimum of 4.5:1.`
           : p.pair === 'focus-ring'
             ? `Contrast warning: the keyboard focus outline on the page background is ${p.ratio.toFixed(2)}:1, below the 3:1 minimum for outlines.`
-            : `Contrast warning: ${{ text: 'main text on the page background', 'input-text': 'text in typing boxes', 'bubble-text': 'text in your messages', 'composer-text': 'text in the message box', 'danger-text': 'text on the delete button' }[p.pair] || 'main text'} is ${p.ratio.toFixed(2)}:1, below the 4.5:1 WCAG AA minimum.`
+            : `Contrast warning: ${{ text: 'main text on the page background', 'input-text': 'text in typing boxes', 'bubble-text': 'text in your messages', 'composer-text': 'text in the message box', 'danger-text': 'text on the delete button' }[p.pair] || 'main text'} is ${p.ratio.toFixed(2)}:1, below the readable minimum of 4.5:1.`
     )).join(' ');
   }
 
@@ -346,7 +370,7 @@ export function renderThemeTokensSection(container) {
     // D-POL-2 (R-46): the derived values are chips, not one run-on line.
     const [pair] = checkThemeContrastPairs({ accent, onAccent });
     accentDerivedEl.innerHTML = pair
-      ? `<span class="derived-chip">Soft <code>${escapeHtml(soft || '—')}</code></span><span class="derived-chip">Text on accent <code>${escapeHtml(onAccent || '—')}</code></span><span class="derived-chip">Contrast ${pair.ratio.toFixed(2)}:1${pair.passes ? ' (WCAG AA)' : ' — below the 4.5:1 WCAG AA minimum'}</span>`
+      ? `<span class="derived-chip">Soft <code>${escapeHtml(soft || '—')}</code></span><span class="derived-chip">Text on accent <code>${escapeHtml(onAccent || '—')}</code></span><span class="derived-chip">Contrast ${pair.ratio.toFixed(2)}:1${pair.passes ? ' (readable)' : ' — hard to read, below 4.5:1'}</span>`
       : '';
   }
 
@@ -442,8 +466,9 @@ export function renderThemeTokensSection(container) {
   function writeThemes(store) {
     const checked = validateSavedThemes(store);
     if (!checked.ok) {
-      showError(checked.error);
-      return checked.error;
+      const plain = plainThemeError(checked.error);
+      showError(plain);
+      return plain;
     }
     showError('');
     setSetting('savedThemes', JSON.stringify(checked.store));
@@ -465,6 +490,10 @@ export function renderThemeTokensSection(container) {
       // so while either is set the screen is not this look.
       && !getSetting('announcementBanner')
       && !getSetting('composerPlaceholder')
+      // P51B120-C: a saved look never captures your background
+      // image link, so an image-background look can never claim
+      // Current -- the link on screen may not be the saved one.
+      && theme.look?.chatBackground !== 'image'
       && Object.keys(stored).length === keys.length
       && keys.every((k) => stored[k] === theme.tokens[k])
       && (theme.accent === undefined
@@ -497,7 +526,7 @@ export function renderThemeTokensSection(container) {
            <button type="button" class="btn-secondary btn-sm" data-rename-cancel="${escapeHtml(theme.id)}" aria-label="Cancel renaming theme ${escapeHtml(theme.name)}">Cancel</button>`
         : `<strong>${escapeHtml(theme.name)}</strong>
            ${savedThemeIsCurrent(theme) ? '<span class="kn-chip">Current</span>' : ''}
-           <span class="settings-hint">${escapeHtml(THEME_MODE_LABELS[theme.theme] || theme.theme)} · ${tokenCount(theme.tokens)} ${tokenCount(theme.tokens) === 1 ? 'override' : 'overrides'}</span>`;
+           <span class="settings-hint">${escapeHtml(THEME_MODE_LABELS[theme.theme] || theme.theme)} · ${tokenCount(theme.tokens)} own ${tokenCount(theme.tokens) === 1 ? 'colour' : 'colours'}</span>`;
       return `<div class="sp-setting-row" data-saved-row="${escapeHtml(theme.id)}">
         <div class="sp-setting-info">${nameCell}</div>
         <div class="sp-setting-right studio-actions">
@@ -580,9 +609,23 @@ export function renderThemeTokensSection(container) {
     });
 
     savedEl.querySelectorAll('[data-saved-apply]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const theme = readStoredThemes().themes.find((t) => t.id === btn.dataset.savedApply);
         if (!theme) return;
+        // P51B120-C: like a ready look, ask before replacing
+        // colours set by hand -- applying used to drop them silently.
+        const storedNow = readStoredMap();
+        const replaces = Object.keys(storedNow).length
+          && !(Object.keys(storedNow).length === Object.keys(theme.tokens).length
+            && Object.entries(theme.tokens).every(([k, v]) => storedNow[k] === v));
+        if (replaces) {
+          const ok = await showConfirmDialog({
+            title: `Use the "${theme.name}" theme?`,
+            message: 'This replaces the colours you set yourself. Save your current theme first if you want to keep them.',
+            confirmLabel: 'Use this theme', danger: false,
+          });
+          if (!ok) return;
+        }
         setSetting('theme', theme.theme);
         // D-FIN-3-4: restore the captured preset — but only when the
         // theme captured one. A FIN-2 theme (no accent field) leaves
@@ -734,14 +777,14 @@ export function renderThemeTokensSection(container) {
     }
     const parsed = parseThemeImport(text);
     if (!parsed.ok) {
-      showImportStatus(parsed.error, true);
+      showImportStatus(plainThemeError(parsed.error), true);
       return;
     }
     const store = readStoredThemes();
     const next = { version: SAVED_THEMES_VERSION, themes: [...store.themes, parsed.theme] };
     const checked = validateSavedThemes(next);
     if (!checked.ok) {
-      showImportStatus(checked.error, true);
+      showImportStatus(plainThemeError(checked.error), true);
       return;
     }
     const err = writeThemes(next);
@@ -775,7 +818,7 @@ export function renderThemeTokensSection(container) {
                value="${escapeHtml(colorToPickerHex(isCustom ? stored[token.name] : current) || '#000000')}"
                aria-label="Pick ${escapeHtml(token.label)}" class="studio-picker">
              <input type="text" data-token-input="${escapeHtml(token.name)}" value="${escapeHtml(isCustom ? stored[token.name] : '')}"
-               placeholder="${escapeHtml(current || token.name)}" aria-label="Override ${escapeHtml(token.label)}"
+               placeholder="${escapeHtml(current || token.name)}" aria-label="Your own colour for ${escapeHtml(token.label)}"
                spellcheck="false" autocomplete="off" class="theme-token-input">`
           : (() => {
             // Lengths: the number field is the precise path (px, 0–999)
@@ -792,7 +835,7 @@ export function renderThemeTokensSection(container) {
                  aria-label="Adjust ${escapeHtml(token.label)}" class="studio-range">
                <input type="number" min="0" max="999" step="1" data-token-input="${escapeHtml(token.name)}"
                  value="${escapeHtml(px)}" placeholder="${escapeHtml(current || token.name)}"
-                 aria-label="Override ${escapeHtml(token.label)} in pixels" class="theme-token-input studio-number">`;
+                 aria-label="Your own size for ${escapeHtml(token.label)} in pixels" class="theme-token-input studio-number">`;
           })();
         return `<div class="sp-setting-row">
           <div class="sp-setting-info">
@@ -802,7 +845,7 @@ export function renderThemeTokensSection(container) {
           <div class="sp-setting-right studio-control">
             ${control}
             <button type="button" class="btn-secondary btn-sm" data-token-reset="${escapeHtml(token.name)}"
-                    aria-label="Reset ${escapeHtml(token.label)}" title="Reset ${escapeHtml(token.label)} to theme default" ${isCustom ? '' : 'disabled'}>Reset</button>
+                    aria-label="Reset ${escapeHtml(token.label)}" title="Reset ${escapeHtml(token.label)} to the ready look" ${isCustom ? '' : 'disabled'}>Reset</button>
           </div>
         </div>`;
       }).join('');
@@ -814,8 +857,8 @@ export function renderThemeTokensSection(container) {
         && Object.prototype.hasOwnProperty.call(stored, t.name));
       return `<section class="studio-group" data-token-group="${escapeHtml(group.id)}">
         <div class="studio-group-head">
-          <h4 class="sp-section-subtitle">${escapeHtml(group.label)}</h4>
-          <button type="button" class="btn-secondary btn-sm" data-group-reset="${escapeHtml(group.id)}" ${groupHasOverride ? '' : 'disabled'}>Reset ${escapeHtml(group.label)} to preset</button>
+          <h4 class="sp-section-subtitle">${escapeHtml(plainGroupLabel(group))}</h4>
+          <button type="button" class="btn-secondary btn-sm" data-group-reset="${escapeHtml(group.id)}" ${groupHasOverride ? '' : 'disabled'}>Reset ${escapeHtml(plainGroupLabel(group))}</button>
         </div>
         ${group.id === 'accent' ? '<p class="settings-hint">The accent colour itself is picked in the Accent section above; its softer variant and text colour are set here.</p>' : ''}
         ${rows}
@@ -906,7 +949,7 @@ export function renderThemeTokensSection(container) {
         const next = readStoredMap();
         for (const name of names) delete next[name];
         if (writeTokens(next)) {
-          showToast({ type: 'success', title: `${GROUP_LABELS.get(groupId)} reset to preset` });
+          showToast({ type: 'success', title: `${PLAIN_GROUP_LABELS[groupId] || GROUP_LABELS.get(groupId)} reset` });
           // P51B6-C: the reset button now disables itself, so
           // focusing it dropped focus to <body>; land on the
           // group's first field instead.
@@ -1275,19 +1318,22 @@ export function renderThemeTokensSection(container) {
       return;
     }
     importThemeText(pasteInput.value);
+    // P51B120-C: a refused import marks and focuses the pasted
+    // words, so the person can fix them where they are.
+    if (importStatusEl.dataset.error === 'true') markInvalid(pasteInput);
   });
 
   wrap.querySelector('[data-tokens-reset-all]').addEventListener('click', async () => {
     const ok = await showConfirmDialog({
-      title: 'Reset all theme tokens?',
-      message: 'All token overrides will be removed and the theme returns to its preset defaults.',
-      confirmLabel: 'Reset tokens',
+      title: 'Reset your own colours?',
+      message: 'Every colour you set yourself will be removed and the ready look colours come back. Your saved themes are kept.',
+      confirmLabel: 'Reset colours',
       danger: false,
     });
     if (!ok) return;
     setSetting('customThemeTokens', '{}');
     showError('');
-    showToast({ type: 'success', title: 'Theme tokens reset to preset' });
+    showToast({ type: 'success', title: 'Your own colours reset' });
     render();
     // P51B95-C: this button now disables itself, so focus fell to
     // <body>; land on Reset design, the next control in the row.
@@ -1335,7 +1381,8 @@ export function renderThemeTokensSection(container) {
     if (key === '*' || LOOK_KEYS.includes(key)
         || ['customThemeTokens', 'savedThemes', 'theme', 'accentColor',
           'tabBarStyle', 'tabBarOpacity', 'customCssEnabled',
-          'announcementBanner', 'composerPlaceholder'].includes(key)) render();
+          'announcementBanner', 'composerPlaceholder',
+          'chatBackgroundImage'].includes(key)) render();
   });
 
   render();
