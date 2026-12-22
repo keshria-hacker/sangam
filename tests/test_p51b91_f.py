@@ -46,7 +46,7 @@ def test_dbcs_is_jis():
     assert _val("=DBCS()") == "#VALUE!"
     assert _val('=DBCS("a","b")') == "#VALUE!"
     from backend.spreadsheet import KNOWN_FUNCTIONS
-    assert len(KNOWN_FUNCTIONS) == 504
+    assert len(KNOWN_FUNCTIONS) == 505  # +SINGLE P51B102-F
     assert "DBCS" in KNOWN_FUNCTIONS
 
 

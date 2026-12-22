@@ -87,7 +87,7 @@ def test_cell_honest_metadata():
     assert _val('=CELL("parentheses",A1)') == 0
     assert _val('=INFO("osversion")') == "#NAME?"  # stays honest
     from backend.spreadsheet import KNOWN_FUNCTIONS
-    assert len(KNOWN_FUNCTIONS) == 504 and "CELL" in KNOWN_FUNCTIONS  # +DBCS P51B91-F
+    assert len(KNOWN_FUNCTIONS) == 505 and "CELL" in KNOWN_FUNCTIONS  # +DBCS P51B91-F, +SINGLE P51B102-F
 
 
 def test_js_grid_matches_cell_rules():

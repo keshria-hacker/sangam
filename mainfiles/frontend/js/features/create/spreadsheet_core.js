@@ -894,7 +894,7 @@ const MAX_LAMBDA_CALLS = 200000;
 // P32-OFFICE: identifiers/sheet names may carry unicode
 // letters, and a reference must not be the head of a longer
 // name (Q1Sales is a defined name, not Q1 plus junk).
-const TOKEN_RE = /\s*(?:"(?:[^"]|"")*"|'(?:[^']|'')+'!|[\p{L}_][\p{L}\p{N}\p{M}_.]*!|\$[A-Za-z]{1,3}(?![\p{L}\p{N}\p{M}_.$])|\$\d{1,7}(?![\p{L}\p{N}\p{M}_.])|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|\$?[A-Za-z]{1,3}\$?\d{1,7}(?![\p{L}\p{N}\p{M}_.])|[\p{L}_][\p{L}\p{N}\p{M}_.]*|<=|>=|<>|[-+*/^&%(),:<>=#![\]?{};|])/yu;
+const TOKEN_RE = /\s*(?:"(?:[^"]|"")*"|'(?:[^']|'')+'!|[\p{L}_][\p{L}\p{N}\p{M}_.]*!|\$[A-Za-z]{1,3}(?![\p{L}\p{N}\p{M}_.$])|\$\d{1,7}(?![\p{L}\p{N}\p{M}_.])|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|\$?[A-Za-z]{1,3}\$?\d{1,7}(?![\p{L}\p{N}\p{M}_.])|[\p{L}_][\p{L}\p{N}\p{M}_.]*|<=|>=|<>|[-+*/^&%(),:<>=#![\]?{};|@])/yu;
 
 function tokenize(formula) {
   const tokens = [];
@@ -1024,6 +1024,20 @@ class Parser {
       try { return { k: 'unary', op, v: this.unary() }; }
       finally { this.leave(); }
     }
+    if (this.isOp('@')) {
+      // P51B102-F implicit intersection, mirroring
+      // Python: @A1:A3 picks the formula row's cell;
+      // operand is one primary plus reference operators,
+      // never arithmetic or % (@A1:A3% percents the pick).
+      this.next(); this.enter();
+      let node;
+      try { node = { k: 'implicit', v: this.implicitOperand() }; }
+      finally { this.leave(); }
+      while (this.isOp('%')) {
+        this.next(); node = { k: 'unary', op: '%', v: node };
+      }
+      return node;
+    }
     let node = this.primary();
     // Calling a result, LAMBDA(x,x*2)(21) (P32-OFFICE): parses
     // and reads #NAME? instead of degrading to text on export.
@@ -1039,6 +1053,27 @@ class Parser {
       finally { this.leave(); }
     }
     while (this.isOp('%')) { this.next(); node = { k: 'unary', op: '%', v: node }; }
+    return node;
+  }
+  implicitOperand() {
+    if (this.isOp('@')) {
+      this.next(); this.enter();
+      try {
+        return { k: 'implicit', v: this.implicitOperand() };
+      } finally { this.leave(); }
+    }
+    let node = this.primary();
+    while (this.isOp('(') && ['call', 'name'].includes(node.k)) {
+      this.next();
+      const args = this.argList();
+      this.expect(')');
+      node = { k: 'apply', fn: node, args };
+    }
+    while (this.isOp(' ')) {
+      this.next(); this.enter();
+      try { node = { k: 'isect', l: node, r: this.primary() }; }
+      finally { this.leave(); }
+    }
     return node;
   }
   wholeKind(kind, text) {
@@ -3415,6 +3450,8 @@ class Evaluator {
       }
       case 'optional': throw new CellError('#VALUE!');
       case 'missing': return MISSING;
+      case 'implicit': // P51B102-F @operand never spills
+        return this.implicitValue(node.v, sheetIdx);
       case 'isect': { // P51B94-F overlap rectangle
         const b = this.refBounds(node, sheetIdx);
         return this.node({ k: 'range',
@@ -3873,6 +3910,140 @@ class Evaluator {
     }
     return args[pick];
   }
+  implicitPick(bounds) {
+    // P51B102-F, mirroring Python: vertical range picks
+    // the formula's row, horizontal its column, 2-D
+    // needs both, single cell is itself, else #VALUE!.
+    const { idx, r1, c1, r2, c2 } = bounds;
+    if (r1 === r2 && c1 === c2) return bounds;
+    if (!this.current) throw new CellError('#VALUE!');
+    const { row, col } = this.current;
+    if (c1 === c2) {
+      if (row < r1 || row > r2) throw new CellError('#VALUE!');
+      return { idx, r1: row, c1, r2: row, c2: c1 };
+    }
+    if (r1 === r2) {
+      if (col < c1 || col > c2) throw new CellError('#VALUE!');
+      return { idx, r1, c1: col, r2: r1, c2: col };
+    }
+    if (row < r1 || row > r2 || col < c1 || col > c2) {
+      throw new CellError('#VALUE!');
+    }
+    return { idx, r1: row, c1: col, r2: row, c2: col };
+  }
+  implicitRawBounds(node, sheetIdx) {
+    // Unpicked bounds when @operand points at cells
+    // (incl. a spill range's anchor footprint); #VALUE!
+    // here means read it as a value instead, while a
+    // no-intersection pick never falls back.
+    if (node.k === 'implicit') {
+      return this.implicitBounds(node.v, sheetIdx);
+    }
+    if (node.k === 'call' && node.name === 'SINGLE') {
+      if (node.args.length !== 1) throw new CellError('#VALUE!');
+      return this.implicitBounds(node.args[0], sheetIdx);
+    }
+    if (node.k === 'spill') {
+      const idx = this.sheetIndex(node.sheet, sheetIdx);
+      const { row, col } = parseRef(node.ref);
+      const value = this.node(node, sheetIdx);
+      const rows = Array.isArray(value) && value.rows !== undefined
+        ? value.rows : Array.isArray(value) ? value.length : 1;
+      const cols = Array.isArray(value) && value.cols !== undefined
+        ? value.cols : 1;
+      return { idx, r1: row, c1: col,
+        r2: row + rows - 1, c2: col + cols - 1 };
+    }
+    return this.refBounds(node, sheetIdx);
+  }
+  implicitBounds(node, sheetIdx) {
+    return this.implicitPick(
+      this.implicitRawBounds(node, sheetIdx));
+  }
+  implicitMulti(node, sheetIdx) {
+    // Union / 3-D operands have no one intersecting
+    // cell (#VALUE!, never a flattened top-left).
+    if (node.k === 'union' || node.k === 'range3d') return true;
+    if (node.k === 'implicit') {
+      return this.implicitMulti(node.v, sheetIdx);
+    }
+    if (node.k === 'call' && node.name === 'SINGLE'
+        && node.args.length === 1) {
+      return this.implicitMulti(node.args[0], sheetIdx);
+    }
+    if (node.k === 'call' && ['IF', 'IFS', 'SWITCH', 'CHOOSE']
+      .includes(node.name)) {
+      let branch;
+      try {
+        branch = this.refBranch(node, sheetIdx);
+      } catch { return false; }
+      return this.implicitMulti(branch, sheetIdx);
+    }
+    if (node.k === 'name' && !(node.sheet === null
+        && this.letEnv.some(
+          (f) => node.name.toLowerCase() in f))) {
+      let scope; let entry;
+      try {
+        [scope, entry] = this.nameEntry(
+          node.sheet, node.name, sheetIdx);
+      } catch { return false; }
+      if (!entry) return false;
+      const key = `${scope}:${node.name.toLowerCase()}`;
+      if (this.visitingNames.has(key)) return false;
+      const context = scope >= 0 ? scope : sheetIdx;
+      this.visitingNames.add(key);
+      try {
+        return this.implicitMulti(
+          parseFormula(`=${entry.ref}`), context);
+      } catch { return false; } finally {
+        this.visitingNames.delete(key);
+      }
+    }
+    return false;
+  }
+  implicitValue(node, sheetIdx) {
+    // Reference picks its intersecting cell (empty 0);
+    // single value is itself; array picks top-left.
+    if (this.implicitMulti(node, sheetIdx)) {
+      throw new CellError('#VALUE!');
+    }
+    if (node.k === 'call' && node.name === 'IF') {
+      if (node.args.length < 2 || node.args.length > 3) {
+        throw new CellError('#VALUE!');
+      }
+      if (toBool(this.scalar(node.args[0], sheetIdx))) {
+        return this.implicitValue(node.args[1], sheetIdx);
+      }
+      if (node.args.length === 3) {
+        return this.implicitValue(node.args[2], sheetIdx);
+      }
+      return false;
+    }
+    let bounds = null;
+    try {
+      bounds = this.implicitRawBounds(node, sheetIdx);
+    } catch (err) {
+      if (!(err instanceof CellError)
+          || err.code !== '#VALUE!') throw err;
+    }
+    if (bounds) {
+      return this.refValue(this.implicitPick(bounds));
+    }
+    const value = this.node(node, sheetIdx);
+    if (value instanceof CellError) throw value;
+    if (value instanceof LambdaValue) {
+      throw new CellError('#CALC!');
+    }
+    if (value === OMITTED) throw new CellError('#VALUE!');
+    if (Array.isArray(value)) {
+      if (!value.length) throw new CellError('#VALUE!');
+      const top = value[0];
+      if (top instanceof CellError) throw top;
+      return top === null || top === undefined
+        || top === MISSING ? 0 : top;
+    }
+    return value;
+  }
   refBounds(node, sheetIdx) {
     if (node.k === 'ref') {
       const idx = this.sheetIndex(node.sheet, sheetIdx);
@@ -3883,6 +4054,17 @@ class Evaluator {
       return { idx, r1: row, c1: col, r2: row, c2: col };
     }
     if (node.k === 'range') return this.rangeBounds(node, sheetIdx);
+    if (node.k === 'implicit'
+        || (node.k === 'call' && node.name === 'SINGLE')) {
+      // P51B102-F: the pick is a single-cell reference;
+      // a value operand is #VALUE! (ISREF(@{1;2}) FALSE).
+      const operand = node.k === 'implicit' ? node.v
+        : node.args.length === 1 ? node.args[0] : null;
+      if (!operand || this.implicitMulti(operand, sheetIdx)) {
+        throw new CellError('#VALUE!');
+      }
+      return this.implicitBounds(operand, sheetIdx);
+    }
     if (node.k === 'isect') { // P51B94-F; disjoint #NULL!
       const a = this.refBounds(node.l, sheetIdx);
       const b = this.refBounds(node.r, sheetIdx);
@@ -4939,7 +5121,7 @@ class Evaluator {
     if (name === 'COUNTBLANK') {
       if (args.length !== 1) throw new CellError('#VALUE!');
       let values;
-      if (['ref', 'range', 'range3d', 'name', 'spill'].includes(args[0].k)) {
+      if (this.refArg(args[0], sheetIdx)) {
         // P51B87-F: an error cell is not blank and does
         // not propagate; a "" formula cell still counts.
         this.tolerant += 1;
@@ -11114,6 +11296,25 @@ class Evaluator {
     return arrayFromGrid(Array.from({ length: wrap },
       (_, r) => lines.map((line) => line[r])));
   }
+  refArg(node, sheetIdx) {
+    // P51B102-F mirroring Python: an @/SINGLE pick of a
+    // cell is a reference argument (COUNT/SUM ignore its
+    // text/boolean/error); @5/@"x" stay direct scalars
+    // and a no-intersection pick stays #VALUE!.
+    if (['ref', 'range', 'range3d', 'name', 'spill']
+      .includes(node.k)) return true;
+    let operand = null;
+    if (node.k === 'implicit') operand = node.v;
+    else if (node.k === 'call' && node.name === 'SINGLE'
+        && node.args.length === 1) operand = node.args[0];
+    if (!operand || this.implicitMulti(operand, sheetIdx)) {
+      return false;
+    }
+    try {
+      this.implicitBounds(operand, sheetIdx);
+    } catch { return false; }
+    return true;
+  }
   logicalValues(args, sheetIdx) {
     // P51B88-F: text/empty through a reference, range,
     // name, spill or array are ignored; direct text still
@@ -11122,8 +11323,7 @@ class Evaluator {
     for (const arg of args) {
       const value = this.node(arg, sheetIdx);
       if (value instanceof LambdaValue) throw new CellError('#CALC!');
-      if (Array.isArray(value)
-          || ['ref', 'range', 'range3d', 'name', 'spill'].includes(arg.k)) {
+      if (Array.isArray(value) || this.refArg(arg, sheetIdx)) {
         const items = Array.isArray(value) ? value : [value];
         for (const item of items) {
           if (item instanceof CellError) throw item;
@@ -11161,7 +11361,7 @@ class Evaluator {
     const out = [];
     for (const arg of args) {
       let value;
-      if (!strict && ['ref', 'range', 'range3d', 'name', 'spill'].includes(arg.k)) {
+      if (!strict && this.refArg(arg, sheetIdx)) {
         // P51B87-F: COUNT ignores error cells arriving
         // through a reference; a direct error propagates.
         this.tolerant += 1;
@@ -11190,7 +11390,7 @@ class Evaluator {
           const n = aggNumber(item);
           if (n !== null) out.push(n);
         }
-      } else if (['ref', 'range', 'range3d', 'name', 'spill'].includes(arg.k)) {
+      } else if (this.refArg(arg, sheetIdx)) {
         if (value instanceof CellError) {
           if (strict) throw value;
           continue;
@@ -11223,6 +11423,11 @@ class Evaluator {
       // variable with this spelling keeps calling it,
       // mirroring the Python engine.
       return this.callDefinedName(null, name, args, sheetIdx);
+    }
+    if (name === 'SINGLE') {
+      // P51B102-F legacy implicit intersection.
+      if (args.length !== 1) throw new CellError('#VALUE!');
+      return this.implicitValue(args[0], sheetIdx);
     }
     if (name === 'LET') return this.letCall(args, sheetIdx);
     if (name === 'LAMBDA') return this.lambdaCall(args, sheetIdx);
@@ -11361,7 +11566,7 @@ class Evaluator {
         let total = 0;
         for (const arg of args) {
           let value;
-          if (['ref', 'range', 'range3d', 'name', 'spill'].includes(arg.k)) {
+          if (this.refArg(arg, sheetIdx)) {
             // P51B87-F: COUNTA counts error cells and ""
             // formula cells in a reference.
             this.tolerant += 1;
@@ -11380,7 +11585,7 @@ class Evaluator {
           if (Array.isArray(value)) {
             total += value.filter(
               (v) => v !== null && v !== undefined).length;
-          } else if (['ref', 'range', 'range3d', 'name', 'spill'].includes(arg.k)) {
+          } else if (this.refArg(arg, sheetIdx)) {
             total += (value !== null && value !== undefined) ? 1 : 0;
           } else total += 1; // omitted slot counts (P38)
         }
@@ -12924,6 +13129,7 @@ const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'EOMONTH', 'WEEKDAY', 'DATEVALUE', 'IFS', 'SWITCH', 'CHOOSE',
   'NA', 'OFFSET', 'INDIRECT', 'ADDRESS', 'ROWS', 'COLUMNS',
   'ISREF', 'TEXT', 'PMT', 'PV', 'FV', 'NPER', 'RATE', 'IPMT',
+  'SINGLE', // P51B102-F legacy implicit intersection
   'PPMT', 'NPV', 'IRR', 'XNPV', 'XIRR', 'SLN', 'SYD', 'DDB',
   'SORT', 'SORTBY', 'UNIQUE', 'FILTER', 'SEQUENCE', 'TRANSPOSE',
   'TAKE', 'DROP', 'HSTACK', 'VSTACK', 'TOCOL', 'TOROW', 'LET',

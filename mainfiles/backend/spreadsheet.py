@@ -1136,7 +1136,7 @@ _TOKEN_RE = re.compile(r"""
     | (?P<number>\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)
     | (?P<ref>\$?[A-Za-z]{1,3}\$?\d{1,7}(?![\w.\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]))
     | (?P<ident>(?:[^\W\d_]|_)(?:[\w.]|[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])*)
-    | (?P<op><=|>=|<>|[-+*/^&%(),:<>=\#!\[\]?{};|])
+    | (?P<op><=|>=|<>|[-+*/^&%(),:<>=\#!\[\]?{};|@])
     )""", re.VERBOSE)
 
 
@@ -1269,6 +1269,25 @@ class _Parser:
                 return ("unary", op, self.unary())
             finally:
                 self._leave()
+        if self.peek() == ("op", "@"):
+            # P51B102-F implicit intersection: @A1:A3 picks
+            # the cell on the formula's row (Excel's @, the
+            # operator form of legacy SINGLE(); it read
+            # #VALUE! everywhere before). The operand is
+            # one primary plus its reference operators
+            # (range/intersection/spill), never arithmetic
+            # or %: @A1:A3+1 and @A1:A3% apply +1/% to the
+            # picked cell, and @@ is a harmless repeat.
+            self.next()
+            self._enter()
+            try:
+                node = ("implicit", self._implicit_operand())
+            finally:
+                self._leave()
+            while self.peek() == ("op", "%"):
+                self.next()
+                node = ("unary", "%", node)
+            return node
         node = self.primary()
         # Calling a result, LAMBDA(x,x*2)(21) (P32-OFFICE):
         # lambda values are not evaluated yet, but the formula
@@ -1293,6 +1312,30 @@ class _Parser:
         while self.peek() == ("op", "%"):
             self.next()
             node = ("unary", "%", node)
+        return node
+
+    def _implicit_operand(self):
+        if self.peek() == ("op", "@"):
+            self.next()
+            self._enter()
+            try:
+                return ("implicit", self._implicit_operand())
+            finally:
+                self._leave()
+        node = self.primary()
+        while (self.peek() == ("op", "(")
+                and node[0] in ("call", "name")):
+            self.next()
+            args = self._arg_list()
+            self.expect(")")
+            node = ("apply", node, args)
+        while self.peek() == ("op", " "):
+            self.next()
+            self._enter()
+            try:
+                node = ("isect", node, self.primary())
+            finally:
+                self._leave()
         return node
 
     def _whole_kind(self, kind, value):
@@ -4373,6 +4416,10 @@ class _Evaluator:
                 v, _CellError) else v
                 for row in rows for v in row],
                 len(rows), len(rows[0]), const=True)
+        if kind == "implicit":
+            # P51B102-F: @operand never spills; it picks
+            # one value (see _implicit_value).
+            return self._implicit_value(node[1], sheet_idx)
         if kind == "isect":
             # P51B94-F: the overlap rectangle, read exactly
             # like that range (cache/tolerant included).
@@ -4830,6 +4877,31 @@ class _Evaluator:
                 break
         return best
 
+    def _ref_arg(self, node, sheet_idx) -> bool:
+        """An aggregate argument arriving through a
+        reference (P51B102-F: an @/SINGLE pick of a cell
+        counts, so COUNT/SUM ignore its text/boolean/error
+        exactly as COUNT(A1)/SUM(A1) do; @5/@"x" stay
+        direct scalars, and a pick with no intersecting
+        cell stays a formula #VALUE!, never swallowed)."""
+        if node[0] in ("ref", "range", "range3d", "name",
+                       "spill"):
+            return True
+        operand = None
+        if node[0] == "implicit":
+            operand = node[1]
+        elif node[0] == "call" and node[1] == "SINGLE" \
+                and len(node[2]) == 1:
+            operand = node[2][0]
+        if operand is None or self._implicit_multi(
+                operand, sheet_idx):
+            return False
+        try:
+            self._implicit_bounds(operand, sheet_idx)
+        except _CellError:
+            return False
+        return True
+
     def flat(self, args, sheet_idx) -> list:
         out = []
         for arg in args:
@@ -4841,7 +4913,7 @@ class _Evaluator:
             raise _CellError("#CALC!")
         return out
 
-    def logical_values(self, args, sheet_idx) -> list:
+    def logical_values(self, args, sheet_idx) -> list:  # noqa: PLR0912 — one branch per value shape
         """AND/OR/XOR values (P51B88-F): text and empty cells
         arriving through a reference, range, name, spill or
         array are ignored (AND(text-cell,TRUE) is TRUE,
@@ -4854,8 +4926,8 @@ class _Evaluator:
             value = self.node(arg, sheet_idx)
             if isinstance(value, _Lambda):
                 raise _CellError("#CALC!")
-            if isinstance(value, list) or arg[0] in (
-                    "ref", "range", "range3d", "name", "spill"):
+            if isinstance(value, list) or self._ref_arg(
+                    arg, sheet_idx):
                 const = getattr(value, "const", False)
                 items = value if isinstance(value, list) \
                     else [value]
@@ -4881,7 +4953,7 @@ class _Evaluator:
                 out.append(_to_bool(value))
         return out
 
-    def agg_numbers(self, args, sheet_idx,
+    def agg_numbers(self, args, sheet_idx,  # noqa: PLR0912 — one branch per argument shape
                     strict: bool = True) -> list:
         """Aggregate numbers with Excel's direct-argument
         rule (P51B86-F): a scalar written in the formula
@@ -4892,8 +4964,7 @@ class _Evaluator:
         unchanged."""
         out = []
         for arg in args:
-            if not strict and arg[0] in ("ref", "range", "range3d",
-                                         "name", "spill"):
+            if not strict and self._ref_arg(arg, sheet_idx):
                 # P51B87-F: COUNT ignores error cells
                 # arriving through a reference (a direct
                 # error expression still propagates).
@@ -4923,7 +4994,7 @@ class _Evaluator:
                     number = _agg_number(item)
                     if number is not None:
                         out.append(number)
-            elif arg[0] in ("ref", "range", "range3d", "name", "spill"):
+            elif self._ref_arg(arg, sheet_idx):
                 if isinstance(value, _CellError):
                     if strict:
                         raise value
@@ -4966,6 +5037,13 @@ class _Evaluator:
             # everyday set, which already checks.)
             return self._call_defined_name(
                 None, name, args, sheet_idx)
+        if name == "SINGLE":
+            # P51B102-F: Excel's legacy implicit-intersection
+            # function, stored _xlfn.SINGLE(...) in XLSX
+            # before the @ operator replaced it; same pick.
+            if len(args) != 1:
+                raise _CellError("#VALUE!")
+            return self._implicit_value(args[0], sheet_idx)
         if name == "LET":
             return self._let_call(args, sheet_idx)
         if name == "LAMBDA":
@@ -5113,8 +5191,7 @@ class _Evaluator:
                 # value; a blank cell reference is not.
                 total = 0
                 for arg in args:
-                    if arg[0] in ("ref", "range", "range3d", "name",
-                                  "spill"):
+                    if self._ref_arg(arg, sheet_idx):
                         # P51B87-F: COUNTA counts error
                         # cells and "" formula cells in a
                         # reference; only truly blank
@@ -5133,8 +5210,7 @@ class _Evaluator:
                         total += sum(
                             1 for v in value
                             if v is not None)
-                    elif arg[0] in ("ref", "range", "range3d", "name",
-                                    "spill"):
+                    elif self._ref_arg(arg, sheet_idx):
                         total += value is not None
                     else:
                         # An omitted slot counts too
@@ -5446,7 +5522,159 @@ class _Evaluator:
             raise _CellError("#VALUE!")
         return args[pick]
 
-    def _ref_bounds(self, node, sheet_idx):  # noqa: PLR0912 — one branch per reference shape
+    def _implicit_pick(self, bounds):  # noqa: PLR0911 — one return per range shape
+        """The one cell implicit intersection picks from a
+        reference (P51B102-F, LibreOffice's silent form
+        verified: =A1:A3 in row 2 is 3, in row 5 #VALUE!;
+        =A1:B1 in column B is 2, in column D #VALUE!;
+        =Data!A1:B3 in B2 is Data!B2, in C2/B5 #VALUE!):
+        a vertical range picks the formula's row, a
+        horizontal range its column, a two-dimensional
+        range needs both, a single cell is itself."""
+        idx, r1, c1, r2, c2 = bounds
+        if r1 == r2 and c1 == c2:
+            return bounds
+        if self.current is None:
+            raise _CellError("#VALUE!")
+        row, col = self.current
+        if c1 == c2:
+            if not r1 <= row <= r2:
+                raise _CellError("#VALUE!")
+            return idx, row, c1, row, c1
+        if r1 == r2:
+            if not c1 <= col <= c2:
+                raise _CellError("#VALUE!")
+            return idx, r1, col, r1, col
+        if not (r1 <= row <= r2 and c1 <= col <= c2):
+            raise _CellError("#VALUE!")
+        return idx, row, col, row, col
+
+    def _implicit_raw_bounds(self, node, sheet_idx):
+        """Unpicked bounds when @operand points at cells —
+        a range, name, INDEX/OFFSET/INDIRECT/lazy-branch
+        reference, or a spill range A1# (its anchor
+        footprint). Anything else is #VALUE! here and the
+        caller reads the operand as a value instead; a
+        reference with no intersecting cell is a separate
+        #VALUE! from _implicit_pick and never falls back
+        to a top-left value."""
+        if node[0] == "implicit":
+            return self._implicit_bounds(node[1], sheet_idx)
+        if node[0] == "call" and node[1] == "SINGLE":
+            if len(node[2]) != 1:
+                raise _CellError("#VALUE!")
+            return self._implicit_bounds(node[2][0], sheet_idx)
+        if node[0] == "spill":
+            idx = self.sheet_index(node[1], sheet_idx)
+            row, col = parse_ref(node[2])
+            value = self.node(node, sheet_idx)
+            rows = value.rows if isinstance(value, _Array) \
+                else len(value) if isinstance(value, list) else 1
+            cols = value.cols if isinstance(value, _Array) else 1
+            return idx, row, col, row + rows - 1, col + cols - 1
+        return self._ref_bounds(node, sheet_idx)
+
+    def _implicit_bounds(self, node, sheet_idx):
+        """Picked-cell bounds for @operand / SINGLE(operand),
+        so ROW(@A1:A3) / ISREF(@A1:A3) / CELL of the pick
+        point at the picked cell."""
+        return self._implicit_pick(
+            self._implicit_raw_bounds(node, sheet_idx))
+
+    def _implicit_multi(self, node, sheet_idx):  # noqa: PLR0911,PLR0912 — one branch per operand shape
+        """True when @operand resolves to a union or a 3D
+        range: neither has one intersecting cell
+        (LibreOffice's silent =(A1:A3,B1) and bare
+        =Jan:Mar!A1 both read #VALUE!), so @ must not
+        flatten them to a top-left value."""
+        if node[0] in ("union", "range3d"):
+            return True
+        if node[0] == "implicit":
+            return self._implicit_multi(node[1], sheet_idx)
+        if node[0] == "call" and node[1] == "SINGLE" \
+                and len(node[2]) == 1:
+            return self._implicit_multi(node[2][0], sheet_idx)
+        if node[0] == "call" and node[1] in (
+                "IF", "IFS", "SWITCH", "CHOOSE"):
+            try:
+                branch = self._ref_branch(node, sheet_idx)
+            except _CellError:
+                return False  # evaluation reproduces it
+            return self._implicit_multi(branch, sheet_idx)
+        if node[0] == "name" and not (
+                node[1] is None and any(
+                    node[2].lower() in frame
+                    for frame in self._let_env)):
+            try:
+                scope, entry = self._name_entry(
+                    node[1], node[2], sheet_idx)
+            except _CellError:
+                return False
+            if entry is None:
+                return False
+            key = (scope, node[2].lower())
+            if key in self._visiting_names:
+                return False
+            context = scope if scope is not None else sheet_idx
+            self._visiting_names.add(key)
+            try:
+                return self._implicit_multi(
+                    self._parse("=" + entry["ref"]), context)
+            except _CellError:
+                return False
+            finally:
+                self._visiting_names.discard(key)
+        return False
+
+    def _implicit_value(self, node, sheet_idx):  # noqa: PLR0911,PLR0912,PLR0915 — one branch per operand shape
+        """@operand / SINGLE(operand) (P51B102-F): a
+        reference picks its intersecting cell (empty
+        reads 0, as INDEX/OFFSET do here); a single value
+        is itself; an array value picks its top-left
+        (Microsoft's stated logic; LibreOffice's silent
+        ={1;2;3} is 1 in rows 1, 2 and 5 alike)."""
+        if self._implicit_multi(node, sheet_idx):
+            raise _CellError("#VALUE!")
+        if node[0] == "call" and node[1] == "IF":
+            # IF scalarises its branch in plain evaluation
+            # (the SUM(IF(TRUE,A1:A2)) remainder), so pick
+            # from the chosen branch itself: @IF(TRUE,
+            # A1:A3) is the row's cell, @IF(FALSE,A1:A3)
+            # is FALSE, dead branch unread.
+            if len(node[2]) not in (2, 3):
+                raise _CellError("#VALUE!")
+            if _to_bool(self.scalar(node[2][0], sheet_idx)):
+                return self._implicit_value(
+                    node[2][1], sheet_idx)
+            if len(node[2]) == 3:
+                return self._implicit_value(
+                    node[2][2], sheet_idx)
+            return False
+        try:
+            bounds = self._implicit_raw_bounds(node, sheet_idx)
+        except _CellError as exc:
+            if exc.code != "#VALUE!":
+                raise
+        else:
+            return self._ref_value(self._implicit_pick(bounds))
+        value = self.node(node, sheet_idx)
+        if isinstance(value, _CellError):
+            raise value
+        if isinstance(value, _Lambda):
+            raise _CellError("#CALC!")
+        if value is _OMITTED:
+            raise _CellError("#VALUE!")
+        if isinstance(value, list):
+            if not value:
+                raise _CellError("#VALUE!")
+            value = value[0]
+            if isinstance(value, _CellError):
+                raise value
+            return 0 if value is None or value is _MISSING \
+                else value
+        return value
+
+    def _ref_bounds(self, node, sheet_idx):  # noqa: PLR0911,PLR0912,PLR0915 — one branch per reference shape
         """(sheet, r1, c1, r2, c2) for a reference-shaped node —
         a ref/range, or OFFSET/INDIRECT/INDEX producing one —
         without reading the cells. Anything else is #VALUE!;
@@ -5460,6 +5688,18 @@ class _Evaluator:
             return idx, row, col, row, col
         if node[0] == "range":
             return self._range_bounds(node, sheet_idx)
+        if node[0] == "implicit" or (
+                node[0] == "call" and node[1] == "SINGLE"):
+            # P51B102-F: the pick is a single-cell
+            # reference (ROW/ISREF/CELL/ROWS of it);
+            # a value operand is #VALUE! here, so
+            # ISREF(@{1;2}) stays FALSE.
+            operand = node[1] if node[0] == "implicit" \
+                else node[2][0] if len(node[2]) == 1 else None
+            if operand is None or self._implicit_multi(
+                    operand, sheet_idx):
+                raise _CellError("#VALUE!")
+            return self._implicit_bounds(operand, sheet_idx)
         if node[0] == "isect":
             # P51B94-F overlap; disjoint or cross-sheet is
             # #NULL! (Excel/LibreOffice), never #VALUE!.
@@ -6716,8 +6956,7 @@ class _Evaluator:
         if name == "COUNTBLANK":
             if len(args) != 1:
                 raise _CellError("#VALUE!")
-            if args[0][0] in ("ref", "range", "range3d", "name",
-                              "spill"):
+            if self._ref_arg(args[0], sheet_idx):
                 # P51B87-F: an error cell is not blank
                 # and does not propagate; a "" formula
                 # cell still counts as blank here.
@@ -14838,6 +15077,8 @@ KNOWN_FUNCTIONS = frozenset({
     # P31-OFFICE: logic, reference, TEXT, financial, arrays.
     "IFS", "SWITCH", "CHOOSE", "NA", "OFFSET", "INDIRECT",
     "ADDRESS", "ROWS", "COLUMNS", "ISREF", "TEXT", "PMT", "PV",
+    # P51B102-F: legacy implicit intersection, _xlfn.SINGLE.
+    "SINGLE",
     "FV", "NPER", "RATE", "IPMT", "PPMT", "NPV", "IRR", "XNPV",
     "XIRR", "SLN", "SYD", "DDB", "SORT", "SORTBY", "UNIQUE",
     "FILTER", "SEQUENCE", "TRANSPOSE", "TAKE", "DROP", "HSTACK",
@@ -17291,6 +17532,9 @@ _XLFN_FUNCTIONS = frozenset({
     # preserved there and read #NAME? (verified). The
     # legacy CONCATENATE/PEARSON/EUROCONVERT ride bare.
     "GAUSS", "PHI", "NUMBERSTRING", "FORECAST.ETS",
+    # P51B102-F: legacy implicit intersection rides
+    # _xlfn. in XLSX, as Excel stored it before @.
+    "SINGLE",
     "FORECAST.ETS.CONFINT", "FORECAST.ETS.SEASONALITY",
     "FORECAST.ETS.STAT",
     # P44-OFFICE: MUNIT is Excel 2013 — bare it
@@ -20247,7 +20491,12 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 �
                            # ODS, #NAME? in LibreOffice
                            # 24.2 (verified); the export
                            # note names it.
-                           "NUMBERSTRING"):
+                           "NUMBERSTRING",
+                           # P51B102-F: SINGLE rides
+                           # _xlfn. in ODS too (verified:
+                           # LibreOffice preserves that
+                           # spelling, reads #NAME?).
+                           "SINGLE"):
                 # LibreOffice 24.2 preserves _xlfn.LET/LAMBDA
                 # but cannot calculate them yet (the export
                 # note names them); Sangam/Excel read them
