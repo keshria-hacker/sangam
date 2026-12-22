@@ -39,7 +39,11 @@ highest, number, percent, percentile, formula), data bars carry
 "axis_position"/"axis_colour"/"gradient" (fading) and travel in
 XLSX as Excel's x14 extension; the layout/rule keys are
 absent when empty, so older workbooks stay byte-identical),
-plus workbook-level "names": [{"name", "ref", optional "sheet"
+plus workbook-level "tables": [{"name", "sheet", "ref", "columns",
+optional "totals"/"no_header"}] (P51B104-F: Excel tables and
+structured references Sales[Qty]/Sales[@Qty] evaluate and
+survive XLSX; ODS carries a database range + plain ranges,
+as LibreOffice writes them), plus workbook-level "names": [{"name", "ref", optional "sheet"
 for a sheet-local name, optional "hidden"}] (P32-OFFICE: defined
 names survive XLSX/ODS import and export and evaluate in
 formulas; "ref" is the expression text without "=", a range, a
@@ -129,6 +133,7 @@ MAX_NOTE_CHARS = 2_000
 # or rule per cell, so each list is bounded like charts are; extras
 # past the cap drop (the data itself always imports).
 MAX_DEFINED_NAMES = 500
+MAX_TABLES = 100
 MAX_MERGES_PER_SHEET = 200
 MAX_VALIDATIONS_PER_SHEET = 100
 MAX_CONDITIONAL_PER_SHEET = 100
@@ -974,6 +979,119 @@ def _clean_names(raw: object, sheet_names: list[str]) -> list[dict]:
     return names
 
 
+
+def _clean_tables(raw: object, sheets: list[dict]) -> list[dict]:
+    """Excel tables (P51B104-F), bounded, deduped by name
+    (workbook-scoped, case-insensitive, as in Excel). A table
+    whose sheet is gone, name unwritable in a formula, or ref
+    not a rectangle in the sheet drops; column names default
+    to the header row (Column1.. when blank, Excel's fill)."""
+    if not isinstance(raw, list):
+        return []
+    canonical = {sh["name"].lower(): sh for sh in sheets}
+    tables, seen = [], set()
+    for entry in raw[:MAX_TABLES * 2]:
+        if len(tables) >= MAX_TABLES or not isinstance(entry, dict):
+            continue
+        name = _valid_defined_name(entry.get("name"), existing=True)
+        sheet = canonical.get(str(entry.get("sheet") or "").strip().lower())
+        ref = _clean_range(str(entry.get("ref") or "").replace("$", "").strip())
+        if name is None or sheet is None or not ref or name.lower() in seen:
+            continue
+        r1, c1, r2, c2 = _range_bounds(ref)
+        if r2 > MAX_ROWS or c2 > MAX_COLS:
+            continue
+        columns_in = entry.get("columns")
+        columns = []
+        for offset in range(c2 - c1 + 1):
+            given = columns_in[offset] if isinstance(columns_in, list) and offset < len(columns_in) else None
+            text = str(given or "").strip()[:255]
+            if not text and not entry.get("no_header"):
+                cell = sheet["cells"].get(make_ref(r1, c1 + offset)) or {}
+                text = str(cell.get("v") or "").strip()[:255]
+                if text.startswith("="):
+                    text = ""
+            columns.append(text or f"Column{offset + 1}")
+        seen.add(name.lower())
+        cleaned = {"name": name, "sheet": sheet["name"], "ref": ref, "columns": columns}
+        if entry.get("totals") is True:
+            cleaned["totals"] = True
+        if entry.get("no_header") is True:
+            cleaned["no_header"] = True
+        tables.append(cleaned)
+    return tables
+
+
+def _table_spec_parts(spec: str) -> list[str]:
+    parts, depth, start = [], 0, 0
+    for i, char in enumerate(spec):
+        if char == "[":
+            depth += 1
+        elif char == "]":
+            depth -= 1
+        elif char == "," and depth == 0:
+            parts.append(spec[start:i])
+            start = i + 1
+    parts.append(spec[start:])
+    return [part.strip() for part in parts]
+
+
+def _unescape_column(text: str) -> str:
+    # Excel escapes [#@',: in a header with a leading quote:
+    # Item '[#'] is the header "Item [#]".
+    return re.sub(r"'([\[\]#@',:])", r"\1", text.strip())
+
+
+def _parse_table_spec(spec: str):  # noqa: PLR0911 — one return per spec shape
+    """(row_spec, column, column_end) or None. row_spec is
+    all/data/headers/totals/thisrow (data default); columns
+    are header names or None for every column. Excel shapes:
+    [Qty], [@Qty], [@[Unit Price]], [#Totals],
+    [[#Data],[Qty]], [[Qty]:[Unit Price]], [@]."""
+    spec = spec.strip()
+    if not spec:
+        return None
+    parts = _table_spec_parts(spec)
+    if len(parts) > 2 or any(not part for part in parts):
+        return None
+    row_spec, column, column_end = None, None, None
+    def column_part(part):
+        nonlocal column, column_end
+        match = re.fullmatch(r"\[(.*)\]\s*:\s*\[(.*)\]", part, re.DOTALL)
+        if match:
+            column, column_end = _unescape_column(match.group(1)), _unescape_column(match.group(2))
+            return bool(column and column_end)
+        match = re.fullmatch(r"\[(.*)\]", part, re.DOTALL)
+        if match:
+            column = _unescape_column(match.group(1))
+            return bool(column)
+        if "[" in part or "]" in part:
+            return False
+        column = _unescape_column(part)
+        return bool(column)
+    for part in parts:
+        inner = part[1:-1].strip() if part.startswith("[") and part.endswith("]") and len(parts) == 2 else None
+        lowered = " ".join((inner if inner is not None else part).lower().split())
+        if lowered in ("#all", "#data", "#headers", "#totals", "#this row"):
+            if row_spec is not None:
+                return None
+            row_spec = {"#all": "all", "#data": "data", "#headers": "headers", "#totals": "totals", "#this row": "thisrow"}[lowered]
+        elif lowered == "@":
+            if row_spec is not None:
+                return None
+            row_spec = "thisrow"
+        elif part.startswith("@"):
+            if row_spec is not None or len(parts) != 1:
+                return None
+            row_spec = "thisrow"
+            rest = part[1:].strip()
+            if rest and not column_part(rest if rest.startswith("[") else f"[{rest}]"):
+                return None
+        elif not column_part(part):
+            return None
+    return row_spec or "data", column, column_end
+
+
 def normalize_workbook(data: object) -> dict:  # noqa: PLR0912,PLR0915 — one branch per malformed shape; validation reads top-down
     if not isinstance(data, dict) or data.get("sangam_sheet") != 1:
         raise SpreadsheetError("This is not a Sangam spreadsheet workbook.")
@@ -1094,9 +1212,11 @@ def normalize_workbook(data: object) -> dict:  # noqa: PLR0912,PLR0915 — one b
     # older workbooks serialise exactly as before.
     names = _clean_names(data.get("names"),
                          [sheet["name"] for sheet in sheets])
+    tables = _clean_tables(data.get("tables"), sheets)
     return {"sangam_sheet": 1, "active": max(0, min(active, len(sheets) - 1)),
             "sheets": sheets,
-            **({"names": names} if names else {})}
+            **({"names": names} if names else {}),
+            **({"tables": tables} if tables else {})}
 
 
 def serialize_workbook(wb: dict) -> str:
@@ -1129,7 +1249,8 @@ def parse_workbook(content: str) -> dict:
 # a defined name, not Q1 plus junk. (TAX2024 is a cell.)
 _TOKEN_RE = re.compile(r"""
     \s*(?:
-      (?P<string>"(?:[^"]|"")*")
+      (?P<tableref>(?:[^\W\d_]|_)(?:[\w.]|[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])*\[(?:'[\[\]\#@',:]|[^\[\]]|\[(?:'[\[\]\#@',:]|[^\]])*\])*\]|\[@(?:'[\[\]\#@',:]|[^\[\]]|\[(?:'[\[\]\#@',:]|[^\]])*\])*\]|\[\[\#(?:'[\[\]\#@',:]|[^\[\]]|\[(?:'[\[\]\#@',:]|[^\]])*\])*\])
+    | (?P<string>"(?:[^"]|"")*")
     | (?P<sheet>'(?:[^']|'')+'!|(?:[^\W\d_]|_)(?:[\w.]|[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])*!)
     | (?P<colref>\$[A-Za-z]{1,3}(?![\w.$]))
     | (?P<rowref>\$\d{1,7}(?![\w.]))
@@ -1163,14 +1284,15 @@ def _tokenize(formula: str) -> list[tuple[str, str]]:
                 nkind = nxt.lastgroup or "op"
                 ntext = nxt.group(nkind)
                 ends = prev[0] in ("ref", "ident", "colref",
-                                   "rowref", "number") or \
+                                   "rowref", "number",
+                                   "tableref") or \
                     prev in (("op", ")"), ("op", "}"),
                              # P51B103-F: A1# A2:A3 — a spill
                              # reference ends a reference too.
                              ("op", "#"))
                 starts = nkind in ("ref", "sheet", "ident",
                                    "colref", "rowref",
-                                   "number") or (
+                                   "number", "tableref") or (
                     (nkind, ntext) == ("op", "(")
                     and prev[0] in ("ref",) or
                     (nkind, ntext) == ("op", "(")
@@ -1376,6 +1498,14 @@ class _Parser:
 
     def primary(self):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per primary form in the grammar
         kind, value = self.next()
+        if kind == "tableref":
+            # P51B104-F structured reference Sales[Qty] /
+            # Sales[@[Unit Price]] / unqualified [@Qty]; it
+            # read #VALUE! everywhere before.
+            if value.startswith("["):
+                return ("table", None, value[1:-1])
+            name, _, spec = value.partition("[")
+            return ("table", name, spec[:-1])
         if kind in ("colref", "rowref"):
             return self._whole_range(None, value, kind == "colref")
         if kind == "number":
@@ -3579,6 +3709,9 @@ class _Evaluator:
                 if entry.get("sheet") else None
             self._names[(scope, entry["name"].lower())] = entry
         self._visiting_names: set[tuple] = set()
+        # P51B104-F Excel tables by lower name.
+        self._tables = {t["name"].lower(): t for t in _clean_tables(
+            wb.get("tables"), wb["sheets"])}
         # LET variables (P32-OFFICE): a stack of lower-name ->
         # value frames; inner frames shadow outer ones and any
         # defined name of the same spelling.
@@ -3948,7 +4081,7 @@ class _Evaluator:
         kind = node[0]
         if kind in ("range", "range3d", "spill", "name",
                     "apply", "array", "isect", "union",
-                    "rangeof"):
+                    "rangeof", "table"):
             return True
         if kind == "unary":
             return self._could_spill(node[2])
@@ -4325,7 +4458,9 @@ class _Evaluator:
     def _range_aggregate(self, name: str, node, sheet_idx: int):  # noqa: PLR0911, PLR0912 — one branch per aggregate
         """SUM/AVERAGE/MIN/MAX/COUNT/COUNTA/AND/OR/CONCAT over one
         range argument, with exact plain-walk semantics."""
-        idx, r1, c1, r2, c2 = self._range_bounds(node, sheet_idx)
+        idx, r1, c1, r2, c2 = self._ref_bounds(node, sheet_idx) \
+            if node[0] in ("table", "name") else \
+            self._range_bounds(node, sheet_idx)
         if name in ("COUNT", "COUNTA"):
             # P51B87-F: COUNT ignores error cells in a
             # reference and COUNTA counts them (verified
@@ -4476,6 +4611,88 @@ class _Evaluator:
         return (idx, row, col, row + value.rows - 1,
                 col + value.cols - 1)
 
+    def _table_entry(self, name, sheet_idx):
+        if name is not None:
+            entry = self._tables.get(name.lower())
+            if entry is None:
+                raise _CellError("#REF!")
+            return entry
+        # Unqualified [@Qty]: the table on this sheet whose
+        # data rows hold the formula cell (Excel's calculated
+        # column); nowhere else is #VALUE!.
+        if self.current is not None:
+            row, col = self.current
+            for entry in self._tables.values():
+                if self.by_name[entry["sheet"].lower()] != sheet_idx:
+                    continue
+                r1, c1, r2, c2 = _range_bounds(entry["ref"])
+                data_r1 = r1 + (0 if entry.get("no_header") else 1)
+                data_r2 = r2 - (1 if entry.get("totals") else 0)
+                if data_r1 <= row <= data_r2 and c1 <= col <= c2:
+                    return entry
+        raise _CellError("#VALUE!")
+
+    def _table_bounds(self, name, spec, sheet_idx):
+        """(sheet, r1, c1, r2, c2) a structured reference
+        points at (P51B104-F). spec None is the bare table
+        name: Excel's data body (LibreOffice reads the whole
+        table there — verified SUM/ROWS with a totals row —
+        Excel wins, as the file format is Excel's). Unknown
+        table/column, a totals/headers row the table does
+        not have, and an empty data body are #REF!; @ this
+        row outside the data rows is #VALUE!."""
+        entry = self._table_entry(name, sheet_idx)
+        idx = self.by_name[entry["sheet"].lower()]
+        r1, c1, r2, c2 = _range_bounds(entry["ref"])
+        header = 0 if entry.get("no_header") else 1
+        totals = 1 if entry.get("totals") else 0
+        if spec is None:
+            row_spec, column, column_end = "data", None, None
+        else:
+            parsed = _parse_table_spec(spec)
+            if parsed is None:
+                raise _CellError("#REF!")
+            row_spec, column, column_end = parsed
+        if row_spec == "all":
+            rows = (r1, r2)
+        elif row_spec == "headers":
+            if not header:
+                raise _CellError("#REF!")
+            rows = (r1, r1)
+        elif row_spec == "totals":
+            if not totals:
+                raise _CellError("#REF!")
+            rows = (r2, r2)
+        elif row_spec == "thisrow":
+            if self.current is None or not (
+                    r1 + header <= self.current[0] <= r2 - totals):
+                raise _CellError("#VALUE!")
+            rows = (self.current[0], self.current[0])
+        else:
+            rows = (r1 + header, r2 - totals)
+        if rows[0] > rows[1]:
+            raise _CellError("#REF!")
+        if column is None:
+            cols = (c1, c2)
+        else:
+            lowered = [name_.lower() for name_ in entry["columns"]]
+            def find(text):
+                if text.lower() not in lowered:
+                    raise _CellError("#REF!")
+                return c1 + lowered.index(text.lower())
+            first = find(column)
+            last = find(column_end) if column_end else first
+            cols = (min(first, last), max(first, last))
+        if (rows[1] - rows[0] + 1) * (cols[1] - cols[0] + 1) > MAX_RANGE_CELLS:
+            raise _CellError("#VALUE!")
+        return idx, rows[0], cols[0], rows[1], cols[1]
+
+    def _is_table_name(self, node, sheet_idx):
+        return node[0] == "name" and node[1] is None and not any(
+            node[2].lower() in frame for frame in self._let_env) and \
+            node[2].lower() in self._tables and \
+            self._name_entry(None, node[2], sheet_idx)[1] is None
+
     def node(self, node, sheet_idx: int):  # noqa: PLR0911,PLR0912,PLR0915 — one return per node kind
         kind = node[0]
         if kind == "error":
@@ -4484,7 +4701,19 @@ class _Evaluator:
             return _guard(node[1])
         if kind == "ref":
             return self.cell_value(self.sheet_index(node[1], sheet_idx), node[2])
+        if kind == "table":
+            idx, r1, c1, r2, c2 = self._table_bounds(
+                node[1], node[2], sheet_idx)
+            return self.node(
+                ("range", self.wb["sheets"][idx]["name"],
+                 make_ref(r1, c1), make_ref(r2, c2)), sheet_idx)
         if kind == "name":
+            if self._is_table_name(node, sheet_idx):
+                idx, r1, c1, r2, c2 = self._table_bounds(
+                    node[2], None, sheet_idx)
+                return self.node(
+                    ("range", self.wb["sheets"][idx]["name"],
+                     make_ref(r1, c1), make_ref(r2, c2)), sheet_idx)
             # LET variable or defined name (P32-OFFICE).
             return self._name_value(node[1], node[2], sheet_idx)
         if kind == "array":
@@ -4841,7 +5070,7 @@ class _Evaluator:
                 idx = self.sheet_index(node[1], sheet_idx)
                 return [[self._cell_or_error(idx, node[2])]]
             return [[self.node(node, sheet_idx)]]
-        if tolerant and node[0] in ("name", "spill"):
+        if tolerant and node[0] in ("name", "spill", "table"):
             self._tolerant += 1
             try:
                 value = self.node(node, sheet_idx)
@@ -4862,9 +5091,13 @@ class _Evaluator:
         """SUMIF/AVERAGEIF sum range: Excel reads it at the
         criteria range's size from its top-left corner, even
         when the written range is smaller."""
-        if node[0] in ("range", "ref"):
+        if node[0] in ("range", "ref", "table") or \
+                self._is_table_name(node, sheet_idx):
             if node[0] == "range":
                 idx, r1, c1, _r2, _c2 = self._range_bounds(
+                    node, sheet_idx)
+            elif node[0] == "table" or node[0] == "name":
+                idx, r1, c1, _r2, _c2 = self._ref_bounds(
                     node, sheet_idx)
             else:
                 idx = self.sheet_index(node[1], sheet_idx)
@@ -4946,7 +5179,7 @@ class _Evaluator:
         direct scalars, and a pick with no intersecting
         cell stays a formula #VALUE!, never swallowed)."""
         if node[0] in ("ref", "range", "range3d", "name",
-                       "spill", "rangeof"):
+                       "spill", "rangeof", "table"):
             return True
         operand = None
         if node[0] == "implicit":
@@ -5243,7 +5476,8 @@ class _Evaluator:
             return max(nums) if name == "MAXA" else min(nums)
         if name in ("SUM", "AVERAGE", "MIN", "MAX", "COUNT", "COUNTA",
                     "AND", "OR", "CONCAT") \
-                and len(args) == 1 and args[0][0] == "range":
+                and len(args) == 1 and (args[0][0] in ("range", "table")
+                                        or self._is_table_name(args[0], sheet_idx)):
             return self._range_aggregate(name, args[0], sheet_idx)
         if name in ("SUM", "AVERAGE", "MIN", "MAX", "COUNT", "COUNTA"):
             if name == "COUNTA":
@@ -5743,6 +5977,8 @@ class _Evaluator:
             return idx, row, col, row, col
         if node[0] == "range":
             return self._range_bounds(node, sheet_idx)
+        if node[0] == "table":
+            return self._table_bounds(node[1], node[2], sheet_idx)
         if node[0] == "spill":
             # P51B103-F: a spill reference points at its
             # footprint cells (ROW/ISREF/OFFSET/… of A1#).
@@ -5791,6 +6027,9 @@ class _Evaluator:
             scope, entry = self._name_entry(
                 node[1], node[2], sheet_idx)
             if entry is None:
+                if self._is_table_name(node, sheet_idx):
+                    return self._table_bounds(
+                        node[2], None, sheet_idx)
                 raise _CellError("#NAME?")
             context = scope if scope is not None else sheet_idx
             key = (scope, node[2].lower())
@@ -5870,6 +6109,16 @@ class _Evaluator:
         text = _to_text(self.scalar(args[0], sheet_idx)).strip()
         a1 = _to_bool(self.scalar(args[1], sheet_idx)) \
             if len(args) == 2 else True
+        # INDIRECT("Sales[Qty]") (P51B104-F): a structured
+        # reference, before the bracket refusal below.
+        table_match = re.fullmatch(
+            r"([^\W\d_][\w.]*)\[(.*)\]", text, re.DOTALL) \
+            if a1 else None
+        if table_match and table_match.group(1).lower() \
+                in self._tables:
+            return self._table_bounds(
+                table_match.group(1), table_match.group(2),
+                sheet_idx)
         # Another file, a URL or a path is never opened.
         if not text or any(mark in text
                            for mark in ("[", "]", "://", "\\")):
@@ -9363,7 +9612,8 @@ class _Evaluator:
                             and 1 <= col <= MAX_COLS):
                         raise _CellError("#REF!")
                     bounds = (idx, row, col, row, col)
-                elif node[0] == "name" or (
+                elif node[0] in ("name", "table", "isect",
+                                 "rangeof", "spill") or (
                         node[0] == "call" and node[1] in (
                             "OFFSET", "INDIRECT", "INDEX")):
                     try:
@@ -17667,6 +17917,81 @@ _XLWS_FUNCTIONS = frozenset({
 })
 
 
+def _structured_to_plain(raw: str, wb: dict, sheet_idx: int,  # noqa: PLR0912 — one branch per token shape
+                         current=None) -> str:
+    """Structured references as plain ranges (P51B104-F):
+    ODS has no structured spelling LibreOffice calculates
+    (verified Err:508), and LibreOffice's own ODS save
+    writes Sales[Qty] as [$Sheet1.$B$2:.$B$4] and @ this-row
+    forms mangled — Sangam writes the plain range, with @
+    resolved to this row's cell. Unknown tables/columns
+    stay as written (cached value still rides)."""
+    if not wb.get("tables") or not raw.startswith("="):
+        return raw
+    try:
+        tokens = [t for t in _tokenize(raw[1:]) if t[0] != "end"]
+    except _CellError:
+        return raw
+    ev = _Evaluator(wb)
+    ev.current = current
+    out, changed = [], False
+    for i, (kind, text) in enumerate(tokens):
+        node = None
+        if kind == "tableref":
+            if text.startswith("["):
+                node = (None, text[1:-1])
+            else:
+                name, _, spec = text.partition("[")
+                node = (name, spec[:-1])
+        elif kind == "ident" and text.lower() in ev._tables \
+                and (i + 1 >= len(tokens)
+                     or tokens[i + 1] != ("op", "(")) \
+                and (i == 0 or tokens[i - 1][0] != "sheet") \
+                and ev._name_entry(None, text, sheet_idx)[1] is None:
+            node = (text, None)
+        if kind == "string":
+            # INDIRECT("Sales[Qty]") rides ODS as the plain
+            # range string LibreOffice can read.
+            inner = text[1:-1].replace('""', '"')
+            match = re.fullmatch(
+                r"([^\W\d_][\w.]*)\[(.*)\]", inner, re.DOTALL)
+            if match and match.group(1).lower() in ev._tables:
+                try:
+                    idx, r1, c1, r2, c2 = ev._table_bounds(
+                        match.group(1), match.group(2), sheet_idx)
+                except _CellError:
+                    pass
+                else:
+                    sheet = wb["sheets"][idx]["name"]
+                    plain = (f"{_quote_sheet_name(sheet)}!"
+                             f"${col_to_letters(c1)}${r1}")
+                    if (r1, c1) != (r2, c2):
+                        plain += f":${col_to_letters(c2)}${r2}"
+                    out.append('"' + plain.replace('"', '""') + '"')
+                    changed = True
+                    continue
+        if node is None:
+            out.append(text)
+            continue
+        try:
+            idx, r1, c1, r2, c2 = ev._table_bounds(
+                node[0], node[1], sheet_idx)
+        except _CellError as exc:
+            # Unknown table/column rides ODS as its error
+            # literal, not a mangled structured spelling
+            # that re-imports as a different error.
+            out.append(exc.code)
+            changed = True
+            continue
+        sheet = wb["sheets"][idx]["name"]
+        start = f"${col_to_letters(c1)}${r1}"
+        end = f"${col_to_letters(c2)}${r2}"
+        out.append(f"{_quote_sheet_name(sheet)}!{start}"
+                   + (f":{end}" if (r1, c1) != (r2, c2) else ""))
+        changed = True
+    return "=" + "".join(out) if changed else raw
+
+
 def _xlsx_formula(raw: str) -> str:  # noqa: PLR0915 — binder, value and body scopes in one pass
     """A formula in Excel's stored spelling (P30/P35-OFFICE).
 
@@ -17986,13 +18311,32 @@ def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915,PLR0912 — cells, freeze, 
             elif chart["kind"] != "pie":
                 xl_chart.legend = None
             ws.add_chart(xl_chart, f"A{max_row + 2 + n * 16}")
+    # P51B104-F: Excel tables back into Excel's own shape
+    # (tableParts + xl/tables/*.xml via openpyxl), so
+    # structured references calculate in Excel/LibreOffice
+    # instead of pointing at a table that is not there.
+    from openpyxl.workbook.defined_name import DefinedName  # noqa: PLC0415
+    from openpyxl.worksheet.table import (  # noqa: PLC0415
+        Table, TableColumn, TableStyleInfo)
     # P32-OFFICE: defined names back into Excel's own shapes —
     # workbook names on the book, sheet-local names on their
     # sheet. A name whose expression cannot ride is named in
     # the export note, never written broken.
-    from openpyxl.workbook.defined_name import DefinedName  # noqa: PLC0415
     sheet_pos = {sheet["name"].lower(): i
                  for i, sheet in enumerate(wb["sheets"])}
+    for entry in wb.get("tables") or []:
+        table = Table(displayName=entry["name"],
+                      ref=entry["ref"])
+        table.headerRowCount = 0 if entry.get("no_header") else 1
+        table.totalsRowCount = 1 if entry.get("totals") else 0
+        table.tableColumns = [
+            TableColumn(id=i + 1, name=xml_safe(name))
+            for i, name in enumerate(entry["columns"])]
+        table.tableStyleInfo = TableStyleInfo(
+            name="TableStyleMedium9", showRowStripes=True)
+        with contextlib.suppress(Exception):
+            worksheets[sheet_pos[entry["sheet"].lower()]] \
+                .add_table(table)
     for entry in wb.get("names") or []:
         if not _name_exportable(entry["ref"]):
             continue
@@ -19058,8 +19402,34 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
     for ws, sheet in zip(book.worksheets, sheets, strict=True):
         with contextlib.suppress(Exception):
             collect(ws.defined_names, sheet["name"])
+    # P51B104-F: Excel tables (tableParts) — dropped before,
+    # so every structured reference read #VALUE! on import.
+    tables = []
+    for ws, sheet in zip(book.worksheets, sheets, strict=True):
+        raw_tables = getattr(ws, "tables", None)
+        values = []
+        with contextlib.suppress(Exception):
+            values = list(raw_tables.values()) \
+                if hasattr(raw_tables, "values") else \
+                list(raw_tables or [])
+        for table in values:
+            columns = [str(getattr(col, "name", "") or "")
+                       for col in getattr(
+                           table, "tableColumns", None) or []]
+            entry = {"name": str(getattr(
+                         table, "displayName", None)
+                         or getattr(table, "name", "") or ""),
+                     "sheet": sheet["name"],
+                     "ref": str(getattr(table, "ref", "") or ""),
+                     "columns": columns}
+            if getattr(table, "totalsRowCount", 0):
+                entry["totals"] = True
+            if getattr(table, "headerRowCount", 1) == 0:
+                entry["no_header"] = True
+            tables.append(entry)
     return _finish_imported_charts(
-        {"sangam_sheet": 1, "sheets": sheets, "names": names})
+        {"sangam_sheet": 1, "sheets": sheets, "names": names,
+         "tables": tables})
 
 
 def _ods_local(tag: object) -> str:
@@ -20258,8 +20628,32 @@ def import_ods(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — cells, filter,
                 [s["name"] for s in sheets], names)
             if resolved is not None:
                 rule["values"] = [resolved]
+    # P51B104-F: a named database range is how LibreOffice
+    # carries an Excel table in ODS (verified: Sales over
+    # Sheet1.A1:C5); header/totals are not distinguished
+    # there, so the first row reads as the header.
+    tables = []
+    for node in container:
+        if _ods_local(node.tag) != "database-ranges":
+            continue
+        for range_el in node:
+            if _ods_local(range_el.tag) != "database-range":
+                continue
+            name = _ods_attr(range_el, "name").strip()
+            if not name or name.startswith("__Anonymous"):
+                continue
+            if any(_ods_local(n.tag) == "filter-condition"
+                   for n in range_el.iter()):
+                continue
+            target = _parse_ods_range(
+                _ods_attr(range_el, "target-range-address"))
+            if target is None:
+                continue
+            tables.append({"name": name, "sheet": target[0],
+                           "ref": f"{target[1]}:{target[2]}"})
     return _finish_imported_charts(
-        {"sangam_sheet": 1, "sheets": sheets, "names": names})
+        {"sangam_sheet": 1, "sheets": sheets, "names": names,
+         "tables": tables})
 
 
 def _is_ods(data: bytes) -> bool:
@@ -21236,7 +21630,11 @@ def _ods_name_xml(entry: dict, wb: dict, esc_attr) -> str | None:
                 f'table:base-cell-address="{esc_attr(base)}" '
                 f'table:cell-range-address="{esc_attr(address)}"'
                 f'{hidden}/>')
-    converted = excel_formula_to_odf("=" + entry["ref"])
+    plain = _structured_to_plain(
+        "=" + entry["ref"], wb,
+        next((i for i, sh in enumerate(wb["sheets"])
+              if sh["name"] == entry.get("sheet")), 0))
+    converted = excel_formula_to_odf(plain)
     if converted is None:
         return None
     sheet = entry.get("sheet") or first_sheet
@@ -21522,7 +21920,9 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
                           + validation_at[(row, col)] + '"')
             maps = tuple(conditional_at.get((row, col), []))
             put_cell(row, col, _ods_cell_xml(
-                xml_safe(cell["v"]), fmt, sheet_values.get(ref),
+                xml_safe(_structured_to_plain(
+                    cell["v"], wb, sheet_idx, (row, col))),
+                fmt, sheet_values.get(ref),
                 cell_style(fmt, row == 1, maps),
                 cell.get("link"), cell.get("note"), extra))
         for (row, col), area in merge_top.items():
@@ -21689,6 +22089,16 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
                 + conditions
                 + "</table:filter-and></table:filter>"
                 "</table:database-range>")
+        for entry in wb.get("tables") or []:
+            if entry["sheet"] != sheet["name"]:
+                continue
+            r1, c1, r2, c2 = _range_bounds(entry["ref"])
+            target = _ods_range_address(
+                sheet["name"], make_ref(r1, c1), make_ref(r2, c2))
+            database_ranges.append(
+                '<table:database-range '
+                f'table:name="{esc_attr(entry["name"])}" '
+                f'table:target-range-address="{esc_attr(target)}"/>')
         freeze_rows, freeze_cols = sheet["freeze_rows"], sheet["freeze_cols"]
         if freeze_rows or freeze_cols:
             settings.append(

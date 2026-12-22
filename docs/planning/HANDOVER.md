@@ -1,12 +1,17 @@
 # Sangam — complete handover
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches
-19–22 (agent F), swarm H, batches 26–103 (agent F)
-at base HEAD `5d4e4e79c` (branch `integration/full-program`,
-3,826 commits, batches 1–102 merged, 4 lanes (A/D/F/G)
-incl. REQ-B E1–G6 re-audit, natural image-edit forms,
-phone QR pairing plain states, sheet `@` implicit
-intersection and verification chunk 10;
+19–22 (agent F), swarm H, batches 26–104 (agent F)
+at base HEAD `44af66385` (branch `integration/full-program`,
+3,834 commits, batches 1–103 merged, 4 lanes (A/C/F/G)
+incl. REQ-B H–J final re-audit, Create/Document/
+Sheet/Design plain states, sheet spill `A1#`
+reference and verification chunk 11;
+batch 102 seam was `5d4e4e79c`, 3,826 commits, batches
+1–102 merged, 4 lanes (A/D/F/G) incl. REQ-B E1–G6
+re-audit, natural image-edit forms, phone QR pairing
+plain states, sheet `@` implicit intersection and
+verification chunk 10;
 batch 101 seam was `80409d213`, 3,818 commits, batches
 1–101 merged, 5 lanes (A/B/C/D/G) incl. first-load
 reclaim to 449,082 B gz, REQ-B C1–D6 re-audit,
@@ -79,6 +84,11 @@ ZIP delivered 2026-12-21 ~21:51 IST; owner testing until
 from 18:00 IST; the earlier gate was NO ZIP until near deadline
 after proof — that gate is superseded by the delivery, not
 deleted from history). No push without his fresh word.
+Batch 103: 4 lanes (A/C/F/G) merged; REQ-B H–J
+final re-audit (0/17/1), Create/Document/Sheet/
+Design plain states, sheet spill `A1#` reference,
+chunk 11 (134 passed); docs 1,005 MD (batch 104-F
+re-audit at base HEAD `44af66385`), 1,497 test files.
 Batch 102: 4 lanes (A/D/F/G) merged; REQ-B E1–G6
 re-audit (partial 14, H–J 18 owe), natural image-edit
 forms local, phone QR pairing plain states, sheet `@`
@@ -234,7 +244,7 @@ Consequences that shape every decision:
   at writing). The 4 Partials stay Partial honestly (§7).
 - Phases 15–50 complete; fix-and-perfect rounds 1–50 complete;
   after-round-50 docs/cleanup/ZIP delivered; **Phase 51 in progress**
-  (batches 1–102 merged at `5d4e4e79c`; batches 1–101 merged at `80409d213`; batches 1–100 merged at `dca1e77e6`; batches 1–99 merged at `24bbb36f0`; batches 1–98 merged at `bec27168b`; batches 1–97 merged at `756aa264e`; batches 1–96 merged at `643df4018`; batches 1–95 merged at `94b454ebd`; batches 1–94 merged at `682ce6525`; batches 1–93 merged at `bf549b207`; batches 1–92 merged at `2375ee9b1`; batches 1–91 merged at `b1324c4f4`; batches 1–90 merged at `5d52a232d`; batches 1–89 merged at `393004369`; batches 1–88 merged at `ebcfc118a`; batches 1–87 merged at `ea9e06d54`; batches 1–86 merged at `281b83d12`; batches 1–85 merged at `37adf5bd9`; batches 1–84 merged at `fcf347155`; batches 1–83 merged at `51935757c`; batches 1–82 merged at `63fd6ed5e`; batches 1–81 merged at `9cde139c5`; batches 1–80 merged at `435923be9`; batches 1–79 merged at `b7c8160eb`; batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at
+  (batches 1–103 merged at `44af66385`; batches 1–102 merged at `5d4e4e79c`; batches 1–101 merged at `80409d213`; batches 1–100 merged at `dca1e77e6`; batches 1–99 merged at `24bbb36f0`; batches 1–98 merged at `bec27168b`; batches 1–97 merged at `756aa264e`; batches 1–96 merged at `643df4018`; batches 1–95 merged at `94b454ebd`; batches 1–94 merged at `682ce6525`; batches 1–93 merged at `bf549b207`; batches 1–92 merged at `2375ee9b1`; batches 1–91 merged at `b1324c4f4`; batches 1–90 merged at `5d52a232d`; batches 1–89 merged at `393004369`; batches 1–88 merged at `ebcfc118a`; batches 1–87 merged at `ea9e06d54`; batches 1–86 merged at `281b83d12`; batches 1–85 merged at `37adf5bd9`; batches 1–84 merged at `fcf347155`; batches 1–83 merged at `51935757c`; batches 1–82 merged at `63fd6ed5e`; batches 1–81 merged at `9cde139c5`; batches 1–80 merged at `435923be9`; batches 1–79 merged at `b7c8160eb`; batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at
   `f3e50793a` was the delivered ZIP head; batch 23 seam `d16ddb54`,
   hang fix `7e9753a6`, batch 25 `d058663a` tiny-model anti-loop
   snake fix + auth-first shortcut gate, batches 26–76 A–G depth
@@ -271,23 +281,25 @@ Consequences that shape every decision:
   453,332 / 455,000, 1,668 B headroom; batch 78:
   453,157 / 455,000, 1,843 B headroom; batch 77: 453,231 /
   455,000, 1,769 B headroom), 1,354
-  `/api` routes (README/ARCHITECTURE §13.2). Test files 1,494 at
-  base HEAD (batch 103-F count; 1,491 at batch 102-F;
+  `/api` routes (README/ARCHITECTURE §13.2). Test files 1,497 at
+  base HEAD (batch 104-F count; 1,494 at batch 103-F;
+  1,491 at batch 102-F;
   1,487 at batch 100 seam;
   1,482 at batch 99 seam; 1,478 at batch 98 seam;
   1,473 at batch 97 seam;
   1,471 at batch 96 seam;
   1,468 at batch 95 seam, the batch 96-F count;
   1,464 at batch 95; 1,460 at batch 94; 1,457 at batch 93; 1,453 at batch 92; 1,448 at batch 91).
-  Markdown 1,001 tracked at base HEAD (batch 103-F
-  re-audit; 997 at batch 102-F re-audit;
+  Markdown 1,005 tracked at base HEAD (batch 104-F
+  re-audit; 1,001 at batch 103-F re-audit;
+  997 at batch 102-F re-audit;
   992 at batch 100 seam; 986 at batch 99 seam, the
   batch 100-F re-audit; 982 after batch 99-F record;
   981 at batch 98 seam, the
   batch 99-F re-audit; 976 after batch 98-F record; 975
   at batch 97 seam; 972 at batch 96 seam; 968 at batch
   95 seam, the batch 96-F re-audit; 963 at batch 95-F;
-  this batch's record makes 1,002).
+  this batch's record makes 1,006).
   Suite evidence is delta-verified/reconciled, never a single green
   full run (split-run artifacts in this VM) — state it that way.
 - Desktop/frozen proof **landed in batch 21**: agent D, blocked by
