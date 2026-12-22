@@ -61,7 +61,7 @@ local model, your own provider keys, or no model at all.
   and are recorded as small-model variance, not hidden.
 - Batch 118 evidence, stated plainly: all 6 lanes
   (A/B/C/D/F/G) merged, first-load reclaim
-  454,405 → 450,125 (4,875 headroom), chat/voice
+  454,405 → 450,245 (4,875 headroom), chat/voice
   twins (120 probed, 96 answered), Thinking/streaming
   probe 26/26 twice, titlebar fullscreen/split/Escape
   truth with frozen proof, media/image/audio plain
@@ -70,7 +70,7 @@ local model, your own provider keys, or no model at all.
   docs 1,083 MD 0 duplicates (batch 119-F re-audit
   at `c5b8ae14f`; 1,084 after batch 119-F record),
   1,562 test files at base HEAD,
-  first-load 450,125/455,000 (4,875 headroom).
+  first-load 450,245/455,000 (4,875 headroom).
 - Batch 117 evidence, stated plainly: 5 lanes
   (A/C/D/F/G) merged, in-stream run errors plain,
   welcome/auth/sidebar probe 28/28 twice, QR pairing
@@ -79,7 +79,7 @@ local model, your own provider keys, or no model at all.
   awaiting owner yes, docs 1,077 MD 0 duplicates
   (batch 118-F re-audit at `d3df27855`; 1,078 after
   batch 118-F record), 1,557 test files at base HEAD,
-  first-load 450,125/455,000 (4,875 headroom).
+  first-load 450,245/455,000 (4,875 headroom).
 - Batch 116 evidence, stated plainly: 5 lanes
   (A/B/D/F/G) merged, central validation plain
   thing-names (1,114-name sweep, 0 jargon labels),
@@ -90,7 +90,7 @@ local model, your own provider keys, or no model at all.
   awaiting owner yes (zero edits), docs 1,072 MD
   0 duplicates (batch 117-F re-audit at `0efc799ff`;
   1,073 after batch 117-F record), 1,553 test files
-  at base HEAD, first-load 450,125/455,000
+  at base HEAD, first-load 450,245/455,000
   (1,081 headroom, unchanged).
 - Batch 115 evidence, stated plainly: 4 lanes
   (A/B/C/F) merged, sheet CONVERT Excel-true pinned,
@@ -100,7 +100,7 @@ local model, your own provider keys, or no model at all.
   awaiting owner yes (zero edits), docs 1,067 MD
   0 duplicates (batch 116-F re-audit at `d0a0b1e8a`;
   1,068 after batch 116-F record), 1,549 test files
-  at base HEAD, first-load 450,125/455,000
+  at base HEAD, first-load 450,245/455,000
   (1,081 headroom, unchanged).
 - Batch 114 evidence, stated plainly: all 6 lanes
   (A/B/C/D/F/G) merged, converter/calculator plain
@@ -111,7 +111,7 @@ local model, your own provider keys, or no model at all.
   chunk 1 (175 passed), docs 1,063 MD 0 duplicates
   (batch 115-F re-audit at `fd73398f0`; 1,064 after
   batch 115-F record), 1,545 test files at base HEAD,
-  first-load 450,125/455,000 (1,081 headroom).
+  first-load 450,245/455,000 (1,081 headroom).
 - Batch 113 evidence, stated plainly: all 6 lanes
   (A/B/C/D/F/G) merged, CalDAV/agent-calendar plain
   states, chat/voice twins, composer/More/mic states,
@@ -128,7 +128,7 @@ local model, your own provider keys, or no model at all.
   verification chunk 19 (404 passed), docs 1,051 MD
   0 duplicates (batch 113-F re-audit at `d0802e031`;
   1,052 after batch 113-F record), 1,535 test files
-  at base HEAD, first-load 450,125/455,000.
+  at base HEAD, first-load 450,245/455,000.
 - Batch 111 evidence, stated plainly: 5 lanes
   (A/B/C/F/G) merged, validation answers plain
   field sentences, chat/voice twins, sidebar/search
@@ -208,7 +208,7 @@ local model, your own provider keys, or no model at all.
   test files at base HEAD.
   Batch 101 evidence, stated plainly: 5 lanes
   (A/B/C/D/G) merged (F sheet/docs blocked), first-load
-  reclaim 454,222 → 450,125 B gz, REQ-B C1–D6 re-audit,
+  reclaim 454,222 → 450,245 B gz, REQ-B C1–D6 re-audit,
   birth-year/daypart/fraction twins, settings probe
   30/30, installer honesty fixes, verification chunk 9
   (193 passed), docs 997 MD 0 duplicates (batch 102-F

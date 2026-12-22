@@ -1,5 +1,6 @@
 # Sangam changelog
 
+- P51B119: join parity display==saved, code Copy/Run plain, installer preserved/pin truth, sheet garbage refused, fix chunk5; B blocked awaiting owner yes.
 - P51B118: first-load reclaim 450,125, chat/voice didi root, Thinking Continue in place, titlebar truth, media garbage refused, fix chunk4; all lanes done.
 - P51B117: run-stream plain errors, welcome reset re-arm, QR approval/cert truth, workflow runtime plain, fix chunk3; B blocked awaiting owner yes.
 - P51B116: validation plain names, chat/voice bhaiya root, start second-launch truth, design/code-agent plain states, fix chunk2; C blocked awaiting owner yes.
