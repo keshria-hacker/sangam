@@ -666,6 +666,14 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; 
 .voice-caption[hidden]{display:none;}
 .voice-caption-text{flex:1; min-width:min(100%, 220px); font-size:var(--text-sm); color:var(--text-primary); overflow-wrap:anywhere;}
 .voice-caption-actions{display:flex; gap:var(--space-2); flex-wrap:wrap;}
+/* P51B109-C: dictation hearing line, same quiet surface as the
+   voice caption; capped so a long take never grows the composer. */
+.dict-caption{margin:var(--space-2) 0;padding:var(--space-3) var(--space-4);
+  background:var(--bg-surface);border:1px solid var(--border-soft);
+  border-radius:var(--radius-sm);font-size:var(--text-sm);
+  color:var(--text-secondary);overflow-wrap:anywhere;
+  max-height:4.5em;overflow-y:auto;}
+.dict-caption[hidden]{display:none;}
 .toggle-pill.toggle-on{border-color:var(--accent); color:var(--text-primary);}
 .agent-steps{display:flex; flex-direction:column; gap:var(--space-4); margin:var(--space-4) 0;}
 /* FIX41-D: run output sits transparent on the background (owner

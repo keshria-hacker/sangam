@@ -6380,19 +6380,29 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           // FIX16-UI: anchor to the trigger on desktop (it opened
           // ~290px away at the composer's right edge); phones keep
           // the right-edge sheet; resize re-runs this.
-          if (window.innerWidth >= 641 && more.offsetParent) {
+          if (more.offsetParent) {
             const hostRect = more.offsetParent.getBoundingClientRect();
-            const maxLeft = Math.max(0,
-              hostRect.width - more.offsetWidth);
-            const left = Math.min(maxLeft,
-              Math.max(0, btnRect.left - hostRect.left));
-            more.style.left = `${left}px`;
-            more.style.right = 'auto';
             const composer = more.closest('.composer');
+            // P51B109-C: phones kept the CSS bottom (above the
+            // controls row), so the panel covered the textarea
+            // and the typed draft (390px: panel bottom 777,
+            // composer top 734). Anchor above the whole composer
+            // at every width; only the left anchor is desktop's.
             more.style.bottom = composer
               ? `${hostRect.top - composer.getBoundingClientRect().top
                   + hostRect.height + 8}px`
               : '';
+            if (window.innerWidth >= 641) {
+              const maxLeft = Math.max(0,
+                hostRect.width - more.offsetWidth);
+              const left = Math.min(maxLeft,
+                Math.max(0, btnRect.left - hostRect.left));
+              more.style.left = `${left}px`;
+              more.style.right = 'auto';
+            } else {
+              more.style.left = '';
+              more.style.right = '';
+            }
           } else {
             more.style.left = '';
             more.style.right = '';

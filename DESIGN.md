@@ -274,7 +274,13 @@ theme now restores that whole look including background artwork —
 never the user's background image link) and card text wraps inside
 its card and empty states carry their one action (P51-D), and the
 details/inspector panel width is the user's
-(240–560px, UI33; phones still stack it full-width); verify in a
+(240–560px, UI33; phones still stack it full-width); dictation shows the words being heard in the composer (not only
+in a voice conversation), the mic toggle exposes its pressed
+state from rest, cancelling dictation returns focus to the mic,
+browser microphone errors name their fix, the composer More
+panel floats above the whole composer on phones too (never over
+the typed draft), and boot never reopens a draft chat over words
+already typed while it loaded (P51B109-C); verify in a
 real browser at desktop and mobile widths, empty and data-filled.
 
 Do not: add sidebar destinations; copy another product's look, name,

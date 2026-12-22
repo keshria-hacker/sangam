@@ -569,8 +569,16 @@ export async function startApplication() {
       const reopenChat = rememberedChat
         || (draftChat && getChats().some((c) => c.id === draftChat)
           ? draftChat : null);
-      if (reopenChat) await openDefaultChatConversation(reopenChat);
-      else await chatStartNewChat({ preserveDraft: true });
+      // P51B109-C: words typed (or a new-chat draft restored)
+      // while boot was still loading vanished from view when
+      // boot then reopened the draft chat over them. The saved
+      // draft stays in its chat; never yank the composer away
+      // from words already in it. Explicit #chat= links above
+      // still open what they name.
+      const wordsInBox = elements.messageInput?.value?.trim();
+      if (reopenChat && !wordsInBox) {
+        await openDefaultChatConversation(reopenChat);
+      } else await chatStartNewChat({ preserveDraft: true });
     }
     // P8-CHAT-1 URL params: ?chat=<id> opens a chat, ?model=<id>
     // selects a model, ?prompt=<text> prefills the composer (sent only
