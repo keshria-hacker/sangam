@@ -125,7 +125,21 @@ function markDone() {
 
 function dismissSetup() {
   try { localStorage.setItem(DISMISSED_KEY, '1'); } catch {}
+  // P51B97-C: dismissing the banner removes the button that had
+  // focus, dropping a keyboard user to <body>. Land where the
+  // skip path lands: the chat welcome heading.
+  const banner = document.getElementById('setupBanner');
+  const hadFocus = Boolean(banner?.contains(document.activeElement));
   removeSetup();
+  if (hadFocus) {
+    const welcome = document.querySelector('#welcomeScreen:not(.hidden) h1');
+    if (welcome) {
+      welcome.tabIndex = -1;
+      welcome.focus({ preventScroll: true });
+    } else {
+      document.getElementById('messageInput')?.focus({ preventScroll: true });
+    }
+  }
 }
 
 function showBanner() {
