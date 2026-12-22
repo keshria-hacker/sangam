@@ -24,6 +24,16 @@ class SangamError(RuntimeError):
         self.body = body
 
 
+def _unreachable(base_url: str, exc: BaseException) -> SangamError:
+    # P51B105-A (REQ-F2): one stable error shape for "Sangam is not
+    # reachable" on every route — the gateway path already did this,
+    # the /api/v1 + /health paths leaked a raw URLError traceback
+    # through the CLI instead of naming the next step.
+    reason = getattr(exc, "reason", exc)
+    return SangamError(0, f"Cannot reach Sangam at {base_url}: "
+                          f"{reason}. Is it running?")
+
+
 class SangamClient:
     def __init__(self, base_url: str | None = None, token: str | None = None):
         self.base_url = (base_url or os.environ.get("SANGAM_URL", "http://127.0.0.1:8001")).rstrip("/")
@@ -42,12 +52,19 @@ class SangamClient:
                 return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as exc:
             raise SangamError(exc.code, exc.read().decode()) from None
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise _unreachable(self.base_url, exc) from None
 
     def health(self) -> dict:
         # /health is outside /api/v1, so call it directly.
         req = urllib.request.Request(f"{self.base_url}/health")
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            return json.loads(resp.read().decode())
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return json.loads(resp.read().decode())
+        except urllib.error.HTTPError as exc:
+            raise SangamError(exc.code, exc.read().decode()) from None
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise _unreachable(self.base_url, exc) from None
 
     def list_workflows(self) -> list:
         return self._request("GET", "/workflows").get("workflows", [])

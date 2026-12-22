@@ -15,6 +15,8 @@ extracts the *verification technique* as toolkit requirements — it does not
 propose rewriting Sangam, or any whole app inside Sangam, in Rust.
 
 > **Phase 51 status addendum (2026-12-17):** 94 tools / 1,352 routes / 30 feature tabs; counts 729/4/0; owner retest pending; phases stopped for now — fix-and-perfect only.
+>
+> **Re-audited 2026-12-22 (B105, base `43819186e`):** counts unchanged, **have 0, partial 11, missing 9**. The record/replay/waiver technique lives in Sangam's test + waiver practice; no Rust port exists, Python/JavaScript base stands, and no speed claim is made from this reference. Shadow mode, held-out fuzz proof, fallback accounting and the Jarvis 'make it faster and prove it' surface remain Missing. Owner retest is the real proof; dated audit below kept as history.
 
 > **Phase 50 status addendum (2026-12-17, P51-DOCS):** Toolkit technique only; no Phase 50 batch ported code by this method or reopened Sangam's Python/JS base. Measured Phase 50 close shape: 90 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 180 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 44 pushed `805c5ee4`, Phase 45–50 local only. Current landed status is the build order in `README.md` in this folder; the audit and Phase 49 addendum below are kept as dated history, not rewritten.
 >

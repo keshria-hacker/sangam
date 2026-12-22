@@ -63,7 +63,18 @@ def cmd_workflows_list(args) -> int:
 
 
 def cmd_workflows_run(args) -> int:
-    data = json.loads(args.input) if args.input else {}
+    # P51B105-A (REQ-F2): bad --input is a plain error naming the
+    # fix, never a JSONDecodeError traceback.
+    try:
+        data = json.loads(args.input) if args.input else {}
+    except ValueError as exc:
+        print(f"Error: --input must be JSON, for example "
+              f'\'{{"name": "Ada"}}\' ({exc}).', file=sys.stderr)
+        return 2
+    if not isinstance(data, dict):
+        print('Error: --input must be a JSON object, for example '
+              '\'{"name": "Ada"}\'.', file=sys.stderr)
+        return 2
     _print_json(_client(args).run_workflow(args.workflow_id, data, args.idempotency_key))
     return 0
 
@@ -515,33 +526,44 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--token", default=os.environ.get("SANGAM_TOKEN", ""))
     sub = p.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("health").set_defaults(func=cmd_health)
+    health = sub.add_parser("health")
+    health.add_argument("--json", action="store_true")
+    health.set_defaults(func=cmd_health)
 
     wf = sub.add_parser("workflows").add_subparsers(dest="wf_cmd", required=True)
-    wf.add_parser("list").set_defaults(func=cmd_workflows_list)
+    wf_list = wf.add_parser("list")
+    wf_list.add_argument("--json", action="store_true")
+    wf_list.set_defaults(func=cmd_workflows_list)
     run = wf.add_parser("run")
     run.add_argument("workflow_id")
     run.add_argument("--input", default="{}")
     run.add_argument("--idempotency-key", default=None)
+    run.add_argument("--json", action="store_true")
     run.set_defaults(func=cmd_workflows_run)
 
     kn = sub.add_parser("knowledge").add_subparsers(dest="kn_cmd", required=True)
     ret = kn.add_parser("retrieve")
     ret.add_argument("query")
     ret.add_argument("--top-k", type=int, default=5)
+    ret.add_argument("--json", action="store_true")
     ret.set_defaults(func=cmd_knowledge_retrieve)
 
     md = sub.add_parser("media").add_subparsers(dest="md_cmd", required=True)
-    md.add_parser("jobs").set_defaults(func=cmd_media_jobs)
+    jobs = md.add_parser("jobs")
+    jobs.add_argument("--json", action="store_true")
+    jobs.set_defaults(func=cmd_media_jobs)
     create = md.add_parser("create")
     create.add_argument("kind")
     create.add_argument("--text", default=None)
     create.add_argument("--prompt", default=None)
     create.add_argument("--media-id", default=None)
+    create.add_argument("--json", action="store_true")
     create.set_defaults(func=cmd_media_create)
 
     runs = sub.add_parser("runs").add_subparsers(dest="runs_cmd", required=True)
-    runs.add_parser("list").set_defaults(func=cmd_runs_list)
+    runs_list = runs.add_parser("list")
+    runs_list.add_argument("--json", action="store_true")
+    runs_list.set_defaults(func=cmd_runs_list)
 
     bk = sub.add_parser("backup")
     bk.add_argument("output")

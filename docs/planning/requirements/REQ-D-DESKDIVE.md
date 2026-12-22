@@ -5,6 +5,8 @@
 **Sangam status basis:** REQ-C audit (2026-12-17, HEAD at audit `4d7f0444`) + read-only spot checks of `browser_agent.py`, `agent_mcp.py`, `mcp/` in `~/workspace/sangam`.
 
 > **Phase 51 status addendum (2026-12-17):** 94 tools / 1,352 routes / 30 feature tabs; counts 729/4/0; owner retest pending; phases stopped for now — fix-and-perfect only.
+>
+> **Re-audited 2026-12-22 (B105, base `43819186e`):** counts unchanged, **0 Have · 13 Partial · 5 Missing**. Landed since the audit: desktop app/installer shape, voice = chat pipeline + instant no-model commands, per-mode egress table (`GET /voice/egress`), approval/stop/undo journal. Still honestly Missing/gated: OS screen capture (REQ-D-01), OS act (02), physical takeover (09), click-through HUD (13), fail-closed supervision (18) — no OS-control code was found in the probe and none is claimed; desktop pilot stays behind the safety design + owner decision. Owner Windows retest is the real proof; dated audit below kept as history.
 
 > **Phase 50 status addendum (2026-12-17, P51-DOCS):** No Phase 50 batch built desktop computer-use; it stays gated behind the safety design, internal surfaces and the desktop-app end stage. Measured Phase 50 close shape: 90 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 180 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 44 pushed `805c5ee4`, Phase 45–50 local only. Current landed status is the build order in `README.md` in this folder; the audit and Phase 49 addendum below are kept as dated history, not rewritten.
 >

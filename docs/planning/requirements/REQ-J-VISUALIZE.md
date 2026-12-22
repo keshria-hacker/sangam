@@ -5,6 +5,8 @@
 **Sangam status basis:** REQ-C audit (2026-12-17) + read-only spot checks of `isometric_figures.py`, `figure_artifact.js`, `render_check.py`, and the Learn feature files in `~/workspace/sangam`.
 
 > **Phase 51 status addendum (2026-12-17):** 94 tools / 1,352 routes / 30 feature tabs; counts 729/4/0; owner retest pending; phases stopped for now — fix-and-perfect only.
+>
+> **Re-audited 2026-12-22 (B105, base `43819186e`):** counts unchanged, **0 Have · 14 Partial · 6 Missing**. Learn lessons, isometric figures and diagram artifacts remain the foundations; volumetric 3D cutaway, topic router, dual-view director, what-if variants, reference-first gate and dual-review seal remain Missing, and no explainer is presented as proof the science is right. Owner retest is the real proof; dated audit below kept as history.
 
 > **Phase 50 status addendum (2026-12-17, P51-DOCS):** No Phase 50 batch claimed this interactive teaching studio as landed; requirements here remain open as written. Measured Phase 50 close shape: 90 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 180 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 44 pushed `805c5ee4`, Phase 45–50 local only. Current landed status is the build order in `README.md` in this folder; the audit and Phase 49 addendum below are kept as dated history, not rewritten.
 >

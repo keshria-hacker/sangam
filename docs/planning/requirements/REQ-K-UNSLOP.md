@@ -5,6 +5,8 @@
 **Sangam status basis:** read-only spot checks of `DESIGN.md`, `docs/planning/UI_FINISH_GATE.md`, `scripts/design-slop-check.py` (header/rules), `scripts/review_passes.py`, and `docs/planning/ADAPTED_CODE_REGISTER.md` rows A7/A8 in `~/workspace/sangam`.
 
 > **Phase 51 status addendum (2026-12-17):** 94 tools / 1,352 routes / 30 feature tabs; counts 729/4/0; owner retest pending; phases stopped for now — fix-and-perfect only.
+>
+> **Re-audited 2026-12-22 (B105, base `43819186e`):** counts unchanged, **2 Have · 11 Partial · 5 Missing**. Sangam's own deterministic slop checker + waivers remain the shipped gate; motion tells (REQ-K-06), brand chart (10), wiring record (11), user-facing design review (13), post-edit hook (15) and copy-tell warnings (17) remain Missing — the upstream rule catalogue was not imported and no score is shown without rubric/evidence. Owner retest is the real proof; dated audit below kept as history.
 
 > **Phase 50 status addendum (2026-12-17, P51-DOCS):** No Phase 50 batch claimed this rule catalogue as imported; Sangam's existing slop gate remains the shipped mechanism and the friction-first ordering here remains a requirement to mine, not a landed import. Measured Phase 50 close shape: 90 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 180 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 44 pushed `805c5ee4`, Phase 45–50 local only. Current landed status is the build order in `README.md` in this folder; the audit and Phase 49 addendum below are kept as dated history, not rewritten.
 >

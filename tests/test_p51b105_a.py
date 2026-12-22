@@ -1,0 +1,109 @@
+"""P51B105-A: REQ-D…REQ-L later-files recheck + CLI error shape.
+
+Defect (REQ-F2, one uniform command contract): the server CLI
+commands that already printed JSON (health, workflows list/run,
+knowledge retrieve, media jobs/create, runs list) rejected
+``--json`` with argparse exit 2, while chat/models/notify/doctor/
+gate accepted it. Worse, when Sangam was not running those
+commands leaked a raw ``URLError`` traceback (the /api/v1 and
+/health client paths never wrapped it, unlike the gateway path),
+and a bad ``workflows run --input`` leaked ``JSONDecodeError``.
+An agent or weak model following the uniform contract got a
+traceback instead of one plain error naming the next step.
+"""
+import json
+import sys
+import urllib.error
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "mainfiles") not in sys.path:
+    sys.path.insert(0, str(ROOT / "mainfiles"))
+
+
+def _refused(req, timeout=30):
+    raise urllib.error.URLError(ConnectionRefusedError(111, "refused"))
+
+
+def test_client_unreachable_is_plain_sangam_error(monkeypatch):
+    import sangam_client as sc
+
+    monkeypatch.setattr(sc.urllib.request, "urlopen", _refused)
+    client = sc.SangamClient(base_url="http://127.0.0.1:9")
+    for call in (client.health, client.list_workflows,
+                 client.list_runs, client.list_media_jobs):
+        with pytest.raises(sc.SangamError) as exc:
+            call()
+        assert exc.value.status == 0
+        assert "Cannot reach Sangam at http://127.0.0.1:9" in str(exc.value)
+        assert "Is it running?" in str(exc.value)
+
+
+def test_cli_json_flag_and_plain_error(monkeypatch, capsys):
+    import cli as cli_mod
+    import sangam_client as sc
+
+    monkeypatch.setattr(sc.urllib.request, "urlopen", _refused)
+    for argv in (["health", "--json"], ["workflows", "list", "--json"],
+                 ["runs", "list", "--json"], ["media", "jobs", "--json"],
+                 ["knowledge", "retrieve", "x", "--json"]):
+        assert cli_mod.main(argv) == 1, argv
+        err = capsys.readouterr().err
+        assert "Cannot reach Sangam" in err and "Traceback" not in err
+
+
+def test_cli_workflows_run_bad_input_plain_error(capsys):
+    import cli as cli_mod
+
+    assert cli_mod.main(["workflows", "run", "abc",
+                         "--input", "notjson", "--json"]) == 2
+    err = capsys.readouterr().err
+    assert "--input must be JSON" in err and "Traceback" not in err
+    assert cli_mod.main(["workflows", "run", "abc",
+                         "--input", "[1]"]) == 2
+    assert "JSON object" in capsys.readouterr().err
+
+
+def test_cli_health_json_success(monkeypatch, capsys):
+    import cli as cli_mod
+    import sangam_client as sc
+
+    class Resp:
+        def read(self):
+            return json.dumps({"status": "ok"}).encode()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(sc.urllib.request, "urlopen",
+                        lambda req, timeout=30: Resp())
+    assert cli_mod.main(["health", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"status": "ok"}
+
+
+def test_req_later_files_b105_recheck_recorded():
+    req = ROOT / "docs/planning/requirements"
+    expected = {
+        "REQ-D-DESKDIVE.md": "0 Have · 13 Partial · 5 Missing",
+        "REQ-E-IDEOGRAM.md": "have 0, partial 7, missing 12",
+        "REQ-F-CLI-ANYTHING.md": "partial 11, missing 6",
+        "REQ-G-RUST-ANYTHING.md": "have 0, partial 11, missing 9",
+        "REQ-H-FFRAMES.md": "have 2, partial 13, missing 5",
+        "REQ-I-SLEEPYTOKEN.md": "0 Have · 16 Partial · 4 Missing",
+        "REQ-J-VISUALIZE.md": "0 Have · 14 Partial · 6 Missing",
+        "REQ-K-UNSLOP.md": "2 Have · 11 Partial · 5 Missing",
+        "REQ-L-OPEN-ULTRON.md": "1 Have · 14 Partial · 5 Missing",
+    }
+    for name, counts in expected.items():
+        doc = (req / name).read_text(encoding="utf-8")
+        assert "Re-audited 2026-12-22 (B105, base `43819186e`)" in doc, name
+        assert counts in doc, name
+    record = (ROOT / "docs/planning/phase51/P51B105-A.md").read_text(
+        encoding="utf-8")
+    assert "REQ-D" in record and "REQ-L" in record
+    assert "729/4/0" in record

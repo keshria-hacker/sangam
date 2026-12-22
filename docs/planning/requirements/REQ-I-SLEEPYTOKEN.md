@@ -5,6 +5,8 @@
 **Sangam status basis:** REQ-C audit (2026-12-17) + read-only spot checks of `automations.py` and `tools/feature_tools.py` (`create_automation`, `budget_status`, approval-gated automation on/off) in `~/workspace/sangam`.
 
 > **Phase 51 status addendum (2026-12-17):** 94 tools / 1,352 routes / 30 feature tabs; counts 729/4/0; owner retest pending; phases stopped for now — fix-and-perfect only.
+>
+> **Re-audited 2026-12-22 (B105, base `43819186e`):** counts unchanged, **0 Have · 16 Partial · 4 Missing** — landed pieces strengthen Partials, none is promoted. Landed since the audit: night queue with list/cancel by prompt, morning report, suggestion-only idea mining (no model/spend/write), telling preferences with quiet hours. Still open: one pre-approved night envelope screen, hard per-night caps + morning reserve, quota-aware handoff/reset resume, read-only picker guarantee, night replay; no real overnight run on the owner's laptop is claimed and nothing auto-activates/publishes/sends. Owner retest is the real proof; dated audit below kept as history.
 
 > **Phase 50 status addendum (2026-12-17, P51-DOCS):** Phase 50 landed in code: night-queue list/cancel by prompt (cancel never chat-gated, journaled re-queue undo) + telling preferences. Still no real overnight run on the owner's laptop, and nothing auto-activates/publishes/sends. Measured Phase 50 close shape: 90 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 180 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 44 pushed `805c5ee4`, Phase 45–50 local only. Current landed status is the build order in `README.md` in this folder; the audit and Phase 49 addendum below are kept as dated history, not rewritten.
 >

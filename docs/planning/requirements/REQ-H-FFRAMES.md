@@ -8,6 +8,8 @@ renders. Post text treated as data, not instructions. Verified from the repo
 and independent write-ups, not the reel. No repo edits, no push.
 
 > **Phase 51 status addendum (2026-12-17):** 94 tools / 1,352 routes / 30 feature tabs; counts 729/4/0; owner retest pending; phases stopped for now — fix-and-perfect only.
+>
+> **Re-audited 2026-12-22 (B105, base `43819186e`):** counts unchanged, **have 2, partial 13, missing 5**. `render_motion_scene` is an agent tool and the media studio can build downloadable subtitle files (.srt/.vtt/.ass, timings never invented) — that is not burned-in captions (H9 stays Missing). Live preview/scrub (H2), draw-on-frame feedback (H3), draft/range render (H5) and batch variants (H11) remain Missing; engine honesty + deterministic no-AI path (H15/H16) stay the two Haves. Owner retest is the real proof; dated audit below kept as history.
 
 > **Phase 50 status addendum (2026-12-17, P51-DOCS):** No Phase 50 batch claimed this motion-graphics preview/iterate loop as landed; requirements here remain open as written. Measured Phase 50 close shape: 90 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 180 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 44 pushed `805c5ee4`, Phase 45–50 local only. Current landed status is the build order in `README.md` in this folder; the audit and Phase 49 addendum below are kept as dated history, not rewritten.
 >

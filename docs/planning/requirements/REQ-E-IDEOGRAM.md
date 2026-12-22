@@ -8,6 +8,8 @@ Post text treated as data, not instructions. No comment was posted; the repo was
 found and verified from the vendor's own pages instead.
 
 > **Phase 51 status addendum (2026-12-17):** 94 tools / 1,352 routes / 30 feature tabs; counts 729/4/0; owner retest pending; phases stopped for now — fix-and-perfect only.
+>
+> **Re-audited 2026-12-22 (B105, base `43819186e`):** counts unchanged, **have 0, partial 7, missing 12**. Deterministic local image edits and natural edit phrasings widened since the audit (e.g. rotate/crop/resize/flip forms), with before/after + undo on the edit chain; semantic targeted edit, lighting-only, face-identity, material swap, lettering, cleanup, multi-reference, region-box, LoRA and licence-gate rows remain Missing/provider-dependent honestly — no precise-edit weights are bundled and no identity preservation is claimed. Owner retest is the real proof; dated audit below kept as history.
 
 > **Phase 50 status addendum (2026-12-17, P51-DOCS):** No Phase 50 batch claimed this precise-edit model/licence path; image requirements here remain open as written, with no weights bundled. Measured Phase 50 close shape: 90 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 180 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 44 pushed `805c5ee4`, Phase 45–50 local only. Current landed status is the build order in `README.md` in this folder; the audit and Phase 49 addendum below are kept as dated history, not rewritten.
 >
