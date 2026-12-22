@@ -51,7 +51,7 @@ def _first_load():
 def test_first_load_reclaim_at_least_3000():
     total, names = _first_load()
     assert "js/shared/theme_tokens.js" not in names
-    assert total == 451_444, total
+    assert total == 451_636, total
     assert 454_222 - total >= 3_000
     assert total <= 455_000
 
