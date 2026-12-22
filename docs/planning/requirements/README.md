@@ -5,8 +5,8 @@ phases. It does not replace `FEATURE_TRACEABILITY.json`
 (733 SG requirements, **729 Implemented / 4 Partially / 0 Not
 implemented** — the 4 Partials SG-0095, SG-0184, SG-0189, SG-0676
 stay Partial honestly); it sits above it and says what "perfect"
-means from the customer's side. Current delivery state (batch 95):
-Phase 51 batches 1–95 merged at `94b454ebd` (batches 1–94 at `682ce6525`, batches 1–93 at `bf549b207`, batches 1–92 at `2375ee9b1`, batches 1–91 at `b1324c4f4`, batches 1–90 at `5d52a232d`, batches 1–89 at `393004369`, batches 1–88 at `ebcfc118a`, batches 1–87 at `ea9e06d54`, batches 1–86 at `281b83d12`, batches 1–85 at `37adf5bd9`, batches 1–84 at `fcf347155`, batches 1–83 at `51935757c`, batches 1–82 at `63fd6ed5e`, batches 1–81 at `9cde139c5`, batches 1–80 at `435923be9`, batches 1–79 at `b7c8160eb`, batches 1–78 at `650770afb`, batches 1–77 at `3c5d73002`, batches 1–76 at `c1747cf43`), ZIP delivered, owner testing until
+means from the customer's side. Current delivery state (batch 97):
+Phase 51 batches 1–97 merged at `756aa264e` (batches 1–96 at `643df4018`, batches 1–95 at `94b454ebd`, batches 1–94 at `682ce6525`, batches 1–93 at `bf549b207`, batches 1–92 at `2375ee9b1`, batches 1–91 at `b1324c4f4`, batches 1–90 at `5d52a232d`, batches 1–89 at `393004369`, batches 1–88 at `ebcfc118a`, batches 1–87 at `ea9e06d54`, batches 1–86 at `281b83d12`, batches 1–85 at `37adf5bd9`, batches 1–84 at `fcf347155`, batches 1–83 at `51935757c`, batches 1–82 at `63fd6ed5e`, batches 1–81 at `9cde139c5`, batches 1–80 at `435923be9`, batches 1–79 at `b7c8160eb`, batches 1–78 at `650770afb`, batches 1–77 at `3c5d73002`, batches 1–76 at `c1747cf43`), ZIP delivered, owner testing until
 2026-12-21 22:00 IST, then extra time offered — see [`../HANDOVER.md`](../HANDOVER.md) and
 [`../RESUME.md`](../RESUME.md) head; this programme's requirement
 text itself is unchanged by that delivery.

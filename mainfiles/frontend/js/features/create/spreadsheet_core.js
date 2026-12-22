@@ -3763,6 +3763,64 @@ class Evaluator {
   }
   // P31-OFFICE reference family, mirroring the Python twin:
   // dynamic references only point inside this workbook.
+  areaNodes(node, sheetIdx) {
+    // P51B98-F: a union's parts are its areas (nested
+    // unions flatten), a defined name pointing at a union
+    // resolves to its areas, anything else is one area.
+    // INDEX(...,area) and AREAS share this.
+    if (node.k === 'union') {
+      const areas = [];
+      for (const part of node.parts) {
+        areas.push(...this.areaNodes(part, sheetIdx));
+      }
+      return areas;
+    }
+    if (node.k === 'name' && !(node.sheet === null
+        && this.letEnv.some(
+          (f) => node.name.toLowerCase() in f))) {
+      const [scope, entry] = this.nameEntry(
+        node.sheet, node.name, sheetIdx);
+      if (entry) {
+        const key = `${scope}:${node.name.toLowerCase()}`;
+        if (this.visitingNames.has(key)) {
+          throw new CellError('#CIRC!');
+        }
+        const context = scope >= 0 ? scope : sheetIdx;
+        this.visitingNames.add(key);
+        try {
+          return this.areaNodes(
+            parseFormula(`=${entry.ref}`), context);
+        } finally {
+          this.visitingNames.delete(key);
+        }
+      }
+    }
+    return [[node, sheetIdx]];
+  }
+  indexArea(args, sheetIdx) {
+    // P51B98-F, mirroring Python: area defaults to 1 and
+    // truncates; below 1 is #VALUE!, past the last area
+    // #REF!; multi-area needs row and column.
+    if (args.length < 2 || args.length > 4) {
+      throw new CellError('#VALUE!');
+    }
+    const areas = this.areaNodes(args[0], sheetIdx);
+    if (args.length === 2 && areas.length > 1) {
+      throw new CellError('#VALUE!');
+    }
+    const area = args.length === 4
+      ? Math.trunc(toNumber(this.scalar(args[3], sheetIdx)))
+      : 1;
+    if (area < 1) throw new CellError('#VALUE!');
+    if (area > areas.length) throw new CellError('#REF!');
+    const [node, context] = areas[area - 1];
+    const row = Math.trunc(
+      toNumber(this.scalar(args[1], sheetIdx)));
+    const col = args.length >= 3
+      ? Math.trunc(toNumber(this.scalar(args[2], sheetIdx)))
+      : null;
+    return [node, context, row, col];
+  }
   refBounds(node, sheetIdx) {
     if (node.k === 'ref') {
       const idx = this.sheetIndex(node.sheet, sheetIdx);
@@ -3808,19 +3866,21 @@ class Evaluator {
     if (node.k === 'call' && node.name === 'INDIRECT') {
       return this.indirectBounds(node.args, sheetIdx);
     }
-    if (node.k === 'call' && node.name === 'INDEX'
-        && node.args.length >= 2 && node.args.length <= 3) {
-      const base = this.refBounds(node.args[0], sheetIdx);
+    if (node.k === 'call' && node.name === 'INDEX') {
+      // P51B98-F: the area argument picks the union part.
+      const [areaNode, context, row0, col0] = this.indexArea(
+        node.args, sheetIdx);
+      const base = this.refBounds(areaNode, context);
       const rows = base.r2 - base.r1 + 1;
       const cols = base.c2 - base.c1 + 1;
-      let row = Math.trunc(toNumber(this.scalar(node.args[1], sheetIdx)));
-      let col = node.args.length === 3
-        ? Math.trunc(toNumber(this.scalar(node.args[2], sheetIdx))) : null;
+      let row = row0;
+      let col = col0;
       if (col === null) {
         if (rows === 1 && cols > 1) { col = row; row = 1; } else if (cols === 1) col = 1;
         else col = 0;
       }
-      if (row < 0 || col < 0 || row > rows || col > cols) {
+      if (row < 0 || col < 0) throw new CellError('#VALUE!');
+      if (row > rows || col > cols) {
         throw new CellError('#REF!');
       }
       return {
@@ -4678,20 +4738,28 @@ class Evaluator {
       return value === null || value === undefined ? 0 : value;
     }
     if (name === 'INDEX') {
-      if (args.length < 2 || args.length > 3) throw new CellError('#VALUE!');
-      const grid = this.grid(args[0], sheetIdx, true);
+      // P51B98-F multi-area INDEX, mirroring Python:
+      // area picks the union part, 0/omitted row or
+      // column reads the whole column/row, both 0 the
+      // whole area, negative is #VALUE!.
+      const [areaNode, context, row0, col0] = this.indexArea(
+        args, sheetIdx);
+      const grid = this.grid(areaNode, context, true);
       const rows = grid.length; const cols = grid[0].length;
-      let row = Math.trunc(num(1));
-      let col = args.length === 3 ? Math.trunc(num(2)) : null;
+      let row = row0;
+      let col = col0;
       if (col === null) {
         if (rows === 1 && cols > 1) { col = row; row = 1; }
         else if (cols === 1) col = 1;
         else col = 0;
       }
-      if (row < 0 || col < 0 || row > rows || col > cols) {
+      if (row < 0 || col < 0) throw new CellError('#VALUE!');
+      if (row > rows || col > cols) {
         throw new CellError('#REF!');
       }
-      if (row === 0 && col === 0) throw new CellError('#VALUE!');
+      if (row === 0 && col === 0) {
+        return makeArray(grid.flat(), rows, cols);
+      }
       if (row === 0) return makeArray(grid.map((r) => r[col - 1]), rows, 1);
       if (col === 0) return makeArray(grid[row - 1], 1, cols);
       const value = grid[row - 1][col - 1];
@@ -8283,9 +8351,25 @@ class Evaluator {
       if (info === 'contents') return value;
       return info === 'type' ? 'v' : '';
     }
-    // AREAS: one reference, one area; union
-    // references do not parse yet.
+    // AREAS (P51B98-F): a union counts its areas, every
+    // part still a reference; mirroring Python.
     arity(1);
+    const areas = this.areaNodes(args[0], sheetIdx);
+    if (areas.length > 1) {
+      for (const [areaNode, context] of areas) {
+        try {
+          this.refBounds(areaNode, context);
+        } catch (err) {
+          if (err instanceof CellError
+              && (err.code === '#VALUE!'
+                || err.code === '#NAME?')) {
+            throw new CellError('#VALUE!');
+          }
+          throw err;
+        }
+      }
+      return areas.length;
+    }
     if (bounds() === null) throw new CellError('#VALUE!');
     return 1;
   }
