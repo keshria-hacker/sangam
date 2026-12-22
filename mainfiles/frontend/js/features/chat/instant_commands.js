@@ -1058,6 +1058,23 @@ const CANDIDATE_RE = new RegExp(
   + '|(?:sikka uchhalo|coin toss karo) sangam batao|pranam sangam kaise ho tum|tum kaun ho sangam batao jaldi'
   + '|awaz (?:tez karo sangam|badhao sangam jaldi)|mic chalu karo sangam|sunna shuru karo sangam'
   + '|theme badlo sangam light karo|bolna band karo sangam abhi|chup karo sangam abhi jaldi|rukho sangam bolna band karo'
+  // P51B112-B fresh twins, compact generic shapes.
+  + '|(?:internet bill|gym fees|kiraya|dhoodh wala|akhbaar|parking|carpenter|electrician|ola|tempo|parcel|atta|seb|chawal|anda|tel|petrol|sabun|chai|bijli bill|gas bill) .+ kul (?:kitna|bhada kitna)(?: dena| hua| sangam| batao)?'
+  + '|(?:mobile recharge|salary) .+ mahina saal kul kitna(?: batao)?|college fees .+ saal mahina hisaab kitna|train bhada .+ aana jaana kul kitna'
+  + '|(?:dinner kharcha|room kiraya) .+ dost barabar hissa kitna|saree .+ discount .+\\s*(?:percent|%) dena kitna|jacket .+ par .+\\s*(?:percent|%) chhoot ke baad kitna'
+  + '|washing machine .+ mahine kist har mahina kitna|udhaar .+ byaaj .+\\s*(?:percent|%) saal byaaj kitna'
+  + '|.+ (?:mahattam samapvartak|laghuttam samapvartya) kitna hai|.+ abhajya sankhya hai kya batao|marks .+ percent kitna bana batao|trikon ke kon .+ teesra kon kitna hoga'
+  + '|.+ percent .+ ka kitna hoga batao|.+ se .+ tak jod kitna hoga|.+ ka .+\\s*(?:percent|%) kitna hota hai sangam|average nikalo [0-9 ]+ ka sangam'
+  + '|(?:vritt|ghana|varg|ayat) .+ kitn[ai] (?:hog[ai]|sangam)(?: batao| sangam)?|.+x barabar .+ x kitna hoga batao|x jod .+ barabar .+ x kitna hoga batao'
+  + '|(?:bhinn [0-9]+/[0-9]+|[0-9.]+) ko percent me(?:in)? badlo batao|[ivxlcdm]+ ka matlab number kitna hai batao|(?:sin|cos|tan) .+ degree value kitna hoga batao'
+  + '|table sunao .+ ka batao|.+ ka pahada batao jaldi|kal date kya hogi sangam|aaj tarikh kya hai sangam batao|parso din kya hoga batao sangam|abhi samay kitna hai sangam'
+  + '|(?:hafte me kitne ghante|saal me kitne hafte) hote hain sangam|janm saal [0-9]{4} umar kitni hogi abhi batao|.+ (?:second kitne minute|ghante kitne din) hue batao sangam'
+  + '|(?:subah|dopahar|shaam|sham|raat) [0-9]+ se (?:subah|dopahar|shaam|sham|raat) [0-9]+ tak kitne ghante (?:hue|sone) sangam'
+  + '|.+ me(?:in)? kitn[ae] (?:hoga batao|hota hai batao|hote hain batao|hoga sangam|hota hai sangam)|.+ dozen kitne piece hote hain batao|.+ hectare square meter me(?:in)? kitna batao'
+  + '|(?:plot|kamra) .+ kshetraphal kitna(?: hoga batao| sangam)|speed .+ km ghanta .+ minute doori kitni sangam|doori .+ km speed .+ samay kitna lagega sangam'
+  + '|timer lagao .+ (?:minute|minutes|min|ghante|ghanta|second|seconds) .+ ke liye(?: sangam)?|alarm lagao (?:subah|dopahar|shaam|sham|raat) [0-9]+(?::[0-9]{2})? baje .+'
+  + '|sikka uchhalo batao sangam|coin toss karo batao|tumhara naam kya hai sangam batao|(?:awaz kam|mic band) karo sangam jaldi|theme badlo sangam dark karo jaldi'
+  + '|bolna shuru karo sangam jaldi|chup ho jao sangam jaldi|ruk jao sangam abhi|shabd ulta karo .+ ka'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
