@@ -64,6 +64,15 @@ TITLEBAR_JS = r"""
     'align-items:flex-end;overflow:hidden}',
     '#sangam-titlebar #tabStrip .tab-list{overflow-x:auto;scrollbar-width:none}',
     '#sangam-titlebar #tabStrip .tab-list::-webkit-scrollbar{display:none}',
+    /* P51B100-D: coarse-pointer app CSS grows tabs/tab-add to 44px
+       and tab-close to 40-44px; inside the 40px merged row (36px
+       content box, overflow hidden) they were clipped top/bottom.
+       The row geometry wins in the desktop window: tabs and + at
+       the row's 36px rhythm, close fully visible at 24px. Browser
+       and phone keep their 44px targets untouched. */
+    '#sangam-titlebar #tabStrip .tab{height:36px;min-height:36px;max-height:36px}',
+    '#sangam-titlebar #tabStrip .tab-add{width:36px;height:36px;min-width:36px;min-height:36px}',
+    '#sangam-titlebar #tabStrip .tab .tab-close{width:24px;height:24px;min-width:24px;min-height:24px}',
     'html.sangam-desktop.sg-tabs-hidden #sangam-titlebar #tabStrip{display:none}',
     'html.sangam-desktop.sg-tabs-hidden #sangam-titlebar .sg-drag{flex:1}',
     /* One brand presence in the desktop window (owner, batch 7):
@@ -702,7 +711,23 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
   });
   var sgSplashError = false;
   var sgSplashSlow = false;
+  /* P51B100-D: freshness of the last status Python sent. Bootstrap
+     progress lands every ~10s and the slow escalation refreshes
+     with it, so the page watchdog must judge silence, not total
+     time: at 45s it used to overwrite fresh progress with its
+     generic line, progress overwrote it back 5s later, and the
+     two flipped (aria-live chattering) until ready/escalation.
+     The other side: a slow state suppressed the watchdog
+     forever, so if Python hung after escalating, the elapsed
+     time and log tail froze on screen with no sign. */
+  var sgSplashStarted = Date.now();
+  var sgLastStatusAt = sgSplashStarted;
+  var sgLastStatusText = '';
   window.__sangamSplashStatus = function (text, kind) {
+    if (sgSplashError && kind !== 'error') return;  // error is terminal
+    sgLastStatusAt = Date.now();
+    sgLastStatusText = text;
+    sgSplashSlow = kind === 'slow';
     var el = document.getElementById('sg-status');
     if (el) el.textContent = text;
     if (kind === 'error') {
@@ -714,7 +739,6 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
       var close = document.getElementById('sg-close-main');
       if (close) { close.hidden = false; close.focus(); }
     } else if (kind === 'slow') {
-      sgSplashSlow = true;
       // Alive but never ready (bootstrap escalation, log tail in the
       // text): keep the spinner (it is still trying) but offer Close.
       var slowClose = document.getElementById('sg-close-main');
@@ -728,18 +752,25 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
      and name the log — then keep the elapsed time honest. Navigating
      to Sangam destroys this page and the timer with it; an error
      state already shown is never overwritten. */
-  var sgSplashStarted = Date.now();
   var sgWatchdog = function () {
-    /* P51B76-D: never overwrite the bootstrap slow-start escalation
-       (elapsed + backend log tail, refreshed by Python) with this
-       generic line — the 15s watchdog and the 10s progress refresh
-       raced, burying the only diagnostic on screen. */
-    if (sgSplashError || sgSplashSlow) return;
-    var secs = Math.round((Date.now() - sgSplashStarted) / 1000);
+    /* P51B76-D + P51B100-D: never overwrite a FRESH bootstrap
+       status (progress every ~10s, slow escalation with the log
+       tail refreshed alongside) — but silence past 35s means
+       Python/bootstrap is hung, whatever the last kind was, so
+       say so plainly, keep the slow log tail on screen, and keep
+       the elapsed time honest. */
+    if (sgSplashError) return;
+    var now = Date.now();
+    if (now - sgLastStatusAt <= 35000) return;
+    var secs = Math.round((now - sgSplashStarted) / 1000);
+    var stale = Math.round((now - sgLastStatusAt) / 1000);
     var el = document.getElementById('sg-status');
     if (el) el.textContent =
-      'Still starting\u2026 (' + secs + 's) Sangam can take a minute ' +
-      'on the first start. Keep this window open.\n' +
+      (sgSplashSlow && sgLastStatusText ? sgLastStatusText + '\n' : '') +
+      'Still starting\u2026 (' + secs + 's) ' +
+      (sgLastStatusText ? 'No update for ' + stale + 's. ' : '') +
+      'Sangam can take a minute on the first start. Keep this ' +
+      'window open.\n' +
       'If it does not open, close Sangam and open it again. The log ' +
       'SangamData/logs/desktop-backend.log (next to Sangam.exe) says why.';
     var close = document.getElementById('sg-close-main');
@@ -747,7 +778,7 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
   };
   setTimeout(function () {
     sgWatchdog();
-    setInterval(sgWatchdog, 15000);
+    setInterval(sgWatchdog, 5000);
   }, 45000);
 </script>
 </body>

@@ -101,9 +101,14 @@ def test_restore_backend_priority_windows_only():
 
 
 def test_splash_watchdog_never_overwrites_slow_escalation():
+    # P51B100-D: freshness, not permanent suppression — a fresh
+    # slow escalation is never overwritten, a stale one (Python
+    # hung after escalating) keeps its log tail and gains a plain
+    # no-update line instead of freezing forever.
     src = (ROOT / "desktop/titlebar.py").read_text(encoding="utf-8")
-    assert "sgSplashSlow = true" in src
-    assert "if (sgSplashError || sgSplashSlow) return;" in src
+    assert "sgSplashSlow = kind === 'slow'" in src
+    assert "now - sgLastStatusAt <= 35000" in src
+    assert "sgSplashSlow && sgLastStatusText" in src
 
 
 def test_extension_registration_staggered_on_desktop():

@@ -84,14 +84,15 @@ def test_icon_send_failure_not_cached_and_retries():
 def test_splash_watchdog_45s_close_and_log_page_side():
     html = splash_html("data:image/png;base64,AAAA")
     assert "}, 45000);" in html
-    assert "setInterval(sgWatchdog, 15000)" in html
+    assert "setInterval(sgWatchdog, 5000)" in html  # P51B100-D
     assert "Still starting" in html
     assert "SangamData/logs/desktop-backend.log" in html
     # Watchdog offers Close and never overwrites an error state.
     watchdog = html.split("var sgWatchdog", 1)[1].split("setTimeout", 1)[0]
     assert "sg-close-main" in watchdog and "close.hidden = false" in watchdog
-    # P51B76-D: also never overwrites the slow-start escalation.
-    assert "if (sgSplashError || sgSplashSlow) return;" in watchdog
+    # P51B76-D/P51B100-D: never overwrites a FRESH status (slow
+    # escalation included); silence past 35s is judged instead.
+    assert "now - sgLastStatusAt <= 35000" in watchdog
     # 'slow' escalation kind: Close shown, spinner kept.
     assert "kind === 'slow'" in html
     assert "__SANGAM" not in html and "__SANGAM" not in SPLASH_HTML

@@ -472,8 +472,8 @@ if (-not (Restore-UserData)) {
 # P51B79-D: files present is not proof the built exe STARTS (the
 # 2026-12-20 builds "finished" and then died/hung on first open).
 # Run the built exe's own --check (launch plan, no window) with a
-# hard timeout before saying Done. After Restore-UserData, so the
-# startup-log line --check writes can never block the restore.
+# hard timeout before saying Done. After Restore-UserData;
+# --check itself writes no startup log (P51B100-D).
 Write-Log "Checking the built app really starts (Sangam.exe --check)..."
 # P51B91-D: capture the check output into the log. It used to run
 # hidden with no redirect, so a failed check told the owner to
