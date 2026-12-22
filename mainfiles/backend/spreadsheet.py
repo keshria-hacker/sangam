@@ -5389,6 +5389,50 @@ class _Evaluator:
             if len(args) >= 3 else None
         return node, context, row, col
 
+    def _ref_branch(self, node, sheet_idx):  # noqa: PLR0911,PLR0912 — one branch per lazy shape
+        """The branch node a lazy IF/IFS/SWITCH/CHOOSE picks
+        (P51B99-F), mirroring evaluation exactly: same arity
+        and selector errors, dead branches unread. A missing
+        IF else-branch picks nothing (#VALUE! — LibreOffice
+        Err:504 for ROWS(IF(FALSE,A1:B2)))."""
+        name, args = node[1], node[2]
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        if name == "IF":
+            if len(args) not in (2, 3):
+                raise _CellError("#VALUE!")
+            if _to_bool(scalar(0)):
+                return args[1]
+            if len(args) == 3:
+                return args[2]
+            raise _CellError("#VALUE!")
+        if name == "IFS":
+            if len(args) < 2 or len(args) % 2:
+                raise _CellError("#VALUE!")
+            for i in range(0, len(args), 2):
+                if _to_bool(scalar(i)):
+                    return args[i + 1]
+            raise _CellError("#N/A")
+        if name == "SWITCH":
+            if len(args) < 3:
+                raise _CellError("#VALUE!")
+            wanted = scalar(0)
+            rest = args[1:]
+            for i in range(len(rest) // 2):
+                if self.compare(
+                        "=", wanted,
+                        self.scalar(rest[2 * i], sheet_idx)):
+                    return rest[2 * i + 1]
+            if len(rest) % 2:
+                return rest[-1]
+            raise _CellError("#N/A")
+        # CHOOSE
+        if len(args) < 2:
+            raise _CellError("#VALUE!")
+        pick = int(_to_number(scalar(0)))
+        if pick < 1 or pick > len(args) - 1:
+            raise _CellError("#VALUE!")
+        return args[pick]
+
     def _ref_bounds(self, node, sheet_idx):  # noqa: PLR0912 — one branch per reference shape
         """(sheet, r1, c1, r2, c2) for a reference-shaped node —
         a ref/range, or OFFSET/INDIRECT/INDEX producing one —
@@ -5441,6 +5485,17 @@ class _Evaluator:
             return self._offset_bounds(node[2], sheet_idx)
         if node[0] == "call" and node[1] == "INDIRECT":
             return self._indirect_bounds(node[2], sheet_idx)
+        if node[0] == "call" and node[1] in (
+                "IF", "IFS", "SWITCH", "CHOOSE"):
+            # P51B99-F: a lazy branch that picks a reference
+            # is a reference (LibreOffice-verified:
+            # ISREF(IF(TRUE,A1,B1)) and ISREF(CHOOSE(1,A1))
+            # are TRUE, ROW(CHOOSE(2,A1,B2)) is 2,
+            # CELL("address",IF(TRUE,B2,A1)) is $B$2); before,
+            # every such form read #VALUE!/FALSE here. The
+            # dead branch is never read, as in evaluation.
+            return self._ref_bounds(
+                self._ref_branch(node, sheet_idx), sheet_idx)
         if node[0] == "call" and node[1] == "INDEX":
             # P51B98-F: the area argument picks the union
             # part, so ROW/COLUMN/CELL of a multi-area
@@ -5605,13 +5660,38 @@ class _Evaluator:
         if name == "ISREF":
             if len(args) != 1:
                 raise _CellError("#VALUE!")
+            # P51B99-F: a multi-area union is a reference
+            # (LibreOffice ISREF((A1:B2,D1:E2)) is TRUE, also
+            # through a defined name); every area must point
+            # at cells, so (A1:B2,5) stays FALSE. A lazy
+            # branch picking a union counts the same way.
+            def is_ref(node, context):
+                areas = self._area_nodes(node, context)
+                if len(areas) > 1:
+                    return all(is_ref(part, part_context)
+                               for part, part_context in areas)
+                if node[0] == "call" and node[1] in (
+                        "IF", "IFS", "SWITCH", "CHOOSE"):
+                    return is_ref(
+                        self._ref_branch(node, context), context)
+                self._ref_bounds(node, context)
+                return True
             try:
-                self._ref_bounds(args[0], sheet_idx)
+                return is_ref(args[0], sheet_idx)
             except _CellError:
                 return False
-            return True
         if name in ("ROWS", "COLUMNS"):
             if len(args) != 1:
+                raise _CellError("#VALUE!")
+            # P51B99-F (LibreOffice-verified, XLSX and ODS):
+            # a multi-area union has no single shape —
+            # ROWS/COLUMNS((A1:B2,D1:E2)) is Err:504, here
+            # #VALUE!; before, the flattened union read
+            # 8 rows x 1 column, a silently wrong shape. A
+            # plain scalar is likewise Err:504 (ROWS(5),
+            # ROWS("x"), ROWS(A1+1), a scalar defined name),
+            # never 1; an array value keeps its shape.
+            if len(self._area_nodes(args[0], sheet_idx)) > 1:
                 raise _CellError("#VALUE!")
             try:
                 _idx, r1, c1, r2, c2 = self._ref_bounds(
@@ -5621,7 +5701,13 @@ class _Evaluator:
             except _CellError as exc:
                 if exc.code != "#VALUE!":
                     raise
-            grid = self._grid(args[0], sheet_idx)
+            value = self.node(args[0], sheet_idx)
+            if isinstance(value, _Array):
+                grid = value.grid()
+            elif isinstance(value, list):
+                grid = [value]
+            else:
+                raise _CellError("#VALUE!")
             return len(grid) if name == "ROWS" \
                 else len(grid[0]) if grid else 0
         # ADDRESS(row, col, [abs], [a1], [sheet])

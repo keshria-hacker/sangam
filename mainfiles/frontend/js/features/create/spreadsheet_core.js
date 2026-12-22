@@ -3821,6 +3821,50 @@ class Evaluator {
       : null;
     return [node, context, row, col];
   }
+  refBranch(node, sheetIdx) {
+    // P51B99-F, mirroring Python: the branch a lazy
+    // IF/IFS/SWITCH/CHOOSE picks, same selector errors,
+    // dead branches unread; a missing IF else picks
+    // nothing (#VALUE!).
+    const { name, args } = node;
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    if (name === 'IF') {
+      if (args.length < 2 || args.length > 3) {
+        throw new CellError('#VALUE!');
+      }
+      if (toBool(scalar(0))) return args[1];
+      if (args.length === 3) return args[2];
+      throw new CellError('#VALUE!');
+    }
+    if (name === 'IFS') {
+      if (args.length < 2 || args.length % 2) {
+        throw new CellError('#VALUE!');
+      }
+      for (let i = 0; i < args.length; i += 2) {
+        if (toBool(scalar(i))) return args[i + 1];
+      }
+      throw new CellError('#N/A');
+    }
+    if (name === 'SWITCH') {
+      if (args.length < 3) throw new CellError('#VALUE!');
+      const wanted = scalar(0);
+      const rest = args.slice(1);
+      for (let i = 0; i < Math.floor(rest.length / 2); i += 1) {
+        if (compareValues(
+          '=', wanted, this.scalar(rest[2 * i], sheetIdx))) {
+          return rest[2 * i + 1];
+        }
+      }
+      if (rest.length % 2) return rest[rest.length - 1];
+      throw new CellError('#N/A');
+    }
+    if (args.length < 2) throw new CellError('#VALUE!');
+    const pick = Math.trunc(toNumber(scalar(0)));
+    if (pick < 1 || pick > args.length - 1) {
+      throw new CellError('#VALUE!');
+    }
+    return args[pick];
+  }
   refBounds(node, sheetIdx) {
     if (node.k === 'ref') {
       const idx = this.sheetIndex(node.sheet, sheetIdx);
@@ -3865,6 +3909,13 @@ class Evaluator {
     }
     if (node.k === 'call' && node.name === 'INDIRECT') {
       return this.indirectBounds(node.args, sheetIdx);
+    }
+    if (node.k === 'call' && ['IF', 'IFS', 'SWITCH', 'CHOOSE']
+      .includes(node.name)) {
+      // P51B99-F, mirroring Python: a lazy branch picking
+      // a reference is a reference (ISREF/ROW/CELL).
+      return this.refBounds(
+        this.refBranch(node, sheetIdx), sheetIdx);
     }
     if (node.k === 'call' && node.name === 'INDEX') {
       // P51B98-F: the area argument picks the union part.
@@ -4015,20 +4066,44 @@ class Evaluator {
     }
     if (name === 'ISREF') {
       if (args.length !== 1) throw new CellError('#VALUE!');
-      try { this.refBounds(args[0], sheetIdx); return true; } catch (err) {
+      // P51B99-F, mirroring Python: a multi-area union is
+      // a reference, every area pointing at cells; a lazy
+      // branch picking a union counts the same way.
+      const isRef = (node, context) => {
+        const areas = this.areaNodes(node, context);
+        if (areas.length > 1) {
+          return areas.every(
+            ([part, partContext]) => isRef(part, partContext));
+        }
+        if (node.k === 'call' && ['IF', 'IFS', 'SWITCH',
+          'CHOOSE'].includes(node.name)) {
+          return isRef(this.refBranch(node, context), context);
+        }
+        this.refBounds(node, context);
+        return true;
+      };
+      try { return isRef(args[0], sheetIdx); } catch (err) {
         if (err instanceof CellError) return false;
         throw err;
       }
     }
     if (name === 'ROWS' || name === 'COLUMNS') {
       if (args.length !== 1) throw new CellError('#VALUE!');
+      // P51B99-F, mirroring Python: a multi-area union or
+      // a plain scalar has no shape (#VALUE!, LibreOffice
+      // Err:504); an array value keeps its shape.
+      if (this.areaNodes(args[0], sheetIdx).length > 1) {
+        throw new CellError('#VALUE!');
+      }
       try {
         const b = this.refBounds(args[0], sheetIdx);
         return name === 'ROWS' ? b.r2 - b.r1 + 1 : b.c2 - b.c1 + 1;
       } catch (err) {
         if (!(err instanceof CellError) || err.code !== '#VALUE!') throw err;
       }
-      const grid = this.grid(args[0], sheetIdx);
+      const value = this.node(args[0], sheetIdx);
+      if (!Array.isArray(value)) throw new CellError('#VALUE!');
+      const grid = gridOf(value);
       return name === 'ROWS' ? grid.length
         : (grid.length ? grid[0].length : 0);
     }
