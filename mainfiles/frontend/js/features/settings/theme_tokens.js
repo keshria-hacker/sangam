@@ -238,6 +238,10 @@ export function renderThemeTokensSection(container) {
   // just before it is seen — and cleared — by the listener below.
   let suppressRenderOnce = false;
   let renamingId = null;
+  // P51B101-C: a design re-render rebuilds the saved-themes block;
+  // typed words there must survive it (only a successful save
+  // clears the name field, on purpose).
+  let clearSavedNameOnce = false;
 
   function showError(message) {
     errorEl.hidden = !message;
@@ -321,11 +325,21 @@ export function renderThemeTokensSection(container) {
     const soft = effectiveValue('--accent-soft');
     const onAccent = effectiveValue('--on-accent');
     accentPicker.value = colorToPickerHex(isCustom ? stored['--accent'] : accent) || '#000000';
-    accentInput.value = isCustom ? stored['--accent'] : '';
+    // P51B101-C: an invalid colour the user is still fixing (or a
+    // field they are typing in) is their words — a re-render from
+    // another control used to wipe it and orphan the error line.
+    if (accentInput.getAttribute('aria-invalid') !== 'true'
+        && document.activeElement !== accentInput) {
+      accentInput.value = isCustom ? stored['--accent'] : '';
+    }
     accentInput.placeholder = accent || '#2F6FB3';
     for (const btn of wrap.querySelectorAll('[data-accent-swatch]')) {
       btn.setAttribute('aria-pressed', (!isCustom && btn.dataset.accentSwatch === preset) ? 'true' : 'false');
     }
+    // P51B101-C: one Tab stop for the swatch row, arrows move.
+    syncRovingTabStops(wrap.querySelector('.studio-accent-swatches'),
+      '[data-accent-swatch]',
+      wrap.querySelector('[data-accent-swatch][aria-pressed="true"]'));
     accentStateEl.textContent = isCustom
       ? 'Custom accent'
       : `Preset: ${ACCENT_PRESET_LABELS[preset] || preset}`;
@@ -351,6 +365,7 @@ export function renderThemeTokensSection(container) {
     setSetting('customThemeTokens', JSON.stringify(checked.map));
     updateWarnings();
     renderAccent();
+    refreshCurrentMarks();
   });
 
   // Precise path: hex, rgb(), hsl() (incl. alpha) — the same forms
@@ -401,6 +416,9 @@ export function renderThemeTokensSection(container) {
     tabbarStrength.value = String(pct);
     tabbarStrength.disabled = style === 'transparent';
     tabbarStrengthValue.textContent = `${pct}%`;
+    syncRovingTabStops(wrap.querySelector('[aria-label="Tab bar look"]'),
+      '[data-tabbar-style]',
+      wrap.querySelector('[data-tabbar-style][aria-pressed="true"]'));
   }
   wrap.querySelectorAll('[data-tabbar-style]').forEach((btn) => {
     btn.addEventListener('click', () => setSetting('tabBarStyle', btn.dataset.tabbarStyle));
@@ -410,6 +428,7 @@ export function renderThemeTokensSection(container) {
     // Live drag without a re-render (see suppressRenderOnce).
     suppressRenderOnce = true;
     setSetting('tabBarOpacity', Number(tabbarStrength.value) / 100);
+    refreshCurrentMarks();
   });
   wrap.querySelector('[data-tabbar-reset]').addEventListener('click', () => {
     setSetting('tabBarStyle', getDefault('tabBarStyle'));
@@ -458,6 +477,16 @@ export function renderThemeTokensSection(container) {
   }
 
   function renderSavedThemes() {
+    // P51B101-C: capture typed words (and focus in them) before the
+    // rebuild — changing any design control used to wipe a typed
+    // theme name and revert a half-typed rename.
+    const prevName = clearSavedNameOnce ? ''
+      : (savedEl.querySelector('[data-saved-name]')?.value || '');
+    clearSavedNameOnce = false;
+    const prevRename = savedEl.querySelector('[data-rename-input]')?.value;
+    const prevFocus = document.activeElement;
+    const focusWasName = prevFocus?.hasAttribute?.('data-saved-name');
+    const focusWasRename = prevFocus?.hasAttribute?.('data-rename-input');
     const store = readStoredThemes();
     const rows = store.themes.map((theme) => {
       const isRenaming = renamingId === theme.id;
@@ -491,6 +520,19 @@ export function renderThemeTokensSection(container) {
       </div>
       <p class="settings-hint" data-saved-error role="status" hidden></p>`;
     syncRovingTabStops(savedEl, '[data-saved-action]');
+    if (prevName) savedEl.querySelector('[data-saved-name]').value = prevName;
+    if (prevRename !== undefined && renamingId) {
+      const renameField = savedEl.querySelector('[data-rename-input]');
+      if (renameField) renameField.value = prevRename;
+    }
+    if (focusWasName || focusWasRename) {
+      const field = savedEl.querySelector(
+        focusWasName ? '[data-saved-name]' : '[data-rename-input]');
+      if (field) {
+        field.focus();
+        field.setSelectionRange?.(field.value.length, field.value.length);
+      }
+    }
     const savedErrorEl = savedEl.querySelector('[data-saved-error]');
     const showSavedError = (message) => {
       savedErrorEl.hidden = !message;
@@ -521,6 +563,7 @@ export function renderThemeTokensSection(container) {
       const err = writeThemes(next);
       if (!err) {
         renamingId = null;
+        clearSavedNameOnce = true;
         showSavedError('');
         showToast({ type: 'success', title: `Theme "${name}" saved` });
         render();
@@ -712,6 +755,11 @@ export function renderThemeTokensSection(container) {
   }
 
   function renderTokens() {
+    // P51B101-C: same typed-words rule as the accent field — an
+    // invalid token value being fixed survives a re-render.
+    const invalidTyped = new Map(
+      [...body.querySelectorAll('[data-token-input][aria-invalid="true"]')]
+        .map((i) => [i.dataset.tokenInput, i.value]));
     const stored = readStoredMap();
     body.innerHTML = THEME_TOKEN_GROUPS.map((group) => {
       // FIN-3 (D-FIN-3-2): the --accent row lives in the Accent section
@@ -774,6 +822,10 @@ export function renderThemeTokensSection(container) {
       </section>`;
     }).join('');
 
+    for (const [name, value] of invalidTyped) {
+      const field = body.querySelector(`[data-token-input="${CSS.escape(name)}"]`);
+      if (field) { field.value = value; field.setAttribute('aria-invalid', 'true'); }
+    }
     body.querySelectorAll('[data-token-picker]').forEach((picker) => {
       picker.addEventListener('input', () => {
         const name = picker.dataset.tokenPicker;
@@ -790,6 +842,7 @@ export function renderThemeTokensSection(container) {
         suppressRenderOnce = true;
         setSetting('customThemeTokens', JSON.stringify(checked.map));
         updateWarnings();
+        refreshCurrentMarks();
       });
     });
     body.querySelectorAll('[data-token-input]').forEach((input) => {
@@ -832,6 +885,7 @@ export function renderThemeTokensSection(container) {
         showError('');
         suppressRenderOnce = true;
         setSetting('customThemeTokens', JSON.stringify(checked.map));
+        refreshCurrentMarks();
       });
     });
     body.querySelectorAll('[data-token-reset]').forEach((btn) => {
@@ -897,6 +951,52 @@ export function renderThemeTokensSection(container) {
       && Object.entries(presetLook(preset)).every(([k, v]) => getSetting(k) === v);
   }
 
+  // P51B101-C: live picker/slider writes suppress the full
+  // re-render (it would rebuild the control under the pointer),
+  // but that left "Current" chips, aria-pressed and the reset
+  // buttons claiming the old look — Paper still read Current after
+  // text size 14->17, and Reset colours stayed disabled after the
+  // first custom colour. Refresh those marks in place instead.
+  function refreshCurrentMarks() {
+    const stored = readStoredMap();
+    const resetAllBtn = wrap.querySelector('[data-tokens-reset-all]');
+    if (resetAllBtn) resetAllBtn.disabled = !Object.keys(stored).length;
+    for (const btn of wrap.querySelectorAll('[data-theme-preset]')) {
+      const preset = THEME_PRESETS.find((x) => x.id === btn.dataset.themePreset);
+      if (!preset) continue;
+      const current = presetIsCurrent(preset);
+      btn.setAttribute('aria-pressed', String(current));
+      const chip = btn.querySelector('.kn-chip');
+      if (current && !chip) {
+        const el = document.createElement('span');
+        el.className = 'kn-chip';
+        el.textContent = 'Current';
+        btn.appendChild(el);
+      } else if (!current && chip) chip.remove();
+    }
+    const themes = readStoredThemes().themes;
+    for (const row of savedEl.querySelectorAll('[data-saved-row]')) {
+      const theme = themes.find((t) => t.id === row.dataset.savedRow);
+      const strong = row.querySelector('strong');
+      if (!theme || !strong) continue;
+      const chip = row.querySelector('.kn-chip');
+      if (savedThemeIsCurrent(theme) && !chip) {
+        const el = document.createElement('span');
+        el.className = 'kn-chip';
+        el.textContent = 'Current';
+        strong.after(el);
+      } else if (!savedThemeIsCurrent(theme) && chip) chip.remove();
+    }
+    for (const btn of body.querySelectorAll('[data-token-reset]')) {
+      btn.disabled = !Object.prototype.hasOwnProperty.call(
+        stored, btn.dataset.tokenReset);
+    }
+    for (const btn of body.querySelectorAll('[data-group-reset]')) {
+      btn.disabled = !THEME_TOKENS.some((t) => t.group === btn.dataset.groupReset
+        && Object.prototype.hasOwnProperty.call(stored, t.name));
+    }
+  }
+
   function renderPresetGallery() {
     const host = wrap.querySelector('[data-preset-gallery]');
     host.innerHTML = `
@@ -918,6 +1018,10 @@ export function renderThemeTokensSection(container) {
           </button>`).join('')}
       </div>
       <p class="settings-hint">A ready look sets the whole design together, keeps your motion and touch choices, your banner and message-box words, and turns your own CSS off (text kept).</p>`;
+    // P51B101-C: ready looks are one Tab stop with arrows (the
+    // card-wall rule), landing on the current look.
+    syncRovingTabStops(host, '[data-theme-preset]',
+      host.querySelector('[data-theme-preset][aria-pressed="true"]'));
     host.querySelectorAll('[data-theme-preset]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const preset = THEME_PRESETS.find((x) => x.id === btn.dataset.themePreset);
@@ -1051,6 +1155,13 @@ export function renderThemeTokensSection(container) {
         <input type="range" id="design-bg-strength" data-design-bg-strength min="0" max="100" step="5" value="${bgPct}" class="studio-range" aria-label="Background artwork strength">
         <span class="settings-hint" data-design-bg-value>${bgPct}%</span></span>` : ''}
       </div>`).join('')}</div>`;
+    // P51B101-C: 121 segment buttons were 121 Tab stops. Each
+    // control group is now one stop (landing on the chosen value)
+    // with Arrow/Home/End inside it, like the category nav.
+    host.querySelectorAll('.sg-segmented').forEach((group) => {
+      syncRovingTabStops(group, '.sg-segment',
+        group.querySelector('[aria-pressed="true"]'));
+    });
     host.querySelectorAll('[data-design-key]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const raw = btn.dataset.designValue;
@@ -1066,18 +1177,21 @@ export function renderThemeTokensSection(container) {
       host.querySelector('[data-design-font-size-value]').textContent = `${size.value}px`;
       suppressRenderOnce = true;
       setSetting('fontSize', Number(size.value));
+      refreshCurrentMarks();
     });
     const scale = host.querySelector('[data-design-ui-scale]');
     scale?.addEventListener('input', () => {
       host.querySelector('[data-design-ui-scale-value]').textContent = `${Math.round(Number(scale.value) * 100)}%`;
       suppressRenderOnce = true;
       setSetting('uiScale', Number(scale.value));
+      refreshCurrentMarks();
     });
     const bg = host.querySelector('[data-design-bg-strength]');
     bg?.addEventListener('input', () => {
       host.querySelector('[data-design-bg-value]').textContent = `${bg.value}%`;
       suppressRenderOnce = true;
       setSetting('chatBackgroundOpacity', Number(bg.value) / 100);
+      refreshCurrentMarks();
     });
   }
 

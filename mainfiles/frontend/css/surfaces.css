@@ -309,6 +309,15 @@
 .sp-page fieldset label:has(> input[type="radio"]),
 .sp-page label.settings-check{display:inline-flex;align-items:center;
   gap:var(--space-4);min-height:40px;cursor:pointer;}
+/* P51B101-C: on touch the switch label was 40x44 (track width) and
+   fieldset radio/checkbox labels 43px tall, under the 44px floor
+   every neighbouring control keeps. */
+@media (pointer:coarse){
+  /* Specificity must beat .tool-tab-body label{min-width:0} below. */
+  .tool-tab-body label.switch{min-width:44px;justify-content:center;}
+  .sp-page fieldset label:has(> input[type="checkbox"]),
+  .sp-page fieldset label:has(> input[type="radio"]){min-height:44px;}
+}
 /* FIX13-UISET premium placement: one control column, one rhythm.
    Before, control widths were ragged by type (select >=160 auto,
    text >=200, number 100, switch 40) so no two rows shared an
