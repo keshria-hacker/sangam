@@ -648,7 +648,7 @@ def test_code_graph_payload_cached_and_conditional(monkeypatch):
              "schema_version": 1, "extractor_version": 1,
              "stats": {"max_files": 500}}
 
-    async def fake_graph(root):
+    async def fake_graph(root, request=None):  # P51B108-G: _graph_or_error gained request
         return graph, None
 
     def fake_compute(g, label_fn=None):
