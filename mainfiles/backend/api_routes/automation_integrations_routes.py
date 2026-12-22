@@ -27,6 +27,7 @@ from ..automation_integrations import (
     build_result_payload,
     validate_integration,
 )
+from backend.automation_integrations import normalize_integration_type
 from ..database import get_db
 from ..run_guardrails import RunTrigger
 from backend.single_call_once import KeyedIn, PreEffectRefusal, run_create_once
@@ -69,14 +70,36 @@ def _attempt_out(row: IntegrationPostAttempt) -> dict:
     }
 
 
+def _check_name_target(payload: IntegrationIn) -> None:
+    """Refuse an over-long name/target plainly (P51B117-F).
+
+    The page caps both (200 / 500); the route used to cut a
+    longer one silently, so what was saved was not what was
+    typed.
+    """
+    if len((payload.name or "").strip()) > 200:
+        raise HTTPException(
+            status_code=422,
+            detail="That name is too long — keep it to 200 "
+                   "characters or fewer.")
+    if len((payload.target or "").strip()) > 500:
+        raise HTTPException(
+            status_code=422,
+            detail="That address is too long — keep it to 500 "
+                   "characters or fewer.")
+
+
 async def _check_trigger(db: AsyncSession, user_id: str,
                          trigger_id: str | None) -> None:
     if not trigger_id:
         return
     row = await db.get(RunTrigger, trigger_id)
     if not row or row.user_id != user_id:
-        raise HTTPException(status_code=422,
-                            detail="Trigger not found.")
+        raise HTTPException(
+            status_code=422,
+            detail="That trigger could not be found. Choose a "
+                   "trigger from the list, or leave it empty so "
+                   "every triggered run posts here.")
 
 
 @router.post("/automation-integrations", status_code=201)
@@ -91,6 +114,9 @@ async def create_integration(payload: IntegrationIn,
                                payload.secret, payload.trigger_id)
     if err:
         raise HTTPException(status_code=422, detail=err)
+    _check_name_target(payload)
+    kind = normalize_integration_type(payload.type)
+
     async def _produce():
         # Inside the claim (P41): replay survives trigger deletion;
         # first-run refusal releases the intent.
@@ -100,9 +126,8 @@ async def create_integration(payload: IntegrationIn,
             raise PreEffectRefusal(exc.status_code, str(exc.detail)) from exc
         row = AutomationIntegration(
             id=f"intg-{uuid.uuid4().hex[:12]}", user_id=user.id,
-            type=payload.type, name=(payload.name or "").strip()[:200]
-            or payload.type,
-            target=(payload.target or "").strip()[:500],
+            type=kind, name=(payload.name or "").strip() or kind,
+            target=(payload.target or "").strip(),
             trigger_id=payload.trigger_id,
             enabled=bool(payload.enabled),
             created_at=datetime.now(UTC))
@@ -166,10 +191,12 @@ async def update_integration(integration_id: str, payload: IntegrationIn,
     row = await db.get(AutomationIntegration, integration_id)
     if not row or row.user_id != user.id:
         raise HTTPException(status_code=404, detail="Integration not found")
-    if payload.type != row.type:
+    if normalize_integration_type(payload.type) != row.type:
         raise HTTPException(
             status_code=422,
-            detail="An integration's type cannot change; delete and recreate it.")
+            detail="The kind of connection cannot be changed. "
+                   "Delete this one and create a new connection "
+                   "instead.")
     snapshot = {f: getattr(row, f) for f in (
         "type", "name", "target", "secret_encrypted", "trigger_id",
         "enabled")}
@@ -182,10 +209,11 @@ async def update_integration(integration_id: str, payload: IntegrationIn,
         payload.trigger_id, secret_required=False)
     if err:
         raise HTTPException(status_code=422, detail=err)
+    _check_name_target(payload)
     await _check_trigger(db, user.id, payload.trigger_id)
     values = {
-        "name": (payload.name or "").strip()[:200] or row.type,
-        "target": (payload.target or "").strip()[:500],
+        "name": (payload.name or "").strip() or row.type,
+        "target": (payload.target or "").strip(),
         "trigger_id": payload.trigger_id,
         "enabled": bool(payload.enabled),
     }
@@ -276,7 +304,9 @@ async def test_integration(integration_id: str,
         # disabled is a pre-effect refusal, intent released.
         await db.refresh(row)
         if not row.enabled:
-            raise PreEffectRefusal(409, "Integration is disabled.")
+            raise PreEffectRefusal(
+                409, "This connection is switched off. Switch "
+                     "it on, then try the test again.")
         event = build_result_payload(
             run_id=None, trigger_id=row.trigger_id, status="ok",
             event="test")

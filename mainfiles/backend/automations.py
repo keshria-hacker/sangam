@@ -2155,7 +2155,10 @@ async def _execute_automation_once(auto: Any, db: Any,
             raise check_error
         if auto.action == "agent":
             if not model_id:
-                raise RuntimeError("No model available for automation agent run.")
+                raise RuntimeError(
+                    "No model is connected yet, so this automation "
+                    "could not run. Connect a model (or a free "
+                    "local one) in Settings, then try again.")
             # Run agent task (simplified — full SSE in Phase 3 agent engine)
             from .code_agent import run_agent
             task = config.get("task", "")
@@ -2736,7 +2739,7 @@ async def fire_due_automations(db: Any, now: datetime | None = None,
         except Exception as exc:  # noqa: BLE001 — tick continues
             results.append({"automation_id": auto_id, "name": auto_name,
                             "ok": False, "status": "failed",
-                            "error": str(exc)[:300],
+                            "error": plain_failure_detail(exc),
                             "run_id": getattr(exc, "run_id", None)})
     return results
 
