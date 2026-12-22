@@ -76,7 +76,7 @@ export async function renderProfileSection(container, preserved = null) {
     </div>
     <p class="settings-note" id="sp-pw-note">Type the new password twice so a typing mistake cannot lock you out.</p>
     <div class="sp-form-actions"><button type="button" class="btn-secondary" data-pw-save>Change password</button></div>
-    <p class="settings-note">Your default and pinned models live in Settings › Providers &amp; routing › All models.</p>
+    <p class="settings-note">Your default and pinned models live in Settings › Models &amp; providers › All models.</p>
     <h3 class="sp-subhead">Sign out</h3>
     <p class="settings-note">Sign out of Sangam on this device. Your chats and settings stay saved.</p>
     <div class="sp-form-actions"><button type="button" class="btn-secondary" data-profile-signout>Sign out</button></div>
@@ -221,7 +221,7 @@ export async function renderProfileSection(container, preserved = null) {
 
 // P51B84-SETTINGS: default/pinned models lived inside Profile
 // (General › You) while every other model choice lives under
-// Providers & routing — the place a person looks. One home now:
+// Models & providers — the place a person looks. One home now:
 // Models › All models. Same keys, same controls.
 export function renderDefaultModelsSection(container) {
   const models = getModels() || [];

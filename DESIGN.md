@@ -202,6 +202,10 @@ returns to the search words without editing the setting and Escape
 in results clears the search, landing on a result keeps a named way
 back to those results, and a row's Reset is a Tab stop only when the
 value is changed (unchanged says already at default);
+Settings P51B121-C — a category is called by one name everywhere
+(Models & providers in the list, the title, and every note pointing
+to it), and typing a category's full name in search finds that
+category's own places, its sections first;
 workflows describe/templates/graph-server/app-form/runs,
 library developer tools, privacy overview UI26 — a reload or live
 refresh never wipes typed words, a partial load shows what loaded

@@ -30,7 +30,7 @@ import {
 // REF-5 (D-REF-5-A4): eval tasks live in their own Settings section now;
 // the Routes tab keeps a labelled link to it.
 import { renderEvalTasksSection } from '../routing/routes.js';
-// Batch 7: Model Fit section (Settings > Providers & routing).
+// Batch 7: Model Fit section (Settings > Models & providers).
 import { renderModelFitSection } from '../create/fit.js';
 import { renderDevicesSection } from './devices.js';
 import { renderSecuritySection } from './security.js';
@@ -168,7 +168,7 @@ const CUSTOM_SECTIONS = [
 
 // P7-UI-2 settings decomposition: the two worst categories split into
 // named sub-sections behind a sub-nav instead of one concatenated
-// scroll (Providers & routing was 125 buttons / 18 headings). Landing
+// scroll (Models & providers was 125 buttons / 18 headings). Landing
 // shows one group; deep links, quick links and search land on the
 // group that owns their section (search still spans everything).
 const CATEGORY_GROUPS = {
@@ -1093,11 +1093,35 @@ export function renderSettingsPage(bodyEl) {
     searchStatus.textContent = '';
     let defs;
     if (query) {
+      const qwords = query.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+      // P51B121-C: typing a category's own name finds that category.
+      // Single words already landed there (115), but the full name
+      // found almost nothing — 'chat & composer' gave 1 result,
+      // 'voice & output' 1, 'agents & safety' led with a Privacy
+      // result and 'models & providers' with Allow remote
+      // benchmark — because rows do not match on their category
+      // (104 flood guard) and the category bonus was single-word
+      // only. When every typed word is part of one category name,
+      // that category's own places are the results.
+      const namedCategory = qwords.length >= 2
+        ? SETTING_CATEGORIES.find((c) => {
+            const words = catLabel(c.id).toLowerCase()
+              .split(/[^a-z0-9]+/).filter(Boolean);
+            return qwords.every((w) => words.includes(w));
+          })
+        : null;
       // REF-4 (D-REF-15): keys with a friendly editor never surface as
       // schema rows — in search results either, or the row would still be
       // editable through search. The friendly sections match the same
       // queries via CUSTOM_SECTIONS / CUSTOM_CONTROLS instead.
       defs = searchSettings(query).filter((def) => !FRIENDLY_EDITOR_ONLY_KEYS.has(def.key));
+      if (namedCategory) {
+        const seen = new Set(defs.map((def) => def.key));
+        defs = [...defs, ...SETTINGS_SCHEMA.filter((def) =>
+          def.category === namedCategory.id
+          && !FRIENDLY_EDITOR_ONLY_KEYS.has(def.key)
+          && !seen.has(def.key))];
+      }
       const controls = CUSTOM_SECTIONS.flatMap((section) =>
         (CUSTOM_CONTROLS[section.id] || []).filter(([label, description, , terms, labelOnly]) =>
           matchesSettingsQuery(query, labelOnly ? [label, terms] : [label, description, terms]))
@@ -1107,9 +1131,10 @@ export function renderSettingsPage(bodyEl) {
       // result for the same thing.
       const controlSections = new Set(controls.map(({ section }) => section.id));
       const sections = CUSTOM_SECTIONS.filter((section) => !controlSections.has(section.id)
-        && matchesSettingsQuery(query, [
-          section.label, section.description, section.terms, catLabel(section.category),
-        ]));
+        && (section.category === namedCategory?.id
+          || matchesSettingsQuery(query, [
+            section.label, section.description, section.terms, catLabel(section.category),
+          ])));
       // Label/terms only: Import's description ("settings from a
       // copy you exported") made it a hit for "export settings".
       const headerActions = HEADER_ACTIONS.filter(([label, , , terms]) =>
@@ -1137,7 +1162,6 @@ export function renderSettingsPage(bodyEl) {
       // "enter" led with a description match ("Enter a model
       // name") over Send message with (Enter is its option).
       const stem = (w) => w.replace(/ies$/, 'y').replace(/(s|x|z|ch|sh)es$/, '$1').replace(/([^s])s$/, '$1');
-      const qwords = query.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
       // P51B104-C: an exact word outranks a prefix of a longer,
       // different word in the same tier — 'lan' led with Language
       // and Landing ahead of the LAN rows, 'research' with the
@@ -1161,24 +1185,33 @@ export function renderSettingsPage(bodyEl) {
         // first ('general' led with Technical depth, 'privacy'
         // with Your actions & filters).
         + ((label || '').toLowerCase() === query.toLowerCase() ? 2 : 0)
-        + (qwords.length === 1 && category
-          && catLabel(category).toLowerCase().split(/[^a-z0-9]+/)
-            .includes(qwords[0]) ? 5 : 0);
+        // P51B121-C: the category bonus covers the full category
+        // name too, not only one word of it.
+        + (category && qwords.every((w) =>
+            catLabel(category).toLowerCase().split(/[^a-z0-9]+/)
+              .includes(w)) ? 5 : 0);
+      // P51B121-C: for a category-name search the map comes first —
+      // the category's sections, then its named controls, then its
+      // rows — so an obscure description match inside the category
+      // (Allow remote benchmark) never leads its own category.
+      const kind = (category, weight) =>
+        namedCategory && category === namedCategory.id ? weight : 0;
       const ranked = [
         ...headerActions.map((action) => ({
           el: headerResult(action),
           s: score(action[0], action[3], action[1]) })),
         ...controls.map(({ section, control }) => ({
           el: sectionResult(section, control),
-          s: score(control[0], control[3], control[1], section.category) })),
+          s: score(control[0], control[3], control[1], section.category)
+            + kind(section.category, 0.3) })),
         ...sections.map((section) => ({ el: sectionResult(section),
           s: score(section.label, section.terms, section.description,
-            section.category) })),
+            section.category) + kind(section.category, 0.6) })),
         ...defs.map((def) => ({
           el: settingRow(def, { showCategory: true }),
           s: score(def.label,
             (def.options || []).map((o) => o.l).join(' '),
-            def.description, def.category) })),
+            def.description, def.category) + kind(def.category, 0.15) })),
       ].sort((a, b) => b.s - a.s);
       for (const { el, s } of ranked) el.dataset.searchScore = s;
       rowsEl.append(...ranked.map(({ el }) => el), connectedResults, empty);
