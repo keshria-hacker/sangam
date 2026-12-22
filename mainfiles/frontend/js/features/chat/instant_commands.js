@@ -1129,7 +1129,12 @@ const CANDIDATE_RE = new RegExp(
   + '|(?:vidhwa bhatta|divyang bhatta) .+ mahina saal kul kitna|(?:tonga|steamer|cycle rickshaw) bhada .+ aana jaana kul kitna|(?:janamdin|grihapravesh|vidaai) kharcha .+ dost barabar hissa kitna'
   + '|(?:achkan|bandhgala|pathani) .+ discount .+\\s*(?:percent|%) dena kitna|(?:dastane|rumal) .+ par .+\\s*(?:percent|%) chhoot ke baad kitna|(?:waterpurifier|airpurifier|vacuumcleaner) .+ mahine kist har mahina kitna'
   + '|(?:almirah|shoerack) .+ mahine emi mahina kitna padega|(?:minibus|pickup) petrol .+ mileage kitna|(?:development fees|computer fees) .+ saal mahina hisaab kitna'
-  + ')(?:\\s+(?:please|now|bhai|yaar|dost|bhaiya|didi|sir|madam|uncle|aunty|mama|mami|chacha|chachi|tau|tai))*[.!?]?\\s*$', 'i');
+  // P51B126-B fresh twins, compact generic shapes.
+  + '|(?:macrame class|rangoli class|ikebana class|quilling class|decoupage class|resinart class|candlemaking class|soapmaking class|chivda wala|khakhra wala|farsan wala|sev wala|bhujia wala|namkeen wala|mathri wala|machinist|glazier|upholsterer|locksmith|button|hook|lace|fringe|tassel|sequin|bead|pompom|karonda|shahtoot|loquat|ratalu|barbati|semphali|guarphali|drumstick|kamalkakdi|kokam ras|kairi ras|khas ras|tulsi ras) .+ kul kitna(?: dena| hua)?'
+  + '|(?:berojgari bhatta|prasuti bhatta) .+ mahina saal kul kitna|(?:shikara|pony|camel) bhada .+ aana jaana kul kitna|(?:annaprashan|naamkaran|upnayan) kharcha .+ dost barabar hissa kitna'
+  + '|(?:waistcoat|bundi|mojari) .+ discount .+\\s*(?:percent|%) dena kitna|(?:jutti|pagdi) .+ par .+\\s*(?:percent|%) chhoot ke baad kitna|(?:aircooler|roomheater|induction) .+ mahine kist har mahina kitna'
+  + '|(?:divan|bunkbed) .+ mahine emi mahina kitna padega|(?:sedan|coupe) petrol .+ mileage kitna|(?:examination fees|annual fees) .+ saal mahina hisaab kitna'
+  + ')(?:\\s+(?:please|now|bhai|yaar|dost|bhaiya|didi|sir|madam|uncle|aunty|mama|mami|chacha|chachi|tau|tai|bua|phupha))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
  * intents are checked separately by surface_actions). */
