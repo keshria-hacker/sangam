@@ -263,18 +263,29 @@ for needed in dist/Sangam/_internal/frontend/index.html \
               dist/Sangam/_internal/frontend/assets/logo-dark.png \
               dist/Sangam/_internal/frontend/assets/icon-192.png \
               dist/Sangam/_internal/frontend/assets/icon-512.png \
+              dist/Sangam/_internal/frontend/assets/icon-512-tile.png \
+              dist/Sangam/_internal/frontend/assets/icon-maskable-512.png \
+              dist/Sangam/_internal/frontend/assets/welcome/scene-lotus-dawn-768.webp \
               dist/Sangam/_internal/frontend/manifest.json \
               dist/Sangam/_internal/frontend/css/style.css \
               dist/Sangam/_internal/frontend/css/surfaces.css \
               dist/Sangam/_internal/frontend/assets/fonts/fonts.css \
               dist/Sangam/_internal/frontend/assets/fonts/Inter-400-latin.woff2 \
               dist/Sangam/_internal/frontend/assets/fonts/Sora-400-latin.woff2 \
+              dist/Sangam/_internal/frontend/assets/fonts/JetBrainsMono-400-latin.woff2 \
+              dist/Sangam/_internal/frontend/assets/fonts/NotoSansDevanagari-Regular.woff2 \
+              dist/Sangam/_internal/frontend/assets/fonts/NotoSansDevanagari-Bold.woff2 \
               dist/Sangam/_internal/frontend/assets/fontawesome/css-subset.min.css \
+              dist/Sangam/_internal/frontend/assets/fontawesome/css-all.min.css \
               dist/Sangam/_internal/frontend/assets/fontawesome/webfonts/fa-solid-900-subset.woff2 \
               dist/Sangam/_internal/frontend/js/app.js \
               dist/Sangam/_internal/frontend/js/vendor/marked.min.js \
               dist/Sangam/_internal/frontend/js/vendor/purify.min.js \
               dist/Sangam/_internal/frontend/js/vendor/highlight/github-dark.min.css \
+              dist/Sangam/_internal/frontend/js/vendor/highlight.min.js \
+              dist/Sangam/_internal/frontend/js/vendor/mermaid.min.js \
+              dist/Sangam/_internal/frontend/js/vendor/katex/katex.min.js \
+              dist/Sangam/_internal/frontend/js/vendor/katex/katex.min.css \
               dist/Sangam/_internal/config/providers.yaml \
               dist/Sangam/_internal/Sangam.ico \
               dist/Sangam/_internal/backend/browser_driver.mjs \

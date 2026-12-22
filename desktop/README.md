@@ -112,8 +112,15 @@ desktop\install\install-sangam.bat
    data is kept, and deleted too when you choose to delete your
    data. Other files you left in that set-aside folder are not
    Sangam data and are never deleted by installing or
-   uninstalling. Reinstalling later picks the kept data up
-   again.
+   uninstalling, and are named either way. A Start menu or
+   Desktop shortcut that opens another copy of Sangam (for
+   example the portable folder) is kept and named on
+   uninstall, like a pin pointing elsewhere; replacing one
+   on install is named too. If both the install folder and
+   the set-aside folder contain the same data item, the
+   installer refuses plainly and deletes neither copy —
+   move one copy somewhere safe, then install again.
+   Otherwise reinstalling later picks the kept data up again.
 
 Both windows stay open at the end so the result can be read.
 Logs: `install.log` in the install folder (or your temp folder

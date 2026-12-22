@@ -74,6 +74,14 @@
 # another copy is left alone), the shortcut read-back also
 # proves the shortcut is not a system file, and a truncated
 # file list says how many more files there are.
+# P51B124-D audit added: set-aside data no longer silently
+# deletes a same-named data item in the install folder (both
+# copies existing is refused plainly before anything changes,
+# like the build scripts already did), replacing a Start menu
+# or Desktop shortcut that pointed at another copy is named,
+# and the needed-files list covers the manifest icons, the
+# default welcome artwork, the code/Devanagari fonts and the
+# lazy code/diagram/math vendor files a first chat can load.
 # Batch 23 audit added: the log never writes through a link or
 # folder sitting at the log path, a folder/empty/link
 # uninstaller beside this installer is refused before anything
@@ -179,18 +187,29 @@ $NeededFiles = @("Sangam.exe",
     "_internal\frontend\assets\logo-dark.png",
     "_internal\frontend\assets\icon-192.png",
     "_internal\frontend\assets\icon-512.png",
+    "_internal\frontend\assets\icon-512-tile.png",
+    "_internal\frontend\assets\icon-maskable-512.png",
+    "_internal\frontend\assets\welcome\scene-lotus-dawn-768.webp",
     "_internal\frontend\manifest.json",
     "_internal\frontend\css\style.css",
     "_internal\frontend\css\surfaces.css",
     "_internal\frontend\assets\fonts\fonts.css",
     "_internal\frontend\assets\fonts\Inter-400-latin.woff2",
     "_internal\frontend\assets\fonts\Sora-400-latin.woff2",
+    "_internal\frontend\assets\fonts\JetBrainsMono-400-latin.woff2",
+    "_internal\frontend\assets\fonts\NotoSansDevanagari-Regular.woff2",
+    "_internal\frontend\assets\fonts\NotoSansDevanagari-Bold.woff2",
     "_internal\frontend\assets\fontawesome\css-subset.min.css",
+    "_internal\frontend\assets\fontawesome\css-all.min.css",
     "_internal\frontend\assets\fontawesome\webfonts\fa-solid-900-subset.woff2",
     "_internal\frontend\js\app.js",
     "_internal\frontend\js\vendor\marked.min.js",
     "_internal\frontend\js\vendor\purify.min.js",
     "_internal\frontend\js\vendor\highlight\github-dark.min.css",
+    "_internal\frontend\js\vendor\highlight.min.js",
+    "_internal\frontend\js\vendor\mermaid.min.js",
+    "_internal\frontend\js\vendor\katex\katex.min.js",
+    "_internal\frontend\js\vendor\katex\katex.min.css",
     "_internal\config\providers.yaml",
     "_internal\Sangam.ico",
     "_internal\backend\browser_driver.mjs",
@@ -579,6 +598,19 @@ try {
     Assert-DataShapes $SourceDir "the built app folder"
     Assert-DataShapes $InstallDir "the install folder"
     Assert-DataShapes $PreserveDir "the set-aside data folder"
+    # Both copies of the same data item (one in the install
+    # folder, one set aside) cannot be merged by guessing:
+    # restoring the set-aside copy used to delete the install
+    # folder copy silently, and either could be the newer one
+    # (an uninstall that kept data names both folders). The
+    # build scripts already refuse this shape plainly; do the
+    # same here, before anything is changed.
+    foreach ($Item in $DataItems) {
+        if ((Test-Path -LiteralPath (Join-Path $InstallDir $Item)) -and
+            (Test-Path -LiteralPath (Join-Path $PreserveDir $Item))) {
+            Fail "both the install folder and the set-aside folder contain $Item ($InstallDir and $PreserveDir), so the installer will not guess which copy is yours and delete the other. Move one copy somewhere safe yourself, then run this installer again."
+        }
+    }
 
     # --- The build must be complete, not just have an .exe ------------
     foreach ($Needed in $NeededFiles) {
@@ -776,8 +808,11 @@ try {
         foreach ($Item in $DataItems) {
             $Saved = Join-Path $PreserveDir $Item
             $Target = Join-Path $InstallDir $Item
-            if (Test-Path -LiteralPath $Saved) {
-                if (Test-Path -LiteralPath $Target) { Remove-TreeItem $Target }
+            # No same-named install-folder copy can exist here:
+            # that shape was refused plainly above, so restoring
+            # never deletes data to make room.
+            if ((Test-Path -LiteralPath $Saved) -and
+                -not (Test-Path -LiteralPath $Target)) {
                 Move-Item -LiteralPath $Saved -Destination $Target
             }
         }
@@ -1040,7 +1075,20 @@ try {
                     # Remove the link only, then create a real
                     # shortcut file.
                     Remove-TreeItem $ShortcutPath
-                } elseif ($Existing.Attributes -band
+                } else {
+                    # Replacing a shortcut that opened another
+                    # copy (for example portable Sangam) is the
+                    # install taking the Sangam name for Search,
+                    # but it must not happen silently.
+                    try {
+                        $OldTarget = $Shell.CreateShortcut(
+                            $ShortcutPath).TargetPath
+                        if ($OldTarget -and
+                            -not (Test-WithinDir $OldTarget $InstallDir)) {
+                            Write-Log "WARNING: the shortcut $ShortcutPath pointed at another copy of Sangam; it was replaced so it now opens the installed Sangam."
+                        }
+                    } catch { }
+                    if ($Existing.Attributes -band
                         ([System.IO.FileAttributes]::ReadOnly -bor
                          [System.IO.FileAttributes]::Hidden -bor
                          [System.IO.FileAttributes]::System)) {
@@ -1052,6 +1100,7 @@ try {
                         (-bnot ([System.IO.FileAttributes]::ReadOnly -bor
                                 [System.IO.FileAttributes]::Hidden -bor
                                 [System.IO.FileAttributes]::System))
+                    }
                 }
             }
             $Shortcut = $Shell.CreateShortcut($ShortcutPath)

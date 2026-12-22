@@ -68,6 +68,12 @@
 # wrong shape (a file named SangamData, a folder named .env)
 # is not promised to work again on reinstall, and a
 # truncated leftover list says how many there are in all.
+# P51B124-D audit added: a Start menu or Desktop shortcut
+# pointing at another copy of Sangam is kept and named (only
+# the pinned shortcut had that guard; the other two were
+# deleted whatever they opened), and other files left in the
+# set-aside folder are named on a keep-data uninstall too,
+# not only when data is deleted.
 # PositionalBinding off + a catch-all: a typo'd option or a
 # stray word used to die in PowerShell's raw parameter
 # binder before any plain sentence could run, and a stray
@@ -457,6 +463,21 @@ try {
             Write-Log "reinstalling will refuse it until you fix that yourself."
         }
     }
+    if (-not $RemoveData -and (Test-Path -LiteralPath $PreserveDir)) {
+        # Other files in the set-aside folder are not Sangam
+        # data and stay either way - name them on a keep-data
+        # uninstall too, or Done claims a clean uninstall over
+        # a folder the user was never told about. An empty
+        # set-aside folder is Sangam's own and simply goes.
+        $PreserveOthers = @(Get-ChildItem -LiteralPath $PreserveDir -Force |
+            Where-Object { $DataItems -notcontains $_.Name })
+        if ($PreserveOthers.Count -gt 0) {
+            $script:WarningsLeft += 1
+            Write-Log "WARNING: other files were left in $PreserveDir - they are not Sangam data, so they were not deleted."
+        } elseif ($PreserveDataPresent.Count -eq 0) {
+            try { Remove-TreeItem $PreserveDir } catch { }
+        }
+    }
     if ($RemoveData) {
         foreach ($Item in $DataPresent) {
             $DataItem = Get-Item -LiteralPath (Join-Path $InstallDir $Item) -Force
@@ -615,6 +636,32 @@ try {
                 $script:WarningsLeft += 1
                 Write-Log "WARNING: $Shortcut is a folder, so it was left as it is. Delete that folder yourself if you do not need it."
                 continue
+            }
+            # A shortcut opening another copy (for example
+            # portable Sangam) is yours, like a pin pointing
+            # elsewhere: keep and name it instead of deleting
+            # it while Done says uninstalled. One that cannot
+            # be read is kept with a warning for the same
+            # reason - it cannot be proved to be this install's.
+            if (-not ($ShortcutItem.Attributes -band
+                    [System.IO.FileAttributes]::ReparsePoint)) {
+                $ShortcutTarget = $null
+                $TargetUnreadable = $false
+                try {
+                    $ShortcutShell = New-Object -ComObject WScript.Shell
+                    $ShortcutTarget = $ShortcutShell.CreateShortcut(
+                        $Shortcut).TargetPath
+                } catch { $TargetUnreadable = $true }
+                if ($TargetUnreadable) {
+                    $script:WarningsLeft += 1
+                    Write-Log "WARNING: the shortcut $Shortcut could not be read, so it was left as it is. Delete it yourself if it no longer opens Sangam."
+                    continue
+                }
+                if ($ShortcutTarget -and
+                        -not (Test-WithinDir $ShortcutTarget $InstallDir)) {
+                    Write-Log "Kept the shortcut $Shortcut - it points at another copy of Sangam ($ShortcutTarget), not the installed one."
+                    continue
+                }
             }
             # Remove-TreeItem, not Remove-Item: a link sitting
             # where the shortcut should be must not prompt (a

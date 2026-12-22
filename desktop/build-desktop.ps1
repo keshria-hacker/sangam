@@ -534,25 +534,38 @@ if (-not (Test-Path -LiteralPath (Join-Path $DistDir "_internal"))) {
 # index.html loads (app.js/css/vendor/fonts - missing one is a
 # white or unstyled window the --check cannot see, it never
 # loads the page), providers.yaml, the browser/render drivers,
-# the logos and the window icon. A bundle missing one "built"
+# the logos and the window icon. P51B124-D: also the manifest
+# icons, default welcome artwork, code/Devanagari fonts and
+# lazy code/diagram/math vendor files. A bundle missing one "built"
 # fine and broke on first open.
 foreach ($Needed in @("_internal\frontend\index.html",
                       "_internal\frontend\assets\logo.png",
                       "_internal\frontend\assets\logo-dark.png",
                       "_internal\frontend\assets\icon-192.png",
                       "_internal\frontend\assets\icon-512.png",
+                      "_internal\frontend\assets\icon-512-tile.png",
+                      "_internal\frontend\assets\icon-maskable-512.png",
+                      "_internal\frontend\assets\welcome\scene-lotus-dawn-768.webp",
                       "_internal\frontend\manifest.json",
                       "_internal\frontend\css\style.css",
                       "_internal\frontend\css\surfaces.css",
                       "_internal\frontend\assets\fonts\fonts.css",
                       "_internal\frontend\assets\fonts\Inter-400-latin.woff2",
                       "_internal\frontend\assets\fonts\Sora-400-latin.woff2",
+                      "_internal\frontend\assets\fonts\JetBrainsMono-400-latin.woff2",
+                      "_internal\frontend\assets\fonts\NotoSansDevanagari-Regular.woff2",
+                      "_internal\frontend\assets\fonts\NotoSansDevanagari-Bold.woff2",
                       "_internal\frontend\assets\fontawesome\css-subset.min.css",
+                      "_internal\frontend\assets\fontawesome\css-all.min.css",
                       "_internal\frontend\assets\fontawesome\webfonts\fa-solid-900-subset.woff2",
                       "_internal\frontend\js\app.js",
                       "_internal\frontend\js\vendor\marked.min.js",
                       "_internal\frontend\js\vendor\purify.min.js",
                       "_internal\frontend\js\vendor\highlight\github-dark.min.css",
+                      "_internal\frontend\js\vendor\highlight.min.js",
+                      "_internal\frontend\js\vendor\mermaid.min.js",
+                      "_internal\frontend\js\vendor\katex\katex.min.js",
+                      "_internal\frontend\js\vendor\katex\katex.min.css",
                       "_internal\config\providers.yaml",
                       "_internal\Sangam.ico",
                       "_internal\backend\browser_driver.mjs",
