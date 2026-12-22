@@ -24,6 +24,9 @@ def _fail_plainly(exc: BaseException) -> int:
         "Sangam could not start.\n\n"
         f"{type(exc).__name__}: {exc}\n\n"
         "Unzip the full Sangam folder again, then open Sangam. "
+        "Keep your SangamData folder and .env file - they hold "
+        "your chats, settings and keys, and a fresh unzip must "
+        "not replace them. "
         "If it keeps happening, send a photo of this message for help."
     )
     print(message, file=sys.stderr)
