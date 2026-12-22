@@ -434,8 +434,63 @@ def _sheet_workbook(content: str, artifact_type: str):
     """P10-SHEET: parsed workbook when a sheet artifact holds one."""
     if artifact_type != "sheet":
         return None
-    from .spreadsheet import is_workbook_content, parse_workbook  # noqa: PLC0415 — lazy, same reason
-    return parse_workbook(content) if is_workbook_content(content) else None
+    from .spreadsheet import (  # noqa: PLC0415 — lazy, same reason
+        SpreadsheetError,
+        is_workbook_content,
+        parse_workbook,
+    )
+    if not is_workbook_content(content):
+        return None
+    try:
+        return parse_workbook(content)
+    except SpreadsheetError as exc:
+        # P51B106-F: a sheet Sangam cannot read is a plain export
+        # refusal (422), never a raw 500 the user cannot act on.
+        raise DocumentExportError(
+            f"This sheet could not be read for export. {exc} "
+            "Fix it in the sheet, then export again.") from exc
+
+
+def _sheet_has_content(wb: dict) -> bool:
+    """True when a workbook holds anything a file could carry:
+    a filled cell, a cell note/link, or a chart. Formatting alone
+    on blank cells is not content (P51B106-F)."""
+    for sheet in wb.get("sheets") or []:
+        if sheet.get("charts"):
+            return True
+        for cell in (sheet.get("cells") or {}).values():
+            if not isinstance(cell, dict):
+                if str(cell).strip():
+                    return True
+                continue
+            value = cell.get("v")
+            if value is not None and str(value).strip():
+                return True
+            if str(cell.get("note") or "").strip() \
+                    or str(cell.get("link") or "").strip():
+                return True
+    return False
+
+
+def _deck_has_content(deck: dict) -> bool:
+    """True when a deck holds words, a picture, a shape, a filled
+    table or speaker notes on any slide (P51B106-F)."""
+    for slide in deck.get("slides") or []:
+        if str(slide.get("notes") or "").strip():
+            return True
+        for block in slide.get("blocks") or []:
+            kind = block.get("kind")
+            if kind == "text" and str(block.get("text") or "").strip():
+                return True
+            if kind == "image" and str(block.get("src") or "").strip():
+                return True
+            if kind == "shape":
+                return True
+            if kind == "table" and any(
+                    str(cell).strip()
+                    for row in block.get("rows") or [] for cell in row):
+                return True
+    return False
 
 
 def _rows(content: str, artifact_type: str) -> list[list[str]]:
@@ -677,11 +732,17 @@ def export_tracked_docx(title: str, old: str, new: str) -> ExportResult:  # noqa
     )
 
     title = (title or "Untitled").strip() or "Untitled"
+    if not (old or "").strip() and not (new or "").strip():
+        raise DocumentExportError(
+            "There is nothing to export yet — write something first.")
     try:
         old_lines, new_lines, opcodes = change_opcodes(
             xml_safe(old or ""), xml_safe(new or ""))
     except TrackChangesError as exc:
         raise DocumentExportError(str(exc)) from exc
+    # P51B106-F: identical versions exported claiming changes were
+    # marked. Say plainly there are none; the file is a plain copy.
+    no_changes = all(tag == "equal" for tag, *_ in opcodes)
     doc = Document()
     # Ask Word to show the markup (and keep tracking further edits).
     settings_el = doc.settings.element
@@ -770,12 +831,18 @@ def export_tracked_docx(title: str, old: str, new: str) -> ExportResult:  # noqa
         doc.add_paragraph()
     buf = io.BytesIO()
     doc.save(buf)
+    note = (
+        "No changes between these versions, so this Word file is a "
+        "plain copy with nothing marked. Tables and code appear as "
+        "plain lines in this review copy; footnote markers stay as "
+        "written."
+        if no_changes else
+        "Word file with tracked changes marked - accept or reject "
+        "them in Word. Tables and code appear as plain lines in "
+        "this review copy; footnote markers stay as written.")
     return ExportResult(
         data=buf.getvalue(), filename=_safe_name(f"{title} tracked", "docx"),
-        media_type=_MEDIA["docx"],
-        note="Word file with tracked changes marked - accept or reject "
-             "them in Word. Tables and code appear as plain lines in "
-             "this review copy; footnote markers stay as written.")
+        media_type=_MEDIA["docx"], note=note)
 
 
 def _to_docx(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0915 — one branch per block kind/format
@@ -2671,8 +2738,12 @@ def export_document(title: str, content: str, artifact_type: str,  # noqa: PLR09
                     fmt: str) -> ExportResult:
     fmt = (fmt or "").strip().lower().lstrip(".")
     if fmt not in FORMATS:
+        # P51B106-F: plain words, and never echo the asked-for
+        # format back unbounded into the user's toast.
         raise DocumentExportError(
-            f"Export format '{fmt}' is not supported. Choose one of: {', '.join(FORMATS)}.")
+            "That export format is not available. Choose PDF, Word, "
+            "Excel, PowerPoint, OpenDocument, HTML, Markdown, text "
+            "or CSV.")
     if artifact_type == "poster":
         raise DocumentExportError(
             "Posters export as PNG or SVG — open it in Create > Poster "
@@ -2680,6 +2751,33 @@ def export_document(title: str, content: str, artifact_type: str,  # noqa: PLR09
     if not (content or "").strip():
         raise DocumentExportError("There is nothing to export yet — write something first.")
     deck = _deck_or_none(content, artifact_type)
+    # P51B106-F: structured content is non-empty JSON even when the
+    # sheet/deck itself is blank, so it used to export a blank file
+    # (a 0-byte CSV) with a success message. Same plain refusal an
+    # empty document already gets, in the surface's own words.
+    if deck is not None and not _deck_has_content(deck):
+        raise DocumentExportError(
+            "There is nothing to export yet — add words or a picture "
+            "to a slide first.")
+    if artifact_type == "sheet":
+        wb = _sheet_workbook(content, artifact_type)
+        if wb is not None and not _sheet_has_content(wb):
+            raise DocumentExportError(
+                "There is nothing to export yet — type something in "
+                "a cell first.")
+        if wb is None and not re.sub(r"[\s,;|]+", "", content):
+            raise DocumentExportError(
+                "There is nothing to export yet — type something in "
+                "a cell first.")
+    if deck is None and artifact_type in ("doc", "spec", "slides") \
+            and not re.sub(r"[\s#>*\-_|`~=+]+", "", content):
+        # Separators/headings alone ("---", "# ") exported a blank
+        # page, or slides inventing a placeholder "Title".
+        raise DocumentExportError(
+            "There is nothing to export yet — add words or a picture "
+            "to a slide first."
+            if artifact_type == "slides" else
+            "There is nothing to export yet — write something first.")
     cap = MAX_DECK_EXPORT_CHARS if deck else MAX_EXPORT_CHARS
     if len(content) > cap:
         raise DocumentExportError("This document is too large to export in one file.")
@@ -2693,6 +2791,10 @@ def export_document(title: str, content: str, artifact_type: str,  # noqa: PLR09
         if deck is None:
             from .slide_deck import markdown_to_deck
             deck = markdown_to_deck(content)
+            if not _deck_has_content(deck):
+                raise DocumentExportError(
+                    "There is nothing to export yet — add words or a "
+                    "picture to a slide first.")
         data, note = _deck_handout_pdf(title, deck)
         return ExportResult(data=data,
                             filename=_safe_name(f"{title} handout", "pdf"),

@@ -1,6 +1,16 @@
 import { apiFetch, plainApiMessage } from '../../shared/http.js';
 import { validArtifactRevisionId } from '../../shared/artifact_preview.js';
 
+// P51B106-F: the export note rides a header percent-encoded UTF-8
+// (its plain words carry em dashes a raw header cannot hold, which
+// used to crash the export). Decode back to the exact words; a
+// plain unencoded note from an older server still reads as itself.
+export function exportNoteText(res) {
+  const raw = res.headers.get('X-Sangam-Export-Note');
+  if (!raw) return null;
+  try { return decodeURIComponent(raw); } catch { return raw; }
+}
+
 export function wireRevisionDiff(panel, artifact) {
   const form = panel.querySelector('form');
   const choice = form.querySelector('select');
@@ -275,6 +285,7 @@ export function wireChangeReview(panel, artifact, { onUseDraft, onClose } = {}) 
     if (btn.disabled) return;
     btn.disabled = true;
     const chosenFrom = choice.value;
+    status.textContent = 'Preparing the Word file…';
     try {
       const res = await apiFetch(`${base}/export`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -297,11 +308,18 @@ export function wireChangeReview(panel, artifact, { onUseDraft, onClose } = {}) 
       const link = document.createElement('a');
       link.href = url; link.download = name; link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      status.textContent = `Downloaded ${name}. Word can accept or reject each marked change.`
+      // P51B106-F: the export note (tables/code as plain lines, or
+      // no changes between the versions) was never shown here.
+      const note = exportNoteText(res);
+      status.textContent = `Downloaded ${name}.`
+        + (note ? ` ${note}` : ' Word can accept or reject each marked change.')
         + (choice.value !== chosenFrom
           ? ' It marks the version you had picked when you pressed download.' : '');
     } catch (error) {
-      status.textContent = `Could not download the Word file. ${error?.message || String(error)}`;
+      const reason = error?.message || String(error);
+      status.textContent = `Could not download the Word file. ${reason}`
+        + (reason.includes('Nothing was downloaded')
+          ? '' : ' Nothing was downloaded.');
     } finally {
       btn.disabled = false;
     }

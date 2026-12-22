@@ -191,7 +191,7 @@ def test_docs_current_to_batch104():
     assert "449,081" in read("ARCHITECTURE.md")
     index = read("docs/README.md")
     assert "1,010 tracked" in index and "1,005 tracked" in index
-    assert "| `docs/planning/` | 899 |" in index
+    assert "899 → 903" in index  # planning count, batch 106-F
     assert "894 → 899" in index
     assert "890 → 894" in index
     links = read("docs/planning/ALL_GIVEN_LINKS.md")
