@@ -24,6 +24,12 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
+# P51B124-F: real-shaped webm (EBML header + Segment) — a heard
+# recording is container-checked before the engine, so fake
+# bytes no longer reach it.
+_WEBM = (b"\x1aE\xdf\xa3\x8fB\x86\x81\x01B\x82\x84webm"
+         b"B\x87\x81\x02\x18S\x80g" + b"\x00" * 32)
+
 from backend.voice.session import (  # noqa: E402
     CONDITIONAL_TOOLS,
     WAKE_WORD,
@@ -269,7 +275,7 @@ def test_fake_stt_tts_roundtrip_still_works(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     headers, _ = _auth(client)
     resp = client.post("/api/voice/stt", headers=headers,
-                       files={"file": ("a.webm", b"fake", "audio/webm")})
+                       files={"file": ("a.webm", _WEBM, "audio/webm")})
     assert resp.json()["text"] == "make a note about the meeting"
     resp = client.post("/api/voice/tts", headers=headers,
                        json={"text": "Done — note saved."})

@@ -30,6 +30,12 @@ from backend.voice.engines import (  # noqa: E402
 )
 from backend.voice.service import _clean_for_tts  # noqa: E402
 
+# P51B124-F: real-shaped webm (EBML header + Segment) — a heard
+# recording is container-checked before the engine, so fake
+# bytes no longer reach it.
+_WEBM = (b"\x1aE\xdf\xa3\x8fB\x86\x81\x01B\x82\x84webm"
+         b"B\x87\x81\x02\x18S\x80g" + b"\x00" * 32)
+
 
 @pytest.fixture(autouse=True)
 def _reset_voice():
@@ -163,7 +169,7 @@ def test_voice_api_503_without_engine(tmp_path, monkeypatch):
     assert resp.status_code == 503
     resp = client.post(
         "/api/voice/stt",
-        files={"file": ("a.webm", b"fake", "audio/webm")},
+        files={"file": ("a.webm", _WEBM, "audio/webm")},
         headers=headers,
     )
     assert resp.status_code == 503
@@ -187,7 +193,7 @@ def test_voice_api_roundtrip_with_fake_engines(tmp_path, monkeypatch):
 
     resp = client.post(
         "/api/voice/stt",
-        files={"file": ("a.webm", b"fake", "audio/webm")},
+        files={"file": ("a.webm", _WEBM, "audio/webm")},
         headers=headers,
     )
     assert resp.status_code == 200 and resp.json() == {"text": "hello world"}

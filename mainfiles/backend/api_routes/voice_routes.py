@@ -277,7 +277,7 @@ async def text_to_speech(
 
 
 @router.post("/voice/stt")
-async def speech_to_text(
+async def speech_to_text(  # noqa: PLR0912, PLR0915 — one branch per plain refusal
     request: Request,
     file: UploadFile,
     db: AsyncSession = Depends(get_db),
@@ -327,6 +327,9 @@ async def speech_to_text(
             words = parse_custom_words(custom_words)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+    damage = await _damaged_recording_refusal(data, filename)
+    if damage is not None:
+        raise HTTPException(status_code=422, detail=damage)
     try:
         async with _local_engine_scope(request, db):
             heard = await run_in_threadpool(
@@ -432,8 +435,32 @@ def _audio_kind_refusal(filename: str) -> str | None:
     if ext not in ("webm", "wav", "mp3", "ogg", "m4a", "flac"):
         return ("That kind of file is not a recording Sangam "
                 "can hear. Choose a recording (webm, wav, mp3, "
-                "ogg or m4a), then try again. Nothing was saved.")
+                "ogg, m4a or flac), then try again. "
+                "Nothing was saved.")
     return None
+
+
+async def _damaged_recording_refusal(
+        data: bytes, filename: str) -> str | None:
+    """Plain refusal for a damaged/wrong-kind recording, or None.
+
+    P51B124-F: a recording sent only to be heard (voice typing,
+    summarize, detect-language, voice ask) got no content
+    check — garbage renamed .mp3, a picture renamed .mp3 and
+    a .txt file all reached the speech engine and answered
+    with the engine state (503 "not set up") or the engine's
+    own verdict, masking the damage (batch 118-F's stated
+    remaining item). Kept media already refuses this at the
+    door (P51B108-F/109-F/118-F); a heard recording now gets
+    the same container check before any engine state.
+    """
+    from .media_routes import _av_damage_message  # noqa: PLC0415
+
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    damage = await run_in_threadpool(_av_damage_message, data, ext)
+    if damage is None:
+        return None
+    return damage + " Nothing was transcribed."
 
 
 async def _read_audio_upload(file: UploadFile) -> bytes:
@@ -496,8 +523,14 @@ async def summarize_recording(
     is out of scope (BLOCKED on a live model) and is never claimed here.
     """
     _require_voice()
-    data = await _read_audio_upload(file)
     filename = (file.filename or "audio.webm").rsplit("/", 1)[-1]
+    refusal = _audio_kind_refusal(filename)
+    if refusal is not None:
+        raise HTTPException(status_code=422, detail=refusal)
+    data = await _read_audio_upload(file)
+    damage = await _damaged_recording_refusal(data, filename)
+    if damage is not None:
+        raise HTTPException(status_code=422, detail=damage)
     try:
         async with _local_engine_scope(request, db):
             transcript = await run_in_threadpool(transcribe, data, filename)
@@ -532,8 +565,14 @@ async def detect_recording_language(
     neither can say. Never read from the filename or MIME type.
     """
     _require_voice()
-    data = await _read_audio_upload(file)
     filename = (file.filename or "audio.webm").rsplit("/", 1)[-1]
+    refusal = _audio_kind_refusal(filename)
+    if refusal is not None:
+        raise HTTPException(status_code=422, detail=refusal)
+    data = await _read_audio_upload(file)
+    damage = await _damaged_recording_refusal(data, filename)
+    if damage is not None:
+        raise HTTPException(status_code=422, detail=damage)
     try:
         async with _local_engine_scope(request, db):
             return await run_in_threadpool(detect_audio_language, data, filename)
@@ -824,8 +863,14 @@ async def voice_ask(  # noqa: PLR0913, PLR0917 — request + db added in P3-9 so
         )
     if not 1 <= max_results <= 10:
         raise HTTPException(status_code=422, detail="Choose between 1 and 10 results, then try again.")
-    data = await _read_audio_upload(file)
     filename = (file.filename or "audio.webm").rsplit("/", 1)[-1]
+    refusal = _audio_kind_refusal(filename)
+    if refusal is not None:
+        raise HTTPException(status_code=422, detail=refusal)
+    data = await _read_audio_upload(file)
+    damage = await _damaged_recording_refusal(data, filename)
+    if damage is not None:
+        raise HTTPException(status_code=422, detail=damage)
     try:
         async with _local_engine_scope(request, db):
             transcript = await run_in_threadpool(transcribe, data, filename)

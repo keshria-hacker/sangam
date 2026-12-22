@@ -15181,13 +15181,20 @@ def image_tool(data: bytes, fmt: str = "jpg", max_width: int = 0,
             "— too large for this tool.")
     try:
         img = Image.open(io.BytesIO(data))
+        # P51B124-F: pixel cap BEFORE load() inflates the raster
+        # (a small file can declare 144 megapixels); the check
+        # ran after load, so the huge picture was fully read
+        # into memory first and only then refused.
+        if img.width * img.height > MAX_IMAGE_PIXELS:
+            raise EverydayError(  # noqa: TRY301 — caught below
+                "That photo has too many pixels for this tool.")
         img.load()
+    except EverydayError:
+        raise
     except Exception as exc:  # noqa: BLE001 — plain words
         raise EverydayError(
             "That file could not be read as a photo. Try a JPG, PNG "
             "or WebP picture.") from exc
-    if img.width * img.height > MAX_IMAGE_PIXELS:
-        raise EverydayError("That photo has too many pixels for this tool.")
     img = ImageOps.exif_transpose(img)
     if max_width and int(max_width) > 0:
         cap = max(16, min(int(max_width), 8000))
@@ -15261,13 +15268,20 @@ def photo_palette(data: bytes, count: int = 6) -> dict:
             "— too large for this tool.")
     try:
         img = Image.open(io.BytesIO(data))
+        # P51B124-F: pixel cap BEFORE load() inflates the raster
+        # (a small file can declare 144 megapixels); the check
+        # ran after load, so the huge picture was fully read
+        # into memory first and only then refused.
+        if img.width * img.height > MAX_IMAGE_PIXELS:
+            raise EverydayError(  # noqa: TRY301 — caught below
+                "That photo has too many pixels for this tool.")
         img.load()
+    except EverydayError:
+        raise
     except Exception as exc:  # noqa: BLE001 — plain words
         raise EverydayError(
             "That file could not be read as a photo. Try a JPG, PNG "
             "or WebP picture.") from exc
-    if img.width * img.height > MAX_IMAGE_PIXELS:
-        raise EverydayError("That photo has too many pixels for this tool.")
     img = ImageOps.exif_transpose(img).convert("RGBA")
     width, height = img.size
     img.thumbnail((200, 200))
@@ -15321,13 +15335,20 @@ def photo_details(data: bytes) -> dict:
             "— too large for this tool.")
     try:
         img = Image.open(io.BytesIO(data))
+        # P51B124-F: pixel cap BEFORE load() inflates the raster
+        # (a small file can declare 144 megapixels); the check
+        # ran after load, so the huge picture was fully read
+        # into memory first and only then refused.
+        if img.width * img.height > MAX_IMAGE_PIXELS:
+            raise EverydayError(  # noqa: TRY301 — caught below
+                "That photo has too many pixels for this tool.")
         img.load()
+    except EverydayError:
+        raise
     except Exception as exc:  # noqa: BLE001 — plain words
         raise EverydayError(
             "That file could not be read as a photo. Try a JPG, PNG "
             "or WebP picture.") from exc
-    if img.width * img.height > MAX_IMAGE_PIXELS:
-        raise EverydayError("That photo has too many pixels for this tool.")
     fmt = (img.format or "").upper()
     exif = {}
     try:

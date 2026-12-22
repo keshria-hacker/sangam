@@ -21,6 +21,12 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
+# P51B124-F: real-shaped webm (EBML header + Segment) — a heard
+# recording is container-checked before the engine, so fake
+# bytes no longer reach it.
+_WEBM = (b"\x1aE\xdf\xa3\x8fB\x86\x81\x01B\x82\x84webm"
+         b"B\x87\x81\x02\x18S\x80g" + b"\x00" * 32)
+
 
 def _client(tmp_path, monkeypatch):
     from backend.config import settings
@@ -199,7 +205,7 @@ def test_dictation_hindi_to_clean_english(tmp_path, monkeypatch):
     h = _auth(client)
     monkeypatch.setattr(service, "_stt", lambda: _TranslateEngine())
     r = client.post("/api/voice/stt", headers=h,
-                    files={"file": ("note.webm", b"audio", "audio/webm")},
+                    files={"file": ("note.webm", _WEBM, "audio/webm")},
                     data={"cleanup": "true", "language": "hi",
                           "translate_to_english": "true"})
     assert r.status_code == 200, r.text
@@ -216,7 +222,7 @@ def test_dictation_engine_without_translation_is_honest(
     h = _auth(client)
     monkeypatch.setattr(service, "_stt", lambda: _PlainEngine())
     r = client.post("/api/voice/stt", headers=h,
-                    files={"file": ("note.webm", b"audio", "audio/webm")},
+                    files={"file": ("note.webm", _WEBM, "audio/webm")},
                     data={"translate_to_english": "true"})
     assert r.status_code == 200, r.text
     assert r.json()["translated"] is False
@@ -231,7 +237,7 @@ def test_dictation_no_engine_plain_and_note_saved(tmp_path, monkeypatch):
     h = _auth(client)
     monkeypatch.setattr(service, "_stt", lambda: None)
     r = client.post("/api/voice/stt", headers=h,
-                    files={"file": ("note.webm", b"audio", "audio/webm")},
+                    files={"file": ("note.webm", _WEBM, "audio/webm")},
                     data={"translate_to_english": "true"})
     assert r.status_code == 503
     detail = r.json()["detail"]

@@ -161,7 +161,7 @@ def _check_mp3(data: bytes) -> str | None:
     return None
 
 
-def _check_wav(data: bytes) -> str | None:
+def _check_wav(data: bytes) -> str | None:  # noqa: PLR0911 — one return per damaged shape
     if len(data) < 12 or data[:4] not in (b"RIFF", b"RF64") \
             or data[8:12] != b"WAVE":
         return _av_wrong_kind("audio")
@@ -172,11 +172,23 @@ def _check_wav(data: bytes) -> str | None:
         if chunk == b"fmt ":
             if size < 16 or body + 16 > len(data):
                 return _av_damaged("audio")
+            # P51B124-F: a fmt chunk naming no channels or no
+            # sample rate is not a recording any player can play.
+            channels = int.from_bytes(data[body + 2:body + 4], "little")
+            rate = int.from_bytes(data[body + 4:body + 8], "little")
+            if channels == 0 or rate == 0:
+                return _av_damaged("audio")
             have_fmt = True
         elif chunk == b"data":
             have_data = True
             # Streaming writers leave 0xFFFFFFFF; the sound then
-            # runs to the end of the file.
+            # runs to the end of the file. P51B124-F: a data
+            # chunk with no sound in it (size 0, or the streaming
+            # marker with nothing after it) imported/kept with
+            # success and then played as silence in every player.
+            if size == 0 or (size == 0xFFFFFFFF
+                             and body >= len(data)):
+                return _av_damaged("audio")
             if size != 0xFFFFFFFF and body + size > len(data):
                 return _av_damaged("audio")
             break
@@ -220,6 +232,10 @@ def _check_ogg(data: bytes) -> str | None:  # noqa: PLR0911 — one return per d
         return _av_wrong_kind("audio")
     if page_len >= len(data):
         return _av_damaged("audio")  # header page, no sound after it
+    # P51B124-F: bytes after the header page that are not a
+    # second page are not sound either (header + garbage kept).
+    if data[page_len:page_len + 4] != b"OggS":
+        return _av_damaged("audio")
     return None
 
 
@@ -240,7 +256,9 @@ def _check_flac(data: bytes) -> str | None:
         if last:
             break
     # A sound frame follows the metadata (sync 0xFFF8/0xFFF9).
-    if at + 2 > len(data) or data[at] != 0xFF or data[at + 1] & 0xFE != 0xF8:
+    # P51B124-F: the sync alone is not a frame — a real frame
+    # carries a header and sound after it, never 2 bytes total.
+    if at + 16 > len(data) or data[at] != 0xFF or data[at + 1] & 0xFE != 0xF8:
         return _av_damaged("audio")
     return None
 
@@ -256,6 +274,7 @@ def _check_bmff(data: bytes, extension: str, kind: str) -> str | None:  # noqa: 
     brands = {"mp4": _MP4_BRANDS, "mov": _MP4_BRANDS | {b"qt  "},
               "m4a": _M4A_BRANDS}[extension]
     at, boxes, brand_ok = 0, [], False
+    payloads: dict[bytes, int] = {}
     while at + 8 <= len(data) and len(boxes) < 64:
         size = int.from_bytes(data[at:at + 4], "big")
         box = data[at + 4:at + 8]
@@ -281,11 +300,18 @@ def _check_bmff(data: bytes, extension: str, kind: str) -> str | None:  # noqa: 
             if not brand_ok:
                 return _av_wrong_kind(kind)
         boxes.append(box)
+        payloads[box] = max(payloads.get(box, 0), size - header)
         at += size
     if not brand_ok:
         return _av_wrong_kind(kind)
     if b"moov" not in boxes or not ({b"mdat", b"moof"} & set(boxes)):
         return _av_damaged(kind)  # header only / cut off before play
+    # P51B124-F: empty moov/mdat boxes are a header with no
+    # picture or sound in it; it imported with success (36
+    # bytes) and then failed in every player.
+    if payloads.get(b"moov", 0) == 0 or not (
+            payloads.get(b"mdat", 0) or payloads.get(b"moof", 0)):
+        return _av_damaged(kind)
     return None
 
 
@@ -334,8 +360,12 @@ def _check_ebml(data: bytes, extension: str, kind: str) -> str | None:  # noqa: 
         if elem_id == 0x4282:  # DocType
             if data[body:body + length] != want:
                 return _av_wrong_kind(kind)
-            if end >= len(data):
-                return _av_damaged(kind)  # header only, nothing to play
+            # P51B124-F: what follows the header must be the
+            # Segment holding the sound/picture; a header plus
+            # a stray byte kept with success before.
+            if data[end:end + 4] != b"\x18\x53\x80\x67" \
+                    or end + 4 >= len(data):
+                return _av_damaged(kind)
             return None
         at = body + length
     return _av_damaged(kind)

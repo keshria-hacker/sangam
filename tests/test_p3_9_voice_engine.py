@@ -34,6 +34,12 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
+# P51B124-F: real-shaped webm (EBML header + Segment) — a heard
+# recording is container-checked before the engine, so fake
+# bytes no longer reach it.
+_WEBM = (b"\x1aE\xdf\xa3\x8fB\x86\x81\x01B\x82\x84webm"
+         b"B\x87\x81\x02\x18S\x80g" + b"\x00" * 32)
+
 import backend.voice.service as svc  # noqa: E402
 from backend import voice_engine as ve  # noqa: E402
 from backend.voice import VoiceError, reset_voice_for_testing, voice_status  # noqa: E402
@@ -420,7 +426,7 @@ def test_api_tts_stt_through_per_account_engine(tmp_path, monkeypatch, stub):
     assert resp.headers["content-type"] == "audio/wav"
     assert resp.content == CANNED_WAV
     resp = client.post(
-        "/api/voice/stt", files={"file": ("a.webm", b"fake", "audio/webm")}, headers=headers
+        "/api/voice/stt", files={"file": ("a.webm", _WEBM, "audio/webm")}, headers=headers
     )
     assert resp.status_code == 200
     assert resp.json() == {"text": CANNED_TEXT}
@@ -434,7 +440,7 @@ def test_api_tts_stt_unavailable_without_engine(tmp_path, monkeypatch):
     assert resp.status_code == 503
     assert "No TTS engine" in resp.json()["detail"]
     resp = client.post(
-        "/api/voice/stt", files={"file": ("a.webm", b"fake", "audio/webm")}, headers=headers
+        "/api/voice/stt", files={"file": ("a.webm", _WEBM, "audio/webm")}, headers=headers
     )
     assert resp.status_code == 503
     assert "No STT engine" in resp.json()["detail"]
@@ -460,7 +466,7 @@ def test_api_tts_unavailable_when_configured_engine_down(tmp_path, monkeypatch, 
     assert resp.status_code == 503
     assert "unreachable" in resp.json()["detail"]
     resp = client.post(
-        "/api/voice/stt", files={"file": ("a.webm", b"fake", "audio/webm")}, headers=headers
+        "/api/voice/stt", files={"file": ("a.webm", _WEBM, "audio/webm")}, headers=headers
     )
     assert resp.status_code == 503
     assert "unreachable" in resp.json()["detail"]

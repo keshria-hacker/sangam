@@ -28,6 +28,12 @@ from backend.voice import reset_voice_for_testing  # noqa: E402
 from backend.voice.langdetect import detect_language  # noqa: E402
 from backend.voice.vad import detect_voice_activity  # noqa: E402
 
+# P51B124-F: real-shaped webm (EBML header + Segment) — a heard
+# recording is container-checked before the engine, so fake
+# bytes no longer reach it.
+_WEBM = (b"\x1aE\xdf\xa3\x8fB\x86\x81\x01B\x82\x84webm"
+         b"B\x87\x81\x02\x18S\x80g" + b"\x00" * 32)
+
 
 @pytest.fixture(autouse=True)
 def _reset_voice():
@@ -275,7 +281,7 @@ def test_voice_summarize_audio_uses_staged_transcript(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     headers = _auth(client)
     resp = client.post("/api/voice/summarize",
-                       files={"file": ("rec.wav", b"fake-audio", "audio/wav")},
+                       files={"file": ("rec.wav", _make_wav([("tone", 0.2)]), "audio/wav")},
                        headers=headers)
     assert resp.status_code == 200
     body = resp.json()
@@ -308,7 +314,7 @@ def test_voice_summarize_no_engine_is_503(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     headers = _auth(client)
     resp = client.post("/api/voice/summarize",
-                       files={"file": ("rec.wav", b"fake-audio", "audio/wav")},
+                       files={"file": ("rec.wav", _make_wav([("tone", 0.2)]), "audio/wav")},
                        headers=headers)
     assert resp.status_code == 503
 
@@ -318,7 +324,7 @@ def test_voice_detect_language_engine_path_wins(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     headers = _auth(client)
     resp = client.post("/api/voice/detect-language",
-                       files={"file": ("a.webm", b"fake", "audio/webm")},
+                       files={"file": ("a.webm", _WEBM, "audio/webm")},
                        headers=headers)
     assert resp.status_code == 200
     body = resp.json()
@@ -332,7 +338,7 @@ def test_voice_detect_language_local_path_over_transcript(tmp_path, monkeypatch)
     client = _api_client(tmp_path, monkeypatch)
     headers = _auth(client)
     resp = client.post("/api/voice/detect-language",
-                       files={"file": ("a.webm", b"fake", "audio/webm")},
+                       files={"file": ("a.webm", _WEBM, "audio/webm")},
                        headers=headers)
     assert resp.status_code == 200
     assert resp.json()["language"] == "de"
@@ -346,7 +352,7 @@ def test_voice_detect_language_never_from_filename(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     headers = _auth(client)
     resp = client.post("/api/voice/detect-language",
-                       files={"file": ("audio-en.wav", b"fake", "audio/wav")},
+                       files={"file": ("audio-en.wav", _make_wav([("tone", 0.2)]), "audio/wav")},
                        headers=headers)
     assert resp.status_code == 200
     assert resp.json()["language"] == "fr"
@@ -357,7 +363,7 @@ def test_voice_detect_language_unknown_on_gibberish(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     headers = _auth(client)
     resp = client.post("/api/voice/detect-language",
-                       files={"file": ("a.webm", b"fake", "audio/webm")},
+                       files={"file": ("a.webm", _WEBM, "audio/webm")},
                        headers=headers)
     assert resp.status_code == 200
     body = resp.json()
@@ -374,7 +380,7 @@ def test_voice_ask_web_search_spoken_back(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     headers = _auth(client)
     resp = client.post("/api/voice/ask",
-                       files={"file": ("a.webm", b"fake", "audio/webm")},
+                       files={"file": ("a.webm", _WEBM, "audio/webm")},
                        data={"tool": "web_search"},
                        headers=headers)
     assert resp.status_code == 200
@@ -397,7 +403,7 @@ def test_voice_ask_real_executor_calculator(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     headers = _auth(client)
     resp = client.post("/api/voice/ask",
-                       files={"file": ("a.webm", b"fake", "audio/webm")},
+                       files={"file": ("a.webm", _WEBM, "audio/webm")},
                        data={"tool": "calculate_arithmetic"},
                        headers=headers)
     assert resp.status_code == 200
@@ -416,7 +422,7 @@ def test_voice_ask_speak_false_returns_text_only(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     headers = _auth(client)
     resp = client.post("/api/voice/ask",
-                       files={"file": ("a.webm", b"fake", "audio/webm")},
+                       files={"file": ("a.webm", _WEBM, "audio/webm")},
                        data={"tool": "web_search", "speak": "false"},
                        headers=headers)
     assert resp.status_code == 200
@@ -434,7 +440,7 @@ def test_voice_ask_rejects_unallowlisted_tool(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     headers = _auth(client)
     resp = client.post("/api/voice/ask",
-                       files={"file": ("a.webm", b"fake", "audio/webm")},
+                       files={"file": ("a.webm", _WEBM, "audio/webm")},
                        data={"tool": "write_file"},
                        headers=headers)
     assert resp.status_code == 422
@@ -445,7 +451,7 @@ def test_voice_ask_no_engine_is_503(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     headers = _auth(client)
     resp = client.post("/api/voice/ask",
-                       files={"file": ("a.webm", b"fake", "audio/webm")},
+                       files={"file": ("a.webm", _WEBM, "audio/webm")},
                        data={"tool": "web_search"},
                        headers=headers)
     assert resp.status_code == 503

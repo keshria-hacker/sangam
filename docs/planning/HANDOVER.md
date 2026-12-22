@@ -1,9 +1,21 @@
 # Sangam — complete handover
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches
-19–22 (agent F), swarm H, batches 26–122 (agent F)
-at base HEAD `ea1e623db` (branch `integration/full-program`,
-4,028 commits, batches 1–121 merged, all 8 lanes
+19–22 (agent F), swarm H, batches 26–124 (agent F)
+at base HEAD `55aff7c1b` (branch `integration/full-program`,
+4,044 commits, batches 1–123 merged, 5 lanes
+(A/B/C/D/I, F/G/H blocked awaiting owner yes,
+zero edits, retry batch 124) incl. auth plain
+waits, chat/voice twins (96 answered), chat probe
+40/40, QR identity frozen, cosmetic probe 42/42
+and first-load pin 452,024/455,000 (2,976
+headroom); batch 122 seam was `73f413649`, 4,034
+commits, batches 1–122 merged, 3 lanes (A/F/I,
+B/C/D/G/H blocked) incl. route errors plain at
+the root and sheet damaged shapes refused plain,
+first-load 451,636/455,000 (3,364 headroom);
+batch 121 seam was `ea1e623db`, 4,028 commits,
+batches 1–121 merged, all 8 lanes
 (A/B/C/D/F/G/H/I, zero blocked) incl. plain tool/
 media/research/stream errors, Settings probe 53/53,
 usability probe 55/55, cosmetic probe 48/48 and
@@ -168,6 +180,24 @@ ZIP delivered 2026-12-21 ~21:51 IST; owner testing until
 from 18:00 IST; the earlier gate was NO ZIP until near deadline
 after proof — that gate is superseded by the delivery, not
 deleted from history). No push without his fresh word.
+Batch 123: 5 lanes (A/B/C/D/I) merged, F/G/H
+blocked awaiting owner yes (zero edits, retry
+batch 124); auth/session plain waits named,
+chat/voice twins (96 answered, mama/mami
+vocative root), chat probe 40/40, QR identity
+frozen/Wi-Fi plain truth, cosmetic probe 42/42,
+tabs 368, journeys 14/14; docs 1,110 MD
+0 duplicates (batch 124-F re-audit at base HEAD
+`55aff7c1b`; 1,111 after batch 124-F record),
+1,587 test files, first-load 452,024/455,000
+(2,976 headroom).
+Batch 122: 3 lanes (A/F/I) merged, B/C/D/G/H
+blocked awaiting owner yes (zero edits); route
+errors plain at the root (262 sites), sheet
+damaged characters/cell shapes refused plain,
+formula errors in plain words, cosmetic probe
+96/96, tabs 368, journeys 14/14, first-load
+451,636/455,000 (3,364 headroom).
 Batch 121: all 8 lanes (A/B/C/D/F/G/H/I) merged,
 zero blocked; plain tool/media/research/stream
 errors, chat/voice twins (96 answered), Settings
