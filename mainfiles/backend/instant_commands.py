@@ -798,7 +798,7 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
 
     chhoot_ask = re.fullmatch(
         r"(.+?)\s+(?:par|me|mein|ka|पर|में)\s+(.+?)\s*"
-        r"(?:%|percent|pratishat|प्रतिशत)\s+"
+        r"(?:%|percent|pratishat|प्रतिशत)\s+(?:ki\s+)?"
         r"(?:discount|chhoot|chhut|छूट)"
         r"(?:\s+(kitni\s+(?:hogi|hai)|kitna\s+(?:hai|hoga)"
         r"|kitna\s+padega))?", low)
@@ -907,6 +907,45 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
             return {"command": "calculate",
                     "expression": f"({amount17}){sign17}"
                                   f"(({rate17}/100)*({amount17}))"}
+        return None
+    # P51B96-B: the plain verb twins fell through — "500 me
+    # 200 jodo", "500 me 200 kam karo", "500 me 18 percent
+    # jodo", "500 ko 10 percent badha do", "500 me 10 percent
+    # kam karo" — while "500 me se 200 kam karo" and the
+    # jodkar/badha-kar kitna forms answered. Both operands
+    # stated, so the sum is exact.
+    pct_verb96 = re.fullmatch(
+        r"(.+?)\s+(?:me(?:in)?(?:\s+se)?|ko)\s+(.+?)\s*"
+        r"(?:%|percent|pratishat|प्रतिशत)\s+"
+        r"(jodo|jod\s+do|badhao|badha\s+do|kam\s+karo|"
+        r"kam\s+kar\s+do|ghatao|ghata\s+do)", low)
+    if pct_verb96:
+        amount96 = _money_operand(pct_verb96.group(1))
+        rate96 = _money_operand(pct_verb96.group(2))
+        if amount96 is not None and rate96 is not None \
+                and 0 <= float(amount96) <= 10**9 \
+                and 0 <= float(rate96) <= 1000:
+            sign96 = ("+" if pct_verb96.group(3).startswith(
+                ("jod", "badha")) else "-")
+            return {"command": "calculate",
+                    "expression": f"({amount96}){sign96}"
+                                  f"(({rate96}/100)*({amount96}))"}
+        return None
+    me_verb96 = re.fullmatch(
+        r"(.+?)\s+me(?:in)?\s+(.+?)\s+"
+        r"(jodo|jod\s+do|kam\s+karo|kam\s+kar\s+do|ghatao|"
+        r"ghata\s+do|kam\s+kitna(?:\s+(?:bacha|bachega|hai))?)",
+        low)
+    if me_verb96:
+        left96 = _money_operand(me_verb96.group(1))
+        right96 = _money_operand(me_verb96.group(2))
+        if left96 is not None and right96 is not None \
+                and abs(float(left96)) <= 10**12 \
+                and abs(float(right96)) <= 10**12:
+            sign96 = "+" if me_verb96.group(3).startswith("jod") \
+                else "-"
+            return {"command": "calculate",
+                    "expression": f"({left96}){sign96}({right96})"}
         return None
     # P51B17-B: dozen/darjan — "ek darjan me kitne hote
     # hain", "do darjan ande kitne hue" — fell through
@@ -1976,8 +2015,10 @@ def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
         # P51B18-B: "16 ka vargmul" (the common spelling)
         # and "5 ka ghan" (cube) fell through while
         # vargmool/varg answered.
-        r"tiguna|तिगुना|vargmool|vargmul|वर्गमूल|varg|वर्ग|"
-        r"ghan|घन)",
+        r"tiguna|तिगुना|chauguna|panchguna|paanchguna|"
+        r"chhahguna|saatguna|aathguna|nauguna|dasguna|"
+        r"vargmool|vargmul|वर्गमूल|varg|वर्ग|"
+        r"ghan|घन)(?:\s+karo)?",
         " ".join(tokens))
     if ka:
         value = _number_value(ka.group(1))
@@ -1995,10 +2036,38 @@ def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
                 return {"command": "calculate",
                         "expression": (f"({value})*({value})"
                                        f"*({value})")}
+            _guna96 = {"dugna": 2, "दुगना": 2, "tiguna": 3,
+                       "तिगुना": 3, "chauguna": 4, "panchguna": 5,
+                       "paanchguna": 5, "chhahguna": 6,
+                       "saatguna": 7, "aathguna": 8, "nauguna": 9,
+                       "dasguna": 10}
             op = ("/2" if word in ("aadha", "aadhaa", "आधा")
-                  else "*2" if word in ("dugna", "दुगना") else "*3")
+                  else f"*{_guna96[word]}")
             return {"command": "calculate",
                     "expression": f"({value}){op}"}
+        return None
+    # P51B96-B: "500 ka teen guna" / "500 ko double karo"
+    # fell through while "chaar guna 500" and "500 ka dugna"
+    # answered — the stated multiple of a stated amount.
+    guna96 = re.fullmatch(
+        r"(.+?)\s+(?:ka|का)\s+(.+?)\s+(?:guna|गुना)"
+        r"(?:\s+karo)?", joined) or re.fullmatch(
+        r"(.+?)\s+ko\s+(double|triple)(?:\s+karo)?", joined)
+    if guna96:
+        def _guna_operand(part):
+            value = _number_value(part)
+            if value is None:
+                hindi = _hindi_number_phrase(part.split())
+                value = _fmt_num(hindi) if hindi is not None \
+                    else None
+            return value
+        base96 = _guna_operand(guna96.group(1))
+        factor96 = ({"double": "2", "triple": "3"}.get(
+            guna96.group(2)) or _guna_operand(guna96.group(2)))
+        if base96 is not None and factor96 is not None \
+                and 0 < float(factor96) <= 10**6:
+            return {"command": "calculate",
+                    "expression": f"({base96})*({factor96})"}
         return None
     ka_pct = re.fullmatch(
         # P51B17-B: "500 rupaye ke 20 percent kitne hue" /
@@ -2539,7 +2608,12 @@ def _parse_convert(low: str) -> dict[str, Any] | None:  # noqa: PLR0911, PLR0912
             # P51B77-B: gallon/tonne/temperature twins.
             "gallon", "gallons", "tonne", "tonnes", "ton",
             "tons", "ounce", "ounces", "celsius",
-            "fahrenheit", "kelvin"}
+            "fahrenheit", "kelvin",
+            # P51B96-B: "ek saal me kitne din" / "ek hafte me
+            # kitne din" fell through while "ek ghante me
+            # kitne second" answered. Mahina stays out: its
+            # day count varies, never guessed.
+            "saal", "din", "hafta", "hafte", "ghante", "ghanta"}
         if hindi_conv.group(2) not in _known \
                 or hindi_conv.group(3) not in _known:
             return None
@@ -2548,9 +2622,13 @@ def _parse_convert(low: str) -> dict[str, Any] | None:  # noqa: PLR0911, PLR0912
             hindi = _hindi_number_phrase(hindi_conv.group(1).split())
             amount = _fmt_num(hindi) if hindi is not None else None
         if amount is not None:
+            _unit96 = {"saal": "year", "din": "day",
+                       "hafta": "week", "hafte": "week",
+                       "ghante": "hour", "ghanta": "hour"}
             return {"command": "convert", "explicit": True,
-                    "text": f"{amount} {hindi_conv.group(2)} to "
-                            f"{hindi_conv.group(3)}"}
+                    "text": f"{amount} "
+                            f"{_unit96.get(hindi_conv.group(2), hindi_conv.group(2))} to "
+                            f"{_unit96.get(hindi_conv.group(3), hindi_conv.group(3))}"}
         return None
     # FIX45-B: "celsius to fahrenheit 100" (unit-first, the
     # spoken order) fell through while "100 celsius in
@@ -2562,7 +2640,7 @@ def _parse_convert(low: str) -> dict[str, Any] | None:  # noqa: PLR0911, PLR0912
         "pounds?|lbs?|litres?|liters?|ml|hours?|minutes?|"
         "seconds?|days?|weeks?")
     reversed_conv = re.fullmatch(
-        rf"({_known_units})\s+(?:to|in)\s+({_known_units})\s+"
+        rf"({_known_units})\s+(?:to|in|into)\s+({_known_units})\s+"
         r"(-?[0-9][0-9,]*(?:\.[0-9]+)?)", low)
     if reversed_conv:
         return {"command": "convert", "explicit": False,
@@ -2571,7 +2649,7 @@ def _parse_convert(low: str) -> dict[str, Any] | None:  # noqa: PLR0911, PLR0912
                         f"{reversed_conv.group(2)}"}
     match = re.fullmatch(
         r"(convert\s+)?(-?[0-9][0-9,]*(?:\.[0-9]+)?)\s*°?\s*"
-        r"([a-z][a-z0-9 /]*?)\s+(?:to|in)\s+°?\s*([a-z][a-z0-9 /]*)",
+        r"([a-z][a-z0-9 /]*?)\s+(?:to|in|into)\s+°?\s*([a-z][a-z0-9 /]*)",
         low)
     if match:
         return {"command": "convert", "explicit": bool(match.group(1)),
@@ -2587,7 +2665,10 @@ def _parse_convert(low: str) -> dict[str, Any] | None:  # noqa: PLR0911, PLR0912
                 " to " in " " + " ".join(tokens[parsed[1]:]) + " "
                 # P51B77-B: "five kilometres in miles".
                 or " in " in " " + " ".join(tokens[parsed[1]:])
-                + " "):
+                + " "
+                # P51B96-B: "convert five feet into cm".
+                or " into " in " " + " ".join(
+                    tokens[parsed[1]:]) + " "):
             rest = " ".join(tokens[parsed[1]:])
             return {"command": "convert",
                     "explicit": bool(match.group(1)),
@@ -4343,17 +4424,51 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             return {"command": "marks_percent",
                     "got": got47, "total": total47v}
         return None
+    # P51B96-B: word people / barabar / baant-do / har-ek
+    # tail / N-ways / bill-hai twins fell through — "500
+    # chaar logo me baant do", "baarah sau ko teen logo me
+    # baanto", "500 ko 4 logo me barabar baanto", "1200 bill
+    # split 3 ways", "bill 1200 hai 3 log hain har ek ko
+    # kitna dena hoga" — while the digit ko-baanto form
+    # answered. Amount and people both stated.
     split47 = re.fullmatch(
-        r"(?:" + _amt45 + r"(?: rupees)? ko (\d{1,3}) "
-        r"(?:logo|logon|people|persons?) me(?:in)? baanto"
-        r"|bill baanto " + _amt45 + r" (\d{1,3}))", low)
+        r"(?:(.+?)(?:\s+(?:rupees?|rupaye|rupaya))?"
+        r"(?:\s+ko)?\s+([a-z]+|\d{1,6})\s+"
+        r"(?:logo|logon|log|people|persons?)\s+me(?:in)?\s+"
+        r"(?:barabar\s+)?(?:baanto|baant\s+do)"
+        r"(?:\s+har\s+ek\s+ko\s+kitna"
+        r"(?:\s+(?:dena\s+hoga|milega))?)?"
+        r"|bill\s+baanto\s+" + _amt45 + r"\s+(\d{1,3})"
+        r"|(?:split|divide)\s+(.+?)\s+(\d{1,3})\s+ways"
+        r"|(.+?)\s+(?:bill\s+)?split\s+(\d{1,3})\s+ways"
+        r"|bill\s+(.+?)\s+hai\s+([a-z]+|\d{1,6})\s+log\s+hain\s+"
+        r"har\s+ek\s+ko\s+kitna(?:\s+dena\s+hoga)?)", low)
     if split47:
         _g = [x for x in split47.groups() if x is not None]
-        amount47 = float(_g[0].replace(",", ""))
-        people47 = int(_g[1])
-        if 0 < amount47 <= 10**9 and people47 > 0:
-            return {"command": "divided_among",
-                    "amount": amount47, "people": people47}
+
+        def _split_operand(part):
+            value = _number_value(re.sub(
+                r"\s+(?:rupees?|rupaye|rupaya|rupaiya)$", "",
+                part.strip()))
+            if value is None:
+                hindi = _hindi_number_phrase(re.sub(
+                    r"\s+(?:rupees?|rupaye|rupaya|rupaiya)$",
+                    "", part.strip()).split())
+                value = _fmt_num(hindi) if hindi is not None \
+                    else None
+            return value
+
+        _amt96 = _split_operand(_g[0])
+        _ppl96 = _split_operand(_g[1])
+        if _amt96 is not None and _ppl96 is not None:
+            amount47 = float(_amt96)
+            people47 = float(_ppl96)
+            if 0 < amount47 <= 10**9 and people47 > 0 \
+                    and people47 == int(people47) \
+                    and people47 <= 100000:
+                return {"command": "divided_among",
+                        "amount": amount47,
+                        "people": int(people47)}
         return None
     tip47 = re.fullmatch(
         r"tip calculate karo " + _amt45 + r" " + _num
@@ -6795,10 +6910,65 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # dilana dawai leni hai") fell through while its English
     # twin worked. Translate the stated day/clock to the
     # canonical grammar; title stays the user's words.
+    # P51B96-B: relative Hinglish reminders fell through —
+    # "2 ghante baad yaad dilana paani peena hai", "yaad
+    # dilao 10 minute baad call", "mujhe do ghante baad yaad
+    # dilana dawai", "aadhe ghante baad yaad dilana dawai" —
+    # and day-only "kal yaad dilana dawai", while the English
+    # in-N / tomorrow twins answered. Stated span only.
+    baad_rem = re.match(
+        r"(?:mujhe\s+)?(.+?)\s+"
+        r"(minute|minutes|min|ghante|ghanta|hours?|din|days?)"
+        r"\s+baad\s+(?:mujhe\s+)?yaad\s+"
+        r"(?:dilana|dilao|dila\s+dena|dila\s+do)[:\s]+(.+)$",
+        raw, flags=re.IGNORECASE) or re.match(
+        r"(?:mujhe\s+)?yaad\s+"
+        r"(?:dilana|dilao|dila\s+dena|dila\s+do)[:\s]+(.+?)\s+"
+        r"(minute|minutes|min|ghante|ghanta|hours?|din|days?)"
+        r"\s+baad[:\s]+(.+)$", raw, flags=re.IGNORECASE)
+    if baad_rem and baad_rem.group(3).strip(" ."):
+        _span96 = baad_rem.group(1).strip().lower()
+        _value96 = (0.5 if _span96 in ("aadha", "aadhe")
+                    else None)
+        if _value96 is None:
+            _num96 = _number_value(_span96)
+            if _num96 is None:
+                _hindi96 = _hindi_number_phrase(_span96.split())
+                _num96 = (_fmt_num(_hindi96)
+                          if _hindi96 is not None else None)
+            _value96 = float(_num96) if _num96 is not None \
+                else None
+        if _value96 is not None and 0 < _value96 <= 100000:
+            _unit96 = baad_rem.group(2).lower()
+            _mult96 = (1 if _unit96.startswith(("minute", "min"))
+                       else 60 if _unit96.startswith(
+                           ("ghant", "hour")) else 1440)
+            _minutes96 = int(round(_value96 * _mult96))
+            if _minutes96 > 0:
+                return {"command": "reminder",
+                        "title": baad_rem.group(3).strip(),
+                        "due": {"kind": "in_minutes",
+                                "minutes": _minutes96}}
+        return None
+    day_yaad96 = re.match(
+        r"(?:mujhe\s+)?(kal|parso)\s+(?:mujhe\s+)?yaad\s+"
+        r"(?:dilana|dilao|dila\s+dena|dila\s+do)[:\s]+(.+)$",
+        raw, flags=re.IGNORECASE)
+    if day_yaad96 and day_yaad96.group(2).strip(" ."):
+        _title96 = day_yaad96.group(2).strip()
+        if day_yaad96.group(1).lower() == "parso":
+            return {"command": "reminder", "title": _title96,
+                    "due": {"kind": "in_minutes",
+                            "minutes": 2 * 1440}}
+        return _parse_reminder(f"{_title96} tomorrow")
+    # P51B96-B: "mujhe kal 5 baje yaad dilana call karna
+    # hai" and "kal 5 baje mujhe yaad dilana call" fell
+    # through while the mujhe-less twin answered — mujhe is
+    # grammar in either seat, as the Hindi-script twin has.
     hinglish_rem = re.match(
-        r"(?:(kal|aaj|parso)\s+)?"
+        r"(?:mujhe\s+)?(?:(kal|aaj|parso)\s+)?"
         r"(?:(subah|shaam|sham|raat|dopahar)\s+)?"
-        r"(\d{1,2})(?::(\d{2}))?\s+baje\s+"
+        r"(\d{1,2})(?::(\d{2}))?\s+baje\s+(?:mujhe\s+)?"
         r"(?:yaad\s+(?:dilana|dilao|dila\s+dena|dila\s+do)|"
         r"reminder\s+(?:lagao|laga\s+do|set\s+karo))[:\s]+(.+)$",
         raw, flags=re.IGNORECASE)
@@ -6951,7 +7121,57 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # FIX7-JARVIS: "remind me to" saved a reminder titled "to".
     if match and match.group(1).strip(" .").lower() != "to" \
             and match.group(1).strip(" ."):
-        return _parse_reminder(match.group(1).strip())
+        _rest96 = match.group(1).strip()
+        # P51B96-B: "remind me kal 5 baje call" / "remind me
+        # kal 5 pm call" / "remind me tomorrow 5 baje call"
+        # saved a due-less reminder titled with the stated
+        # day/clock, and "remind me kal call karna" likewise.
+        # The stated day/clock is the due time.
+        _kal96 = re.match(
+            r"(?:(kal|tomorrow|aaj|parso)\s+)?"
+            r"(?:(subah|shaam|sham|raat|dopahar)\s+)?"
+            r"(\d{1,2})(?::(\d{2}))?\s*(baje|am|pm)[:\s]+"
+            r"(?:to\s+)?(.+)$", _rest96, flags=re.IGNORECASE)
+        if _kal96 and _kal96.group(6).strip(" .") and (
+                _kal96.group(1) or _kal96.group(5).lower()
+                == "baje"):
+            _day96 = (_kal96.group(1) or "").lower()
+            _part96 = (_kal96.group(2) or "").lower()
+            _hour96 = int(_kal96.group(3))
+            _min96 = _kal96.group(4)
+            _mer96 = _kal96.group(5).lower()
+            if _mer96 == "baje":
+                _mer96 = "am" if _part96 in ("", "subah") \
+                    else "pm"
+            if 1 <= _hour96 <= 12 and (
+                    _min96 is None or int(_min96) <= 59):
+                _clock96 = (f"{_hour96}:{_min96} {_mer96}"
+                            if _min96 else f"{_hour96} {_mer96}")
+                _title96 = _kal96.group(6).strip()
+                if _day96 == "parso":
+                    _h24 = _hour96 % 12 + (
+                        12 if _mer96 == "pm" else 0)
+                    return {"command": "reminder",
+                            "title": _title96,
+                            "due": {"kind": "in_days_at",
+                                    "days": 2, "hour": _h24,
+                                    "minute": int(_min96 or 0)}}
+                _day_txt = ("tomorrow " if _day96 in (
+                    "kal", "tomorrow") else "")
+                return _parse_reminder(
+                    f"{_title96} {_day_txt}at {_clock96}")
+            return None
+        _kal_day96 = re.match(
+            r"(kal|parso)\s+(?:to\s+)?(.+)$", _rest96,
+            flags=re.IGNORECASE)
+        if _kal_day96 and _kal_day96.group(2).strip(" ."):
+            _title96 = _kal_day96.group(2).strip()
+            if _kal_day96.group(1).lower() == "parso":
+                return {"command": "reminder", "title": _title96,
+                        "due": {"kind": "in_minutes",
+                                "minutes": 2 * 1440}}
+            return _parse_reminder(f"{_title96} tomorrow")
+        return _parse_reminder(_rest96)
 
     # FIX49-E: customer count/currency/scale forms fell through
     # to the model (or "Connect a model first" with none):
