@@ -1367,7 +1367,13 @@ export function initSidebar() {
     if (started !== false) resetHistoryView();
     return started !== false;
   };
-  elements.newChatBtn?.addEventListener('click', function() { void newChatGuarded(); });
+  // P51B126-H: New chat inside the phone drawer left the drawer and
+  // its scrim covering the composer (Send untappable), unlike the
+  // top-bar mobile New chat. Close after a started chat; focus is
+  // already in the message box, so closeMobileSidebar keeps it there.
+  elements.newChatBtn?.addEventListener('click', async function() {
+    if (await newChatGuarded()) closeMobileSidebar();
+  });
   elements.mobileNewChat?.addEventListener('click', async function() { if (await newChatGuarded()) closeMobileSidebar(); });
   initSidebarLayout();
   elements.sidebarToggle?.addEventListener('click', () => setSidebarOpen(!sidebarOpen));

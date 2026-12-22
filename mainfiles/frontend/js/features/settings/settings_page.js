@@ -1142,9 +1142,17 @@ export function renderSettingsPage(bodyEl) {
           .map((control) => ({ section, control })));
       // P51B84-SETTINGS: search finds the one place — a section whose
       // own control already matched does not also appear as a second
-      // result for the same thing.
+      // result for the same thing. P51B126-H: unless the typed words
+      // name the section itself ("design" -> Design your Sangam):
+      // suppressing it led with the obscure "Design preview opens
+      // at" row and ArrowDown landed on its select.
       const controlSections = new Set(controls.map(({ section }) => section.id));
-      const sections = CUSTOM_SECTIONS.filter((section) => !controlSections.has(section.id)
+      const namedSection = (section) => {
+        const words = section.label.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+        return qwords.length && qwords.every((w, i) => words[i] === w);
+      };
+      const sections = CUSTOM_SECTIONS.filter((section) =>
+        (!controlSections.has(section.id) || namedSection(section))
         && (section.category === namedCategory?.id
           || matchesSettingsQuery(query, [
             section.label, section.description, section.terms, catLabel(section.category),
