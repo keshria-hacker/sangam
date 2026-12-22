@@ -206,7 +206,7 @@ def test_customer_journey_plain_states(tmp_path, monkeypatch):
     empty = client.post("/api/documents/summarize",
                         headers=headers, json={"text": "  "})
     assert empty.status_code == 422
-    assert "Provide a file_id or inline text" in empty.text
+    assert "Choose a file or paste the document text" in empty.text  # P51B114-F plain
 
     # Analyze: month-first dash dates make a dataset.
     dataset = client.post(

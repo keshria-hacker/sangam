@@ -6378,6 +6378,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             ':scope>button[aria-pressed="true"],'
             + ':scope>label input[type="checkbox"]:checked,'
             + '[data-skip-model-tools]:checked,'
+            // P51B114-F: a recovered/selected tool restriction
+            // is a real opt-in too; without this the dot lied
+            // off while tools were restricted (tabs 368).
+            + '[data-restrict-tools]:checked,'
+            + '[data-model-tool]:checked,'
             + '[data-agent-plan-first]:checked');
         const dot = moreBtn.querySelector('.composer-more-dot');
         if (dot) dot.hidden = !active;

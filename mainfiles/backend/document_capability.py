@@ -706,8 +706,8 @@ def segment_document(path: Path, extension: str) -> list[dict]:
         total_chars += len(body)
         if total_chars > MAX_DOCUMENT_CHARS:
             raise DocumentCapabilityError(
-                f"This file segments to more than {MAX_DOCUMENT_CHARS:,} "
-                "characters of text. Split it and try again.")
+                f"This file has more than {MAX_DOCUMENT_CHARS:,} "
+                "characters of text. Split it and try again.")  # P51B114-F
         segments.append({"page": page, "section": title, "text": body})
 
     if extension == "pdf":
@@ -775,12 +775,27 @@ def summarize(text: str, style: str = "medium", format: str = "paragraph") -> di
     documents are summarized per 200k-char chunk and the chunk summaries
     are summarized again, so the output stays bounded.
     """
+    # P51B114-F: plain words accepted, refusals plain, no echo.
+    style = {"short": "short", "brief": "short",
+             "medium": "medium", "long": "long",
+             "detailed": "long"}.get(
+                 " ".join(str(style or "").strip().lower().split()),
+                 "")
     if style not in _SUMMARY_LENGTHS:
-        raise DocumentCapabilityError(f"Unknown summary style: {style!r} (short/medium/long)")
+        raise DocumentCapabilityError(
+            "Choose how long the summary should be: short, "
+            "medium or long.")
+    format = {"paragraph": "paragraph", "bullets": "bullets",
+              "bullet points": "bullets",
+              "bullet list": "bullets"}.get(
+                  " ".join(str(format or "").strip().lower()
+                           .split()), "")
     if format not in ("paragraph", "bullets"):
-        raise DocumentCapabilityError(f"Unknown summary format: {format!r} (paragraph/bullets)")
+        raise DocumentCapabilityError(
+            "Choose how the summary should look: a paragraph "
+            "or bullet points.")
     if not (text or "").strip():
-        raise DocumentCapabilityError("Nothing to summarise: the document text is empty.")
+        raise DocumentCapabilityError("This document is empty, so there is nothing to summarise.")  # P51B114-F
     _check_size(text)
     if len(text) > PROCESS_CHUNK_CHARS:
         # P51B4-B: cut chunks at a sentence end, not mid-word — a
@@ -1087,28 +1102,29 @@ def _field_value(field: dict, text: str, lines: list[str],
 def validate_schema(schema: dict) -> list[dict]:
     """Validate an extraction schema; returns the normalized field list."""
     if not isinstance(schema, dict) or not isinstance(schema.get("fields"), list):
-        raise DocumentCapabilityError("Schema must be an object with a 'fields' list.")
+        raise DocumentCapabilityError("Choose what to pull out of the document first.")  # P51B114-F
     fields = schema["fields"]
     if not fields or len(fields) > MAX_FIELDS:
-        raise DocumentCapabilityError(f"Schema must list 1–{MAX_FIELDS} fields.")
+        raise DocumentCapabilityError(f"Choose between 1 and {MAX_FIELDS} things to pull out of the document.")  # P51B114-F
     normalized = []
     seen = set()
     for field in fields:
         if not isinstance(field, dict) or not isinstance(field.get("name"), str):
-            raise DocumentCapabilityError("Each schema field needs a string 'name'.")
+            raise DocumentCapabilityError("Each thing to pull out needs a name.")  # P51B114-F
         name = field["name"].strip()
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_ ]{0,63}", name) or name in seen:
-            raise DocumentCapabilityError(f"Invalid or duplicate field name: {name!r}.")
+            raise DocumentCapabilityError("Those names cannot be used, or one is used twice. Give each thing a different simple name.")  # P51B114-F no echo
         ftype = field.get("type", "text")
         if ftype not in _FIELD_TYPES:
-            raise DocumentCapabilityError(f"Unknown field type: {ftype!r} (text/number/date/email/money/percent).")
+            raise DocumentCapabilityError("Choose what kind of value to look for: text, a number, a date, an email address, money or a percent.")  # P51B114-F no echo
         seen.add(name)
         label = field.get("label")
         if label is not None and (not isinstance(label, str)
                                   or not label.strip()
                                   or len(label.strip()) > 64):
             raise DocumentCapabilityError(
-                f"Invalid field label: {label!r}.")
+                "That label cannot be used. Use a short "
+                "plain label.")  # P51B114-F no echo
         entry = {"name": name, "type": ftype}
         if label:
             entry["label"] = label.strip()
@@ -1119,7 +1135,7 @@ def validate_schema(schema: dict) -> list[dict]:
 def extract_structured(text: str, schema: dict) -> dict:
     """Schema-driven structured extraction; absent fields return null."""
     if not (text or "").strip():
-        raise DocumentCapabilityError("Nothing to extract from: the document text is empty.")
+        raise DocumentCapabilityError("This document is empty, so there is nothing to pull out of it.")  # P51B114-F
     _check_size(text)
     fields = validate_schema(schema)
     values: dict[str, object] = {}
@@ -1297,7 +1313,7 @@ def _section_overlap(sections_a: list[dict], sections_b: list[dict]) -> tuple[li
 def compare_documents(text_a: str, text_b: str, name_a: str = "A", name_b: str = "B") -> dict:
     """Diff two documents: similarity, common/unique sentences, section overlap."""
     if not (text_a or "").strip() or not (text_b or "").strip():
-        raise DocumentCapabilityError("Both documents need text to compare.")
+        raise DocumentCapabilityError("Both documents need text in them before Sangam can compare them.")  # P51B114-F
     _check_size(text_a)
     _check_size(text_b)
     sentences_a = _sentences(text_a)
@@ -1338,12 +1354,12 @@ def build_report(title: str, documents: list[dict]) -> dict:
     if not title or not title.strip():
         raise DocumentCapabilityError("A report needs a title.")
     if not documents or len(documents) > 20:
-        raise DocumentCapabilityError("A report needs 1–20 documents.")
+        raise DocumentCapabilityError("Choose between 1 and 20 documents for the report.")  # P51B114-F
     sections = []
     for doc in documents:
         text = doc.get("text", "")
         if not text.strip():
-            raise DocumentCapabilityError(f"Document {doc.get('name', '?')!r} has no text.")
+            raise DocumentCapabilityError("One of those documents is empty. Choose documents with text in them.")  # P51B114-F no echo
         _check_size(text)
         summary = summarize(text, "medium", "paragraph")
         entities = extract_entities(text)
@@ -1415,12 +1431,12 @@ def synthesize_across_files(files: list[dict], question: str) -> dict:
     file (and section) — no model call.
     """
     if not question or not question.strip():
-        raise DocumentCapabilityError("A synthesis needs a question.")
+        raise DocumentCapabilityError("Write the question you want answered from these documents.")  # P51B114-F
     if not files or len(files) > 10:
-        raise DocumentCapabilityError("Synthesis needs 1–10 files.")
+        raise DocumentCapabilityError("Choose between 1 and 10 documents to answer from.")  # P51B114-F
     query_words = {w for w in _words(question) if w not in _STOPWORDS}
     if not query_words:
-        raise DocumentCapabilityError("The question has no content words to match against the files.")
+        raise DocumentCapabilityError("That question is too vague to answer from these documents. Ask about something in them.")  # P51B114-F
     citations: list[dict] = []
     answer_parts: list[str] = []
     covered = 0

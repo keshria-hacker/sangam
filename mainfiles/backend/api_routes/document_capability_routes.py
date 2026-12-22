@@ -25,7 +25,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import get_current_user
 from ..contracts import redact_error_message
 from ..database import get_db
-from ..document import truncate_preview
 from ..document_capability import (
     MAX_DOCUMENT_CHARS,
     DocumentCapabilityError,
@@ -56,7 +55,7 @@ class ExtractIn(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
     file_id: str | None = None
     text: str | None = None
-    json_schema: dict = Field(alias="schema")
+    json_schema: dict = Field(default_factory=dict, alias="schema")  # P51B114-F
 
 
 class CompareIn(BaseModel):
@@ -78,15 +77,16 @@ class ReportDocIn(BaseModel):
 
 class ReportIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    title: str = Field(min_length=1, max_length=200)
-    documents: list[ReportDocIn] = Field(min_length=1, max_length=20)
+    title: str = Field(default="", max_length=200)
+    documents: list[ReportDocIn] = Field(
+        default_factory=list, max_length=20)  # P51B114-F
 
 
 class SynthesizeIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     file_ids: list[str] = Field(default_factory=list, max_length=10)
     texts: list[ReportDocIn] = Field(default_factory=list, max_length=10)
-    question: str = Field(min_length=1, max_length=2000)
+    question: str = Field(default="", max_length=2000)  # P51B114-F
 
 
 async def _owned_file_text(db: AsyncSession, file_id: str, user_id: str) -> tuple[str, str]:
@@ -94,20 +94,22 @@ async def _owned_file_text(db: AsyncSession, file_id: str, user_id: str) -> tupl
     record = await db.scalar(select(UploadedFile).where(
         UploadedFile.id == file_id, rag_visible_to(user_id)))
     if record is None:
-        raise HTTPException(status_code=404, detail="File not found")
+        raise HTTPException(status_code=404, detail="That file could not be found. It may have been deleted.")  # P51B114-F
     if not (record.extracted_text or "").strip():
-        raise HTTPException(status_code=422, detail="This file has no extracted text to work with.")
+        raise HTTPException(status_code=422, detail="Sangam could not read any text from this file, so there is nothing to work with. Try a different file.")
     return record.extracted_text, record.filename
 
 
 def _resolve_text(text: str | None) -> str:
     if text is None or not text.strip():
-        raise HTTPException(status_code=422, detail="Provide a file_id or inline text.")
+        raise HTTPException(status_code=422, detail="Choose a file or paste the document text first.")  # P51B114-F
     if len(text) > MAX_DOCUMENT_CHARS:
         raise HTTPException(
             status_code=422,
-            detail=f"Document is too large ({len(text):,} characters; limit is "
-                   f"{MAX_DOCUMENT_CHARS:,}). Preview: {truncate_preview(text)}")
+            detail=f"That document is too large ({len(text):,} "
+                   f"characters; the limit is "
+                   f"{MAX_DOCUMENT_CHARS:,}). Split it into "
+                   "smaller parts and try again.")  # P51B114-F no echo
     return text
 
 
@@ -118,8 +120,11 @@ async def _input_text(db: AsyncSession, file_id: str | None, text: str | None,
         if len(extracted) > MAX_DOCUMENT_CHARS:
             raise HTTPException(
                 status_code=422,
-                detail=f"Document is too large ({len(extracted):,} characters; limit is "
-                       f"{MAX_DOCUMENT_CHARS:,}). Preview: {truncate_preview(extracted)}")
+                detail=f"That document is too large "
+                       f"({len(extracted):,} characters; the "
+                       f"limit is {MAX_DOCUMENT_CHARS:,}). "
+                       "Split it into smaller parts and try "
+                       "again.")  # P51B114-F no echo
         return extracted, filename
     return _resolve_text(text), "inline text"
 
@@ -185,7 +190,7 @@ async def report_from_documents(payload: ReportIn, db: AsyncSession = Depends(ge
 async def synthesize_from_files(payload: SynthesizeIn, db: AsyncSession = Depends(get_db),
                                 user=Depends(get_current_user)):
     if not payload.file_ids and not payload.texts:
-        raise HTTPException(status_code=422, detail="Provide at least one file_id or inline text.")
+        raise HTTPException(status_code=422, detail="Choose at least one file, or paste document text first.")  # P51B114-F
     files = []
     for file_id in payload.file_ids:
         # _input_text enforces the size cap the file_id path used to skip.
@@ -208,16 +213,16 @@ async def document_segments(file_id: str, db: AsyncSession = Depends(get_db),
     record = await db.scalar(select(UploadedFile).where(
         UploadedFile.id == file_id, rag_visible_to(user.id)))
     if record is None:
-        raise HTTPException(status_code=404, detail="File not found")
+        raise HTTPException(status_code=404, detail="That file could not be found. It may have been deleted.")  # P51B114-F
     if not record.stored_path:
-        raise HTTPException(status_code=422, detail="This file has no stored original to segment.")
+        raise HTTPException(status_code=422, detail="Sangam does not have the original of this file, so it cannot split it into sections.")
     path = Path(record.stored_path)
     if not path.exists():
-        raise HTTPException(status_code=422, detail="The stored original for this file is missing.")
+        raise HTTPException(status_code=422, detail="The original of this file is missing, so Sangam cannot split it into sections.")
     try:
         segments = await asyncio.to_thread(segment_document, path, record.extension)
     except Exception as exc:  # noqa: BLE001 — segmentation must never 500
-        raise HTTPException(status_code=422, detail=f"Could not segment this file: {redact_error_message(str(exc))}") from exc
+        raise HTTPException(status_code=422, detail="Sangam could not split this file into sections. Try a different file.") from exc  # P51B114-F no echo
     citations = [format_citation(record.filename, seg["page"], seg["section"]) for seg in segments]
     return {"file_id": file_id, "filename": record.filename, "segments": segments,
             "citations": citations}
