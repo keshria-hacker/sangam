@@ -26,17 +26,26 @@
 # venv-desktop says so plainly instead of naming an empty
 # version, and a Python probe printing extra lines is parsed
 # for its version line instead of being refused.
+# P51B114-D: this build takes no options. A typo'd option or a
+# stray word used to be silently ignored and the whole build
+# ran anyway; it is now refused in plain words first, before
+# the lock, the log or any change. A missing build file
+# (incomplete copy) is named plainly instead of dying inside
+# pip/PyInstaller, a log that stops being writable is admitted
+# instead of "full log saved", and the restore warning reaches
+# the log the owner is told to send.
+# PositionalBinding off + a catch-all, same as the installer.
+[CmdletBinding(PositionalBinding = $false)]
+param(
+    [Parameter(ValueFromRemainingArguments = $true)]
+    [string[]]$UnexpectedArguments = @()
+)
+# CmdletBinding brings the common parameters too; a passed
+# -ErrorAction must not change this script's Continue rule.
 $ErrorActionPreference = "Continue"
-
-$Root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
-Set-Location -LiteralPath $Root
-$Log = Join-Path $Root "desktop-build.log"
-$BuildStarted = Get-Date
-
-function Write-Log([string]$Message) {
-    Write-Host $Message
-    Add-Content -LiteralPath $Log -Value $Message -Encoding UTF8 -Force
-}
+$WarningPreference = "Continue"
+$VerbosePreference = "SilentlyContinue"
+$DebugPreference = "SilentlyContinue"
 
 function Wait-BeforeClose {
     if ($env:SANGAM_BUILD_NO_PAUSE -eq "1") { return }
@@ -45,6 +54,37 @@ function Wait-BeforeClose {
     } catch { return }
     Write-Host ""
     [void](Read-Host "Press Enter to close this window")
+}
+
+if ($UnexpectedArguments -and $UnexpectedArguments.Count -gt 0) {
+    Write-Host "BUILD FAILED: the build does not understand: $($UnexpectedArguments -join ' ')"
+    Write-Host "Nothing was built or changed. This build takes no options - run the one line exactly: desktop\build-desktop.bat"
+    Wait-BeforeClose
+    exit 1
+}
+
+$Root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
+Set-Location -LiteralPath $Root
+$Log = Join-Path $Root "desktop-build.log"
+$BuildStarted = Get-Date
+
+$script:LogWriteFailed = $false
+function Add-LogLine([string]$Line) {
+    # A log that stops being writable mid-build (locked by an
+    # editor/antivirus, disk full) used to spray raw errors and
+    # the build still claimed "Full log saved here". Remember
+    # the failure; Fail/Done then tell the truth about the log.
+    if ($script:LogWriteFailed) { return }
+    try {
+        Add-Content -LiteralPath $Log -Value $Line -Encoding UTF8 -Force -ErrorAction Stop
+    } catch {
+        $script:LogWriteFailed = $true
+        Write-Host "WARNING: the build log $Log could not be written any more, so it may be incomplete. Keep this window open - its messages are the full story."
+    }
+}
+function Write-Log([string]$Message) {
+    Write-Host $Message
+    Add-LogLine $Message
 }
 
 # PyInstaller's COLLECT stage deletes dist\Sangam wholesale before
@@ -63,7 +103,15 @@ function Restore-UserData {
     if (Test-Path -LiteralPath $PreserveDir) {
         $DistApp = Join-Path $Root "dist\Sangam"
         if (-not (Test-Path -LiteralPath $DistApp)) {
-            [void][System.IO.Directory]::CreateDirectory($DistApp)
+            try {
+                [void][System.IO.Directory]::CreateDirectory($DistApp)
+            } catch {
+                # Never throw out of a restore: Fail calls this
+                # first, and a raw throw here hid the real
+                # failure behind a folder-creation error.
+                Write-Log "WARNING: dist\Sangam could not be created to put your data back. It is safe in $PreserveDir - move SangamData and .env into dist\Sangam yourself, then open Sangam."
+                return $false
+            }
         }
         foreach ($Item in @("SangamData", ".env")) {
             $Saved = Join-Path $PreserveDir $Item
@@ -72,7 +120,10 @@ function Restore-UserData {
                 try { Move-Item -LiteralPath $Saved -Destination $Target -ErrorAction Stop } catch { }
             }
             if (Test-Path -LiteralPath $Saved) {
-                Write-Host "WARNING: $Item could not be put back into dist\Sangam. It is safe in $Saved - move it into dist\Sangam yourself, then open Sangam."
+                # Write-Log, not Write-Host: the owner is told to
+                # send the log, so the warning (and the exact
+                # safe path) must be in it.
+                Write-Log "WARNING: $Item could not be put back into dist\Sangam. It is safe in $Saved - move it into dist\Sangam yourself, then open Sangam."
                 $Ok = $false
             }
         }
@@ -81,7 +132,7 @@ function Restore-UserData {
         # -ErrorAction SilentlyContinue - a failed restore hung
         # the build window waiting for an answer nobody expected.
         # Leftover data stays put; the warning above names it.
-        if (@(Get-ChildItem -LiteralPath $PreserveDir -Force).Count -eq 0) {
+        if (@(Get-ChildItem -LiteralPath $PreserveDir -Force -ErrorAction SilentlyContinue).Count -eq 0) {
             Remove-Item -LiteralPath $PreserveDir -Force -ErrorAction SilentlyContinue
         }
     }
@@ -94,7 +145,11 @@ function Preserve-UserData {
     if (-not $HasData) { return }
     Write-Log "Keeping your SangamData and .env safe during the rebuild..."
     if (-not (Test-Path -LiteralPath $PreserveDir)) {
-        [void][System.IO.Directory]::CreateDirectory($PreserveDir)
+        try {
+            [void][System.IO.Directory]::CreateDirectory($PreserveDir)
+        } catch {
+            Fail "Your SangamData/.env could not be set aside safely ($($_.Exception.Message)), so the build stopped before anything was deleted. Close Sangam and any program using the dist folder, check the folder is not read-only, then run this again."
+        }
     }
     foreach ($Item in @("SangamData", ".env")) {
         $Source = Join-Path $DistApp $Item
@@ -159,7 +214,7 @@ function Find-ReparsePoint([string]$Dir) {
     $Stack.Push($Dir)
     while ($Stack.Count -gt 0) {
         $Current = $Stack.Pop()
-        foreach ($Child in (Get-ChildItem -LiteralPath $Current -Force)) {
+        foreach ($Child in (Get-ChildItem -LiteralPath $Current -Force -ErrorAction SilentlyContinue)) {
             if ($Child.Attributes -band
                     [System.IO.FileAttributes]::ReparsePoint) {
                 return $Child.FullName.Substring($Dir.Length).TrimStart("\")
@@ -174,14 +229,18 @@ function Fail([string]$Message) {
     $null = Restore-UserData
     Write-Log ""
     Write-Log "BUILD FAILED: $Message"
-    Write-Log "Full log saved here: $Log"
-    Write-Log "Send that log file if you need help - it shows the exact error."
+    if ($script:LogWriteFailed) {
+        Write-Host "The build log could not be kept up to date, so it may not show this error. Send a photo of this window if you need help."
+    } else {
+        Write-Log "Full log saved here: $Log"
+        Write-Log "Send that log file if you need help - it shows the exact error."
+    }
     Wait-BeforeClose
     exit 1
 }
 
 function Invoke-Step([string]$Name, [string]$File, [string[]]$Arguments,
-                     [switch]$AllowFailure) {
+                     [switch]$AllowFailure, [string]$Hint = "") {
     Write-Log ""
     Write-Log "== $Name =="
     # Windows PowerShell 5.1: The tee cmdlet has no parameter set with
@@ -195,12 +254,15 @@ function Invoke-Step([string]$Name, [string]$File, [string[]]$Arguments,
     & $File @Arguments 2>&1 | ForEach-Object {
         $Line = "$_"
         Write-Host $Line
-        Add-Content -LiteralPath $Log -Value $Line -Encoding UTF8 -Force
+        Add-LogLine $Line
     }
     if ($LASTEXITCODE -ne 0) {
         if ($AllowFailure) {
             Write-Log "WARNING: $Name did not finish (exit code $LASTEXITCODE) - continuing; the next steps will fail plainly if this really matters."
             return
+        }
+        if ($Hint) {
+            Fail "$Name did not finish (exit code $LASTEXITCODE). $Hint The error is in the log above."
         }
         Fail "$Name did not finish (exit code $LASTEXITCODE). The error is in the log above."
     }
@@ -278,6 +340,25 @@ try {
 }
 Write-Log "Building Sangam desktop app. First build takes a while -"
 Write-Log "please keep this window open until it says Done or BUILD FAILED."
+
+# --- This copy of Sangam is complete enough to build ----------------
+# A partial unzip/copy used to die deep inside pip or
+# PyInstaller with a raw "No such file" the owner could not
+# act on. Name the missing piece plainly, before anything is
+# moved or installed.
+foreach ($SourceFile in @("requirements.txt",
+                          "desktop\requirements-desktop.txt",
+                          "desktop\Sangam.spec")) {
+    $SourcePath = Join-Path $Root $SourceFile
+    $SourceItem = $null
+    if (Test-Path -LiteralPath $SourcePath) {
+        $SourceItem = Get-Item -LiteralPath $SourcePath -Force
+    }
+    if (-not $SourceItem -or $SourceItem.PSIsContainer -or
+            $SourceItem.Length -eq 0) {
+        Fail "$SourceFile is missing from this Sangam folder, so this copy is incomplete and cannot build. Unzip a fresh copy of Sangam into a new folder, then run desktop\build-desktop.bat there. Nothing was built or changed."
+    }
+}
 
 # --- Python present, and a version the pinned packages support ------
 # Prefer the py launcher (a real python.org install), exactly as
@@ -386,7 +467,7 @@ if ($DistLink) {
 # --- Build environment ----------------------------------------------
 $VenvPython = Join-Path $Root "venv-desktop\Scripts\python.exe"
 if (-not (Test-Path -LiteralPath $VenvPython)) {
-    Invoke-Step "Creating the build environment (first build only)" $PythonFile ($PythonPrefix + @("-m", "venv", "venv-desktop"))
+    Invoke-Step "Creating the build environment (first build only)" $PythonFile ($PythonPrefix + @("-m", "venv", "venv-desktop")) -Hint "If a half-made venv-desktop folder was left behind, delete it, then run this again."
 }
 if (-not (Test-Path -LiteralPath $VenvPython)) {
     Fail "The build environment was not created. The error is in the log above."
@@ -416,16 +497,16 @@ if ($VenvVersion -notin @("3.11", "3.12")) {
 # install everything, and an offline rebuild (packages already
 # present) must not die here before it even tries.
 Invoke-Step "Updating the package installer (optional)" $VenvPython @("-m", "pip", "install", "--upgrade", "pip") -AllowFailure
-Invoke-Step "Installing Sangam packages" $VenvPython @("-m", "pip", "install", "-r", "requirements.txt")
-Invoke-Step "Installing desktop packages" $VenvPython @("-m", "pip", "install", "-r", "desktop\requirements-desktop.txt")
-Invoke-Step "Checking the build tools" $VenvPython @("-c", "import PyInstaller, webview; print('PyInstaller', PyInstaller.__version__)")
+Invoke-Step "Installing Sangam packages" $VenvPython @("-m", "pip", "install", "-r", "requirements.txt") -Hint "The first build needs internet to download packages - check your internet, then run this again; packages already downloaded are kept."
+Invoke-Step "Installing desktop packages" $VenvPython @("-m", "pip", "install", "-r", "desktop\requirements-desktop.txt") -Hint "The first build needs internet to download packages - check your internet, then run this again; packages already downloaded are kept."
+Invoke-Step "Checking the build tools" $VenvPython @("-c", "import PyInstaller, webview; print('PyInstaller', PyInstaller.__version__)") -Hint "The desktop packages are not complete - check your internet, then run this again."
 
 # --- Package ----------------------------------------------------------
 Invoke-Step "Building Sangam.exe (packaging - this is the slow part, keep the window open)" $VenvPython @(
     "-m", "PyInstaller", "--noconfirm", "--clean",
     "--distpath", "dist", "--workpath", "build",
     "desktop\Sangam.spec"
-)
+) -Hint "Packaging did not finish - close Sangam and any program using the dist folder, wait a moment for antivirus, then run this again. Your SangamData and .env were kept safe."
 
 # PyInstaller saying "done" is not proof: the app must really be in
 # dist, freshly built. (An unfinished COLLECT stage is exactly how
@@ -517,9 +598,9 @@ try {
     $null = $Smoke.Handle
     if (-not $Smoke.WaitForExit(60000)) {
         try { $Smoke.Kill(); [void]$Smoke.WaitForExit(5000) } catch { }
-        $SmokeFailure = "The built Sangam.exe did not finish its start check within 60 seconds. Do not use this build - send desktop-build.log for help."
+        $SmokeFailure = "The built Sangam.exe did not finish its start check within 60 seconds. Do not use this build."
     } elseif ($Smoke.ExitCode -ne 0) {
-        $SmokeFailure = "The built Sangam.exe failed its start check (exit code $($Smoke.ExitCode)). Do not use this build - send desktop-build.log for help."
+        $SmokeFailure = "The built Sangam.exe failed its start check (exit code $($Smoke.ExitCode)). Do not use this build."
     }
 } catch {
     $SmokeFailure = "The built Sangam.exe could not be run for its start check: $($_.Exception.Message)"
@@ -539,6 +620,10 @@ Write-Log "Done. Your desktop app is here:"
 Write-Log "  dist\Sangam\Sangam.exe"
 Write-Log "Double-click it - Sangam opens in its own window, no browser."
 Write-Log "To share it, zip the whole dist\Sangam folder."
-Write-Log "Full log saved here: $Log"
+if ($script:LogWriteFailed) {
+    Write-Host "Note: the build log could not be kept up to date, so desktop-build.log may be incomplete - the app above was still checked."
+} else {
+    Write-Log "Full log saved here: $Log"
+}
 Wait-BeforeClose
 exit 0

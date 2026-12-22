@@ -21,5 +21,10 @@ def test_invoke_step_appends_literal_and_shows_output():
     src = (ROOT / "desktop/build-desktop.ps1").read_text(encoding="utf-8")
     step = src.split("function Invoke-Step", 1)[1].split("\n}", 1)[0]
     assert "Write-Host $Line" in step
-    assert "Add-Content -LiteralPath $Log -Value $Line" in step
+    # P51B114-D: step lines go through Add-LogLine, which owns
+    # the Add-Content -LiteralPath append (and admits it in
+    # plain words if the log stops being writable).
+    assert "Add-LogLine $Line" in step
+    helper = src.split("function Add-LogLine", 1)[1].split("\n}", 1)[0]
+    assert "Add-Content -LiteralPath $Log -Value $Line" in helper
     assert "$LASTEXITCODE" in step
