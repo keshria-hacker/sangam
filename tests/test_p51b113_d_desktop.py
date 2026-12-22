@@ -52,8 +52,10 @@ def test_unknown_option_refused_plainly_before_anything_changes():
         assert "[CmdletBinding(PositionalBinding = $false)]" in src
         assert "ValueFromRemainingArguments = $true" in src
         assert "[string[]]$UnexpectedArguments" in src
-        assert "does not understand:" in src
-        assert options in src.split("does not understand:")[1][:300]
+        # P51B121-D: typed values are no longer echoed; the
+        # options guidance follows the refusal either way.
+        assert "does not understand$WhatArguments" in src
+        assert options in src.split("does not understand$WhatArguments")[1][:300]
         # Common parameters must not weaken Stop-everywhere.
         assert '$ErrorActionPreference = "Stop"' in src
         assert '$DebugPreference = "SilentlyContinue"' in src

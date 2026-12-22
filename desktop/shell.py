@@ -169,13 +169,23 @@ def lan_requested(root: Path, argv: list[str] | None = None, env: dict | None = 
         argv = []
     if not hasattr(env, "get"):
         env = {}
-    if "--no-lan" in argv:
-        return False
+    # P51B121-D (probed): --no-lan anywhere beat a later --lan,
+    # while start.py (and its help) say the last flag wins - a
+    # user correcting themselves on the same line silently got
+    # loopback and phone linking never worked. Last wins here too.
+    _flag = None
+    for _arg in argv:
+        if _arg == "--lan":
+            _flag = True
+        elif _arg == "--no-lan":
+            _flag = False
+    if _flag is not None:
+        return _flag
     try:  # P51B74-D garbage env.get raising crashed (probed)
         _lan_env = env.get("SANGAM_LAN") == "1"
     except Exception:
         _lan_env = False
-    if "--lan" in argv or _lan_env or lan_marker(root).exists():
+    if _lan_env or lan_marker(root).exists():
         return True
     # Existing frozen installs recorded the toggle in the program
     # folder; honour it until the backend's next toggle migrates it.
@@ -754,6 +764,33 @@ def _decode_env_bytes(raw: bytes) -> tuple[str, bool]:
         return raw.decode("cp1252", errors="replace"), True
 
 
+def _warn_new_master_key_over_old_data(root: Path, frozen: bool) -> None:
+    """Plain warning when a fresh key is made over existing data.
+
+    P51B121-D (probed): start.py has warned since P51B116-D, but
+    the desktop shell generated a new MASTER_KEY over an old
+    SangamData database in silence (windowed build: even a print
+    would be invisible), so provider keys saved under the old
+    key quietly became unreadable. Dialog + stderr, like every
+    other plain startup state."""
+    db = (root / "SangamData" / "history" / "sangam.db" if frozen
+          else root / "mainfiles" / "history" / "sangam.db")
+    try:
+        if not (db.is_file() and db.stat().st_size > 0):
+            return
+    except OSError:
+        return
+    _plain_dialog(
+        "Sangam found your existing data, but no usable "
+        "MASTER_KEY, so a new one was made. Your chats and "
+        "settings are still there. Provider API keys saved "
+        "earlier were locked with the old key and cannot be "
+        "read with the new one - add them again in Settings. "
+        "If you still have your old .env file, close Sangam, "
+        "put that .env back next to Sangam, and open Sangam "
+        "again instead.")
+
+
 def ensure_master_key(root: Path, *, frozen: bool | None = None) -> Path:
     """Make sure .env exists with a real MASTER_KEY (start.py's rule).
 
@@ -851,6 +888,9 @@ def ensure_master_key(root: Path, *, frozen: bool | None = None) -> Path:
             ]
         else:
             lines.append(f"MASTER_KEY={new_key}")
+        _rewrite()
+        _warn_new_master_key_over_old_data(root, frozen)
+        return env_file
     _rewrite()
     return env_file
 
@@ -1099,8 +1139,10 @@ def _valid_port_arg(text: str) -> int:
     try:
         value = int(text)
     except (TypeError, ValueError):
+        # P51B121-D: never echo the typed value - a pasted key
+        # after --port landed verbatim in the window/log.
         raise argparse.ArgumentTypeError(
-            f"port must be a number between 1 and 65535, got {text!r}"
+            "port must be a number between 1 and 65535"
         ) from None
     if not 1 <= value <= 65535:
         raise argparse.ArgumentTypeError(
@@ -1120,7 +1162,7 @@ def _valid_host_arg(text: str) -> str:
         ipaddress.ip_address(text)
     except ValueError:
         raise argparse.ArgumentTypeError(
-            f"host must be an IP address like 127.0.0.1, got {text!r}"
+            "host must be an IP address like 127.0.0.1"
         ) from None
     return text
 
@@ -1141,13 +1183,129 @@ def _apply_backend_mode_env(host: str, port: int,
     target.setdefault("SANGAM_TLS", "0")
 
 
+class _PlainArgumentParser(argparse.ArgumentParser):
+    """Argparse that never echoes a typed value back.
+
+    P51B121-D (probed): ``Sangam --api-key=<value>`` printed the
+    value verbatim in "unrecognized arguments", into the very
+    window/log the owner is told to photograph - start.py fixed
+    this in P51B116-D, the desktop shell had not. Only a simple
+    option-shaped word is named; anything else is refused
+    without repeating it."""
+
+    def error(self, message):  # noqa: D102 - argparse hook
+        import re  # noqa: PLC0415 - error path only
+
+        shown = []
+        safe = True
+        marker = "unrecognized arguments: "
+        if marker in message:
+            for arg in message.split(marker, 1)[1].split():
+                if re.fullmatch(r"--[a-z][a-z-]{0,30}|-[a-z]", arg):
+                    shown.append(arg)
+                else:
+                    safe = False
+            if shown and safe:
+                message = marker + " ".join(shown)
+            else:
+                message = (
+                    "unrecognized option (it is not repeated here, "
+                    "in case it contains something private)")
+        self.print_usage(sys.stderr)
+        self.exit(2, f"{self.prog}: error: {message}\n")
+
+
+def _port_busy_message(preferred: int, port: int) -> str:
+    """Plain words when the preferred port belongs to another app."""
+    return (
+        f"Port {preferred} is already used by another "
+        "application, so Sangam opened on a different port "
+        f"({port}) instead. Sangam did not close that "
+        "application. Your chats and settings are safe; you "
+        "may need to sign in again this time. Close the other "
+        "application and reopen Sangam to use the usual port.")
+
+
+def _second_launch_conflict(argv, attached_port, record) -> str | None:
+    """Plain refusal when explicit options cannot be applied.
+
+    P51B121-D (probed): a second launch attached to the running
+    backend and silently ignored --lan/--no-lan/--port - asking
+    for phone linking did nothing, and asking for this-computer
+    -only (--no-lan) left the running Sangam reachable on the
+    Wi-Fi while the user believed it was not. Options that match
+    the running Sangam are fine; anything else (or a running
+    Sangam too old to record its LAN state) is refused plainly,
+    like start.py. Nothing is changed either way."""
+    argv = list(argv or [])
+    explicit_port = None
+    for i, arg in enumerate(argv):
+        if arg == "--port" and i + 1 < len(argv):
+            try:
+                explicit_port = int(argv[i + 1])
+            except (TypeError, ValueError):
+                explicit_port = -1
+        elif isinstance(arg, str) and arg.startswith("--port="):
+            try:
+                explicit_port = int(arg.split("=", 1)[1])
+            except ValueError:
+                explicit_port = -1
+    lan_flag = None
+    for arg in argv:
+        if arg == "--lan":
+            lan_flag = True
+        elif arg == "--no-lan":
+            lan_flag = False
+    if explicit_port is None and lan_flag is None:
+        return None
+    running_lan = record.get("lan") if isinstance(record, dict) else None
+    if explicit_port is not None and explicit_port != attached_port:
+        return (
+            "Sangam is already running on a different port, so "
+            "the options you gave were not applied and nothing "
+            "was changed. Use the Sangam that is open, or close "
+            "it first, then open Sangam again with your options.")
+    if lan_flag is not None and running_lan is not lan_flag:
+        return (
+            "Sangam is already running, so the phone-linking "
+            "option you gave was not applied and nothing was "
+            "changed. Use the Sangam that is open, or close it "
+            "first, then open Sangam again with your options.")
+    return None
+
+
+def _missing_webview_message(exc: BaseException) -> str:
+    """Plain words when the window package cannot load.
+
+    P51B121-D (probed): only ImportError was caught, so a
+    damaged pywebview install (missing .NET/GTK pieces raising
+    OSError/RuntimeError) fell through to the raw last-resort
+    dialog; and the frozen build told the owner to pip-install
+    into Sangam.exe itself, which is impossible."""
+    if is_frozen():
+        return (
+            "Sangam could not open its window: a part of this "
+            "Sangam copy is missing or damaged. Unzip or "
+            "install a fresh copy of Sangam, keeping your "
+            "SangamData and .env, then open Sangam again. "
+            "Your chats and settings were not changed, and "
+            "Sangam has NOT opened in a browser instead.")
+    return (
+        "Sangam desktop needs the pywebview package, which "
+        "could not be loaded in this Python.\nInstall it "
+        f'with:\n  "{sys.executable}" -m pip install -r '
+        "desktop/requirements-desktop.txt\n"
+        "Sangam has NOT opened in a browser instead - the "
+        "desktop app only runs in its own window.")
+
+
 def run_backend_mode(argv: list[str]) -> int:
     """--sangam-backend: this same program acting as the backend.
 
     Only used by the frozen build's child process. Imports uvicorn and
     the backend lazily so the shell process itself stays light.
     """
-    parser = argparse.ArgumentParser(prog="Sangam backend")
+    parser = _PlainArgumentParser(prog="Sangam backend")
     parser.add_argument("--host", type=_valid_host_arg,
                         default="127.0.0.1")
     parser.add_argument("--port", type=_valid_port_arg,
@@ -1702,6 +1860,11 @@ class InstanceLock:
             started_at = 0.0
         if started_at > 0:
             out["started_at"] = started_at
+        # P51B121-D: the running LAN state, so a second launch
+        # asking for --lan/--no-lan can be answered truthfully.
+        # Only a real bool counts; older records simply lack it.
+        if isinstance(raw.get("lan"), bool):
+            out["lan"] = raw["lan"]
         return out
 
     def backend_dead(
@@ -1779,7 +1942,7 @@ class InstanceLock:
             tmp.write_text(json.dumps(record), encoding="utf-8")
             tmp.replace(self.path)
 
-    def claim(self, port: int) -> bool:  # noqa: PLR0912 - lock race cases
+    def claim(self, port: int, *, lan: bool | None = None) -> bool:  # noqa: PLR0912 - lock race cases
         """Atomically claim the instance lock; False if another live
         shell already holds it.
 
@@ -1802,9 +1965,11 @@ class InstanceLock:
         # forever ("another window is starting"); preserved aside.
         with contextlib.suppress(OSError):
             _clear_file_shape(self.path)
-        payload = json.dumps(
-            {"pid": os.getpid(), "port": port, "started_at": time.time()}
-        )
+        _record = {"pid": os.getpid(), "port": port,
+                   "started_at": time.time()}
+        if isinstance(lan, bool):
+            _record["lan"] = lan
+        payload = json.dumps(_record)
         for _attempt in range(2):
             try:
                 fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -4630,8 +4795,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             _plain_startup_error(exc, show_dialog=False)
             return 1
 
-    parser = argparse.ArgumentParser(
-        prog="Sangam", description="Sangam desktop app — its own window, the browser does not open."
+    parser = _PlainArgumentParser(
+        prog="Sangam", description="Sangam desktop app — its own window, the browser does not open. If both --lan and --no-lan are given, the last one wins."
     )
     parser.add_argument(
         "--lan", action="store_true", help="allow phone linking on this Wi-Fi (0.0.0.0)"
@@ -4661,7 +4826,13 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
     host = "0.0.0.0" if lan else "127.0.0.1"
 
     if args.check:
-        port = pick_port(args.port)
+        # P51B121-D: probe the interface a real launch would
+        # bind (LAN 0.0.0.0), not always loopback, and say
+        # plainly when the usual port is taken.
+        port = pick_port(args.port, host=host)
+        if port != args.port:
+            print(_port_busy_message(args.port, port)
+                  + " (This was only a check; nothing was opened.)")
         print(
             f"Sangam desktop check: root={root} frozen={is_frozen()} "
             f"host={host} port={port} lan={lan} data={state_dir}"
@@ -4705,37 +4876,32 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         print("Browser will NOT open; Sangam shows in its own window.")
         return 0
 
-    # P51B100-D: logged only for a real launch — --check used to
-    # create SangamData/logs and write a misleading "shell start"
-    # for a launch that never happened.
-    _startup_log(state_dir, "shell start")
-
+    # P51B121-D: window-package/runtime checks run BEFORE the
+    # startup log, so "your data is untouched" is literally
+    # true - the log used to create SangamData/logs first.
     try:
         import webview  # noqa: PLC0415 - lazy: --check needs no GUI
-    except ImportError:
-        print(
-            "Sangam desktop needs the pywebview package, which is not "
-            "installed in this Python.\nInstall it with:\n"
-            f"  {sys.executable} -m pip install -r "
-            "desktop/requirements-desktop.txt\n"
-            "Sangam has NOT opened in a browser instead — the desktop "
-            "app only runs in its own window.",
-            file=sys.stderr,
-        )
+    except Exception as exc:  # damaged install, not just absent
+        _plain_dialog(_missing_webview_message(exc))
         return 2
 
     # P51B78-D: positively-absent WebView2 runtime = plain words
     # now, before any backend/lock/profile side effects. Profile
     # recovery cannot fix a missing runtime; unknown proceeds.
     if _webview2_runtime_present() is False:
-        _startup_log(state_dir, "webview2 runtime absent, not starting")
-        _plain_startup_error(RuntimeError(
+        _plain_dialog(
+            "Sangam could not start.\n\n"
             "Microsoft Edge WebView2 Runtime is not installed on "
             "this computer, and Sangam's window needs it. Install "
             "the free \"Microsoft Edge WebView2 Runtime\" from "
             "Microsoft, then open Sangam again. Your Sangam data "
-            "is untouched"))
+            "is untouched.")
         return 1
+
+    # P51B100-D: logged only for a real launch — --check used to
+    # create SangamData/logs and write a misleading "shell start"
+    # for a launch that never happened.
+    _startup_log(state_dir, "shell start")
 
     try:
         _ensure_dir(state_dir)  # P51B83-D: state-folder shape debris
@@ -4786,12 +4952,22 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         # LAN on (0.0.0.0), a foreign app on the LAN address only
         # passed the old 127.0.0.1 probe and the backend died on bind.
         port = pick_port(preferred_port, host=host)
-        if lock.claim(port):
+        if lock.claim(port, lan=lan):
             try:
                 ensure_master_key(root)
                 _startup_log(state_dir, f"backend spawn port={port}")
                 backend_proc = start_backend(root, host=host, port=port)
                 lock.set_backend_pid(backend_proc.pid)
+                if port != preferred_port:
+                    # P51B121-D: a foreign app on the usual port
+                    # silently changed Sangam's address, so the
+                    # window looked signed-out with no reason.
+                    _startup_log(
+                        state_dir,
+                        f"preferred port {preferred_port} busy, "
+                        f"using {port}")
+                    _plain_dialog(
+                        _port_busy_message(preferred_port, port))
             except Exception as exc:
                 lock.release()
                 _plain_startup_error(exc)
@@ -4821,6 +4997,13 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                 state_dir,
                 f"second launch attached to the starting window's "
                 f"backend port={port} (no second backend started)")
+
+    if attached_port is not None and backend_proc is None:
+        _conflict = _second_launch_conflict(
+            argv, attached_port, lock.record())
+        if _conflict is not None:
+            _plain_dialog(_conflict)
+            return 1
 
     try:
         # Window creation is a real first-open failure point (missing
@@ -4957,7 +5140,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             # exactly one window stops it and no fresh launch
             # starts a second backend during the stop.
             hung_pid = _hung_orphan_pid(lock.record(), port)
-            if not lock.claim(port):
+            if not lock.claim(port, lan=(host == "0.0.0.0")):
                 return False  # another window/launch won
             if hung_pid is not None:
                 if not _stop_hung_orphan(hung_pid, port):

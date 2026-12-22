@@ -105,7 +105,9 @@ def test_start_bat_probes_launcher_and_falls_back():
     text = _read("start.bat")
     assert 'py -3.12 -c "pass"' in text
     assert "py -3.12 start.py" in text
-    assert 'py -3 -c "pass"' in text
+    # P51B121-D: launcher default probed for a supported
+    # version, not merely existence.
+    assert "py -3 -c \"import sys; raise SystemExit" in text
     assert "py -3 start.py" in text
     assert "goto :try_python" in text
     # Probe order: 3.12 first, then any launcher Python, then bare.

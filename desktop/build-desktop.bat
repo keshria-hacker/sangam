@@ -34,15 +34,23 @@ if not exist "%PS_EXE%" (
 rem A missing build script (incomplete copy) used to die with a
 rem raw PowerShell error, and the failure text below then sent
 rem the owner to a desktop-build.log that was never written
-rem (or was stale from an older build). Say it plainly here.
-if not exist "%~dp0build-desktop.ps1" (
-  echo BUILD FAILED: desktop\build-desktop.ps1 is missing from this
-  echo Sangam folder, so this copy is incomplete and cannot build.
-  echo Nothing was built or changed. Unzip a fresh copy of Sangam
-  echo into a new folder, then run desktop\build-desktop.bat there.
-  if not "%CALLER_NO_PAUSE%"=="1" pause
-  exit /b 1
-)
+rem (or was stale from an older build). P51B121-D: a folder or
+rem an empty file with that name passed the existence check -
+rem the empty script exits 0 and this window claimed Done with
+rem a Sangam.exe that was never built. Say it plainly here.
+if exist "%~dp0build-desktop.ps1\" goto :bad_script
+if not exist "%~dp0build-desktop.ps1" goto :bad_script
+for %%F in ("%~dp0build-desktop.ps1") do if %%~zF==0 goto :bad_script
+goto :have_script
+:bad_script
+echo BUILD FAILED: desktop\build-desktop.ps1 is missing or empty
+echo in this Sangam folder, so this copy is incomplete and
+echo cannot build. Nothing was built or changed. Unzip a fresh
+echo copy of Sangam into a new folder, keeping your .env and
+echo data, then run desktop\build-desktop.bat there.
+if not "%CALLER_NO_PAUSE%"=="1" pause
+exit /b 1
+:have_script
 
 rem The .ps1 does the work and writes desktop-build.log; this .bat
 rem owns the final pause so the window never closes before the

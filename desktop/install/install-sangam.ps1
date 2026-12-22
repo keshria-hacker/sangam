@@ -126,7 +126,16 @@ function Wait-BeforeClose {
 }
 
 if ($UnexpectedArguments -and $UnexpectedArguments.Count -gt 0) {
-    Write-Host "INSTALL FAILED: the installer does not understand: $($UnexpectedArguments -join ' ')"
+    $ShownArguments = @($UnexpectedArguments | Where-Object {
+        $_ -match '^-{1,2}[A-Za-z][A-Za-z-]{0,30}$' })
+    if ($ShownArguments.Count -eq $UnexpectedArguments.Count) {
+        $WhatArguments = ": $($ShownArguments -join ' ')"
+    } else {
+        # P51B121-D: never echo a typed value back into the
+        # window or log the owner is told to photograph/send.
+        $WhatArguments = " (it is not repeated here, in case it contains something private)"
+    }
+    Write-Host "INSTALL FAILED: the installer does not understand$WhatArguments"
     Write-Host "Nothing was installed. The options are -SourceDir <folder>, -Version <x.y.z> and -Quiet. Check the spelling, then run this installer again."
     Wait-BeforeClose
     exit 1
@@ -452,6 +461,16 @@ function Test-WebView2Runtime {
     # failed/hung with no plain words. Same probes as the shell
     # (desktop/shell.py _webview2_runtime_present): EdgeUpdate
     # registry client, then the EdgeWebView application folders.
+    # P51B121-D: honour a fixed-version runtime folder exactly
+    # like the shell does - the loader uses only that folder, so
+    # a system runtime beside a broken fixed folder still means
+    # Sangam cannot open, and a good fixed folder is not missing.
+    $FixedRuntime = [Environment]::GetEnvironmentVariable(
+        "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER")
+    if (-not [string]::IsNullOrWhiteSpace($FixedRuntime)) {
+        return (Test-Path -LiteralPath (
+            Join-Path $FixedRuntime "msedgewebview2.exe"))
+    }
     $Guid = "{F3017226-FE2C-4295-8BDF-00C3A9A7E4C5}"
     foreach ($Hive in @("HKLM:", "HKCU:")) {
         foreach ($Prefix in @("SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients",
@@ -647,7 +666,9 @@ try {
         }
     }
     if ($Version -notmatch '^\d+(\.\d+){1,3}$') {
-        Fail "The version '$Version' does not look like a version number (for example 1.0.0). Nothing was installed. Run the installer with -Version 1.0.0 to choose the version shown in Settings -> Apps."
+        # P51B121-D: do not echo the typed version back (it is
+        # refused precisely because it is not version-shaped).
+        Fail "The version given does not look like a version number (for example 1.0.0), so it is not repeated here. Nothing was installed. Run the installer with -Version 1.0.0 to choose the version shown in Settings -> Apps."
     }
 
     # --- Refuse to replace or copy from a running Sangam --------------

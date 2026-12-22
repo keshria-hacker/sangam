@@ -33,6 +33,24 @@ if not exist "%PS_EXE%" (
   exit /b 1
 )
 
+rem P51B121-D: a missing, folder or empty uninstall script
+rem used to die raw in PowerShell - or, empty, exit 0 while
+rem this window claimed Done and Sangam was still installed.
+rem Refuse plainly before the temp copy or anything else.
+if exist "%~dp0uninstall-sangam.ps1\" goto :bad_script
+if not exist "%~dp0uninstall-sangam.ps1" goto :bad_script
+for %%F in ("%~dp0uninstall-sangam.ps1") do if %%~zF==0 goto :bad_script
+goto :have_script
+:bad_script
+echo UNINSTALL FAILED: uninstall-sangam.ps1 is missing or
+echo empty next to this file, so this Sangam copy is
+echo incomplete. Nothing was removed. Unzip a fresh copy of
+echo Sangam and run the uninstaller from its desktop\install
+echo folder; your data is untouched either way.
+if not "%NO_PAUSE%"=="1" pause
+exit /b 1
+:have_script
+
 rem This file normally sits inside the folder being removed, and
 rem cmd.exe reads a .bat file as it runs - deleting it halfway
 rem can kill the window before the result is shown. So when run

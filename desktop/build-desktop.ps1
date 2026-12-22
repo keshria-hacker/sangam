@@ -57,7 +57,16 @@ function Wait-BeforeClose {
 }
 
 if ($UnexpectedArguments -and $UnexpectedArguments.Count -gt 0) {
-    Write-Host "BUILD FAILED: the build does not understand: $($UnexpectedArguments -join ' ')"
+    $ShownArguments = @($UnexpectedArguments | Where-Object {
+        $_ -match '^-{1,2}[A-Za-z][A-Za-z-]{0,30}$' })
+    if ($ShownArguments.Count -eq $UnexpectedArguments.Count) {
+        $WhatArguments = ": $($ShownArguments -join ' ')"
+    } else {
+        # P51B121-D: never echo a typed value back into the
+        # window or log the owner is told to photograph/send.
+        $WhatArguments = " (it is not repeated here, in case it contains something private)"
+    }
+    Write-Host "BUILD FAILED: the build does not understand$WhatArguments"
     Write-Host "Nothing was built or changed. This build takes no options - run the one line exactly: desktop\build-desktop.bat"
     Wait-BeforeClose
     exit 1

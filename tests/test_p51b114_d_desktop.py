@@ -54,7 +54,9 @@ def test_readme_one_line_guidance_matches():
 
 def test_bat_missing_ps1_plain_not_stale_log():
     assert 'if not exist "%~dp0build-desktop.ps1"' in BAT
-    assert "this copy is incomplete and cannot build" in BAT
+    # P51B121-D: folder/empty script refused too, same plain words.
+    assert "this copy is incomplete and" in BAT
+    assert "%%~zF==0 goto :bad_script" in BAT
 
 
 def test_source_files_gate_both_builds():

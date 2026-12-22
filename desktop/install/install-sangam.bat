@@ -35,6 +35,24 @@ if not exist "%PS_EXE%" (
   exit /b 1
 )
 
+rem P51B121-D: a missing, folder or empty install script used
+rem to die raw in PowerShell - or, empty, exit 0 while this
+rem window claimed Done and Search would find a Sangam that
+rem was never installed. Refuse plainly before anything runs.
+if exist "%~dp0install-sangam.ps1\" goto :bad_script
+if not exist "%~dp0install-sangam.ps1" goto :bad_script
+for %%F in ("%~dp0install-sangam.ps1") do if %%~zF==0 goto :bad_script
+goto :have_script
+:bad_script
+echo INSTALL FAILED: install-sangam.ps1 is missing or empty
+echo next to this file, so this Sangam copy is incomplete.
+echo Nothing was installed. Unzip a fresh copy of Sangam,
+echo keeping your data, then run the installer from its
+echo desktop\install folder.
+if not "%NO_PAUSE%"=="1" pause
+exit /b 1
+:have_script
+
 rem The .ps1 does the work and writes install.log; this .bat owns
 rem the final pause so the window never closes before the result
 rem (or the error) can be read. %~dp0 is quoted, so this file can

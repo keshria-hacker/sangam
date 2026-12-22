@@ -115,7 +115,9 @@ def test_start_bat_refuses_store_stub_and_keeps_exit_code():
     src = _read("start.bat")
     assert r"%CANDIDATE:\WindowsApps\=%" in src
     assert 'call "%PYTHON_EXE%" start.py' in src
-    assert "only the Microsoft Store stub is present" in src
+    # P51B121-D: wording now covers unsupported versions too.
+    assert "no supported Python was found" in src
+    assert "Microsoft Store" in src
     # The failure pause must not reset the exit code.
     assert 'set "RC=%ERRORLEVEL%"' in src
     assert src.index('set "RC=%ERRORLEVEL%"') < src.index("\n    pause\n", src.index("\n:started\n"))

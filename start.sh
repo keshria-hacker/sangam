@@ -8,10 +8,21 @@ cd "$(dirname "$0")"
 # Prefer a supported Python when several are installed: a bare
 # python3 can be too old/new while 3.12 sits beside it, and the
 # old order refused to start (start.bat probes the same way).
+seen=""
 for candidate in python3.12 python3.11 python3 python; do
     if command -v "$candidate" >/dev/null 2>&1; then
-        exec "$candidate" start.py "$@"
+        seen="$seen $candidate"
+        # P51B121-D: an unsupported/broken python3 used to be
+        # picked over a supported python behind it and Sangam
+        # refused to start. Probe the version first.
+        if "$candidate" -c 'import sys; raise SystemExit(0 if (3,11) <= sys.version_info[:2] < (3,15) else 1)' >/dev/null 2>&1; then
+            exec "$candidate" start.py "$@"
+        fi
     fi
 done
-echo "Sangam needs Python 3.11 to 3.14. Install it from python.org, then run ./start.sh again." >&2
+if [ -n "$seen" ]; then
+    echo "Sangam needs Python 3.11 to 3.14; the Python found here ($seen ) is not a supported version. Install Python 3.12 from python.org, then run ./start.sh again. Nothing was changed." >&2
+else
+    echo "Sangam needs Python 3.11 to 3.14, and no Python was found. Install Python 3.12 from python.org, then run ./start.sh again. Nothing was changed." >&2
+fi
 exit 1
