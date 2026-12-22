@@ -1186,6 +1186,51 @@ def http_error_code(status_code: int) -> str:
     return _HTTP_ERROR_CODES.get(status_code, "http_error")
 
 
+# P51B106-A: plain fallback when a route/framework gives no usable
+# human message. Measured at base: ``detail=str(exc)`` with an empty
+# exception (264 such raise sites) and Starlette's defaults for an
+# unknown route/method answered ``detail: null`` / ``""`` /
+# ``"Not Found"`` / ``"Method Not Allowed"`` — the web UI mapped
+# those to plain words (http.js plainApiMessage), but every other
+# API reader (CLI, agents, phone, direct fetch paths) got a blank
+# or a bare status phrase with no next step. Wording mirrors
+# plainApiMessage so both layers say the same thing; a specific
+# route message is never replaced.
+_PLAIN_HTTP_MESSAGES: dict[int, str] = {
+    400: "That request could not be understood. Check it and try again.",
+    401: "Your sign-in has ended. Sign in again, then retry.",
+    403: "You do not have permission to do that.",
+    404: "That could not be found. It may have been deleted.",
+    405: "That action is not available here.",
+    409: "That changed while you were working. Reload and try again.",
+    413: "That is too large to send.",
+    422: "Some of that could not be accepted. Check the fields and try again.",
+    429: "Too many requests just now. Wait a moment and try again.",
+    500: "Something went wrong in Sangam. Try again.",
+    502: "Sangam could not reach a service it needs. Try again.",
+    503: "Sangam is not ready for that yet. Try again in a moment.",
+    507: "Your disk is full, so Sangam could not save this. "
+         "Free some space, then try again.",
+}
+
+# Bare framework/status phrases (exact match, case-insensitive):
+# they name the status, not what happened or what to do next.
+_GENERIC_HTTP_PHRASES = frozenset({
+    "bad request", "unauthorized", "forbidden", "not found",
+    "method not allowed", "conflict", "payload too large",
+    "request entity too large", "unprocessable entity",
+    "unprocessable content", "too many requests",
+    "internal server error", "bad gateway", "service unavailable",
+    "insufficient storage",
+})
+
+
+def plain_http_message(status_code: int) -> str:
+    """Plain next-step message for an HTTP status with no detail."""
+    return _PLAIN_HTTP_MESSAGES.get(
+        status_code, "Something went wrong in Sangam. Try again.")
+
+
 # P51B4-C: a validation error list is caller-sized — a large
 # list payload with many invalid items amplified into an
 # equally large 422 body. The plain envelope stays; only the
@@ -1303,7 +1348,14 @@ def http_error_body(status_code: int, detail: Any,
     ``message`` (or ``error``) becomes the envelope message, a string
     ``code`` becomes the envelope code — and the whole dict stays in
     both ``detail`` and ``error.details``. A dict with neither key
-    keeps the status-mapped code and ``str(detail)`` as the message.
+    keeps the status-mapped code and the plain status message
+    (P51B106-A; it used to leak the Python ``str(detail)`` repr as
+    the human message while the structured value already rides in
+    ``detail``/``error.details``). Likewise an empty/``None`` detail
+    or a bare framework phrase (``"Not Found"``) becomes the plain
+    status message in both ``detail`` and ``error.message``, and a
+    list detail joins its items instead of repr-ing them. A specific
+    route message is preserved exactly.
     An explicit ``details`` argument (the validation handler's
     ``{"errors": [...]}``) overrides the dict-derived details.
 
@@ -1319,19 +1371,33 @@ def http_error_body(status_code: int, detail: Any,
     """
     if isinstance(detail, dict):
         detail = _redact_detail(detail)
-        message = detail.get("message") or detail.get("error") or str(detail)
-        if not isinstance(message, str):
-            message = str(message)
+        raw_message = detail.get("message") or detail.get("error")
+        message = (raw_message if isinstance(raw_message, str)
+                   and raw_message.strip()
+                   and raw_message.strip().lower()
+                   not in _GENERIC_HTTP_PHRASES
+                   else plain_http_message(status_code))
         code = detail.get("code")
         code = code if isinstance(code, str) and code else http_error_code(status_code)
         derived_details: dict[str, Any] = detail
     else:
-        message, code = ("" if detail is None else str(detail)), http_error_code(status_code)
+        code = http_error_code(status_code)
+        if isinstance(detail, (list, tuple)):
+            # Join plainly; str(list) leaked a Python repr.
+            text = "; ".join(
+                str(item).strip() for item in detail
+                if str(item).strip())
+        elif detail is None:
+            text = ""
+        else:
+            text = str(detail)
         # P51B8-C: bounded like the validation list — a detail
         # echoing caller input cannot amplify the error body.
-        detail = _bounded_error_text(message) \
-            if detail is not None else detail
-        message = detail or ""
+        bounded = _bounded_error_text(text)
+        if not bounded.strip() \
+                or bounded.strip().lower() in _GENERIC_HTTP_PHRASES:
+            bounded = plain_http_message(status_code)
+        detail = message = bounded
         derived_details = {}
     return {
         "detail": detail,

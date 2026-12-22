@@ -178,9 +178,12 @@ def test_http_error_body_dict_detail_reads_code_and_message():
     assert body["error"]["details"]["unvalidated"] == [{"id": "f1"}]
 
     # A dict with neither conventional key keeps the status-mapped code.
+    # P51B106-A: the human message is plain words, not the dict repr;
+    # the structured value still rides in detail/error.details.
     body = http_error_body(422, {"schema_errors": ["bad type"]}, correlation_id="c3")
     assert body["error"]["code"] == "validation_error"
-    assert "schema_errors" in body["error"]["message"]
+    assert "schema_errors" not in body["error"]["message"]
+    assert body["error"]["details"] == {"schema_errors": ["bad type"]}
 
     # An explicit details argument overrides the dict-derived details.
     body = http_error_body(422, "Request validation failed", correlation_id="c4",
@@ -739,11 +742,14 @@ def test_design_claim_and_serve_wrong_owner_are_404(client, tmp_path, monkeypatc
         assert _strip_ids(missing.json()) == _strip_ids(r.json())
         assert "another account" not in r.text
         assert bob_id not in r.text
-        # Wrong-owner serve: 404 "Not found" — the same message a
-        # nonexistent project answers, so the two are indistinguishable.
+        # Wrong-owner serve: 404 plain not-found — the same message a
+        # nonexistent project answers, so the two are indistinguishable
+        # (P51B106-A: bare "Not found" becomes the plain status message
+        # on both paths alike).
         r = bob_client.get(f"/api/designs/{project_id}/index.html", headers=h_bob)
         assert r.status_code == 404, r.text
-        assert r.json()["detail"] == "Not found"
+        assert r.json()["detail"] == \
+            "That could not be found. It may have been deleted."
         _assert_envelope(r.json(), "not_found")
         missing = bob_client.get("/api/designs/no-such-project/index.html", headers=h_bob)
         assert missing.status_code == 404
