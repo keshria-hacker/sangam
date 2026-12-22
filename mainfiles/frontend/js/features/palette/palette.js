@@ -10,7 +10,7 @@ import { apiFetch } from '../../shared/http.js';
 import { getFeatures } from '../../shared/features.js';
 import { downloadConversationExport } from '../../shared/downloads.js';
 import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
-import { bindingMatchesEvent, getEffectiveShortcuts } from '../../shared/shortcuts.js';
+import { bindingDisplayParts, bindingMatchesEvent, getEffectiveShortcuts } from '../../shared/shortcuts.js';
 import { listPaletteCommands } from './contributions.js';
 import { FEATURES, GROUP_LABELS } from '../tabs/features.js';
 import { FEATURE_DESCRIPTIONS } from '../tabs/features_catalogue.js';
@@ -50,13 +50,17 @@ async function loadFlags() {
 
 function buildActions() {
   const a = app();
+  // P51B112-C: hints name the effective binding — after a rebind
+  // the hard-coded "Ctrl+K" etc. lied about what to press.
+  const effective = getEffectiveShortcuts(getSetting('customShortcuts'));
+  const hint = (id) => bindingDisplayParts(effective[id]).join('+');
   const actions = [
-    { id: 'new-chat', label: 'New chat', hint: 'Ctrl+K', run: () => a.startNewChat?.() },
-    { id: 'search-content', label: 'Search everything', hint: 'Ctrl+Shift+F', run: () => openPalette({ searchContent: true }) },
+    { id: 'new-chat', label: 'New chat', hint: hint('new-chat'), run: () => a.startNewChat?.() },
+    { id: 'search-content', label: 'Search everything', hint: hint('search-content'), run: () => openPalette({ searchContent: true, preserveQuery: false }) },
     { id: 'skills', label: 'Open Library', run: () => a.openSkillsTab?.() },
-    { id: 'settings', label: 'Open Settings', hint: 'Ctrl+,', run: () => a.openSettings?.() },
+    { id: 'settings', label: 'Open Settings', hint: hint('open-settings'), run: () => a.openSettings?.() },
     {
-      id: 'models', label: 'Switch model', hint: 'Ctrl+M',
+      id: 'models', label: 'Switch model', hint: hint('switch-model'),
       run: (source) => {
         const chat = workspaceTabs?.getChatWorkspaceActions(source);
         if (chat) chat.openModelPicker();
@@ -74,10 +78,10 @@ function buildActions() {
       id: 'import-chat', label: 'Import conversations',
       run: (source) => import('../sidebar/chat_import.js').then(({ openChatImportDialog }) => openChatImportDialog(source)),
     },
-    { id: 'theme', label: 'Toggle theme', hint: 'Ctrl+Shift+T', run: () => toggleTheme() },
-    { id: 'websearch', label: 'Toggle web search', hint: 'Alt+W', run: () => toggleWebSearch() },
-    { id: 'copy', label: 'Copy last response', hint: 'Ctrl+Shift+C', run: () => copyLast() },
-    { id: 'regen', label: 'Regenerate last response', hint: 'Ctrl+Shift+R', run: () => a.regenerate?.() },
+    { id: 'theme', label: 'Toggle theme', hint: hint('toggle-theme'), run: () => toggleTheme() },
+    { id: 'websearch', label: 'Toggle web search', hint: hint('toggle-web-search'), run: () => toggleWebSearch() },
+    { id: 'copy', label: 'Copy last response', hint: hint('copy-last'), run: () => copyLast() },
+    { id: 'regen', label: 'Regenerate last response', hint: hint('regenerate'), run: () => a.regenerate?.() },
   ];
   // UI-simplify: every destination is palette-reachable. Chat is already
   // covered by "New chat"; these land on the destination itself, not a
@@ -156,7 +160,7 @@ function buildActions() {
       run: () => import('../inspector/inspector.js').then((m) => m.toggleInspector()) },
     { id: 'notifications', label: 'Open notifications',
       run: () => import('../notifications/notifications.js').then((m) => m.openNotificationsPanel()) },
-    { id: 'shortcuts', label: 'Keyboard shortcuts', hint: 'Ctrl+/',
+    { id: 'shortcuts', label: 'Keyboard shortcuts', hint: hint('shortcuts-help'),
       run: () => { app().openShortcuts?.(); } },
   );
   // SG-0175 (D-EXT-6): commands contributed through the palette extension
@@ -196,6 +200,13 @@ async function exportChat(source, format) {
 // palette entry — same dialog pattern and download copy as the share
 // dialog (`features/sidebar/chat_sharing.js`), same `exportChat` path.
 function openExportFormatDialog(source) {
+  // P51B112-C: with no active chat the format dialog was a dead
+  // end — every format only toasted afterwards. Say so first.
+  const workspace = workspaceTabs?.getChatWorkspaceActions(source);
+  if (!(workspace ? workspace.getActiveChatId() : getActiveChatId())) {
+    app().showToast?.({ type: 'info', title: 'No active chat to export' });
+    return;
+  }
   const dialog = document.createElement('dialog');
   dialog.className = 'file-preview-dialog chat-share-dialog';
   dialog.setAttribute('aria-labelledby', 'chatExportTitle');
@@ -283,9 +294,17 @@ function ensurePalette() {
     else renderList(input.value);
   });
   input.addEventListener('keydown', (e) => {
+    // P51B112-C: IME composition owns Enter/arrows (confirming a
+    // candidate ran the selected command); a held Enter must not
+    // run a command repeatedly.
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'ArrowDown') { e.preventDefault(); moveSelection(1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); moveSelection(-1); }
-    else if (e.key === 'Enter') { e.preventDefault(); runSelected(); }
+    else if (e.key === 'Home') { e.preventDefault(); moveSelectionTo(0); }
+    else if (e.key === 'End') { e.preventDefault(); moveSelectionTo(visibleActions.length - 1); }
+    else if (e.key === 'PageDown') { e.preventDefault(); moveSelection(10, false); }
+    else if (e.key === 'PageUp') { e.preventDefault(); moveSelection(-10, false); }
+    else if (e.key === 'Enter' && !e.repeat) { e.preventDefault(); runSelected(); }
   });
   paletteEl.addEventListener('click', (e) => { if (e.target === paletteEl) closePalette(true); });
   // Focus trap: Tab/Shift+Tab cycle only within the palette while it is
@@ -317,9 +336,11 @@ function ensurePalette() {
 
 function matches(action, query) {
   // P8-UI-1: plain label first, old/jargon terms still findable.
-  const q = query.toLowerCase();
-  return action.label.toLowerCase().includes(q)
-    || (action.keywords || '').toLowerCase().includes(q);
+  // P51B112-C: every word must match, in any order — "settings
+  // open" and "chat new" found nothing against 58 commands.
+  const haystack = `${action.label} ${action.keywords || ''} ${action.hint || ''}`.toLowerCase();
+  return query.toLowerCase().split(/\s+/).filter(Boolean)
+    .every((term) => haystack.includes(term));
 }
 
 function renderList(query = '') {
@@ -328,8 +349,14 @@ function renderList(query = '') {
   const q = query.trim();
   visibleActions = contentSearch ? contentActions : buildActions().filter((a) => !q || matches(a, q));
   const status = paletteEl.querySelector('#paletteStatus');
-  status.hidden = !contentSearch || !contentStatus;
-  status.textContent = contentSearch ? contentStatus : '';
+  // P51B112-C: result counts are announced in command mode too
+  // (sr-only; the visible count already rides in the hint line).
+  status.className = contentSearch ? 'palette-empty' : 'sr-only';
+  status.hidden = contentSearch && !contentStatus;
+  status.textContent = contentSearch ? contentStatus
+    : visibleActions.length
+      ? `${visibleActions.length} result${visibleActions.length === 1 ? '' : 's'}`
+      : 'No matching feature. Try another word.';
   paletteEl.querySelector('#paletteRetry').hidden = !contentSearch
     || contentSources.some((source) => source.state === 'pending')
     || !contentSources.some((source) => source.state === 'failed');
@@ -394,7 +421,21 @@ function syncPaletteScrollCue() {
   // Anchor on the stylesheet max-height (stored on first run): reading
   // the computed value after this function set an inline max-height
   // would shrink the list again on every re-render.
-  if (!list.dataset.p4a1BaseMaxH) list.dataset.p4a1BaseMaxH = cs.maxHeight;
+  // A resize across the phone breakpoint invalidates the anchor.
+  if (window.matchMedia('(max-width: 640px)').matches) list.dataset.p4a1BaseMaxH = 'none';
+  else if (list.dataset.p4a1BaseMaxH === 'none') delete list.dataset.p4a1BaseMaxH;
+  if (!list.dataset.p4a1BaseMaxH) {
+    list.style.maxHeight = '';
+    list.dataset.p4a1BaseMaxH = getComputedStyle(list).maxHeight;
+  }
+  // P51B112-C: on phones the list flex-fills the sheet
+  // (max-height:none) — never re-cap it with an inline height.
+  if (list.dataset.p4a1BaseMaxH === 'none') {
+    list.style.maxHeight = '';
+    const count = visibleActions.length;
+    hint.innerHTML = `${base} · ${count} result${count === 1 ? '' : 's'}${list.scrollHeight > list.clientHeight + 1 ? ' — scroll for more' : ''}`;
+    return;
+  }
   const maxH = parseFloat(list.dataset.p4a1BaseMaxH) || list.clientHeight;
   const padTop = parseFloat(cs.paddingTop);
   const padBottom = parseFloat(cs.paddingBottom);
@@ -430,22 +471,25 @@ function queueContentSearch(value) {
     contentSources = [
       {
         path: `/chats?q=${encoded}`,
-        actions: (chats) => chats.slice(0, 8).map((chat) => ({
-          id: `chat:${chat.id}`, label: chat.title, hint: 'Conversation',
+        actions: (chats) => (Array.isArray(chats) ? chats : [])
+          .filter((chat) => chat && chat.id).slice(0, 8).map((chat) => ({
+          id: `chat:${chat.id}`, label: chat.title || 'Untitled chat', hint: 'Conversation',
           run: () => import('../sidebar/sidebar.js').then(({ openChat }) => openChat(chat.id)),
         })),
       },
       {
         path: `/artifacts?type=doc&limit=8&search_content=true&q=${encoded}`,
-        actions: ({ artifacts }) => artifacts.map((document) => ({
-          id: `document:${document.id}`, label: document.title, hint: 'Document',
+        actions: ({ artifacts } = {}) => (Array.isArray(artifacts) ? artifacts : [])
+          .filter((document) => document && document.id).map((document) => ({
+          id: `document:${document.id}`, label: document.title || 'Untitled document', hint: 'Document',
           run: () => workspaceTabs.openArtifactWorkspace(document.id),
         })),
       },
       {
         path: `/knowledge/search?types=memory&types=document&limit=12&q=${encoded}`,
-        actions: ({ results }) => results.map(({ type, id, label }) => ({
-          id: `knowledge:${type}:${id}`, label, hint: type === 'memory' ? 'Saved memory' : 'Uploaded file',
+        actions: ({ results } = {}) => (Array.isArray(results) ? results : [])
+          .filter((row) => row && row.id && row.type).map(({ type, id, label }) => ({
+          id: `knowledge:${type}:${id}`, label: label || 'Untitled', hint: type === 'memory' ? 'Saved memory' : 'Uploaded file',
           run: (source) => import('../knowledge/search_preview.js').then(({ previewKnowledgeResult }) =>
             previewKnowledgeResult(type, id, { label, returnFocus: source })),
         })),
@@ -505,28 +549,44 @@ function loadContentSources(sources) {
   }
 }
 
-function moveSelection(delta) {
+function moveSelection(delta, wrap = true) {
   if (!visibleActions.length) return;
-  selectedIndex = (selectedIndex + delta + visibleActions.length) % visibleActions.length;
+  selectedIndex = wrap
+    ? (selectedIndex + delta + visibleActions.length) % visibleActions.length
+    : Math.min(visibleActions.length - 1, Math.max(0, selectedIndex + delta));
   renderList(paletteEl.querySelector('#paletteInput').value);
   paletteEl.querySelector('.palette-item.selected')?.scrollIntoView({ block: 'nearest' });
 }
 
+function moveSelectionTo(index) {
+  if (!visibleActions.length) return;
+  selectedIndex = Math.min(visibleActions.length - 1, Math.max(0, index));
+  renderList(paletteEl.querySelector('#paletteInput').value);
+  paletteEl.querySelector('.palette-item.selected')?.scrollIntoView({ block: 'nearest' });
+}
+
+let runningAction = false;
 async function runSelected() {
+  // P51B112-C: Enter/click after close (held key, double click)
+  // re-ran the command against the hidden list.
+  if (!isPaletteOpen() || runningAction) return;
   const action = visibleActions[selectedIndex];
   if (!action) return;
+  runningAction = true;
   const source = returnFocus;
   if (action.id !== 'search-content') closePalette(false);
   try {
     await action.run(source);
   } catch (err) {
     app().showToast?.({ type: 'error', title: 'Command failed', message: err?.message || String(err) });
+  } finally {
+    runningAction = false;
   }
 }
 
 let workspaceTabs;
 
-export async function openPalette({ searchContent = false, focusOnClose = document.activeElement } = {}) {
+export async function openPalette({ searchContent = false, focusOnClose = document.activeElement, preserveQuery } = {}) {
   ensurePalette();
   const request = ++openRequest;
   contentRequest?.abort();
@@ -534,19 +594,25 @@ export async function openPalette({ searchContent = false, focusOnClose = docume
   const [, tabs] = await Promise.all([searchContent ? null : loadFlags(), import('../tabs/tabs.js')]);
   if (request !== openRequest) return;
   workspaceTabs = tabs;
-  if (!isPaletteOpen()) returnFocus = focusOnClose;
+  const wasOpen = isPaletteOpen();
+  if (!wasOpen) returnFocus = focusOnClose;
   contentSearch = searchContent;
   paletteEl.querySelector('[data-palette-mode="content"]').setAttribute('aria-pressed', String(contentSearch));
   paletteEl.querySelector('[data-palette-mode="commands"]').setAttribute('aria-pressed', String(!contentSearch));
   paletteEl.classList.remove('hidden');
   selectedIndex = 0;
   const input = paletteEl.querySelector('#paletteInput');
-  input.value = '';
+  // P51B112-C: switching mode (buttons / Ctrl+Shift+F while open)
+  // keeps the typed words; a fresh open starts clean. The
+  // "Search everything" command passes preserveQuery:false so
+  // its own name is not searched.
+  const keepQuery = preserveQuery ?? wasOpen;
+  if (!keepQuery) input.value = '';
   input.maxLength = contentSearch ? 150 : 200;
   input.placeholder = contentSearch ? 'Search everything…' : 'Search features and commands…';
   input.setAttribute('aria-label', contentSearch ? 'Search everything' : 'Search features and commands');
-  if (contentSearch) queueContentSearch('');
-  else renderList('');
+  if (contentSearch) queueContentSearch(input.value);
+  else renderList(input.value);
   input.focus();
 }
 
@@ -579,9 +645,16 @@ export async function initPalette() {
   // itself before showing anything, so registering early changes
   // nothing except that the press is never dropped.
   document.addEventListener('keydown', (e) => {
+    // P51B112-C: IME Escape cancels composition, not the palette.
+    if (e.isComposing || e.keyCode === 229) return;
     // SG-0175 (D-EXT-5): the palette openers are rebindable actions; the
     // effective binding comes from the `customShortcuts` setting.
     const effective = getEffectiveShortcuts(getSetting('customShortcuts'));
+    // P51B112-C: a modal dialog / the login screen owns the
+    // keyboard; opening underneath it stranded focus.
+    const blocked = !isPaletteOpen() && (document.querySelector('dialog[open]')
+      || !document.getElementById('authOverlay')?.classList.contains('hidden'));
+    if (blocked) return;
     if (bindingMatchesEvent(effective['open-palette'], e)) {
       e.preventDefault();
       isPaletteOpen() ? closePalette() : openPalette();

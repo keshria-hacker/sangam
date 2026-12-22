@@ -68,7 +68,16 @@ tabular figures where the surface supports them.
   the full history, results/no-results are announced, the active
   row carries `aria-current` and pinned/archived are in row names,
   ArrowUp from the first row returns to search, and IME composing
-  words are not a search yet.
+  words are not a search yet. Every New chat path returns the list
+  (P51B112-C: sidebar button, Ctrl+K — including already-new — and
+  the command palette; delete/archive keep the working view), and
+  the palette tells the truth: hints name the effective (rebound)
+  keys in the palette and on the welcome screen, multi-word search
+  matches in any order, Home/End/Page keys move, IME Enter/Escape
+  belong to composition, switching mode keeps typed words, a
+  command runs once, counts are announced, Export with no chat
+  says so before any dialog, Ctrl+P never opens under a modal
+  dialog or behind login, and on phones the list fills the sheet.
 - One primary action per screen or form. Secondary actions stay
   visibly secondary; destructive actions are separated and named.
 - Spacing follows the 2px token grid (`--space-N`). Comfortable hit

@@ -26,7 +26,8 @@ def test_archive_active_idle_chat_closes_to_fresh():
     archive = SIDEBAR.split("async function archiveChat", 1)[1]
     archive = archive.split("function openGroupDialog", 1)[0]
     assert "if (archived && getActiveChatId() === chatId)" in archive
-    assert "callChatModule('startNewChat')" in archive
+    # P51B112-C: side-effect fresh chat keeps the working sidebar view.
+    assert "callChatModule('startNewChat', { resetSidebar: false })" in archive
 
 
 def test_rename_ime_enter_does_not_finish():
