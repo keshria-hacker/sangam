@@ -277,7 +277,7 @@ background is your own image never claims Current (the image link
 is never captured, so Apply keeps your link), applying a saved
 theme asks before replacing colours set by hand like a ready look
 does, and its words are plain (own colours, readable contrast,
-refused imports mark and focus the pasted words); P51-FIX — the composer More panel is a compact grouped menu floating above the composer (Next reply / This chat, two columns, one column on phones, outside-click/Escape closes), never an inline row growing the composer; usage/token counters live in the quiet meta line under the controls, and the previous failure's link never floats over a live reply); one calm
+refused imports mark and focus the pasted words); cosmetic P51B120-I — a narrow split column never squeezes a document title to a stub or paints the model name over the next composer control (it ellipsizes, full name in the title), document-tool labels never sit under their select, and with only two tabs a phone tab label stays whole; P51-FIX — the composer More panel is a compact grouped menu floating above the composer (Next reply / This chat, two columns, one column on phones, outside-click/Escape closes), never an inline row growing the composer; usage/token counters live in the quiet meta line under the controls, and the previous failure's link never floats over a live reply); one calm
 message at a time when no model is set up, plain activity first with developer depth one click deeper, and
 plain-name "Start here" discovery in the "+" picker (Q1/Q2 refinement); no duplicate page-title
 bar under the tab strip — the tab names the page (Phase 23); the tab

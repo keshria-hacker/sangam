@@ -562,7 +562,10 @@
 .change-review-text{margin:var(--space-3) 0 0; line-height:1.7; overflow-wrap:anywhere; white-space:pre-wrap;}
 .change-review-text ins{background:var(--success-soft); color:var(--success); text-decoration:underline; border-radius:2px;}
 .change-review-text del{background:var(--danger-soft); color:var(--danger-strong); text-decoration:line-through; border-radius:2px;}
-.create-ed-title{flex:1; font-size:var(--text-base); font-weight:600;}
+/* P51B120-I: basis keeps the title readable in a narrow split
+   panel (was squeezed to 44px, "Cc"); it wraps to its own row. */
+.create-ed-title{flex:1 1 12rem; min-width:0;
+  font-size:var(--text-base); font-weight:600;}
 .create-ver-wrap{position:relative;}
 .create-ed-tools{display:flex; flex-wrap:wrap; gap:var(--space-6); align-items:center;}
 /* P12-OFFICE document Contents: a calm paper list of headings. */
@@ -932,12 +935,15 @@
   background:var(--danger-soft);}
 .create-ed-tools label,.sheet-toolbar label,.slide-toolbar label,
 .slide-block-tools label{display:inline-flex; align-items:center;
-  gap:var(--space-3); font-size:var(--text-meta);
+  /* P51B120-I: never shrink below the select (it painted over the
+     next label on phones); the group wraps instead. */
+  flex:none; min-width:max-content; gap:var(--space-3);
+  font-size:var(--text-meta);
   color:var(--text-secondary); white-space:nowrap;}
 .create-ed-tools select,.sheet-toolbar select,.sheet-toolbar input[type="text"],
 .slide-toolbar select,.slide-block-tools select{
   min-height:36px; height:36px; font-size:var(--text-sm);
-  padding-block:var(--space-1);}
+  width:auto; flex:0 1 auto; padding-block:var(--space-1);}
 .create-tool-group{display:inline-flex; flex-wrap:wrap; align-items:center;
   gap:var(--space-2);}
 .create-tool-group-end{margin-left:auto;}
@@ -1965,3 +1971,7 @@ body[data-reduce-motion] .icon-btn.recording{animation:none;}
 .tool-tab-body .sg-card-text,.tool-tab-body .lib-card .settings-hint,
 .tool-tab-body .hub-card .settings-hint{overflow-wrap:anywhere;}
 .sg-empty-action{margin-top:var(--space-4);}
+
+/* P51B120-I: Page/Margins selects sized to their words so both
+   labels fit one phone row without overlap. */
+.create-ed-tools select{width:6rem;min-width:0}
