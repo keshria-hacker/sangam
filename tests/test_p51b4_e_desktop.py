@@ -168,7 +168,8 @@ def test_frozen_env_empty_overrides_do_not_redirect_data(tmp_path):
     assert env2["UPLOAD_DIR"] == "/elsewhere/uploads"
 
 
-def test_master_key_quoted_whitespace_is_empty_and_regenerated(tmp_path):
+def test_master_key_quoted_whitespace_is_empty_and_regenerated(tmp_path, monkeypatch):
+    monkeypatch.delenv("MASTER_KEY", raising=False)  # P51B95-D env key wins
     (tmp_path / ".env").write_text('MASTER_KEY=" "\n', encoding="utf-8")
     shell.ensure_master_key(tmp_path, frozen=True)
     text = (tmp_path / ".env").read_text(encoding="utf-8")

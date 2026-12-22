@@ -219,6 +219,13 @@ def _atomic_write_text(path: Path, text: str) -> None:
     """
     import tempfile
 
+    # P51B95-D: write through a symlinked .env (user moved/shared
+    # it) instead of replacing the link and orphaning its target.
+    if path.is_symlink() and path.exists():
+        try:
+            path = path.resolve()
+        except (OSError, RuntimeError):
+            pass
     try:
         mode = path.stat().st_mode & 0o7777
     except OSError:
@@ -282,6 +289,39 @@ def install_requirements(python_exe: str) -> None:
         pass
 
 
+def _decode_env_bytes(raw: bytes) -> tuple[str, bool]:
+    """Decode an existing .env; (text, needs UTF-8 rewrite).
+
+    P51B95-D (probed): an old .env saved by Windows Notepad as
+    "Unicode" (UTF-16) or PowerShell ``>`` redirection (UTF-16LE)
+    was cp1252-rescued into garbage here, so the real MASTER_KEY
+    was not recognised, a NEW key was generated, and the file was
+    rewritten as mixed garbage — every provider key stored in
+    the database became unreadable after the upgrade. A real
+    .env never contains NUL bytes, so NULs mean UTF-16 without
+    a BOM. cp1252 ("ANSI") still rescues as before: the backend's
+    utf-8-sig dotenv read would raise on it. Keep in step with
+    desktop/shell.py's copy.
+    """
+    if raw.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
+        return raw.decode("utf-32", errors="replace"), True
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16", errors="replace"), True
+    if b"\x00" in raw:
+        even = raw[0::2].count(0)
+        odd = raw[1::2].count(0)
+        if odd > even * 4:
+            return raw.decode("utf-16-le", errors="replace"), True
+        if even > odd * 4:
+            return raw.decode("utf-16-be", errors="replace"), True
+        text = raw.decode("utf-8-sig", errors="replace")
+        return text.replace("\x00", ""), True
+    try:
+        return raw.decode("utf-8-sig"), False
+    except UnicodeDecodeError:
+        return raw.decode("cp1252", errors="replace"), True
+
+
 def ensure_env_file() -> None:
     if not ENV_FILE.exists() and ENV_EXAMPLE.exists():
         shutil.copy2(ENV_EXAMPLE, ENV_FILE)
@@ -293,30 +333,23 @@ def ensure_env_file() -> None:
     # Ensure MASTER_KEY has an actual value (not just a present-but-empty line —
     # `.env.example` ships `MASTER_KEY=` on purpose so it's obvious in the file,
     # but an empty value still leaves provider-key encryption broken).
-    if "MASTER_KEY" in os.environ and os.environ["MASTER_KEY"].strip():
-        return
-
-    # utf-8-sig: a .env saved by Windows Notepad can carry a BOM,
-    # which otherwise glues itself to the first variable name and the
-    # key is silently ignored (WB-STARTUP). FIX10-PERF: Notepad's
-    # other save option, "ANSI" (cp1252), used to crash the launcher
-    # with a bare UnicodeDecodeError — and would crash the backend's
-    # utf-8-sig dotenv read too. Decode cp1252 as the rescue and
-    # rewrite the file as UTF-8 below, values unchanged.
-    raw = ENV_FILE.read_bytes()
-    try:
-        text = raw.decode("utf-8-sig")
-        needs_transcode = False
-    except UnicodeDecodeError:
-        text = raw.decode("cp1252", errors="replace")
-        needs_transcode = True
+    # P51B95-D: an environment MASTER_KEY no longer returns before
+    # the file is read — a legacy-encoded .env still crashes the
+    # backend's utf-8-sig dotenv read even when the key itself
+    # comes from the environment, so transcode first, then honour
+    # the environment key without generating a rival one.
+    text, needs_transcode = _decode_env_bytes(ENV_FILE.read_bytes())
     lines = text.splitlines()
 
     def _master_key_value(line: str) -> str | None:
         """The value of a MASTER_KEY assignment line, else None.
 
         Accepts the shapes dotenv accepts: optional ``export``,
-        spaces around ``=``. Comments are not assignments."""
+        spaces around ``=``. Comments are not assignments.
+        P51B95-D (probed): ``MASTER_KEY=" "`` and
+        ``MASTER_KEY= # fill me`` read as a real key here while
+        dotenv reads them empty, leaving encryption silently
+        broken; shell.py's parser already knew — same rules now."""
         stripped = line.strip()
         if stripped.startswith("#"):
             return None
@@ -325,7 +358,14 @@ def ensure_env_file() -> None:
         name, sep, value = stripped.partition("=")
         if not sep or name.strip() != "MASTER_KEY":
             return None
-        return value.strip().strip("\"'")
+        value = value.strip()
+        if value.startswith("#"):
+            return ""
+        if value[:1] in ('"', "'"):
+            end = value.find(value[0], 1)
+            inner = value[1:end] if end > 0 else value[1:]
+            return inner.strip()
+        return value.split(" #", 1)[0].strip()
 
     assignments = [(i, _master_key_value(line))
                    for i, line in enumerate(lines)]
@@ -334,6 +374,15 @@ def ensure_env_file() -> None:
     # stray empty MASTER_KEY= line reads as empty in the backend,
     # so "any real value" is not enough (FIX10-PERF).
     if assignments and assignments[-1][1]:
+        if needs_transcode:
+            _atomic_write_text(ENV_FILE, "\n".join(lines) + "\n")
+            print("Converted .env to UTF-8 (it was saved in a legacy "
+                  "Windows encoding); your keys are unchanged.")
+        return
+    if os.environ.get("MASTER_KEY", "").strip():
+        # The environment key wins in the backend; never generate
+        # a rival key into .env (it would silently take over the
+        # day the variable goes away). Transcode only.
         if needs_transcode:
             _atomic_write_text(ENV_FILE, "\n".join(lines) + "\n")
             print("Converted .env to UTF-8 (it was saved in a legacy "

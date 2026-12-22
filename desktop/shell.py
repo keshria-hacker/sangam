@@ -673,6 +673,42 @@ def ensure_data_dirs(root: Path) -> Path:
     return data
 
 
+def _decode_env_bytes(raw: bytes) -> tuple[str, bool]:
+    """Decode an existing .env; (text, needs UTF-8 rewrite).
+
+    P51B95-D (probed): an old .env saved by Windows Notepad as
+    "Unicode" (UTF-16) or PowerShell ``>`` redirection (UTF-16LE)
+    was decoded utf-8/replace here, so the real MASTER_KEY was
+    not recognised, a NEW key was generated, and the file was
+    rewritten as mixed garbage — every provider key stored in
+    the database became unreadable after the upgrade. A cp1252
+    ("ANSI") .env with a real key was left untouched, and the
+    backend's utf-8-sig dotenv read then raised
+    UnicodeDecodeError on every start (start.py already rescued
+    cp1252; the desktop path did not). A real .env never contains
+    NUL bytes, so NULs mean UTF-16 without a BOM (utf-8 decoding
+    would otherwise "succeed" with NULs glued to every name).
+    Keep in step with start.py's copy.
+    """
+    if raw.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
+        return raw.decode("utf-32", errors="replace"), True
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16", errors="replace"), True
+    if b"\x00" in raw:
+        even = raw[0::2].count(0)
+        odd = raw[1::2].count(0)
+        if odd > even * 4:
+            return raw.decode("utf-16-le", errors="replace"), True
+        if even > odd * 4:
+            return raw.decode("utf-16-be", errors="replace"), True
+        text = raw.decode("utf-8-sig", errors="replace")
+        return text.replace("\x00", ""), True
+    try:
+        return raw.decode("utf-8-sig"), False
+    except UnicodeDecodeError:
+        return raw.decode("cp1252", errors="replace"), True
+
+
 def ensure_master_key(root: Path, *, frozen: bool | None = None) -> Path:
     """Make sure .env exists with a real MASTER_KEY (start.py's rule).
 
@@ -693,8 +729,11 @@ def ensure_master_key(root: Path, *, frozen: bool | None = None) -> Path:
     if not env_file.exists() and example.exists() and not frozen:
         shutil.copy2(example, env_file)
     text = ""
+    needs_transcode = False
     if env_file.exists():
-        text = env_file.read_bytes().decode("utf-8-sig", errors="replace")
+        # P51B95-D: UTF-16/cp1252 old .env rescued, never garbled
+        # or left to crash the backend's utf-8-sig read.
+        text, needs_transcode = _decode_env_bytes(env_file.read_bytes())
     lines = text.splitlines()
 
     def value_of(line: str) -> str | None:
@@ -725,8 +764,36 @@ def ensure_master_key(root: Path, *, frozen: bool | None = None) -> Path:
 
     assignments = [(i, value_of(line)) for i, line in enumerate(lines)]
     assignments = [(i, v) for i, v in assignments if v is not None]
+
+    def _rewrite() -> None:
+        # Atomic replace: a crash mid-write must not leave a
+        # truncated .env (the MASTER_KEY in it decrypts every
+        # stored provider key). P51B95-D: write through a
+        # symlinked .env (user moved/shared it) instead of
+        # replacing the link and orphaning its target.
+        target = env_file
+        if env_file.is_symlink() and env_file.exists():
+            with contextlib.suppress(OSError, RuntimeError):
+                target = env_file.resolve()
+        tmp = _unique_tmp(target)
+        tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        if os.name != "nt":
+            with contextlib.suppress(OSError):
+                tmp.chmod(0o600)  # holds MASTER_KEY; owner-only
+        tmp.replace(target)
+
     if assignments and assignments[-1][1]:
+        if needs_transcode:
+            _rewrite()  # same keys, UTF-8 the backend can read
         return env_file  # last assignment wins in dotenv — a real key
+    if os.environ.get("MASTER_KEY", "").strip():
+        # P51B95-D (probed): the environment key wins in
+        # pydantic-settings, so generating a different key into
+        # .env meant the key silently changed the day the
+        # environment variable went away. start.py's rule.
+        if needs_transcode and env_file.exists():
+            _rewrite()
+        return env_file
     if any(v for _i, v in assignments):
         drop = {i for i, v in assignments if not v}
         lines = [line for i, line in enumerate(lines) if i not in drop]
@@ -739,14 +806,7 @@ def ensure_master_key(root: Path, *, frozen: bool | None = None) -> Path:
             ]
         else:
             lines.append(f"MASTER_KEY={new_key}")
-    # Atomic replace: a crash mid-write must not leave a truncated
-    # .env (the MASTER_KEY in it decrypts every stored provider key).
-    tmp = _unique_tmp(env_file)
-    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    if os.name != "nt":
-        with contextlib.suppress(OSError):
-            tmp.chmod(0o600)  # holds MASTER_KEY; owner-only on POSIX
-    tmp.replace(env_file)
+    _rewrite()
     return env_file
 
 

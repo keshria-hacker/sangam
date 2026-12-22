@@ -66,7 +66,8 @@ def test_broken_symlink_subfolder_preserved_aside(tmp_path):
     assert len(_aside(data, "history")) == 1
 
 
-def test_env_folder_debris_gets_fresh_key_dir_preserved(tmp_path):
+def test_env_folder_debris_gets_fresh_key_dir_preserved(tmp_path, monkeypatch):
+    monkeypatch.delenv("MASTER_KEY", raising=False)  # P51B95-D env key wins
     (tmp_path / ".env").mkdir()
     (tmp_path / ".env" / "keep.txt").write_text("keep", encoding="utf-8")
     env_file = shell.ensure_master_key(tmp_path, frozen=True)

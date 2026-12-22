@@ -122,7 +122,8 @@ def test_tasklist_pid_match_is_exact():
     assert shell._tasklist_has_pid('"x.exe","50","Console","1","123 K"', 123) is False
 
 
-def test_master_key_comment_only_value_is_empty(tmp_path):
+def test_master_key_comment_only_value_is_empty(tmp_path, monkeypatch):
+    monkeypatch.delenv("MASTER_KEY", raising=False)  # P51B95-D env key wins
     (tmp_path / ".env").write_text("MASTER_KEY= # fill me in\nOTHER=1\n")
     shell.ensure_master_key(tmp_path, frozen=True)
     text = (tmp_path / ".env").read_text()

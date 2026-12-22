@@ -312,7 +312,8 @@ def test_lan_decision_matches_start_py(tmp_path):
     assert shell.lan_requested(tmp_path, ["--no-lan"], {}) is False
 
 
-def test_ensure_master_key_generates_and_preserves(tmp_path):
+def test_ensure_master_key_generates_and_preserves(tmp_path, monkeypatch):
+    monkeypatch.delenv("MASTER_KEY", raising=False)  # P51B95-D env key wins
     env_file = shell.ensure_master_key(tmp_path, frozen=True)
     text = env_file.read_text(encoding="utf-8")
     assert text.startswith("MASTER_KEY=")
@@ -323,7 +324,8 @@ def test_ensure_master_key_generates_and_preserves(tmp_path):
     assert env_file.read_text(encoding="utf-8") == text
 
 
-def test_ensure_master_key_repairs_empty_shadowing_line(tmp_path):
+def test_ensure_master_key_repairs_empty_shadowing_line(tmp_path, monkeypatch):
+    monkeypatch.delenv("MASTER_KEY", raising=False)  # P51B95-D env key wins
     (tmp_path / ".env").write_text("MASTER_KEY=real-key-value\nMASTER_KEY=\n", encoding="utf-8")
     shell.ensure_master_key(tmp_path, frozen=True)
     text = (tmp_path / ".env").read_text(encoding="utf-8")
