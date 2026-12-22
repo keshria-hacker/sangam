@@ -7656,7 +7656,8 @@ async def _robots_allowed(url: str, cache: dict) -> bool:
         except ExtractError:
             robots_txt = None  # fail-open on robots, never on SSRF
         cache[origin] = robots_txt
-    return robots_allowed(cache[origin], parsed.path or "/")
+    robots_path = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
+    return robots_allowed(cache[origin], robots_path)
 
 
 # P34-EXTRACT-RAG: a body opening with a block-level tag is

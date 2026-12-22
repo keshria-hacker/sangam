@@ -249,15 +249,27 @@ def url_allowed_by_filters(url: str, seed_host: str, include_external: bool) -> 
 # ---------------------------------------------------------------- robots
 
 
-def robots_allowed(robots_txt: str | None, path: str, agent: str = "Sangam") -> bool:
-    """robots.txt check: the most specific matching group's rules
-    win; within a group the longest Allow/Disallow match wins (ties:
-    Allow wins). No robots file, or no matching group, means allowed."""
-    if not robots_txt:
-        return True
+def _robots_pattern_matches(pattern: str, path: str) -> bool:
+    """RFC 9309 path pattern: ``*`` matches any sequence, a trailing
+    ``$`` anchors the end; otherwise the pattern is a prefix."""
+    anchored = pattern.endswith("$")
+    body = pattern[:-1] if anchored else pattern
+    regex = ".*".join(re.escape(part) for part in body.split("*"))
+    if anchored:
+        return re.fullmatch(regex, path) is not None
+    return re.match(regex, path) is not None
+
+
+def _parse_robots_groups(
+    robots_txt: str,
+) -> list[tuple[list[str], list[tuple[str, bool]]]]:
+    """Split robots.txt into (agents, rules) groups: consecutive
+    User-agent lines share a group; a User-agent line after rules
+    starts a new one (P51B95-A)."""
     groups: list[tuple[list[str], list[tuple[str, bool]]]] = []
     current_agents: list[str] = []
     current_rules: list[tuple[str, bool]] = []
+    seen_rule = False
     for raw_line in robots_txt.splitlines():
         line = raw_line.split("#", 1)[0].strip()
         if not line or ":" not in line:
@@ -266,30 +278,52 @@ def robots_allowed(robots_txt: str | None, path: str, agent: str = "Sangam") -> 
         key = key.strip().lower()
         value = value.strip()
         if key == "user-agent":
-            if current_agents or current_rules:
+            # A User-agent line after rules starts a new group;
+            # consecutive User-agent lines share the group (P51B95-A:
+            # flushing on every line dropped the rules for all but
+            # the last named agent).
+            if seen_rule:
                 groups.append((current_agents, current_rules))
                 current_agents, current_rules = [], []
-            current_agents.append(value)
-        elif key in ("allow", "disallow") and value:
-            current_rules.append((value, key == "allow"))
+                seen_rule = False
+            if value:
+                current_agents.append(value.lower())
+        elif key in ("allow", "disallow"):
+            seen_rule = True
+            if value:  # empty Disallow/Allow restricts nothing
+                current_rules.append((value, key == "allow"))
     if current_agents or current_rules:
         groups.append((current_agents, current_rules))
-    matching = None
-    for agents, rules in groups:
-        if "*" in agents:
-            matching = rules
-        if agent in agents or agent.lower() in [a.lower() for a in agents]:
-            matching = rules
-            break
-    if matching is None:
+    return groups
+
+
+def robots_allowed(robots_txt: str | None, path: str, agent: str = "Sangam") -> bool:
+    """robots.txt check (RFC 9309): consecutive User-agent lines form
+    one group sharing its rules; the group naming this agent wins
+    over ``*`` groups, and duplicate groups for the same agent are
+    combined. Within the applicable rules the longest matching
+    Allow/Disallow pattern wins (ties: Allow wins); ``*``/``$``
+    pattern syntax is honoured and an empty Disallow means no
+    restriction. ``path`` should include the query string when the
+    URL has one, so ``/*?sort=`` style rules can match. No robots
+    file, or no matching group, means allowed."""
+    if not robots_txt:
+        return True
+    groups = _parse_robots_groups(robots_txt)
+    agent_key = agent.strip().lower()
+    specific = [rules for agents, rules in groups if agent_key in agents]
+    applicable = specific or [rules for agents, rules in groups if "*" in agents]
+    if not applicable:
         return True
     best_len, best_allow = -1, True
-    for pattern, allow in matching:
-        pat = pattern.rstrip("*")
-        if path.startswith(pat) and len(pat) > best_len:
-            best_len, best_allow = len(pat), allow
-        elif path.startswith(pat) and len(pat) == best_len and allow:
-            best_allow = True
+    for rules in applicable:
+        for pattern, allow in rules:
+            if not _robots_pattern_matches(pattern, path):
+                continue
+            if len(pattern) > best_len:
+                best_len, best_allow = len(pattern), allow
+            elif len(pattern) == best_len and allow:
+                best_allow = True
     return best_allow
 
 
@@ -407,7 +441,8 @@ async def fetch_page_http(  # noqa: PLR0915 — one linear fetch pipeline
         except Exception:  # noqa: BLE001 — robots fetch failure = allowed
             robots_txt = None
         robots_cache[netloc] = robots_txt
-    if not robots_allowed(robots_cache.get(netloc), parsed.path or "/"):
+    _robots_path = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
+    if not robots_allowed(robots_cache.get(netloc), _robots_path):
         return None
     from .ingest_url import BodyTooLarge, read_capped
 

@@ -121,7 +121,7 @@ honestly, not reconstructed.
 | 25 | crawl4ai | https://github.com/unclecode/crawl4ai | REQ-A 2026-12-17: partial; evidence register A38. |
 | 26 | langflow | https://github.com/langflow-ai/langflow | REQ-A 2026-12-17: partial; evidence register A64. |
 | 27 | browser-use | https://github.com/browser-use/browser-use | REQ-A 2026-12-17: partial; evidence register A48. |
-| 28 | impeccable | https://github.com/pbakaus/impeccable | REQ-A 2026-12-17: have; evidence register A7, A19. |
+| 28 | impeccable | https://github.com/pbakaus/impeccable | REQ-A re-audited 2026-12-22 (B95): partial (downgraded from have — 9 slop rules, not 62; FAIL/WARN, not P0-P3); evidence register A7, A19, scripts/design-slop-check.py. |
 | 29 | taste-skill | https://github.com/Leonxlnx/taste-skill | REQ-A 2026-12-17: have; evidence register A8, A19, A83, A85. |
 | 30 | pentest-agents | https://github.com/H-mmer/pentest-agents | REQ-A 2026-12-17: partial; evidence register A97. |
 | 31 | open-notebook | https://github.com/lfnovo/open-notebook | REQ-A 2026-12-17: partial; evidence register A59, A118. |
