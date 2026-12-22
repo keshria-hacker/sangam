@@ -2,8 +2,9 @@
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); re-verified batches
 19–22 (agent F), swarm H, swarm I, batch 24 (agent F) and
-batches 26–126 (agent F) at base HEAD `5ae14d9fd` (batch 125 seam,
-4,068 commits; batch 124 seam was `68c250f0c`, 4,060 commits;
+batches 26–127 (agent F) at base HEAD `16f541900` (batch 126 seam,
+4,078 commits; batch 125 seam was `5ae14d9fd`, 4,068 commits;
+batch 124 seam was `68c250f0c`, 4,060 commits;
 batch 123 seam was `55aff7c1b`, 4,044 commits; batch 122 seam was `73f413649`, 4,034 commits;
 batch 121 seam was `ea1e623db`, 4,028 commits;
 batch 120 seam was `4faeaf439`, 4,012 commits;
@@ -52,7 +53,7 @@ batch 76 seam was `c1747cf43`, 3,614 commits):
 122 numbered rows sequential (script-checked
 1–122), every URL in this file present verbatim in the owner
 source list, #117–#122 name-only. No given link was added in
-batches 19–125 or the hang fix (none in batches 19–82 either,
+batches 19–126 or the hang fix (none in batches 19–82 either,
 as recorded at batch 83); the count stays 122. Final tested ZIP
 delivered; owner testing until 2026-12-21 22:00 IST, then extra
 time offered.
