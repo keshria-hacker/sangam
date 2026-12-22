@@ -387,8 +387,9 @@ export async function renderPersonalizationSection(container) {
     } finally { saveBtn.disabled = false; }
   });
   q('[data-p-export]').addEventListener('click', async (ev) => {
-    if (ev.currentTarget.disabled) return;
-    ev.currentTarget.disabled = true;
+    const btn = ev.currentTarget;
+    if (btn.disabled) return;
+    btn.disabled = true;
     const out = q('[data-p-data-out]');
     // P51B105-D: plain states — a successful download used to say
     // nothing (and leave any old error standing), so the owner
@@ -407,7 +408,7 @@ export async function renderPersonalizationSection(container) {
         + 'with no passwords or provider keys. Keep it somewhere safe.';
     } catch (err) {
       out.textContent = `Download failed: ${err.message} Nothing was downloaded.`;
-    } finally { ev.currentTarget.disabled = false; }
+    } finally { btn.disabled = false; }
   });
   let importingData = false;
   q('[data-p-import]').addEventListener('change', async (e) => {

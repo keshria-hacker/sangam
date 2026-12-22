@@ -19,7 +19,7 @@ import {
 } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import {
   renderAboutSection, renderProviderKeysSection, renderConnectorsSection, renderGatewaySection, renderFeatureTogglesSection,
   renderMemorySection, renderVoiceSection, renderRoutesSection, renderDoctorSection, renderGotifySection,
@@ -433,6 +433,101 @@ function rejectValue(def, el, message) {
   showToast({ type: 'error', title: `"${def.label}" not saved`, message });
 }
 
+// P51B110-C: typed words in a custom section were silently lost on
+// a category switch — measured at both widths for every explicit-
+// Save form (profile, personalization, telling, Gotify, notification
+// channels, budgets, search tuning; only the gateway and provider
+// keys kept theirs, via their own draft markers). A section host is
+// now retained while a field the person touched differs from the
+// value it loaded with, and the host carries the workspace-draft
+// marker (tab dot + leave warning) until a Save in that section
+// succeeds. Checkbox/radio-only sections auto-save, so they count
+// only where the section has its own Save button (telling toggles).
+const hostDrafts = new WeakMap();
+let pendingSaveHost = null;
+
+function draftFields(host) {
+  return [...host.querySelectorAll('input, select, textarea')]
+    .filter((el) => !['file', 'hidden', 'button', 'submit'].includes(el.type));
+}
+function fieldValue(el) {
+  return (el.type === 'checkbox' || el.type === 'radio')
+    ? String(el.checked) : el.value;
+}
+function hostHasSaveButton(host) {
+  return [...host.querySelectorAll('button')].some((b) =>
+    /\bsave\b/i.test(`${b.textContent} ${b.getAttribute('aria-label') || ''}`));
+}
+function hostUnsaved(host) {
+  const state = hostDrafts.get(host);
+  if (!state) return false;
+  const saveForm = hostHasSaveButton(host);
+  for (const el of state.touched) {
+    if (!el.isConnected) continue;
+    if (!saveForm && (el.type === 'checkbox' || el.type === 'radio')) continue;
+    const base = state.baseline.get(el);
+    if (base === undefined
+      ? fieldValue(el) !== '' && fieldValue(el) !== 'false'
+      : fieldValue(el) !== base) return true;
+  }
+  return false;
+}
+function refreshHostDraft(host) {
+  setWorkspaceDraftStatus(host, hostUnsaved(host));
+}
+function snapshotHost(host) {
+  const state = hostDrafts.get(host);
+  if (!state) return;
+  for (const el of draftFields(host)) {
+    if (!state.touched.has(el)) state.baseline.set(el, fieldValue(el));
+  }
+}
+function wireHostDraft(host) {
+  if (hostDrafts.has(host)) return;
+  const state = { baseline: new Map(), touched: new Set() };
+  hostDrafts.set(host, state);
+  const touch = (event) => {
+    const el = event.target;
+    if (!draftFields(host).includes(el)) return;
+    state.touched.add(el);
+    refreshHostDraft(host);
+  };
+  host.addEventListener('input', touch);
+  host.addEventListener('change', touch);
+  host.addEventListener('click', (event) => {
+    const btn = event.target.closest?.('button');
+    if (btn && /\bsave\b/i.test(
+      `${btn.textContent} ${btn.getAttribute('aria-label') || ''}`)) {
+      pendingSaveHost = host;
+    }
+  });
+  // Inner re-renders (provider rows, avatar) replace fields; prune
+  // touched fields that left the page so the marker cannot stick.
+  new MutationObserver(() => {
+    let pruned = false;
+    for (const el of [...state.touched]) {
+      if (!el.isConnected) { state.touched.delete(el); pruned = true; }
+    }
+    if (pruned) refreshHostDraft(host);
+  }).observe(host, { childList: true, subtree: true });
+}
+document.addEventListener('sangam:toast', (event) => {
+  if (!pendingSaveHost) return;
+  const host = pendingSaveHost;
+  if (event.detail?.type === 'success') {
+    pendingSaveHost = null;
+    const state = hostDrafts.get(host);
+    if (state) {
+      state.touched.clear();
+      state.baseline.clear();
+      snapshotHost(host);
+    }
+    refreshHostDraft(host);
+  } else if (event.detail?.type === 'error') {
+    pendingSaveHost = null;
+  }
+});
+
 /** Build the control element for one setting definition. */
 function buildControl(def, onChange) {
   const val = getSetting(def.key);
@@ -486,7 +581,12 @@ function buildControl(def, onChange) {
     if (def.max != null) el.max = def.max;
     if (def.step != null) el.step = def.step;
     el.setAttribute('aria-label', def.label);
+    // P51B110-C: typed-but-uncommitted words warn before a reload
+    // discards them; committing (or refusing) clears the marker.
+    el.addEventListener('input', () =>
+      setWorkspaceDraftStatus(el, el.value !== String(getSetting(def.key))));
     el.addEventListener('change', () => {
+      setWorkspaceDraftStatus(el, false);
       const n = Number(el.value);
       // Empty used to become 0 and save; out-of-range used to save
       // too (validation never checked min/max). Both refuse now.
@@ -507,6 +607,10 @@ function buildControl(def, onChange) {
   if (def.type === 'multiselect') {
     el = document.createElement('div');
     el.className = 'sp-multiselect';
+    // P51B110-C: the options alone ("Delete", "Publish") lost the
+    // question they answer; name the group like its row label.
+    el.setAttribute('role', 'group');
+    el.setAttribute('aria-label', def.label);
     const cur = Array.isArray(val) ? val : [];
     for (const o of def.options || []) {
       const lab = document.createElement('label');
@@ -544,7 +648,10 @@ function buildControl(def, onChange) {
   el.value = val ?? '';
   if (def.placeholder) el.placeholder = def.placeholder;
   el.setAttribute('aria-label', def.label);
+  el.addEventListener('input', () =>
+    setWorkspaceDraftStatus(el, el.value !== String(getSetting(def.key) ?? '')));
   el.addEventListener('change', () => {
+    setWorkspaceDraftStatus(el, false);
     // JSON rows: broken JSON used to save and then be ignored by
     // every reader — refuse it here, where the person can fix it.
     if (/^\s*[[{]/.test(String(def.default)) && el.value.trim()) {
@@ -568,13 +675,23 @@ function settingRow(def, opts = {}) {
 
   const info = document.createElement('div');
   info.className = 'sp-setting-info';
-  const label = document.createElement('div');
+  // P51B110-C: the row name is a real <label> for its control —
+  // clicking the words did nothing (measured both widths), while
+  // every custom-section field label focuses/toggles its field.
+  const label = document.createElement('label');
   label.className = 'sp-setting-label';
   label.textContent = def.label;
+  if (def.type !== 'multiselect') label.htmlFor = `sp-field-${def.key}`;
   const dot = document.createElement('span');
   dot.className = 'sp-changed-dot' + (isChanged(def) ? '' : ' hidden');
   dot.title = 'Changed from default';
+  dot.setAttribute('aria-hidden', 'true');
   label.appendChild(dot);
+  // The dot was title-only: screen readers never heard "changed".
+  const changedNote = document.createElement('span');
+  changedNote.className = 'sr-only' + (isChanged(def) ? '' : ' hidden');
+  changedNote.textContent = '(changed from default)';
+  label.appendChild(changedNote);
   info.appendChild(label);
   if (def.description) {
     const desc = document.createElement('div');
@@ -595,6 +712,7 @@ function settingRow(def, opts = {}) {
   right.className = 'sp-setting-right';
   const refreshDot = () => {
     dot.classList.toggle('hidden', !isChanged(def));
+    changedNote.classList.toggle('hidden', !isChanged(def));
   };
   right.appendChild(describedControl(def, refreshDot));
   const resetBtn = document.createElement('button');
@@ -625,6 +743,8 @@ function refreshRowControl(row, def) {
   const oldControl = right.firstChild;
   const ctrl = describedControl(def, () => {
     row.querySelector('.sp-changed-dot')?.classList.toggle('hidden', !isChanged(def));
+    row.querySelector('.sp-setting-label .sr-only')
+      ?.classList.toggle('hidden', !isChanged(def));
   });
   right.insertBefore(ctrl, resetBtn);
   oldControl?.remove();
@@ -632,6 +752,11 @@ function refreshRowControl(row, def) {
 
 function describedControl(def, onChange) {
   const control = buildControl(def, onChange);
+  if (def.type !== 'multiselect') {
+    const field = control.matches('input, select, textarea')
+      ? control : control.querySelector('input, select, textarea');
+    if (field) field.id = `sp-field-${def.key}`;
+  }
   if (def.description) {
     const fields = control.matches('input, select, textarea') ? [control] : control.querySelectorAll('input, select, textarea');
     for (const field of fields) field.setAttribute('aria-describedby', `sp-desc-${def.key}`);
@@ -897,7 +1022,8 @@ export function renderSettingsPage(bodyEl) {
     listEl.dataset.category = query ? 'search' : activeCategory;
     rowsEl.replaceChildren();
     for (const host of [...customEl.children]) {
-      if (host.querySelector('[data-workspace-draft="true"], [data-workspace-pending-action], [data-settings-retain]')) {
+      if (host.matches('[data-workspace-draft="true"]') || hostUnsaved(host)
+        || host.querySelector('[data-workspace-draft="true"], [data-workspace-pending-action], [data-settings-retain]')) {
         const grp = CATEGORY_GROUPS[activeCategory];
         const inGroup = !grp || grp.find((g) => g.id === activeGroup[activeCategory])
           ?.sections.includes(host.dataset.settingsSection);
@@ -1157,8 +1283,11 @@ export function renderSettingsPage(bodyEl) {
       host.setAttribute('aria-label', entry.label);
       host.tabIndex = -1;
       list.append(host);
+      wireHostDraft(host);
       if (!entry.flag) {
-        sectionReady.set(host, safeRender(entry.render, host, entry.label));
+        const ready = safeRender(entry.render, host, entry.label);
+        sectionReady.set(host, ready);
+        Promise.resolve(ready).then(() => snapshotHost(host));
         continue;
       }
       host.hidden = entry.id !== targetSectionId;
@@ -1207,6 +1336,7 @@ export function renderSettingsPage(bodyEl) {
         status.textContent = 'Could not check Analytics availability.';
       });
       sectionReady.set(host, ready);
+      Promise.resolve(ready).then(() => snapshotHost(host));
     }
   }
 
