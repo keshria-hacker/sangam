@@ -53,6 +53,15 @@ batch history.
   checks. Historical browser journeys remain outside those checks. A new
   isolated section passed 168 checks and exposed 3 Windows QA failures.
   Default test logs now have separate suffixes for parallel runs.
+- **Compatibility retest.** Added explicit UTF-8 to 649 test operations,
+  normalized relative path comparisons and supplied the missing lazy
+  stylesheet in the CRLF fixture. The expanded Linux run passed 186 checks
+  with four warnings. Nine additional path and backend checks passed.
+  Fixed a Python escape warning without changing the embedded JS. A final
+  subset passed 13 checks, overlapping the 186. Collection reached 14,267
+  tests. Full execution and real Windows proof remain outstanding.
+  Chromium measured 154.5 ms before and 48.9 ms after for the same
+  420 schema searches, excluding page rendering.
 - **Next step.** Reconcile archive-dependent tests against live behavior. Run
   remaining sections and verify the frozen Windows build, installer, real
   microphone and phone pairing on hardware before any delivery claim.

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import gzip
+import os
 import re
 import threading
 from pathlib import Path
@@ -196,7 +197,7 @@ def test_docs_symbol_links_matches_old_regex_semantics(tmp_path):
         for name in sorted(set(names)):
             if len(name) >= 3 and re.search(
                     rf"\b{re.escape(name)}\b", text):
-                expected.append({"doc": str(doc.relative_to(tmp_path)),
+                expected.append({"doc": os.path.relpath(doc, tmp_path),
                                  "symbol": name})
     assert links == expected
     assert docs_symbol_links(tmp_path, graph, limit=2) == expected[:2]

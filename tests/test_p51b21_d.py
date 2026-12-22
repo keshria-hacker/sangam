@@ -77,11 +77,11 @@ def test_config_allowlist_blocks_every_bypass_spelling(tmp_path):
         "skills/api-design/.env", "skills/api-design/secret.key",
         "skills/.pack_state.json", "skill-drafts/draft.md",
     ])
-    got = {str(Path(s).relative_to(config))
+    got = {Path(s).relative_to(config).as_posix()
            for s, _ in _tree_datas()(config, "config")}
     assert got == {"providers.yaml",
-                   str(Path("skills/api-design/SKILL.md")),
-                   str(Path("Skills/API-DESIGN/extra.md"))}
+                   "skills/api-design/SKILL.md",
+                   "Skills/API-DESIGN/extra.md"}
 
 
 def test_frontend_shape_blocks_dev_and_user_files(tmp_path):
@@ -98,13 +98,13 @@ def test_frontend_shape_blocks_dev_and_user_files(tmp_path):
         "uploads/a.png", "private/notes.txt", "evil.py", "run.sh",
         "app.js.map", "x.json.bak2", "js/node_modules/pkg/index.js",
     ])
-    got = {str(Path(s).relative_to(frontend))
+    got = {Path(s).relative_to(frontend).as_posix()
            for s, _ in _tree_datas()(frontend, "frontend")}
     assert got == {"index.html", "manifest.json", "sw.js",
-                   str(Path("js/app.js")),
-                   str(Path("js/features/models/catalog.js")),
-                   str(Path("css/app.css")),
-                   str(Path("assets/logo.png"))}
+                   "js/app.js",
+                   "js/features/models/catalog.js",
+                   "css/app.css",
+                   "assets/logo.png"}
 
 
 def test_symlinked_folder_and_file_never_bundle(tmp_path):
@@ -117,7 +117,7 @@ def test_symlinked_folder_and_file_never_bundle(tmp_path):
         (frontend / "link.txt").symlink_to(outside / "secret.txt")
     except OSError:
         return  # platform without symlinks: nothing to prove
-    got = {str(Path(s).relative_to(frontend))
+    got = {Path(s).relative_to(frontend).as_posix()
            for s, _ in _tree_datas()(frontend, "frontend")}
     assert got == {"index.html"}
 
@@ -134,7 +134,7 @@ def test_clean_tree_bundles_exactly_the_tracked_files():
     got = set()
     for dest in ("frontend", "config"):
         for src, _ in tree_datas(_ROOT / "mainfiles" / dest, dest):
-            got.add(str(Path(src).relative_to(_ROOT)))
+            got.add(Path(src).relative_to(_ROOT).as_posix())
     assert got == tracked
 
 

@@ -78,10 +78,10 @@ def test_unsafe_destination_spellings_never_bundle(tmp_path):
         "js /app.js", "css/app.css:stream", "..\\..\\evil.png",
         "assets\\evil.png",
     ])
-    got = {str(Path(s).relative_to(frontend))
+    got = {Path(s).relative_to(frontend).as_posix()
            for s, _ in _tree_datas()(frontend, "frontend")}
-    assert got == {"index.html", str(Path("assets/logo.png")),
-                   str(Path("js/app.js"))}
+    assert got == {"index.html", "assets/logo.png",
+                   "js/app.js"}
 
     config = tmp_path / "config"
     _plant(config, [
@@ -91,10 +91,10 @@ def test_unsafe_destination_spellings_never_bundle(tmp_path):
         "skills/api-design/notes2.md ",
         "skills/api-design/..\\..\\evil.md",
     ])
-    got = {str(Path(s).relative_to(config))
+    got = {Path(s).relative_to(config).as_posix()
            for s, _ in _tree_datas()(config, "config")}
     assert got == {"providers.yaml",
-                   str(Path("skills/api-design/SKILL.md"))}
+                   "skills/api-design/SKILL.md"}
 
 
 def test_duplicate_resolved_destination_bundles_once(tmp_path):
@@ -104,14 +104,14 @@ def test_duplicate_resolved_destination_bundles_once(tmp_path):
         "css/app.css", "css/APP.CSS",
         "js/caf\u00e9.js", "js/cafe\u0301.js",  # NFC vs NFD
     ])
-    got = [str(Path(s).relative_to(frontend))
+    got = [Path(s).relative_to(frontend).as_posix()
            for s, _ in _tree_datas()(frontend, "frontend")]
     assert len(got) == 3, got
     # The canonical (tracked-shape) spelling wins: plain sorted
     # order put Assets/LOGO.PNG first and dropped the shipped
     # assets/logo.png as the duplicate.
-    assert str(Path("assets/logo.png")) in got
-    assert str(Path("css/app.css")) in got
+    assert "assets/logo.png" in got
+    assert "css/app.css" in got
     assert "js/caf\u00e9.js" in got
 
 
@@ -127,7 +127,7 @@ def test_clean_tree_bundles_exactly_the_tracked_files():
     got = set()
     for dest in ("frontend", "config"):
         for src, _ in tree_datas(_ROOT / "mainfiles" / dest, dest):
-            got.add(str(Path(src).relative_to(_ROOT)))
+            got.add(Path(src).relative_to(_ROOT).as_posix())
     assert got == tracked
 
 

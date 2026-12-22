@@ -1,5 +1,6 @@
 # Sangam changelog
 
+- Made Windows test fixtures and file reads portable across path separators and default text encodings.
 - Reduced repeated work in Settings search and separated simultaneous test logs. Replaced archived report checks with current documentation and behavior tests.
 
 - Development branch fixes. Changing Thinking visibility updates existing replies.

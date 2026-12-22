@@ -132,7 +132,7 @@ def test_no_foreign_tokens_in_frontend():
                 and "vendor" not in path.parts
                 and "hatch-widget" in path.read_text(
                     encoding="utf-8", errors="ignore")):
-            offenders.append(str(path.relative_to(FE)))
+            offenders.append(path.relative_to(FE).as_posix())
     assert offenders == []
 
 
