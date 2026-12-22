@@ -81,9 +81,12 @@ def test_plain_backup_error_mapping():
     assert "not enough free space" in plain_backup_error(
         OSError(28, "No space left on device", "/x"))
     # create_backup's own plain refusals pass through unprefixed.
+    # (Wording plain-ified further in P51B120-D.)
     assert plain_backup_error(ValueError(
-        "Backup destination must not be the filesystem root.")
-    ) == "Backup destination must not be the filesystem root."
+        "Choose a folder for the backup, not the whole drive. "
+        "Nothing was backed up.")
+    ) == ("Choose a folder for the backup, not the whole drive. "
+          "Nothing was backed up.")
     for exc in (FileExistsError(17, "File exists", "/x"),
                 OSError(5, "Input/output error", "/x")):
         text = plain_backup_error(exc)
@@ -92,25 +95,25 @@ def test_plain_backup_error_mapping():
 
 
 def test_backup_destination_file_and_root_plain_via_api(client, tmp_path):
+    # P51B120-D: validate-first — a mistyped destination is now
+    # refused plainly before any backup starts, so it creates
+    # no failed row in Recent backups and no notification.
     h = _headers(client)
     a_file = tmp_path / "afile"
     a_file.write_text("x", encoding="utf-8")
     r = client.post("/api/backups/run", headers=h, json={
         "destination": str(a_file), "retention": 7, "verify": True})
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body["ok"] is False and body["status"] == "failed"
-    assert "is a file, not a folder" in body["error"]
-    assert "Errno" not in body["error"]
+    assert r.status_code == 422, r.text
+    assert "is a file, not a folder" in r.json()["detail"]
+    assert "Errno" not in r.json()["detail"]
     r = client.post("/api/backups/run", headers=h, json={
         "destination": "/", "retention": 7, "verify": True})
-    assert r.json()["error"] == (
-        "Backup destination must not be the filesystem root.")
-    # The list the owner reads carries the same plain text.
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"] == (
+        "Choose a folder for the backup, not the whole drive. "
+        "Nothing was backed up.")
     rows = client.get("/api/backups", headers=h).json()["backups"]
-    assert rows and all("Errno" not in (row["error"] or "")
-                        and "ValueError" not in (row["error"] or "")
-                        for row in rows)
+    assert rows == []
 
 
 def test_backup_ok_and_verify_plain(client, tmp_path):
@@ -138,13 +141,14 @@ def test_verify_corrupt_manifest_plain(tmp_path):
 
 
 def test_import_empty_or_unknown_applies_nothing(client):
-    """The contract the import UI now states plainly instead of
-    'Restored: nothing'."""
+    """P51B120-D: validate-first — nothing restorable is a
+    plain refusal, not a success that restored nothing."""
     h = _headers(client)
     for payload in ({"settings": {}}, {"settings": {"zzzUnknown": 1}}):
         r = client.post("/api/user/data-import", headers=h, json=payload)
-        assert r.status_code == 200, r.text
-        assert r.json()["applied"] == []
+        assert r.status_code == 422, r.text
+        assert "no settings Sangam can restore" in r.json()["detail"]
+        assert "Nothing was changed." in r.json()["detail"]
 
 
 # --- frontend: plain states (static pins, no browser here) --------
@@ -172,7 +176,9 @@ def test_backup_list_plain_labels():
 
 def test_verify_button_guarded_while_verifying():
     assert "if (button.disabled) return;" in SECTIONS
-    assert "finally { if (wrap.isConnected) button.disabled = false; }" in SECTIONS
+    # P51B120-D: success re-renders the list (fresh button);
+    # failure re-enables this one.
+    assert "button.disabled = false;" in SECTIONS
     assert "Verification failed: ${d.detail}`" not in SECTIONS
 
 

@@ -254,6 +254,7 @@ from datetime import UTC, datetime  # noqa: E402
 
 from ..personalization import (  # noqa: E402
     IMPORTABLE_SETTING_KEYS,
+    IMPORTABLE_SETTING_LABELS,
     LABEL_KEYS,
     parse_folder_defaults,
     parse_label_overrides,
@@ -261,6 +262,7 @@ from ..personalization import (  # noqa: E402
     sanitize_custom_css,
     scrub_settings_for_export,
     substitute_variables,
+    validate_imported_setting,
 )
 from ..schema_migration import validate_settings  # noqa: E402
 
@@ -506,7 +508,16 @@ async def import_my_data(payload: DataImportIn,
 
     async with settings_write_lock(current_user.id):
         """Restore allowlisted settings only; anything else is reported,
-        not silently applied. CSS is re-sanitized on the way in."""
+        not silently applied. CSS is re-sanitized on the way in.
+
+        P51B120-D: validate-first, plain. Everything is checked
+        before anything is applied: an empty/unknown-only file
+        used to return success with nothing restored, garbage
+        JSON-text settings (pinned models, variables…) were
+        "applied" over good values and then read back empty, a
+        javascript: speech-engine address overwrote a working
+        one, and size refusals echoed the raw setting name. A
+        refused import now changes nothing and says so plainly."""
         # P12-STRESS: importable non-schema keys (accountSystemPrompt,
         # userVariables, pinnedModels...) bypass validate_settings, so
         # an imported file could park megabytes in the settings blob
@@ -514,36 +525,58 @@ async def import_my_data(payload: DataImportIn,
         if len(payload.settings) > 200:
             raise HTTPException(
                 status_code=422,
-                detail="Settings import has too many keys (over 200).")
+                detail="That file has too many settings to restore. "
+                       "Choose the sangam-my-data.json file you "
+                       "downloaded here. Nothing was changed.")
         total_chars = 0
-        for key, value in payload.settings.items():
+        for value in payload.settings.values():
             try:
                 size = len(json.dumps(value))
             except (ValueError, RecursionError):
                 raise HTTPException(
                     status_code=422,
-                    detail=f"Setting {key!r} is nested too deeply.") from None
+                    detail="That file is damaged or is not a Sangam "
+                           "my-data file. Nothing was changed.") from None
             total_chars += size
             if size > 100_000 or total_chars > 500_000:
                 raise HTTPException(
                     status_code=422,
-                    detail=f"Setting {key!r} is too large to import "
-                           "(100,000 characters per setting, 500,000 total).")
-        blob = await _settings(db, current_user.id, for_write=True)
-        applied, skipped = [], []
-        for key, value in payload.settings.items():
-            if key not in IMPORTABLE_SETTING_KEYS:
-                skipped.append(key)
-                continue
+                    detail="That file is too large to restore here. "
+                           "Choose the sangam-my-data.json file you "
+                           "downloaded here. Nothing was changed.")
+        candidates = {key: value for key, value in payload.settings.items()
+                      if key in IMPORTABLE_SETTING_KEYS}
+        skipped = sorted(key for key in payload.settings
+                         if key not in IMPORTABLE_SETTING_KEYS)
+        if not candidates:
+            raise HTTPException(
+                status_code=422,
+                detail="That file has no settings Sangam can restore "
+                       "here. Choose the sangam-my-data.json file "
+                       "you downloaded here. Nothing was changed.")
+        normalized: dict = {}
+        bad_labels: list[str] = []
+        for key, value in candidates.items():
             if key == "customCss" and isinstance(value, str):
                 value, _ = sanitize_custom_css(value)
-            blob[key] = value
-            applied.append(key)
-        errors = validate_settings({k: blob[k] for k in applied})
-        if errors:
-            raise HTTPException(status_code=422,
-                                detail=(f"Invalid settings for: {', '.join(errors)} — "
-                                "those values are not allowed, so nothing was saved. "
-                                "Pick a value from the list in Settings and try again."))
+            ok, clean = validate_imported_setting(key, value)
+            if not ok:
+                bad_labels.append(IMPORTABLE_SETTING_LABELS.get(key, key))
+            else:
+                normalized[key] = clean
+        # Schema checks run on the normalized values (a pinned
+        # model list in a hand-made file is stored in Sangam's
+        # own text form, not refused for its shape alone).
+        for key in validate_settings(normalized):
+            bad_labels.append(IMPORTABLE_SETTING_LABELS.get(key, key))
+        if bad_labels:
+            raise HTTPException(
+                status_code=422,
+                detail=("Some settings in that file could not be "
+                        f"restored ({', '.join(sorted(bad_labels))}) "
+                        "— the file may be damaged or edited. "
+                        "Nothing was changed."))
+        blob = await _settings(db, current_user.id, for_write=True)
+        blob.update(normalized)
         await _save_settings(db, current_user.id, blob)
-        return {"applied": sorted(applied), "skipped": sorted(skipped)}
+        return {"applied": sorted(normalized), "skipped": skipped}

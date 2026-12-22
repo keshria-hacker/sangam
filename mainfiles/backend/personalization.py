@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import date
+from urllib.parse import urlparse
 
 MAX_VARIABLES = 32
 MAX_FOLDERS = 32
@@ -239,3 +240,117 @@ IMPORTABLE_SETTING_KEYS = frozenset({
     "homeLocation", "geolocationEnabled", "defaultImageModel",
     "voiceEngineBaseUrl", "titleTagsPrompt", "systemModel",
 })
+
+# P51B120-D: plain owner words for import errors — the refusal
+# used to name raw keys ("Invalid settings for: pinnedModels").
+IMPORTABLE_SETTING_LABELS = {
+    "displayName": "display name", "profileBio": "bio",
+    "profileAvatar": "avatar",
+    "accountSystemPrompt": "account instructions",
+    "defaultModel": "default model", "pinnedModels": "pinned models",
+    "language": "language", "replyLanguage": "reply language",
+    "theme": "theme", "density": "density",
+    "userVariables": "your variables",
+    "labelOverrides": "renamed labels",
+    "folderDefaults": "folder defaults", "customCss": "custom CSS",
+    "customCssEnabled": "custom CSS on/off",
+    "followUpPrompt": "follow-up prompt",
+    "autocompletePrompt": "autocomplete prompt",
+    "webSearchProvider": "search provider",
+    "browserVoiceInput": "browser voice input",
+    "browserVoiceOutput": "browser voice output",
+    "homeLocation": "home location",
+    "geolocationEnabled": "location on/off",
+    "defaultImageModel": "default image model",
+    "voiceEngineBaseUrl": "speech engine address",
+    "titleTagsPrompt": "title prompt", "systemModel": "system model",
+}
+
+
+def validate_imported_setting(key: str, value):
+    """P51B120-D: validate-first for one imported setting.
+
+    Returns ``(ok, normalized_value)``. Schema type checks alone
+    let garbage ride in as "applied": pinnedModels / userVariables
+    / labelOverrides / folderDefaults are JSON stored as text, so
+    "not json" overwrote good values and then read back as empty
+    (pins/variables silently gone); a ``javascript:`` speech
+    engine address overwrote a working one and voice silently
+    stopped; a 90,000-character avatar bloated every settings
+    read. Anything the parsers would silently drop or truncate
+    is refused here instead, so the whole import can be refused
+    plainly before anything changes."""
+    if key in ("pinnedModels", "userVariables", "labelOverrides",
+               "folderDefaults"):
+        if isinstance(value, (list, dict)):
+            parsed = value
+        elif isinstance(value, str) and not value.strip():
+            parsed = [] if key == "pinnedModels" else {}
+        elif isinstance(value, str):
+            try:
+                parsed = json.loads(value)
+            except (ValueError, RecursionError):
+                return False, None
+        else:
+            return False, None
+        if key == "pinnedModels":
+            if not isinstance(parsed, list) or len(parsed) > 100 or any(
+                    not isinstance(item, str) or len(item) > 200
+                    for item in parsed):
+                return False, None
+            return True, json.dumps(parsed)
+        if not isinstance(parsed, dict):
+            return False, None
+        if key == "userVariables":
+            if len(parsed) > MAX_VARIABLES or any(
+                    not _VAR_NAME.match(str(name).strip().lower())
+                    or not isinstance(item, (str, int, float))
+                    or isinstance(item, bool)
+                    or len(str(item)) > 500
+                    for name, item in parsed.items()):
+                return False, None
+        elif key == "labelOverrides":
+            if any(name not in LABEL_KEYS
+                   or not isinstance(item, str)
+                   or not item.strip() or len(item) > 40
+                   for name, item in parsed.items()):
+                return False, None
+        elif len(parsed) > MAX_FOLDERS or any(
+                not isinstance(entry, dict)
+                or any(field not in ("model", "instructions",
+                                     "knowledge_notebook_id")
+                       or not isinstance(item, str)
+                       or len(item) > 4000
+                       for field, item in entry.items())
+                for entry in parsed.values()):
+            return False, None
+        return True, json.dumps(parsed)
+    if key == "voiceEngineBaseUrl":
+        if not isinstance(value, str):
+            return False, None
+        text = value.strip()
+        if not text:
+            return True, ""
+        parsed_url = urlparse(text)
+        if (any(ord(ch) <= 32 or ord(ch) == 127 for ch in text)
+                or parsed_url.scheme not in ("http", "https")
+                or not parsed_url.hostname
+                or parsed_url.username or parsed_url.password):
+            return False, None
+        return True, text.rstrip("/")
+    if key == "profileAvatar" and isinstance(value, str):
+        # "photo" means an uploaded photo file, which a my-data
+        # file does not carry — restoring it would claim a photo
+        # that is not there. Clear it instead of lying.
+        if value == "photo":
+            return True, ""
+        if len(value) > 32:
+            return False, None
+    if key in ("displayName", "profileBio", "homeLocation",
+               "defaultModel", "systemModel", "defaultImageModel") \
+            and isinstance(value, str):
+        limit = {"displayName": 80, "profileBio": 500,
+                 "homeLocation": 120}.get(key, 200)
+        if len(value) > limit:
+            return False, None
+    return True, value

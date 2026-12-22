@@ -179,9 +179,10 @@ async def run_backup_now(payload: BackupIn, db: AsyncSession = Depends(get_db),
         db, user_id=user.id, dedup_key=f"backup:{result['id']}",
         kind="backup_completed" if ok else "backup_failed",
         title="Backup succeeded" if ok else "Backup failed",
-        body=(f"Backup written to {result.get('path')} "
-              f"({'restore verified' if result.get('verified') else 'not verified'})."
-              if ok else f"Backup failed: {result.get('error') or 'unknown error'}"),
+        body=(f"Backup saved to {result.get('path')} "
+              f"({'restore verified' if result.get('verified') else 'restore not checked'})."
+              if ok else (result.get('error')
+                          or "Backup failed. Nothing was backed up.")),
         source_type="backup", source_id=result["id"])
     await db.commit()
     return result
@@ -211,7 +212,12 @@ async def verify_backup(backup_id: str, db: AsyncSession = Depends(get_db),
     if row is None or row.user_id != user.id:
         raise HTTPException(status_code=404, detail="Backup not found")
     if not row.path:
-        raise HTTPException(status_code=409, detail="This backup has no folder to verify.")
+        # P51B120-D: plain — a running/failed backup has nothing
+        # to check, and the owner needs the next step.
+        raise HTTPException(
+            status_code=409,
+            detail="This backup did not finish, so there is no "
+                   "folder to check. Run a new backup.")
     ok, detail = await asyncio.to_thread(verify_backup_folder, Path(row.path))
     row.verified = ok
     row.verify_detail = detail

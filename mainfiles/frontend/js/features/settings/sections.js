@@ -1495,7 +1495,7 @@ export async function renderNotifyChannelsSection(container) {
   }
 }
 
-export async function renderBackupsSection(container) {
+export async function renderBackupsSection(container, keep = {}) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
@@ -1528,6 +1528,13 @@ export async function renderBackupsSection(container) {
   // saved nothing.
   const statusLabel = (b) => b.status === 'succeeded' ? 'Backup complete'
     : b.status === 'running' ? 'Backing up…' : 'Backup failed';
+  // P51B120-D: list truth after a re-check. A backup whose
+  // restore check just failed still read "restore not checked"
+  // (or kept claiming "restore verified" from before), because
+  // the list never refreshed and the label ignored the result.
+  const verifyLabel = (b) => b.verified ? ' · restore verified'
+    : (b.verify_detail && !/not checked|disabled/i.test(b.verify_detail)
+      ? ' · restore check failed' : ' · restore not checked');
   const fmtWhen = (iso) => {
     const when = iso ? new Date(iso) : null;
     return when && !Number.isNaN(when.getTime())
@@ -1536,13 +1543,14 @@ export async function renderBackupsSection(container) {
   body.innerHTML = `
     <div class="provider-status-row"><label>Destination folder
       <input type="text" class="provider-key-input" data-backup-destination autocomplete="off"
+             value="${escapeHtml(keep.destination || '')}"
              placeholder="${escapeHtml(data.default_destination || '')}" aria-label="Backup destination folder"></label></div>
     <div class="provider-status-row"><label>Keep newest
-      <input type="number" class="provider-key-input" data-backup-retention min="1" max="100" value="7" aria-label="Backup retention count"></label></div>
+      <input type="number" class="provider-key-input" data-backup-retention min="1" max="100" value="${escapeHtml(keep.retention || '7')}" aria-label="Backup retention count"></label></div>
     <div class="qp-actions"><button class="btn-primary btn-sm" type="button" data-backup-run>Back up now</button></div>
     <h4>Recent backups</h4>
     ${data.backups.length ? `<ul>${data.backups.map((b) => `<li>
-      <strong>${escapeHtml(statusLabel(b))}</strong>${b.status === 'succeeded' ? (b.verified ? ' · restore verified' : ' · restore not checked') : ''}
+      <strong>${escapeHtml(statusLabel(b))}</strong>${b.status === 'succeeded' ? verifyLabel(b) : ''}
       ${b.size_bytes ? `· ${escapeHtml(fmtSize(b.size_bytes))}` : ''} · <span class="settings-hint">${escapeHtml(fmtWhen(b.created_at))}</span>
       ${b.path ? `<br><span style="font-family:var(--font-mono);">${escapeHtml(b.path)}</span>` : ''}
       ${b.error ? `<br>${escapeHtml(b.error)}` : ''}
@@ -1573,16 +1581,24 @@ export async function renderBackupsSection(container) {
       if (!response.ok) throw new Error(plainApiMessage(response.status, result.detail));
       const message = result.ok
         ? `Backup complete${result.verified ? ' and restore verified' : ''}: ${result.path}`
-        : `Backup failed: ${result.error || 'Sangam did not say why. Try again.'}`;
+        : (result.error || 'Backup failed. Sangam did not say why. Try again.');
+      const keep = {
+        destination: body.querySelector('[data-backup-destination]').value,
+        retention: retentionInput.value,
+      };
       wrap.remove();
-      await renderBackupsSection(container);
+      await renderBackupsSection(container, keep);
       const freshStatus = container.querySelector('[data-backups-status]');
       if (freshStatus) freshStatus.textContent = message;
     } catch (error) {
       // P51B105-D: a failed run used to leave “Back up now”
       // disabled forever — no retry without leaving Settings.
       if (wrap.isConnected) {
-        status.textContent = `Backup failed: ${error.message} You can try again.`;
+        // A refused destination never started a backup; the
+        // plain reason already says nothing was backed up.
+        status.textContent = /nothing was backed up/i.test(error.message)
+          ? `${error.message} You can try again.`
+          : `Backup failed: ${error.message} You can try again.`;
         runButton.disabled = false;
       }
     }
@@ -1591,14 +1607,29 @@ export async function renderBackupsSection(container) {
     button.addEventListener('click', async () => {
       if (button.disabled) return;
       button.disabled = true;
-      status.textContent = 'Verifying restore into a scratch folder…';
+      status.textContent = 'Checking that this backup can be restored…';
       try {
         const d = await (await apiPost(`/backups/${encodeURIComponent(button.dataset.backupVerify)}/verify`, {})).json();
-        if (wrap.isConnected) status.textContent = d.ok
-          ? `Restore verified. ${d.detail || ''}`.trim()
-          : `Verification failed: ${d.detail || 'Sangam did not say why. Run a new backup.'}`;
-      } catch (error) { if (wrap.isConnected) status.textContent = `Verification failed: ${error.message}`; }
-      finally { if (wrap.isConnected) button.disabled = false; }
+        const message = d.ok
+          ? (d.detail || 'Restore verified.')
+          : `Restore check failed: ${d.detail || 'Sangam did not say why. Run a new backup.'}`;
+        if (!wrap.isConnected) return;
+        // Refresh the list so its verified/failed label matches
+        // this result; typed destination/keep values survive.
+        const keep = {
+          destination: body.querySelector('[data-backup-destination]')?.value || '',
+          retention: body.querySelector('[data-backup-retention]')?.value || '7',
+        };
+        wrap.remove();
+        await renderBackupsSection(container, keep);
+        const freshStatus = container.querySelector('[data-backups-status]');
+        if (freshStatus) freshStatus.textContent = message;
+      } catch (error) {
+        if (wrap.isConnected) {
+          status.textContent = `Restore check failed: ${error.message}`;
+          button.disabled = false;
+        }
+      }
     });
   }
 }
