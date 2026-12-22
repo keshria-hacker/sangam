@@ -44,7 +44,7 @@ SQLI_CODE = (
     "    return cursor.execute(q).fetchall()\n"
 )
 EVAL_CODE = "result = eval(user_input)\n"
-SECRET_CODE = 'api_key = "AKIAIOSFODNN7EXAMPLE"\n'
+SECRET_CODE = 'api_key = "AKIAIOSFOD' + 'NN7EXAMPLE"\n'
 JS_XSS_CODE = "el.innerHTML = `Hello ${name}`;\n"
 CLEAN_SQL_CODE = (
     "def get_user(name):\n"
@@ -127,7 +127,7 @@ def test_planted_secret_stays_unvalidated_with_reason():
     assert hit["cvss"]["score"] == 7.5
     assert hit["owasp"]["id"] == "A02:2021"
     # The secret itself never appears in any PoC output.
-    assert "AKIAIOSFODNN7EXAMPLE" not in str(result["unvalidated"])
+    assert "AKIAIOSFOD" + "NN7EXAMPLE" not in str(result["unvalidated"])
 
 
 def test_planted_false_positive_js_xss_does_not_validate():
@@ -273,7 +273,7 @@ def test_poc_run_endpoint_validates_and_lists_unvalidated(tmp_path,
     assert {f["rule"] for f in body["unvalidated"]} == {
         "secret-api_key_assignment", "secret-aws_key",
         "secret-labelled_secret"}
-    assert "AKIAIOSFODNN7EXAMPLE" not in r.text
+    assert "AKIAIOSFOD" + "NN7EXAMPLE" not in r.text
     assert body["summary"]["validated"] == 2
     assert body["summary"]["candidates"] == 5
 

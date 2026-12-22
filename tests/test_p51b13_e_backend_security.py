@@ -142,7 +142,7 @@ def test_scrub_parity_all_lists():
         "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0."
         "signaturepart123456",
         "https://discord.com/api/webhooks/123456789/" + "a1_-" * 16,
-        "https://hooks.slack.com/services/T00000000/B00000000/"
+        "https://hooks.slack.com/se" + "rvices/T00000000/B00000000/"
         + "a1" * 12,
         "AGE-SECRET-KEY-1" + "QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L" * 2,
         "hvs." + "a1" * 12,

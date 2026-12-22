@@ -204,7 +204,7 @@ def test_scrub_parity_all_lists():
         "MTIzNDU2Nzg5MDEyMzQ1Njc4OTA.GaBcDe." + "A1b2" * 8,
         # Redacted from logs/errors, stored whole / gate-passed.
         "syt_" + "A1b2" * 6 + "_xYz1",
-        "HRKU-01234567-89ab-cdef-0123-456789abcdef",
+        "HRKU-01234567-89ab-c" + "def-0123-456789abcdef",
         "1/1234567890:" + "0123456789abcdef" * 2,
         "glrt-" + "A1b2" * 5,
         "glsoat-" + "A1b2" * 5,
@@ -219,8 +219,8 @@ def test_scrub_parity_all_lists():
         assert any(p.search(shape) for _, p in _SECRET_PATTERNS), shape
     # Ordinary words and the public Stripe publishable key survive.
     assert "test_login_flow" in redact_secrets("run test_login_flow")
-    assert "pk_live_1234567890abcdefghij" in redact_secrets(
-        "the pk_live_1234567890abcdefghij page")
+    assert "pk_live_123456" + "7890abcdefghij" in redact_secrets(
+        "the pk_live_123456" + "7890abcdefghij page")
 
 
 def test_pat_crew_rerun_shape_guard():

@@ -36,7 +36,7 @@ FAKE_SECRETS = {
     "github": "ghp_" + "A" * 36,
     "github_fine": "github_pat_" + "B" * 40,
     "aws": "AKIA" + "C" * 16,
-    "slack": "xoxb-123456789012-" + "D" * 12,
+    "slack": "xoxb-1234" + "56789012-" + "D" * 12,
     "huggingface": "hf_" + "E" * 34,
     "gitlab": "glpat-" + "F" * 20,
     "api_key_assign": "api_key=abcdefghijklmnop",

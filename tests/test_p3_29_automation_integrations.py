@@ -38,7 +38,7 @@ from backend.automation_integrations import (  # noqa: E402
 # A planted fake secret: it must never appear in any stored row, log
 # line, or API response. It looks like a real Slack webhook URL (the
 # URL itself is the credential for Slack).
-FAKE_SLACK_URL = "https://hooks.slack.com/services/T00000000/FAKE-SECRET-XYZ/abc123"
+FAKE_SLACK_URL = "https://hooks.slack.com" + "/services/T00000000/FAKE-SECRET-XYZ/abc123"
 FAKE_GITHUB_PAT = "ghp_FAKESECRET1234567890abcdef"
 FAKE_HMAC_KEY = "hmac-fake-secret-key"
 

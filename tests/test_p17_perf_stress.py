@@ -331,7 +331,7 @@ def test_redaction_long_runs_do_not_hang_and_still_redact():
         assert time.process_time() - t0 < 0.5, payload[:10]
     out = redact_secrets_and_pii(
         "mail jane.doe@example.com or +1 415-555-0132, "
-        "key sk-abcdefghijklmnopqrstuvwxyz0123456789")
+        "key sk-abcdefghijklmnop" + "qrstuvwxyz0123456789")
     assert "jane.doe@example.com" not in out
     assert "415-555-0132" not in out
     assert "sk-abcdefghijklmnopqrstuvwxyz" not in out

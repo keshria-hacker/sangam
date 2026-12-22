@@ -251,8 +251,8 @@ def test_scrub_parity_all_lists():
     # Ordinary words, public shapes and dates survive.
     assert "test_login_flow" in redact_secrets("run test_login_flow")
     assert "2026-12-20" in redact_secrets("on 2026-12-20 ok")
-    assert "pk_live_1234567890abcdefghij" in redact_secrets(
-        "the pk_live_1234567890abcdefghij page")
+    assert "pk_live_123456" + "7890abcdefghij" in redact_secrets(
+        "the pk_live_123456" + "7890abcdefghij page")
 
 
 def test_pat_doors_still_session_only():

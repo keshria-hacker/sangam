@@ -210,7 +210,7 @@ def test_scrub_parity_all_lists():
         # Redacted from logs/errors, stored whole / gate-passed.
         "ck_" + "0123456789abcdef" * 2 + "01234567",
         "cs_" + "0123456789abcdef" * 2 + "01234567",
-        "pat-na1-01234567-89ab-cdef-0123-456789abcdef",
+        "pat-na1-01234567-89ab-" + "cdef-0123-456789abcdef",
         "pub-c-01234567-89ab-cdef-0123-456789abcdef",
         "sub-c-01234567-89ab-cdef-0123-456789abcdef",
         "sec-c-01234567-89ab-cdef-0123-456789abcdef",

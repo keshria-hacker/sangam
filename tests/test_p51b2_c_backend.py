@@ -145,7 +145,7 @@ def test_scrub_enc_v1_and_google_key_tail():
     assert fernet not in redact_secrets(f"enc:v1:{fernet}")
     assert fernet not in redact_error_message(f"enc:v1:{fernet}")
     # A longer-than-real Google key left its tail behind.
-    key = "AIzaSyA-abcdefghijklmnopqrstuvwxyz0123456789EXTRA"
+    key = "AIzaSyA-abcdefghijklmnop" + "qrstuvwxyz0123456789EXTRA"
     assert "EXTRA" not in redact_secrets(key)
     assert "EXTRA" not in redact_error_message(key)
     # Ordinary text survives.

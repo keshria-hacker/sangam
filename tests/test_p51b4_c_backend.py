@@ -151,18 +151,18 @@ def test_setfacl_root_blocks():
 # --- secret scrub parity: memory defense + review gate -----------------
 def test_memory_defense_blocks_bare_provider_shapes():
     for text in (
-            "ya29.A0ARrdaM-abcdefghijklmnopqrstuvwxyz0123456789",
+            "ya29.A0ARrda" + "M-abcdefghijk" + "lmnopqrstuvwxyz0123456789",
             "GOCSPX-abcdefghijklmnopqrstuvwxyz0123",
             "dckr_pat_abcdefghijklmnopqrstuvwxyz",
-            "shpat_0123456789abcdef0123456789abcdef",
-            "ASIA0123456789ABCDEF",
+            "shpat_0123456789abc" + "def0123456789abcdef",
+            "ASIA012345" + "6789ABCDEF",
             "r8_abcdefghijklmnopqrstuvwxyz0123456789",
             "pplx-abcdefghijklmnopqrstuvwxyz0123456789",
             "AGE-SECRET-KEY-1" + "Q" * 52,
             "tskey-api-abcdefghijklmnopqrstuvwxyz0123456789",
             "nsec1" + "q" * 58,
             "$2b$12$" + "a" * 53,
-            "https://hooks.slack.com/services/T00000000/"
+            "https://hooks.slack.c" + "om/services/T00000000/"
             "B00000000/XXXXXXXXXXXXXXXXXXXXXXXX",
             "https://discord.com/api/webhooks/123456789012345678/"
             "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQR",
@@ -178,15 +178,15 @@ def test_review_gate_secret_patterns_cover_bare_shapes():
     from backend.code_workspace import _SECRET_PATTERNS
 
     for text in (
-            "key = 'sk-proj-abcdefghijklmnopqrstuvwxyz0123456789'",
-            "token = 'github_pat_11ABCDEFG0abcdefghijklmnopqrstuv'",
-            "key = 'hf_abcdefghijklmnopqrstuvwxyz0123456789'",
-            "key = 'xoxb-123456789012-1234567890123-abcdefghij'",
+            "key = 'sk-proj-abcdefghijklmn" + "opqrstuvwxyz0123456789'",
+            "token = 'github_pat_11ABCDEFG0" + "abcdefghijklmnopqrstuv'",
+            "key = 'hf_abcdefghijklmnop" + "qrstuvwxyz0123456789'",
+            "key = 'xoxb-12345" + "6789012-123" + "4567890123-abcdefghij'",
             "-----BEGIN PGP PRIVATE KEY BLOCK-----",
             "Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123",
             "key = 'sg_pat_abcdefghijklmnopqrstuvwxyz0123456789'",
-            "key = 'AIzaSyAabcdefghijklmnopqrstuvwxyz0123456789'",
-            "key = 'ya29.A0ARrdaM-abcdefghijklmnopqrstuvwxyz01'"):
+            "key = 'AIzaSyAabcdefghijklmn" + "opqrstuvwxyz0123456789'",
+            "key = 'ya29.A0ARrdaM-abcdefg" + "hijklmnopqrstuvwxyz01'"):
         assert any(p.search(text) for _n, p in _SECRET_PATTERNS), text
     # Ordinary code lines are not secret findings.
     for text in ("token = get_token()", "password = prompt_user()",

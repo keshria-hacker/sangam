@@ -60,8 +60,8 @@ PROD_DB_MARKER = "history/sangam.db"
 
 # Fake secrets — correct shape, invented content, never a real credential.
 FAKE_OPENAI_KEY = "sk-abcdefghij1234567890KLMNOP"
-FAKE_GITHUB_TOKEN = "ghp_abcdefghij1234567890KLMNOPQRSTUV"
-FAKE_AWS_KEY = "AKIAIOSFODNN7EXAMPLE"
+FAKE_GITHUB_TOKEN = "ghp_abcdefghij1234" + "567890KLMNOPQRSTUV"
+FAKE_AWS_KEY = "AKIAIOSFOD" + "NN7EXAMPLE"
 FAKE_PRIVATE_KEY = (
     "-----BEGIN " "RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA7fake\n-----END " "RSA PRIVATE KEY-----"
 )

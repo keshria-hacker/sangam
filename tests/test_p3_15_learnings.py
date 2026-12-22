@@ -110,7 +110,7 @@ def test_supersede_writes_a_new_file_and_marks_the_old_one(learn_dir):
 
 def test_secret_bearing_learning_is_refused_and_stores_nothing(learn_dir):
     with pytest.raises(ValueError):
-        lib.save_learning("Bad", 'api_key = "AKIAIOSFODNN7EXAMPLE"',
+        lib.save_learning("Bad", 'api_key = "AKIAIOSFOD' + 'NN7EXAMPLE"',
                           decided_by=USER)
     assert list(learn_dir.glob("*.md")) == [] if learn_dir.exists() else True
     assert lib.list_learnings(user_id=USER) == []

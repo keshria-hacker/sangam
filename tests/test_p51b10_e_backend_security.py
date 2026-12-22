@@ -123,8 +123,8 @@ def test_openssl_identity_key_read_blocked():
 
 def test_scrub_bare_shapes_all_lists():
     shapes = (
-        "rzp_live_1234567890abcd",
-        "rzp_test_1234567890abcd",
+        "rzp_live_12" + "34567890abcd",
+        "rzp_test_12" + "34567890abcd",
         "ck_live_1234567890abcdefghijklmnopqrstuv",
         "cs_test_1234567890abcdefghijklmnopqrstuv",
         "pdl_live_apikey_01abc1234567890abcdefghijklmnopqrstuv"

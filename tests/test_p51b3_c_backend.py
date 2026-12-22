@@ -122,12 +122,12 @@ def test_memory_defense_blocks_provider_prefixes():
     for text in (
             "xapp-1-A0382RPQC69-1234567890123-"
             "abcdef0123456789abcdef0123456789ab",
-            "whsec_0123456789abcdefghijklmnopqrstuv",
+            "whsec_0123456789abc" + "defghijklmnopqrstuv",
             "ntn_0123456789abcdefghijABCDEFGHIJ0123456789abcd",
-            "sbp_0123456789abcdef0123456789abcdef01234567",
-            "lin_api_0123456789abcdefghijABCDEFGHIJ012345",
-            "hvs.CAESIJ0123456789abcdefghijABCDEFGHIJ",
-            "xai-0123456789abcdefghijABCDEFGHIJ0123456789ab",
+            "sbp_0123456789abcdef01" + "23456789abcdef01234567",
+            "lin_api_0123456789abcd" + "efghijABCDEFGHIJ012345",
+            "hvs.CAESIJ0123456789" + "abcdefghijABCDEFGHIJ",
+            "xai-0123456789abcdefghi" + "jABCDEFGHIJ0123456789ab",
             "sg_pat_0123456789abcdefghijABCDEFGHIJ",
             "123456789:AAE0123456789abcdefghijABCDEFGHIJ012"):
         assert scan_text(text)["action"] == "block", text

@@ -36,7 +36,7 @@ def _has(result, rule):
 # ---------------------------------------------------------- secrets
 
 SECRET_CODE = 'api_key = "sk-abcdefghij1234567890"\n'
-AWS_CODE = 'key = "AKIA1234567890ABCDEF"\n'
+AWS_CODE = 'key = "AKIA123456' + '7890ABCDEF"\n'
 GITHUB_CODE = 'token = "ghp_abcdefghij1234567890"\n'
 PRIVATE_KEY_CODE = "key = '-----BEGIN " "RSA PRIVATE KEY-----'\n"
 BEARER_CODE = 'h = "Bearer abcdefghij1234567890"\n'

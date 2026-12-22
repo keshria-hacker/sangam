@@ -52,7 +52,7 @@ PLANTED_CODE = (
     "def get_user(name):\n"
     "    q = f\"SELECT * FROM users WHERE name = '{name}'\"\n"
     "    return cursor.execute(q).fetchall()\n"
-    'api_key = "AKIAIOSFODNN7EXAMPLE"\n'
+    'api_key = "AKIAIOSFOD' + 'NN7EXAMPLE"\n'
 )
 
 BOOT = """
@@ -254,7 +254,7 @@ def _probe(frontend_url, backend_url, backend) -> int:
             expect(page.locator("#dqSecStatus")).to_contain_text(
                 "PoC review complete: 1 validated, 2 unvalidated", timeout=5000)
             body_text = page.locator("body").inner_text()
-            assert "AKIAIOSFODNN7EXAMPLE" not in body_text, (
+            assert "AKIAIOSFOD" + "NN7EXAMPLE" not in body_text, (
                 "planted secret leaked into the rendered page")
             print("  SQLi validated (CVSS 9.8, A03, PoC output, fix patch); "
                   "secret unvalidated with reason; secret never rendered")

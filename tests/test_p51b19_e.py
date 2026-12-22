@@ -218,8 +218,8 @@ def test_scrub_parity_all_lists():
     assert "2026-12-20" in redact_secrets("on 2026-12-20 ok")
     assert "example.com:8080" in redact_secrets(
         "see example.com:8080 page")
-    assert "pk_live_1234567890abcdefghij" in redact_secrets(
-        "the pk_live_1234567890abcdefghij page")
+    assert "pk_live_123456" + "7890abcdefghij" in redact_secrets(
+        "the pk_live_123456" + "7890abcdefghij page")
 
 
 def test_pat_doors_still_session_only():

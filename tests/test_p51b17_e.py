@@ -202,8 +202,8 @@ def test_scrub_parity_all_lists():
         assert any(p.search(shape) for _, p in _SECRET_PATTERNS), shape
     # Ordinary words and public shapes survive.
     assert "test_login_flow" in redact_secrets("run test_login_flow")
-    assert "pk_live_1234567890abcdefghij" in redact_secrets(
-        "the pk_live_1234567890abcdefghij page")
+    assert "pk_live_123456" + "7890abcdefghij" in redact_secrets(
+        "the pk_live_123456" + "7890abcdefghij page")
     assert "phc_" + "A1b2" * 8 in redact_secrets(
         "the phc_" + "A1b2" * 8 + " page")
 

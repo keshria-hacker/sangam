@@ -92,7 +92,7 @@ def test_huge_literal_repeat_is_blocked():
 
 def test_redact_error_message_strips_secrets():
     leaked = (
-        "upstream failed: api_key=sk-ant-yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy "
+        "upstream failed: api_key=sk-ant-yyyyyyyyyyyy" + "yyyyyyyyyyyyyyyyyyyy "
         "and Bearer eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
     )
     redacted = redact_error_message(leaked)

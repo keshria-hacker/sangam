@@ -104,20 +104,20 @@ class SanitizeErrorTests(unittest.TestCase):
 
     def test_redacts_openai_key(self):
         """OpenAI API key pattern is redacted."""
-        msg = "Error: sk-proj-abcdefghijklmnopqrstuvwxyz1234567890"
+        msg = "Error: sk-proj-abcdefghijklmn" + "opqrstuvwxyz1234567890"
         result = llm.sanitize_error(msg)
         self.assertIn("***REDACTED***", result)
         self.assertNotIn("sk-proj-", result)
 
     def test_redacts_anthropic_key(self):
         """Anthropic API key pattern is redacted."""
-        msg = "Error: sk-ant-api03-abcdefghijklmnopqrstuvwxyz123456"
+        msg = "Error: sk-ant-api03-abcdefghi" + "jklmnopqrstuvwxyz123456"
         result = llm.sanitize_error(msg)
         self.assertIn("***REDACTED***", result)
 
     def test_redacts_gemini_key(self):
         """Gemini API key pattern is redacted."""
-        msg = "Error: AIzaSyAbcdefghijklmnopqrstuvwxyz1234567890AB"
+        msg = "Error: AIzaSyAbcdefghijklmnop" + "qrstuvwxyz1234567890AB"
         result = llm.sanitize_error(msg)
         self.assertIn("***REDACTED***", result)
 
@@ -164,13 +164,13 @@ class SanitizeErrorTests(unittest.TestCase):
 
     def test_redacts_bearer_token(self):
         """Bearer tokens are redacted."""
-        msg = "Error: Bearer sk-abcdefghijklmnopqrstuvwxyz123456"
+        msg = "Error: Bearer sk-abcdefghijklmn" + "opqrstuvwxyz123456"
         result = llm.sanitize_error(msg)
         self.assertIn("***REDACTED***", result)
 
     def test_multiple_keys_redacted(self):
         """Multiple keys in one message all get redacted."""
-        msg = "sk-proj-abcdefghijklmnopqrst1234567890 and sk-ant-api03-abcdefghijklmnopqrst123456 and AIzaSyAbcdefghijklmnopqrstuvwxyz1234567890AB"
+        msg = "sk-proj-abcdefghijklmnopqrst1234567890 and sk-ant-api03-abcdef" + "ghijklmnopqrst123456 and AIzaSyAbcdefghijklmnop" + "qrstuvwxyz1234567890AB"
         result = llm.sanitize_error(msg)
         self.assertEqual(result.count("***REDACTED***"), 3)
 

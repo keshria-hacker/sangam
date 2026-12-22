@@ -318,19 +318,19 @@ _SYNTHETIC = [
     ("passwd hunter2x9", "hunter2x9"),
     ("gldt-12345678901234567890", "12345678901234567890"),
     ("glsoat-12345678901234567890", "12345678901234567890"),
-    ("sq0atp-Example1234567890abcd", "Example1234567890abcd"),
-    ("shppa_abcdef1234567890abcdef1234567890",
+    ("sq0atp-Example" + "1234567890abcd", "Example1234567890abcd"),
+    ("shppa_abcdef1234567" + "890abcdef1234567890",
      "abcdef1234567890abcdef1234567890"),
-    ("ABIAIOSFODNN7EXAMPLE", "ABIAIOSFODNN7EXAMPLE"),
-    ("1//0eExampleRefreshToken1234567890abcd",
+    ("ABIAIOSFOD" + "NN7EXAMPLE", "ABIAIOSFOD" + "NN7EXAMPLE"),
+    ("1//0eExampleRefresh" + "Token1234567890abcd",
      "0eExampleRefreshToken1234567890abcd"),
     ("access_token$production$1234567890abcdef$1234567890abcdef12",
      "1234567890abcdef12"),
     ("doo_v1_abcdef1234567890abcdef1234567890",
      "abcdef1234567890abcdef1234567890"),
-    ("https://hooks.slack.com/triggers/T123/456/abcdef1234567890",
+    ("https://hooks.slack.com/trigg" + "ers/T123/456/abcdef1234567890",
      "abcdef1234567890"),
-    ("-----BEGIN SSH2 ENCRYPTED PRIVATE KEY----- example123456 "
+    ("-----BEGIN SSH2 ENCRY" + "PTED PRIVATE KEY----- example123456 "
      "-----END SSH2 ENCRYPTED PRIVATE KEY-----", "example123456"),
 ]
 

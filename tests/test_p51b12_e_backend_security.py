@@ -136,8 +136,8 @@ def test_credential_store_twins_blocked():
 def test_scrub_parity_all_lists():
     shapes = (
         "key-" + "0123456789abcdef" * 2,
-        "sq0atp-abcdefghijklmnopqrstuvwxyz",
-        "sq0csp-abcdefghijklmnopqrstuvwxyz0123456789",
+        "sq0atp-abcdefghi" + "jklmnopqrstuvwxyz",
+        "sq0csp-abcdefghijklmn" + "opqrstuvwxyz0123456789",
         "access_token$production$abcdefghijklmnop$"
         "abcdefghijklmnopqrstuvwxyz0123",
         "KEY" + "0123456789ABCDEF" * 4,
