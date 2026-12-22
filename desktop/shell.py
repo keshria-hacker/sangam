@@ -1169,18 +1169,24 @@ def _valid_host_arg(text: str) -> str:
 
 def _apply_backend_mode_env(host: str, port: int,
                             env: dict | None = None) -> None:
-    """Truthful desktop identity for the backend child (setdefault).
+    """Truthful desktop identity for the backend child (forced).
 
     P51B99-D (probed frozen): without the shell's env the child
     banner said "open http://127.0.0.1:8001 in your browser" —
     wrong port and a browser instruction from the desktop app.
-    The shell's values win; these only fill the gaps.
+    P51B127-D (probed): setdefault let an inherited
+    SANGAM_TLS=1 (web mode's environment) survive into this
+    plain-HTTP listener, so the backend advertised https/QR
+    links it was not serving — a silent TLS downgrade in
+    wording. The argv host/port are the real bind, so all four
+    values are forced to that truth; in the shell-spawned path
+    they already agree, so nothing changes there.
     """
     target = os.environ if env is None else env
-    target.setdefault("SANGAM_DESKTOP", "1")
-    target.setdefault("SANGAM_BOUND_HOST", host)
-    target.setdefault("SANGAM_BOUND_PORT", str(port))
-    target.setdefault("SANGAM_TLS", "0")
+    target["SANGAM_DESKTOP"] = "1"
+    target["SANGAM_BOUND_HOST"] = host
+    target["SANGAM_BOUND_PORT"] = str(port)
+    target["SANGAM_TLS"] = "0"
 
 
 class _PlainArgumentParser(argparse.ArgumentParser):
@@ -1216,14 +1222,64 @@ class _PlainArgumentParser(argparse.ArgumentParser):
 
 
 def _port_busy_message(preferred: int, port: int) -> str:
-    """Plain words when the preferred port belongs to another app."""
+    """Plain words when the preferred port belongs to another app.
+
+    Shown before the window is ready, so present tense: the old
+    "Sangam opened" claimed success before the backend answered.
+    """
     return (
         f"Port {preferred} is already used by another "
-        "application, so Sangam opened on a different port "
+        "application, so Sangam is opening on a different port "
         f"({port}) instead. Sangam did not close that "
         "application. Your chats and settings are safe; you "
         "may need to sign in again this time. Close the other "
         "application and reopen Sangam to use the usual port.")
+
+
+def _check_port_message(preferred: int, port: int,
+                        running_port: int | None) -> str | None:
+    """Plain --check words about the port; opens/closes nothing.
+
+    P51B127-D (probed): --check reused the real-launch message,
+    so it said "Sangam opened on a different port ... Close the
+    other application and reopen Sangam (This was only a check;
+    nothing was opened)" — contradictory, and when the holder
+    was the already-running Sangam itself it called Sangam
+    "another application" and advised closing it.
+    """
+    if running_port is not None:
+        return (
+            f"Sangam is already running (or starting) on port "
+            f"{running_port}. This was only a check; nothing was "
+            "opened, and the running Sangam was not closed or "
+            "changed. Opening Sangam again would show a second "
+            "window on that same Sangam - no second background "
+            "service would start.")
+    if port != preferred:
+        return (
+            f"Port {preferred} is already used by another "
+            "application, so opening Sangam would use a "
+            f"different port ({port}) instead, and you may need "
+            "to sign in again that time. This was only a check; "
+            "nothing was opened and that application was not "
+            "closed. To use the usual port, close the other "
+            "application first, then open Sangam.")
+    return None
+
+
+def _running_instance_port(state_dir: Path) -> int | None:
+    """Port of a live earlier desktop shell, ready or starting.
+
+    Unlike existing_backend_port this does not require the
+    backend to answer yet: for --check wording, a starting
+    Sangam must not be mislabelled "another application".
+    Read-only; never touches the running instance.
+    """
+    lock = InstanceLock(state_dir)
+    record = lock.record()
+    if record is None or record["pid"] == os.getpid():
+        return None
+    return record["port"] if _pid_alive(record["pid"]) else None
 
 
 def _second_launch_conflict(argv, attached_port, record) -> str | None:
@@ -1263,13 +1319,15 @@ def _second_launch_conflict(argv, attached_port, record) -> str | None:
         return (
             "Sangam is already running on a different port, so "
             "the options you gave were not applied and nothing "
-            "was changed. Use the Sangam that is open, or close "
+            "was changed. The Sangam that is open was not "
+            "closed. Use it, or close "
             "it first, then open Sangam again with your options.")
     if lan_flag is not None and running_lan is not lan_flag:
         return (
             "Sangam is already running, so the phone-linking "
             "option you gave was not applied and nothing was "
-            "changed. Use the Sangam that is open, or close it "
+            "changed. The Sangam that is open was not closed. "
+            "Use it, or close it "
             "first, then open Sangam again with your options.")
     return None
 
@@ -4830,9 +4888,15 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         # bind (LAN 0.0.0.0), not always loopback, and say
         # plainly when the usual port is taken.
         port = pick_port(args.port, host=host)
-        if port != args.port:
-            print(_port_busy_message(args.port, port)
-                  + " (This was only a check; nothing was opened.)")
+        # P51B127-D: a running/starting Sangam holding the port
+        # is not "another application"; say so, and show the
+        # port a second open would actually attach to.
+        running_port = _running_instance_port(state_dir)
+        check_msg = _check_port_message(args.port, port, running_port)
+        if check_msg is not None:
+            print(check_msg)
+        if running_port is not None:
+            port = running_port
         # P51B125-D plain first line for the owner reading a
         # photo/log: what this check is, and that the lines
         # below are log details (an ABSENT line still rules).
@@ -4883,6 +4947,18 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         print("Background work (code run, git, media, engines) "
               "opens no black console windows.")
         print("Browser will NOT open; Sangam shows in its own window.")
+        if lan:
+            # P51B127-D: phone linking from desktop is plain
+            # HTTP (README states it; the check the owner
+            # photographs did not). No silent TLS downgrade:
+            # name it and the encrypted alternative plainly.
+            print("Phone linking is ON: phones on this Wi-Fi "
+                  "reach Sangam over plain HTTP, so that traffic "
+                  "is not encrypted. On this computer the window "
+                  "itself is private. If encrypted phone access "
+                  "matters, use web mode with its certificate "
+                  "for phone sessions, or open Sangam with "
+                  "--no-lan for this computer only.")
         return 0
 
     # P51B121-D: window-package/runtime checks run BEFORE the
@@ -5011,6 +5087,13 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         _conflict = _second_launch_conflict(
             argv, attached_port, lock.record())
         if _conflict is not None:
+            # Log the refusal too: the "second launch attached"
+            # line above alone made the log claim an attach
+            # that never opened a window (P51B127-D).
+            _startup_log(
+                state_dir,
+                "second launch refused: options differ from "
+                "the running Sangam (running Sangam untouched)")
             _plain_dialog(_conflict)
             return 1
 

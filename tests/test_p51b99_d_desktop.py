@@ -62,8 +62,14 @@ def test_backend_mode_env_fills_gaps_only():
                    "SANGAM_BOUND_HOST": "127.0.0.1",
                    "SANGAM_BOUND_PORT": "18099",
                    "SANGAM_TLS": "0"}
-    # The shell's own values always win.
-    env2 = {"SANGAM_BOUND_PORT": "8001", "SANGAM_DESKTOP": "1"}
+    # P51B127-D: the argv bind is the truth and is forced - an
+    # inherited SANGAM_TLS=1 must not make this plain-HTTP
+    # listener advertise https. (Shell-spawned values already
+    # agree with argv, so that path is unchanged.)
+    env2 = {"SANGAM_BOUND_PORT": "8001", "SANGAM_DESKTOP": "0",
+            "SANGAM_TLS": "1"}
     shell._apply_backend_mode_env("0.0.0.0", 18099, env2)
-    assert env2["SANGAM_BOUND_PORT"] == "8001"
+    assert env2["SANGAM_BOUND_PORT"] == "18099"
     assert env2["SANGAM_BOUND_HOST"] == "0.0.0.0"
+    assert env2["SANGAM_TLS"] == "0"
+    assert env2["SANGAM_DESKTOP"] == "1"
