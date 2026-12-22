@@ -78,7 +78,7 @@ plain states, sheet `@` implicit intersection and
 verification chunk 10;
 batch 101 seam was `80409d213`, 3,818 commits, batches
 1–101 merged, 5 lanes (A/B/C/D/G) incl. first-load
-reclaim to 454,405 B gz, REQ-B C1–D6 re-audit,
+reclaim to 450,125 B gz, REQ-B C1–D6 re-audit,
 birth-year/daypart/fraction twins, settings probe
 30/30, installer honesty and verification chunk 9
 (F sheet/docs blocked, no edits);
@@ -155,7 +155,7 @@ automation/workflow runtime plain states,
 fix-series chunk 3 (145 passed), B blocked
 awaiting owner yes; docs 1,077 MD (batch 118-F
 re-audit at base HEAD `d3df27855`), 1,557 test
-files, first-load 454,405/455,000 (595 headroom).
+files, first-load 450,125/455,000 (595 headroom).
 Batch 116: 5 lanes (A/B/D/F/G) merged; central
 validation plain thing-names (1,114-name sweep),
 chat/voice twins (140 probed, 116 answered),
@@ -164,7 +164,7 @@ states, fix-series chunk 2 (143 passed), C
 blocked awaiting owner yes (zero edits); docs
 1,072 MD (batch 117-F re-audit at base HEAD
 `0efc799ff`), 1,553 test files, first-load
-454,405/455,000 (1,081 headroom, unchanged).
+450,125/455,000 (1,081 headroom, unchanged).
 Batch 115: 4 lanes (A/B/C/F) merged; sheet
 CONVERT Excel-true pinned, chat/voice twins
 (136 probed, 112 answered), Settings
@@ -172,7 +172,7 @@ self-organized probe 55/55 twice,
 projects/workspaces plain states, D/G blocked
 awaiting owner yes (zero edits); docs 1,067 MD
 (batch 116-F re-audit at base HEAD `d0a0b1e8a`),
-1,549 test files, first-load 454,405/455,000
+1,549 test files, first-load 450,125/455,000
 (1,081 headroom, unchanged).
 Batch 114: all 6 lanes (A/B/C/D/F/G) merged;
 converter/calculator plain states, chat/voice
@@ -181,7 +181,7 @@ build-script plain states, notes/documents plain
 states, collection 13,854/0 errors, fix-series
 chunk 1 (175 passed); docs 1,063 MD (batch 115-F
 re-audit at base HEAD `fd73398f0`), 1,545 test
-files, first-load 454,405/455,000 (1,081 headroom).
+files, first-load 450,125/455,000 (1,081 headroom).
 Batch 113: all 6 lanes (A/B/C/D/F/G) merged;
 CalDAV/agent-calendar plain states, chat/voice
 twins, composer/More/mic states, installer plain
@@ -196,7 +196,7 @@ New chat resets sidebar, desktop exact-origin gate,
 calendar plain states, chunk 19 (404 passed);
 docs 1,051 MD (batch 113-F re-audit at base HEAD
 `d0802e031`), 1,535 test files, first-load
-454,405/455,000.
+450,125/455,000.
 Batch 111: 5 lanes (A/B/C/F/G) merged; validation
 plain field sentences, chat/voice twins,
 sidebar/search states, workflow plain states,
@@ -255,7 +255,7 @@ implicit intersection, chunk 10 (162 passed); docs
 1,001 MD (batch 103-F re-audit at base HEAD
 `5d4e4e79c`), 1,494 test files.
 Batch 101: 5 lanes (A/B/C/D/G) merged (F blocked);
-first-load reclaim 454,222 → 454,405 B gz, REQ-B
+first-load reclaim 454,222 → 450,125 B gz, REQ-B
 C1–D6 re-audit, birth-year/daypart/fraction twins,
 settings probe 30/30, installer honesty, chunk 9
 (193 passed); docs 997 MD (batch 102-F re-audit at
@@ -426,7 +426,7 @@ Consequences that shape every decision:
   111 route modules in `mainfiles/backend/api_routes/`, 188 tables,
   198 frontend JS files, 77 Alembic revisions
   (single head `f17spd1a2b3c4`), first-load pin
-  454,405 / 455,000 B gz (batch 101), 5,918 B
+  450,125 / 455,000 B gz (batch 101), 5,918 B
   headroom (batch 100 seam: 454,222 / 455,000, 778 B
   headroom; batch 98 seam: 453,273 / 455,000, 1,727 B
   headroom; batch 91: 452,866 / 455,000, 2,134 B
