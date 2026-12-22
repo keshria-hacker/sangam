@@ -1949,7 +1949,8 @@ async def update_note_handler(note_id: str, title: str | None = None,
     async with AsyncSessionLocal() as db:
         note = await db.get(QuickNote, note_id)
         if note is None or note.user_id != owner_id:
-            return {"error": "Note not found"}
+            return {"error": "That note could not be found. "
+                          "It may have been deleted."}  # P51B114-F
         previous = {"title": note.title, "body": note.body,
                     "pinned": bool(note.pinned)}
         try:
@@ -2011,7 +2012,8 @@ async def delete_note_handler(note_id: str) -> dict[str, Any]:
     async with AsyncSessionLocal() as db:
         note = await db.get(QuickNote, note_id)
         if note is None or note.user_id != owner_id:
-            return {"error": "Note not found"}
+            return {"error": "That note could not be found. "
+                          "It may have been deleted."}  # P51B114-F
         deleted = {"id": note.id, "title": note.title}
         # P48-UNDO soft-delete: snapshot in the journal (share
         # secret excluded), same transaction; undo restores the

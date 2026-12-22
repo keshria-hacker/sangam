@@ -50,7 +50,6 @@ import json
 import re
 import uuid
 from datetime import UTC, datetime
-from typing import Literal
 
 from fastapi import Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
@@ -268,21 +267,21 @@ def _transform_out(row: NotebookTransform) -> dict:
 async def _get_notebook(db: AsyncSession, user_id: str, nb_id: str) -> Notebook:
     row = await db.get(Notebook, nb_id)
     if not row or row.user_id != user_id:
-        raise HTTPException(status_code=404, detail="Notebook not found")
+        raise HTTPException(status_code=404, detail="That notebook could not be found. It may have been deleted.")  # P51B114-F
     return row
 
 
 async def _get_source(db: AsyncSession, user_id: str, nb_id: str, source_id: str) -> NotebookSource:
     row = await db.get(NotebookSource, source_id)
     if not row or row.user_id != user_id or row.notebook_id != nb_id:
-        raise HTTPException(status_code=404, detail="Notebook source not found")
+        raise HTTPException(status_code=404, detail="That notebook source could not be found. It may have been deleted.")  # P51B114-F
     return row
 
 
 async def _get_note(db: AsyncSession, user_id: str, nb_id: str, note_id: str) -> NotebookNote:
     row = await db.get(NotebookNote, note_id)
     if not row or row.user_id != user_id or row.notebook_id != nb_id:
-        raise HTTPException(status_code=404, detail="Notebook note not found")
+        raise HTTPException(status_code=404, detail="That notebook note could not be found. It may have been deleted.")  # P51B114-F
     return row
 
 
@@ -866,8 +865,9 @@ async def update_notebook(
         except ValueError:
             raise HTTPException(
                 status_code=422,
-                detail="expected_updated_at must be an ISO "
-                       "timestamp.") from None
+                detail="That save time was not understood. "
+                       "Reload the notebook and save again."
+                ) from None  # P51B114-F
         if row.updated_at is not None \
                 and row.updated_at.tzinfo is None \
                 and expected.tzinfo is not None:
@@ -920,9 +920,11 @@ async def delete_notebook(
 # ------------------------------------------------------------------ sources
 
 class SourceIn(KeyedIn):
-    kind: Literal["file", "url", "note", "chat"]
-    ref: str = Field(min_length=1, max_length=512)
-    context_mode: Literal["excluded", "summary", "full"] = "full"
+    # P51B114-F: plain-word choices checked in the route so a
+    # refusal names the choices in words, with no echo.
+    kind: str = ""
+    ref: str = Field(default="", max_length=512)
+    context_mode: str = "full"
     summary_text: str = ""
 
 
@@ -940,6 +942,34 @@ async def add_notebook_source(
     default-transform spend itself is budget-reserved in
     _run_default_transforms (a refusal skips the spend, never
     the source)."""
+    # P51B114-F: accept plain words, refuse plainly, no echo.
+    _kind_words = {"file": "file", "document": "file",
+                   "url": "url", "web page": "url", "webpage": "url",
+                   "link": "url", "note": "note", "chat": "chat"}
+    payload.kind = _kind_words.get(
+        " ".join(str(payload.kind or "").strip().lower().split()), "")
+    if not payload.kind:
+        raise HTTPException(
+            status_code=422,
+            detail="Choose what to add: a file, a web page, "
+                   "a note or a chat.")
+    _mode_words = {"excluded": "excluded", "left out": "excluded",
+                   "summary": "summary", "summarised": "summary",
+                   "summarized": "summary", "full": "full",
+                   "everything": "full"}
+    payload.context_mode = _mode_words.get(
+        " ".join(str(payload.context_mode or "").strip().lower()
+                 .split()), "")
+    if not payload.context_mode:
+        raise HTTPException(
+            status_code=422,
+            detail="Choose how much of it Sangam should use: "
+                   "leave it out, use a summary, or use "
+                   "everything.")
+    if not payload.ref.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Choose which one to add first.")
     # FIX33-D: a URL source fetches the page into the owner's
     # store on add (the knowledge ingest-url precedent) — a PAT
     # may add file/chat/note sources, not aim Sangam's fetcher.
@@ -957,22 +987,22 @@ async def add_notebook_source(
     if payload.kind == "file" and await db.scalar(select(UploadedFile.id).where(
         UploadedFile.id == payload.ref, UploadedFile.visible_to(user.id),
     )) is None:
-        raise HTTPException(status_code=404, detail="Knowledge file not found")
+        raise HTTPException(status_code=404, detail="That file could not be found. It may have been deleted.")  # P51B114-F
     # kind=chat: ref must be an existing chat_id.
     if payload.kind == "chat" and await db.scalar(select(Chat.id).where(
         Chat.id == payload.ref, visible_chat_scope(user.id),
     )) is None:
-        raise HTTPException(status_code=404, detail="Chat not found")
+        raise HTTPException(status_code=404, detail="That chat could not be found. It may have been deleted.")  # P51B114-F
     # kind=note: ref must be a note in this notebook.
     if payload.kind == "note":
         note = await db.get(NotebookNote, payload.ref)
         if note is None or note.notebook_id != notebook.id \
                 or note.user_id != user.id:
-            raise HTTPException(status_code=404, detail="Note not found in this notebook")
+            raise HTTPException(status_code=404, detail="That note is not in this notebook. Choose a note from this notebook.")  # P51B114-F
     if payload.kind == "url" and not (
             payload.ref.startswith("http://")
             or payload.ref.startswith("https://")):
-        raise HTTPException(status_code=422, detail="URL sources need an http(s) URL as ref")
+        raise HTTPException(status_code=422, detail="That web address was not understood. Paste a full web address starting with http:// or https://.")  # P51B114-F
     # Captured as a plain string: the produce rollback
     # expires ORM objects, and touching user.id after it
     # would lazy-load outside the greenlet.
@@ -988,7 +1018,7 @@ async def add_notebook_source(
             await db.rollback()
             notebook_row = await db.get(Notebook, nb_id)
             if notebook_row is None or notebook_row.user_id != user_id:
-                raise PreEffectRefusal(404, "Notebook not found")
+                raise PreEffectRefusal(404, "That notebook could not be found. It may have been deleted.")  # P51B114-F
             # kind=url: dedupe within the notebook — the same
             # normalized URL returns its existing row.
             if payload.kind == "url":
@@ -1074,10 +1104,10 @@ async def list_notebook_sources(
 
 
 class SourceContextIn(BaseModel):
-    context_mode: Literal["excluded", "summary", "full"]
+    # P51B114-F: plain words checked in the route.
+    context_mode: str = ""
     # P50-AUTO CAS: only land if the mode is still this value.
-    expected_context_mode: Literal[
-        "excluded", "summary", "full"] | None = None
+    expected_context_mode: str | None = None
 
 
 @router.put("/notebooks/{nb_id}/sources/{source_id}/context")
@@ -1085,6 +1115,28 @@ async def set_source_context(
     nb_id: str, source_id: str, payload: SourceContextIn,
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
+    _mode_words = {"excluded": "excluded", "left out": "excluded",
+                   "summary": "summary", "summarised": "summary",
+                   "summarized": "summary", "full": "full",
+                   "everything": "full"}
+    payload.context_mode = _mode_words.get(
+        " ".join(str(payload.context_mode or "").strip().lower()
+                 .split()), "")
+    if not payload.context_mode:  # P51B114-F plain, no echo
+        raise HTTPException(
+            status_code=422,
+            detail="Choose how much of it Sangam should use: "
+                   "leave it out, use a summary, or use "
+                   "everything.")
+    if payload.expected_context_mode is not None:
+        payload.expected_context_mode = _mode_words.get(
+            " ".join(str(payload.expected_context_mode).strip()
+                     .lower().split()), "")
+        if not payload.expected_context_mode:
+            raise HTTPException(
+                status_code=422,
+                detail="That source changed while you were "
+                       "saving — reload it and save again.")
     await _get_notebook(db, user.id, nb_id)
     row = await _get_source(db, user.id, nb_id, source_id)
     stmt = update(NotebookSource).where(
@@ -1383,7 +1435,7 @@ async def save_insight_as_note(
     notebook = await _get_notebook(db, user.id, nb_id)
     insight = await db.get(NotebookInsight, insight_id)
     if insight is None or insight.notebook_id != notebook.id:
-        raise HTTPException(status_code=404, detail="Insight not found")
+        raise HTTPException(status_code=404, detail="That insight could not be found. It may have been deleted.")  # P51B114-F
     shown_once: dict = {}
 
     async def _produce():
@@ -1495,9 +1547,9 @@ async def get_notebook_note(
 
 @router.get("/notes")
 async def list_all_notes(
-    q: str | None = Query(default=None, max_length=200),
-    limit: int = Query(default=100, ge=1, le=200),
-    offset: int = Query(default=0, ge=0),
+    q: str | None = Query(default=None),
+    limit: int = Query(default=100),
+    offset: int = Query(default=0),
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     """The caller's notes across every notebook (P7-11 attach picker).
@@ -1509,6 +1561,21 @@ async def list_all_notes(
     every note) and ``offset`` + ``total``/``has_more`` page past
     the first page instead of older notes being unreachable.
     """
+    # P51B114-F: plain refusals, no field-name sentences.
+    if offset < 0:
+        raise HTTPException(
+            status_code=422,
+            detail="That page of the list does not exist. "
+                   "Start from the beginning of the list.")
+    if not 1 <= limit <= 200:
+        raise HTTPException(
+            status_code=422,
+            detail="Show between 1 and 200 notes at a time.")
+    if q is not None and len(q.strip()) > 200:
+        raise HTTPException(
+            status_code=422,
+            detail="That search is too long. "
+                   "Use at most 200 characters.")
     offset = min(offset, 100_000_000)  # FIX30-BACKEND: SQLite overflow
     # FIX32-C: preview capped in SQL — the full note content was
     # hauled for every listed note just to slice [:240] in Python
@@ -1712,18 +1779,18 @@ async def note_from_chat(
     notebook = await _get_notebook(db, user.id, nb_id)
     chat = await db.scalar(select(Chat).where(Chat.id == payload.chat_id, visible_chat_scope(user.id)))
     if chat is None:
-        raise HTTPException(status_code=404, detail="Chat not found")
+        raise HTTPException(status_code=404, detail="That chat could not be found. It may have been deleted.")  # P51B114-F
     if payload.message_id:
         message = await db.get(Message, payload.message_id)
         if message is None or message.chat_id != chat.id:
-            raise HTTPException(status_code=404, detail="Message not found in this chat")
+            raise HTTPException(status_code=404, detail="That message is not in this chat. Choose a message from this chat.")  # P51B114-F
     else:
         rows = (await db.execute(
             select(Message).where(Message.chat_id == chat.id)
             .order_by(desc(Message.created_at), desc(Message.id)).limit(1)
         )).scalars().all()
         if not rows:
-            raise HTTPException(status_code=404, detail="Chat has no messages")
+            raise HTTPException(status_code=404, detail="That chat has no messages yet. Send a message first, then save it as a note.")  # P51B114-F
         message = rows[0]
     shown_once: dict = {}
 
@@ -1823,8 +1890,9 @@ def _enforce_guarded_write(payload: NoteUpdateIn, target_id: str,
     if any(v is None for v in guarded):
         raise HTTPException(
             status_code=422,
-            detail="Guarded write needs declared_touch_note_ids, "
-                   "max_documents and max_blocks together.")
+            detail="That careful save was not complete, so "
+                   "nothing was saved. Reload the note and "
+                   "save again.")  # P51B114-F
     actual_ids = {target_id}
     if rename_result:
         actual_ids |= {u["note_id"] for u in rename_result["updates"]}
@@ -1837,7 +1905,9 @@ def _enforce_guarded_write(payload: NoteUpdateIn, target_id: str,
                                actual_blocks, payload.max_blocks)
     if not check["ok"]:
         raise HTTPException(status_code=409, detail={
-            "error": "guarded write aborted: touch budget mismatch",
+            "error": "That careful save did not match what was "
+                      "planned, so nothing was saved. Reload "
+                      "the note and save again.",  # P51B114-F
             "reason": check["reason"],
             "declared": sorted(payload.declared_touch_note_ids),
             "actual": sorted(actual_ids),
@@ -2001,8 +2071,8 @@ async def extract_note_section(
         if _already_extracted(result, payload.new_title):
             raise HTTPException(
                 status_code=422,
-                detail="That section was already extracted into "
-                       f"[[{payload.new_title}]].")
+                detail="That section was already moved into its "
+                       "own note.")  # P51B114-F
         return JSONResponse(status_code=200, content={
             "preview": True,
             "new_note_title": result["new_note_title"],
@@ -2026,7 +2096,7 @@ async def extract_note_section(
             fresh = await db.get(NotebookNote, note_id)
             if fresh is None or fresh.user_id != user_id \
                     or fresh.notebook_id != nb_id:
-                raise PreEffectRefusal(404, "Notebook note not found")
+                raise PreEffectRefusal(404, "That notebook note could not be found. It may have been deleted.")  # P51B114-F
             result = extract_section(fresh.content or "",
                                      payload.header_title,
                                      payload.new_title)
@@ -2034,8 +2104,8 @@ async def extract_note_section(
                 raise PreEffectRefusal(422, result["error"])
             if _already_extracted(result, payload.new_title):
                 raise PreEffectRefusal(
-                    422, "That section was already extracted into "
-                         f"[[{payload.new_title}]].")
+                    422, "That section was already moved into its "
+                         "own note.")  # P51B114-F
             fresh.content = result["updated_source_content"]
             row = NotebookNote(id=_new_id("nbn"),
                                notebook_id=nb_id,
@@ -2359,7 +2429,7 @@ async def seed_transform_library(
             await db.rollback()  # fresh snapshot, see source add
             notebook_row = await db.get(Notebook, nb_id)
             if notebook_row is None or notebook_row.user_id != user_id:
-                raise PreEffectRefusal(404, "Notebook not found")
+                raise PreEffectRefusal(404, "That notebook could not be found. It may have been deleted.")  # P51B114-F
             existing = (await db.execute(
                 select(NotebookSavedTransform).where(
                     NotebookSavedTransform.notebook_id == nb_id)
@@ -2417,7 +2487,7 @@ async def run_saved_transform(
     notebook = await _get_notebook(db, user.id, nb_id)
     saved = await db.get(NotebookSavedTransform, transform_id)
     if saved is None or saved.notebook_id != notebook.id:
-        raise HTTPException(status_code=404, detail="Saved transform not found")
+        raise HTTPException(status_code=404, detail="That saved transform could not be found. It may have been deleted.")  # P51B114-F
     shown_once: dict = {}
 
     async def _produce():

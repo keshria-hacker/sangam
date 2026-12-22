@@ -198,7 +198,9 @@ def rename_note_propagate(notes: list[dict], note_id: str, new_title: str) -> di
     by_id = {n["id"]: n for n in notes}
     note = by_id.get(note_id)
     if note is None:
-        return {"error": f"Note not found: {note_id}", "updates": []}
+        return {"error": "That note could not be found. "
+                        "It may have been deleted.",
+                "updates": []}  # P51B114-F no echo
     old_title = note["title"]
     if old_title == new_title:
         return {"renamed": {"id": note_id, "old_title": old_title,
@@ -271,10 +273,14 @@ def extract_section(content: str, header_title: str, new_title: str) -> dict:
 
     _collect(sections)
     if not matches:
-        return {"error": f"Section not found: {header_title!r}"}
+        return {"error": "That section could not be found in "
+                        "this note. Check the heading and "
+                        "try again."}  # P51B114-F no echo
     if len(matches) > 1:
-        return {"error": f"Ambiguous section title: {header_title!r} "
-                         f"({len(matches)} matches)"}
+        return {"error": "More than one section has that "
+                         "heading, so Sangam does not know "
+                         "which one to move. Rename one "
+                         "heading first."}  # P51B114-F no echo
     sec = matches[0]
     lines = (content or "").split("\n")
     # Section body = lines after the header up to line_end, excluding

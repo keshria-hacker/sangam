@@ -345,4 +345,4 @@ def test_summarize_capability_error_returns_422(tmp_path, monkeypatch):
         "text": "First sentence here. Second sentence here.",
         "style": "bogus", "format": "paragraph"}, headers=h)
     assert r.status_code == 422, r.text
-    assert "Unknown summary style" in r.text
+    assert "Choose how long the summary should be" in r.text  # P51B114-F plain, no echo

@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field, StrictBool, model_validator
+from pydantic import BaseModel, StrictBool, model_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -68,7 +68,8 @@ class NotePatch(BaseModel):
 async def _own_note(db, user, note_id: str) -> QuickNote:
     note = await db.get(QuickNote, note_id)
     if note is None or note.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Note not found")
+        raise HTTPException(status_code=404, detail="That note could not be found. "
+                            "It may have been deleted.")  # P51B114-F
     return note
 
 
@@ -83,13 +84,17 @@ async def list_notes(q: str = "", limit: int = 50, offset: int = 0,
     # past the old silent 200 cap were unreachable and uncounted.
     # Pinned first, then newest; id breaks ties so pages are stable.
     if offset < 0:
-        raise HTTPException(status_code=422,
-                            detail="offset must not be negative")
+        raise HTTPException(
+            status_code=422,
+            detail="That page of the list does not exist. "
+                   "Start from the beginning of the list.")  # P51B114-F
     offset = min(offset, 100_000_000)  # FIX30-BACKEND: SQLite overflow
     needle = q.strip()
     if len(needle) > 200:
-        raise HTTPException(status_code=422,
-                            detail="Search text is too long (200 max)")
+        raise HTTPException(
+            status_code=422,
+            detail="That search is too long. "
+                   "Use at most 200 characters.")  # P51B114-F
     stmt = select(QuickNote).where(QuickNote.user_id == user.id)
     if needle:
         stmt = stmt.where(or_(
@@ -148,20 +153,23 @@ async def import_notes(request: Request, db: AsyncSession = Depends(get_db),
         payload = await request.json()
     except Exception as exc:  # noqa: BLE001 — plain refusal below
         raise HTTPException(status_code=422,
-                            detail="That file is not a quick-notes export") from exc
+                            detail="That file is not a Sangam notes file. "
+                            "Export your notes from Sangam first, "
+                            "then import that file.") from exc  # P51B114-F
     if not isinstance(payload, dict) \
             or payload.get("format") != "sangam-quick-notes" \
             or not isinstance(payload.get("notes"), list):
         raise HTTPException(
             status_code=422,
-            detail="That file is not a Sangam quick-notes export "
-                   "(use Export notes first)")
+            detail="That file is not a Sangam notes file. "
+                   "Export your notes from Sangam first, then "
+                   "import that file.")  # P51B114-F
     notes = payload["notes"]
     if len(notes) > 500:
         raise HTTPException(
             status_code=422,
-            detail="That file has more than 500 notes — "
-                   "split it and import in parts")
+            detail="That file has more than 500 notes. "
+                   "Split it and import it in parts.")  # P51B114-F
     existing = (await db.execute(select(QuickNote).where(
         QuickNote.user_id == user.id))).scalars().all()
     seen = {(n.title, n.body, bool(n.pinned)) for n in existing}
@@ -285,7 +293,9 @@ async def delete_note(note_id: str, db: AsyncSession = Depends(get_db),
 
 
 class ShareIn(BaseModel):
-    days: int = Field(default=7, ge=1, le=90)
+    # P51B114-F: range checked plainly in the route, not as a
+    # field-name validation sentence.
+    days: int = 7
 
 
 @router.post("/quick-notes/{note_id}/share")
@@ -293,6 +303,11 @@ async def share_note(note_id: str, payload: ShareIn, request: Request,
                      db: AsyncSession = Depends(get_db),
                      user=Depends(get_current_user)):
     note = await _own_note(db, user, note_id)
+    if not 1 <= payload.days <= 90:  # P51B114-F plain refusal
+        raise HTTPException(
+            status_code=422,
+            detail="Share links last between 1 and 90 days. "
+                   "Choose how many days the link should work.")
     token = make_share(note, payload.days)
     await db.commit()
     return {"url": f"/api/notes/shared/{token}",
@@ -324,7 +339,10 @@ async def shared_note_page(token: str, db: AsyncSession = Depends(get_db)):
         "X-Robots-Tag": "noindex, nofollow, noarchive",
     }
     if note is None:
-        return HTMLResponse("<h1>Link expired or revoked</h1>",
+        return HTMLResponse(
+            "<h1>This link no longer works.</h1>"
+            "<p>It may have expired or been turned off. "
+            "Ask the person who shared it for a new link.</p>",  # P51B114-F
                             status_code=404, headers=headers)
     title = html_lib.escape(note.title)
     body = html_lib.escape(note.body).replace("\n", "<br>")

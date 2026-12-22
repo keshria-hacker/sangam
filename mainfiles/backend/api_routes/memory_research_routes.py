@@ -307,19 +307,22 @@ async def list_note_rows(user=Depends(get_current_user)):
 async def get_note_row(filename: str, user=Depends(get_current_user)):
     note = read_memory_note(filename, owner_id=user.id)
     if note is None:
-        raise HTTPException(status_code=404, detail="Note not found")
+        raise HTTPException(status_code=404, detail="That note could not be found. It may have been deleted.")  # P51B114-F
     return note
 
 
 class NoteIn(BaseModel):
     type: str = "note"
-    title: str
+    title: str | None = None  # P51B114-F plain refusal below
     body: str = ""
     source: str = ""
 
 
 @router.post("/memory/notes", status_code=201)
 async def create_note_row(payload: NoteIn, user=Depends(get_current_user)):
+    if payload.title is None:  # P51B114-F
+        raise HTTPException(status_code=422,
+                            detail="Enter a note title.")
     try:
         return write_memory_note(payload.type, payload.title, payload.body,
                                  source=payload.source, owner_id=user.id)
