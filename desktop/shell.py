@@ -1041,6 +1041,61 @@ def _taskkill_tree(pid: int) -> None:
         )
 
 
+def _valid_port_arg(text: str) -> int:
+    """argparse port type: 1..65535 or a plain refusal.
+
+    P51B99-D (probed frozen): the backend child accepted any int.
+    --port 99999 silently wrapped to 34463 and served forever
+    there (the shell waits on the port it asked for, so first
+    open hung with no plain failure), and --port 0 bound an
+    ephemeral port nobody could find. The shell's own --port
+    already refused both; the child now shares the rule.
+    """
+    try:
+        value = int(text)
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError(
+            f"port must be a number between 1 and 65535, got {text!r}"
+        ) from None
+    if not 1 <= value <= 65535:
+        raise argparse.ArgumentTypeError(
+            f"port must be between 1 and 65535, got {value}")
+    return value
+
+
+def _valid_host_arg(text: str) -> str:
+    """argparse host type: an IP literal only (internal child).
+
+    P51B99-D (probed frozen): --host <hostname> went through DNS
+    and uvicorn tried to bind whatever it resolved to. The shell
+    only ever passes 127.0.0.1 or 0.0.0.0; anything else is a
+    plain refusal, never a DNS surprise.
+    """
+    try:
+        ipaddress.ip_address(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"host must be an IP address like 127.0.0.1, got {text!r}"
+        ) from None
+    return text
+
+
+def _apply_backend_mode_env(host: str, port: int,
+                            env: dict | None = None) -> None:
+    """Truthful desktop identity for the backend child (setdefault).
+
+    P51B99-D (probed frozen): without the shell's env the child
+    banner said "open http://127.0.0.1:8001 in your browser" —
+    wrong port and a browser instruction from the desktop app.
+    The shell's values win; these only fill the gaps.
+    """
+    target = os.environ if env is None else env
+    target.setdefault("SANGAM_DESKTOP", "1")
+    target.setdefault("SANGAM_BOUND_HOST", host)
+    target.setdefault("SANGAM_BOUND_PORT", str(port))
+    target.setdefault("SANGAM_TLS", "0")
+
+
 def run_backend_mode(argv: list[str]) -> int:
     """--sangam-backend: this same program acting as the backend.
 
@@ -1048,9 +1103,12 @@ def run_backend_mode(argv: list[str]) -> int:
     the backend lazily so the shell process itself stays light.
     """
     parser = argparse.ArgumentParser(prog="Sangam backend")
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=PREFERRED_PORT)
+    parser.add_argument("--host", type=_valid_host_arg,
+                        default="127.0.0.1")
+    parser.add_argument("--port", type=_valid_port_arg,
+                        default=PREFERRED_PORT)
     args = parser.parse_args(argv)
+    _apply_backend_mode_env(args.host, args.port)
     import uvicorn  # noqa: PLC0415 - lazy: shell stays light
 
     # Import the app object directly, never by string: PyInstaller's
@@ -4447,14 +4505,10 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
     parser.add_argument(
         "--no-lan", action="store_true", help="this computer only, even if LAN mode is on"
     )
-    def _valid_port(text: str) -> int:
-        # --port 0 bound an ephemeral backend port the shell then
-        # waited on forever; --port 99999 tracebacked in bind.
-        value = int(text)
-        if not (1 <= value <= 65535):
-            raise argparse.ArgumentTypeError(
-                f"port must be between 1 and 65535, got {value}")
-        return value
+    # --port 0 bound an ephemeral backend port the shell then
+    # waited on forever; --port 99999 wrapped (P51B99-D). Shared
+    # with the backend child so both refuse the same way.
+    _valid_port = _valid_port_arg
 
     parser.add_argument(
         "--port",
