@@ -1,14 +1,20 @@
 # Sangam — complete handover
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches
-19–22 (agent F), swarm H, batches 26–126 (agent F)
-at base HEAD `5ae14d9fd` (branch `integration/full-program`,
-4,068 commits, batches 1–125 merged, 4 lanes
-(A/B/C/D, F/G/H/I blocked awaiting owner yes,
-zero edits, retry batch 126) incl. health/ready/
-version/startup plain, chat/voice twins (96
-answered), Settings probe 52/52, build/install
-plain next steps frozen proof and first-load pin
+19–22 (agent F), swarm H, batches 26–127 (agent F)
+at base HEAD `16f541900` (branch `integration/full-program`,
+4,078 commits, batches 1–126 merged, 5 lanes
+(B/C/F/G/H, A/D/I blocked awaiting owner yes,
+zero edits) incl. chat/voice twins (96 answered,
+bua/phupha vocative root), artifacts probe 35/35
+twice, usability probe 46/46, fix-series chunk 8,
+seam 61 passed and first-load pin
+452,667/455,000 (2,333 headroom);
+batch 125 seam was `5ae14d9fd`, 4,068 commits,
+batches 1–125 merged, 4 lanes (A/B/C/D, F/G/H/I
+blocked) incl. health/ready/version/startup
+plain, Settings probe 52/52, build/install plain
+next steps frozen proof, first-load pin
 452,667/455,000 (2,333 headroom, unchanged);
 batch 124 seam was `68c250f0c`, 4,060 commits,
 batches 1–124 merged, all 8 lanes
@@ -199,10 +205,28 @@ deleted from history). No push without his fresh word.
 Delivery, in plain words: the owner's deadline is
 today 2026-12-22 after 21:00 IST. Perfect the
 existing Sangam only; no hardcore new features.
-No ZIP and no push without his fresh word for that
-delivery. Sangam is not claimed perfect and zero
-defects is not claimed — his Windows laptop retest
-is the real proof. Batch 125: 4 lanes (A/B/C/D)
+When he gives his fresh word for that delivery:
+unzip into a fresh folder (not over an old copy),
+run `desktop\build-desktop.bat` and wait for it to
+finish, then run `desktop\install\install-sangam.bat`,
+then press the Windows key, type Sangam, and open
+it — welcome screen first, create the local
+account (or log in if it already exists), then
+chat. No ZIP and no push without his fresh word
+for that delivery. Sangam is not claimed perfect
+and zero defects is not claimed — his Windows
+laptop retest is the real proof. Batch 126: 5
+lanes (B/C/F/G/H) merged, A/D/I blocked awaiting
+owner yes (zero edits); chat/voice twins (96
+answered, bua/phupha vocative root), artifacts
+probe 35/35 twice, usability probe 46/46,
+fix-series chunk 8 (183 passed, 109/269 remain),
+seam 61 passed, tabs 368, journeys 14/14; docs
+1,127 MD 0 duplicates (batch 127-F re-audit at
+base HEAD `16f541900`; 1,128 after batch 127-F
+record), 1,602 test files, first-load
+452,667/455,000 (2,333 headroom).
+Batch 125: 4 lanes (A/B/C/D)
 merged, F/G/H/I blocked awaiting owner yes (zero
 edits, retry batch 126); health/ready/version/
 startup plain with no leak, chat/voice twins (96
