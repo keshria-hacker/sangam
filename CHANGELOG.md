@@ -1,5 +1,6 @@
 # Sangam changelog
 
+- P51B100: REQ-B recheck, ratio/area/age chat, nav focus traps, splash watchdog, bare union import, verification chunk8; all lanes done.
 - P51B99: #98 audited, log/ln chat, frozen port hang fix, ROWS/COLUMNS union, verification chunk7; C blocked.
 - P51B98: #97 names audited, chat/voice twins, chat UI probe, build-script hardening, multi-area INDEX, verification chunk6; all lanes done.
 - P51B97: REQ-A re-audit complete, first-open fixes, verification chunk5; B/D/F blocked.
