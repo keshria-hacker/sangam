@@ -35,7 +35,6 @@ HTTP_JS = (ROOT / "mainfiles/frontend/js/shared"
            / "http.js").read_text()
 COMMON_PY = (ROOT / "mainfiles/backend/api_routes"
              / "common.py").read_text()
-PROBE = (ROOT / "tests/e2e/probe_fix49_e2e.py").read_text()
 
 
 def _run(text):
@@ -105,6 +104,7 @@ def test_plain_422_field_message():
 
 
 def test_probe_covers_journeys():
+    PROBE = (ROOT / "tests/e2e/probe_fix49_e2e.py").read_text()
     for needle in ("J03 first model send", "J04 chat rename",
                    "J05 upload", "J06 instant", "J07 settings",
                    "J08 analyze/research/code", "J09 logout",

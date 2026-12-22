@@ -28,7 +28,6 @@ if str(ROOT / "mainfiles") not in sys.path:
 
 INSTANT_JS = (ROOT / "mainfiles/frontend/js/features/chat"
               / "instant_commands.js").read_text()
-PROBE = (ROOT / "tests/e2e/probe_fix47_e2e.py").read_text()
 
 
 def _run(text):
@@ -126,6 +125,7 @@ def test_tiny_model_code_ask_skips_tool_loop():
 
 
 def test_probe_reuses_browser_session_for_api_legs():
+    PROBE = (ROOT / "tests/e2e/probe_fix47_e2e.py").read_text()
     # FIX46-A root cause: a fresh API login supersedes the one
     # signed-in browser session, so the K18 UI ask died 401
     # pre-provider. The probe must take the browser's own
