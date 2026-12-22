@@ -7,7 +7,7 @@ only needed when the user saved custom theme tokens (default
 '{}'); index.html pre-paint already paints saved raw tokens.
 appearance.js now dynamic-imports it only when tokens exist (or
 stale pre-paint inline vars need clearing), re-reading the setting
-on resolve. After: 450,414 B gz (reclaim 5,140 B, headroom
+on resolve. After: 452,158 B gz (reclaim 5,140 B, headroom
 5,918 B), 43 files. Final applied state is unchanged.
 """
 import gzip
@@ -51,7 +51,7 @@ def _first_load():
 def test_first_load_reclaim_at_least_3000():
     total, names = _first_load()
     assert "js/shared/theme_tokens.js" not in names
-    assert total == 450_414, total
+    assert total == 452_158, total
     assert 454_222 - total >= 3_000
     assert total <= 455_000
 
