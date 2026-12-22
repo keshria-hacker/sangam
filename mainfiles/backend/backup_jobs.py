@@ -96,17 +96,20 @@ def validate_backup_config(config: Any) -> str | None:
     if config is None:
         return None
     if not isinstance(config, dict):
-        return "Backup config must be an object."
+        return ("These backup settings could not be read. "
+                "Open the automation and save it again.")
     destination = config.get("destination", "")
     if destination is not None and not isinstance(destination, str):
-        return "Backup destination must be a folder path string."
+        return "Choose a folder for the backup."
     retention = config.get("retention", DEFAULT_RETENTION)
     if not isinstance(retention, int) or isinstance(retention, bool) \
             or not 1 <= retention <= MAX_RETENTION:
-        return f"Backup retention must be an integer between 1 and {MAX_RETENTION}."
+        return (f"Keep between 1 and {MAX_RETENTION} backups — "
+                "enter a whole number in that range.")
     verify = config.get("verify", True)
     if not isinstance(verify, bool):
-        return "Backup verify must be true or false."
+        return ("Choose yes or no for checking the backup "
+                "after it is made.")
     return None
 
 
