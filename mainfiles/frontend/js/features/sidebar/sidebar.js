@@ -194,6 +194,10 @@ function initSidebarLayout() {
     }
   });
   mobileSidebarLayout.addEventListener('change', () => {
+    // P51B117-C: the profile popup lives outside the sidebar; across
+    // the breakpoint it floated over a closed drawer (or hid with
+    // aria-expanded=true). Close it first so focus lands truthfully.
+    closeProfilePopup();
     const focusInside = elements.sidebar?.contains(document.activeElement);
     closeMobileSidebar();
     if (focusInside && elements.sidebar?.hasAttribute('inert')) {

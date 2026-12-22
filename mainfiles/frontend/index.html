@@ -232,7 +232,7 @@ if (location.protocol === 'file:') {
              Notifications in the palette ("Open notifications"); the
              profile row is the only footer row left. -->
         <button class="profile-section" id="profileSection" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="profilePopup">
-          <span class="profile-avatar" id="profileAvatar">N</span>
+          <span class="profile-avatar" id="profileAvatar" aria-hidden="true">N</span>
           <span class="profile-meta">
             <span class="profile-name" id="profileName">Local account</span>
             <span class="profile-plan" data-i18n="personal_workspace">Personal workspace</span>
@@ -252,7 +252,7 @@ if (location.protocol === 'file:') {
     <div class="profile-popup" id="profilePopup" role="dialog" aria-modal="true" aria-label="Account" data-i18n-aria="account">
     <div class="profile-popup-card">
       <div class="profile-popup-header">
-        <div class="profile-avatar" id="profilePopupAvatar">N</div>
+        <div class="profile-avatar" id="profilePopupAvatar" aria-hidden="true">N</div>
         <div>
           <strong class="profile-popup-name" id="profilePopupName">Local account</strong>
           <span class="profile-popup-email" id="profilePopupEmail">Personal workspace</span>
