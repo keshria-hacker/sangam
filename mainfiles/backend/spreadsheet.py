@@ -1436,6 +1436,23 @@ class _Parser:
             sheet = value[:-1]
             if sheet.startswith("'"):
                 sheet = sheet[1:-1].replace("''", "'")
+            if ":" in sheet:
+                # P51B96-F 3D reference, Excel's quoted span
+                # 'My Sheet:Other Sheet'!A1:B2 (sheet names
+                # themselves never contain ':'). It read
+                # #REF! before; LibreOffice calculates the
+                # unquoted Jan:Mar!A1 form (1101 verified).
+                first, _, second = sheet.partition(":")
+                k2, v2 = self.next()
+                if k2 != "ref" or not first or not second:
+                    raise _CellError("#REF!")
+                end = v2
+                if self.peek() == ("op", ":"):
+                    self.next()
+                    k2, end = self.next()
+                    if k2 != "ref":
+                        raise _CellError("#REF!")
+                return ("range3d", first, second, v2, end)
             kind, value = self.next()
             if kind == "op" and value == "#":
                 # Data!#REF! — a defined name whose cells were
@@ -1445,6 +1462,27 @@ class _Parser:
                 if self.peek() == ("op", "!"):
                     self.next()
                 raise _CellError("#REF!")
+        if sheet is None and kind == "ident":
+            # P51B96-F: Jan:Mar!A1:B2 (LibreOffice-verified
+            # SUM 1101/1170, COUNT 9, reversed Mar:Jan same).
+            # Jan is three letters, so the whole-column
+            # check below claimed it and read #REF!.
+            ahead = self.tokens[self.i:self.i + 3]
+            if len(ahead) == 3 and ahead[0] == ("op", ":") \
+                    and ahead[1][0] == "sheet" \
+                    and ahead[2][0] == "ref":
+                self.next()
+                second = self.next()[1][:-1]
+                if second.startswith("'"):
+                    second = second[1:-1].replace("''", "'")
+                start = self.next()[1]
+                end = start
+                if self.peek() == ("op", ":"):
+                    self.next()
+                    k2, end = self.next()
+                    if k2 != "ref":
+                        raise _CellError("#REF!")
+                return ("range3d", value, second, start, end)
         whole = self._whole_kind(kind, value)
         if whole is not None:
             return self._whole_range(sheet, value, whole)
@@ -1452,12 +1490,46 @@ class _Parser:
             if self.peek() == ("op", "("):  # e.g. LOG10( — a function, not a ref
                 return self.call(value, sheet)
             if self.peek() == ("op", ":"):
+                # P51B96-F: Jan:Mar!A1 — this ref-shaped
+                # token is the first sheet name (Q1:Q2!A1),
+                # not a cell, when a sheet token follows.
+                ahead = self.tokens[self.i:self.i + 3]
+                if sheet is None and len(ahead) == 3 \
+                        and ahead[0] == ("op", ":") \
+                        and ahead[1][0] == "sheet" \
+                        and ahead[2][0] == "ref":
+                    self.next()
+                    second = self.next()[1][:-1]
+                    if second.startswith("'"):
+                        second = second[1:-1].replace("''", "'")
+                    start = self.next()[1]
+                    end = start
+                    if self.peek() == ("op", ":"):
+                        self.next()
+                        k2, end = self.next()
+                        if k2 != "ref":
+                            raise _CellError("#REF!")
+                    return ("range3d", value, second, start, end)
                 self.next()
                 k2, v2 = self.next()
+                sheet2 = None
                 if k2 == "sheet":
+                    sheet2 = v2[:-1]
+                    if sheet2.startswith("'"):
+                        sheet2 = sheet2[1:-1].replace("''", "'")
                     k2, v2 = self.next()
                 if k2 != "ref":
                     raise _CellError("#REF!")
+                if sheet2 is not None and (
+                        sheet is None
+                        or sheet2.lower() != sheet.lower()):
+                    # P51B96-F: Jan!A1:Mar!B2, the form ODS
+                    # import produces ([$Jan.A1:Mar.B2],
+                    # LibreOffice 1170). The second sheet
+                    # was silently dropped, reading only
+                    # Jan's A1:B2. Same-sheet repeats stay
+                    # an ordinary range below.
+                    return ("range3d", sheet, sheet2, value, v2)
                 return ("range", sheet, value, v2)
             if self.peek() == ("op", "#"):
                 # A spill reference (AA1#, P31-OFFICE): the whole
@@ -3826,8 +3898,8 @@ class _Evaluator:
         A syntactic over-approximation, so sheets without array
         formulas never pay for spill scanning."""
         kind = node[0]
-        if kind in ("range", "spill", "name", "apply", "array",
-                    "isect", "union"):
+        if kind in ("range", "range3d", "spill", "name",
+                    "apply", "array", "isect", "union"):
             return True
         if kind == "unary":
             return self._could_spill(node[2])
@@ -4319,6 +4391,35 @@ class _Evaluator:
                 else:
                     values.append(got)
             return _Array(values, len(values), 1)
+        if kind == "range3d":
+            # P51B96-F: every sheet from the first to the
+            # second inclusive (either order, as
+            # LibreOffice), each sheet's rectangle in
+            # row order, flattened like a union. A bare
+            # =Jan:Mar!A1 then reads #VALUE! through
+            # scalar(), as LibreOffice; aggregates walk
+            # all of it. Unknown sheet is #REF!.
+            lo = self.sheet_index(node[1], sheet_idx)
+            hi = self.sheet_index(node[2], sheet_idx)
+            lo, hi = sorted((lo, hi))
+            r1, c1 = parse_ref(node[3])
+            r2, c2 = parse_ref(node[4])
+            r1, r2 = sorted((r1, r2))
+            c1, c2 = sorted((c1, c2))
+            if (hi - lo + 1) * (r2 - r1 + 1) \
+                    * (c2 - c1 + 1) > MAX_RANGE_CELLS:
+                raise _CellError("#VALUE!")
+            values = []
+            for idx in range(lo, hi + 1):
+                for r in range(r1, r2 + 1):
+                    for c in range(c1, c2 + 1):
+                        if self._tolerant:
+                            values.append(self._cell_or_error(
+                                idx, make_ref(r, c)))
+                        else:
+                            values.append(self.cell_value(
+                                idx, make_ref(r, c)))
+            return _Array(values, len(values), 1)
         if kind == "range":
             idx, r1, c1, r2, c2 = self._range_bounds(node, sheet_idx)
             if self._tolerant:
@@ -4754,7 +4855,7 @@ class _Evaluator:
             if isinstance(value, _Lambda):
                 raise _CellError("#CALC!")
             if isinstance(value, list) or arg[0] in (
-                    "ref", "range", "name", "spill"):
+                    "ref", "range", "range3d", "name", "spill"):
                 const = getattr(value, "const", False)
                 items = value if isinstance(value, list) \
                     else [value]
@@ -4791,7 +4892,7 @@ class _Evaluator:
         unchanged."""
         out = []
         for arg in args:
-            if not strict and arg[0] in ("ref", "range",
+            if not strict and arg[0] in ("ref", "range", "range3d",
                                          "name", "spill"):
                 # P51B87-F: COUNT ignores error cells
                 # arriving through a reference (a direct
@@ -4822,7 +4923,7 @@ class _Evaluator:
                     number = _agg_number(item)
                     if number is not None:
                         out.append(number)
-            elif arg[0] in ("ref", "range", "name", "spill"):
+            elif arg[0] in ("ref", "range", "range3d", "name", "spill"):
                 if isinstance(value, _CellError):
                     if strict:
                         raise value
@@ -5012,7 +5113,7 @@ class _Evaluator:
                 # value; a blank cell reference is not.
                 total = 0
                 for arg in args:
-                    if arg[0] in ("ref", "range", "name",
+                    if arg[0] in ("ref", "range", "range3d", "name",
                                   "spill"):
                         # P51B87-F: COUNTA counts error
                         # cells and "" formula cells in a
@@ -5032,7 +5133,7 @@ class _Evaluator:
                         total += sum(
                             1 for v in value
                             if v is not None)
-                    elif arg[0] in ("ref", "range", "name",
+                    elif arg[0] in ("ref", "range", "range3d", "name",
                                     "spill"):
                         total += value is not None
                     else:
@@ -6445,7 +6546,7 @@ class _Evaluator:
         if name == "COUNTBLANK":
             if len(args) != 1:
                 raise _CellError("#VALUE!")
-            if args[0][0] in ("ref", "range", "name",
+            if args[0][0] in ("ref", "range", "range3d", "name",
                               "spill"):
                 # P51B87-F: an error cell is not blank
                 # and does not propagate; a "" formula
@@ -19660,8 +19761,50 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 �
     frames: list[str] = []  # P51B94-F '(' kinds: call|group
     array_depth = 0  # P51B92-F: inside {…} ODF spells
     # columns ';' and rows '|' (LO-verified spelling)
+    def odf_named_ref(name: str, ref: str) -> str:
+        if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name) \
+                and not re.fullmatch(r"[A-Za-z]{1,3}\d{1,7}",
+                                     name):
+            return f"${name}.{ref}"
+        return f"$'{name.replace(chr(39), chr(39) * 2)}'.{ref}"
+
     while i < len(tokens):
         kind, text = tokens[i]
+        # P51B96-F 3D reference: Jan:Mar!A1:B2 and the
+        # quoted span 'My Sheet:Other Sheet'!A1 both spell
+        # [$Jan.A1:$Mar.B2] in ODS (LibreOffice's own
+        # spelling, verified); they exported as broken
+        # Jan:[Mar.A1] / [$'My Sheet:Other Sheet'.A1].
+        span = None
+        if kind in ("ident", "ref") and i + 3 < len(tokens) \
+                and tokens[i + 1] == ("op", ":") \
+                and tokens[i + 2][0] == "sheet" \
+                and tokens[i + 3][0] == "ref":
+            second = tokens[i + 2][1][:-1]
+            if second.startswith("'"):
+                second = second[1:-1].replace("''", "'")
+            span = (text, second, tokens[i + 3][1], i + 4)
+        elif kind == "sheet" and ":" in text \
+                and i + 1 < len(tokens) \
+                and tokens[i + 1][0] == "ref":
+            name = text[:-1]
+            if name.startswith("'"):
+                name = name[1:-1].replace("''", "'")
+            first, _, second = name.partition(":")
+            if first and second:
+                span = (first, second, tokens[i + 1][1], i + 2)
+        if span is not None:
+            first, second, start, nxt = span
+            end = start
+            if nxt + 1 < len(tokens) \
+                    and tokens[nxt] == ("op", ":") \
+                    and tokens[nxt + 1][0] == "ref":
+                end, nxt = tokens[nxt + 1][1], nxt + 2
+            out.append(
+                f"[{odf_named_ref(first, start)}:"
+                f"{odf_named_ref(second, end)}]")
+            i = nxt
+            continue
         sheet = None
         if kind == "sheet" and i + 1 < len(tokens) \
                 and tokens[i + 1][0] in ("ref", "ident", "number",

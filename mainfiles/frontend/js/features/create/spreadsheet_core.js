@@ -1169,6 +1169,25 @@ class Parser {
     if (kind === 'sheet') {
       sheet = text.slice(0, -1);
       if (sheet.startsWith("'")) sheet = sheet.slice(1, -1).replace(/''/g, "'");
+      if (sheet.includes(':')) {
+        // P51B96-F 3D quoted span 'My Sheet:Other
+        // Sheet'!A1:B2, mirroring Python.
+        const [first, second] = sheet.split(/:(.*)/s)
+          .filter((s) => s !== '');
+        const t2 = this.next();
+        if (t2.kind !== 'ref' || !first || !second) {
+          throw new CellError('#REF!');
+        }
+        let end = t2.text;
+        if (this.isOp(':')) {
+          this.next();
+          const t3 = this.next();
+          if (t3.kind !== 'ref') throw new CellError('#REF!');
+          end = t3.text;
+        }
+        return { k: 'range3d', sheet: first, sheet2: second,
+          a: t2.text, b: end };
+      }
       ({ kind, text } = this.next());
       if (kind === 'op' && text === '#') {
         // Data!#REF! (P32-OFFICE): a deleted name target.
@@ -1177,15 +1196,74 @@ class Parser {
         throw new CellError('#REF!');
       }
     }
+    if (sheet === null && kind === 'ident') {
+      // P51B96-F Jan:Mar!A1:B2, mirroring Python (Jan
+      // is three letters; whole-column claimed it).
+      const ahead = this.tokens.slice(this.i, this.i + 3);
+      if (ahead.length === 3 && ahead[0].kind === 'op'
+          && ahead[0].text === ':' && ahead[1].kind === 'sheet'
+          && ahead[2].kind === 'ref') {
+        this.next();
+        let second = this.next().text.slice(0, -1);
+        if (second.startsWith("'")) {
+          second = second.slice(1, -1).replace(/''/g, "'");
+        }
+        const start = this.next().text;
+        let end = start;
+        if (this.isOp(':')) {
+          this.next();
+          const t3 = this.next();
+          if (t3.kind !== 'ref') throw new CellError('#REF!');
+          end = t3.text;
+        }
+        return { k: 'range3d', sheet: text, sheet2: second,
+          a: start, b: end };
+      }
+    }
     const whole = this.wholeKind(kind, text);
     if (whole !== null) return this.wholeRange(sheet, text, whole);
     if (kind === 'ref') {
       if (this.isOp('(')) return this.call(text, sheet);
       if (this.isOp(':')) {
+        const ahead = this.tokens.slice(this.i, this.i + 3);
+        if (sheet === null && ahead.length === 3
+            && ahead[1].kind === 'sheet'
+            && ahead[2].kind === 'ref') {
+          // P51B96-F Q1:Q2!A1 first sheet ref-shaped.
+          this.next();
+          let second = this.next().text.slice(0, -1);
+          if (second.startsWith("'")) {
+            second = second.slice(1, -1).replace(/''/g, "'");
+          }
+          const start = this.next().text;
+          let end = start;
+          if (this.isOp(':')) {
+            this.next();
+            const t3 = this.next();
+            if (t3.kind !== 'ref') throw new CellError('#REF!');
+            end = t3.text;
+          }
+          return { k: 'range3d', sheet: text,
+            sheet2: second, a: start, b: end };
+        }
         this.next();
         let t2 = this.next();
-        if (t2.kind === 'sheet') t2 = this.next();
+        let sheet2 = null;
+        if (t2.kind === 'sheet') {
+          sheet2 = t2.text.slice(0, -1);
+          if (sheet2.startsWith("'")) {
+            sheet2 = sheet2.slice(1, -1).replace(/''/g, "'");
+          }
+          t2 = this.next();
+        }
         if (t2.kind !== 'ref') throw new CellError('#REF!');
+        if (sheet2 !== null && (sheet === null
+            || sheet2.toLowerCase() !== sheet.toLowerCase())) {
+          // P51B96-F Jan!A1:Mar!B2 (ODS import form);
+          // second sheet was silently dropped.
+          return { k: 'range3d', sheet, sheet2,
+            a: text, b: t2.text };
+        }
         return { k: 'range', sheet, a: text, b: t2.text };
       }
       if (this.isOp('#')) { // spill reference AA1# (P31-OFFICE)
@@ -2956,7 +3034,8 @@ class Evaluator {
     return this.applyLambda(value, args, sheetIdx);
   }
   couldSpill(node) {
-    if (['range', 'spill', 'name', 'apply', 'array', 'isect', 'union'].includes(node.k)) return true;
+    if (['range', 'range3d', 'spill', 'name', 'apply', 'array',
+      'isect', 'union'].includes(node.k)) return true;
     if (node.k === 'unary') return this.couldSpill(node.v);
     if (node.k === 'bin') return this.couldSpill(node.l) || this.couldSpill(node.r);
     if (node.k === 'call') {
@@ -3349,6 +3428,39 @@ class Evaluator {
           const got = this.node(part, sheetIdx);
           if (Array.isArray(got)) values.push(...got);
           else values.push(got);
+        }
+        return makeArray(values, values.length, 1);
+      }
+      case 'range3d': {
+        // P51B96-F every sheet first..second inclusive
+        // (either order), flattened like a union,
+        // mirroring Python. Unknown sheet #REF!.
+        let lo = this.sheetIndex(node.sheet, sheetIdx);
+        let hi = this.sheetIndex(node.sheet2, sheetIdx);
+        [lo, hi] = [Math.min(lo, hi), Math.max(lo, hi)];
+        const a = parseRef(node.a); const b = parseRef(node.b);
+        const r1 = Math.min(a.row, b.row);
+        const r2 = Math.max(a.row, b.row);
+        const c1 = Math.min(a.col, b.col);
+        const c2 = Math.max(a.col, b.col);
+        if ((hi - lo + 1) * (r2 - r1 + 1) * (c2 - c1 + 1)
+            > MAX_RANGE_CELLS) throw new CellError('#VALUE!');
+        const values = [];
+        for (let idx = lo; idx <= hi; idx += 1) {
+          for (let r = r1; r <= r2; r += 1) {
+            for (let c = c1; c <= c2; c += 1) {
+              if (this.tolerant) {
+                try {
+                  values.push(this.cellValue(idx, makeRef(r, c)));
+                } catch (err) {
+                  if (!(err instanceof CellError)) throw err;
+                  values.push(err);
+                }
+              } else {
+                values.push(this.cellValue(idx, makeRef(r, c)));
+              }
+            }
+          }
         }
         return makeArray(values, values.length, 1);
       }
@@ -4676,7 +4788,7 @@ class Evaluator {
     if (name === 'COUNTBLANK') {
       if (args.length !== 1) throw new CellError('#VALUE!');
       let values;
-      if (['ref', 'range', 'name', 'spill'].includes(args[0].k)) {
+      if (['ref', 'range', 'range3d', 'name', 'spill'].includes(args[0].k)) {
         // P51B87-F: an error cell is not blank and does
         // not propagate; a "" formula cell still counts.
         this.tolerant += 1;
@@ -10844,7 +10956,7 @@ class Evaluator {
       const value = this.node(arg, sheetIdx);
       if (value instanceof LambdaValue) throw new CellError('#CALC!');
       if (Array.isArray(value)
-          || ['ref', 'range', 'name', 'spill'].includes(arg.k)) {
+          || ['ref', 'range', 'range3d', 'name', 'spill'].includes(arg.k)) {
         const items = Array.isArray(value) ? value : [value];
         for (const item of items) {
           if (item instanceof CellError) throw item;
@@ -10882,7 +10994,7 @@ class Evaluator {
     const out = [];
     for (const arg of args) {
       let value;
-      if (!strict && ['ref', 'range', 'name', 'spill'].includes(arg.k)) {
+      if (!strict && ['ref', 'range', 'range3d', 'name', 'spill'].includes(arg.k)) {
         // P51B87-F: COUNT ignores error cells arriving
         // through a reference; a direct error propagates.
         this.tolerant += 1;
@@ -10911,7 +11023,7 @@ class Evaluator {
           const n = aggNumber(item);
           if (n !== null) out.push(n);
         }
-      } else if (['ref', 'range', 'name', 'spill'].includes(arg.k)) {
+      } else if (['ref', 'range', 'range3d', 'name', 'spill'].includes(arg.k)) {
         if (value instanceof CellError) {
           if (strict) throw value;
           continue;
@@ -11082,7 +11194,7 @@ class Evaluator {
         let total = 0;
         for (const arg of args) {
           let value;
-          if (['ref', 'range', 'name', 'spill'].includes(arg.k)) {
+          if (['ref', 'range', 'range3d', 'name', 'spill'].includes(arg.k)) {
             // P51B87-F: COUNTA counts error cells and ""
             // formula cells in a reference.
             this.tolerant += 1;
@@ -11101,7 +11213,7 @@ class Evaluator {
           if (Array.isArray(value)) {
             total += value.filter(
               (v) => v !== null && v !== undefined).length;
-          } else if (['ref', 'range', 'name', 'spill'].includes(arg.k)) {
+          } else if (['ref', 'range', 'range3d', 'name', 'spill'].includes(arg.k)) {
             total += (value !== null && value !== undefined) ? 1 : 0;
           } else total += 1; // omitted slot counts (P38)
         }
