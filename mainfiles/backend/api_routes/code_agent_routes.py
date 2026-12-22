@@ -1176,7 +1176,7 @@ async def commit_route(payload: CommitIn, user=Depends(get_current_user)):
     from ..code_workspace import commit_paths
     if not payload.confirm:
         raise HTTPException(status_code=422, detail=(
-            "Tick confirm first — committing is an explicit action"))
+            "Tick confirm first — committing is an explicit action."))
     return await run_in_threadpool(
         _ws_call, commit_paths, payload.message, payload.paths)
 
@@ -1203,7 +1203,7 @@ async def pr_create_route(payload: PrCreateIn, user=Depends(get_current_user)):
     from ..code_workspace import pr_create
     if not payload.confirm:
         raise HTTPException(status_code=422, detail=(
-            "Tick confirm first — creating a PR pushes the branch"))
+            "Tick confirm first — creating a PR pushes the branch."))
     return await run_in_threadpool(
         _ws_call, pr_create, payload.title, payload.body, payload.base)
 
@@ -1258,13 +1258,14 @@ async def code_agent_lsp(payload: LspIn, user=Depends(get_current_user)):
             if payload.text is None:
                 raise HTTPException(
                     status_code=422,
-                    detail="format needs the current text")
+                    detail="Write or open the text to tidy first.")
             fn = lambda: code_lsp.format_text(payload.path, payload.text)  # noqa: E731
         else:
             raise HTTPException(status_code=422, detail=(
-                f"Unknown LSP method {payload.method!r}. Use definition, "
-                "references, hover, completion, document-symbols, "
-                "diagnostics, inlay-hints or format."))
+                "Choose what to look up in the code: where it is "
+                "defined, where it is used, help text, "
+                "suggestions, an outline, problems, hints or "
+                "tidying the layout."))
         return await run_in_threadpool(fn)
     except WorkspaceError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

@@ -46,7 +46,7 @@ MAX_PROJECT_SNAPSHOT_BYTES = 32 * 1024 * 1024
 async def _owned_project(db: AsyncSession, project_id: str, user_id: str) -> Project:
     project = await db.scalar(select(Project).where(Project.id == project_id, Project.user_id == user_id))
     if project is None:
-        raise HTTPException(status_code=404, detail="Project not found")
+        raise HTTPException(status_code=404, detail="That project could not be found. It may have been deleted.")
     return project
 
 
@@ -66,12 +66,12 @@ async def _readable_project(db: AsyncSession, project_id: str, user_id: str) -> 
     """
     project = await db.scalar(select(Project).where(Project.id == project_id))
     if project is None:
-        raise HTTPException(status_code=404, detail="Project not found")
+        raise HTTPException(status_code=404, detail="That project could not be found. It may have been deleted.")
     if project.user_id == user_id:
         return project, "owner"
     role = await _member_role(db, project_id, user_id)
     if role is None:
-        raise HTTPException(status_code=404, detail="Project not found")
+        raise HTTPException(status_code=404, detail="That project could not be found. It may have been deleted.")
     return project, role
 
 
@@ -81,7 +81,7 @@ async def lock_owned_project(db: AsyncSession, project_id: str, user_id: str) ->
         Project.id == project_id, Project.user_id == user_id,
     ).values(name=Project.name))
     if owned.rowcount != 1:
-        raise HTTPException(status_code=404, detail="Project not found")
+        raise HTTPException(status_code=404, detail="That project could not be found. It may have been deleted.")
 
 
 async def read_project_excerpt(db: AsyncSession, source: ProjectSourceIn, user_id: str) -> dict[str, str]:
@@ -181,4 +181,4 @@ async def lock_project_row(db: AsyncSession, project_id: str) -> None:
         Project.id == project_id,
     ).values(name=Project.name))
     if locked.rowcount != 1:
-        raise HTTPException(status_code=404, detail="Project not found")
+        raise HTTPException(status_code=404, detail="That project could not be found. It may have been deleted.")

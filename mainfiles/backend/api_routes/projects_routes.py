@@ -68,7 +68,6 @@ from ..schemas import (
     MAX_PROJECT_PLAN_ITEMS,
     ProjectPlanId,
     ProjectPlanIn,
-    ProjectSourceKind,
     ProjectSourceSettingsIn,
 )
 from ..transcript import serialise_transcript_message
@@ -146,8 +145,9 @@ def _check_expected_include(current: bool,
             and payload.expected_include != current:
         raise HTTPException(
             status_code=409,
-            detail="This source's project membership has "
-                   "changed — reload before toggling it.")
+            detail="Whether this source is in the project "
+                   "has changed. Load the project again "
+                   "before changing it.")
 
 
 class ProjectMemberIn(KeyedIn):
@@ -257,7 +257,7 @@ class PortableWebpage(PortableFile):
     def validate_web_url(cls, value: str) -> str:
         parsed = urlsplit(value)
         if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username is not None:
-            raise ValueError("Use an HTTP or HTTPS webpage address without credentials.")
+            raise ValueError("Use a web page address that starts with http or https and has no password in it.")
         return value
 
 
@@ -269,7 +269,7 @@ class PortablePlanItem(ProjectPlanIn):
     @model_validator(mode="after")
     def validate_completion(self):
         if (self.state == "done") != (self.completed_at is not None):
-            raise ValueError("A completed plan item requires a completion time.")
+            raise ValueError("A finished plan item needs the time it was finished.")
         return self
 
 
@@ -285,12 +285,12 @@ class PortableProject(ProjectSnapshot):
     def validate_plan(self):
         items = {item.id: item for item in self.plan}
         if len(items) != len(self.plan):
-            raise ValueError("Project plan item identifiers must be unique.")
+            raise ValueError("Two plan items in this backup are the same. Export the project again.")
         for item in self.plan:
             if item.milestone_id:
                 parent = items.get(item.milestone_id)
                 if item.kind != "task" or parent is None or parent.kind != "milestone":
-                    raise ValueError("A task must reference a milestone in this project snapshot.")
+                    raise ValueError("A plan task in this backup points to a milestone that is not in the backup.")
         return self
 
     def source_bytes(self) -> int:
@@ -326,7 +326,7 @@ async def _portable_plan(db: AsyncSession, project_id: str) -> list[dict]:
         "completed_at": item.completed_at.replace(tzinfo=UTC).isoformat() if item.completed_at else None,
     } for item in items]
     if len(plan) > MAX_PROJECT_PLAN_ITEMS:
-        raise HTTPException(status_code=413, detail="Project plan exceeds 500 items.")
+        raise HTTPException(status_code=413, detail="This project plan is too large to export. It can hold up to 500 items.")
     return plan
 
 
@@ -486,11 +486,11 @@ async def _portable_sources(db: AsyncSession, queries):
         source = query.order_by(None).subquery()
         source_bytes += (await db.scalar(select(func.sum(func.length(cast(source.c.content, LargeBinary)))))) or 0
     if source_bytes > MAX_SOURCE_TEXT_BYTES:
-        raise HTTPException(status_code=413, detail="Saved source text exceeds 4 MiB. Export without source text.")
+        raise HTTPException(status_code=413, detail="The saved text in this project is too large to export in one file. Export without the saved text, or remove some sources first.")
     groups = await _read_source_manifest(db, queries)
     if sum(len(row["content"].encode("utf-8")) for rows in groups.values()
            for row in rows if row["content"] is not None) > MAX_SOURCE_TEXT_BYTES:
-        raise HTTPException(status_code=413, detail="Saved source text exceeds the export limit.")
+        raise HTTPException(status_code=413, detail="The saved text in this project is too large to export in one file. Remove some sources first.")
     return groups
 
 
@@ -499,7 +499,7 @@ async def _read_source_manifest(db: AsyncSession, queries):
     for kind, query in queries.items():
         rows = (await db.execute(query.limit(MAX_LINKED_SOURCES + 1))).mappings().all()
         if len(rows) > MAX_LINKED_SOURCES:
-            raise HTTPException(status_code=413, detail=f"Project export supports up to 1000 linked {kind}.")
+            raise HTTPException(status_code=413, detail="This project has too many linked sources to export in one file. Remove some sources first.")
         groups[kind] = [dict(row) for row in rows]
     return groups
 
@@ -523,7 +523,9 @@ def _apply_project_input(project: Project, payload: ProjectIn) -> None:
 
 
 @router.get("/projects")
-async def list_projects(archived: bool = False, shared: bool = False, q: str = Query(default="", max_length=200), db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+async def list_projects(archived: bool = False, shared: bool = False, q: str = "", db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    if len(q) > 200:  # P51B115-F: plain, no field-name jargon
+        raise HTTPException(status_code=422, detail="That search is too long. Use a shorter search.")
     # P15-CAPABILITY: q searches name + instructions (case-insensitive,
     # wildcards literal) — the project list had no search at all, so a
     # long list meant scrolling. Archived/shared scoping is unchanged.
@@ -630,30 +632,33 @@ async def import_project(request: Request, db: AsyncSession = Depends(get_db), u
     data = bytearray()
     async for chunk in request.stream():
         if len(data) + len(chunk) > MAX_PROJECT_SNAPSHOT_BYTES:
-            raise HTTPException(status_code=413, detail="Project snapshot exceeds 32 MiB.")
+            raise HTTPException(status_code=413, detail="That project file is too large to use here.")
         data.extend(chunk)
     try:
         snapshot = _IMPORT_SCHEMA.validate_json(data)
     except ValidationError as error:
-        raise HTTPException(status_code=422, detail="Choose a valid Sangam project snapshot (version 1 or 2).") from error
+        raise HTTPException(status_code=422, detail="That file is not a Sangam project backup. Choose a project file exported from Sangam.") from error
 
     message_count = sum(len(chat.messages) for chat in snapshot.conversations)
     text_size = sum(len(message.content) for chat in snapshot.conversations for message in chat.messages)
     if message_count > MAX_PROJECT_MESSAGES or text_size > MAX_PROJECT_TRANSCRIPT_CHARS:
-        raise HTTPException(status_code=413, detail="Project snapshot exceeds the transcript size limit.")
+        raise HTTPException(status_code=413, detail="That project backup holds too many conversations to import here.")
     if isinstance(snapshot, PortableProject) and snapshot.source_bytes() > MAX_SOURCE_TEXT_BYTES:
-        raise HTTPException(status_code=413, detail="Project snapshot exceeds the saved source text limit.")
+        raise HTTPException(status_code=413, detail="That project backup holds too much saved text to import here.")
     if not snapshot.project.name.strip():
         raise HTTPException(status_code=422, detail="Enter a project name.")
     from backend.run_guardrails import clean_client_idempotency_key
 
     raw_key = request.headers.get("x-idempotency-key")
     if raw_key is not None and len(raw_key) > 128:
-        raise HTTPException(status_code=422, detail="Idempotency key is too long.")
+        raise HTTPException(status_code=422, detail="That import could not be started. Try importing the file again.")
     try:
         key = clean_client_idempotency_key(raw_key)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        # P51B115-F: never echo the internal key rule.
+        raise HTTPException(status_code=422, detail=(
+            "That import could not be started. Try importing "
+            "the file again.")) from exc
     shown_once: dict = {}
 
     async def _produce():
@@ -675,7 +680,7 @@ async def import_project(request: Request, db: AsyncSession = Depends(get_db), u
             raise PreEffectRefusal(plain[0], (
                 "Sangam could not finish this import because its "
                 "database could not save just now. Nothing from "
-                "this project snapshot was saved. Wait a few "
+                "this project backup was saved. Wait a few "
                 "seconds, then import the same file again.")) from exc
 
     return await run_create_once(
@@ -819,7 +824,7 @@ async def list_project_tasks(project_id: str, limit: int = 100, offset: int = 0,
     # lists (this one was unbounded).
     if offset < 0:
         raise HTTPException(status_code=422,
-                            detail="offset must not be negative")
+                            detail="That page of tasks does not exist. Start from the first page.")
     offset = min(offset, 100_000_000)  # FIX30-BACKEND: SQLite overflow
     limit = max(1, min(limit, 200))
     project, role = await _readable_project(db, project_id, user.id)
@@ -873,8 +878,9 @@ async def create_project_task(project_id: str, payload: ProjectTaskIn,
                   "canceled": "cancelled"}.get(status, status)
         if status not in TASK_STATUSES:
             raise PreEffectRefusal(
-                422, f"Unknown task status: {payload.status}. "
-                     f"Use one of: {', '.join(TASK_STATUSES)}.")
+                422, "Choose where this task stands: waiting "
+                     "to start, to do, in progress, being "
+                     "checked, blocked, done or cancelled.")
         if not payload.title.strip():
             raise PreEffectRefusal(422, "Enter a task title.")
         # FIX16: priority was unvalidated here and on the goal/task
@@ -885,7 +891,8 @@ async def create_project_task(project_id: str, payload: ProjectTaskIn,
                     "minor": "low"}.get(priority, priority)
         if priority not in TASK_PRIORITIES:
             raise PreEffectRefusal(
-                422, "Task priority must be low, medium or high.")
+                422, "Choose how important this task is: "
+                     "low, medium or high.")
         row = Task(id=_new_task_id_base("task"), user_id=user.id,
                    project_id=project_id,
                    title=payload.title.strip(),
@@ -908,7 +915,7 @@ async def create_project_task(project_id: str, payload: ProjectTaskIn,
 @router.get("/projects/{project_id}/search")
 async def search_project(
     project_id: str,
-    q: str = Query(min_length=1, max_length=200),
+    q: str = "",
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -916,6 +923,8 @@ async def search_project(
     # as the project owner (identical for the owner).
     project, _role = await _readable_project(db, project_id, user.id)
     owner_id = project.user_id
+    if len(q) > 200:  # P51B115-F: plain, no field-name jargon
+        raise HTTPException(status_code=422, detail="That search is too long. Use a shorter search.")
     term = q.strip()
     if not term:
         raise HTTPException(status_code=422, detail="Enter a search term.")
@@ -1054,20 +1063,26 @@ async def add_project_member(project_id: str, payload: ProjectMemberIn,
             await lock_owned_project(db, project_id, user.id)
         except HTTPException as exc:
             raise PreEffectRefusal(exc.status_code, exc.detail) from exc
-        role = (payload.role or "viewer").strip().lower()
+        role = " ".join(
+            (payload.role or "viewer").strip().lower().split())
+        # P51B115-F: plain words for what the person may do.
+        role = {"can view": "viewer", "view only": "viewer",
+                "can edit": "editor"}.get(role, role)
         if role not in PROJECT_MEMBER_ROLES:
-            raise PreEffectRefusal(422, "role must be viewer or editor")
+            raise PreEffectRefusal(
+                422, "Choose what this person may do: view "
+                     "the project, or edit it.")
         target = await db.scalar(select(User).where(
             User.username == payload.username.strip()))
         if target is None:
-            raise PreEffectRefusal(404, "User not found")
+            raise PreEffectRefusal(404, "That account could not be found. Check the name and try again.")
         if target.id == user.id:
             raise PreEffectRefusal(
-                409, "The project owner already has full access")
+                409, "The project owner already has full access.")
         existing = await db.get(ProjectMember, (project_id, target.id))
         if existing is not None:
             raise PreEffectRefusal(
-                409, "That account is already a member")
+                409, "That account is already a member of this project.")
         member = ProjectMember(project_id=project_id, user_id=target.id,
                                role=role, granted_by=user.id)
         db.add(member)
@@ -1095,16 +1110,16 @@ async def remove_project_member(project_id: str, member_user_id: str,
     request; there are no cached grants."""
     project = await db.scalar(select(Project).where(Project.id == project_id))
     if project is None:
-        raise HTTPException(status_code=404, detail="Project not found")
+        raise HTTPException(status_code=404, detail="That project could not be found. It may have been deleted.")
     if project.user_id != user.id and member_user_id != user.id:
         # Not the owner and not leaving: members cannot remove others.
         # (A non-member gets the same 404 as a missing project.)
         if await _member_role(db, project_id, user.id) is None:
-            raise HTTPException(status_code=404, detail="Project not found")
-        raise HTTPException(status_code=403, detail="Only the project owner can remove members")
+            raise HTTPException(status_code=404, detail="That project could not be found. It may have been deleted.")
+        raise HTTPException(status_code=403, detail="Only the project owner can remove members.")
     member = await db.get(ProjectMember, (project.id, member_user_id))
     if member is None:
-        raise HTTPException(status_code=404, detail="Member not found")
+        raise HTTPException(status_code=404, detail="That member could not be found. They may have already left this project.")
     await db.delete(member)
     await db.commit()
     return {"ok": True}
@@ -1122,7 +1137,7 @@ async def set_project_archive(
                                .values(archived_at=archived_at).returning(Project))
     project = updated.scalar_one_or_none()
     if project is None:
-        raise HTTPException(status_code=404, detail="Project not found")
+        raise HTTPException(status_code=404, detail="That project could not be found. It may have been deleted.")
     data = _project_settings(project)
     await db.commit()
     return JSONResponse(data, headers={"Cache-Control": "no-store"})
@@ -1186,7 +1201,7 @@ async def export_project(project_id: str, include_source_text: bool = False,
         Chat.project_id == project_id
     ).order_by(Chat.updated_at.desc(), Chat.id).limit(MAX_PROJECT_CONVERSATIONS + 1))).mappings().all()
     if len(chats) > MAX_PROJECT_CONVERSATIONS:
-        raise HTTPException(status_code=413, detail="Project export supports up to 100 conversations.")
+        raise HTTPException(status_code=413, detail="This project has too many conversations to export in one file. It can hold up to 100 conversations in one export.")
     # REF-11 (D-REF-11-A7): the transcript columns are the shared
     # serialiser's input — the same message serialises identically
     # here and in chat export. The caps still run on content only.
@@ -1199,12 +1214,12 @@ async def export_project(project_id: str, include_source_text: bool = False,
     scope = message_scope.subquery()
     count, size = (await db.execute(select(func.count(), func.sum(func.length(scope.c.content))))).one()
     if count > MAX_PROJECT_MESSAGES or (size or 0) > MAX_PROJECT_TRANSCRIPT_CHARS:
-        raise HTTPException(status_code=413, detail="Project export exceeds the transcript size limit.")
+        raise HTTPException(status_code=413, detail="This project holds too much conversation text to export in one file.")
     messages = (await db.execute(
         message_scope.order_by(Message.created_at, Message.id).limit(MAX_PROJECT_MESSAGES + 1)
     )).mappings().all()
     if len(messages) > MAX_PROJECT_MESSAGES or sum(len(row.content) for row in messages) > MAX_PROJECT_TRANSCRIPT_CHARS:
-        raise HTTPException(status_code=413, detail="Project export exceeds the transcript size limit.")
+        raise HTTPException(status_code=413, detail="This project holds too much conversation text to export in one file.")
     by_chat: dict[str, list[dict]] = {}
     for message in messages:
         by_chat.setdefault(message.chat_id, []).append(serialise_transcript_message(message))
@@ -1266,7 +1281,7 @@ async def export_project(project_id: str, include_source_text: bool = False,
         **sources,
     }, headers={"Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="sangam-project-{project.id}.json"'})
     if len(response.body) > MAX_PROJECT_SNAPSHOT_BYTES:
-        raise HTTPException(status_code=413, detail="Project snapshot exceeds 32 MiB.")
+        raise HTTPException(status_code=413, detail="That project file is too large to use here.")
     return response
 
 
@@ -1274,7 +1289,7 @@ class PackToChatIn(KeyedIn):
     """P3-50 "Copy to chat": pack the project and attach the pack as the
     context of a new chat in the project."""
 
-    format: str = Field(default="markdown", pattern="^(markdown|xml)$")
+    format: str = Field(default="markdown", max_length=40)
     model: str | None = Field(default=None, max_length=200)
     include: str | None = Field(default=None, max_length=2000)
     ignore: str | None = Field(default=None, max_length=2000)
@@ -1287,6 +1302,17 @@ def _parse_glob_param(value: str | None) -> list[str]:
     if not value:
         return []
     return [part.strip() for part in value.split(",") if part.strip()]
+
+
+def _plain_pack_format(value: str) -> str:
+    """P51B115-F: plain format words; refusal in words."""
+    word = " ".join((value or "").strip().lower().split())
+    word = {"md": "markdown", "plain text": "markdown",
+            "text": "markdown"}.get(word, word)
+    if word not in ("markdown", "xml"):
+        raise HTTPException(status_code=422, detail=(
+            "Choose the packed copy format: Markdown or XML."))
+    return word
 
 
 async def _pack_project_bundle(  # noqa: PLR0913 — one shared packer: db + project + the four pack options
@@ -1349,8 +1375,15 @@ async def _pack_project_bundle(  # noqa: PLR0913 — one shared packer: db + pro
             max_tokens_per_part=max_tokens_per_part,
         )
     except PackSecretsError as exc:
+        # P51B115-F: plain message; the named files stay in
+        # the structured list the page already reads.
         raise HTTPException(status_code=422, detail={
-            "error": str(exc), "secret_files": exc.files,
+            "error": "Some files in this project may hold "
+                     "passwords or keys, so the packed copy "
+                     "was not made. Remove those files from "
+                     "the project, or pack without stopping "
+                     "for them.",
+            "secret_files": exc.files,
         }) from exc
 
 
@@ -1379,7 +1412,7 @@ async def pack_project_preview(  # noqa: PLR0913, PLR0917 — FastAPI route: pat
 
 @router.get("/projects/{project_id}/pack")
 async def pack_project(  # noqa: PLR0913, PLR0917 — FastAPI route: path + query + deps
-    project_id: str, format: str = Query("markdown", pattern="^(markdown|xml)$"),
+    project_id: str, format: str = Query("markdown", max_length=40),
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
     include: str | None = Query(default=None, max_length=2000),
     ignore: str | None = Query(default=None, max_length=2000),
@@ -1392,6 +1425,7 @@ async def pack_project(  # noqa: PLR0913, PLR0917 — FastAPI route: path + quer
     projects split into parts (100,000 tokens each by default): pass
     ``?part=N`` to download one part; without it a multi-part pack
     answers 409 with the part list instead of silently truncating."""
+    format = _plain_pack_format(format)
     project, _role = await _readable_project(db, project_id, user.id)
     bundle = await _pack_project_bundle(
         db, project, include_patterns=_parse_glob_param(include),
@@ -1402,7 +1436,7 @@ async def pack_project(  # noqa: PLR0913, PLR0917 — FastAPI route: path + quer
     part_count = bundle["part_count"]
     if part_count > 1 and part is None:
         raise HTTPException(status_code=409, detail={
-            "error": f"Pack splits into {part_count} parts; download one with ?part=N.",
+            "error": f"This packed project is split into {part_count} parts. Choose one part to download.",
             "parts": [
                 {"part": p["part"], "file_count": p["file_count"],
                  "total_tokens": p["total_tokens"]}
@@ -1411,11 +1445,11 @@ async def pack_project(  # noqa: PLR0913, PLR0917 — FastAPI route: path + quer
         })
     if part is not None and part > part_count:
         raise HTTPException(
-            status_code=422, detail=f"Part {part} does not exist; the pack has {part_count} part(s).")
+            status_code=422, detail="That part of the packed project does not exist. Choose a part that is listed.")
     chosen = bundle["parts"][(part or 1) - 1]
     text = chosen["text_markdown"] if format == "markdown" else chosen["text_xml"]
     if len(text.encode("utf-8")) > MAX_PROJECT_SNAPSHOT_BYTES:
-        raise HTTPException(status_code=413, detail="Packed project exceeds 32 MiB.")
+        raise HTTPException(status_code=413, detail="This packed project is too large to download in one file.")
     suffix = "md" if format == "markdown" else "xml"
     media = "text/markdown" if format == "markdown" else "application/xml"
     part_suffix = f"-part{chosen['part']}-of-{part_count}" if part_count > 1 else ""
@@ -1450,6 +1484,7 @@ async def pack_project_to_chat(  # noqa: PLR0913, PLR0917 — FastAPI route: pat
     project lock, then creates the chat. No model spend happens
     here — the spend is the later chat turn, already gated — so
     no budget reservation is taken."""
+    payload.format = _plain_pack_format(payload.format)
     project = await _owned_project(db, project_id, user.id)
     if project.archived_at is not None:
         raise HTTPException(status_code=409, detail="Restore this project before starting a conversation.")
@@ -1458,7 +1493,7 @@ async def pack_project_to_chat(  # noqa: PLR0913, PLR0917 — FastAPI route: pat
         raise HTTPException(status_code=400, detail="Choose a model first.")
     model_info = get_catalog_model(model_id) or llm._resolve_model(model_id)
     if not model_info:
-        raise HTTPException(status_code=400, detail=f"Unknown model: {model_id}")
+        raise HTTPException(status_code=400, detail="That model is not available. Choose a model and try again.")
     bundle = await _pack_project_bundle(
         db, project, include_patterns=_parse_glob_param(payload.include),
         ignore_patterns=_parse_glob_param(payload.ignore),
@@ -1532,12 +1567,22 @@ async def pack_project_to_chat(  # noqa: PLR0913, PLR0917 — FastAPI route: pat
 @router.put("/projects/{project_id}/source-settings/{kind}/{source_id}")
 async def update_source_settings(
     project_id: ProjectPlanId,
-    kind: ProjectSourceKind,
+    kind: str,
     source_id: Annotated[str, Path(min_length=1, max_length=32)],
     payload: ProjectSourceSettingsPutIn,
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
+    # P51B115-F: plain source words ("web page", "file").
+    kind = {"file": "files", "document": "documents",
+            "note": "notes", "web page": "webpages",
+            "webpage": "webpages", "page": "webpages"}.get(
+                " ".join(kind.strip().lower().split()),
+                " ".join(kind.strip().lower().split()))
+    if kind not in _SOURCE_LINKS:
+        raise HTTPException(status_code=422, detail=(
+            "Choose what kind of source this is: a file, a "
+            "document, a note or a web page."))
     await lock_owned_project(db, project_id, user.id)
     link, identifier = _SOURCE_LINKS[kind]
     values = {"source_priority": payload.source_priority,
@@ -1560,8 +1605,8 @@ async def update_source_settings(
             raise HTTPException(status_code=404, detail="This source is no longer linked to the project.")
         raise HTTPException(
             status_code=409,
-            detail="These source settings have changed — "
-                   "reload before saving.")
+            detail="These source settings have changed. "
+                   "Load the project again before saving.")
     await db.commit()
     return values
 
@@ -1582,7 +1627,7 @@ async def set_project_chat(project_id: str, chat_id: str, payload: ProjectMember
         statement = statement.where(Chat.project_id == project_id)
     result = await db.execute(statement.values(project_id=project_id if payload.include else None, updated_at=Chat.updated_at))
     if not result.rowcount and (payload.include or await db.scalar(select(Chat.id).where(*scope)) is None):
-        raise HTTPException(status_code=404, detail="Conversation not found")
+        raise HTTPException(status_code=404, detail="That conversation could not be found. It may have been deleted.")
     if result.rowcount:
         from_project = ChatShare.project_id != project_id if payload.include else ChatShare.project_id == project_id
         await db.execute(delete(ChatShare).where(ChatShare.chat_id == chat_id, from_project))
@@ -1617,10 +1662,12 @@ async def save_project_reply(project_id: str, chat_id: str, message_id: str,
 @router.get("/projects/{project_id}/webpage-options")
 async def project_webpage_options(
     project_id: str,
-    q: str = Query(default="", max_length=150),
+    q: str = "",
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
+    if len(q) > 150:  # P51B115-F: plain, no field-name jargon
+        raise HTTPException(status_code=422, detail="That search is too long. Use a shorter search.")
     await _owned_project(db, project_id, user.id)
     linked = select(ProjectWebpage.source_id).where(ProjectWebpage.project_id == project_id)
     query = _owned_webpages(user.id).where(NotebookSource.id.not_in(linked))
@@ -1647,7 +1694,7 @@ async def set_project_webpage(
     await lock_owned_project(db, project_id, user.id)
     source = await db.scalar(_owned_webpages(user.id).where(NotebookSource.id == source_id))
     if not source:
-        raise HTTPException(status_code=404, detail="Saved webpage not found")
+        raise HTTPException(status_code=404, detail="That saved webpage could not be found. It may have been deleted.")
     if payload.expected_include is not None:
         _check_expected_include(await db.scalar(select(
             ProjectWebpage.source_id).where(
@@ -1669,10 +1716,12 @@ async def set_project_webpage(
 @router.get("/projects/{project_id}/note-options")
 async def project_note_options(
     project_id: str,
-    q: str = Query(default="", max_length=150),
+    q: str = "",
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
+    if len(q) > 150:  # P51B115-F: plain, no field-name jargon
+        raise HTTPException(status_code=422, detail="That search is too long. Use a shorter search.")
     await _owned_project(db, project_id, user.id)
     linked = select(ProjectNote.note_id).where(ProjectNote.project_id == project_id)
     query = _owned_note_summaries(user.id).where(NotebookNote.id.not_in(linked))
@@ -1696,7 +1745,7 @@ async def set_project_note(
     await lock_owned_project(db, project_id, user.id)
     note = await db.scalar(_owned_note_summaries(user.id).where(NotebookNote.id == note_id))
     if not note:
-        raise HTTPException(status_code=404, detail="Notebook note not found")
+        raise HTTPException(status_code=404, detail="That notebook note could not be found. It may have been deleted.")
     if payload.expected_include is not None:
         _check_expected_include(await db.scalar(select(
             ProjectNote.note_id).where(
@@ -1727,7 +1776,7 @@ async def set_project_document(
         Artifact.id == artifact_id, Artifact.user_id == user.id, Artifact.type == "doc"
     ))
     if not artifact:
-        raise HTTPException(status_code=404, detail="Saved document not found")
+        raise HTTPException(status_code=404, detail="That saved document could not be found. It may have been deleted.")
     if payload.expected_include is not None:
         _check_expected_include(await db.scalar(select(
             ProjectDocument.artifact_id).where(
@@ -1753,7 +1802,7 @@ async def set_project_file(project_id: str, file_id: str, payload: ProjectMember
     if await db.scalar(select(UploadedFile.id).where(
         UploadedFile.id == file_id, UploadedFile.visible_to(user.id),
     )) is None:
-        raise HTTPException(status_code=404, detail="Uploaded file not found")
+        raise HTTPException(status_code=404, detail="That uploaded file could not be found. It may have been deleted.")
     if payload.expected_include is not None:
         _check_expected_include(await db.scalar(select(
             ProjectFile.file_id).where(

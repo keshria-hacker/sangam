@@ -83,6 +83,24 @@ class ProjectSourceSettingsIn(BaseModel):
     source_priority: Literal["preferred", "normal", "low"] = "normal"
     source_trusted: StrictBool = False  # FIX48-B
 
+    @field_validator("source_priority", mode="before")
+    @classmethod
+    def _plain_priority(cls, value):
+        # P51B115-F: plain words ("important", "less
+        # important") mean the stored choices; anything else
+        # is refused in words, never echoing the typed value.
+        if isinstance(value, str):
+            word = " ".join(value.strip().lower().split())
+            value = {"important": "preferred",
+                     "high": "preferred",
+                     "usual": "normal",
+                     "less important": "low"}.get(word, word)
+        if value not in ("preferred", "normal", "low"):
+            raise ValueError(
+                "Choose how much this source matters: "
+                "preferred, normal or low.")
+        return value
+
 
 class ProjectSourceIn(BaseModel):
     project_id: str = Field(min_length=1, max_length=32)
@@ -102,6 +120,39 @@ class ProjectPlanIn(BaseModel):
     state: Literal["todo", "in_progress", "done"] = "todo"
     checkpoint: str = Field(default="", max_length=2000)
     milestone_id: ProjectPlanId | None = None
+
+    @field_validator("kind", mode="before")
+    @classmethod
+    def _plain_kind(cls, value):
+        # P51B115-F: the plan page's own words ("to-do" for a
+        # task) are accepted; refusals name the choices in
+        # words and never echo the typed value.
+        if isinstance(value, str):
+            word = " ".join(value.strip().lower().split())
+            value = {"to-do": "task", "to do": "task"}.get(
+                word, word)
+        if value not in ("task", "milestone"):
+            raise ValueError(
+                "Choose what to add to the plan: a task or "
+                "a milestone.")
+        return value
+
+    @field_validator("state", mode="before")
+    @classmethod
+    def _plain_state(cls, value):
+        # P51B115-F: the plan page labels ("To do",
+        # "In progress", "Done") are accepted as typed.
+        if isinstance(value, str):
+            word = " ".join(value.strip().lower().split())
+            value = {"to do": "todo", "to-do": "todo",
+                     "in progress": "in_progress",
+                     "completed": "done",
+                     "finished": "done"}.get(word, word)
+        if value not in ("todo", "in_progress", "done"):
+            raise ValueError(
+                "Choose where this plan item stands: to do, "
+                "in progress or done.")
+        return value
 
 
 class ChatStreamRequest(BaseModel):
