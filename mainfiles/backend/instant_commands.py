@@ -1319,8 +1319,10 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
     # baantna among doston/logo. Numbers only, strict shapes;
     # look-alike prose still routes onward.
     parity = re.fullmatch(
+        # P51B99-B: bare "47 sam hai" / "47 even hai" fell
+        # through while "47 visham hai kya" answered.
         r"(.+?)\s+(sam|visham|even|odd)"
-        r"(?:\s+(?:sankhya|number))?(?:\s+hai\s+kya)?", low)
+        r"(?:\s+(?:sankhya|number))?(?:\s+hai(?:\s+kya)?)?", low)
     if parity:
         value = _number_value(parity.group(1))
         if value is not None and float(value).is_integer() \
@@ -2400,6 +2402,13 @@ def _parse_square_root(low: str) -> dict[str, Any] | None:
         r"(?:calculate|compute|what is|what's)?\s*(?:the\s+)?"
         r"(?:square root|sqrt|vargmool|vargmul)(?: of)?\s+(.+)", low)
     if not match:
+        # P51B99-B: dictation lands "√900" (vargmool + Hindi
+        # number) and typed "√144 kitna" fell through — the
+        # symbol the voice path itself produces was unreadable
+        # in chat. Same for the ka form below.
+        match = re.fullmatch(
+            r"√\s*(.+?)(?:\s+kitna(?:\s+(?:hai|hoga))?)?", low)
+    if not match:
         # FIX45-B: "144 ka square root" fell through.
         match = re.fullmatch(
             r"(.+?)\s+ka\s+(?:square root|sqrt|vargmool|vargmul)", low)
@@ -2568,9 +2577,17 @@ def _parse_root_and_parts(low: str) -> dict[str, Any] | None:
     fifty'), so a no-model/voice user got no answer to plain
     everyday maths — same class as FIX15 square root. Strict
     whole-message shapes; look-alikes still fall through."""
+    # P51B99-B: "cube root 27" (no of; sqrt twin answered),
+    # "ghanmool 27" / "27 ka ghanmool" / "27 ka cube root"
+    # (vargmool twins answered) and dictated "∛27" fell
+    # through. Kitna tail adds no value.
     match = re.fullmatch(
         r"(?:calculate|compute|what is|what's)?\s*(?:the\s+)?"
-        r"cube root of\s+(.+)", low)
+        r"(?:cube root|ghanmool|ghanmul)(?: of)?\s+(.+?)"
+        r"(?:\s+kitna(?:\s+(?:hai|hoga))?)?", low) or re.fullmatch(
+        r"∛\s*(.+?)(?:\s+kitna(?:\s+(?:hai|hoga))?)?", low) \
+        or re.fullmatch(
+            r"(.+?)\s+ka\s+(?:cube root|ghanmool|ghanmul)", low)
     if match:
         value = _number_value(match.group(1))
         if value is not None:
@@ -2578,13 +2595,23 @@ def _parse_root_and_parts(low: str) -> dict[str, Any] | None:
         return None
     # FIX25-E2E: "cube of 3" and the bare forms "12 squared" /
     # "3 cubed" fell through (only "what is 12 squared" worked).
+    # P51B99-B: prefix "varg 12" / "ghan 3" (ka twins answered)
+    # and dictated/typed "12²" / "3³" fell through.
     match = re.fullmatch(
         r"(?:calculate|compute|what is|what's)?\s*(?:the\s+)?"
-        r"(square|cube) of\s+(.+)", low)
+        r"(square|cube) of\s+(.+)", low) or re.fullmatch(
+        r"(varg|ghan)\s+(.+?)"
+        r"(?:\s+kitna(?:\s+(?:hai|hoga))?)?", low) or re.fullmatch(
+        r"(.+?)(²|³)(?:\s+kitna(?:\s+(?:hai|hoga))?)?", low)
     if match:
-        value = _number_value(match.group(2))
+        _kind99 = match.group(1)
+        _rest99 = match.group(2)
+        if _kind99 and _rest99 in ("²", "³"):
+            _kind99, _rest99 = _rest99, _kind99
+        value = _number_value(_rest99)
         if value is not None:
-            expr = (f"({value})*({value})" if match.group(1) == "square"
+            expr = (f"({value})*({value})"
+                    if _kind99 in ("square", "varg", "²")
                     else f"({value})*({value})*({value})")
             return {"command": "calculate", "expression": expr}
         return None
@@ -2655,6 +2682,239 @@ def _parse_root_and_parts(low: str) -> dict[str, Any] | None:
             return {"command": "calculate",
                     "expression": f"({value}){op}"}
         return None
+    return None
+
+
+def _parse_logarithm(low: str) -> dict[str, Any] | None:
+    """P51B99-B (P51B98-B remainder): "log 100" / "ln 10" routed
+    onward. The exact calculator has no log, but the runner
+    already evaluates square/cube root with math directly —
+    log/ln/antilog use that same safe path, never eval. Base
+    is stated in the answer: bare log is base 10 (school/
+    calculator reading), ln is natural. Strict whole-message
+    shapes; "log file kholo" / "log in karo" still route
+    onward because the operand must be a number (or e)."""
+    def _operand(part: str) -> str | None:
+        part = part.strip()
+        if part == "e":
+            return "e"
+        return _number_value(part)
+
+    match = re.fullmatch(
+        r"(?:calculate|compute|what is|what's)?\s*(?:the\s+)?"
+        r"log(?:arithm)?\s+base\s+(.+?)\s+of\s+(.+?)"
+        r"(?:\s+kitna(?:\s+(?:hai|hoga))?)?", low)
+    if match:
+        base, value = _operand(match.group(1)), _operand(
+            match.group(2))
+        if base is not None and value is not None:
+            return {"command": "logarithm", "value": value,
+                    "base": base}
+        return None
+    match = re.fullmatch(
+        r"(?:calculate|compute|what is|what's)?\s*(?:the\s+)?"
+        r"(ln|natural log(?:arithm)?|log10|log|logarithm|antilog)"
+        r"(?:\s+of)?\s+(.+?)"
+        r"(?:\s+kitna(?:\s+(?:hai|hoga))?)?", low) or re.fullmatch(
+        r"(.+?)\s+ka\s+(ln|log)"
+        r"(?:\s+kitna(?:\s+(?:hai|hoga))?)?", low)
+    if not match:
+        return None
+    if match.re.pattern.startswith("(.+?)"):
+        value, kind = _operand(match.group(1)), match.group(2)
+    else:
+        kind, value = match.group(1), _operand(match.group(2))
+    if value is None:
+        return None
+    if kind == "antilog":
+        return {"command": "antilog", "value": value}
+    base = "e" if kind.startswith(("ln", "natural")) else "10"
+    return {"command": "logarithm", "value": value, "base": base}
+
+
+def _parse_fresh_twins(  # noqa: PLR0911, PLR0912, PLR0915
+        low: str) -> dict[str, Any] | None:
+    """P51B99-B fresh sweep: Hinglish profit/change/unit-price
+    and parity/roman/factors/median/yog twins fell through
+    while their English/labelled twins answered (bought-sold
+    profit, even-or-odd, in-roman, factors-of, median-of,
+    yog-nikalo). Strict whole-message shapes, operands must
+    be numbers; look-alike prose routes onward."""
+    # Profit/loss: "500 me kharida 600 me becha munafa kitna",
+    # word amounts too; cost/selling-price order twin.
+    match = re.fullmatch(
+        r"(.+?)\s+me(?:in)?\s+kharida\s+(.+?)\s+me(?:in)?\s+becha"
+        r"\s+(munafa|ghata|nuksan|profit|loss)"
+        r"(?:\s+(?:percent|percentage))?"
+        r"(?:\s+kitna(?:\s+(?:hua|hoga|hai))?)?", low) \
+        or re.fullmatch(
+            r"kharida\s+(.+?)\s+becha\s+(.+?)"
+            r"\s+(munafa|ghata|nuksan|profit|loss)"
+            r"(?:\s+(?:percent|percentage))?"
+            r"(?:\s+kitna(?:\s+(?:hua|hoga|hai))?)?", low)
+    if match:
+        cost = _number_value(match.group(1))
+        selling = _number_value(match.group(2))
+        if cost is not None and selling is not None \
+                and 0 < float(cost) <= 10**9 \
+                and 0 <= float(selling) <= 10**9:
+            return {"command": "profit_calc",
+                    "kind": ("loss" if match.group(3) in
+                             ("ghata", "nuksan", "loss")
+                             else "profit"),
+                    "cost": float(cost),
+                    "selling": float(selling)}
+        return None
+    match = re.fullmatch(
+        r"(?:cost price\s+(.+?)\s+selling price\s+(.+?)"
+        r"|selling price\s+(.+?)\s+cost price\s+(.+?))"
+        r"\s+(profit|loss)(?:\s+(?:percent|percentage))?"
+        r"(?:\s+kitna)?", low)
+    if match:
+        _first = _number_value(match.group(1) or match.group(3))
+        _second = _number_value(match.group(2) or match.group(4))
+        if _first is not None and _second is not None:
+            cost, selling = ((_first, _second) if match.group(1)
+                             else (_second, _first))
+            if 0 < float(cost) <= 10**9 \
+                    and 0 <= float(selling) <= 10**9:
+                return {"command": "profit_calc",
+                        "kind": match.group(5),
+                        "cost": float(cost),
+                        "selling": float(selling)}
+        return None
+    # Change back: "1000 diye 650 ka saaman baki kitna",
+    # "500 ka note diya 320 kharcha baki kitna", reversed twin.
+    match = re.fullmatch(
+        r"(.+?)\s+(?:diye|diya)\s+(.+?)"
+        r"\s+ka\s+(?:saaman|saman|kharcha)"
+        r"\s+baki\s+kitna(?:\s+(?:milega|hoga|hai))?", low) \
+        or re.fullmatch(
+            r"(.+?)\s+ka\s+note\s+diya\s+(.+?)"
+            r"\s+(?:kharcha|saaman|saman)"
+            r"\s+baki\s+kitna(?:\s+(?:milega|hoga|hai))?", low)
+    if match:
+        paid, spent = (_number_value(match.group(1)),
+                       _number_value(match.group(2)))
+        if paid is not None and spent is not None:
+            return {"command": "calculate",
+                    "expression": f"({paid})-({spent})"}
+        return None
+    match = re.fullmatch(
+        r"(.+?)\s+ka\s+(?:saaman|saman|kharcha)\s+(.+?)"
+        r"\s+(?:diye|diya)\s+baki\s+kitna"
+        r"(?:\s+(?:milega|hoga|hai))?", low)
+    if match:
+        spent, paid = (_number_value(match.group(1)),
+                       _number_value(match.group(2)))
+        if paid is not None and spent is not None:
+            return {"command": "calculate",
+                    "expression": f"({paid})-({spent})"}
+        return None
+    # Unit price: "2 kilo aalu 80 rupaye 1 kilo kitna",
+    # "12 ande 72 rupaye ek anda kitna",
+    # "80 rupees for 2 kg per kg".
+    match = re.fullmatch(
+        r"(.+?)\s+kilo\s+[a-z]+\s+(.+?)"
+        r"\s+(?:rupaye|rupees)\s+(?:1|ek)\s+kilo\s+kitna"
+        r"(?:\s+(?:hoga|hai|padega))?", low) \
+        or re.fullmatch(
+            r"(.+?)\s+[a-z]+\s+(.+?)\s+(?:rupaye|rupees)"
+            r"\s+ek\s+[a-z]+\s+kitna"
+            r"(?:\s+(?:hoga|hai|padega))?", low)
+    if match:
+        count, price = (_number_value(match.group(1)),
+                        _number_value(match.group(2)))
+        if count is not None and price is not None \
+                and float(count) > 0:
+            return {"command": "calculate",
+                    "expression": f"({price})/({count})"}
+        return None
+    match = re.fullmatch(
+        r"(.+?)\s+(?:rupees|rupaye)\s+for\s+(.+?)"
+        r"\s+(?:kg|kilo)\s+per\s+(?:kg|kilo)", low)
+    if match:
+        price, count = (_number_value(match.group(1)),
+                        _number_value(match.group(2)))
+        if count is not None and price is not None \
+                and float(count) > 0:
+            return {"command": "calculate",
+                    "expression": f"({price})/({count})"}
+        return None
+    # Speed/distance Hinglish twins of sdt_calc.
+    match = re.fullmatch(
+        r"(.+?)\s+km\s+per\s+hour\s+se\s+(.+?)"
+        r"\s+ghante\s+me(?:in)?\s+kitna\s+distance", low) \
+        or re.fullmatch(
+            r"(.+?)\s+km\s+(.+?)\s+ghante\s+me(?:in)?"
+            r"\s+speed\s+kitni", low)
+    if match:
+        first, second = (_number_value(match.group(1)),
+                         _number_value(match.group(2)))
+        if first is not None and second is not None \
+                and float(first) > 0 and float(second) > 0:
+            return {"command": "sdt_calc",
+                    "kind": ("distance" if "per hour" in low
+                             else "speed"),
+                    "a": float(first), "b": float(second)}
+        return None
+    # Parity choice: "47 sam hai ya visham" / "47 even hai ya
+    # odd" — a choice ask, so even_odd (not yes/no parity).
+    match = re.fullmatch(
+        r"(.+?)\s+(?:sam|visham|even|odd)\s+hai\s+ya"
+        r"\s+(?:sam|visham|even|odd)", low)
+    if match:
+        value = _number_value(match.group(1))
+        if value is not None and float(value).is_integer() \
+                and abs(int(float(value))) <= 10_000_000:
+            return {"command": "even_odd",
+                    "value": int(float(value))}
+        return None
+    # Roman/factors Hinglish order twins.
+    match = re.fullmatch(
+        r"(.+?)\s+roman\s+me(?:in)?"
+        r"(?:\s+(?:kya\s+hoga|kitna\s+hoga|likho))?", low) \
+        or re.fullmatch(r"roman\s+me(?:in)?\s+(.+)", low)
+    if match:
+        value = _number_value(match.group(1))
+        if value is not None and float(value).is_integer() \
+                and 1 <= int(float(value)) <= 3999:
+            return {"command": "roman",
+                    "value": int(float(value))}
+        return None
+    match = re.fullmatch(
+        r"(.+?)\s+ke\s+factors(?:\s+(?:kya\s+hain|batao))?", low) \
+        or re.fullmatch(r"factors\s+(.+)", low)
+    if match:
+        value = _number_value(match.group(1))
+        if value is not None and float(value).is_integer() \
+                and 1 <= int(float(value)) <= 10**9:
+            return {"command": "factors",
+                    "value": int(float(value))}
+        return None
+    # Space-list median/yog twins of the b98 average form.
+    _list99 = (r"(-?\d+(?:\.\d+)?"
+               r"(?:[ ,]+(?:aur\s+|and\s+)?-?\d+(?:\.\d+)?)+)")
+    match = re.fullmatch(
+        _list99 + r"\s+ka\s+(median|yog|total)"
+        r"(?:\s+kitna(?:\s+(?:hoga|hai))?)?", low) \
+        or re.fullmatch(
+            r"(median|yog|total)\s+" + _list99
+            + r"(?:\s+kitna(?:\s+(?:hoga|hai))?)?", low)
+    if match:
+        if match.group(2) in ("median", "yog", "total"):
+            kind, raw_list = match.group(2), match.group(1)
+        else:
+            kind, raw_list = match.group(1), match.group(2)
+        values = [float(v) for v in re.findall(
+            r"-?\d+(?:\.\d+)?", raw_list)]
+        if not 2 <= len(values) <= 50:
+            return None
+        if kind == "median":
+            return {"command": "stats_list", "kind": "median",
+                    "values": values}
+        expr = "+".join(f"({_fmt_num(v)})" for v in values)
+        return {"command": "calculate", "expression": expr}
     return None
 
 
@@ -3086,6 +3346,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             "samay kya hai", "kya samay hai", "samay batao",
             "kitne baje hain abhi", "kitne baje hai abhi",
             "samay kya hua hai", "kitne baje hain", "kitne baje hai",
+            # P51B99-B: ghadi twin fell through.
+            "ghadi me kitne baje hain", "ghadi me kitne baje hai",
+            "ghadi me kitne baje",
             "समय क्या है", "क्या समय है", "समय बताओ",
             "कितने बजे हैं", "कितने बजे है"):
         return {"command": "time"}
@@ -3131,6 +3394,8 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             # P51B12-B: "aaj kaun si tarikh hai" fell through
             # while "aaj kaunsi tareekh hai" worked.
             "aaj kaun si tarikh hai", "aaj kaun si tareekh hai",
+            # P51B99-B: word-order twin fell through.
+            "aaj din kya hai",
             "आज कौन सी तारीख है"):
         return {"command": "date"}
     # FIX17-E2E: tomorrow's date/day (EN + Hindi 'kal') fell
@@ -3147,7 +3412,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                "kal kaun sa din hai", "kal konsa din hai",
                # P51B6-B: future-tense twin fell through.
                "kal kaun sa din hoga", "kal konsa din hoga",
-               "kal kya din hoga",
+               "kal kya din hoga", "kal din kya hoga",
                "kal kaunsi tareekh hai",
                "कल की तारीख क्या है", "कल कौन सा दिन है",
                # P51B9-B: "kal kitni tarikh hai" fell through
@@ -3182,7 +3447,13 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                # P51B12-B: "parso kya din hoga" fell through
                # while "kal kya din hoga" worked.
                "parso kya din hoga", "parso kya din hai",
-               "parso kaun sa din hoga", "परसों क्या दिन होगा"):
+               "parso kaun sa din hoga", "परसों क्या दिन होगा",
+               # P51B99-B: tareekh/taarikh twins fell through
+               # while "parso ki date" answered.
+               "parso ki tareekh kya hai",
+               "parso ki taarikh kya hai",
+               "parso ki tareekh kya hogi",
+               "parso kaun si tareekh hogi"):
         return {"command": "date", "offset_days": 2}
     # FIX27-E: "days between 2026-01-01 and 2026-02-01" (the
     # everyday dates tool does this) and "flip a coin" / "roll a
@@ -6749,6 +7020,12 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     root_parts = _parse_root_and_parts(low)
     if root_parts:
         return root_parts
+    logarithm = _parse_logarithm(low)
+    if logarithm:
+        return logarithm
+    fresh_twins = _parse_fresh_twins(low)
+    if fresh_twins:
+        return fresh_twins
     convert = _parse_convert(low)
     if convert:
         return convert
@@ -10110,6 +10387,52 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
         return _result(
             command,
             f"The cube root of {plan['value']} is {shown}.")
+    if command in ("logarithm", "antilog"):
+        # P51B99-B: same safe math path as square/cube root;
+        # the exact calculator still refuses log expressions.
+        import math  # noqa: PLC0415 — lazy: rare path
+
+        def _shown99(number: float) -> str:
+            if abs(number - round(number)) < 1e-9:
+                return str(int(round(number)))
+            return f"{number:.4f}".rstrip("0").rstrip(".")
+
+        if command == "antilog":
+            exponent = (math.e if plan["value"] == "e"
+                        else float(plan["value"]))
+            if abs(exponent) > 300:
+                return _result(
+                    command,
+                    "That antilog is too large to state "
+                    "plainly.")
+            return _result(
+                command,
+                f"Antilog of {plan['value']} (10 to the "
+                f"power {plan['value']}) is "
+                f"{_shown99(10 ** exponent)}.")
+        value = (math.e if plan["value"] == "e"
+                 else float(plan["value"]))
+        base = (math.e if plan["base"] == "e"
+                else float(plan["base"]))
+        if value <= 0:
+            return _result(
+                command,
+                "Zero and negative numbers have no real "
+                "logarithm, so there is no plain answer "
+                "to speak.")
+        if base <= 0 or base == 1:
+            return _result(
+                command,
+                "A logarithm base must be positive and "
+                "not 1, so there is no plain answer "
+                "to speak.")
+        answer = math.log(value, base)
+        if plan["base"] == "e":
+            label = f"Natural log (ln) of {plan['value']}"
+        else:
+            label = (f"Log base {plan['base']} of "
+                     f"{plan['value']}")
+        return _result(command, f"{label} is {_shown99(answer)}.")
     if command == "convert":
         from .everyday import EverydayError, _units  # noqa: PLC0415 — lazy
 

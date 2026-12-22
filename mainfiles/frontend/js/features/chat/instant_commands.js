@@ -712,6 +712,25 @@ const CANDIDATE_RE = new RegExp(
   + '|(?:mujhe )?.+ (?:minute|minutes|min|ghante|ghanta|hours?|din|days?) (?:baad|mein|me) (?:mujhe )?yaad (?:dilana|dilao|dila dena|dila do) .+'
   + '|(?:mujhe )?yaad (?:dilana|dilao|dila dena|dila do) .+ (?:minute|minutes|min|ghante|ghanta|hours?|din|days?) (?:baad|mein|me) .+'
   + '|(?:vargmool|vargmul) .+|.+ ka (?:vargmool|vargmul)'
+  // P51B99-B: log/ln/antilog, symbol roots, ghanmool/varg/
+  // ghan, kharida-becha munafa, baki/unit-price, speed,
+  // parity-choice, roman-me/factors/median/yog, date/time
+  // twins were never sent.
+  + '|(?:log|ln|log10|logarithm|natural log|antilog)(?: of| base .+ of)? .+|.+ ka (?:log|ln)'
+  + '|[√∛].+|.+[²³]|(?:cube root|ghanmool|ghanmul)(?: of)? .+|.+ ka (?:cube root|ghanmool|ghanmul)'
+  + '|(?:varg|ghan) .+|.+ me(?:in)? kharida .+ me(?:in)? becha .+|kharida .+ becha .+'
+  + '|(?:cost price .+ selling price|selling price .+ cost price) .+ (?:profit|loss).*'
+  + '|.+ (?:diye|diya) .+ ka (?:saaman|saman|kharcha) baki kitna.*'
+  + '|.+ ka note diya .+ baki kitna.*|.+ ka (?:saaman|saman|kharcha) .+ (?:diye|diya) baki kitna.*'
+  + '|.+ (?:kilo )?[a-z]+ .+ (?:rupaye|rupees) (?:1|ek) [a-z]+ kitna.*'
+  + '|.+ (?:rupees|rupaye) for .+ (?:kg|kilo) per (?:kg|kilo)'
+  + '|.+ km per hour se .+ ghante me(?:in)? kitna distance|.+ km .+ ghante me(?:in)? speed kitni'
+  + '|.+ (?:sam|visham|even|odd) hai(?: ya (?:sam|visham|even|odd))?'
+  + '|.+ roman me(?:in)?.*|roman me(?:in)? .+|.+ ke factors.*|factors .+'
+  + '|-?[0-9]+(?:\\.[0-9]+)?(?:[ ,]+(?:aur |and )?-?[0-9]+(?:\\.[0-9]+)?)+ ka (?:median|yog|total).*'
+  + '|(?:median|yog|total) -?[0-9]+(?:\\.[0-9]+)?(?:[ ,]+-?[0-9]+(?:\\.[0-9]+)?)+.*'
+  + '|ghadi me kitne baje(?: hain| hai)?|aaj din kya hai|kal din kya hoga'
+  + '|parso ki (?:tareekh|taarikh) kya (?:hai|hogi)|parso kaun si tareekh hogi'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
