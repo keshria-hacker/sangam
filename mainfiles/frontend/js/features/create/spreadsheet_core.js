@@ -3800,13 +3800,21 @@ class Evaluator {
   indexArea(args, sheetIdx) {
     // P51B98-F, mirroring Python: area defaults to 1 and
     // truncates; below 1 is #VALUE!, past the last area
-    // #REF!; multi-area needs row and column.
+    // #REF!. P51B100-F: the 2-argument form over a
+    // multi-area reference reads a one-row/one-column
+    // first area as a vector (INDEX((A1,B2),1) = 1, ,2)
+    // #REF!); a two-dimensional first area is #VALUE!.
     if (args.length < 2 || args.length > 4) {
       throw new CellError('#VALUE!');
     }
     const areas = this.areaNodes(args[0], sheetIdx);
     if (args.length === 2 && areas.length > 1) {
-      throw new CellError('#VALUE!');
+      let twoDimensional = false;
+      try {
+        const b = this.refBounds(areas[0][0], areas[0][1]);
+        twoDimensional = b.r2 > b.r1 && b.c2 > b.c1;
+      } catch { /* value/ref form surfaces the error */ }
+      if (twoDimensional) throw new CellError('#VALUE!');
     }
     const area = args.length === 4
       ? Math.trunc(toNumber(this.scalar(args[3], sheetIdx)))
