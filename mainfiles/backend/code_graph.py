@@ -929,10 +929,13 @@ def explain(symbol: str, graph: dict) -> dict:
     """What is X, what calls it, what does it use?"""
     sid, cands = resolve_symbol(symbol, graph)
     if cands:
-        return {"error": f"Ambiguous symbol: {symbol}",
+        return {"error": ("Ambiguous symbol — that name matches "
+                          "more than one place in the code. Pick "
+                          "the fuller name from the list."),
                 "candidates": cands}
     if not sid:
-        return {"error": f"Symbol not found: {symbol}"}
+        return {"error": ("Symbol not found in this code. Check "
+                          "the spelling and try again.")}
     info = dict(graph["symbols"][sid])
     # FIX27-B: one pass over the edge list (was two full scans).
     caller_set: set[str] = set()
@@ -959,11 +962,21 @@ def find_path(a: str, b: str, graph: dict, max_depth: int = 4) -> dict:
     sa, ca = resolve_symbol(a, graph)
     sb, cb = resolve_symbol(b, graph)
     if ca:
-        return {"error": f"Ambiguous symbol: {a}", "candidates": ca}
+        return {"error": ("Ambiguous symbol — the first name "
+                          "matches more than one place in the "
+                          "code. Pick the fuller name from the "
+                          "list."),
+                "candidates": ca}
     if cb:
-        return {"error": f"Ambiguous symbol: {b}", "candidates": cb}
+        return {"error": ("Ambiguous symbol — the second name "
+                          "matches more than one place in the "
+                          "code. Pick the fuller name from the "
+                          "list."),
+                "candidates": cb}
     if not sa or not sb:
-        return {"error": f"Could not resolve: {a} -> {b}"}
+        return {"error": ("One of those names could not be "
+                          "found in this code. Check the "
+                          "spelling and try again.")}
     adj: dict[str, list[str]] = {}
     for e in graph["edges"]:
         if e["type"] == "calls":
@@ -980,4 +993,6 @@ def find_path(a: str, b: str, graph: dict, max_depth: int = 4) -> dict:
             if nxt not in seen:
                 seen.add(nxt)
                 q.append((nxt, [*path, nxt]))
-    return {"path": [], "message": f"No path found within {max_depth} hops"}
+    return {"path": [], "message": (
+        "No connection between those names was found within "
+        f"{max_depth} steps.")}

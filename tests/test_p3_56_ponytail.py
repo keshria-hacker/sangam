@@ -140,7 +140,7 @@ def test_ladder_never_cuts_non_negotiables():
         assert guarded["rejected_rung"] == 3
         assert guarded["rung"] == 7
         assert area in guarded["rejection_reason"]
-    with pytest.raises(ValueError, match="Unknown non-negotiable"):
+    with pytest.raises(ValueError, match="safeguard must be kept"):
         decide_rung(one_liner=True, cuts_non_negotiable="speed")
 
 
@@ -214,9 +214,9 @@ def test_finding_shape_requires_what_fix_and_consequence():
     for missing in ("what", "problem", "fix", "if_skipped"):
         kwargs = {"what": "w", "problem": "p", "fix": "f", "if_skipped": "s", "severity": "major"}
         kwargs[missing] = "  "
-        with pytest.raises(ValueError, match=missing):
+        with pytest.raises(ValueError, match="every part of the review finding"):
             ponytail_finding(**kwargs)
-    with pytest.raises(ValueError, match="severity"):
+    with pytest.raises(ValueError, match="how serious"):
         ponytail_finding(what="w", problem="p", fix="f", if_skipped="s", severity="cosmic")
 
 

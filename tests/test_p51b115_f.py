@@ -306,15 +306,15 @@ def test_docs_current_to_batch114():
         assert "fd73398f0" in text, rel
         assert "31bcd7742" in text, rel  # batch-113 seam, history
         assert "729" in text and "4 Partial" in text, rel
-    assert "batches 1–114 merged" in read("README.md")
-    assert "1,545" in read("README.md")
-    assert "3,950 commits" in read("ARCHITECTURE.md")
+    assert "batches 1–115 merged" in read("README.md")
+    assert "1,549" in read("README.md")
+    assert "3,958 commits" in read("ARCHITECTURE.md")
     assert "453,919" in read("ARCHITECTURE.md")
     assert "1,081 B headroom" in read("ARCHITECTURE.md")
     index = read("docs/README.md")
-    assert "1,063 tracked" in index and "1,057 tracked" in index
-    assert "| `docs/planning/` | 952 |" in index
-    assert "946 → 952" in index
+    assert "1,067 tracked" in index and "1,063 tracked" in index
+    assert "| `docs/planning/` | 956 |" in index
+    assert "952 → 956" in index
     assert "940 → 946" in index
     links = read("docs/planning/ALL_GIVEN_LINKS.md")
     nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|",
@@ -322,7 +322,7 @@ def test_docs_current_to_batch114():
     assert nums == list(range(1, 123))
     assert "count stays 122" in links
     assert "fd73398f0" in links
-    assert "batches 19–114" in links
+    assert "batches 19–115" in links
     rows = json.loads(read(
         "docs/planning/FEATURE_TRACEABILITY.json"))
     assert Counter(r["observed_status"] for r in rows) == {

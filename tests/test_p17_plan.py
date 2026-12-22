@@ -113,15 +113,15 @@ def test_apply_annotations_honest_errors():
         apply_annotations(task="T", steps=steps, decision="approve",
                           annotations=[{"step_id": "step-1"},
                                        {"step_id": "step-1"}])
-    with pytest.raises(ValueError, match="empty"):
+    with pytest.raises(ValueError, match="emptied"):
         apply_annotations(task="T", steps=steps, decision="approve",
                           annotations=[{"step_id": "step-1", "text": "  "}])
-    with pytest.raises(ValueError, match="every step"):
+    with pytest.raises(ValueError, match="Every step"):
         apply_annotations(
             task="T", steps=steps, decision="approve",
             annotations=[{"step_id": s["id"], "skipped": True}
                          for s in steps])
-    with pytest.raises(ValueError, match="decision"):
+    with pytest.raises(ValueError, match="Choose approve"):
         apply_annotations(task="T", steps=steps, decision="maybe",
                           annotations=[])
 

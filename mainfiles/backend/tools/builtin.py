@@ -826,7 +826,9 @@ async def code_map_handler(query: str, target: str = "") -> dict[str, Any]:
     from ..code_graph import ensure_fresh_graph_async, explain, find_path
     graph, warning = await ensure_fresh_graph_async()
     if graph is None:
-        return {"error": warning or "code graph unavailable"}
+        return {"error": warning or (
+            "Sangam could not map this code right now. Try "
+            "again in a moment.")}
     # FIX27-B: explain/find_path scan the whole edge list; that
     # CPU work belongs off the event loop too, not just the build.
     if query == "explain":
@@ -834,7 +836,9 @@ async def code_map_handler(query: str, target: str = "") -> dict[str, Any]:
     if query == "path" and "->" in target:
         a, b = [s.strip() for s in target.split("->", 1)]
         return await asyncio.to_thread(find_path, a, b, graph)
-    return {"error": "query must be 'explain' or 'path'; for path use target='A -> B'"}
+    return {"error": ("Choose explain for one name, or path "
+                      "with two names joined by an arrow, like "
+                      "first -> second.")}
 
 
 code_map_tool = ToolDefinition(

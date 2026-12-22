@@ -756,7 +756,7 @@ def test_design_claim_and_serve_wrong_owner_are_404(client, tmp_path, monkeypatc
         r = bob_client.get(f"/api/designs/{project_id}/index.html", headers=h_bob)
         assert r.status_code == 404, r.text
         assert r.json()["detail"] == \
-            "That could not be found. It may have been deleted."
+            "That design file could not be found. It may have been deleted."
         _assert_envelope(r.json(), "not_found")
         missing = bob_client.get("/api/designs/no-such-project/index.html", headers=h_bob)
         assert missing.status_code == 404

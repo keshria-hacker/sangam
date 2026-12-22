@@ -3344,8 +3344,9 @@ def clean_client_idempotency_key(value: Any) -> str | None:
     if value and str(value).startswith(
             _RESERVED_IDEMPOTENCY_PREFIXES):
         raise ValueError(
-            "idempotency_key uses a reserved prefix; "
-            "choose a different key")
+            "That repeat-protection code starts with words "
+            "Sangam keeps for itself. Choose a different "
+            "code.")
     return value
 
 
