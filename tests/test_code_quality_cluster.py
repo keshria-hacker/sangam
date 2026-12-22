@@ -123,7 +123,7 @@ def test_422_validation_carries_envelope_without_echoing_input(tmp_path, monkeyp
     # P51B111-A: plain field sentence, not the jargon phrase.
     assert body["error"]["message"] == (
         "Username is required. "
-        "(1 more field also needs fixing.)")
+        "(1 more thing also needs fixing.)")
     assert "SecretValue123!" not in r.text
     for err in body["error"]["details"]["errors"]:
         assert set(err) == {"loc", "msg", "type"}, err

@@ -192,7 +192,7 @@ def test_http_error_body_dict_detail_reads_code_and_message():
     # generic sentence, never the jargon phrase.
     assert body["detail"] == (
         "Some of that could not be accepted. "
-        "Check the fields and try again.")
+        "Check what you entered and try again.")
     assert body["error"]["details"] == {"errors": [{"loc": ["body"], "msg": "x", "type": "y"}]}
 
 
@@ -213,7 +213,7 @@ def test_validation_422_detail_is_string_errors_stay_in_details(client):
     # P51B111-A: plain field sentence in detail + envelope.
     assert body["detail"] == (
         "Username is required. "
-        "(1 more field also needs fixing.)")
+        "(1 more thing also needs fixing.)")
     assert body["error"]["message"] == body["detail"]
     assert body["error"]["details"]["errors"], body
     for err in body["error"]["details"]["errors"]:

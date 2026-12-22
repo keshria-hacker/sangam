@@ -55,7 +55,7 @@ def test_validation_detail_names_field_and_fix():
         ([{"loc": ("body", "tool_names", 0),
            "msg": "Input should be 'calculate_arithmetic'",
            "type": "literal_error"}],
-         "Tool names item 1 must be one of the allowed choices."),
+         "Choose one of the available options for tool names item 1."),
         ([{"loc": ("body",),
            "msg": "Value error, Password must contain an "
                   "uppercase letter",
@@ -69,7 +69,7 @@ def test_validation_detail_names_field_and_fix():
         ([{"loc": ("body", "surprise"),
            "msg": "Extra inputs are not permitted",
            "type": "extra_forbidden"}],
-         "That field is not accepted here."),
+         "That extra detail is not accepted here."),
     ]
     for errors, expected in cases:
         body = _body(errors)
@@ -92,7 +92,7 @@ def test_multiple_errors_say_how_many_more():
     ])
     assert body["detail"] == (
         "Username is required. "
-        "(2 more fields also need fixing.)")
+        "(2 more things also need fixing.)")
 
 
 def test_no_errors_and_authored_422_stay_plain_or_exact():
@@ -101,7 +101,7 @@ def test_no_errors_and_authored_422_stay_plain_or_exact():
     body = http_error_body(422, "Request validation failed")
     assert body["detail"] == (
         "Some of that could not be accepted. "
-        "Check the fields and try again.")
+        "Check what you entered and try again.")
     assert body["error"]["message"] == body["detail"]
     # A specific authored 422 message is never replaced, and the
     # phrase on another status is not a validation envelope.

@@ -1205,7 +1205,8 @@ _PLAIN_HTTP_MESSAGES: dict[int, str] = {
     405: "That action is not available here.",
     409: "That changed while you were working. Reload and try again.",
     413: "That is too large to send.",
-    422: "Some of that could not be accepted. Check the fields and try again.",
+    422: "Some of that could not be accepted. "
+         "Check what you entered and try again.",
     429: "Too many requests just now. Wait a moment and try again.",
     500: "Something went wrong in Sangam. Try again.",
     502: "Sangam could not reach a service it needs. Try again.",
@@ -1434,28 +1435,173 @@ def _redact_detail(value: Any, _depth: int = 0) -> Any:
 _VALIDATION_LOC_ROOTS = frozenset(
     {"body", "query", "path", "header", "cookie"})
 
+# P51B116-A: the label was the field name with underscores
+# turned to spaces, so internal shapes read as jargon naming
+# the field ("Milestone id is not in the right format.",
+# "Revision must be at least 1.", "Q is too long", "Top p
+# must be at most 1.", "DisplayName is required."). Name the
+# thing the person chose or typed, in plain words, never the
+# field: *_id is the thing itself, *_at is its time, *_dir
+# its folder, and markers the person never types (repeat-
+# protection and expected-version keys) get a reload/try-
+# again sentence with no label at all. A loc part that is
+# not shaped like a model field is a typed dictionary key,
+# so it is never echoed as the label.
+_VALIDATION_LABELS = {
+    "q": "Your search",
+    "query": "Your search",
+    "id": "That item",
+    "ids": "Those items",
+    "offset": "Starting point",
+    "revision": "Version number",
+    "api_key": "API key",
+    "url": "Web address",
+    "uri": "Web address",
+    "top_p": "Nucleus sampling",
+    "top_k": "Word candidates",
+    "temperature": "Creativity",
+    "mime_type": "File type",
+    "cfg": "Guidance strength",
+    "op": "Action",
+    "src": "Source",
+    "n": "How many",
+    "k": "How many",
+    "wt": "That number",
+    "to": "That value",
+    "pin": "PIN",
+    "totp_code": "Authenticator code",
+    "otp": "One-time code",
+    "token": "That code",
+    "key": "Key",
+    "slug": "Short name",
+    "tz": "Time zone",
+    "lang": "Language",
+    "kind": "Type",
+    "state": "Status",
+    "pin_revision": "Keeping this version",
+    "has_key": "Whether a key is saved",
+    "from_revision_id": "Starting version",
+    "to_revision_id": "Ending version",
+    "tracked_from_revision_id": "Starting version",
+    "tracked_to_revision_id": "Ending version",
+    "greedy_requires_full_top_p": "That model setting",
+    "thinking_top_p_min":
+        "Lowest nucleus sampling for thinking",
+}
+# Markers the person never types: no label can help them,
+# so say what to do instead of naming the marker.
+_VALIDATION_INTERNAL = {
+    "idempotency_key": "That request could not be accepted. "
+                       "Try again.",
+    "dedupe_key": "That request could not be accepted. "
+                  "Try again.",
+    "dedup_key": "That request could not be accepted. "
+                 "Try again.",
+    "csrf_token": "That request could not be accepted. "
+                  "Reload the page and try again.",
+    "correlation_id": "That request could not be accepted. "
+                      "Try again.",
+    "request_id": "That request could not be accepted. "
+                  "Try again.",
+    "expected_history_revision":
+        "That changed while you were working. "
+        "Reload and try again.",
+    "expected_settings_revision":
+        "That changed while you were working. "
+        "Reload and try again.",
+    "expected_updated_at":
+        "That changed while you were working. "
+        "Reload and try again.",
+}
+_VALIDATION_WORDS = {
+    "url": "web address", "uri": "web address",
+    "api": "API", "ai": "AI", "css": "CSS", "html": "HTML",
+    "csv": "CSV", "json": "JSON", "xml": "XML", "pdf": "PDF",
+    "llm": "model", "dir": "folder", "src": "source",
+    "dst": "destination", "dest": "destination",
+    "idx": "position", "num": "number", "qty": "quantity",
+    "pct": "percent", "lang": "language", "fmt": "format",
+    "ext": "file ending", "tz": "time zone",
+    "revision": "version", "slug": "short name",
+    "mime": "file", "ram": "memory", "vram": "graphics memory",
+    "usd": "in dollars", "gb": "in gigabytes",
+    "mb": "in megabytes", "kb": "in kilobytes",
+    "ms": "in milliseconds", "secs": "in seconds",
+    "sha256": "fingerprint", "b64": "", "base64": "",
+    "bytes": "", "totp": "authenticator",
+    "config": "settings", "s": "in seconds",
+    "min": "smallest", "max": "largest",
+}
+_VALIDATION_TIME_WORDS = {
+    "created": "Creation", "updated": "Last change",
+    "completed": "Completion", "archived": "Archive",
+    "expires": "Expiry", "due": "Due", "recorded": "Recorded",
+}
 
-def _validation_label(loc: Any) -> str:
+
+def _validation_raw(loc: Any) -> tuple[str, int | None]:
     parts = loc if isinstance(loc, (list, tuple)) else ()
-    label = ""
-    item = None
+    raw, item = "", None
     for part in parts:
-        if isinstance(part, int):
+        if isinstance(part, int) and not isinstance(part, bool):
             item = part
         elif isinstance(part, str) and part not in _VALIDATION_LOC_ROOTS:
-            label, item = part, None
-    if not label:
+            raw, item = part, None
+    # Only a model-field shape may be named; anything else in
+    # loc is a typed key/value and echoing it leaks the input.
+    if not re.fullmatch(r"[a-z][a-zA-Z0-9_]{0,59}", raw or ""):
+        return "", item
+    return raw, item
+
+
+def _plural(word: str) -> str:
+    if word.endswith(("s", "x", "z", "ch", "sh")):
+        return word + "es"
+    if len(word) > 1 and word.endswith("y") \
+            and word[-2] not in "aeiou":
+        return word[:-1] + "ies"
+    return word + "s"
+
+
+def _validation_label(loc: Any) -> str:
+    raw, item = _validation_raw(loc)
+    if not raw:
         return "That"
-    text = label.replace("_", " ").strip()[:60] or "That"
-    text = text[0].upper() + text[1:]
+    if raw in _VALIDATION_LABELS:
+        text = _VALIDATION_LABELS[raw]
+    else:
+        # Split camelCase (displayName) and snake_case alike.
+        spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", raw)
+        tokens = [t for t in spaced.lower().split("_") if t]
+        ordinal = ""
+        if len(tokens) > 1 and tokens[-1] in ("a", "b"):
+            ordinal = "First " if tokens[-1] == "a" else "Second "
+            tokens = [t for t in tokens[:-1] if t != "id"] \
+                or ["item"]
+        if tokens and tokens[-1] == "id":
+            tokens = tokens[:-1] or ["item"]
+        elif tokens and tokens[-1] == "ids":
+            tokens = tokens[:-1] or ["item"]
+            tokens[-1] = _plural(tokens[-1])
+        elif tokens and tokens[-1] == "at" and len(tokens) > 1:
+            tokens = tokens[:-1]
+            tokens[0] = _VALIDATION_TIME_WORDS.get(
+                tokens[0], tokens[0])
+            tokens.append("time")
+        words = [_VALIDATION_WORDS.get(t, t) for t in tokens]
+        words = [w for w in words if w]
+        text = " ".join(words) or "That"
+        text = ordinal + text if ordinal else \
+            text[0].upper() + text[1:]
     if item is not None and item >= 0:
         text += f" item {item + 1}"
     return text
 
 
 # (pydantic msg pattern, plain template); {n} is the captured
-# number/bound, {s} its plural suffix. Order matters: the
-# "or equal to" bounds before the strict ones.
+# number/bound, {s} its plural suffix, {lower} the label in
+# sentence case. Order matters: the "or equal to" bounds
+# before the strict ones.
 _PLAIN_VALIDATION_PATTERNS = (
     (r"at least (\d+) characters?",
      "{label} is too short — use at least {n} character{s}."),
@@ -1467,10 +1613,10 @@ _PLAIN_VALIDATION_PATTERNS = (
      "{label} can have at most {n} item{s}."),
     (r"field required", "{label} is required."),
     (r"extra inputs are not permitted",
-     "That field is not accepted here."),
+     "That extra detail is not accepted here."),
     (r"not a valid email",
      "{label} must be a valid email address."),
-    (r"valid url", "{label} must be a valid web address (URL)."),
+    (r"valid url", "{label} must be a valid web address."),
     (r"match pattern|string should match",
      "{label} is not in the right format."),
     (r"greater than or equal to ([-\d.]+)",
@@ -1480,16 +1626,54 @@ _PLAIN_VALIDATION_PATTERNS = (
      "{label} must be at most {n}."),
     (r"less than ([-\d.]+)", "{label} must be less than {n}."),
     (r"input should be ('|\"|a valid literal)",
-     "{label} must be one of the allowed choices."),
+     "Choose one of the available options for {lower}."),
     (r"valid (integer|number|float)", "{label} must be a number."),
-    (r"valid boolean", "{label} must be true or false."),
+    (r"valid boolean", "Answer yes or no for {lower}."),
     (r"valid string", "{label} must be text."),
     (r"valid list", "{label} must be a list."),
     (r"valid dictionary",
-     "{label} must be a set of named fields."),
+     "{label} could not be read. Check it and try again."),
     (r"valid date", "{label} must be a valid date."),
-    (r"uuid", "{label} must be a valid ID."),
+    (r"uuid",
+     "{label} could not be recognised. Choose it again."),
 )
+
+
+def _validation_shape_sentence(raw: str, label: str, lower: str,
+                               text: str, lowered: str) -> str | None:
+    """Sentences for shapes the pattern table cannot say: a
+    chosen thing that does not parse, and an authored
+    validator sentence that is plain enough to pass."""
+    if raw == "id" or raw.endswith("_id"):
+        # Asking for the choice again is the fix, not a
+        # format lecture naming the field.
+        if "field required" in lowered:
+            article = "an" if lower[:1] in "aeiou" else "a"
+            return f"Choose {article} {lower}."
+        if re.search(r"match pattern|string should match|uuid|"
+                     r"at (?:least|most) \d+ characters?|"
+                     r"valid (?:string|integer|number)", lowered):
+            return (f"That {lower} could not be recognised. "
+                    "Choose it again."
+                    if label != "That item" else
+                    "That choice could not be recognised. "
+                    "Choose it again.")
+    if lowered.startswith("value error,"):
+        # An authored validator sentence ("Password must
+        # contain an uppercase letter") — plain already once
+        # the pydantic prefix goes. One naming a field in
+        # code shape or quoting a typed value back is not
+        # plain, so it falls back instead (None).
+        authored = text[len("Value error,"):].strip()
+        if authored and not re.search(
+                r"\b[a-z][a-z0-9]*_[a-z0-9_]+\b|:\s*['\"]", authored):
+            sentence = re.sub(r"\bmodel IDs\b", "models", authored)
+            sentence = re.sub(r"\bIDs\b", "choices", sentence)
+            sentence = sentence[0].upper() + sentence[1:]
+            if sentence[-1] not in ".!?":
+                sentence += "."
+            return sentence
+    return None
 
 
 def plain_validation_message(details: Any) -> str:
@@ -1499,25 +1683,35 @@ def plain_validation_message(details: Any) -> str:
     knew, and covers the rest of pydantic's common messages
     (bounds, list size, format, choices, extra field, authored
     ``Value error, …`` validators) so the envelope itself — not
-    only one frontend path — says what to fix."""
+    only one frontend path — says what to fix. The sentence
+    names the thing in plain words, never the field name, and
+    never echoes a typed value or key (P51B116-A)."""
     errors, total = [], 0
     if isinstance(details, dict):
-        raw = details.get("errors")
-        if isinstance(raw, (list, tuple)):
-            errors = [e for e in raw if isinstance(e, dict)]
+        raw_errors = details.get("errors")
+        if isinstance(raw_errors, (list, tuple)):
+            errors = [e for e in raw_errors if isinstance(e, dict)]
         count = details.get("error_count")
         total = count if isinstance(count, int) and count > 0 \
             else len(errors)
     if not errors:
         return plain_http_message(422)
     first = errors[0]
+    raw, _item = _validation_raw(first.get("loc"))
     label = _validation_label(first.get("loc"))
+    lower = label if label.isupper() else \
+        label[0].lower() + label[1:]
     text = first.get("msg").strip() \
         if isinstance(first.get("msg"), str) else ""
     lowered = text.lower()
-    sentence = None
-    if first.get("type") == "literal_error":
-        sentence = f"{label} must be one of the allowed choices."
+    sentence = _VALIDATION_INTERNAL.get(raw) or \
+        _validation_shape_sentence(raw, label, lower, text, lowered)
+    if sentence is None and "field required" in lowered \
+            and (raw == "ids" or raw.endswith("_ids")):
+        sentence = f"{label} are required."
+    if sentence is None and first.get("type") == "literal_error":
+        sentence = (f"Choose one of the available options "
+                    f"for {lower}.")
     for pattern, template in _PLAIN_VALIDATION_PATTERNS:
         if sentence:
             break
@@ -1525,16 +1719,8 @@ def plain_validation_message(details: Any) -> str:
         if match:
             n = match.group(1) if match.groups() else ""
             sentence = template.format(
-                label=label, n=n,
+                label=label, lower=lower, n=n,
                 s="" if n == "1" else "s")
-    if sentence is None and lowered.startswith("value error,"):
-        # An authored validator sentence ("Password must contain
-        # an uppercase letter") — plain already once the pydantic
-        # prefix goes; scrubbed/bounded below like any detail.
-        sentence = text[len("Value error,"):].strip() \
-            or plain_http_message(422)
-        if sentence[-1] not in ".!?":
-            sentence += "."
     if sentence is None:
         sentence = (
             f"{label} could not be accepted. "
@@ -1542,7 +1728,7 @@ def plain_validation_message(details: Any) -> str:
             if label != "That" else plain_http_message(422))
     if total > 1:
         rest = total - 1
-        sentence += (f" ({rest} more field"
+        sentence += (f" ({rest} more thing"
                      f"{'' if rest == 1 else 's'} also "
                      f"{'needs' if rest == 1 else 'need'} fixing.)")
     return _bounded_error_text(sentence)

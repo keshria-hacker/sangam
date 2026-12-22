@@ -85,7 +85,7 @@ def test_dict_detail_keeps_structure_plain_message():
     assert body["detail"] == {"schema_errors": ["bad type"]}
     assert body["error"]["details"] == {"schema_errors": ["bad type"]}
     assert "schema_errors" not in body["error"]["message"]
-    assert "Check the fields" in body["error"]["message"]
+    assert "Check what you entered" in body["error"]["message"]
 
     # Conventional message/code keys still honoured.
     body = http_error_body(
