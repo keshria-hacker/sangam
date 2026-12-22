@@ -149,6 +149,113 @@ def _suggest_tool_name(name: str, known: list[str]) -> str | None:
     return matches[0] if len(matches) == 1 else None
 
 
+# P51B112-A: agent tool errors in plain words. Measured at base:
+# a handler exception reached the model (and the activity card)
+# verbatim — KeyError as a bare ``'title'``, an empty exception as
+# a trailing dash, FileNotFoundError with ``[Errno 2]`` and the
+# private absolute path, TypeError/sqlite jargon, and secret-shaped
+# text unscrubbed; a handler error dict/list arrived as a Python
+# repr; an unknown tool name echoed unbounded (5,000 chars in the
+# probe). Authored plain messages (the many handlers raising
+# ValueError with a sentence, error strings) are preserved —
+# scrubbed and bounded — while known jargon shapes map to a plain
+# sentence with a next step. Fallback matching still sees the raw
+# text internally; only what is returned is plain.
+_PLAIN_TOOL_GENERIC = (
+    "That tool hit a problem and could not finish. "
+    "Try again, or ask in a different way.")
+_JARGON_MARKERS = (
+    "traceback", "operationalerror", "integrityerror",
+    "invalid literal for", "could not convert string to",
+    "unsupported operand", "object has no attribute",
+    "object is not callable", "object is not subscriptable",
+    "missing 1 required", "takes no arguments",
+    "division by zero", "list index out of range",
+    "no such table", "no such column",
+)
+
+
+def _scrub_bound(text: str, limit: int = 1000) -> str:
+    from ..contracts import redact_error_message  # noqa: PLC0415, TID252
+
+    cleaned = " ".join(redact_error_message(text).split())
+    if len(cleaned) > limit:
+        cleaned = cleaned[:limit].rstrip() + "…"
+    return cleaned
+
+
+def plain_tool_error(value: Any) -> str:  # noqa: PLR0911, PLR0912 — one plain sentence per failure shape, table-like
+    """Plain, scrubbed, bounded sentence for a tool failure.
+
+    Accepts a handler exception or a handler ``error`` value
+    (string, dict, list, or empty). Never returns a Python repr,
+    an errno/path, secret-shaped text, or a blank.
+    """
+    if isinstance(value, BaseException):
+        exc = value
+        if isinstance(exc, FileNotFoundError):
+            return "That file or folder could not be found."
+        if isinstance(exc, PermissionError):
+            return ("Sangam does not have permission to do that. "
+                    "Check the file or folder permissions, then "
+                    "try again.")
+        if isinstance(exc, IsADirectoryError):
+            return "That is a folder, not a file."
+        if isinstance(exc, NotADirectoryError):
+            return "Part of that path is a file, not a folder."
+        if isinstance(exc, FileExistsError):
+            return "That already exists."
+        if isinstance(exc, ConnectionError):
+            return ("Could not connect. Check the connection, "
+                    "then try again.")
+        if isinstance(exc, KeyError):
+            key = exc.args[0] if exc.args else None
+            if isinstance(key, str) and key.replace(
+                    "_", "").replace("-", "").isalnum() \
+                    and len(key) <= 64:
+                return (f"Something needed was missing: "
+                        f"{_scrub_bound(key, 64)}.")
+            return "Something needed was missing."
+        if isinstance(exc, OSError):
+            reason = _scrub_bound(str(getattr(exc, "strerror", "")
+                                       or ""), 200)
+            if reason and not any(marker in reason.lower()
+                                  for marker in _JARGON_MARKERS):
+                return (f"The computer could not finish that step "
+                        f"({reason[0].lower()}{reason[1:]}).")
+            return ("The computer could not finish that file or "
+                    "system step. Try again.")
+        if isinstance(exc, (TypeError, AttributeError, NameError,
+                            IndexError, ZeroDivisionError,
+                            ArithmeticError, LookupError)):
+            return _PLAIN_TOOL_GENERIC
+        text = _scrub_bound(str(exc))
+        if not text or any(marker in text.lower()
+                           for marker in _JARGON_MARKERS):
+            return _PLAIN_TOOL_GENERIC
+        return text
+    if isinstance(value, dict):
+        for key in ("message", "detail", "error", "reason"):
+            inner = value.get(key)
+            if isinstance(inner, str) and inner.strip():
+                return plain_tool_error(inner)
+        return _PLAIN_TOOL_GENERIC
+    if isinstance(value, (list, tuple)):
+        parts = [plain_tool_error(item) for item in value[:3]
+                 if isinstance(item, str) and item.strip()]
+        return "; ".join(parts) if parts else _PLAIN_TOOL_GENERIC
+    if isinstance(value, str):
+        text = _scrub_bound(value)
+        if not text:
+            return "the tool reported failure without a reason"
+        if any(marker in text.lower() for marker in _JARGON_MARKERS):
+            return _PLAIN_TOOL_GENERIC
+        return text
+    if value is None or value is False:
+        return "the tool reported failure without a reason"
+    return _PLAIN_TOOL_GENERIC
+
+
 class ToolExecutor:
     def __init__(
         self,
@@ -310,11 +417,14 @@ class ToolExecutor:
                     "exact tool name." if suggestion else
                     " Use one of the tool names you were offered, "
                     "spelled exactly.")
+            # P51B112-A: the echoed name is caller-supplied —
+            # scrubbed and bounded, never an unbounded echo.
+            shown_name = _scrub_bound(str(tool_call.name), 80)
             return ToolResult(
                 tool_call_id=tool_call.id,
                 name=tool_call.name,
-                content=f"Error: Unknown tool '{tool_call.name}'.{hint}",
-                error=f"Unknown tool: {tool_call.name}",
+                content=f"Error: Unknown tool '{shown_name}'.{hint}",
+                error=f"Unknown tool: {shown_name}",
                 is_error=True,
             )
 
@@ -452,9 +562,11 @@ class ToolExecutor:
             if is_handler_error:
                 # FIX7-JARVIS: handler errors reached the model as
                 # a Python dict repr ({'ok': False, 'error': …}),
-                # not plain words it can relay.
-                error_text = str(result.get("error") or "").strip() \
-                    or "the tool reported failure without a reason"
+                # not plain words it can relay. P51B112-A: the
+                # error value itself can be a dict/list repr or
+                # carry secret-shaped text — plain_tool_error
+                # extracts/scrubs/bounds it centrally.
+                error_text = plain_tool_error(result.get("error"))
                 content = f"Error: {error_text}"
             else:
                 content = str(result)
@@ -474,7 +586,7 @@ class ToolExecutor:
                 content=content,
                 data=result if isinstance(result, dict) else None,
                 is_error=is_handler_error,
-                error=(str(result.get("error"))[:1000]
+                error=(error_text
                        if result.get("error")
                        else "tool reported ok=false")
                 if is_handler_error else None,
@@ -505,7 +617,11 @@ class ToolExecutor:
             # error (no marker matched).
             from .fallbacks import fallback_message
 
-            content = f"Error: Tool execution failed - {str(e)}"
+            # P51B112-A: returned words are plain (see
+            # plain_tool_error); fallback matching above still
+            # uses the raw text internally.
+            plain = plain_tool_error(e)
+            content = f"Error: {plain}"
             fallback = fallback_message(tool_call.name, str(e), exc=e)
             if fallback:
                 content += f"\n{fallback}"
@@ -513,7 +629,7 @@ class ToolExecutor:
                 tool_call_id=tool_call.id,
                 name=tool_call.name,
                 content=content,
-                error=str(e),
+                error=plain,
                 is_error=True,
             )
 
