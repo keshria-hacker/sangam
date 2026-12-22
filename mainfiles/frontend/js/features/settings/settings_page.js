@@ -70,7 +70,7 @@ const CUSTOM_SECTIONS = [
     terms: 'language reply language answer language hindi bangla bengali tamil telugu marathi gujarati kannada malayalam punjabi odia assamese urdu sanskrit nepali sindhi konkani maithili dogri santali kashmiri manipuri bodo bhasha rtl direction translate translation' },
   { id: 'personalization', category: 'general', label: 'Make Sangam yours', render: renderPersonalizationSection,
     description: 'Your variables, button words, + menu, folder defaults, task wording, location, your own styling and your data.',
-    terms: 'personalization make yours variables labels rename buttons plus menu start here hide features picker folder defaults custom css styling location geolocation follow-up autocomplete wording export import my data download' },
+    terms: 'personalization make yours variables labels rename buttons plus menu start here hide features picker folder defaults custom css styling location geolocation follow-up autocomplete wording my data' },
   { id: 'retrieval-tuning', category: 'knowledge', label: 'Search tuning', render: renderRetrievalTuningSection,
     description: 'How Sangam finds passages in your files, with a live preview.',
     terms: 'retrieval tuning passages fetched topk reranker bm25 keyword meaning threshold chunk overlap rag template preview search documents split' },
@@ -97,13 +97,13 @@ const CUSTOM_SECTIONS = [
     terms: 'backup restore snapshot retention schedule database chroma folder' },
   { id: 'theme-tokens', category: 'appearance', label: 'Design your Sangam', render: renderThemeTokensSection,
     description: 'The one place for how Sangam looks: ready looks, saved themes, colours, text, spacing, message box, bars and panels.',
-    terms: 'design appearance theme dark mode light paper ink colors colours accent background strength wallpaper font text size zoom density spacing corners radius sidebar panel tab bar message box composer buttons welcome motion reduce accessibility saved themes presets look preview import export reset' },
+    terms: 'design appearance theme dark mode light paper ink colors colours accent font text size zoom density spacing corners radius buttons motion reduce accessibility saved themes presets look preview reset' },
   { id: 'background-artwork', category: 'appearance', label: 'Background artwork', render: renderArtworkSection,
     description: 'Hand-drawn chalk scenes (the main theme) and devotional images for the chat background.',
     terms: 'background artwork chalk scene lotus diya temple tulsi sandhya devotional hanuman kali saraswati ram krishna vishnu shiv ganesh durga lakshmi wallpaper gradient dots grid image none' },
   { id: 'model-catalog', category: 'models', label: 'Model catalogue', render: renderModelCatalogSection,
     description: 'Browse connected providers and model capabilities.',
-    terms: 'models catalog browse capabilities search available providers' },
+    terms: 'models catalog browse capabilities search available' },
   { id: 'default-models', category: 'models', label: 'Default & pinned models', render: renderDefaultModelsSection,
     description: 'The model new chats start with, and models pinned to the top of the picker.',
     terms: 'default model pinned models new chats picker favourite favorite' },
@@ -113,9 +113,9 @@ const CUSTOM_SECTIONS = [
   { id: 'connectors', category: 'models', label: 'Connected services', render: renderConnectorsSection,
     description: 'Connect or disconnect accounts that Sangam can use.', terms: 'connectors OAuth authorization' },
   { id: 'gateway', category: 'models', label: 'Model gateway (optional)', render: renderGatewaySection,
-    description: 'One gateway account that reaches many providers’ models. Different from your Sangam key in Security, which other tools use to reach Sangam.', terms: 'smart gateway endpoint sync models one key providers' },
+    description: 'One gateway account that reaches many providers’ models. Different from your Sangam key in Security, which other tools use to reach Sangam.', terms: 'smart gateway endpoint sync models one key' },
   { id: 'routes', category: 'models', label: 'Automatic model choice', render: renderRoutesSection,
-    description: 'Choose models automatically based on the message.', terms: 'routing rules combos fallback providers aliases cost cap automatic choice which model answers' },
+    description: 'Choose models automatically based on the message.', terms: 'routing rules combos fallback aliases cost cap automatic choice which model answers' },
   // REF-5 (D-REF-5-A4): eval approvals used to live inside Routing rules;
   // they have their own home now (linked from the Home suggestion).
   { id: 'eval-tasks', category: 'models', label: 'Model score checks', render: renderEvalTasksSection,
@@ -133,9 +133,9 @@ const CUSTOM_SECTIONS = [
     description: 'Check pasted text for repeated phrases and preview edits.', terms: 'AI clichés lint detect edit no-slop quality' },
   { id: 'actions-filters', category: 'agents', label: 'Your actions & filters', render: renderActionsFiltersSection,
     description: 'Your own reply buttons and privacy filters that hide text before it reaches a model.',
-    terms: 'actions filters buttons redact privacy hide pattern regex prompt template valves custom' },
+    terms: 'actions filters buttons redact privacy hide pattern regex prompt template valves custom safety' },
   { id: 'features', category: 'agents', label: 'Features', render: renderFeatureTogglesSection,
-    description: 'Enable or disable optional capabilities.', terms: 'feature flags analytics voice gateway safety' },
+    description: 'Enable or disable optional capabilities.', terms: 'feature flags toggles enable disable' },
   // REF-5 (D-REF-5-A3): Usage is its own entry now, not a section of Agents & Safety.
   { id: 'usage', category: 'usage', label: 'Usage', render: renderInsightsSection,
     description: 'See completed Chat requests, tokens, reply time and estimated cost.', terms: 'analytics cost requests tokens spend provider latency', flag: 'analytics' },
@@ -147,23 +147,23 @@ const CUSTOM_SECTIONS = [
   { id: 'web-test', category: 'research', label: 'Test web search', render: renderWebSearchSection,
     description: 'Check the live web search connection with a sample query.', terms: 'web research search provider connectivity internet online' },
   { id: 'presets', category: 'general', label: 'Settings presets', render: renderPresetsSection,
-    description: 'Apply a group of settings for a particular way of working.', terms: 'profile bundle defaults' },
+    description: 'Apply a group of settings for a particular way of working.', terms: 'bundle defaults workspace configuration' },
   { id: 'setup-presets', category: 'general', label: 'Setup presets', render: renderSetupPresetsSection,
     description: 'Apply a whole working setup at once — tools, default prompt, agent defaults and settings — with preview and undo.',
     terms: 'setup preset researcher coder writer reversible undo apply' },
   { id: 'devices', category: 'devices', label: 'Devices & LAN access', render: renderDevicesSection,
-    description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code TLS pairing revoke' },
+    description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code TLS encrypted encryption secure certificate pairing revoke' },
   { id: 'privacy-overview', category: 'privacy', label: 'Data overview', render: renderPrivacySection,
     description: 'Inspect memories, projects, connected services and draft retention.',
     terms: 'privacy data overview storage browser draft recovery artifact retention delete remove erase account clear history archive chats conversations' },
   // P7-2: personal API tokens + TOTP two-factor authentication.
   { id: 'security', category: 'privacy', label: 'Security', render: renderSecuritySection,
     description: 'Create scoped API tokens for scripts and turn on two-factor authentication.',
-    terms: 'security your sangam key gateway base url openai api tokens personal access token pat totp otp one time code two factor 2fa authenticator recovery codes model aliases' },
+    terms: 'security secure encryption your sangam key gateway base url openai api tokens personal access token pat totp otp one time code two factor 2fa authenticator recovery codes model aliases' },
   // P7-14: personal distribution — publish/embed/packages/annotation evals.
   { id: 'distribution', category: 'privacy', label: 'Sharing & distribution', render: renderDistributionSection,
     description: 'Publish pages, embed chat on your site, share agent/prompt/notebook packages, run annotation evals.',
-    terms: 'share publish page public link embed widget website agent prompt package export import annotation eval dataset thumbs correction' },
+    terms: 'share publish page public link embed widget website agent prompt package annotation eval dataset thumbs correction' },
 ];
 
 // P7-UI-2 settings decomposition: the two worst categories split into
@@ -179,7 +179,7 @@ const CATEGORY_GROUPS = {
   models: [
     { id: 'keys', label: 'Keys', sections: ['provider-keys', 'connectors'] },
     { id: 'catalog', label: 'All models', sections: ['default-models', 'model-catalog'],
-      schemaKeys: ['systemModel', 'titleTagsPrompt', 'defaultImageModel'] },
+      schemaKeys: ['defaultImageModel', 'systemModel', 'titleTagsPrompt'] },
     { id: 'local', label: 'Local models', sections: ['model-fit'] },
     { id: 'routing', label: 'Automatic choice', sections: ['routes', 'eval-tasks'] },
     { id: 'gateway', label: 'Gateway', sections: ['gateway'] },
@@ -191,7 +191,7 @@ const CATEGORY_GROUPS = {
       schemaKeys: ['notifyOnDone', 'notificationSound', 'whatsNewOnLogin', 'updateToasts'] },
     { id: 'presets', label: 'Presets', sections: ['presets', 'setup-presets'] },
     { id: 'backups', label: 'Backups', sections: ['backups'] },
-    { id: 'basics', label: 'Opening & about', sections: ['shortcuts', 'about'],
+    { id: 'basics', label: 'Opening & about', sections: ['about', 'shortcuts'],
       schemaKeys: ['landingMode', 'calendarDefaultView', 'filesDefaultSort', 'designPreviewWidth'] },
   ],
 };
@@ -234,13 +234,18 @@ const ROW_GROUPS = {
 // Search routes target the existing controls. Results never open a connection or submit a form.
 const CUSTOM_CONTROLS = {
   about: [
-    ['About Sangam', 'Version, changelog, documentation, credits and support links.', '[data-about-version]', 'version changelog credits'],
+    ['About Sangam', 'Version, credits and support links.', '[data-about-version]', 'version credits support help notices', true],
     ['Changelog', 'Recent changes to Sangam.', '[data-about-changelog]', 'changes release notes'],
     ['Documentation', 'Open the in-app documentation.', '[data-about-docs]', 'docs manual'],
   ],
-  'provider-keys': Object.entries(PROVIDER_KEY_LABELS).map(([id, label]) => [
-    `${label} API key`, 'Link this provider so its models can appear in Chat.',
-    `input[data-provider="${id}"]`, 'credential token',
+  // P51B104-C: the gateway key's one search home is the Gateway
+  // section below — listing it here too gave two results for one
+  // key. The description also named provider/models/Chat, so every
+  // key matched those three broad searches (and 'token').
+  'provider-keys': Object.entries(PROVIDER_KEY_LABELS)
+    .filter(([id]) => id !== 'gateway').map(([id, label]) => [
+    `${label} API key`, `API key for ${label}.`,
+    `input[data-provider="${id}"]`, 'credential',
   ]),
   gateway: [
     ['Smart gateway server address', 'Set the server address Sangam uses to reach the gateway.', '[data-or-endpoint]', 'base URL server address endpoint'],
@@ -258,7 +263,7 @@ const CUSTOM_CONTROLS = {
   ],
   'model-fit': [
     ['Local model use case', 'Choose the kind of work a local model should handle.', '[data-fit-usecase]', 'task category'],
-    ['Local model context limit', 'Filter recommendations by how much text the model can take in.', '[data-fit-context]', 'maximum tokens context window'],
+    ['Local model context limit', 'Filter recommendations by how much text the model can take in.', '[data-fit-context]', 'maximum context window'],
     ['Benchmark model', 'Measure the selected model’s response time on this Sangam instance.', '[data-fit-bench-model]', 'speed latency'],
     ['Allow remote benchmark', 'Allow the benchmark to use a cloud model, which may incur provider charges.', '[data-fit-allow-remote]'],
     ['Manage an Ollama model', 'Enter a model name to download or remove it.', '[data-fit-ollama-model]', 'install pull delete'],
@@ -269,6 +274,8 @@ const CUSTOM_CONTROLS = {
   voice: [
     ['Voice for reading replies', 'Choose the voice Sangam uses to read messages aloud.', '[data-voice-select]', 'TTS speech playback text to speech read aloud reading aloud'],
     ['Automatically read replies aloud', 'Play each reply after it finishes.', '[data-voice-autospeak]', 'auto speak speech'],
+    ['Local speech engine URL', 'Web address of a local speech engine on this machine or your private network.', '[data-voice-engine-url]', 'engine url address local speech voiceenginebaseurl'],
+    ['Wake word', 'Not available yet — Sangam is not always listening.', '[data-voice-wakeword]', 'wake word hey sangam listening always'],
   ],
   'quality-preview': [
     ['Text for writing cleanup', 'Enter a draft to check for repeated phrases or preview edits.', '[data-qp-input]', 'paste sample lint'],
@@ -281,8 +288,8 @@ const CUSTOM_CONTROLS = {
     ['Usage date range', 'Choose how many days of requests, tokens and cost to show.', '#analyticsDays', 'period history'],
   ],
   budgets: [
-    ['Daily stopping limit', 'Refuse or ask before a call that would cross this daily USD limit.', '#budgetDailyHard', 'budget cap spend limit hard'],
-    ['Monthly stopping limit', 'Refuse or ask before a call that would cross this monthly USD limit.', '#budgetMonthlyHard', 'budget cap spend limit hard'],
+    ['Daily budget limit', 'Daily stopping limit: refuse or ask before a call that would cross this daily USD limit.', '#budgetDailyHard', 'budget cap spend spending cost limit hard stopping daily'],
+    ['Monthly budget limit', 'Monthly stopping limit: refuse or ask before a call that would cross this monthly USD limit.', '#budgetMonthlyHard', 'budget cap spend spending cost limit hard stopping monthly'],
     ['Save budgets', 'Save the budget limits and policies.', '#budgetSave', 'budget save'],
   ],
   // P51B85-C: a preset is a bundle, not the setting itself — its
@@ -304,23 +311,65 @@ const CUSTOM_CONTROLS = {
     // reach their Design controls directly — "code theme",
     // "syntax highlighting", "animation", "larger text" and
     // "word wrap" were measured dead ends.
-    ['Text size', 'How large text is across Sangam — in Design your Sangam.', '[data-design-font-size]', 'font size text size larger increase decrease bigger smaller zoom'],
+    ['Text size', 'How large text is across Sangam — in Design your Sangam.', '[data-design-font-size]', 'font size text size larger increase decrease bigger smaller zoom fontsize'],
     ['Reduce motion', 'Calm the interface: fewer and gentler animations — in Design your Sangam.', '[data-design-key="reduceMotion"]', 'animation animations motion reduce calm accessibility'],
     ['Code colours', 'Colour scheme for code and syntax highlighting — in Design your Sangam.', '[data-design-key="codeTheme"]', 'code theme syntax highlighting color colour colors colours'],
     ['Wrap long code lines', 'Wrap long code lines instead of scrolling sideways — in Design your Sangam.', '[data-design-key="codeLinesWrap"]', 'word wrap line wrap code lines long lines'],
     ['Reset design to Sangam default', 'Undo your design choices and return to the Sangam look — in Design your Sangam.', '[data-appearance-reset-all]', 'reset default look design undo'],
+    // P51B104-C: friendly Design controls search must reach
+    // directly — 'show attach', 'message actions', 'sidebar starts
+    // open', 'recent chats' and 'home' were measured dead ends, and
+    // background/sidebar/panel/tab bar/message box only found the
+    // generic Design section beside the one specific place.
+    ['Interface size', 'Make everything on screen bigger or smaller — in Design your Sangam.', '[data-design-ui-scale]', 'interface size zoom bigger smaller scale uiscale'],
+    ['Font family', 'Interface font: Sangam, System or Serif — in Design your Sangam.', '[data-design-key="fontFamily"]', 'font family serif system fontfamily'],
+    ['Line spacing', 'Space between lines of text — in Design your Sangam.', '[data-design-key="lineHeight"]', 'line spacing height lineheight'],
+    ['Letter spacing', 'Space between letters — in Design your Sangam.', '[data-design-key="letterSpacing"]', 'letter spacing letterspacing'],
+    ['Spacing (density)', 'How much space sits between things — in Design your Sangam.', '[data-design-key="density"]', 'spacing density compact roomy'],
+    ['Corner style', 'How rounded buttons and cards look — in Design your Sangam.', '[data-design-key="cornerStyle"]', 'corner style corners rounded sharp cornerstyle'],
+    ['Message actions', 'Copy, Regenerate and friends under each message — in Design your Sangam.', '[data-design-key="messageActionsVisibility"]', 'message actions copy regenerate visibility messageactionsvisibility'],
+    ['Attach button', 'Show or hide the attach button beside the message box — in Design your Sangam.', '[data-design-key="composerShowAttach"]', 'show attach button hide attachment file composershowattach'],
+    ['Message box', 'Message box size, corners, see-through, tint and buttons — in Design your Sangam.', '[data-design-key="composerSize"]', 'message box composer size buttons composersize'],
+    ['Sidebar starts open', 'Open the sidebar when Sangam starts on a wide screen — in Design your Sangam.', '[data-design-key="sidebarStartsOpen"]', 'sidebar starts open closed sidebarstartsopen'],
+    ['Tab bar look', 'See-through, Solid bar or Soft colour tint at the top — in Design your Sangam.', '[data-tabbar-style]', 'tab bar look style see-through solid tint tabbarstyle'],
+    ['Side panel position', 'Which side of the chat the panel opens on — in Design your Sangam.', '[data-design-key="panelSide"]', 'side panel position left right panelside'],
+    ['Background strength', 'How strongly the background artwork shows — in Design your Sangam.', '[data-design-bg-strength]', 'background strength opacity chatbackgroundopacity'],
+    ['Background shows', 'Background artwork everywhere, or only in chat — in Design your Sangam.', '[data-design-key="backgroundScope"]', 'background shows everywhere only chat scope backgroundscope'],
+    ['Welcome greeting & artwork', 'Namaste greeting, artwork and daily shloka on the welcome screen — in Design your Sangam.', '[data-design-key="welcomeGreeting"]', 'welcome greeting namaste shloka artwork welcomegreeting'],
+    ['Recent chats on Home', 'How many recent chats Home lists — in Design your Sangam.', '[data-design-key="homeRecentChats"]', 'home recent chats homerecentchats'],
+    ['Export theme', 'Download your current look as a theme — in Design your Sangam.', '[data-export-current-download]', 'export theme download look'],
+    ['Import theme', 'Bring back a theme you saved — in Design your Sangam.', '[data-import-file-btn]', 'import theme look'],
+  ],
+  // P51B104-C: Make Sangam yours controls by name — export/import
+  // there read as a second generic result beside Export settings,
+  // and location/css/variables only found the whole section.
+  personalization: [
+    ['Export your data', 'Download my data: settings and personalization only.', '[data-p-export]', 'export your data download my data'],
+    ['Import your data', 'Import a my-data file to restore settings and personalization.', '[data-p-import]', 'import your data restore my data'],
+    ['Your variables', 'Reusable values for your prompts, like city and role.', '[data-p-vars]', 'variables reusable prompts uservariables'],
+    ['Your words for buttons', 'Rename core buttons.', '[data-p-label]', 'words buttons rename labels labeloverrides'],
+    ['Folder defaults', 'Default model and wording per chat folder.', '[data-p-folders]', 'folder defaults folders folderdefaults'],
+    ['Your + menu', 'Start here list and hidden features in the + menu.', '[data-p-picker-add]', 'plus menu start here hide features picker'],
+    ['Your own styling (CSS)', 'Optional styling for your screen only.', '[data-p-css]', 'css styling custom style customcss'],
+    ['My location', 'Place text used for your location in prompts.', '[data-p-location]', 'location place city geolocation homelocation'],
+    ['Follow-up suggestions wording', 'Wording for follow-up chips.', '[data-p-followup]', 'follow-up suggestions wording followupprompt'],
+    ['Autocomplete wording', 'Wording for ghost-text completion.', '[data-p-autocomplete]', 'autocomplete wording ghost autocompleteprompt'],
+  ],
+  distribution: [
+    ['Export package', 'Export a shared package.', '[data-pkg-export]', 'export package'],
+    ['Import package', 'Import a shared package.', '[data-pkg-import]', 'import package'],
   ],
   'background-artwork': [
     ['Background artwork', 'Chalk scenes, devotional images, gradient, dots, grid, your own image, or none.', '[data-artwork]', 'wallpaper background picture chalk image address url blur'],
   ],
   'default-models': [
-    ['Default model', 'The model new chats start with.', '[data-default-model]', 'default model new chats'],
+    ['Default model', 'The model new chats start with.', '[data-default-model]', 'default model new chats defaultmodel'],
     ['Pinned models', 'Models pinned to the top of the picker.', '[data-pinned-models]', 'pinned favourite favorite models picker'],
   ],
   profile: [
     ['Change password', 'Change your password in Profile & password.', '[data-pw-current]', 'password change forgot password reset password'],
     ['Display name & avatar', 'Your name and picture on your messages.', '[data-profile-name]', 'profile display name avatar photo bio username change name'],
-    ['Sign out', 'Sign out of Sangam on this device — in Profile & password.', '[data-profile-signout]', 'sign out logout log out'], 
+    ['Sign out', 'Sign out of Sangam on this device.', '[data-profile-signout]', 'sign out logout log out'],
   ],
   backups: [
     ['Back up now', 'Save a copy of your data now, or check a copy can be restored.', '[data-backup-run]', 'backup now run snapshot restore'],
@@ -903,12 +952,23 @@ export function renderSettingsPage(bodyEl) {
       // name") over Send message with (Enter is its option).
       const stem = (w) => w.replace(/ies$/, 'y').replace(/(s|x|z|ch|sh)es$/, '$1').replace(/([^s])s$/, '$1');
       const qwords = query.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-      const hit = (text) => { const ws = (text || '').toLowerCase()
+      // P51B104-C: an exact word outranks a prefix of a longer,
+      // different word in the same tier — 'lan' led with Language
+      // and Landing ahead of the LAN rows, 'research' with the
+      // researcher preset, 'web' with webhook/website, 'import'
+      // with important. Partial typing ('notif') still matches.
+      const hit = (text, exact) => { const ws = (text || '').toLowerCase()
           .split(/[^a-z0-9]+/).filter(Boolean);
-        return qwords.every((w) => ws.some((x) =>
-          x.startsWith(w) || x.startsWith(stem(w)))); };
+        return qwords.every((w) => ws.some((x) => exact
+          ? (x === w || x === stem(w) || stem(x) === w)
+          : (x.startsWith(w) || x.startsWith(stem(w))))); };
       const score = (label, terms, desc) =>
-        hit(label) ? 3 : hit(terms) ? 2 : hit(desc) ? 1 : 0;
+        (hit(label, true) ? 7 : hit(label) ? 6
+        : hit(terms, true) ? 5 : hit(desc, true) ? 4
+        : hit(terms) ? 3 : hit(desc) ? 1 : 0)
+        // The result named with what you typed first: 'chat' led
+        // with Recent chats ahead of Chat width.
+        + ((label || '').toLowerCase().startsWith(qwords[0] || '') ? 0.5 : 0);
       const ranked = [
         ...headerActions.map((action) => ({
           el: headerResult(action),
@@ -924,18 +984,33 @@ export function renderSettingsPage(bodyEl) {
             (def.options || []).map((o) => o.l).join(' '),
             def.description) })),
       ].sort((a, b) => b.s - a.s);
+      for (const { el, s } of ranked) el.dataset.searchScore = s;
       rowsEl.append(...ranked.map(({ el }) => el), connectedResults, empty);
       announce(baseCount);
       connectorSearch ??= readConnectorStatuses().catch(() => []);
       connectorSearch.then((items) => {
         if (!connectedResults.isConnected) return;
         const section = CUSTOM_SECTIONS.find(({ id }) => id === 'connectors');
+        // Name only: generic connect terms made every connected
+        // service a result for 'connect' (23 results).
         const matches = items.filter(({ name, label }) =>
-          matchesSettingsQuery(search, [name, label, 'connect disconnect authorization service']));
-        connectedResults.replaceChildren(...matches.map(({ name, label }) => sectionResult(section, [
-          label, 'View the connection status or manage access to this service.',
-          `[data-connector="${CSS.escape(name)}"]`,
-        ])));
+          matchesSettingsQuery(search, [name, label]));
+        // P51B104-C: connected services rank with everything else —
+        // an exact 'Slack' result used to append below every other
+        // match because it arrived asynchronously.
+        for (const { name, label } of matches) {
+          const el = sectionResult(section, [
+            label, 'View the connection status or manage access to this service.',
+            `[data-connector="${CSS.escape(name)}"]`,
+          ]);
+          const s = score(label, 'connect disconnect authorization service',
+            'View the connection status or manage access to this service.');
+          el.dataset.searchScore = s;
+          const before = [...rowsEl.children].find((child) =>
+            child !== connectedResults && child !== empty
+            && Number(child.dataset.searchScore || 0) < s) || empty;
+          rowsEl.insertBefore(el, before);
+        }
         announce(baseCount + matches.length);
       });
       return;
@@ -1021,9 +1096,12 @@ export function renderSettingsPage(bodyEl) {
       ? new Set(groups.find((g) => g.id === activeGroup[activeCategory])?.sections || [])
       : null;
     // P51B84-SETTINGS: where a friendly section is the main editor
-    // (Design, Voice, Memories/Search tuning) it comes first and the
-    // remaining rows follow; grouped categories keep sub-nav first.
-    if (['appearance', 'voice_output', 'knowledge', 'usage'].includes(activeCategory)) {
+    // (Design, Voice) it comes first and the remaining rows follow;
+    // grouped categories keep sub-nav first. P51B104-C: Knowledge
+    // and Usage rows come first — the memory switches sat below
+    // Search tuning (developer depth) and 'Usage screen opens on'
+    // below the whole Budgets ledger.
+    if (['appearance', 'voice_output'].includes(activeCategory)) {
       listEl.append(customEl, rowsEl);
     } else {
       listEl.append(rowsEl, customEl);
