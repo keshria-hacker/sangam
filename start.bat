@@ -6,12 +6,20 @@ cd /d "%~dp0"
 
 rem An incomplete copy (no start.py) used to hunt for Python and
 rem then show a Python error that blamed the wrong thing.
-if exist start.py goto :have_start
+rem A folder or an empty file where start.py belongs used to
+rem pass the existence check: the folder died with a raw Python
+rem error, and the empty file exited 0 - Sangam silently never
+rem started and this window closed as if it had (P51B116-D).
+if exist "start.py\" goto :bad_start
+if not exist start.py goto :bad_start
+for %%F in (start.py) do if %%~zF==0 goto :bad_start
+goto :have_start
+:bad_start
 echo.
-echo Sangam could not start: start.py is missing from this folder.
-echo This Sangam folder is incomplete. Copy or download Sangam
-echo again, keeping your .env and data, then double-click
-echo start.bat again.
+echo Sangam could not start: start.py is missing or empty in
+echo this folder. This Sangam folder is incomplete. Copy or
+echo download Sangam again, keeping your .env and data, then
+echo double-click start.bat again. Nothing was changed.
 pause
 exit /b 1
 :have_start
@@ -60,7 +68,7 @@ goto :started
 echo.
 echo Sangam could not start: Python was not found on this computer
 echo ^(or only the Microsoft Store stub is present^).
-echo Install Python 3.11 or newer from python.org and tick
+echo Install Python 3.11 to 3.14 from python.org and tick
 echo "Add python.exe to PATH", then double-click start.bat again.
 pause
 exit /b 1
@@ -72,11 +80,18 @@ set "RC=%ERRORLEVEL%"
 REM WB-STARTUP: keep the window open on failure. A double-clicked
 REM start.bat used to vanish instantly on any error, so Sangam just
 REM looked "unable to open" with no reason shown.
-if not "%RC%"=="0" (
+if "%RC%"=="2" (
+    rem A refused option (typo) already explained itself above;
+    rem blaming Python here only confused the fix (P51B116-D).
+    echo.
+    echo Sangam did not start. Check the spelling above, then
+    echo run start.bat again.
+    pause
+) else if not "%RC%"=="0" (
     echo.
     echo Sangam could not start. The message above says why.
-    echo If it says python is not recognised, install Python 3.11 or
-    echo newer from python.org and tick "Add python.exe to PATH".
+    echo If it says python is not recognised, install Python 3.11
+    echo to 3.14 from python.org and tick "Add python.exe to PATH".
     pause
 )
 endlocal & exit /b %RC%

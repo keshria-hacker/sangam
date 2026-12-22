@@ -1,6 +1,9 @@
+from __future__ import annotations
+
 import base64
 import hashlib
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -65,6 +68,9 @@ REQ_FILE = ROOT / "requirements.txt"
 ENV_FILE = ROOT / ".env"
 ENV_EXAMPLE = ROOT / ".env.example"
 REQUIREMENTS_MARKER = VENV_DIR / ".requirements.sha256"
+# Default browser-mode database (backend/config.py). Only used to
+# warn honestly when a NEW MASTER_KEY is generated over old data.
+DB_FILE = ROOT / "mainfiles" / "history" / "sangam.db"
 
 
 # ── helpers ──────────────────────────────────────────────────────────────
@@ -103,6 +109,45 @@ def _listener_pids(port: int) -> set[int]:
             if getattr(conn, "laddr", None) and getattr(conn.laddr, "port", None) == port:
                 if conn.pid:
                     pids.add(conn.pid)
+    elif os.name == "posix" and Path("/proc/net/tcp").exists():
+        # P51B116-D: the system Python start.sh runs under usually
+        # has no psutil, so a busy port was invisible here and the
+        # backend died later with a generic bind error. /proc names
+        # the listening socket inode; /proc/<pid>/fd names its owner
+        # (own processes at least, which covers a second Sangam).
+        inodes = set()
+        for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+            try:
+                lines = Path(table).read_text(
+                    encoding="utf-8", errors="replace").splitlines()[1:]
+            except OSError:
+                continue
+            for line in lines:
+                parts = line.split()
+                if len(parts) < 10 or parts[3] != "0A":  # LISTEN
+                    continue
+                try:
+                    if int(parts[1].rsplit(":", 1)[1], 16) == port:
+                        inodes.add(parts[9])
+                except (ValueError, IndexError):
+                    continue
+        if inodes:
+            for proc_dir in Path("/proc").iterdir():
+                if not proc_dir.name.isdigit():
+                    continue
+                try:
+                    fds = list((proc_dir / "fd").iterdir())
+                except OSError:
+                    continue
+                for fd in fds:
+                    try:
+                        target = os.readlink(fd)
+                    except OSError:
+                        continue
+                    if target.startswith("socket:[") and \
+                            target[8:-1] in inodes:
+                        pids.add(int(proc_dir.name))
+                        break
     elif os.name == "nt":
         # netstat -ano: last column is the PID.
         try:
@@ -152,39 +197,80 @@ def _process_cmdline(pid: int) -> str:
 
 
 def _is_sangam_process(pid: int) -> bool:
-    """True only when *pid* is recognisably a previous Sangam server.
+    """True only when *pid* is THIS copy's Sangam server.
 
     WB-STARTUP: the old free_port killed ANY process holding 8001 /
-    5500 — starting Sangam could silently terminate an unrelated app
-    the user had on that port. Only a stale Sangam (backend uvicorn
-    or the frontend static server) may be cleared automatically.
+    5500. P51B116-D (probed): it still killed a foreign project
+    whose command line merely contained ``backend.main``, and an
+    editor with ``serve_frontend.py`` in a file name. A server this
+    launcher started always carries this folder's path (the venv
+    interpreter / the frontend script), so require both. Anything
+    else is reported plainly and left alone.
     """
-    cmdline = _process_cmdline(pid)
-    return ("backend.main" in cmdline
-            or "serve_frontend.py" in cmdline)
+    cmdline = _process_cmdline(pid).replace("\\", "/").lower()
+    root = str(ROOT).replace("\\", "/").lower()
+    return root in cmdline and (
+        "backend.main" in cmdline
+        or "scripts/serve_frontend.py" in cmdline)
 
 
-def free_port(port: int) -> list[int]:
+def _classify_listeners(port: int) -> tuple[list, list]:
+    """(this copy's Sangam PIDs, foreign PIDs) listening on *port*."""
+    sangam, foreign = [], []
+    for pid in sorted(_listener_pids(port)):
+        if _is_sangam_process(pid):
+            sangam.append(pid)
+        else:
+            foreign.append(pid)
+    return sangam, foreign
+
+
+def free_port(port: int, grace_s: float = 3.0) -> list[int]:
     """Clear a stale Sangam listener on *port*.
 
-    Returns the PIDs of foreign (non-Sangam) listeners that were left
-    alone; the caller reports them plainly instead of killing another
-    app or opening the browser onto it.
+    Returns the PIDs still blocking the port afterwards: foreign
+    listeners (never killed) and a stale Sangam that did not stop.
+    P51B116-D (probed): a stale server ignoring SIGTERM was
+    reported as cleared, so the new backend died on bind with a
+    generic message. Now the stop is verified, escalated once for
+    this copy's own stale server, and reported honestly.
     """
-    foreign: list[int] = []
-    cleared = False
-    for pid in _listener_pids(port):
-        if not _is_sangam_process(pid):
-            foreign.append(pid)
-            continue
+    sangam, foreign = _classify_listeners(port)
+    blocked = list(foreign)
+    stopping = []
+    for pid in sangam:
         try:
             os.kill(pid, signal.SIGTERM)
-            cleared = True
+            stopping.append(pid)
         except Exception:
-            foreign.append(pid)
-    if cleared:
-        time.sleep(1)
-    return foreign
+            blocked.append(pid)
+    deadline = time.monotonic() + grace_s
+    while stopping and time.monotonic() < deadline:
+        still = [pid for pid in stopping
+                 if pid in _listener_pids(port)]
+        if not still:
+            return blocked
+        stopping = still
+        time.sleep(0.25)
+    # Hung stale server of this copy: one firmer stop, re-checking
+    # identity first so a reused PID is never killed by mistake.
+    for pid in list(stopping):
+        if pid in _listener_pids(port) and _is_sangam_process(pid):
+            try:
+                os.kill(pid, getattr(signal, "SIGKILL",
+                                     signal.SIGTERM))
+            except Exception:
+                pass
+    deadline = time.monotonic() + 1.0
+    while stopping and time.monotonic() < deadline:
+        still = [pid for pid in stopping
+                 if pid in _listener_pids(port)]
+        if not still:
+            return blocked
+        stopping = still
+        time.sleep(0.25)
+    return blocked + [pid for pid in stopping
+                      if pid in _listener_pids(port)]
 
 
 def ensure_virtualenv() -> str:
@@ -279,7 +365,9 @@ def install_requirements(python_exe: str) -> None:
         _print_error(
             "Installing Sangam's packages failed.",
             f"{exc}\nThis step needs an internet connection the first time. "
-            "Check the connection, then run start again — nothing is lost.")
+            "Check the connection, then run start again. Your chats "
+            "and settings were not changed; packages may be partly "
+            "installed, and running start again finishes the job.")
         raise SystemExit(1) from exc
     try:
         _atomic_write_text(REQUIREMENTS_MARKER, fingerprint)
@@ -322,6 +410,27 @@ def _decode_env_bytes(raw: bytes) -> tuple[str, bool]:
         return raw.decode("cp1252", errors="replace"), True
 
 
+def _warn_new_master_key_over_old_data() -> None:
+    """Plain warning when a fresh key is made over existing data.
+
+    P51B116-D: losing .env (or its MASTER_KEY line) over an old
+    database silently generated a new key; chats survive, but
+    provider keys saved under the old key can never be read again
+    and nobody was told. Say so, and name the recovery."""
+    try:
+        if DB_FILE.is_file() and DB_FILE.stat().st_size > 0:
+            print("WARNING: Sangam found your existing data, but no "
+                  "usable MASTER_KEY, so a new one was made. Your "
+                  "chats and settings are still there. Provider API "
+                  "keys saved earlier were locked with the old key "
+                  "and cannot be read with the new one - add them "
+                  "again in Settings. If you still have your old "
+                  ".env file, close Sangam, put that .env back in "
+                  "this folder, and start again instead.")
+    except OSError:
+        pass
+
+
 def ensure_env_file() -> None:
     # P51B108-D: a .env that is a folder, unreadable, or in a
     # read-only folder used to die with a bare traceback before
@@ -358,6 +467,7 @@ def _ensure_env_file() -> None:
         print("Created a basic .env with a new MASTER_KEY "
               "(.env.example was missing, so other settings use "
               "their defaults).")
+        _warn_new_master_key_over_old_data()
         return
 
     # Ensure MASTER_KEY has an actual value (not just a present-but-empty line —
@@ -449,6 +559,7 @@ def _ensure_env_file() -> None:
         lines.append(f"MASTER_KEY={new_key}")
     _atomic_write_text(ENV_FILE, "\n".join(lines) + "\n")
     print("Generated a new MASTER_KEY in .env (used to encrypt provider API keys at rest).")
+    _warn_new_master_key_over_old_data()
 
 CERT_FILE = ROOT / "mainfiles" / "config" / "lan-cert" / "cert.pem"
 KEY_FILE = ROOT / "mainfiles" / "config" / "lan-cert" / "key.pem"
@@ -481,17 +592,29 @@ def validate_args(argv=None) -> list:
     P51B108-D (probed): ``start.py --help`` and a typo like
     ``--tlss`` were silently ignored — Sangam created the venv,
     installed packages and started serving (a ``--tlss`` typo
-    meant unencrypted LAN with no warning)."""
+    meant unencrypted LAN with no warning).
+    P51B116-D (probed): the unknown option was echoed verbatim, so
+    a pasted ``--api-key=...`` value (or a newline forging a
+    "Sangam is running" line) landed in the window/log a user is
+    told to photograph; and ``--tlss --help`` exited 0 as help,
+    hiding the typo. Only a simple option-shaped word is named;
+    anything else is refused without repeating it."""
     argv = list(sys.argv[1:] if argv is None else argv)
+    unknown = [arg for arg in argv if arg not in KNOWN_ARGS]
+    if unknown:
+        shown = [arg for arg in unknown
+                 if re.fullmatch(r"--[a-z][a-z-]{0,30}|-[a-z]", arg)]
+        if shown and len(shown) == len(unknown):
+            headline = f"Unknown start option: {' '.join(shown)}"
+        else:
+            headline = ("Unknown start option (it is not repeated "
+                        "here, in case it contains something "
+                        "private)")
+        _print_error(headline, "Nothing was started.\n" + USAGE)
+        raise SystemExit(2)
     if "-h" in argv or "--help" in argv:
         print(USAGE)
         raise SystemExit(0)
-    unknown = [arg for arg in argv if arg not in KNOWN_ARGS]
-    if unknown:
-        _print_error(
-            f"Unknown start option: {' '.join(unknown)}",
-            "Nothing was started.\n" + USAGE)
-        raise SystemExit(2)
     return argv
 
 
@@ -656,13 +779,17 @@ def wait_for_ready(backend_proc, frontend_proc, tls: bool = False,
     started = clock()
     last_progress = started
     while True:
-        if ready():
-            return "ready"
+        # P51B116-D (probed): ready was checked first, so a dead
+        # page server (or a dead backend with something else
+        # answering on its port) still reported "ready" and the
+        # browser opened onto a dead page.
         if backend_proc.poll() is not None:
             return "backend_exited"
         if not tls and frontend_proc is not None \
                 and frontend_proc.poll() is not None:
             return "frontend_exited"
+        if ready():
+            return "ready"
         elapsed = clock() - started
         if elapsed >= timeout_s:
             return "timeout"
@@ -752,35 +879,123 @@ def _open_browser(url: str) -> bool:
 
 
 def main() -> None:
-    validate_args()
+    argv = validate_args()
     check_python_version()
     check_start_files()
-    python_exe = ensure_virtualenv()
-    install_requirements(python_exe)
-    ensure_env_file()
-
-    # Clear stale Sangam listeners from previous/crashed runs before
-    # binding. A foreign app on either port is never killed and never
-    # silently opened in the browser: say so plainly and stop.
-    for port in (BACKEND_PORT, FRONTEND_PORT):
-        foreign = free_port(port)
-        if foreign:
-            _print_error(
-                f"Port {port} is already used by another application "
-                f"(process {', '.join(str(pid) for pid in foreign)}).",
-                "Sangam will not close another app for you. Close that "
-                "application (or the old Sangam window, if that is what "
-                "it is), then run start again.")
-            raise SystemExit(1)
-
-    lan = lan_requested()
-    tls = tls_requested(lan=lan)
+    lan = lan_requested(argv)
+    tls = tls_requested(argv, lan=lan)
     if tls and not tls_usable():
+        if _last_flag(argv, "--tls", "--no-tls") is True:
+            # P51B116-D (probed): an explicit --tls silently
+            # downgraded to unencrypted serving when the
+            # certificate was missing/expired/damaged - the exact
+            # surprise the --tlss typo guard exists to prevent.
+            _print_error(
+                "You asked for encryption (--tls), but Sangam's "
+                "LAN certificate is missing, expired or damaged, "
+                "so Sangam did not start without encryption.",
+                "Nothing was started or changed. Generate a fresh "
+                "certificate in Settings -> Devices (start Sangam "
+                "once without --tls to do that), then run start "
+                "--tls again.")
+            raise SystemExit(1)
         print("-> The LAN certificate could not be used (expired or "
               "damaged), so Sangam is starting without encryption "
               "instead of not starting at all. Generate a fresh "
               "certificate in Settings -> Devices, then restart.")
         tls = False
+
+    # P51B116-D (probed): a second launch killed the running
+    # Sangam (both servers matched the stale-clearing rule),
+    # after first re-running venv/package/.env setup under it -
+    # a double-click during a chat ended the chat. Detect this
+    # copy already running/starting BEFORE any setup or killing,
+    # and check both ports for foreign apps before clearing a
+    # stale server on either (the old order could kill the
+    # backend, then refuse on the frontend port, leaving a
+    # half-dead Sangam).
+    backend_sangam, backend_foreign = _classify_listeners(BACKEND_PORT)
+    frontend_sangam, frontend_foreign = _classify_listeners(FRONTEND_PORT)
+    running_url = None
+    starting = False
+    if backend_sangam and not backend_foreign:
+        if _backend_ready(tls=True):
+            running_url = open_url(tls=True)
+        elif frontend_sangam and not frontend_foreign:
+            if _backend_ready(tls=False):
+                running_url = open_url(tls=False)
+            else:
+                starting = True
+    if running_url is not None or starting:
+        state = "already running" if running_url else \
+            "already starting (or stuck) in another window"
+        if argv:
+            _print_error(
+                f"Sangam is {state}, so the options you gave "
+                "were not applied and nothing was changed.",
+                "Use the Sangam that is open, or close its start "
+                "window first, then run start again with your "
+                "options.")
+            raise SystemExit(1)
+        if starting:
+            _print_error(
+                "Sangam is already starting in another window.",
+                "Wait a minute, then open "
+                f"{open_url(tls=False)} - keep that other window "
+                "open while you use Sangam. If Sangam never "
+                "opens, close that window and run start again. "
+                "Nothing was changed by this window.")
+            raise SystemExit(1)
+        print(f"Sangam is already running at {running_url} - "
+              "this window started nothing and changed nothing. "
+              "Keep the first start window open while you use "
+              "Sangam; close it first if you want to restart or "
+              "update Sangam.")
+        if _open_browser(running_url):
+            print("Opened Sangam in your browser.")
+            return
+        print("Your browser could not be opened automatically. "
+              f"Open {running_url} yourself.")
+        raise SystemExit(1)
+    needed_ports = (BACKEND_PORT,) if tls else \
+        (BACKEND_PORT, FRONTEND_PORT)
+    foreign_by_port = {BACKEND_PORT: backend_foreign,
+                       FRONTEND_PORT: frontend_foreign}
+    for port in needed_ports:
+        foreign = foreign_by_port[port]
+        if foreign:
+            _print_error(
+                f"Port {port} is already used by another "
+                f"application (process "
+                f"{', '.join(str(pid) for pid in foreign)}).",
+                "Sangam will not close another app for you, and "
+                "nothing was started or changed. Close that "
+                "application (or the old Sangam window, if that "
+                "is what it is), then run start again.")
+            raise SystemExit(1)
+
+    python_exe = ensure_virtualenv()
+    install_requirements(python_exe)
+    ensure_env_file()
+
+    # Clear stale Sangam listeners from previous/crashed runs
+    # before binding; a stop that does not take is said plainly.
+    # With TLS the backend serves the page itself, so the page
+    # port is neither checked nor spawned (a foreign app on 5500
+    # used to block an encrypted start it had no part in).
+    for port in needed_ports:
+        blocked = free_port(port)
+        if blocked:
+            _print_error(
+                f"Port {port} is still in use (process "
+                f"{', '.join(str(pid) for pid in blocked)}), so "
+                "Sangam did not start.",
+                "It is another application, or an old Sangam that "
+                "did not stop. Close that application or the old "
+                "Sangam window, then run start again. Your chats "
+                "and settings were not changed.")
+            raise SystemExit(1)
+
     backend_cmd, frontend_cmd = build_commands(python_exe, lan=lan, tls=tls)
 
     print("Starting Sangam...")
@@ -813,12 +1028,13 @@ def main() -> None:
     frontend_proc = None
     backend_proc = None
     try:
-        frontend_proc = subprocess.Popen(frontend_cmd, cwd=FRONTEND_DIR,
-                                         env=child_env)
-        # Small delay to ensure frontend process is fully initialized
-        # before backend creates its stdout pipe (which would be
-        # inherited otherwise).
-        time.sleep(0.5)
+        if not tls:
+            frontend_proc = subprocess.Popen(
+                frontend_cmd, cwd=FRONTEND_DIR, env=child_env)
+            # Small delay to ensure frontend process is fully
+            # initialized before backend creates its stdout pipe
+            # (which would be inherited otherwise).
+            time.sleep(0.5)
         backend_proc = subprocess.Popen(
             backend_cmd, cwd=ROOT,
             env=child_env,
@@ -869,14 +1085,15 @@ def main() -> None:
                 "just now. Close it, then run start again. The "
                 "backend output above may say more.")
             _stop_processes([backend_proc, frontend_proc])
+            tee_thread.join(timeout=2)
             raise SystemExit(1)
         elif status == "timeout":
-            _print_error(
-                "Sangam is taking unusually long to start.",
-                "It may still come up — watch for the line "
-                "\"Sangam is running\" above, then open "
-                f"{open_url(tls=tls)} yourself. If it never appears, "
-                "the output above shows where it stopped.")
+            # P51B116-D: this used to read as a failure and the
+            # browser then never opened even when Sangam came up.
+            print("Sangam is taking longer than usual to start, "
+                  "but it is still starting. Keep this window "
+                  "open - your browser will open by itself when "
+                  "Sangam is ready. Press Ctrl+C here to stop.")
         else:  # backend_exited
             _print_error(
                 "Sangam stopped while starting.",
@@ -889,6 +1106,7 @@ def main() -> None:
             # a double-clicked start.bat closed with no pause and
             # a caller was told Sangam had started.
             _stop_processes([backend_proc, frontend_proc])
+            tee_thread.join(timeout=2)
             raise SystemExit(1)
     except SystemExit:
         raise
@@ -903,7 +1121,7 @@ def main() -> None:
 
     def stop_all(_signum, _frame):
         for proc in (backend_proc, frontend_proc):
-            if proc.poll() is None:
+            if proc is not None and proc.poll() is None:
                 proc.terminate()
         raise KeyboardInterrupt
 
@@ -911,28 +1129,41 @@ def main() -> None:
     signal.signal(signal.SIGTERM, stop_all)
 
     stopped = None
+    browser_opened = status == "ready"
     try:
         while True:
             if backend_proc.poll() is not None:
                 stopped = "backend"
                 break
             # With TLS the page is served by the backend itself;
-            # the unused page server dying must not kill Sangam.
-            if not tls and frontend_proc.poll() is not None:
+            # there is no page server to die.
+            if not tls and frontend_proc is not None \
+                    and frontend_proc.poll() is not None:
                 stopped = "page server"
                 break
+            if not browser_opened and _backend_ready(
+                    tls, timeout=0.5):
+                browser_opened = True
+                if not _open_browser(open_url(tls=tls)):
+                    print("Sangam is running, but your browser "
+                          "could not be opened automatically. Open "
+                          f"{open_url(tls=tls)} yourself, and keep "
+                          "this window open while you use Sangam.")
             time.sleep(1)
     except KeyboardInterrupt:
         print("\nStopping servers...")
     finally:
         _stop_processes([backend_proc, frontend_proc])
+        tee_thread.join(timeout=2)
     if stopped is not None:
         # P51B108-D: a server dying mid-session exited 0 and the
         # start window vanished with no reason shown.
         _print_error(
             f"Sangam stopped: its {stopped} stopped while running.",
-            "The output above may say why. Run start again to "
-            "restart Sangam; your data is kept.")
+            "The last lines above may say why. Run start again "
+            "to restart Sangam. Your saved chats and settings "
+            "are in your Sangam data; anything that was still "
+            "being written when it stopped may not have saved.")
         raise SystemExit(1)
 
 

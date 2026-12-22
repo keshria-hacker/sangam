@@ -108,7 +108,9 @@ def test_launcher_calm_log_level_and_python_guard():
 
 def test_start_scripts_find_a_real_python():
     sh = (ROOT / "start.sh").read_text(encoding="utf-8")
-    assert "command -v python3" in sh
+    # P51B116-D: supported Pythons preferred in order, like .bat.
+    assert "for candidate in python3.12 python3.11 python3 python" in sh
+    assert 'command -v "$candidate"' in sh
     bat = (ROOT / "start.bat").read_bytes()
     assert b"\r\n" in bat and bat.count(b"\n") == bat.count(b"\r\n")  # CRLF only
     text = bat.decode()
