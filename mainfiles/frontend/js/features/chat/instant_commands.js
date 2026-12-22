@@ -823,6 +823,31 @@ const CANDIDATE_RE = new RegExp(
   + '|(?:plot )?.+ by .+ (?:plot )?square feet kitna'
   + '|.+ se .+ ke beech koi number bolo|[a-z][a-z\'-]* ulta likho|[a-z][a-z\'-]* ki spelling batao'
   + '|kaise ho|kaise hain aap|kya haal hai|task add karo .+|(?:dark|light) mode (?:on )?karo'
+  // P51B105-B: fresh money/study/date/unit/text twins and
+  // timer/alarm/reminder orders were never sent.
+  + '|.+ rupaye kilo .+ kilo kitne.*|.+ dozen .+ ek [a-z]+ kitne? ka|dozen .+ ek [a-z]+ kitna|.+ rupaye dozen ek kitna'
+  + '|.+ ka .+\\s*(?:%|percent) down payment kitna|.+ rupaye me(?:in)? .+ ek [a-z]+ kitne? ka'
+  + '|(?:train |bus |movie )?ticket .+ total kitna|bus kiraya .+ roz .+ din ka kitna'
+  + '|.+ par .+\\s*(?:%|percent) (?:.+ )?byaj kitna.*|udhaar .+ liya .+ wapas diye baki kitna'
+  + '|(?:dono|teeno|chaaro|chaaron) .+ per head kitna|.+ ka (?:khana|bill) .+ per head kitna'
+  + '|.+ litre .+ rupaye .+ ml kitne? ka|(?:petrol|diesel) tank .+ full tank kitna'
+  + '|discount ke baad .+ kam kitna bacha|sikka uchalo.*|coin flip karo|heads (?:ya )?tails.*'
+  + '|(?:triangle|tribhuj) ke do kon .+ teesra kon kitna|ayat lambai .+ chaudai .+ kshetrafal kitna'
+  + '|.+ ki ghaat .+ kitna.*|.+ power .+ kitna|.+ me(?:in)? se .+ ghataya kitna bacha'
+  + '|.+ guna .+ (?:jama|ghata) .+ kitna|(?:average|mode) [0-9].* ka kitna'
+  + '|.+ ?x barabar .+ x ki value kitni|[0-9]+x\\s*=.*|(?:hcf|lcm) .+ aur .+ ka kitna'
+  + '|.+ (?:binary|hex) me(?:in)?|(?:angle )?.+ degree kaisa kon hota hai'
+  + '|aaj mahine ki (?:kaun si )?tarikh.*|aaj tarikh kya hai|is saal kitne din hai[n]?'
+  + '|[a-z]+ kitne din|(?:janm|janam|birth) [0-9]+ [a-z]+ [0-9]{4} (?:umr|umar|age) kitni|age [0-9]+ [a-z]+ [0-9]{4}'
+  + '|(?:height )?.+ feet .+ inch cm me(?:in)?.*|aata .+ kilo roti .+ gram ki kitni roti'
+  + '|speed .+ km per ghanta .+ kitni door|.+ km per hour .+ hours? distance'
+  + '|(?:ek |1 )?acre (?:me(?:in)? )?kitne square feet|(?:ek |1 )?acre square feet me(?:in)? kitna'
+  + '|(?:shukriya|thanks|thank you|dhanyavaad) sangam|help karo|madad karo|(?:tum )?kya kar sakte ho|help chahiye'
+  + '|awaz (?:band|kam|zyada) karo|mute karo|volume (?:kam|zyada|badhao|ghatao)'
+  + '|timer .+ (?:minute|minutes|min|ghante|ghanta|second|seconds) lagao'
+  + '|.+ (?:minute|minutes|min|ghante|ghanta|second|seconds) ka timer lagao|timer lagao .+'
+  + '|(?:kal |aaj |parso )?(?:subah|dopahar|shaam|sham|raat) [0-9]+ baje alarm lagao'
+  + '|yaad (?:dilao|dilana|dila do) .+ (?:kal|aaj|parso) (?:subah|dopahar|shaam|sham|raat) [0-9]+ baje'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
