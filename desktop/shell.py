@@ -590,6 +590,40 @@ def backend_env(
                        str(data / "config" / "lan-enabled"))
         _set_unless_real("SANGAM_LAN_CERT_DIR",
                        str(data / "config" / "lan-cert"))
+        # P51B106-D: the last env-overridable user stores were not
+        # redirected at all. Their defaults follow WORKSPACE_ROOT
+        # (safe), but a RELATIVE override left over from web mode
+        # ("SANGAM_MEMORY_NOTES_DIR=my-notes") resolved against
+        # the frozen backend's working folder — the program
+        # folder — so memory notes / learnings / self-build
+        # proposals / hive state were written there, lost when
+        # the folder is replaced on update and failing in a
+        # read-only install (probed: all five passed through
+        # untouched, unlike UPLOAD_DIR). Defaults below are the
+        # modules' own workspace defaults, so a fresh install
+        # sees no move; relative overrides anchor in SangamData
+        # keeping their name, absolute ones are honoured.
+        _workspace = Path(env["WORKSPACE_ROOT"])
+        _set_unless_real("SANGAM_MEMORY_NOTES_DIR",
+                       str(_workspace / "sangam-memory-notes"))
+        _set_unless_real("SANGAM_LEARNINGS_DIR",
+                       str(_workspace / "sangam-learnings"))
+        _set_unless_real(
+            "SANGAM_SELFBUILD_PATH",
+            str(_workspace / ".sangam-selfbuild" / "selfbuild.json"))
+        _set_unless_real("SANGAM_HIVE_ROOT",
+                       str(_workspace / "hive"))
+        # Wake-word model dir is opt-in and read-only: unset must
+        # stay unset (honestly "not configured"), never invented.
+        # A relative value still anchors in SangamData instead of
+        # the program folder.
+        _wake = str(env.get("SANGAM_WAKE_MODEL_DIR") or "").strip()
+        if _wake:
+            _resolved_wake = _resolve_store_override(
+                "SANGAM_WAKE_MODEL_DIR", _wake,
+                str(data / "wake-model"), data)
+            if _resolved_wake is not None:
+                env["SANGAM_WAKE_MODEL_DIR"] = _resolved_wake
     # Cap native thread pools in the backend child: uncapped
     # BLAS/OpenMP/tokenizer pools spawn a thread per core during
     # warm-up and saturate a weak laptop while WebView2 first-paints.
