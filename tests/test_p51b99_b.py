@@ -172,14 +172,16 @@ def test_date_time_twins_and_kal_subah_no_clock():
         "command": "date", "offset_days": 2}
     assert p("parso ki taarikh kya hai") == {
         "command": "date", "offset_days": 2}
-    # Day-part with no clock: no hour invented, routes onward.
-    for text in ("kal subah yaad dilana dawai",
-                 "kal shaam yaad dilana call",
-                 "kal dopahar yaad dilana dawai",
-                 "kal raat yaad dilana dawai",
-                 "aaj shaam yaad dilana dawai",
-                 "parso subah yaad dilana dawai"):
-        assert p(text) is None, text
+    # Day-part with no clock: P51B100-B superseded the b99
+    # route-onward pin — English day-part hours (9/15/18/20)
+    # already existed, Hinglish now maps to the same grammar.
+    for text, hour in (("kal subah yaad dilana dawai", 9),
+                       ("kal shaam yaad dilana call", 18),
+                       ("kal dopahar yaad dilana dawai", 15),
+                       ("kal raat yaad dilana dawai", 20),
+                       ("aaj shaam yaad dilana dawai", 18),
+                       ("parso subah yaad dilana dawai", 9)):
+        assert p(text)["due"]["hour"] == hour, text
     # With a clock it answers, as before.
     got = p("kal subah 9 baje yaad dilana dawai")
     assert got["due"] == {"kind": "day_at", "day": "tomorrow",
