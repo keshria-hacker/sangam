@@ -64,7 +64,10 @@ def test_sidebar_search_arrow_down_and_escape():
     js = _read("js/features/sidebar/sidebar.js")
     assert "FIX30-D: ArrowDown steps from the search box" in js
     assert "syncHistoryTabStops(elements.chatHistory, first.dataset.chatId)" in js
-    assert "event.key === 'Escape' && elements.searchChats.value" in js
+    # P51B111-C: Escape is IME-guarded and clears through the one
+    # path that re-runs any remaining filter/archived search.
+    assert "event.key === 'Escape' && !event.isComposing" in js
+    assert "clearSearchQuery();" in js
     assert "renderChatHistory('');" in js
 
 
