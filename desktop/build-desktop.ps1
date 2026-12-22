@@ -440,13 +440,33 @@ if ($Exe.Length -eq 0 -or $Exe.LastWriteTime -lt $BuildStarted) {
 if (-not (Test-Path -LiteralPath (Join-Path $DistDir "_internal"))) {
     Fail "dist\Sangam is incomplete (no _internal folder). The log above shows where packaging stopped."
 }
-# The pieces the first open needs: the UI, the current logo the
-# title bar/splash show, and the window icon. A bundle missing one
-# "built" fine and broke on first open.
+# The pieces the first open needs (P51B107-D): every local file
+# index.html loads (app.js/css/vendor/fonts - missing one is a
+# white or unstyled window the --check cannot see, it never
+# loads the page), providers.yaml, the browser/render drivers,
+# the logos and the window icon. A bundle missing one "built"
+# fine and broke on first open.
 foreach ($Needed in @("_internal\frontend\index.html",
                       "_internal\frontend\assets\logo.png",
+                      "_internal\frontend\assets\logo-dark.png",
+                      "_internal\frontend\assets\icon-192.png",
                       "_internal\frontend\assets\icon-512.png",
+                      "_internal\frontend\manifest.json",
+                      "_internal\frontend\css\style.css",
+                      "_internal\frontend\css\surfaces.css",
+                      "_internal\frontend\assets\fonts\fonts.css",
+                      "_internal\frontend\assets\fonts\Inter-400-latin.woff2",
+                      "_internal\frontend\assets\fonts\Sora-400-latin.woff2",
+                      "_internal\frontend\assets\fontawesome\css-subset.min.css",
+                      "_internal\frontend\assets\fontawesome\webfonts\fa-solid-900-subset.woff2",
+                      "_internal\frontend\js\app.js",
+                      "_internal\frontend\js\vendor\marked.min.js",
+                      "_internal\frontend\js\vendor\purify.min.js",
+                      "_internal\frontend\js\vendor\highlight\github-dark.min.css",
+                      "_internal\config\providers.yaml",
                       "_internal\Sangam.ico",
+                      "_internal\backend\browser_driver.mjs",
+                      "_internal\backend\render_snapshot.js",
                       "_internal\backend\teams\personas\divisions.json",
                       "_internal\backend\setup_presets\coder.json",
                       "_internal\backend\skills\packs\engineering\pack.yaml",
