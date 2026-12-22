@@ -195,7 +195,7 @@ def test_docs_current_to_batch107():
     assert nums == list(range(1, 123))
     assert "count stays 122" in links
     assert "d3372a47f" in links
-    assert "batches 19–123" in links
+    assert "batches 19–125" in links
     rows = json.loads(read(
         "docs/planning/FEATURE_TRACEABILITY.json"))
     assert Counter(r["observed_status"] for r in rows) == {
