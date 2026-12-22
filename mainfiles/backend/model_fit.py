@@ -506,8 +506,14 @@ def weighted_score(entry: dict, fit: dict, weights: dict,
         speed_source = "measured"
     elif measured_tok_s is not None:
         speed = _SPEED_CLASS_SCORE[fit["speed_class"]]
-        speed_note = (f"Measured {measured_tok_s} tok/s exceeds the "
-                      f"{MEASURED_TOK_S_CAP:.0f} tok/s plausibility cap — ignored, estimate used.")
+        if measured_tok_s > MEASURED_TOK_S_CAP:
+            speed_note = (f"Measured {measured_tok_s} tok/s exceeds the "
+                          f"{MEASURED_TOK_S_CAP:.0f} tok/s plausibility cap — ignored, estimate used.")
+        else:
+            # 0 / negative / NaN (e.g. a benchmark whose provider
+            # returned no tokens): not over the cap, just unusable.
+            speed_note = (f"Measured {measured_tok_s} tok/s is not a usable "
+                          "measurement — ignored, estimate used.")
     else:
         speed = _SPEED_CLASS_SCORE[fit["speed_class"]]
     # Fit dimension: 1.0 when it fits, 0.0 when it does not, 0.5 when
