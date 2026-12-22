@@ -122,6 +122,12 @@ html{transition:background var(--dur-med) var(--ease);-webkit-text-size-adjust:1
   --success-bg:#e6f4ea;
   --warning-bg:#fef7e0;
   --quote-border:var(--border-strong);
+  /* P51B122-I: accent as TEXT. A custom accent is guarded only as a
+     ground (on-accent) and ring; raw accent words measured 1.09-3.3:1
+     (yellow/green/red/white on paper, black on ink). 30% accent +
+     70% text-primary keeps the hue and clears 5:1 for every accent
+     in both themes (worst: white on paper 5.11, black on ink 6.82). */
+  --accent-text:color-mix(in srgb,var(--accent) 30%,var(--text-primary));
 }
 
 /* ---------- PAPER — light theme ---------- */
@@ -378,7 +384,7 @@ input:focus,select:focus,textarea:focus{outline:none; border-color:var(--accent)
 [aria-invalid="true"]{border-color:var(--danger)!important;}
 /* P51B22-C: links take the text-safe accent variant (accent
    itself measured 3.86-4.18:1 on worst-case artwork). */
-a{color:var(--accent-soft);}
+a{color:var(--accent-text);}
 ::selection{background:rgba(var(--accent-rgb),.16);}
 
 /* Scrollbars */
@@ -1019,7 +1025,7 @@ body[data-pref-sidebar-border="clear"] .app-shell .sidebar{border-right-color:va
 .no-results{padding:var(--space-10) var(--space-5); text-align:center; color:var(--text-tertiary); font-size:var(--text-sm);}
 /* D-POL-19 (R-57): the fresh-account sidebar hint — small, quiet, one link. */
 .sidebar-empty-hint{padding:0 var(--space-5); text-align:start; color:var(--text-tertiary); font-size:var(--text-meta);}
-.sidebar-empty-hint-link{background:none; border:none; padding:var(--space-3); margin:calc(var(--space-3) * -1); color:var(--accent); font-size:inherit; cursor:pointer; text-decoration:underline; text-underline-offset:2px;}
+.sidebar-empty-hint-link{background:none; border:none; padding:var(--space-3); margin:calc(var(--space-3) * -1); color:var(--accent-text); font-size:inherit; cursor:pointer; text-decoration:underline; text-underline-offset:2px;}
 /* D-SB-16: the empty history state is plain text now — the inline
    "Start a new chat" button is gone (it duplicated New chat). */
 .history-read-status,.history-page-actions{display:grid; justify-items:center; gap:var(--space-4); padding:var(--space-6) var(--space-2);}
@@ -3227,7 +3233,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .auth-loading-sub{color:var(--text-tertiary);font:var(--text-sm) var(--font-body);margin:0;}
 .auth-loading-retry{display:flex;flex-direction:column;align-items:center;gap:var(--space-5);width:100%;}
 .auth-loading-errmsg{color:var(--danger);font:var(--text-sm) var(--font-body);margin:0;text-align:center;}
-.auth-retry-btn{display:inline-flex;align-items:center;gap:var(--space-3);border:1px solid var(--accent);border-radius:var(--radius-sm);background:transparent;color:var(--accent);padding:var(--space-5) var(--space-9);font:500 var(--text-sm) var(--font-body);cursor:pointer;transition:background 150ms ease,color 150ms ease;}
+.auth-retry-btn{display:inline-flex;align-items:center;gap:var(--space-3);border:1px solid var(--accent);border-radius:var(--radius-sm);background:transparent;color:var(--accent-text);padding:var(--space-5) var(--space-9);font:500 var(--text-sm) var(--font-body);cursor:pointer;transition:background 150ms ease,color 150ms ease;}
 .auth-retry-btn:hover{background:var(--accent);color:var(--on-accent);}
 .auth-retry-btn i{font-size:var(--text-sm);}
 /* Calm hand-drawn loading mark: an uneven chalk arc around a small
@@ -4580,7 +4586,7 @@ body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
 /* Prose: one-line explanation, quiet Show details for the rest. */
 .sg-prose-toggle{
   background:none; border:none; padding:0 var(--space-2); cursor:pointer;
-  font:inherit; font-weight:600; color:var(--accent); min-height:36px;
+  font:inherit; font-weight:600; color:var(--accent-text); min-height:36px;
 }
 .sg-prose-toggle:hover{text-decoration:underline;}
 .sg-prose-toggle:focus-visible{outline:2px solid var(--focus-ring); outline-offset:2px; border-radius:var(--radius-4);}
