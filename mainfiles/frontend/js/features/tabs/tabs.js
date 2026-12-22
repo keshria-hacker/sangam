@@ -793,8 +793,6 @@ function updateTabLabel(tab, element) {
 function renderTabStrip() {
   closeTabActions?.();
   const strip = $('#tabStrip');
-  if (besideTabId) strip?.setAttribute('aria-multiselectable', 'true');
-  else strip?.removeAttribute('aria-multiselectable');
   const list = $('#toolTabList');
   if (!list) return;
   const focusedTabId = document.activeElement?.closest('[data-tab-id]')?.dataset.tabId;
@@ -1507,6 +1505,7 @@ function renderToolPanes() {
     if (divider) {
       divider.classList.toggle('hidden', !panelOpen || !wideWorkspace.matches);
       divider.setAttribute('aria-valuenow', String(panelShare()));
+      divider.setAttribute('aria-valuetext', `${panelShare()}%`);
     }
     // Keep Close split inside the panel pane so it stays reachable
     // when the panel is a sheet over the other pane (phones).
@@ -1515,6 +1514,15 @@ function renderToolPanes() {
       const pane = besideTabId === 'main' ? chat : $('#toolView');
       if (pane && closeButton.parentElement !== pane) pane.append(closeButton);
     }
+    // P51B114-C: on narrow screens the panel is a sheet over the
+    // other pane — that pane must not keep keyboard focus under it.
+    const sheet = panelOpen && !wideWorkspace.matches;
+    const under = activeTabId === 'main' ? chat
+      : besideTabId === 'main' ? $('#toolView') : panelFor(activeTabId);
+    for (const el of [chat, $('#toolView'), ...body.querySelectorAll('.tool-tab-body')]) {
+      if (el) el.inert = sheet && el === under;
+    }
+    if (sheet && under?.contains(document.activeElement)) panelFor(besideTabId)?.focus();
   }
   // FIX8-UIUX: skip link targets whichever pane is showing.
   const skip = document.querySelector('.skip-link');
@@ -1544,7 +1552,8 @@ function renderToolPanes() {
 function closeSplit() {
   if (!besideTabId) return;
   const secondary = panelFor(besideTabId);
-  const restoreFocus = secondary?.contains(document.activeElement) || document.activeElement === $('#toolViewSplitClose');
+  const restoreFocus = secondary?.contains(document.activeElement) || document.activeElement === $('#toolViewSplitClose')
+    || document.activeElement === $('#panelDivider');
   besideTabId = null;
   renderToolPanes();
   renderTabStrip();
@@ -1672,6 +1681,7 @@ function initPanelDivider() {
     workspace.style.setProperty('--panel-share', `${clamped}%`);
     $('#toolViewBody')?.style.setProperty('--panel-share', `${clamped}%`);
     divider.setAttribute('aria-valuenow', String(clamped));
+    divider.setAttribute('aria-valuetext', `${clamped}%`);
     if (persist) setSetting('panelWidth', clamped);
     return clamped;
   };
@@ -1688,11 +1698,13 @@ function initPanelDivider() {
     const up = (e) => {
       document.removeEventListener('pointermove', move);
       document.removeEventListener('pointerup', up);
+      document.removeEventListener('pointercancel', up);
       const fromStart = ((e.clientX - rect.left) / rect.width) * 100;
       apply(panelPhysicallyLeft() ? fromStart : 100 - fromStart, true);
     };
     document.addEventListener('pointermove', move);
     document.addEventListener('pointerup', up);
+    document.addEventListener('pointercancel', up);
   });
   divider.addEventListener('keydown', (event) => {
     const step = event.shiftKey ? 10 : 2;
@@ -1736,7 +1748,7 @@ export function initTabs() {
   });
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || !besideTabId || document.querySelector('dialog[open]')) return;
-    if (event.target.closest?.('[role="dialog"], [role="menu"], [role="listbox"]')) return;
+    if (event.isComposing || event.target.closest?.('[role="dialog"], [role="menu"], [role="listbox"], input, textarea, select, [contenteditable]')) return;
     closeSplit();
   });
   const dropZone = $('#documentsSplitDrop');
