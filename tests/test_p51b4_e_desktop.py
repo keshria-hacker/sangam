@@ -201,8 +201,9 @@ def test_corrupt_icon_and_logo_fall_back_instead_of_breaking_launch(tmp_path):
 
 def test_splash_clicks_before_api_ready_are_queued_not_dropped():
     assert "function sgCall" in SPLASH_HTML
-    assert "sgCall('close_window')" in SPLASH_HTML
-    assert "sgCall('minimize_window')" in SPLASH_HTML
+    # P51B109-D: calls carry a plain-failure message + false-is-fail.
+    assert "sgCall('close_window', null, sgCloseFail, true)" in SPLASH_HTML
+    assert "sgCall('minimize_window', null," in SPLASH_HTML
 
 
 def test_build_scripts_verify_first_open_pieces_and_venv_python():

@@ -151,7 +151,17 @@ TITLEBAR_JS = r"""
     '#sg-window-menu button:hover,#sg-window-menu button:focus-visible{',
     'background:var(--bg-hover,rgba(0,0,0,.06));outline:none}',
     '#sg-window-menu .sg-check{width:14px;flex:none;text-align:center}',
-    '#sg-window-menu .sg-hint{margin-left:auto;color:var(--text-tertiary,var(--text-secondary,#8A7B5F));font-size:11px}'
+    '#sg-window-menu .sg-hint{margin-left:auto;color:var(--text-tertiary,var(--text-secondary,#8A7B5F));font-size:11px}',
+    /* P51B109-D plain states: a window/tab action that cannot happen
+       says so here instead of dying silently (the desktop capture
+       handler also suppresses the app's own toast for these keys). */
+    '#sg-titlebar-status{position:fixed;top:calc(var(--sangam-titlebar-h) + 8px);right:8px;',
+    'z-index:2147483001;max-width:min(420px,calc(100vw - 16px));padding:10px 12px;',
+    'border-radius:10px;background:var(--bg-elevated,var(--bg-surface,#F8F3E8));',
+    'color:var(--text-primary,#262019);border:1px solid var(--border,#DFD3BC);',
+    'box-shadow:0 12px 32px rgba(38,32,25,.18);font-size:13px;line-height:1.45;cursor:pointer;',
+    "font-family:var(--font-body,'Inter',ui-sans-serif,system-ui,sans-serif)}",
+    '#sg-titlebar-status[hidden]{display:none}'
   ].join('');
   document.head.appendChild(style);
 
@@ -218,33 +228,91 @@ TITLEBAR_JS = r"""
     '<svg viewBox="0 0 10 10" aria-hidden="true">' +
     '<rect x="2.5" y="0.5" width="7" height="7" fill="none" stroke="currentColor"/>' +
     '<path d="M0.5 2.5v7h7" fill="none" stroke="currentColor"/></svg>';
+  /* P51B109-D: in full screen the maximize button exits full screen
+     (shell truth), so its label/icon must say that — it used to keep
+     saying "Maximize" while doing the opposite. One sync from both
+     state setters, so leaving full screen restores the honest
+     Maximize/Restore label for the state underneath. */
+  var sgMaximized = false;
+  var syncMaxBtn = function () {
+    var fs = !!window.__sgFullscreen;
+    maxBtn.innerHTML = (fs || sgMaximized) ? ICON_RESTORE : ICON_MAX;
+    var label = fs ? 'Exit full screen'
+      : (sgMaximized ? 'Restore' : 'Maximize');
+    maxBtn.setAttribute('aria-label', label);
+    maxBtn.title = label;
+  };
   window.__sangamSetFullscreen = function (fs) {
     window.__sgFullscreen = !!fs;
     document.documentElement.classList.toggle('sangam-fullscreen', !!fs);
+    syncMaxBtn();
   };
   window.__sangamSetMaximized = function (maximized) {
-    document.documentElement.classList.toggle('sangam-maximized', !!maximized);
-    maxBtn.innerHTML = maximized ? ICON_RESTORE : ICON_MAX;
-    maxBtn.setAttribute('aria-label', maximized ? 'Restore' : 'Maximize');
-    maxBtn.title = maximized ? 'Restore' : 'Maximize';
+    sgMaximized = !!maximized;
+    document.documentElement.classList.toggle('sangam-maximized', sgMaximized);
+    syncMaxBtn();
   };
 
+  /* P51B109-D plain states: every bridge action used to fail
+     silently — no pywebview api yet, a rejected promise, or the
+     bridge's honest false (close/minimize/open_external) all looked
+     like a dead button, and a refused outside link looked like a
+     dead click. Queue briefly for a late bridge (the splash rule),
+     then say plainly what did not happen. */
+  var statusEl = document.createElement('div');
+  statusEl.id = 'sg-titlebar-status';
+  statusEl.setAttribute('role', 'status');
+  statusEl.setAttribute('aria-live', 'polite');
+  statusEl.hidden = true;
+  document.body.appendChild(statusEl);
+  var statusTimer = null;
+  var showStatus = function (text) {
+    statusEl.textContent = text;
+    statusEl.hidden = false;
+    if (statusTimer) clearTimeout(statusTimer);
+    statusTimer = setTimeout(function () { statusEl.hidden = true; }, 7000);
+  };
+  statusEl.addEventListener('click', function () { statusEl.hidden = true; });
+  var FAIL_MIN = 'Sangam could not minimize the window. Try again in a moment.';
+  var FAIL_CLOSE = 'Sangam could not close the window. Try again, ' +
+    'or close Sangam from the taskbar.';
+  var FAIL_MAX = 'Sangam could not change the window size. Try again in a moment.';
+  var FAIL_FS = 'Sangam could not change full screen. Try again in a moment.';
+  var FAIL_LINK = 'That link could not be opened in your browser. ' +
+    'Sangam stayed in this window.';
+  var callBridge = function (method, args, onOk, failText, falseIsFail) {
+    var tries = 0;
+    var attempt = function () {
+      var a = api();
+      if (a && typeof a[method] === 'function') {
+        var result;
+        try { result = a[method].apply(a, args || []); }
+        catch (e) { showStatus(failText); return; }
+        Promise.resolve(result).then(function (value) {
+          if (falseIsFail && value === false) { showStatus(failText); return; }
+          if (onOk) onOk(value);
+        }).catch(function () { showStatus(failText); });
+        return;
+      }
+      if (++tries < 20) { setTimeout(attempt, 100); return; }
+      showStatus(failText);
+    };
+    attempt();
+  };
   var swallow = function (promise) {
     if (promise && promise.catch) promise.catch(function () {});
     return promise;
   };
   bar.querySelector('#sg-min').addEventListener('click', function () {
-    if (api()) swallow(api().minimize_window());
-  });
-  maxBtn.addEventListener('click', function () {
-    if (api()) swallow(api().toggle_maximize().then(window.__sangamSetMaximized));
-  });
-  bar.querySelector('#sg-close').addEventListener('click', function () {
-    if (api()) swallow(api().close_window());
+    callBridge('minimize_window', [], null, FAIL_MIN, true);
   });
   var toggleMax = function () {
-    if (api()) swallow(api().toggle_maximize().then(window.__sangamSetMaximized));
+    callBridge('toggle_maximize', [], window.__sangamSetMaximized, FAIL_MAX);
   };
+  maxBtn.addEventListener('click', toggleMax);
+  bar.querySelector('#sg-close').addEventListener('click', function () {
+    callBridge('close_window', [], null, FAIL_CLOSE, true);
+  });
   bar.querySelector('.sg-drag').addEventListener('dblclick', toggleMax);
   var spacerEl = bar.querySelector('.sg-spacer');
   if (spacerEl) spacerEl.addEventListener('dblclick', toggleMax);
@@ -275,7 +343,6 @@ TITLEBAR_JS = r"""
   };
   var openMenu = function (atX) {
     closeMenu();
-    if (!api()) return;
     /* Two quick right-clicks raced the async prefs fetch and built
        two menus; the orphan could never be closed. Only the latest
        open may build. Return-focus is captured now, not after the
@@ -284,12 +351,26 @@ TITLEBAR_JS = r"""
        on page reload while the window stays full screen. */
     var token = ++menuToken;
     var returnFocus = document.activeElement;
-    var fsPromise = api().is_fullscreen
-      ? api().is_fullscreen() : Promise.resolve(!!window.__sgFullscreen);
-    Promise.all([api().get_desktop_prefs(), fsPromise]).then(function (pair) {
+    /* P51B109-D: a missing/rejecting bridge or garbage prefs used to
+       swallow the right-click whole (native menu suppressed, no
+       Sangam menu, no word). Say so plainly; a failed fullscreen
+       probe alone falls back to the JS flag and the menu still
+       opens. */
+    callBridge('get_desktop_prefs', [], function (prefs) {
       if (token !== menuToken) return;
-      var prefs = pair[0];
-      window.__sangamSetFullscreen(!!pair[1]);
+      if (!prefs || typeof prefs !== 'object') {
+        showStatus('Desktop window settings could not be opened. ' +
+          'Try again in a moment.');
+        return;
+      }
+      var a = api();
+      var fsPromise = (a && a.is_fullscreen)
+        ? Promise.resolve().then(function () { return a.is_fullscreen(); })
+            .catch(function () { return !!window.__sgFullscreen; })
+        : Promise.resolve(!!window.__sgFullscreen);
+      fsPromise.then(function (fs) {
+      if (token !== menuToken) return;
+      window.__sangamSetFullscreen(!!fs);
       menu = document.createElement('div');
       menu.id = 'sg-window-menu';
       menu.setAttribute('role', 'menu');
@@ -305,10 +386,11 @@ TITLEBAR_JS = r"""
       items.forEach(function (item) {
         var btn = document.createElement('button');
         btn.type = 'button';
-        /* Only the three real toggles are checkboxes; Full screen /
-           Minimize / Close are plain actions and must not announce
-           a checked state they do not have. */
-        var isToggle = item[0] in prefs;
+        /* The three prefs and Full screen are real toggle states
+           (P51B109-D: Full screen showed the check glyph but, as a
+           plain menuitem with no aria-checked, never announced it);
+           Minimize / Close are plain actions. */
+        var isToggle = item[0] === 'fullscreen' || item[0] in prefs;
         btn.setAttribute('role', isToggle ? 'menuitemcheckbox' : 'menuitem');
         var on = item[0] === 'fullscreen' ? !!window.__sgFullscreen : !!prefs[item[0]];
         if (isToggle) btn.setAttribute('aria-checked', String(on));
@@ -319,23 +401,35 @@ TITLEBAR_JS = r"""
         if (item[2]) btn.children[2].textContent = item[2];
         btn.addEventListener('click', function () {
           if (item[0] === 'fullscreen') {
-            swallow(api().toggle_fullscreen().then(function (fs) {
+            callBridge('toggle_fullscreen', [], function (fs) {
               window.__sangamSetFullscreen(!!fs); closeMenu();
-            }));
+            }, FAIL_FS);
           } else if (item[0] === 'minimize') {
-            closeMenu(); swallow(api().minimize_window());
+            closeMenu();
+            callBridge('minimize_window', [], null, FAIL_MIN, true);
           } else if (item[0] === 'close') {
-            closeMenu(); swallow(api().close_window());
+            closeMenu();
+            callBridge('close_window', [], null, FAIL_CLOSE, true);
           } else {
             /* Update in place: reopening the menu rebuilt it and
                threw keyboard focus back to the first item after
-               every toggle. */
-            swallow(api().set_desktop_pref(item[0], !prefs[item[0]]).then(function (next) {
-              prefs = next;
-              var nowOn = !!prefs[item[0]];
-              btn.setAttribute('aria-checked', String(nowOn));
-              btn.querySelector('.sg-check').textContent = nowOn ? '\u2713' : '';
-            }));
+               every toggle. A failed/refused save keeps the old
+               check and says so — never a check that lies. */
+            var wanted = !prefs[item[0]];
+            callBridge('set_desktop_pref', [item[0], wanted],
+              function (next) {
+                if (!next || typeof next !== 'object' ||
+                    !!next[item[0]] !== wanted) {
+                  showStatus('That desktop setting could not be saved. ' +
+                    'It stayed as it was.');
+                  return;
+                }
+                prefs = next;
+                btn.setAttribute('aria-checked', String(wanted));
+                btn.querySelector('.sg-check').textContent =
+                  wanted ? '\u2713' : '';
+              },
+              'That desktop setting could not be saved. It stayed as it was.');
           }
         });
         menu.appendChild(btn);
@@ -366,7 +460,8 @@ TITLEBAR_JS = r"""
       });
       var first = menu.querySelector('button');
       if (first) first.focus();
-    }).catch(function () {});
+      });
+    }, 'Desktop window settings could not be opened. Try again in a moment.');
   };
   bar.addEventListener('contextmenu', function (ev) {
     if (ev.target.closest('[role="tab"], .tab-add')) return;  // tabs keep their menu
@@ -383,18 +478,16 @@ TITLEBAR_JS = r"""
     }
     if (ev.key === 'F11') {
       ev.preventDefault(); ev.stopPropagation();
-      if (api()) swallow(api().toggle_fullscreen().then(function (fs) {
-        window.__sangamSetFullscreen(!!fs);
-      }));
+      callBridge('toggle_fullscreen', [],
+        window.__sangamSetFullscreen, FAIL_FS);
       return;
     }
     if (ev.key === 'Escape' && window.__sgFullscreen) {
       /* Capture-phase: without stopPropagation the app ALSO closed
          its modal on the same Escape that exited full screen. */
       ev.preventDefault(); ev.stopPropagation();
-      if (api()) swallow(api().toggle_fullscreen().then(function (fs) {
-        window.__sangamSetFullscreen(!!fs);
-      }));
+      callBridge('toggle_fullscreen', [],
+        window.__sangamSetFullscreen, FAIL_FS);
       return;
     }
     var mod = ev.ctrlKey || ev.metaKey;
@@ -410,6 +503,11 @@ TITLEBAR_JS = r"""
       bar.querySelectorAll('#tabStrip [role="tab"]'));
     var key = ev.key.toLowerCase();
     var tabsVisible = !document.documentElement.classList.contains('sg-tabs-hidden');
+    /* P51B109-D: this capture handler suppresses the app's own
+       plain toasts ("Chat stays open.", "That tab is not open."),
+       so the no-op tab keys must say it here or they read as dead
+       keys. Same words as the browser app where they exist. */
+    var tabsHiddenMsg = 'Tabs open after you sign in.';
     if (key === 't' && !ev.shiftKey) {
       /* Always swallow Ctrl+T in the desktop window: on welcome /
          login there is no tab to open, and letting it fall through
@@ -417,15 +515,22 @@ TITLEBAR_JS = r"""
       ev.preventDefault(); ev.stopPropagation();
       var add = document.getElementById('tabAdd');
       if (add && tabsVisible) add.click();
+      else showStatus(tabsHiddenMsg);
     } else if (key === 'w' && !ev.shiftKey) {
       /* Ctrl+W closes the active tab, never the app. On the pinned
          Chat tab (no close button) it is a deliberate no-op —
          Chrome would close the window; Sangam must not lose the
-         whole app to one keystroke. Swallow it either way. */
+         whole app to one keystroke. Swallow it either way, and
+         say why nothing closed. */
       ev.preventDefault(); ev.stopPropagation();
       var active = bar.querySelector('#tabStrip [role="tab"][aria-selected="true"]');
       var closeBtn = active && active.querySelector('.tab-close');
-      if (closeBtn && tabsVisible) closeBtn.click();
+      if (!tabsVisible) showStatus(tabsHiddenMsg);
+      else if (closeBtn) closeBtn.click();
+      else showStatus('Chat stays open.');
+    } else if ((ev.key === 'PageDown' || ev.key === 'PageUp') && tabs.length && !tabsVisible) {
+      ev.preventDefault(); ev.stopPropagation();
+      showStatus(tabsHiddenMsg);
     } else if ((ev.key === 'PageDown' || ev.key === 'PageUp') && tabs.length && tabsVisible) {
       ev.preventDefault(); ev.stopPropagation();
       var cur = tabs.findIndex(function (t) {
@@ -434,6 +539,9 @@ TITLEBAR_JS = r"""
       var step = ev.key === 'PageDown' ? 1 : -1;
       var targetTab = tabs[(cur + step + tabs.length) % tabs.length];
       if (targetTab) targetTab.click();
+    } else if (ev.key === 'Tab' && tabs.length && !tabsVisible) {
+      ev.preventDefault(); ev.stopPropagation();
+      showStatus(tabsHiddenMsg);
     } else if (ev.key === 'Tab' && tabs.length && tabsVisible) {
       ev.preventDefault(); ev.stopPropagation();
       var i = tabs.findIndex(function (t) {
@@ -441,10 +549,12 @@ TITLEBAR_JS = r"""
       });
       var next = tabs[(i + (ev.shiftKey ? -1 : 1) + tabs.length) % tabs.length];
       if (next) next.click();
-    } else if (/^[1-9]$/.test(ev.key) && tabs.length && tabsVisible) {
+    } else if (/^[1-9]$/.test(ev.key) && tabs.length) {
       ev.preventDefault(); ev.stopPropagation();
+      if (!tabsVisible) { showStatus(tabsHiddenMsg); return; }
       var target = ev.key === '9' ? tabs[tabs.length - 1] : tabs[Number(ev.key) - 1];
       if (target) target.click();
+      else showStatus('That tab is not open.');
     }
   }, true);
 
@@ -455,6 +565,8 @@ TITLEBAR_JS = r"""
      ['Ctrl', 'W', 'Close the current tab (desktop)'],
      ['Ctrl', 'Tab', 'Next tab (desktop)'],
      ['Ctrl', 'PgDn', 'Next tab (desktop)'],
+     ['Ctrl', 'PgUp', 'Previous tab (desktop)'],
+     ['Ctrl', '1\u20139', 'Go to a tab (desktop)'],
      ['F11', '', 'Full screen (desktop)']].forEach(function (row) {
       var div = document.createElement('div');
       div.className = 'shortcut-row';
@@ -534,7 +646,10 @@ TITLEBAR_JS = r"""
     if ((url.protocol === 'http:' || url.protocol === 'https:') &&
         url.origin !== window.location.origin) {
       ev.preventDefault();
-      if (api()) swallow(api().open_external(url.href));
+      /* The bridge's false is a plain refusal (no browser, or
+         Sangam's own address) — P51B109-D: it used to be swallowed
+         and the click looked dead. */
+      callBridge('open_external', [url.href], null, FAIL_LINK, true);
     }
   };
   document.addEventListener('click', externalLink, true);
@@ -550,7 +665,7 @@ TITLEBAR_JS = r"""
         var parsed = new URL(url, window.location.href);
         if (parsed.origin !== window.location.origin &&
             (parsed.protocol === 'http:' || parsed.protocol === 'https:')) {
-          if (api()) swallow(api().open_external(parsed.href));
+          callBridge('open_external', [parsed.href], null, FAIL_LINK, true);
           return null;
         }
       } catch (e) { /* fall through to native behaviour */ }
@@ -673,21 +788,39 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
      click on minimize/close used to do nothing at all — the first
      thing a user tries on a slow start. Queue the call briefly
      until the bridge exists instead of dropping it. */
-  function sgCall(method, cb){
+  /* P51B109-D: when the queue ran out, the bridge rejected/threw,
+     or it honestly returned false (minimize/close), the splash
+     buttons died silently. Say so in the status line — unless a
+     terminal startup error owns it — without refreshing the
+     watchdog's freshness clock (startup silence still judges). */
+  function sgFail(text){
+    if (typeof sgSplashError !== 'undefined' && sgSplashError) return;
+    var el = document.getElementById('sg-status');
+    if (el) el.textContent = text;
+  }
+  function sgCall(method, cb, failText, falseIsFail){
     var tries = 0;
     var attempt = function(){
       var a = sgApi();
       if (a && a[method]) {
-        var r = a[method]();
-        if (r && r.then) r.then(cb || function(){}).catch(function(){});
+        var r;
+        try { r = a[method](); }
+        catch (e) { sgFail(failText); return; }
+        Promise.resolve(r).then(function(v){
+          if (falseIsFail && v === false) { sgFail(failText); return; }
+          if (cb) cb(v);
+        }).catch(function(){ sgFail(failText); });
         return;
       }
       if (++tries < 50) setTimeout(attempt, 100);
+      else sgFail(failText);
     };
     attempt();
   }
   document.getElementById('sg-min').addEventListener('click', function(){
-    sgCall('minimize_window');
+    sgCall('minimize_window', null,
+      'Sangam could not minimize the window yet. Wait a moment and try again.',
+      true);
   });
   var sgMax = document.getElementById('sg-max');
   var sgIconMax = sgMax.innerHTML;
@@ -698,16 +831,19 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
     sgMax.title = maximized ? 'Restore' : 'Maximize';
   };
   sgMax.addEventListener('click', function(){
-    sgCall('toggle_maximize', window.__sangamSplashSetMaximized);
+    sgCall('toggle_maximize', window.__sangamSplashSetMaximized,
+      'Sangam could not change the window size yet. Wait a moment and try again.');
   });
   document.querySelector('.sg-drag').addEventListener('dblclick', function(){
     sgMax.click();
   });
+  var sgCloseFail = 'Sangam could not close the window yet. ' +
+    'Wait a moment and try again, or close Sangam from the taskbar.';
   document.getElementById('sg-close-main').addEventListener('click', function(){
-    sgCall('close_window');
+    sgCall('close_window', null, sgCloseFail, true);
   });
   document.getElementById('sg-close').addEventListener('click', function(){
-    sgCall('close_window');
+    sgCall('close_window', null, sgCloseFail, true);
   });
   var sgSplashError = false;
   var sgSplashSlow = false;
