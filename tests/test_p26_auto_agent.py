@@ -317,13 +317,13 @@ def test_unknown_check_kind_source_compare_fail_plainly():
     from backend.automations import _check_value, _condition
 
     auto = SimpleNamespace(user_id="u", config_json="{}")
-    with pytest.raises(RuntimeError, match="kind"):
+    with pytest.raises(RuntimeError, match="watches something Sangam does not"):
         _run(_check_value(auto, None, {"kind": "bogus",
                                        "source": "tasks"}))
-    with pytest.raises(RuntimeError, match="source"):
+    with pytest.raises(RuntimeError, match="inside Sangam"):
         _run(_check_value(auto, None, {"kind": "internal",
                                        "source": "bogus"}))
-    with pytest.raises(RuntimeError, match="compare"):
+    with pytest.raises(RuntimeError, match="compares in a way Sangam does not"):
         _condition({"compare": "bogus", "threshold": 1}, "5")
 
 

@@ -11,6 +11,7 @@ import json
 import uuid
 from datetime import UTC, datetime
 
+from backend.automations import plain_failure_detail
 from backend.run_guardrails import (
     claim_run_idempotency,
     clean_client_idempotency_key,
@@ -60,6 +61,12 @@ def _validate(payload: AutomationIn) -> datetime | None:
     if not payload.name.strip():
         raise HTTPException(status_code=422,
                             detail="Enter an automation name.")
+    if len(payload.name.strip()) > 200:
+        # P51B110-F: was silently cut to 200 characters.
+        raise HTTPException(
+            status_code=422,
+            detail="That name is too long — keep it to 200 "
+                   "characters or fewer.")
     if payload.action == "agent":
         task = payload.config.get("task") \
             if isinstance(payload.config, dict) else None
@@ -102,10 +109,12 @@ def _validate(payload: AutomationIn) -> datetime | None:
     except (ValueError, TypeError):
         raise HTTPException(
             status_code=422,
-            detail="expires_at must be an ISO datetime or YYYY-MM-DD date.") from None
+            detail="Enter the end date as a date like "
+                   "2026-12-31.") from None
     if expires_at is not None and expires_at <= datetime.now(UTC):
         raise HTTPException(status_code=422,
-                            detail="expires_at must be in the future.")
+                            detail="The end date must be in the "
+                                   "future — pick a later date.")
     return expires_at
 
 
@@ -258,7 +267,9 @@ async def get_automation(automation_id: str, db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     auto = await db.get(Automation, automation_id)
     if not auto or auto.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Automation not found")
+        raise HTTPException(status_code=404, detail="That automation could not be found. "
+                            "It may have been deleted — reload "
+                            "the automations list.")
     return _serialize(auto)
 
 
@@ -269,7 +280,9 @@ async def update_automation(automation_id: str, payload: AutomationIn,
                             user=Depends(get_current_user)):
     auto = await db.get(Automation, automation_id)
     if not auto or auto.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Automation not found")
+        raise HTTPException(status_code=404, detail="That automation could not be found. "
+                            "It may have been deleted — reload "
+                            "the automations list.")
     # P40-AUTO-AGENT: conditional on the exact row read — a toggle,
     # edit or delete landing between read and write loses with a
     # plain 409 instead of being silently overwritten/resurrected.
@@ -310,7 +323,9 @@ async def delete_automation(automation_id: str, db: AsyncSession = Depends(get_d
                             user=Depends(get_current_user)):
     auto = await db.get(Automation, automation_id)
     if not auto or auto.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Automation not found")
+        raise HTTPException(status_code=404, detail="That automation could not be found. "
+                            "It may have been deleted — reload "
+                            "the automations list.")
     from ..undo_journal import automation_snapshot, journal_add
     entry = await journal_add(
         db, user.id, action="delete_automation",
@@ -343,7 +358,9 @@ async def list_briefings(automation_id: str, limit: int = 50,
         Automation.id == automation_id,
         Automation.user_id == user.id))
     if owned is None:
-        raise HTTPException(status_code=404, detail="Automation not found")
+        raise HTTPException(status_code=404, detail="That automation could not be found. "
+                            "It may have been deleted — reload "
+                            "the automations list.")
     rows = (await db.execute(
         select(BriefingDelivery.id, BriefingDelivery.automation_id,
                BriefingDelivery.title,
@@ -433,8 +450,12 @@ async def run_automation_now(automation_id: str,
                 user.id, f"automation-run:{automation_id}",
                 payload.idempotency_key)
         except RuntimeError as exc:
-            raise HTTPException(status_code=503,
-                                detail=str(exc)) from exc
+            # P51B110-F: no raw claim/database words to the user.
+            raise HTTPException(
+                status_code=503,
+                detail="This run could not be started safely, "
+                       "so it was not started. Wait a moment "
+                       "and try again.") from exc
         if not is_new:
             row = await db.get(AutomationRun, claim["resource_id"]) \
                 if claim.get("resource_id") else None
@@ -444,7 +465,9 @@ async def run_automation_now(automation_id: str,
     auto = await db.get(Automation, automation_id)
     if not auto or auto.user_id != user.id:
         await release_run_idempotency(claim["id"] if claim else None)
-        raise HTTPException(status_code=404, detail="Automation not found")
+        raise HTTPException(status_code=404, detail="That automation could not be found. "
+                            "It may have been deleted — reload "
+                            "the automations list.")
     from ..automations import execute_automation
     try:
         result = await execute_automation(auto, db)
@@ -459,7 +482,7 @@ async def run_automation_now(automation_id: str,
         # user sees the real reason and history keeps the record.
         from backend.run_history import scrub_replay_value
 
-        safe_detail = scrub_replay_value(str(exc))
+        safe_detail = scrub_replay_value(plain_failure_detail(exc))
         await complete_run_idempotency(
             claim["id"] if claim else None, "failed",
             resource_id=getattr(exc, "run_id", None),
@@ -506,7 +529,9 @@ async def list_automation_runs(automation_id: str,
     """
     auto = await db.get(Automation, automation_id)
     if not auto or auto.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Automation not found")
+        raise HTTPException(status_code=404, detail="That automation could not be found. "
+                            "It may have been deleted — reload "
+                            "the automations list.")
 
     def _state_field(col, path, cap=None):
         value = func.json_extract(col, path)
@@ -576,5 +601,6 @@ async def daily_brief_today(timezone: str | None = None,
     if timezone is not None and automation_zone(timezone) is None:
         raise HTTPException(
             status_code=422,
-            detail="timezone must be an IANA name like Asia/Kolkata.")
+            detail="Choose a real time zone, like "
+                   "Asia/Kolkata or Europe/London.")
     return await compose_daily_brief(db, user.id, tz_name=timezone)

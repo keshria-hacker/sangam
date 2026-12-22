@@ -306,23 +306,24 @@ def validate_automation(trigger: str, action: str) -> str | None:
     # on the set-membership hash; refuse them as plain invalid input.
     # Surrounding whitespace is tolerated (parse_schedule strips too).
     if not isinstance(trigger, str) or not isinstance(action, str):
-        return ("Invalid trigger/action: both must be text. Use "
-                "hourly/weekly, daily/weekdays/weekends (optionally "
-                "@HH:MM UTC), or a cron expression like "
-                "\"0 9 * * *\", with action "
-                "agent/chat/briefing/backup/dependency-brief.")
+        return ("Write the schedule and the action as text. "
+                "Schedules can be plain, like \"daily 7am\" or "
+                "\"every Monday at 9\", and the action is one "
+                "of: run the agent, send a chat message, make "
+                "a briefing, make a backup, or check "
+                "dependencies.")
     trigger = _canonical_trigger(trigger.strip())
     valid_triggers = {"hourly", "weekly"}
     if trigger.lower() not in valid_triggers \
             and not _is_day_trigger(trigger) \
             and _natural_schedule(trigger) is None \
             and not _is_cron(trigger):
-        return (f"Invalid trigger: {trigger}. Write it plainly, "
-                "like \"daily 7am\", \"every Monday at 9\", "
-                "\"monthly 1st 9:00\" or \"every 2 hours\" — or "
-                "use hourly/weekly, daily/weekdays/weekends "
-                "(optionally @HH:MM UTC), or a cron expression "
-                "like \"0 9 * * *\".")
+        # P51B110-F: never echo the typed schedule back (it can
+        # carry anything); say plainly what to write instead.
+        return ("That schedule is not understood. Write it "
+                "plainly, like \"daily 7am\", \"every Monday "
+                "at 9\", \"monthly 1st 9:00\" or \"every 2 "
+                "hours\".")
     # P51B5-B: "0 9 31 2 *" (31 February) saved enabled and
     # simply never fired — a silent dead automation. Refuse a
     # cron whose day-of-month can never occur in its months
@@ -336,13 +337,15 @@ def validate_automation(trigger: str, action: str) -> str | None:
                           7: 31, 8: 31, 9: 30, 10: 31, 11: 30, 12: 31}
             if not any(day <= month_days[month]
                        for month in fields[3] for day in fields[2]):
-                return (f"This schedule can never happen: "
-                        f"\"{trigger}\" asks for a day that does "
-                        "not exist in that month (like 31 "
-                        "February), so it would never run. "
-                        "Pick a real date.")
+                return ("This schedule can never happen: it "
+                        "asks for a day that does not exist in "
+                        "that month (like 31 February), so it "
+                        "would never run. Pick a real date.")
     if action not in {"agent", "chat", "briefing", "backup", "dependency-brief"}:
-        return f"Invalid action: {action}. Use agent/chat/briefing/backup/dependency-brief."
+        return ("Choose what this automation should do: run "
+                "the agent, send a chat message, make a "
+                "briefing, make a backup, or check "
+                "dependencies.")
     return None
 
 
@@ -384,51 +387,64 @@ def validate_check_config(config: Any) -> str | None:
     refused at save time rather than failing silently on schedule.
     """
     if not isinstance(config, dict):
-        return "Automation config must be an object."
+        return ("These automation settings could not be read. "
+                "Open the automation and save it again.")
     tz_name = config.get("timezone")
     if tz_name is not None:
         if not isinstance(tz_name, str) or not tz_name.strip() \
                 or len(tz_name) > 64 or automation_zone(tz_name) is None:
-            return ("timezone must be an IANA name like Asia/Kolkata "
+            return ("Choose a real time zone, like Asia/Kolkata "
                     "or Europe/London.")
     budget = config.get("budget_usd_per_run")
     if budget is not None and (not isinstance(budget, (int, float))
                                or isinstance(budget, bool)
                                or not 0 < float(budget) <= 10_000):
-        return "budget_usd_per_run must be a number above 0 (max 10000)."
+        return ("The spending limit for one run must be a "
+                "number above 0, up to 10,000 dollars.")
     daily_cap = config.get("max_model_runs_per_day")
     if daily_cap is not None and (not isinstance(daily_cap, int)
                                   or isinstance(daily_cap, bool)
                                   or not 1 <= daily_cap <= MAX_RUN_CAP):
-        return (f"max_model_runs_per_day must be an integer between 1 "
-                f"and {MAX_RUN_CAP}.")
+        return ("The daily model-run limit must be a whole "
+                f"number between 1 and {MAX_RUN_CAP:,}.")
     for cap_key in ("max_runs", "max_model_runs"):
         cap = config.get(cap_key)
         if cap is not None and (not isinstance(cap, int)
                                 or isinstance(cap, bool)
                                 or not 1 <= cap <= MAX_RUN_CAP):
-            return f"{cap_key} must be an integer between 1 and {MAX_RUN_CAP}."
+            label = ("The total run limit" if cap_key == "max_runs"
+                     else "The model-run limit")
+            return (f"{label} must be a whole number between 1 "
+                    f"and {MAX_RUN_CAP:,}.")
     check = config.get("check")
     if check is None:
         return None
     if not isinstance(check, dict):
-        return "Check config must be an object."
+        return ("This check could not be read. Open the "
+                "automation and save the check again.")
     kind = check.get("kind")
     if kind not in CHECK_KINDS:
-        return f"Check kind must be one of: {', '.join(CHECK_KINDS)}."
+        return ("Choose what to watch: a web page, a file, "
+                "or something inside Sangam.")
     if kind == "url":
         url = str(check.get("url") or "").strip()
         if not url.lower().startswith(("http://", "https://")) or len(url) > 2000:
-            return "URL check needs an http(s) URL."
+            return ("Enter a web address starting with http:// or "
+                    "https:// for this check to watch.")
     elif kind == "file":
         path = str(check.get("path") or "").strip()
         if not path or len(path) > 1000:
-            return "File check needs a path inside the workspace."
+            return ("Enter the file this check should watch, "
+                    "inside the workspace.")
     elif check.get("source") not in CHECK_SOURCES:
-        return f"Internal check source must be one of: {', '.join(CHECK_SOURCES)}."
+        return ("Choose what inside Sangam to watch: tasks, "
+                "chats, files, workflows, unread email, or "
+                "today's calendar.")
     compare = check.get("compare", "changed")
     if compare not in CHECK_COMPARES:
-        return f"Check compare must be one of: {', '.join(CHECK_COMPARES)}."
+        return ("Choose how to compare: changed, contains, "
+                "does not contain, greater than, greater or "
+                "equal, less than, or less or equal.")
     if compare in _NUMERIC_COMPARES:
         threshold = check.get("threshold")
         # P20-AUTO-AGENT: NaN/infinity validated fine, then the edge
@@ -436,22 +452,27 @@ def validate_check_config(config: Any) -> str | None:
         if not isinstance(threshold, (int, float)) \
                 or isinstance(threshold, bool) \
                 or not math.isfinite(float(threshold)):
-            return (f"Compare '{compare}' needs a finite numeric "
-                    "threshold.")
+            return "This comparison needs a number to compare against."
     if compare in ("contains", "not_contains"):
         if not _threshold_text(check.get("threshold")).strip():
-            return f"Compare '{compare}' needs text to look for."
+            return "Enter the text this check should look for."
     pattern = check.get("extract_regex")
     if pattern is not None:
         if not isinstance(pattern, str) or not pattern or len(pattern) > 200:
-            return "extract_regex must be a pattern of at most 200 characters."
+            return ("The extract pattern must be text of at most "
+                    "200 characters.")
         try:
             re.compile(pattern)
-        except re.error as exc:
-            return f"extract_regex is not a valid pattern: {exc}"
+        except re.error:
+            # No parser jargon, no echo of the pattern.
+            return ("That extract pattern is not valid. "
+                    "Check it and try again.")
     for flag in ("fire_on_first", "notify_on_change"):
         if flag in check and not isinstance(check[flag], bool):
-            return f"Check {flag} must be true or false."
+            label = ("running on the first check"
+                     if flag == "fire_on_first"
+                     else "telling you when it changes")
+            return f"Choose yes or no for {label}."
     return None
 
 
@@ -477,15 +498,17 @@ def parse_expires_at(raw: Any) -> datetime | None:
 def validate_briefing_config(config: Any) -> str | None:
     """Return an error message or None for a briefing action's config."""
     if not isinstance(config, dict):
-        return "Briefing config must be an object."
+        return ("These briefing settings could not be read. "
+                "Open the automation and save it again.")
     include = config.get("include", list(DEFAULT_BRIEFING_SECTIONS))
     if not isinstance(include, list) or not include:
-        return "Briefing include must be a non-empty list."
+        return "Choose at least one section for the briefing."
     unknown = [s for s in include if s not in BRIEFING_SECTIONS]
     if unknown:
-        return f"Unknown briefing section(s): {', '.join(sorted(map(str, unknown)))}. Use: {', '.join(BRIEFING_SECTIONS)}."
+        return ("One briefing section is not known. Choose "
+                f"from: {', '.join(BRIEFING_SECTIONS)}.")
     if len(set(include)) != len(include):
-        return "Briefing include must not repeat a section."
+        return "Each briefing section can be chosen only once."
     return None
 
 
@@ -847,12 +870,15 @@ async def _check_value(auto: Any, db: Any, check: dict,
     # file does, and the failure lands in run history.
     if kind not in CHECK_KINDS:
         raise RuntimeError(
-            f"Check kind {kind!r} is not one of: "
-            f"{', '.join(CHECK_KINDS)}. Edit the automation check.")
+            "This check watches something Sangam does not "
+            "know. Edit the automation and choose a web "
+            "page, a file, or something inside Sangam.")
     if kind == "url":
         url = str(check.get("url") or "").strip()
         if not url:
-            raise RuntimeError("URL check needs a URL to watch.")
+            raise RuntimeError(
+            "This check has no web address to watch. "
+            "Edit the automation and add one.")
         if fetcher is not None:
             text = await fetcher(url)
             return text[0] if isinstance(text, tuple) else str(text)
@@ -869,18 +895,25 @@ async def _check_value(auto: Any, db: Any, check: dict,
         # missed its file everywhere else.
         raw_path = str(check.get("path") or "").strip()
         if not raw_path:
-            raise RuntimeError("File check needs a path to watch.")
+            raise RuntimeError(
+            "This check has no file to watch. "
+            "Edit the automation and choose one.")
         raw = Path(raw_path.replace("\\", "/")).expanduser()
         candidate = (raw if raw.is_absolute() else root / raw).resolve()
         try:
             candidate.relative_to(root)
         except ValueError:
             raise RuntimeError(
-                "File check path must be inside the workspace.") from None
+                "The watched file must be inside the "
+                "workspace. Edit the automation check.") from None
         if not candidate.is_file():
-            raise RuntimeError(f"File check: no such file: {check['path']}")
+            raise RuntimeError(
+                "File check: no such file in the workspace. "
+                "Check the file name in the automation.")
         if candidate.stat().st_size > MAX_CHECK_BYTES:
-            raise RuntimeError("File check: file exceeds the 2 MB check limit.")
+            raise RuntimeError(
+                "The watched file is larger than the 2 MB "
+                "check limit, so it was not checked.")
         # FIX10-PERF: read+decode (up to 2 MB) off the event loop —
         # file checks run on the automation poll, so this stalled
         # every chat stream on each tick. The read is capped at
@@ -892,7 +925,9 @@ async def _check_value(auto: Any, db: Any, check: dict,
 
         raw_bytes = await asyncio.to_thread(_read_check_file)
         if len(raw_bytes) > MAX_CHECK_BYTES:
-            raise RuntimeError("File check: file exceeds the 2 MB check limit.")
+            raise RuntimeError(
+                "The watched file is larger than the 2 MB "
+                "check limit, so it was not checked.")
         return decode_workspace_text(raw_bytes)
     # internal: owner-scoped counts + latest row id, so both a count
     # change and a same-count replacement register as a change.
@@ -958,8 +993,8 @@ async def _check_value(auto: Any, db: Any, check: dict,
         label = "workflow runs needing attention"
     else:
         raise RuntimeError(
-            f"Internal check source {source!r} is not one of: "
-            f"{', '.join(CHECK_SOURCES)}. Edit the automation check.")
+            "This check watches something inside Sangam "
+            "that is not known. Edit the automation check.")
     count, latest = (await db.execute(stmt)).one()
     return f"{label}: {count} (latest {latest or 'none'})"
 
@@ -973,7 +1008,7 @@ def _extract(check: dict, value: str) -> str:
         # into a regex nobody wrote (123 -> "123") and could fire
         # or never fire silently. Fail plainly, like a bad compare.
         raise RuntimeError(  # noqa: TRY004 — check failures are RuntimeError by contract
-            "Check extract pattern is not text. "
+            "The extract pattern is not text. "
             "Edit the automation check.")
     # P13-STRESS: bounded user regex — a catastrophic pattern fails
     # honestly within the budget instead of hanging the scheduler.
@@ -982,11 +1017,15 @@ def _extract(check: dict, value: str) -> str:
     try:
         matched = user_regex_search(str(pattern)[:200], value,
                                     flags=re.DOTALL)
-    except UserRegexError as exc:
-        raise RuntimeError(f"Check extract pattern: {exc}") from None
+    except UserRegexError:
+        raise RuntimeError(
+            "The extract pattern could not be used safely "
+            "on this value. Simplify it in the automation "
+            "check.") from None
     if matched is None:
         raise RuntimeError(
-            "Check extract pattern did not match the observed value.")
+            "The extract pattern did not match what the "
+            "check saw, so nothing was compared.")
     return matched
 
 
@@ -1001,8 +1040,8 @@ def _condition(check: dict, extracted: str) -> bool | None:
     if compare not in CHECK_COMPARES:
         # P26-AUTO-AGENT: was a bare KeyError in run history.
         raise RuntimeError(
-            f"Check compare {compare!r} is not one of: "
-            f"{', '.join(CHECK_COMPARES)}. Edit the automation check.")
+            "This check compares in a way Sangam does not "
+            "know. Edit the automation check.")
     if compare == "changed":
         return None
     if compare in ("contains", "not_contains"):
@@ -1013,7 +1052,7 @@ def _condition(check: dict, extracted: str) -> bool | None:
             # (and not_contains never did). Save-time validation
             # refuses this shape; a stored one fails plainly.
             raise RuntimeError(
-                f"Check compare '{compare}' needs text to look for. "
+                "This check has no text to look for. "
                 "Edit the automation check.")
         present = threshold in extracted
         return present if compare == "contains" else not present
@@ -1022,17 +1061,44 @@ def _condition(check: dict, extracted: str) -> bool | None:
         threshold = float(check["threshold"])
     except (KeyError, TypeError, ValueError):
         raise RuntimeError(
-            f"Check value {extracted[:80]!r} is not numeric, so the "
-            f"'{compare}' comparison cannot run.") from None
+            "What the check saw is not a number, so the "
+            "comparison cannot run.") from None
     # P20-AUTO-AGENT: float() accepts nan/inf/1e999 — comparing
     # against them silently never/always fires. That is an honest
     # check failure, like a non-numeric value.
     if not (math.isfinite(number) and math.isfinite(threshold)):
         raise RuntimeError(
-            f"Check value {extracted[:80]!r} is not a finite number, "
-            f"so the '{compare}' comparison cannot run.")
+            "What the check saw is not a usable number, so "
+            "the comparison cannot run.")
     return {"gt": number > threshold, "gte": number >= threshold,
             "lt": number < threshold, "lte": number <= threshold}[compare]
+
+
+_RAW_FAILURE_MARKERS = ("[SQL:", "[parameters:", "Traceback",
+                        "sqlalchemy", "sqlite3.", "OperationalError",
+                        "IntegrityError", "MissingGreenlet")
+
+
+def plain_failure_detail(exc: BaseException) -> str:
+    """User-facing words for a failed automation run (P51B110-F).
+
+    Sangam's own plain RuntimeError messages pass through (they
+    already say what to do); anything else — a database error
+    with its SQL, a provider traceback — becomes one plain
+    sentence instead of leaking internals into run history,
+    notifications and the run-now answer.
+    """
+    text = str(exc).strip()
+    # IngestUrlError messages are safe-to-return by design.
+    if ((isinstance(exc, RuntimeError)
+            or type(exc).__name__ == "IngestUrlError") and text
+            and "\n" not in text and len(text) <= 500
+            and not any(marker in text
+                        for marker in _RAW_FAILURE_MARKERS)):
+        return text
+    return ("This automation run failed. Open the automation, "
+            "check its settings, and try again. If it keeps "
+            "failing, restart Sangam.")
 
 
 def _scrub_history_text(text: str) -> str:
@@ -2295,7 +2361,10 @@ async def _execute_automation_once(auto: Any, db: Any,
             # P9-STRESS: raise so the failure path records the run,
             # notifies and advances next_run — returning here left a
             # poison row due every tick, starving later automations.
-            raise RuntimeError(f"Unknown automation action: {auto_action!r}")
+            raise RuntimeError(
+                "This automation asks for something Sangam "
+                "does not know how to do. Edit it and choose "
+                "what it should do.")
     except Exception as exc:
         # P30-AUTO-AGENT: settle the budget reservation with
         # whatever usage really happened (zero releases it).
@@ -2307,7 +2376,7 @@ async def _execute_automation_once(auto: Any, db: Any,
                 int(budget_usage.get("total_tokens") or 0),
                 float(budget_usage.get("cost_usd") or 0.0))
             budget_reservation_ids = ()
-        detail = missed_note + str(exc)[:500]
+        detail = missed_note + plain_failure_detail(exc)
         # The session may be dirty from the failed action; roll it back
         # first so the recording happens in a cleaned session. The
         # rollback expires the automation row, so re-load it before
