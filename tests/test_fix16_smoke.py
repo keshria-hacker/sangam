@@ -44,9 +44,6 @@ RENAMED = [
     ("name='Generate', exact=True",
      "Generate image",
      "mainfiles/frontend/js/features/image/image.js"),
-    ("Generate with OpenRouter",
-     "Generate image",
-     "mainfiles/frontend/js/features/image/image.js"),
     ("name='Retry save'",
      "Try saving again",
      "mainfiles/frontend/js/features/settings/settings_page.js"),
@@ -63,6 +60,18 @@ def test_smoke_locators_use_current_plain_labels():
         needle = "Save the ${providerLabel(pid)} key" \
             if current == "Save the Gemini key" else current
         assert needle in source, f"{current!r} not rendered by {frontend}"
+
+
+def test_smoke_hosted_image_label_is_deliberate():
+    # P51B95-G: hosted OpenRouter mode deliberately relabels the
+    # button (image.js updateGenerationControls); the smoke flow
+    # selects that engine first, so this locator is current, not
+    # stale. The plain "Generate image" label stays covered above.
+    assert "name='Generate with OpenRouter'" in SMOKE
+    source = (ROOT / "mainfiles/frontend/js/features/image/image.js") \
+        .read_text(encoding="utf-8")
+    assert "hosted ? 'Generate with OpenRouter' : 'Generate image'" \
+        in source
 
 
 def test_smoke_expect_timeout_tolerates_parallel_load():

@@ -34,8 +34,10 @@ def test_breathing_room_and_one_axis():
 def test_input_type_and_token_rhythm():
     # Typed words were 14px under 16px replies; token pill was a
     # 24px float in the 36px row, 4px from Send.
-    assert ("font-size:max(15px,calc(var(--text-base) "
+    # P51B95-G: 15px floor tokenised as --cmp-min (15px).
+    assert ("font-size:max(var(--cmp-min),calc(var(--text-base) "
             "* var(--font-scale)));" in SECTION)
+    assert "--cmp-min:15px;" in CSS
     assert ".composer-meta .token-counter{min-height:36px;" in SECTION
     assert ".file-chip{background:var(--bg-surface);" in SECTION
 
@@ -46,7 +48,9 @@ def test_one_icon_scale_and_quiet_focus():
     assert (".composer-controls>.pill-control>i:first-child"
             "{font-size:var(--text-sm);}" in SECTION)
     assert ".composer-controls .send-btn i," in SECTION
-    assert "font-size:15px;}" in SECTION
+    # P51B95-G: 15px icon size tokenised as --text-base (15px*u).
+    assert "font-size:var(--text-base);}" in SECTION
+    assert "--text-base:calc(15px*var(--u));" in CSS
     assert (".composer:focus-within{border-color:"
             "var(--border-control,var(--border-strong));}" in SECTION)
 
