@@ -53,6 +53,37 @@ from ..schemas import MediaAttachment
 from .common import router, validate_upload_file
 
 
+def _image_damage_message(contents: bytes, extension: str) -> str | None:
+    """Plain verdict for an image that cannot be opened, or None.
+
+    Shared by upload and media import (P51B108-F): import only
+    checked the header bytes, so a damaged picture imported with
+    success and then failed in every tool that opened it — the
+    exact defect upload already refused at the door.
+    """
+    if not _matches_image_header(contents, extension):
+        return ("This file does not look like the picture kind "
+                "its name says. Choose the original picture file, "
+                "then try again.")
+    try:
+        import io as _io
+
+        from PIL import Image as _Image
+
+        if not hasattr(_Image, "open"):
+            return None  # no Pillow here: header check stands
+        with _Image.open(_io.BytesIO(contents)) as _im:
+            if _im.width * _im.height > 100_000_000:
+                return ("This image is too large to open "
+                        "(over 100 megapixels).")
+            _im.load()
+    except Exception:  # noqa: BLE001 — any decode failure is one plain verdict
+        return ("This image file is damaged and cannot be "
+                "opened. Please choose the picture again, or "
+                "a different copy of it.")
+    return None
+
+
 @router.post("/media/upload", response_model=MediaAttachment)
 async def upload_media(request: Request, file: UploadFile, current_user=Depends(get_current_user)):
     """Upload an image, audio, or video (mp4) file; returns a MediaAttachment.
@@ -70,28 +101,8 @@ async def upload_media(request: Request, file: UploadFile, current_user=Depends(
         # text file renamed .png); the shared magic-byte check runs
         # after it for every kind, including audio/video.
         kind = ALLOWED_MEDIA.get(extension, (None, []))[0]
-        if kind == "image" and not _matches_image_header(contents, extension):
-            return "Image content does not match its file extension"
         if kind == "image":
-            # P51B2-B: header bytes alone let a damaged image in; it
-            # then failed later in every tool that opened it. Decode
-            # once at the door and say so plainly instead.
-            try:
-                import io as _io
-
-                from PIL import Image as _Image
-
-                if not hasattr(_Image, "open"):
-                    return None  # no Pillow here: header check stands
-                with _Image.open(_io.BytesIO(contents)) as _im:
-                    if _im.width * _im.height > 100_000_000:
-                        return ("This image is too large to open "
-                                "(over 100 megapixels).")
-                    _im.load()
-            except Exception:  # noqa: BLE001 — any decode failure is one plain verdict
-                return ("This image file is damaged and cannot be "
-                        "opened. Please choose the picture again, or "
-                        "a different copy of it.")
+            return _image_damage_message(contents, extension)
         return None
 
     filename, extension, contents, detected_mime = await validate_upload_file(
@@ -197,7 +208,7 @@ async def export_media(media_id: str, current_user=Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="That media item was not found — it may have been deleted. Check your media history.")
     stored = _stored_media_file(attachment)
     if stored is None:
-        raise HTTPException(status_code=404, detail="Media file missing")
+        raise HTTPException(status_code=404, detail="That media file could not be found on this Sangam. It may have been deleted. Nothing was downloaded.")
     # FIX41-C: refuse by size BEFORE reading — the old order
     # read the whole stored file into RAM (a multi-GB video
     # beside its stored copy) and only then applied the
@@ -207,16 +218,16 @@ async def export_media(media_id: str, current_user=Depends(get_current_user)):
         if stored.stat().st_size > _MEDIA_EXPORT_MAX_BYTES:
             raise HTTPException(
                 status_code=422,
-                detail="Media is too large to export as a JSON bundle")
+                detail="This media file is too large to export as one bundle (over 8 MB). Download the file itself instead. Nothing was downloaded.")
     except OSError:
-        raise HTTPException(status_code=404, detail="Media file missing") from None
+        raise HTTPException(status_code=404, detail="That media file could not be found on this Sangam. It may have been deleted. Nothing was downloaded.") from None
     try:
         data = await run_in_threadpool(stored.read_bytes)
     except OSError:
-        raise HTTPException(status_code=404, detail="Media file missing") from None
+        raise HTTPException(status_code=404, detail="That media file could not be found on this Sangam. It may have been deleted. Nothing was downloaded.") from None
     if len(data) > _MEDIA_EXPORT_MAX_BYTES:
         raise HTTPException(
-            status_code=422, detail="Media is too large to export as a JSON bundle")
+            status_code=422, detail="This media file is too large to export as one bundle (over 8 MB). Download the file itself instead. Nothing was downloaded.")
     # FIX15-SPEED: encoding up to 8 MiB (~21 ms measured) in the
     # threadpool, like the read above it.
     encoded = await run_in_threadpool(
@@ -256,26 +267,30 @@ async def import_media(payload: MediaImportIn, current_user=Depends(get_current_
     # 8 MiB cap. 4*ceil(8 MiB/3) is the longest valid encoding of
     # an in-cap payload.
     if len(payload.data_b64) > 4 * ((_MEDIA_EXPORT_MAX_BYTES + 2) // 3):
-        raise HTTPException(status_code=422, detail="Imported media is empty or too large")
+        raise HTTPException(status_code=422, detail="This media bundle is too large to import (over 8 MB). Nothing was imported.")
     try:
         data = await run_in_threadpool(
             base64.b64decode, payload.data_b64, validate=True)
     except (base64.binascii.Error, ValueError):
-        raise HTTPException(status_code=422, detail="data_b64 is not valid base64") from None
-    if not data or len(data) > _MEDIA_EXPORT_MAX_BYTES:
-        raise HTTPException(status_code=422, detail="Imported media is empty or too large")
+        raise HTTPException(status_code=422, detail="That media bundle could not be read. Export it again, then import the new bundle. Nothing was imported.") from None
+    if not data:
+        raise HTTPException(status_code=422, detail="That media bundle is empty, so there is nothing to import. Export the media again, then try once more.")
+    if len(data) > _MEDIA_EXPORT_MAX_BYTES:
+        raise HTTPException(status_code=422, detail="This media bundle is too large to import (over 8 MB). Nothing was imported.")
     meta = payload.attachment if isinstance(payload.attachment, dict) else {}
     filename = meta.get("filename") if isinstance(meta.get("filename"), str) else ""
     safe_name = safe_media_filename(filename)
     extension = (safe_name.rsplit(".", 1)[-1] if "." in safe_name else "").lower()
     allowed = ALLOWED_MEDIA.get(extension)
     if allowed is None:
-        raise HTTPException(status_code=422, detail=f"Unsupported media extension: {extension!r}")
+        raise HTTPException(status_code=422, detail="That kind of media file cannot be imported here. Sangam imports pictures (png, jpg, webp, gif), audio (mp3, wav, ogg, m4a, flac) and video (mp4, mov, mkv, webm). Nothing was imported.")
     mime_type = meta.get("mime_type") if isinstance(meta.get("mime_type"), str) else ""
     if mime_type not in allowed[1]:
-        raise HTTPException(status_code=422, detail="mime_type does not match the file extension")
-    if allowed[0] == "image" and not _matches_image_header(data, extension):
-        raise HTTPException(status_code=422, detail="Image content does not match its file extension")
+        raise HTTPException(status_code=422, detail="That media bundle does not match the file it carries, so it cannot be trusted. Export it again, then import the new bundle. Nothing was imported.")
+    if allowed[0] == "image":
+        damage = await run_in_threadpool(_image_damage_message, data, extension)
+        if damage is not None:
+            raise HTTPException(status_code=422, detail=damage + " Nothing was imported.")
     recipe = recipe_from_dict(meta.get("recipe"))
     attachment = await run_in_threadpool(
         save_media_file, data, safe_name, mime_type, owner_id=current_user.id, recipe=recipe,
