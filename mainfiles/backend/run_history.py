@@ -530,7 +530,16 @@ def scrub_replay_value(value: Any, key: str = "") -> Any:
             lowered in {"seed", "wildcard_seed"}
             and isinstance(value, int)):
         return value
-    segments = {part for part in re.split(r"[^a-z0-9]+", lowered) if part}
+    parts = [part for part in re.split(r"[^a-z0-9]+", lowered) if part]
+    # P51B110-G: an integer generation seed (recipe seed,
+    # wildcard_seed) is a reproducibility parameter the owner
+    # must see, not secret material — the "seed" segment exists
+    # for wallet seed phrases, which are strings/lists and stay
+    # scrubbed below, as does any wallet/mnemonic/recovery key.
+    if (isinstance(value, int) and parts and parts[-1] == "seed"
+            and not {"wallet", "mnemonic", "recovery"} & set(parts)):
+        return value
+    segments = set(parts)
     joined = re.sub(r"[^a-z0-9]", "", lowered)
     if lowered not in _SECRET_KEY_SAFE and (
             any(hint in lowered for hint in _SECRET_KEY_HINTS)
