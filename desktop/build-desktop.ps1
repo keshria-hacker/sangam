@@ -14,6 +14,12 @@
 # already knew), a failed pip self-upgrade no longer kills an
 # otherwise-working offline rebuild, and dist removal never
 # follows a junction into its target.
+# P51B98-D: one build at a time per Sangam folder (two builds
+# raced over dist, the venv and this log), the log is never
+# written through a link/folder, an unfinished dist that cannot
+# be removed stops the build plainly instead of being silently
+# packaged over, and the start-check files use the real temp
+# folder even when %TEMP% is missing or relative.
 # P51B86-D: a Sangam process whose path cannot be read (run as
 # admin, or by another user) no longer silently disables the
 # running-app check for every other process, a damaged
@@ -29,7 +35,7 @@ $BuildStarted = Get-Date
 
 function Write-Log([string]$Message) {
     Write-Host $Message
-    Add-Content -LiteralPath $Log -Value $Message -Encoding UTF8
+    Add-Content -LiteralPath $Log -Value $Message -Encoding UTF8 -Force
 }
 
 function Wait-BeforeClose {
@@ -189,7 +195,7 @@ function Invoke-Step([string]$Name, [string]$File, [string[]]$Arguments,
     & $File @Arguments 2>&1 | ForEach-Object {
         $Line = "$_"
         Write-Host $Line
-        Add-Content -LiteralPath $Log -Value $Line -Encoding UTF8
+        Add-Content -LiteralPath $Log -Value $Line -Encoding UTF8 -Force
     }
     if ($LASTEXITCODE -ne 0) {
         if ($AllowFailure) {
@@ -200,12 +206,76 @@ function Invoke-Step([string]$Name, [string]$File, [string[]]$Arguments,
     }
 }
 
-# Fresh log for this run.
-Set-Content -LiteralPath $Log -Encoding UTF8 -Value @(
-    "Sangam desktop build log"
-    "Started: $($BuildStarted.ToString('yyyy-MM-dd HH:mm:ss'))"
-    "Folder:  $Root"
-)
+# Only one build of this Sangam folder at a time. A second
+# double-click while the first build is still packaging used
+# to race it over dist\Sangam, venv-desktop, the set-aside
+# data and this log - either build could then fail midway or
+# restore data over the other's work. The lock name carries a
+# hash of this folder, so building a different copy of Sangam
+# at the same time is still allowed. Acquired before the log
+# is touched, so a refused second build never truncates the
+# running build's log. Process exit releases the lock; the
+# next build then sees it as abandoned and takes it.
+$Sha = [System.Security.Cryptography.SHA256]::Create()
+$RootHash = (($Sha.ComputeHash(
+    [System.Text.Encoding]::UTF8.GetBytes(
+        $Root.ToLowerInvariant())) |
+    ForEach-Object { $_.ToString("x2") }) -join "").Substring(0, 16)
+$Sha.Dispose()
+$script:BuildMutex = $null
+$GotBuildLock = $false
+try {
+    $script:BuildMutex = New-Object System.Threading.Mutex(
+        $false, "Local\SangamDesktopBuild-$RootHash")
+    $GotBuildLock = $script:BuildMutex.WaitOne(0)
+} catch [System.Threading.AbandonedMutexException] {
+    # The previous build window was closed mid-run; the lock
+    # is ours now, and the set-aside-data healing below copes.
+    $GotBuildLock = $true
+} catch {
+    Write-Host "BUILD FAILED: the build lock could not be taken ($($_.Exception.Message))."
+    Write-Host "Nothing was built or changed. Run this again."
+    Wait-BeforeClose
+    exit 1
+}
+if (-not $GotBuildLock) {
+    Write-Host "BUILD STOPPED: Sangam is already being built from this folder in another window."
+    Write-Host "Nothing was built or changed by this window. Wait for the other build to say Done or BUILD FAILED, close it, then run this again if you still need to."
+    Wait-BeforeClose
+    exit 1
+}
+
+# Fresh log for this run. Never write through a link or folder
+# sitting at the log path (the installer/uninstaller already
+# refuse this): Set-Content through a symlink would truncate
+# whatever it points at - a stray link to .env would destroy
+# the MASTER_KEY before the build even started. A log that
+# cannot be written at all (locked, read-only folder) also
+# stops here plainly, before anything is changed, instead of
+# building log-less while claiming the log was saved.
+if (Test-Path -LiteralPath $Log) {
+    $LogItem = Get-Item -LiteralPath $Log -Force
+    if ($LogItem.PSIsContainer -or
+        ($LogItem.Attributes -band
+            [System.IO.FileAttributes]::ReparsePoint)) {
+        Write-Host "BUILD FAILED: desktop-build.log in $Root is a folder or a link, so the build will not write through it."
+        Write-Host "Nothing was built or changed. Move that folder or link away yourself, then run this again."
+        Wait-BeforeClose
+        exit 1
+    }
+}
+try {
+    Set-Content -LiteralPath $Log -Encoding UTF8 -Force -ErrorAction Stop -Value @(
+        "Sangam desktop build log"
+        "Started: $($BuildStarted.ToString('yyyy-MM-dd HH:mm:ss'))"
+        "Folder:  $Root"
+    )
+} catch {
+    Write-Host "BUILD FAILED: the build log $Log could not be written ($($_.Exception.Message))."
+    Write-Host "Nothing was built or changed. Close any program using that file, then run this again."
+    Wait-BeforeClose
+    exit 1
+}
 Write-Log "Building Sangam desktop app. First build takes a while -"
 Write-Log "please keep this window open until it says Done or BUILD FAILED."
 
@@ -296,7 +366,14 @@ $DistDir = Join-Path $Root "dist\Sangam"
 Preserve-UserData
 if ((Test-Path -LiteralPath $DistDir) -and -not (Test-Path -LiteralPath $DistExe)) {
     Write-Log "Removing unfinished dist\Sangam from the last attempt..."
-    try { Remove-TreeItem $DistDir } catch { }
+    # Not swallowed: packaging over a half-removed dist can
+    # mix old and new program files and still say Done.
+    # Fail puts the set-aside data back first.
+    try {
+        Remove-TreeItem $DistDir
+    } catch {
+        Fail "The unfinished dist\Sangam from the last attempt could not be removed ($($_.Exception.Message)). Close Sangam and any program using those files, wait a moment for antivirus, then run this again. Nothing new was built."
+    }
 }
 # A junction inside the previous dist must never be deleted
 # through by packaging (see Find-ReparsePoint). Data is already
@@ -375,8 +452,16 @@ foreach ($Needed in @("_internal\frontend\index.html",
                       "_internal\backend\skills\packs\engineering\pack.yaml",
                       "_internal\backend\skills\template-skill\SKILL.md",
                       "_internal\backend\response_quality\common_words.txt")) {
-    if (-not (Test-Path -LiteralPath (Join-Path $DistDir $Needed))) {
+    $NeededPath = Join-Path $DistDir $Needed
+    if (-not (Test-Path -LiteralPath $NeededPath)) {
         Fail "dist\Sangam is incomplete (missing $Needed). The log above shows where packaging stopped."
+    }
+    # Present is not enough (the installer already checks
+    # this): a zero-byte piece means packaging stopped while
+    # writing it, and the start check can still pass.
+    $NeededItem = Get-Item -LiteralPath $NeededPath -Force
+    if ($NeededItem.PSIsContainer -or $NeededItem.Length -eq 0) {
+        Fail "dist\Sangam is incomplete ($Needed is empty). The log above shows where packaging stopped."
     }
 }
 
@@ -394,8 +479,13 @@ Write-Log "Checking the built app really starts (Sangam.exe --check)..."
 # hidden with no redirect, so a failed check told the owner to
 # send desktop-build.log - which contained none of the reason
 # (and a passing check's WebView2-absent line was lost too).
-$SmokeOut = Join-Path $env:TEMP ("sangam-check-" + [Guid]::NewGuid().ToString("N") + ".out")
-$SmokeErr = Join-Path $env:TEMP ("sangam-check-" + [Guid]::NewGuid().ToString("N") + ".err")
+# GetTempPath, not $env:TEMP: a missing or relative TEMP made
+# Join-Path throw (or put the files in the wrong folder) and
+# a healthy build was reported as failing its start check.
+# GetTempPath falls back to a real temp folder by itself.
+$SmokeDir = [System.IO.Path]::GetTempPath()
+$SmokeOut = Join-Path $SmokeDir ("sangam-check-" + [Guid]::NewGuid().ToString("N") + ".out")
+$SmokeErr = Join-Path $SmokeDir ("sangam-check-" + [Guid]::NewGuid().ToString("N") + ".err")
 $SmokeFailure = $null
 try {
     $Smoke = Start-Process -FilePath $DistExe -ArgumentList "--check" `
@@ -406,7 +496,7 @@ try {
     # 5.1 and a healthy start check would be reported failed.
     $null = $Smoke.Handle
     if (-not $Smoke.WaitForExit(60000)) {
-        try { $Smoke.Kill() } catch { }
+        try { $Smoke.Kill(); [void]$Smoke.WaitForExit(5000) } catch { }
         $SmokeFailure = "The built Sangam.exe did not finish its start check within 60 seconds. Do not use this build - send desktop-build.log for help."
     } elseif ($Smoke.ExitCode -ne 0) {
         $SmokeFailure = "The built Sangam.exe failed its start check (exit code $($Smoke.ExitCode)). Do not use this build - send desktop-build.log for help."

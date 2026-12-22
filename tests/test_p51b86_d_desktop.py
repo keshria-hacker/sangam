@@ -110,6 +110,6 @@ def test_start_bat_probes_launcher_and_falls_back():
     assert "goto :try_python" in text
     # Probe order: 3.12 first, then any launcher Python, then bare.
     assert text.index("py -3.12 start.py") < text.index("py -3 start.py")
-    assert text.index("py -3 start.py") < text.index("python start.py")
+    assert text.index("py -3 start.py") < text.index('call "%PYTHON_EXE%" start.py')
     # Failure still keeps the window open with plain words.
     assert "pause" in text

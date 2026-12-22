@@ -1,6 +1,7 @@
 @echo off
 REM One-command start: sets up the backend venv, installs deps, creates .env
 REM if missing, then runs the FastAPI backend AND serves the frontend.
+setlocal
 cd /d "%~dp0"
 
 REM FIX7-SUBMIT: prefer the py launcher (real python.org install); the
@@ -32,15 +33,42 @@ if errorlevel 1 goto :try_python
 py -3 start.py
 goto :started
 :try_python
-python start.py
+rem The bare python command can be the Microsoft Store stub,
+rem which only opens the Store and exits as if it worked, so
+rem Sangam silently never started (the build script and the
+rem py-launcher probes above already refuse the stub). Pick
+rem the first real python on PATH, by full quoted path so a
+rem folder with spaces works too.
+set "PYTHON_EXE="
+for /f "delims=" %%P in ('where python 2^>nul') do if not defined PYTHON_EXE call :pick_python "%%P"
+if not defined PYTHON_EXE goto :no_python
+call "%PYTHON_EXE%" start.py
+goto :started
+:no_python
+echo.
+echo Sangam could not start: Python was not found on this computer
+echo ^(or only the Microsoft Store stub is present^).
+echo Install Python 3.11 or newer from python.org and tick
+echo "Add python.exe to PATH", then double-click start.bat again.
+pause
+exit /b 1
 :started
+rem Capture the real exit code first: the pause below would
+rem reset it, and a caller checking whether Sangam started
+rem was told success even when it had failed.
+set "RC=%ERRORLEVEL%"
 REM WB-STARTUP: keep the window open on failure. A double-clicked
 REM start.bat used to vanish instantly on any error, so Sangam just
 REM looked "unable to open" with no reason shown.
-if errorlevel 1 (
+if not "%RC%"=="0" (
     echo.
     echo Sangam could not start. The message above says why.
     echo If it says python is not recognised, install Python 3.11 or
     echo newer from python.org and tick "Add python.exe to PATH".
     pause
 )
+endlocal & exit /b %RC%
+:pick_python
+set "CANDIDATE=%~1"
+if "%CANDIDATE%"=="%CANDIDATE:\WindowsApps\=%" set "PYTHON_EXE=%CANDIDATE%"
+exit /b 0

@@ -10,8 +10,19 @@ rem pause; -Quiet also asks no questions and keeps your data
 rem unless -RemoveData is given too.
 setlocal EnableDelayedExpansion
 set "NO_PAUSE=%SANGAM_INSTALL_NO_PAUSE%"
+rem PowerShell also accepts unambiguous prefixes (-Q, -Qui),
+rem so the pause check must too, or a quiet run still hung
+rem here waiting for Enter.
 for %%A in (%*) do if /I "%%~A"=="-Quiet" set "NO_PAUSE=1"
 for %%A in (%*) do if /I "%%~A"=="-Quiet:$true" set "NO_PAUSE=1"
+for %%A in (%*) do if /I "%%~A"=="-Q" set "NO_PAUSE=1"
+for %%A in (%*) do if /I "%%~A"=="-Qu" set "NO_PAUSE=1"
+for %%A in (%*) do if /I "%%~A"=="-Qui" set "NO_PAUSE=1"
+for %%A in (%*) do if /I "%%~A"=="-Quie" set "NO_PAUSE=1"
+for %%A in (%*) do if /I "%%~A"=="-Q:$true" set "NO_PAUSE=1"
+for %%A in (%*) do if /I "%%~A"=="-Qu:$true" set "NO_PAUSE=1"
+for %%A in (%*) do if /I "%%~A"=="-Qui:$true" set "NO_PAUSE=1"
+for %%A in (%*) do if /I "%%~A"=="-Quie:$true" set "NO_PAUSE=1"
 
 rem Full path, not whatever PATH resolves to.
 set "PS_EXE=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"

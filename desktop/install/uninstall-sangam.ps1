@@ -320,7 +320,9 @@ try {
         } else {
             Write-Host ""
             Write-Host "Your Sangam data (chats, uploads, models and keys) is in:"
-            Write-Host "  $InstallDir"
+            if ($DataPresent.Count -gt 0) {
+                Write-Host "  $InstallDir"
+            }
             if ($PreserveDataPresent.Count -gt 0) {
                 Write-Host "A set-aside copy from an interrupted install is also in:"
                 Write-Host "  $PreserveDir"
@@ -334,7 +336,13 @@ try {
             }
         }
     } elseif ($HasData -and $Quiet -and -not $RemoveData) {
-        Write-Log "Quiet mode: keeping your data in $InstallDir (SangamData and .env)."
+        # Only the set-aside copy existing is not data kept in
+        # the install folder (that folder is named just below).
+        if ($DataPresent.Count -gt 0) {
+            Write-Log "Quiet mode: keeping your data in $InstallDir (SangamData and .env)."
+        } else {
+            Write-Log "Quiet mode: keeping your set-aside data copy (named below)."
+        }
     }
 
     if (-not $RemoveData -and $PreserveDataPresent.Count -gt 0) {
