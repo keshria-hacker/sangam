@@ -1119,7 +1119,12 @@ const CANDIDATE_RE = new RegExp(
   + '|(?:pension|chanda) .+ mahina saal kul kitna|(?:tempo|ferry|houseboat) bhada .+ aana jaana kul kitna|(?:sangeet|mehndi|haldi) kharcha .+ dost barabar hissa kitna'
   + '|(?:blazer|overcoat|lehenga) .+ discount .+\\s*(?:percent|%) dena kitna|(?:trouser|cardigan) .+ par .+\\s*(?:percent|%) chhoot ke baad kitna|(?:dishwasher|airfryer) .+ mahine kist har mahina kitna'
   + '|(?:recliner|dresser) .+ mahine emi mahina kitna padega|(?:moped|van) petrol .+ mileage kitna|(?:transport fees|canteen fees) .+ saal mahina hisaab kitna'
-  + ')(?:\\s+(?:please|now|bhai|yaar|dost|bhaiya|didi|sir|madam|uncle|aunty|mama|mami))*[.!?]?\\s*$', 'i');
+  // P51B124-B fresh twins, compact generic shapes.
+  + '|(?:animation class|shorthand class|tailoring class|driving class|stenography class|beautician class|makeup class|tally class|chowmein wala|soup wala|manchurian wala|springroll wala|sandwich wala|burger wala|pizza wala|badhai|mason|tile wala|shuttering wala|stapler|glue|marker|highlighter|sharpener|geometrybox|cellotape|sketchpen|crayon|nashpati|kiwi|anjeer|torai|lauki|karela|bhindi|baingan|nenua|ananas ras|santra ras|seb ras|angoor ras) .+ kul kitna(?: dena| hua)?'
+  + '|(?:buzurg bhatta|kisan bhatta) .+ mahina saal kul kitna|(?:bailgadi|thela|naav) bhada .+ aana jaana kul kitna|(?:sagai|godbharai|mundan) kharcha .+ dost barabar hissa kitna'
+  + '|(?:sherwani|saree|ghagra) .+ discount .+\\s*(?:percent|%) dena kitna|(?:pajama|muffler) .+ par .+\\s*(?:percent|%) chhoot ke baad kitna|(?:washingmachine|refrigerator) .+ mahine kist har mahina kitna'
+  + '|(?:sofa set|dining table) .+ mahine emi mahina kitna padega|(?:jeep|suv) petrol .+ mileage kitna|(?:sports fees|hostel fees) .+ saal mahina hisaab kitna'
+  + ')(?:\\s+(?:please|now|bhai|yaar|dost|bhaiya|didi|sir|madam|uncle|aunty|mama|mami|chacha|chachi))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
  * intents are checked separately by surface_actions). */
