@@ -162,7 +162,10 @@ def test_code_run_escapes_still_refused_plainly():
     problem = plain_code_run_problem("import os")
     assert problem and "install" not in problem
     problem = plain_code_run_problem("import numpy")
-    assert problem and "installing" in problem
+    # FIX47-B: not "after installing" — much of this is stdlib the
+    # sandbox omits; the honest wording is "does not have".
+    assert problem and "does not have" in problem
+    assert "install" not in problem
 
 
 def test_code_run_runtime_error_is_plain():

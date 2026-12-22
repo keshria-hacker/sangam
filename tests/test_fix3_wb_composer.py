@@ -27,5 +27,7 @@ def test_mobile_format_pill_keeps_its_label():
 
 
 def test_mobile_model_selector_shrinks_so_send_stays_on_row():
-    assert ".composer-controls .model-selector{flex:1 1 0;min-width:0}" in CSS
-    assert ".composer-controls .model-selector-btn{width:100%}" in CSS
+    # FIX11-CHATBOX superseded flex:1 1 0 with a 110px basis (same
+    # shrink intent, Send first-row right; 320px yields further).
+    assert ".composer-controls .model-selector{order:-1;flex:1 1 110px;min-width:0;}" in CSS
+    assert ".composer-controls .model-selector-btn{width:100%;}" in CSS
