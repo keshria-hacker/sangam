@@ -2601,23 +2601,42 @@ class WindowBridge:
 # ----------------------------------------------------------------- main
 
 
+_STARTUP_LOG_LOCK = threading.Lock()
+_STARTUP_LOG_EPOCH: float | None = None
+
+
 def _startup_log(state_dir: Path, phase: str) -> None:
     """Timestamped startup phase line (best effort, never raises).
 
     The 2026-12-20 white-window report had no timings to reason
-    from; the next log must prove which phase ate startup."""
+    from; the next log must prove which phase ate startup.
+    P51B100-D: wall-clock seconds alone could not — phases inside
+    one second looked simultaneous and a clock step made durations
+    negative — so each line also carries monotonic elapsed since
+    this process first logged (``+12.3s``). One line per phase,
+    always: embedded newlines are collapsed so a phase can never
+    forge a second, fake-timestamped line. The lock keeps the
+    watchdog/bootstrap/session threads from interleaving lines
+    or racing the size cap's truncate."""
+    global _STARTUP_LOG_EPOCH
     try:
-        logs = _ensure_dir(state_dir / "logs")
-        log_path = logs / "desktop-startup.log"
-        _clear_file_shape(log_path)  # P51B83-D: log-as-folder debris
-        # P51B83-D: appended forever (probed 6 MB kept growing);
-        # same simple cap as the backend log — newest run matters.
-        with contextlib.suppress(OSError):
-            if log_path.exists() and log_path.stat().st_size > 5_000_000:
-                log_path.write_bytes(b"")
-        stamp = time.strftime("%Y-%m-%d %H:%M:%S")
-        with log_path.open("a", encoding="utf-8") as fh:
-            fh.write(f"{stamp} {phase}\n")
+        # Plain one-line phase, whatever the caller handed in.
+        phase_text = " ".join(str(phase).split()) or "phase"
+        with _STARTUP_LOG_LOCK:
+            if _STARTUP_LOG_EPOCH is None:
+                _STARTUP_LOG_EPOCH = time.monotonic()
+            elapsed = max(0.0, time.monotonic() - _STARTUP_LOG_EPOCH)
+            logs = _ensure_dir(state_dir / "logs")
+            log_path = logs / "desktop-startup.log"
+            _clear_file_shape(log_path)  # P51B83-D: log-as-folder debris
+            # P51B83-D: appended forever (probed 6 MB kept growing);
+            # same simple cap as the backend log — newest run matters.
+            with contextlib.suppress(OSError):
+                if log_path.exists() and log_path.stat().st_size > 5_000_000:
+                    log_path.write_bytes(b"")
+            stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+            with log_path.open("a", encoding="utf-8") as fh:
+                fh.write(f"{stamp} +{elapsed:.1f}s {phase_text}\n")
     except Exception:
         pass
 
@@ -3465,6 +3484,15 @@ def _start_watchdog_seconds(env=None) -> float:
     return min(600.0, max(30.0, value))
 
 
+def _sane_seconds(value, fallback: float) -> float:
+    if isinstance(value, (int, float)) \
+            and not isinstance(value, bool) \
+            and value == value and abs(value) != float("inf") \
+            and value > 0:
+        return float(value)
+    return fallback
+
+
 class _StartWatchdog:
     """Progress watchdog for a webview.start that never returns."""
 
@@ -3472,10 +3500,15 @@ class _StartWatchdog:
                  app_timeout: float = 90.0, clock=time.monotonic,
                  poll_seconds: float = 1.0):
         self._on_hang = on_hang
-        self._splash_timeout = float(splash_timeout)
-        self._app_timeout = float(app_timeout)
-        self._clock = clock
-        self._poll = max(0.01, float(poll_seconds))
+        # P51B100-D: garbage timeouts probed — NaN deadline fired
+        # on the first poll (killing a healthy start), a string
+        # raised, negative fired at once. The session/supervisor
+        # watchdogs already sane-clamp via _sane_seconds; the
+        # start watchdog (the oldest) never got it.
+        self._splash_timeout = _sane_seconds(splash_timeout, 90.0)
+        self._app_timeout = _sane_seconds(app_timeout, 90.0)
+        self._clock = clock if callable(clock) else time.monotonic
+        self._poll = max(0.01, _sane_seconds(poll_seconds, 1.0))
         self._lock = threading.Lock()
         self._stage: str | None = None  # splash | backend | app
         self._deadline: float | None = None
@@ -3483,13 +3516,25 @@ class _StartWatchdog:
         self._done = threading.Event()
         self._fired = False
 
+    def _now(self, now: float | None) -> float:
+        # A garbage explicit now (NaN/inf/str) made the deadline
+        # NaN, and NaN comparisons fire check() immediately.
+        if isinstance(now, (int, float)) and not isinstance(now, bool) \
+                and now == now and abs(now) != float("inf"):
+            return float(now)
+        try:
+            value = float(self._clock())
+        except Exception:
+            value = float("nan")
+        return value if value == value and abs(value) != float("inf") \
+            else 0.0
+
     def arm(self, now: float | None = None) -> None:
         with self._lock:
             if self._done.is_set() or self._acked:
                 return
             self._stage = "splash"
-            self._deadline = (self._clock() if now is None else now) \
-                + self._splash_timeout
+            self._deadline = self._now(now) + self._splash_timeout
 
     def note_splash_loaded(self) -> None:
         """Renderer alive; backend wait owns the clock from here."""
@@ -3503,8 +3548,7 @@ class _StartWatchdog:
             if self._done.is_set() or self._acked:
                 return  # ack raced ahead of bootstrap; proven alive
             self._stage = "app"
-            self._deadline = (self._clock() if now is None else now) \
-                + self._app_timeout
+            self._deadline = self._now(now) + self._app_timeout
 
     def note_titlebar_ready(self) -> None:
         with self._lock:
@@ -3521,7 +3565,7 @@ class _StartWatchdog:
 
     def check(self, now: float | None = None) -> str | None:
         """Fire on_hang(stage) once when a stage deadline passes."""
-        now = self._clock() if now is None else now
+        now = self._now(now)
         with self._lock:
             if self._fired or self._done.is_set() \
                     or self._deadline is None or now < self._deadline:
@@ -3648,15 +3692,6 @@ def _session_watchdog_seconds(env=None) -> float | None:
     if value == 0:
         return None
     return min(900.0, max(45.0, value))
-
-
-def _sane_seconds(value, fallback: float) -> float:
-    if isinstance(value, (int, float)) \
-            and not isinstance(value, bool) \
-            and value == value and abs(value) != float("inf") \
-            and value > 0:
-        return float(value)
-    return fallback
 
 
 class _SessionWatchdog:
@@ -4523,7 +4558,6 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
 
     root = app_root()
     state_dir = data_home(root)
-    _startup_log(state_dir, "shell start")
     lan = lan_requested(root, argv)
     host = "0.0.0.0" if lan else "127.0.0.1"
 
@@ -4571,6 +4605,11 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
               "opens no black console windows.")
         print("Browser will NOT open; Sangam shows in its own window.")
         return 0
+
+    # P51B100-D: logged only for a real launch — --check used to
+    # create SangamData/logs and write a misleading "shell start"
+    # for a launch that never happened.
+    _startup_log(state_dir, "shell start")
 
     try:
         import webview  # noqa: PLC0415 - lazy: --check needs no GUI
@@ -4941,7 +4980,12 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
 
         def on_maximized():
             bridge.maximized = True
-            _eval_js_async(window, "window.__sangamSetMaximized && window.__sangamSetMaximized(true)", key="maximized")
+            # P51B100-D: OS maximize (Win+Up, drag to top) during
+            # the splash updated only the app setter, which does
+            # not exist yet — the splash button kept saying
+            # "Maximize" while maximized. Both setters, guarded:
+            # each page defines exactly one of them.
+            _eval_js_async(window, "window.__sangamSetMaximized && window.__sangamSetMaximized(true);window.__sangamSplashSetMaximized && window.__sangamSplashSetMaximized(true)", key="maximized")
 
         def on_minimized():
             # P51B79-D: a minimized renderer may be suspended by
@@ -4955,7 +4999,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             if session_holder:
                 with contextlib.suppress(Exception):
                     session_holder[0].note_restored()
-            _eval_js_async(window, "window.__sangamSetMaximized && window.__sangamSetMaximized(false)", key="maximized")
+            _eval_js_async(window, "window.__sangamSetMaximized && window.__sangamSetMaximized(false);window.__sangamSplashSetMaximized && window.__sangamSplashSetMaximized(false)", key="maximized")
 
         def on_closing():
             # P51B24-D: no window_geometry() here — on_closing runs

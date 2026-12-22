@@ -177,8 +177,8 @@ if ! restore_user_data; then
 fi
 # Files present is not proof the built app STARTS (same rule as
 # the Windows build's Sangam.exe --check): run its own --check
-# with a hard timeout before saying Done. After the restore, so
-# the startup-log line --check writes can never block it.
+# with a hard timeout before saying Done. After the restore;
+# --check itself writes no startup log (P51B100-D).
 echo "Checking the built app really starts (Sangam --check)..."
 if command -v timeout >/dev/null 2>&1; then
   timeout 60 dist/Sangam/Sangam --check || {
