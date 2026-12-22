@@ -1,14 +1,20 @@
 # Sangam — complete handover
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches
-19–22 (agent F), swarm H, batches 26–118 (agent F)
-at base HEAD `d3df27855` (branch `integration/full-program`,
-3,978 commits, batches 1–117 merged, 5 lanes
-(A/C/D/F/G) incl. in-stream run errors plain,
-welcome/auth/sidebar probe, QR pairing plain
-states, automation/workflow runtime plain states
-and fix-series chunk 3 (B blocked awaiting owner
-yes); batch 116 seam was `0efc799ff`, 3,968
+19–22 (agent F), swarm H, batches 26–119 (agent F)
+at base HEAD `c5b8ae14f` (branch `integration/full-program`,
+3,990 commits, batches 1–118 merged, all 6 lanes
+(A/B/C/D/F/G) incl. first-load reclaim,
+chat/voice twins, Thinking/streaming probe,
+titlebar plain truth, media/image/audio plain
+states and fix-series chunk 4;
+batch 117 seam was `d3df27855`, 3,978 commits,
+batches 1–117 merged, 5 lanes (A/C/D/F/G) incl.
+in-stream run errors plain, welcome/auth/sidebar
+probe, QR pairing plain states, automation/
+workflow runtime plain states and fix-series
+chunk 3 (B blocked awaiting owner yes);
+batch 116 seam was `0efc799ff`, 3,968
 commits, batches 1–116 merged, 5 lanes
 (A/B/D/F/G) incl. central validation plain
 thing-names, chat/voice twins, start plain truth,
@@ -148,6 +154,16 @@ ZIP delivered 2026-12-21 ~21:51 IST; owner testing until
 from 18:00 IST; the earlier gate was NO ZIP until near deadline
 after proof — that gate is superseded by the delivery, not
 deleted from history). No push without his fresh word.
+Batch 118: all 6 lanes (A/B/C/D/F/G) merged;
+first-load reclaim 454,405 → 450,125 (4,875
+headroom), chat/voice twins (120 probed, 96
+answered), Thinking/streaming probe 26/26 twice,
+titlebar fullscreen/split/Escape truth, media/
+image/audio plain states, fix-series chunk 4
+(141 passed, 189/269 remain); docs 1,083 MD
+(batch 119-F re-audit at base HEAD `c5b8ae14f`),
+1,562 test files, first-load 450,125/455,000
+(4,875 headroom).
 Batch 117: 5 lanes (A/C/D/F/G) merged; in-stream
 run errors plain, welcome/auth/sidebar probe
 28/28 twice, QR pairing plain states,
@@ -155,7 +171,7 @@ automation/workflow runtime plain states,
 fix-series chunk 3 (145 passed), B blocked
 awaiting owner yes; docs 1,077 MD (batch 118-F
 re-audit at base HEAD `d3df27855`), 1,557 test
-files, first-load 450,125/455,000 (595 headroom).
+files, first-load 450,125/455,000 (4,875 headroom).
 Batch 116: 5 lanes (A/B/D/F/G) merged; central
 validation plain thing-names (1,114-name sweep),
 chat/voice twins (140 probed, 116 answered),

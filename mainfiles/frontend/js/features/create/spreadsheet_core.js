@@ -305,7 +305,7 @@ export function lettersToCol(letters) {
 
 export function parseRef(ref) {
   const m = REF_RE.exec(String(ref).trim());
-  if (!m) throw new Error(`Not a cell reference: ${ref}`);
+  if (!m) throw new Error('That cell name could not be read. Use a cell name like B3.');
   return { row: Number(m[4]), col: lettersToCol(m[2]) };
 }
 
@@ -842,7 +842,7 @@ function parseTableSpec(spec) {
 
 export function normalizeWorkbook(data) {
   if (!data || data.sangam_sheet !== 1 || !Array.isArray(data.sheets) || !data.sheets.length) {
-    throw new Error('This is not a Sangam spreadsheet workbook.');
+    throw new Error('That workbook could not be read.');
   }
   const seen = new Set();
   const sheets = data.sheets.slice(0, 20).map((raw, i) => {

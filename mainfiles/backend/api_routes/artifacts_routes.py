@@ -1253,7 +1253,8 @@ async def import_sheet(request: Request, file: UploadFile = File(...),
     raw_key = request.headers.get("x-idempotency-key")
     if raw_key is not None and len(raw_key) > 128:
         raise HTTPException(status_code=422,
-                            detail="Idempotency key is too long.")
+                            detail="That repeat-protection code is too "
+                            "long. Nothing was imported.")
     try:
         key = clean_client_idempotency_key(raw_key)
     except ValueError as exc:

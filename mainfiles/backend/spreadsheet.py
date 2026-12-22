@@ -356,7 +356,9 @@ def parse_ref(ref: str) -> tuple[int, int]:
     """'B3' -> (row, col), both 1-based."""
     m = _REF_RE.match(ref.strip())
     if not m:
-        raise SpreadsheetError(f"Not a cell reference: {ref!r}")
+        raise SpreadsheetError(
+            "That cell name could not be read. "
+            "Use a cell name like B3.")
     return int(m.group(4)), letters_to_col(m.group(2))
 
 
@@ -527,7 +529,7 @@ def _clean_charts(raw: object) -> list[dict]:  # noqa: PLR0912 — one branch pe
     if raw is None:
         return []
     if not isinstance(raw, list):
-        raise SpreadsheetError("A sheet in this workbook is malformed.")
+        raise SpreadsheetError("A sheet in this workbook could not be read.")
     charts, seen = [], set()
     for i, item in enumerate(raw[:MAX_CHARTS_PER_SHEET]):
         if not isinstance(item, dict) or item.get("kind") not in CHART_KINDS:
@@ -1094,7 +1096,7 @@ def _parse_table_spec(spec: str):  # noqa: PLR0911 — one return per spec shape
 
 def normalize_workbook(data: object) -> dict:  # noqa: PLR0912,PLR0915 — one branch per malformed shape; validation reads top-down
     if not isinstance(data, dict) or data.get("sangam_sheet") != 1:
-        raise SpreadsheetError("This is not a Sangam spreadsheet workbook.")
+        raise SpreadsheetError("That workbook could not be read.")
     sheets_in = data.get("sheets")
     if not isinstance(sheets_in, list) or not sheets_in:
         raise SpreadsheetError("A spreadsheet needs at least one sheet.")
@@ -1103,7 +1105,7 @@ def normalize_workbook(data: object) -> dict:  # noqa: PLR0912,PLR0915 — one b
     sheets, seen = [], set()
     for i, raw in enumerate(sheets_in):
         if not isinstance(raw, dict):
-            raise SpreadsheetError("A sheet in this workbook is malformed.")
+            raise SpreadsheetError("A sheet in this workbook could not be read.")
         name = _clean_sheet_name(raw.get("name"), f"Sheet{i + 1}")
         base, suffix = name, i + 1
         while name.lower() in seen:
@@ -1150,7 +1152,7 @@ def normalize_workbook(data: object) -> dict:  # noqa: PLR0912,PLR0915 — one b
             max_row, max_col = max(max_row, row), max(max_col, col)
         widths_in = raw.get("col_widths") or {}
         if not isinstance(widths_in, dict):
-            raise SpreadsheetError("A sheet in this workbook is malformed.")
+            raise SpreadsheetError("A sheet in this workbook could not be read.")
         widths = {}
         # P13-STRESS: a sheet has at most MAX_COLS columns, so scan a
         # bounded prefix of a flooded widths dict; int(inf) raises
@@ -17581,6 +17583,15 @@ def import_csv(data: bytes, sheet_name: str = "Sheet1") -> dict:  # noqa: PLR091
             text = data.decode("utf-8-sig")
         except UnicodeDecodeError:
             text = data.decode("cp1252", errors="replace")
+    # P51B119-F: a damaged/binary file renamed .csv used to import
+    # with success, NUL and control bytes kept in cells (the media
+    # import defect, sheet form); a picture renamed .csv was refused
+    # with a misleading "field may be too long". Real CSV text never
+    # holds NUL, in any of the encodings above.
+    if "\x00" in text:
+        raise SpreadsheetError(
+            "That file does not look like a CSV file. "
+            "Nothing was imported.")
     sample = text[:4096]
     try:
         dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
@@ -17613,8 +17624,9 @@ def import_csv(data: bytes, sheet_name: str = "Sheet1") -> dict:  # noqa: PLR091
                             "This file has too many filled cells to import.")
     except csv.Error as exc:
         raise SpreadsheetError(
-            "That CSV file could not be read (a field may be too "
-            "long). Split very long text and import again.") from exc
+            "That CSV file could not be read. A very long field "
+            "may be the cause — split very long text and import "
+            "again. Nothing was imported.") from exc
     sheet = _empty_sheet(_clean_sheet_name(sheet_name, "Sheet1"))
     sheet["cells"] = cells
     sheet["rows"] = max(DEFAULT_ROWS, row_count)
@@ -17633,7 +17645,9 @@ def _csv_safe(text: str) -> str:
 
 def export_csv(wb: dict, sheet_idx: int = 0) -> bytes:
     wb = normalize_workbook(wb)
-    sheet = wb["sheets"][sheet_idx]
+    # P51B119-F: an out-of-range sheet raised raw IndexError and a
+    # negative one silently exported the last sheet.
+    sheet = _sheet_at(wb, sheet_idx)
     values = evaluate_workbook(wb)[sheet_idx]
     if not sheet["cells"]:
         return b""
@@ -21129,7 +21143,9 @@ def import_sheet_file(filename: str, data: bytes) -> dict:
     if name.endswith((".csv", ".tsv", ".txt")):
         stem = re.sub(r"\.[^.]+$", "", filename or "Sheet1")
         return import_csv(data, stem or "Sheet1")
-    raise SpreadsheetError("Import a .csv, .xlsx or .ods file.")
+    raise SpreadsheetError(
+        "Import a .csv, .tsv, .txt, .xlsx or .ods file. "
+        "Nothing was imported.")
 
 
 # ------------------------------------------------- P21-OFFICE ODS export
