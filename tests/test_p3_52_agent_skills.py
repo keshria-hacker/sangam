@@ -408,17 +408,17 @@ def test_edit_no_match_returns_input_unchanged():
 
 def test_edit_pdf_refuses_with_regenerate_message():
     data = generate_document("pdf", "T", sections=[{"heading": "H", "body": "B"}])
-    with pytest.raises(ValueError, match="regenerate"):
+    with pytest.raises(ValueError, match="cannot be changed in place"):
         edit_document("pdf", data, "T", "U")
 
 
 def test_edit_rejects_empty_find_and_bad_bytes():
     data = generate_document("docx", "T", sections=[])
-    with pytest.raises(ValueError, match="non-empty"):
+    with pytest.raises(ValueError, match="Type the words to find"):
         edit_document("docx", data, "", "X")
-    with pytest.raises(ValueError, match="not a valid ZIP"):
+    with pytest.raises(ValueError, match="could not be read as this kind"):
         edit_document("docx", b"not a zip at all", "T", "U")
-    with pytest.raises(ValueError, match="Unsupported format"):
+    with pytest.raises(ValueError, match="cannot be edited here"):
         edit_document("odt", data, "T", "U")
 
 
@@ -504,7 +504,7 @@ def test_edit_endpoint_round_trips_docx(client):
         },
     )
     assert r.status_code == 400, r.text
-    assert "regenerate" in r.text
+    assert "cannot be changed in place" in r.text
     # Bad base64 is a 422, not a 500.
     r = client.post(
         "/api/skills/documents/edit",
