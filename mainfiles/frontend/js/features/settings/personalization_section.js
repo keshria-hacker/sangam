@@ -103,7 +103,7 @@ export async function renderPersonalizationSection(container) {
 
     <p class="settings-note">Web search choices live in Settings › Research &amp; Web;
     voice choices live in Settings › Voice &amp; Output; the default image model
-    lives in Settings › Providers &amp; routing › All models.</p>
+    lives in Settings › Models &amp; providers › All models.</p>
 
     <h4>My location</h4>
     <label class="settings-field"><span>Location text for {{location}}</span>

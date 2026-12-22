@@ -814,7 +814,7 @@ export function renderVoiceSection(container) {
 // Phase 8 B7: merged-away tabs as Settings sub-pages.
 // ---------------------------------------------------------------------------
 
-/** Routes UI inside Settings → Providers & routing. */
+/** Routes UI inside Settings → Models & providers. */
 export function renderRoutesSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
@@ -832,7 +832,7 @@ export function renderRoutesSection(container) {
   });
 }
 
-/** Doctor inside Settings → Providers & routing. */
+/** Doctor inside Settings → Models & providers. */
 export function renderDoctorSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
