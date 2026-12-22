@@ -41,8 +41,10 @@ def test_close_split_focus_return_includes_divider():
 
 
 def test_pointercancel_ends_divider_drag():
-    assert "document.addEventListener('pointercancel', up);" in TABS
-    assert "document.removeEventListener('pointercancel', up);" in TABS
+    # P51B126-C: cancel reverts to the drag-start share (applying the
+    # cancel position jumped the panel to an extreme and saved it).
+    assert "document.addEventListener('pointercancel', cancel);" in TABS
+    assert "document.removeEventListener('pointercancel', cancel);" in TABS
 
 
 def test_phone_sheet_makes_under_pane_inert():

@@ -290,7 +290,9 @@ version-pager actions use the version on screen (server actions say
 use-this-version first), Workflow/Ask-other-models use this reply's
 prompt not the latest, empty quote/download and dead branch clicks
 say why, save-as-prompt fires once, follow-up chips never go stale
-or double-send, quality check/rewrite never race or fake-copy; code blocks P51B119-C — Copy carries its visible word (Copied/Copy failed swap in place), Run names the Python code in plain words (no sandbox jargon) and its result is a labelled status, Analyze is described in plain words everywhere it is offered; Design your Sangam P51B120-C — a saved look whose
+or double-send, quality check/rewrite never race or fake-copy; code blocks P51B119-C — Copy carries its visible word (Copied/Copy failed swap in place), Run names the Python code in plain words (no sandbox jargon) and its result is a labelled status, Analyze is described in plain words everywhere it is offered,
+Copy failed names the manual next step, and a silent Run says it
+ran but printed nothing (P51B126-C); Design your Sangam P51B120-C — a saved look whose
 background is your own image never claims Current (the image link
 is never captured, so Apply keeps your link), applying a saved
 theme asks before replacing colours set by hand like a ready look
@@ -345,7 +347,10 @@ artifacts side panel reserves Close split's row so it never covers
 the panel's own controls, Escape never closes it while typing (and
 returns focus to the tab from panel, Close, or divider), a cancelled
 divider drag ends, the phone sheet makes the pane under it inert,
-and the divider announces its % share (P51B114-C); welcome/auth
+and the divider announces its % share (P51B114-C); panel resize
+P51B126-C — a cancelled divider drag reverts to its start share and
+never saves, PageUp/PageDown resize by 10, and shrinking to the
+phone sheet lands divider focus in the panel, never on `<body>`; welcome/auth
 (P51B117-C) — a second reset in one visit is a live form again
 (fields enabled, submit shown, no stale success), a wrong
 authentication code marks and focuses the code field alone, Copy

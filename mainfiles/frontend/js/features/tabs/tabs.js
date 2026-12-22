@@ -1522,7 +1522,9 @@ function renderToolPanes() {
     for (const el of [chat, $('#toolView'), ...body.querySelectorAll('.tool-tab-body')]) {
       if (el) el.inert = sheet && el === under;
     }
-    if (sheet && under?.contains(document.activeElement)) panelFor(besideTabId)?.focus();
+    // P51B126-C: sheet hides divider; its focus lands in panel.
+    if (sheet && (under?.contains(document.activeElement)
+        || document.activeElement === divider)) panelFor(besideTabId)?.focus();
   }
   // FIX8-UIUX: skip link targets whichever pane is showing.
   const skip = document.querySelector('.skip-link');
@@ -1691,26 +1693,34 @@ function initPanelDivider() {
     // harness proof); document listeners below carry the drag.
     try { divider.setPointerCapture(event.pointerId); } catch { /* document listeners carry it */ }
     const rect = workspace.getBoundingClientRect();
+    const startShare = panelShare();
     const move = (e) => {
       const fromStart = ((e.clientX - rect.left) / rect.width) * 100;
       apply(panelPhysicallyLeft() ? fromStart : 100 - fromStart, false);
     };
-    const up = (e) => {
+    const end = () => {
       document.removeEventListener('pointermove', move);
       document.removeEventListener('pointerup', up);
-      document.removeEventListener('pointercancel', up);
+      document.removeEventListener('pointercancel', cancel);
+    };
+    const up = (e) => {
+      end();
       const fromStart = ((e.clientX - rect.left) / rect.width) * 100;
       apply(panelPhysicallyLeft() ? fromStart : 100 - fromStart, true);
     };
+    // P51B126-C: cancel has no usable position; revert, never save.
+    const cancel = () => { end(); apply(startShare, false); };
     document.addEventListener('pointermove', move);
     document.addEventListener('pointerup', up);
-    document.addEventListener('pointercancel', up);
+    document.addEventListener('pointercancel', cancel);
   });
   divider.addEventListener('keydown', (event) => {
     const step = event.shiftKey ? 10 : 2;
     const towardPanel = panelPhysicallyLeft() ? -1 : 1;
     if (event.key === 'ArrowLeft') apply(panelShare() + step * towardPanel, true);
     else if (event.key === 'ArrowRight') apply(panelShare() - step * towardPanel, true);
+    else if (event.key === 'PageUp') apply(panelShare() + 10, true);
+    else if (event.key === 'PageDown') apply(panelShare() - 10, true);
     else if (event.key === 'Home') apply(30, true);
     else if (event.key === 'End') apply(70, true);
     else if (event.key === 'Enter') apply(50, true); // FIX40-C: dblclick reset, keyboard twin

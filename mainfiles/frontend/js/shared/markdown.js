@@ -1049,12 +1049,15 @@ export function enhanceCodeBlocks(container) {
         } catch (err) {
           copyBtn.innerHTML = '<i class="fa-solid fa-xmark" aria-hidden="true"></i><span>Copy failed</span>';
           copyBtn.classList.add('copy-failed');
-          copyBtn.setAttribute('aria-label', 'Copy failed');
+          copyBtn.setAttribute('aria-label',
+            'Copy failed — select the code and copy it manually');
+          copyBtn.title = 'Copy failed — select the code and copy it manually';
 
           setTimeout(() => {
             copyBtn.classList.remove('copy-failed');
             copyBtn.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i><span>Copy</span>';
             copyBtn.setAttribute('aria-label', 'Copy code');
+            copyBtn.title = 'Copy code';
           }, 1600);
         }
       });
