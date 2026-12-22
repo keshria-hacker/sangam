@@ -91,7 +91,9 @@ def test_truncated_reply_gets_no_duplicate_chip():
 def test_code_run_python3_and_plain_errors():
     src = (ROOT / "mainfiles/backend/api_routes"
            / "chat_perfection_routes.py").read_text(encoding="utf-8")
-    assert '"python3"' in src and '"py3"' in src
+    # P51B6-B widened the label grammar to a regex ("Python 3",
+    # "python3.11", "py3.12"); behaviour pinned in test_p51b6_b_features.
+    assert r"python\s*3" in src and "py3?" in src
     import asyncio
 
     from backend.programmatic_tools import (
