@@ -1958,6 +1958,22 @@ def save_desktop_prefs(state_dir: Path, prefs: dict) -> dict:
     return clean
 
 
+def _save_desktop_prefs_verified(state_dir: Path, prefs: dict) -> bool:
+    """Save prefs and prove they landed (P51B112-D).
+
+    save_desktop_prefs swallows write failures (disk full, a
+    locked file on Windows) and still returned the wanted values,
+    so the title-bar menu showed a check that silently reverted
+    on next launch. Read back: only a save the next launch would
+    actually see counts. (Wanted == defaults with no file also
+    counts: next launch sees exactly that.)"""
+    clean = save_desktop_prefs(state_dir, prefs)
+    try:
+        return load_desktop_prefs(state_dir) == clean
+    except Exception:
+        return False
+
+
 def clamp_to_screens(state: dict, screens) -> dict:
     """Keep a restored window reachable on a currently-attached screen.
 
@@ -1999,8 +2015,12 @@ def clamp_to_screens(state: dict, screens) -> dict:
         except (TypeError, ValueError, OverflowError):
             return fallback
     state = dict(state)
-    state["width"] = _int(state.get("width"), DEFAULT_WIDTH)
-    state["height"] = _int(state.get("height"), DEFAULT_HEIGHT)
+    # P51B112-D: a zero/negative saved size survived the screen cap
+    # (min(-500, sw) is -500) and create_window got an impossible
+    # size. Floor at the usable minimum effective_min_size uses;
+    # the per-screen caps below still shrink it to a small screen.
+    state["width"] = max(480, _int(state.get("width"), DEFAULT_WIDTH))
+    state["height"] = max(360, _int(state.get("height"), DEFAULT_HEIGHT))
     if state.get("x") is not None:
         state["x"] = _int(state["x"], 0)
     if state.get("y") is not None:
@@ -2500,13 +2520,25 @@ class WindowBridge:
         if not isinstance(key, str) or key not in DESKTOP_PREF_DEFAULTS \
                 or not isinstance(value, bool):
             return dict(self.prefs)
+        previous = self.prefs[key]
         self.prefs[key] = value
+        if self._prefs_sink is not None:
+            # P51B112-D: a sink that raised (or proved the save did
+            # not land, returning False) was swallowed and the menu
+            # check lied until next launch reverted it. Revert and
+            # return the old prefs: the menu already says plainly
+            # "could not be saved. It stayed as it was." A sink
+            # returning None (legacy/test sinks) still counts.
+            try:
+                saved = self._prefs_sink(dict(self.prefs))
+            except Exception:
+                saved = False
+            if saved is False:
+                self.prefs[key] = previous
+                return dict(self.prefs)
         if key == "always_on_top" and self.window is not None:
             with contextlib.suppress(Exception):
                 self.window.on_top = value
-        if self._prefs_sink is not None:
-            with contextlib.suppress(Exception):
-                self._prefs_sink(dict(self.prefs))
         return dict(self.prefs)
 
     def is_fullscreen(self) -> bool:
@@ -2630,6 +2662,28 @@ class WindowBridge:
         # The browser opener returns False when no browser could be
         # launched; reporting success hid a dead click.
         return opened is not False
+
+
+def _is_app_url(current, app_url: str) -> bool:
+    """True only for Sangam's own exact origin (P51B112-D).
+
+    The title-bar injection gate was ``current.startswith(app_url)``
+    with app_url="http://127.0.0.1:8001": a page on port 80019 (or
+    host 127.0.0.1.evil.example) also starts with that string, so
+    the frameless controls AND the pywebview bridge would be
+    injected into a page that is not Sangam. Parse and compare
+    scheme/host/port exactly; userinfo never counts."""
+    if not isinstance(current, str) or not current:
+        return False
+    try:
+        cur = urlparse(current)
+        app = urlparse(app_url)
+        return (cur.scheme == app.scheme == "http"
+                and cur.hostname == app.hostname == "127.0.0.1"
+                and cur.port == app.port
+                and not cur.username and not cur.password)
+    except (ValueError, AttributeError):
+        return False
 
 
 # ----------------------------------------------------------------- main
@@ -4757,7 +4811,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         # cleanup, like every other startup failure.
         prefs = load_desktop_prefs(state_dir)
         bridge = WindowBridge(prefs=prefs,
-                              prefs_sink=lambda p: save_desktop_prefs(state_dir, p))
+                              prefs_sink=lambda p: _save_desktop_prefs_verified(state_dir, p))
         bridge.app_port = port
         window_closed = threading.Event()
         # P51B78-D start-hang watchdog: created for real once the
@@ -4994,7 +5048,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                 current = window.get_current_url() or ""
             except Exception:
                 current = ""
-            if current.startswith(app_url):
+            if _is_app_url(current, app_url):
                 # Frameless controls: own queue (P51B76-D), stuck
                 # bypass + acked retries (P51B77-D).
                 _inject_titlebar(window, bridge,

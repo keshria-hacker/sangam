@@ -448,7 +448,11 @@ TITLEBAR_JS = r"""
         var i = btns.indexOf(document.activeElement);
         if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
           ev.preventDefault();
-          var next = btns[(i + (ev.key === 'ArrowDown' ? 1 : -1) + btns.length) % btns.length];
+          /* Focus outside the menu (i=-1): ArrowUp must land on
+             the LAST item, not second-last (P51B112-D). */
+          var next = i < 0
+            ? btns[ev.key === 'ArrowDown' ? 0 : btns.length - 1]
+            : btns[(i + (ev.key === 'ArrowDown' ? 1 : -1) + btns.length) % btns.length];
           if (next) next.focus();
         } else if (ev.key === 'Home') {
           ev.preventDefault(); if (btns[0]) btns[0].focus();
@@ -492,12 +496,24 @@ TITLEBAR_JS = r"""
     }
     var mod = ev.ctrlKey || ev.metaKey;
     if (!mod || ev.altKey) return;
-    if ((ev.key.toLowerCase() === 'w' && ev.shiftKey) ||
-        (ev.key.toLowerCase() === 'n' && !ev.shiftKey)) {
-      /* Chrome's close-window / new-window keys: in the desktop
-         app they must not close Sangam or spawn a bare webview
-         window. (Ctrl+Shift+T stays the app's theme toggle.) */
-      ev.preventDefault(); ev.stopPropagation(); return;
+    var key0 = (ev.key || '').toLowerCase();
+    if (key0 === 'w' && ev.shiftKey) {
+      /* Chrome's close-window key: must not close Sangam — and
+         must not die silently either (P51B112-D; the plain-state
+         rule P51B109-D set for every other dead key). */
+      ev.preventDefault(); ev.stopPropagation();
+      showStatus('Sangam stays open. Use the Close button at the ' +
+        'top right to close it.');
+      return;
+    }
+    if (key0 === 'n') {
+      /* Chrome's new-window / incognito keys: Sangam is one
+         window, never a bare webview window. Say so plainly
+         instead of swallowing the key. (Ctrl+Shift+T stays the
+         app's theme toggle.) */
+      ev.preventDefault(); ev.stopPropagation();
+      showStatus('Sangam opens in one window. Use Ctrl+T for a new tab.');
+      return;
     }
     var tabs = Array.prototype.slice.call(
       bar.querySelectorAll('#tabStrip [role="tab"]'));
@@ -549,6 +565,14 @@ TITLEBAR_JS = r"""
       });
       var next = tabs[(i + (ev.shiftKey ? -1 : 1) + tabs.length) % tabs.length];
       if (next) next.click();
+    } else if (!tabs.length &&
+        (ev.key === 'PageDown' || ev.key === 'PageUp' ||
+         ev.key === 'Tab' || /^[1-9]$/.test(ev.key))) {
+      /* No tabs rendered yet (welcome/login, first paint): these
+         fell through to the webview default silently while
+         Ctrl+T/Ctrl+W already said why (P51B112-D). */
+      ev.preventDefault(); ev.stopPropagation();
+      showStatus(tabsHiddenMsg);
     } else if (/^[1-9]$/.test(ev.key) && tabs.length) {
       ev.preventDefault(); ev.stopPropagation();
       if (!tabsVisible) { showStatus(tabsHiddenMsg); return; }
@@ -845,6 +869,18 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
   document.getElementById('sg-close').addEventListener('click', function(){
     sgCall('close_window', null, sgCloseFail, true);
   });
+  /* P51B112-D: on the splash there are no tabs yet, but Chrome's
+     close/new-window/tab keys must still not reach the webview
+     default or die silently during a slow start. */
+  document.addEventListener('keydown', function (ev) {
+    var mod = ev.ctrlKey || ev.metaKey;
+    if (!mod || ev.altKey) return;
+    var k = (ev.key || '').toLowerCase();
+    if (k === 'w' || k === 'n' || (k === 't' && !ev.shiftKey)) {
+      ev.preventDefault(); ev.stopPropagation();
+      sgFail('Sangam is still starting. Tabs open after you sign in.');
+    }
+  }, true);
   var sgSplashError = false;
   var sgSplashSlow = false;
   /* P51B100-D: freshness of the last status Python sent. Bootstrap
