@@ -1748,7 +1748,20 @@ def _shown_number(number: float) -> str:
     # Plain readable rounding; the exact value rides in "value".
     # No scientific notation for small results a beginner must read.
     if number and abs(number) < 0.0001:
-        return f"{number:,.10f}".rstrip("0").rstrip(".")
+        shown = f"{number:,.10f}".rstrip("0").rstrip(".")
+        if shown not in ("0", "-0"):
+            return shown
+        # P51B115-A: a tiny true answer (1 bit in TB) rounded
+        # to a plain "0" — wrong, and stated as exact. Show
+        # four significant digits as a plain decimal instead.
+        from decimal import Decimal  # noqa: PLC0415 — rare path
+        return format(Decimal(f"{number:.4g}"), "f")
+    if abs(number) >= 1e16:
+        # P51B115-A: past float's exact integers the .2f form
+        # prints invented digits (8e27 as ...106,300,440,576).
+        # Ten significant digits, plain and grouped, is honest.
+        from decimal import Decimal  # noqa: PLC0415 — rare path
+        return format(Decimal(f"{number:.10g}"), ",f")
     if abs(number) >= 100:
         return f"{number:,.2f}".rstrip("0").rstrip(".")
     return f"{number:,.4g}"

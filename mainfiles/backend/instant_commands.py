@@ -8585,6 +8585,41 @@ def _parse_convert(low: str) -> dict[str, Any] | None:  # noqa: PLR0911, PLR0912
                 "text": f"{reversed_conv.group(3).replace(',', '')} "
                         f"{reversed_conv.group(1)} to "
                         f"{reversed_conv.group(2)}"}
+    # P51B115-A: height the way people say it ("convert 5 ft
+    # 6 in to cm", "convert five feet six inches into cm")
+    # was mangled by the generic shape below, which read the
+    # inches "in" as the conversion word and built the fake
+    # text "5 ft 6 to to cm" — a valid ask refused as an
+    # unknown unit. Whole shape only, digits or word numbers.
+    _height_tokens = low.replace("-", " ").split()
+    _height_at = 1 if _height_tokens[:1] == ["convert"] else 0
+
+    def _height_number(at):
+        if at < len(_height_tokens) and re.fullmatch(
+                r"[0-9][0-9,]*(?:\.[0-9]+)?",
+                _height_tokens[at]):
+            return (_height_tokens[at].replace(",", ""),
+                    at + 1)
+        parsed = _word_number(_height_tokens, at)
+        return (str(parsed[0]), parsed[1]) if parsed else None
+
+    _feet = _height_number(_height_at)
+    if _feet and _feet[1] < len(_height_tokens) and \
+            _height_tokens[_feet[1]] in ("ft", "feet", "foot"):
+        _inches = _height_number(_feet[1] + 1)
+        if _inches and _inches[1] + 1 < len(_height_tokens) \
+                and _height_tokens[_inches[1]] in (
+                    "in", "inch", "inches") \
+                and _height_tokens[_inches[1] + 1] in (
+                    "to", "in", "into"):
+            _dst = " ".join(_height_tokens[_inches[1] + 2:])
+            if _dst and all(
+                    word.isalpha() for word in _dst.split()):
+                return {
+                    "command": "convert",
+                    "explicit": bool(_height_at),
+                    "text": f"{_feet[0]} ft {_inches[0]} in "
+                            f"to {_dst}"}
     match = re.fullmatch(
         r"(convert\s+)?(-?[0-9][0-9,]*(?:\.[0-9]+)?)\s*°?\s*"
         r"([a-z][a-z0-9 /]*?)\s+(?:to|in|into)\s+°?\s*([a-z][a-z0-9 /]*)",
@@ -10527,6 +10562,13 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         r"(?:height )?([\d.]+) (?:feet|ft) (?:in|to) "
         r"(cm|centimetres?|centimeters?|m|metres?|meters?)", low)
     if height47m:
+        # P51B115-A: plain converter answer ("5.6 foot =
+        # 170.7 cm"), not the raw "(5.6)*30.48" expression.
+        if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?",
+                        height47m.group(1)):
+            return {"command": "convert", "explicit": False,
+                    "text": f"{height47m.group(1)} feet to "
+                            f"{height47m.group(2)}"}
         _cm47 = f"({height47m.group(1)})*30.48"
         if height47m.group(2).startswith("m"):
             _cm47 = f"({_cm47})/100"
@@ -11439,6 +11481,16 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         r"(?:inches|inch|in) (?:in|to) (cm|centimetres?|"
         r"centimeters?|m|metres?|meters?)", low)
     if height46:
+        # P51B115-A: plain converter answer ("5 ft 6 in =
+        # 167.64 cm"), not the raw expression.
+        if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?",
+                        height46.group(1)) and re.fullmatch(
+                        r"[0-9]+(?:\.[0-9]+)?",
+                        height46.group(2)):
+            return {"command": "convert", "explicit": False,
+                    "text": f"{height46.group(1)} ft "
+                            f"{height46.group(2)} in to "
+                            f"{height46.group(3)}"}
         _cm = f"({height46.group(1)})*30.48+({height46.group(2)})*2.54"
         if height46.group(3).startswith("m"):
             _cm = f"({_cm})/100"

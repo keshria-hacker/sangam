@@ -122,7 +122,10 @@ def test_instant_hinglish_twins47():
     assert _parse("50000 mahina saal ka kitna")["amount"] == 50000.0
     assert _parse("weight 70 kg in pounds")["command"] == "convert"
     assert _parse("70kg pounds me")["command"] == "convert"
-    assert "30.48" in _parse("height 5.6 feet in cm")["expression"]
+    # P51B115-A: plain converter answer, not raw expression.
+    assert _parse("height 5.6 feet in cm") == {
+        "command": "convert", "explicit": False,
+        "text": "5.6 feet to cm"}
     assert _parse("random number 1 to 100") == {
         "command": "random_number", "lo": 1, "hi": 100}
     assert _parse("coin toss karo")["command"] == "coin_flip"

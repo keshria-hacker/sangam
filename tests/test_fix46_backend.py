@@ -89,8 +89,10 @@ def test_instant_twin_forms46():
         "command"] == "attendance_pct"
     assert _parse("unit conversion 5 feet to inches")[
         "command"] == "convert"
-    assert "30.48" in _parse("height 5 feet 6 inches in cm")[
-        "expression"]
+    # P51B115-A: plain converter answer, not raw expression.
+    assert _parse("height 5 feet 6 inches in cm") == {
+        "command": "convert", "explicit": False,
+        "text": "5 ft 6 in to cm"}
     # Look-alikes still belong to the model.
     assert _parse("profit in business essay") is None
     assert _parse("percentage in my story") is None
