@@ -3053,6 +3053,15 @@ input[type="file"]{min-height:28px;}
 }
 .toast-close:hover{color:var(--text-primary); background:var(--bg-hover);}
 .toast-close:focus-visible{outline:2px solid var(--focus-ring); outline-offset:-1px;}
+/* P51B121-H: one plain action on a toast (Undo after delete). */
+.toast-action{pointer-events:auto; align-self:center; flex:0 0 auto; min-height:36px;
+  padding:var(--space-2) var(--space-5); border:1px solid var(--border);
+  border-radius:var(--radius-sm); background:var(--bg-surface);
+  color:var(--text-primary); font-size:var(--text-meta); font-weight:650; cursor:pointer;}
+.toast-action:hover{background:var(--bg-hover);}
+.toast-action:focus-visible{outline:2px solid var(--focus-ring); outline-offset:1px;}
+.toast-action:disabled{opacity:.55; cursor:default;}
+@media (pointer:coarse){.toast-action{min-height:44px;}}
 .toast-bar{position:absolute; bottom:0; left:0; height:2px; width:100%; opacity:.55; transform-origin:left;}
 .toast.success .toast-bar{background:var(--success);}
 .toast.error .toast-bar{background:var(--danger);}
@@ -5961,7 +5970,7 @@ input[type="range"]{accent-color:var(--accent);}
    strip's + button (smoke-proven intercept). Clicks pass through
    the toast body; only its dismiss button takes pointer events. */
 .toast{pointer-events:none;}
-.toast .toast-close{pointer-events:auto;}
+.toast .toast-close,.toast .toast-action{pointer-events:auto;}
 
 /* FIX12-CHATBOX: deep chat-box + UI perfection, round 12. */
 

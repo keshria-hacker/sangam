@@ -2185,7 +2185,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(projects).to_have_attribute('data-split-pane', 'primary')
             expect(page.locator('#workspaceViews')).to_have_attribute('data-main-split', 'secondary')
             expect(projects.get_by_role('button', name='Remove original-project-file.txt')).to_be_visible()
-            page.get_by_role('button', name='Close split').press('Enter')
+            page.get_by_role('button', name='Close side panel').press('Enter')
             expect(page.locator('#workspaceViews')).not_to_have_attribute('data-main-split', 'secondary')
             page.locator('#mainTab').click()
             expect(page.get_by_role('button', name='Project source', exact=True)).to_have_count(0)
@@ -5655,7 +5655,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(second_editor).to_have_attribute('data-split-pane', 'secondary')
             expect(second_editor.locator('#ceContent')).to_have_value('Keep this conflicting draft.')
             assert copy_editor.bounding_box()['x'] < second_editor.bounding_box()['x']
-            split_close = page.get_by_role('button', name='Close split')
+            split_close = page.get_by_role('button', name='Close side panel')
             split_close.press('Enter')
             expect(second_editor).to_be_hidden()
             expect(copy_tab).to_be_focused()

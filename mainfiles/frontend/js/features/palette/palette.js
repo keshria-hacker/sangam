@@ -343,11 +343,31 @@ function matches(action, query) {
     .every((term) => haystack.includes(term));
 }
 
+// P51B121-H: typing a feature's exact name put a keyword match
+// first ("Automations" -> Open Workflows, whose description mentions
+// automations), so Enter opened the wrong feature. Exact/whole-label
+// matches rank before description-only matches; order is otherwise
+// the built-in order (stable).
+function labelRank(action, query) {
+  const label = action.label.toLowerCase();
+  const q = query.toLowerCase();
+  if (label === q || label === `open ${q}`) return 0;
+  if (label.startsWith(q) || label.includes(` ${q}`)) return 1;
+  if (label.includes(q)) return 2;
+  return 3;
+}
+
 function renderList(query = '') {
   const list = paletteEl.querySelector('#paletteList');
   const input = paletteEl.querySelector('#paletteInput');
   const q = query.trim();
   visibleActions = contentSearch ? contentActions : buildActions().filter((a) => !q || matches(a, q));
+  if (!contentSearch && q) {
+    visibleActions = visibleActions
+      .map((action, index) => ({ action, index, rank: labelRank(action, q) }))
+      .sort((a, b) => a.rank - b.rank || a.index - b.index)
+      .map(({ action }) => action);
+  }
   const status = paletteEl.querySelector('#paletteStatus');
   // P51B112-C: result counts are announced in command mode too
   // (sr-only; the visible count already rides in the hint line).
@@ -581,6 +601,17 @@ async function runSelected() {
     app().showToast?.({ type: 'error', title: 'Command failed', message: err?.message || String(err) });
   } finally {
     runningAction = false;
+    // P51B121-H: opening a feature from the palette left keyboard
+    // focus on <body> (the palette input was hidden under it), so
+    // Tab restarted from the top of the page. If the command did
+    // not place focus itself (a dialog, the message box), land on
+    // the now-active tab.
+    if (action.id !== 'search-content'
+      && (document.activeElement === document.body
+        || paletteEl?.contains(document.activeElement))) {
+      (document.querySelector('#tabStrip .tab-active')
+        || document.getElementById('messageInput'))?.focus({ preventScroll: true });
+    }
   }
 }
 
