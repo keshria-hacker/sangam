@@ -141,7 +141,7 @@ function addCodeDocumentActions(response, chatId, messageId) {
           const parts = [data.output || '', data.error || '',
                          data.result != null ? `Result: ${JSON.stringify(data.result)}` : '']
             .filter(Boolean);
-          output.textContent = parts.join('\n') || '(no output)';
+          output.textContent = parts.join('\n') || 'It ran, but printed nothing.';
         } catch (error) {
           output.textContent = `Could not run. ${error.message}`;
         } finally {
