@@ -310,7 +310,12 @@ secondary composer controls so mic/timer/cancel/Send/Stop stay
 on-screen at 44px, keyboard Stop hands focus to the message box
 before disabling, Speak/mic names and tooltips follow their live
 state with `aria-pressed` from rest, and a stale recognition
-result never resurrects the dictation caption (P51B113-C); verify in a
+result never resurrects the dictation caption (P51B113-C); the
+artifacts side panel reserves Close split's row so it never covers
+the panel's own controls, Escape never closes it while typing (and
+returns focus to the tab from panel, Close, or divider), a cancelled
+divider drag ends, the phone sheet makes the pane under it inert,
+and the divider announces its % share (P51B114-C); verify in a
 real browser at desktop and mobile widths, empty and data-filled.
 
 Do not: add sidebar destinations; copy another product's look, name,
