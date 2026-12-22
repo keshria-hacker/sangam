@@ -8418,6 +8418,124 @@ def _parse_b114_twins(low: str) -> dict[str, Any] | None:  # noqa: PLR0911
     return None
 
 
+def _parse_b115_twins(low: str) -> dict[str, Any] | None:  # noqa: PLR0911
+    """P51B115-B: fresh sweep twins (new money nouns;
+    dost vocative stripped upstream, so study/unit/
+    voice dost forms answer via existing grammars).
+    Strict whole-message shapes only."""
+
+    def _num(part: str) -> float | None:
+        value = _number_value(part.strip())
+        if value is None or abs(float(value)) > 10**9:
+            return None
+        return float(value)
+
+    def _calc(expr: str) -> dict[str, Any]:
+        return {"command": "calculate", "expression": expr}
+
+    def _pair(first: str, second: str,
+              template: str) -> dict[str, Any] | None:
+        a, b = _num(first), _num(second)
+        if a is None or b is None or a < 0 or b < 0:
+            return None
+        return _calc(template.format(a=f"{a:g}", b=f"{b:g}"))
+
+    def _groups(match: re.Match) -> list[str]:
+        return [g for g in match.groups() if g is not None]
+
+    # Money multiply: new mahina/roz/ghanta/ka/dozen/
+    # kilo/litre nouns.
+    match = re.fullmatch(
+        r"(?:yoga\s+class|karate\s+class|music\s+class|"
+        r"drawing\s+class|hostel\s+fees|society\s+maintenance|"
+        r"parking|akhbaar\s+wala|doodh\s+wala|"
+        r"computer\s+course)\s+(.+?)\s+mahina\s+(.+?)\s+"
+        r"mahine\s+kul\s+kitna"
+        r"|(?:phool\s+wala|juice\s+wala|momos\s+wala|"
+        r"golgappa\s+wala|badhai|bijli\s+wala|mechanic|"
+        r"halwai)\s+(.+?)\s+roz\s+(.+?)\s+din\s+kul\s+kitna"
+        r"(?:\s+(?:dena|hua))?"
+        r"|(?:tutor|coach|photographer)\s+(.+?)\s+ghanta\s+"
+        r"(.+?)\s+ghante\s+kul\s+kitna"
+        r"|(?:pencil|eraser|scale|geometry\s+box|"
+        r"tiffin\s+box|mug|plate|kambal|takiya|chadar|parda|"
+        r"pankha|bulb|tubelight)\s+(.+?)\s+ka\s+(.+?)\s+"
+        r"(?:pencil|eraser|scale|geometry\s+box|tiffin\s+box|"
+        r"mug|plate|kambal|takiya|chadar|parda|pankha|bulb|"
+        r"tubelight)\s+kul\s+kitna"
+        r"|(?:anda|nimbu)\s+(.+?)\s+dozen\s+(.+?)\s+dozen\s+"
+        r"kul\s+kitna"
+        r"|(?:seb|nashpati|kheera|tamatar|pyaaz|aalu|lehsun)"
+        r"\s+(.+?)\s+(?:kilo|kg)\s+(.+?)\s+(?:kilo|kg)\s+kul\s+"
+        r"kitna(?:\s+(?:dena|hua))?"
+        r"|(?:doodh|petrol|diesel|nariyal\s+tel|refined\s+tel)"
+        r"\s+(.+?)\s+(?:litre|l)\s+(.+?)\s+(?:litre|l)\s+kul\s+"
+        r"kitna", low)
+    if match:
+        groups = _groups(match)
+        return _pair(groups[0], groups[1], "({a})*({b})")
+    match = re.fullmatch(
+        r"(?:pocket\s+money|gullak)\s+(.+?)\s+mahina\s+saal\s+"
+        r"kul\s+kitna"
+        r"|(?:cab|train|tempo)\s+bhada\s+(.+?)\s+aana\s+jaana\s+"
+        r"kul\s+kitna", low)
+    if match:
+        groups = _groups(match)
+        amount = _num(groups[0])
+        factor = 12 if match.group(1) is not None else 2
+        if amount is not None and amount >= 0:
+            return _calc(f"({amount:g})*{factor}")
+        return None
+    match = re.fullmatch(
+        r"(?:party|dinner|lunch)\s+kharcha\s+(.+?)\s+(.+?)\s+"
+        r"dost\s+barabar\s+hissa\s+kitna"
+        r"|(?:saree|sweater)\s+(.+?)\s+discount\s+(.+?)\s*"
+        r"(?:percent|%)\s+dena\s+kitna"
+        r"|jacket\s+(.+?)\s+par\s+(.+?)\s*(?:percent|%)\s+"
+        r"chhoot\s+ke\s+baad\s+kitna"
+        r"|(?:washing\s+machine|laptop)\s+(.+?)\s+(.+?)\s+"
+        r"mahine\s+kist\s+har\s+mahina\s+kitna"
+        r"|(?:tv|ac)\s+(.+?)\s+(.+?)\s+mahine\s+emi\s+mahina\s+"
+        r"kitna\s+padega"
+        r"|udhaar\s+(.+?)\s+byaaj\s+(.+?)\s*(?:percent|%)\s+"
+        r"saal\s+byaaj\s+kitna", low)
+    if match:
+        groups = _groups(match)
+        if match.group(1) is not None:
+            amount, people = _num(groups[0]), _num(groups[1])
+            if amount is not None and people and amount >= 0 \
+                    and float(people).is_integer() and people > 0:
+                return {"command": "divided_among",
+                        "amount": amount, "people": int(people)}
+            return None
+        if match.group(3) is not None or match.group(5) is not None:
+            return _pair(groups[0], groups[1],
+                         "({a})-(({b}/100)*({a}))")
+        if match.group(11) is not None:
+            return _pair(groups[0], groups[1], "({a})*({b}/100)")
+        a, b = _num(groups[0]), _num(groups[1])
+        if a is not None and b and a >= 0 and b > 0:
+            return _calc(f"({a:g})/({b:g})")
+        return None
+    match = re.fullmatch(
+        r"(?:bike|car)\s+petrol\s+(.+?)\s+(?:litre|l)\s+(.+?)\s+"
+        r"km\s+chali\s+mileage\s+kitna"
+        r"|(?:school\s+fees|insurance)\s+(.+?)\s+saal\s+mahina\s+"
+        r"hisaab\s+kitna", low)
+    if match:
+        groups = _groups(match)
+        if match.group(1) is not None:
+            a, b = _num(groups[0]), _num(groups[1])
+            if a and b is not None and a > 0 and b >= 0:
+                return _calc(f"({b:g})/({a:g})")
+            return None
+        amount = _num(groups[0])
+        if amount is not None and amount >= 0:
+            return _calc(f"({amount:g})/12")
+        return None
+    return None
+
+
 def _parse_convert(low: str) -> dict[str, Any] | None:  # noqa: PLR0911, PLR0912, PLR0915
     """FIX15-E2E: 'convert 5 km to miles' / 'five km to miles' —
     the everyday unit converter exists, but voice/no-model chat
@@ -8628,10 +8746,22 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # FIX8-CHAT: 'time please' / 'stop now' / 'what time is it now'
     # are the same commands with polite filler; the filler is not
     # part of the command. (Note/reminder text uses ``raw``.)
-    low = re.sub(r"(?:\s+(?:please|now))+$", "", low).strip()
     # P51B114-B: bhai/yaar vocative tail is filler like
     # please ("...kul kitna bhai" fell through whole).
-    low = re.sub(r"(?:\s+(?:bhai|yaar))+$", "", low).strip()
+    # P51B115-B: dost is the same vocative, and mixed
+    # tails ("...please dost", "...bhai dost") fell
+    # through when each filler was stripped in its own
+    # pass in one fixed order; one repeated tail strip.
+    _tail = re.sub(
+        r"(?:\s+(?:please|now|bhai|yaar|dost))+$", "",
+        low).strip()
+    # ...but "bada akshar mein likho dost please" names
+    # dost as the word to write; stripping it leaves the
+    # verb with no text (b113 regression). Keep the
+    # vocative word as content after likho, strip only
+    # the polite filler.
+    low = _tail if not _tail.endswith(" likho") else re.sub(
+        r"(?:\s+(?:please|now))+$", "", low).strip()
     # FIX18-E2E: Devanagari digits ('५ किलोमीटर') are how a Hindi
     # keyboard types numbers; normalise for matching only (raw
     # note/reminder text is untouched).
@@ -12616,6 +12746,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     b114_twins = _parse_b114_twins(low)
     if b114_twins:
         return b114_twins
+    b115_twins = _parse_b115_twins(low)
+    if b115_twins:
+        return b115_twins
     convert = _parse_convert(low)
     if convert:
         return convert
@@ -12764,8 +12897,10 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         # P51B113-B: theek/copy same hijack.
         # P51B114-B: sudharo/archive/pin/share/bhejo/
         # dikhao/khatam/complete/rename/print same.
+        # P51B115-B: lock/unlock/duplicate/export/
+        # download/tag/star/favourite/merge/backup same.
         if re.fullmatch(
-                r"wal[ai] .+ (?:delete|band|hatao|mitao|badal|badlo|edit|saaf|pura|rok|aage badhao|theek|copy|sudharo|archive|pin|share|bhejo|dikhao|khatam|complete|rename|print)"
+                r"wal[ai] .+ (?:delete|band|hatao|mitao|badal|badlo|edit|saaf|pura|rok|aage badhao|theek|copy|sudharo|archive|pin|share|bhejo|dikhao|khatam|complete|rename|print|lock|unlock|duplicate|export|download|tag|star|favourite|favorite|merge|backup)"
                 r"(?: karo| do)?(?: sangam)?", text.lower()):
             return None
         if ":" not in match.group(2) and text.strip(" .:").lower() in (
@@ -12926,7 +13061,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         # created a due-less reminder titled with the
         # management order; routes onward, creates nothing.
         if re.fullmatch(
-                r"wal[ai] .+ (?:delete|band|hatao|mitao|badal|badlo|edit|saaf|pura|rok|aage badhao|theek|copy|sudharo|archive|pin|share|bhejo|dikhao|khatam|complete|rename|print)"
+                r"wal[ai] .+ (?:delete|band|hatao|mitao|badal|badlo|edit|saaf|pura|rok|aage badhao|theek|copy|sudharo|archive|pin|share|bhejo|dikhao|khatam|complete|rename|print|lock|unlock|duplicate|export|download|tag|star|favourite|favorite|merge|backup)"
                 r"(?: karo| do)?(?: sangam)?", rest.lower()):
             return None
         if re.fullmatch(
@@ -13109,7 +13244,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         # filler in the title, same root as sangam above.
         if len(_title100.split()) > 1:
             _title100 = re.sub(
-                r"(?:\s+(?:sangam|please|bhai|yaar))+$", "",
+                r"(?:\s+(?:sangam|please|bhai|yaar|dost))+$", "",
                 _title100, flags=re.IGNORECASE).strip()
         _hour100 = {"morning": 9, "afternoon": 15,
                     "evening": 18, "night": 20}[_part_word]
@@ -13218,7 +13353,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             # address word in the reminder title.
             if len(title.split()) > 1:
                 title = re.sub(
-                    r"(?:\s+(?:sangam|please|bhai|yaar))+$", "",
+                    r"(?:\s+(?:sangam|please|bhai|yaar|dost))+$", "",
                     title, flags=re.IGNORECASE).strip()
             if day_word in ("parso", "परसों"):
                 hour24 = hour % 12 + (12 if meridiem == "pm" else 0)

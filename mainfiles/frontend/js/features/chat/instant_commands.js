@@ -1088,7 +1088,12 @@ const CANDIDATE_RE = new RegExp(
   + '|kurti .+ discount .+\\s*(?:percent|%) dena kitna|ghadi .+ par .+\\s*(?:percent|%) chhoot ke baad kitna|fridge .+ mahine kist har mahina kitna'
   + '|scooter .+ mahine emi mahina kitna padega|karz .+ byaaj .+\\s*(?:percent|%) saal byaaj kitna|scooter petrol .+ mileage kitna|library fees .+ saal mahina hisaab kitna'
   + '|theme badlo light karo jaldi'
-  + ')(?:\\s+(?:please|now|bhai|yaar))*[.!?]?\\s*$', 'i');
+  // P51B115-B fresh twins, compact generic shapes.
+  + '|(?:yoga class|karate class|music class|drawing class|hostel fees|society maintenance|parking|akhbaar wala|doodh wala|computer course|phool wala|juice wala|momos wala|golgappa wala|badhai|bijli wala|mechanic|halwai|tutor|coach|photographer|pencil|eraser|scale|geometry box|tiffin box|mug|plate|kambal|takiya|chadar|parda|pankha|bulb|tubelight|anda|nimbu|seb|nashpati|kheera|tamatar|pyaaz|aalu|lehsun|doodh|petrol|diesel|nariyal tel|refined tel) .+ kul kitna(?: dena| hua)?'
+  + '|(?:pocket money|gullak) .+ mahina saal kul kitna|(?:cab|train|tempo) bhada .+ aana jaana kul kitna|(?:party|dinner|lunch) kharcha .+ dost barabar hissa kitna'
+  + '|(?:saree|sweater) .+ discount .+\\s*(?:percent|%) dena kitna|jacket .+ par .+\\s*(?:percent|%) chhoot ke baad kitna|(?:washing machine|laptop) .+ mahine kist har mahina kitna'
+  + '|(?:tv|ac) .+ mahine emi mahina kitna padega|udhaar .+ byaaj .+\\s*(?:percent|%) saal byaaj kitna|(?:bike|car) petrol .+ mileage kitna|(?:school fees|insurance) .+ saal mahina hisaab kitna'
+  + ')(?:\\s+(?:please|now|bhai|yaar|dost))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
  * intents are checked separately by surface_actions). */
