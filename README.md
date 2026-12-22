@@ -67,7 +67,7 @@ local model, your own provider keys, or no model at all.
   complete), docs 1,057 MD 0 duplicates (batch 114-F
   re-audit at `31bcd7742`; 1,058 after batch 114-F
   record), 1,540 test files at base HEAD, first-load
-  453,467/455,000 (1,533 headroom).
+  453,919/455,000 (1,533 headroom).
 - Batch 112 evidence, stated plainly: all 6 lanes
   (A/B/C/D/F/G) merged, agent-tool errors plain,
   chat/voice twins, palette New chat resets sidebar,
@@ -75,7 +75,7 @@ local model, your own provider keys, or no model at all.
   verification chunk 19 (404 passed), docs 1,051 MD
   0 duplicates (batch 113-F re-audit at `d0802e031`;
   1,052 after batch 113-F record), 1,535 test files
-  at base HEAD, first-load 453,467/455,000.
+  at base HEAD, first-load 453,919/455,000.
 - Batch 111 evidence, stated plainly: 5 lanes
   (A/B/C/F/G) merged, validation answers plain
   field sentences, chat/voice twins, sidebar/search
@@ -155,7 +155,7 @@ local model, your own provider keys, or no model at all.
   test files at base HEAD.
   Batch 101 evidence, stated plainly: 5 lanes
   (A/B/C/D/G) merged (F sheet/docs blocked), first-load
-  reclaim 454,222 → 453,467 B gz, REQ-B C1–D6 re-audit,
+  reclaim 454,222 → 453,919 B gz, REQ-B C1–D6 re-audit,
   birth-year/daypart/fraction twins, settings probe
   30/30, installer honesty fixes, verification chunk 9
   (193 passed), docs 997 MD 0 duplicates (batch 102-F

@@ -61,7 +61,7 @@ plain states, sheet `@` implicit intersection and
 verification chunk 10;
 batch 101 seam was `80409d213`, 3,818 commits, batches
 1–101 merged, 5 lanes (A/B/C/D/G) incl. first-load
-reclaim to 453,467 B gz, REQ-B C1–D6 re-audit,
+reclaim to 453,919 B gz, REQ-B C1–D6 re-audit,
 birth-year/daypart/fraction twins, settings probe
 30/30, installer honesty and verification chunk 9
 (F sheet/docs blocked, no edits);
@@ -138,14 +138,14 @@ states, reminders/tasks plain states, chunk 20
 final (188 passed, lane 392/392 complete);
 docs 1,057 MD (batch 114-F re-audit at base HEAD
 `31bcd7742`), 1,540 test files, first-load
-453,467/455,000 (1,533 headroom).
+453,919/455,000 (1,533 headroom).
 Batch 112: all 6 lanes (A/B/C/D/F/G) merged;
 agent-tool errors plain, chat/voice twins, palette
 New chat resets sidebar, desktop exact-origin gate,
 calendar plain states, chunk 19 (404 passed);
 docs 1,051 MD (batch 113-F re-audit at base HEAD
 `d0802e031`), 1,535 test files, first-load
-453,467/455,000.
+453,919/455,000.
 Batch 111: 5 lanes (A/B/C/F/G) merged; validation
 plain field sentences, chat/voice twins,
 sidebar/search states, workflow plain states,
@@ -204,7 +204,7 @@ implicit intersection, chunk 10 (162 passed); docs
 1,001 MD (batch 103-F re-audit at base HEAD
 `5d4e4e79c`), 1,494 test files.
 Batch 101: 5 lanes (A/B/C/D/G) merged (F blocked);
-first-load reclaim 454,222 → 453,467 B gz, REQ-B
+first-load reclaim 454,222 → 453,919 B gz, REQ-B
 C1–D6 re-audit, birth-year/daypart/fraction twins,
 settings probe 30/30, installer honesty, chunk 9
 (193 passed); docs 997 MD (batch 102-F re-audit at
@@ -375,7 +375,7 @@ Consequences that shape every decision:
   111 route modules in `mainfiles/backend/api_routes/`, 188 tables,
   198 frontend JS files, 77 Alembic revisions
   (single head `f17spd1a2b3c4`), first-load pin
-  453,467 / 455,000 B gz (batch 101), 5,918 B
+  453,919 / 455,000 B gz (batch 101), 5,918 B
   headroom (batch 100 seam: 454,222 / 455,000, 778 B
   headroom; batch 98 seam: 453,273 / 455,000, 1,727 B
   headroom; batch 91: 452,866 / 455,000, 2,134 B

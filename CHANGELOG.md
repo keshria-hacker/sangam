@@ -1,5 +1,6 @@
 # Sangam changelog
 
+- P51B114: converter/calculator plain states, chat/voice vocative root, artifacts panel focus/inert, build-script plain refusal, notes/documents plain states, collection 13,854 clean; all lanes done.
 - P51B113: CalDAV plain states, chat/voice hijack roots, composer/More truth, installer plain refusal + frozen proof, reminders/tasks plain states, verification lane complete 392/392; all lanes done.
 - P51B112: agent-tool plain errors, chat/voice hijack roots, palette/sidebar reset truth, desktop exact-origin/prefs truth + frozen proof, calendar plain states, verification chunk19; all lanes done.
 - P51B111: validation plain sentences, chat/voice forms, sidebar/search states, workflow plain states, verification chunk18; D blocked.
