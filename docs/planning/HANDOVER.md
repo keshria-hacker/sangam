@@ -1,11 +1,13 @@
 # Sangam — complete handover
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches
-19–22 (agent F), swarm H, batches 26–94 (agent F)
-at base HEAD `bf549b207` (branch `integration/full-program`,
-3,740 commits, batches 1–93 merged incl. config copy-paste
-normalisation, split/GST/voice-guard fixes and sheet
-whole-column/row refs; batch 92 seam was `2375ee9b1`,
+19–22 (agent F), swarm H, batches 26–95 (agent F)
+at base HEAD `682ce6525` (branch `integration/full-program`,
+3,750 commits, batches 1–94 merged incl. config copy-paste
+remainder, settings-search plurals, background-child
+no-window flags and sheet intersection/union refs;
+batch 93 seam was `bf549b207`, 3,740 commits, batches
+1–93 merged; batch 92 seam was `2375ee9b1`,
 3,731 commits, batches 1–92 merged incl. backend probe
 base-URL cleaning, GST-inclusive/verb-percent fixes, frozen
 Python-child spawns and sheet array constants; batch 91
@@ -45,6 +47,11 @@ ZIP delivered 2026-12-21 ~21:51 IST; owner testing until
 from 18:00 IST; the earlier gate was NO ZIP until near deadline
 after proof — that gate is superseded by the delivery, not
 deleted from history). No push without his fresh word.
+Batch 94: A/C/D/F/G merged (B chat blocked); docs 963 MD
+(batch 95-F re-audit at base HEAD; 958 at batch 94-F),
+1,464 test files, tabs 368, journeys 14/14.
+Batch 93: A/B/F/G merged; docs 958 MD (batch 94-F
+re-audit), 1,460 test files.
 Batch 92: A/B/D/F/G merged (C UI blocked); docs 954 MD
 (batch 93-F re-audit at base HEAD; 949 at batch 92-F),
 1,457 test files. Batch 91: A/B/C/D/F/G merged; docs
@@ -156,7 +163,7 @@ Consequences that shape every decision:
   at writing). The 4 Partials stay Partial honestly (§7).
 - Phases 15–50 complete; fix-and-perfect rounds 1–50 complete;
   after-round-50 docs/cleanup/ZIP delivered; **Phase 51 in progress**
-  (batches 1–92 merged at `2375ee9b1`; batches 1–91 merged at `b1324c4f4`; batches 1–90 merged at `5d52a232d`; batches 1–89 merged at `393004369`; batches 1–88 merged at `ebcfc118a`; batches 1–87 merged at `ea9e06d54`; batches 1–86 merged at `281b83d12`; batches 1–85 merged at `37adf5bd9`; batches 1–84 merged at `fcf347155`; batches 1–83 merged at `51935757c`; batches 1–82 merged at `63fd6ed5e`; batches 1–81 merged at `9cde139c5`; batches 1–80 merged at `435923be9`; batches 1–79 merged at `b7c8160eb`; batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at
+  (batches 1–94 merged at `682ce6525`; batches 1–93 merged at `bf549b207`; batches 1–92 merged at `2375ee9b1`; batches 1–91 merged at `b1324c4f4`; batches 1–90 merged at `5d52a232d`; batches 1–89 merged at `393004369`; batches 1–88 merged at `ebcfc118a`; batches 1–87 merged at `ea9e06d54`; batches 1–86 merged at `281b83d12`; batches 1–85 merged at `37adf5bd9`; batches 1–84 merged at `fcf347155`; batches 1–83 merged at `51935757c`; batches 1–82 merged at `63fd6ed5e`; batches 1–81 merged at `9cde139c5`; batches 1–80 merged at `435923be9`; batches 1–79 merged at `b7c8160eb`; batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at
   `f3e50793a` was the delivered ZIP head; batch 23 seam `d16ddb54`,
   hang fix `7e9753a6`, batch 25 `d058663a` tiny-model anti-loop
   snake fix + auth-first shortcut gate, batches 26–76 A–G depth

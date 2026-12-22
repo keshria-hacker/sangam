@@ -18481,10 +18481,10 @@ def _ods_cell(cell):  # noqa: PLR0911 — one return per cell type
 # P22-OFFICE: reading back what the ODS exporter (and LibreOffice)
 # write — print ranges, database-range filters, embedded charts,
 # column widths and frozen panes, mirroring the XLSX import.
-_ODS_ADDR = r"(?:'(?:[^']|\\')+'|[^\s.:]+)\.\$?[A-Za-z]{1,3}\$?\d+"
+_ODS_ADDR = r"(?:'(?:[^']|''|\\')+'|[^\s.:]+)\.\$?[A-Za-z]{1,3}\$?\d+"
 _ODS_RANGE_RE = re.compile(_ODS_ADDR + r"(?::" + _ODS_ADDR + r")?")
 _ODS_ONE_ADDR_RE = re.compile(
-    r"(?:'((?:[^']|\\')+)'|([^\s.:]+))\.(\$?[A-Za-z]{1,3}\$?\d+)")
+    r"(?:'((?:[^']|''|\\')+)'|([^\s.:]+))\.(\$?[A-Za-z]{1,3}\$?\d+)")
 
 
 def _parse_ods_range(text: str) -> tuple[str, str, str] | None:
@@ -18492,7 +18492,8 @@ def _parse_ods_range(text: str) -> tuple[str, str, str] | None:
     found = _ODS_ONE_ADDR_RE.findall(text or "")
     if not found:
         return None
-    sheet = (found[0][0] or found[0][1]).replace("\\'", "'")
+    sheet = (found[0][0] or found[0][1]).replace(
+        "''", "'").replace("\\'", "'")
     start = found[0][2].replace("$", "").upper()
     end = found[-1][2].replace("$", "").upper()
     if _clean_range(f"{start}:{end}") is None:
@@ -18548,9 +18549,10 @@ def _chart_component_from_ods(address: str) -> dict | None:
     # 'My Lists'.Sales (a cell address already parsed above).
     rest = text.lstrip("$")
     sheet = None
-    quoted = re.match(r"^'((?:[^']|\\')+)'\.(.+)$", rest)
+    quoted = re.match(r"^'((?:[^']|''|\\')+)'\.(.+)$", rest)
     if quoted:
-        sheet = quoted.group(1).replace("\\'", "'")
+        sheet = quoted.group(1).replace(
+            "''", "'").replace("\\'", "'")
         rest = quoted.group(2).strip().lstrip("$")
     elif "." in rest:
         sheet, rest = rest.split(".", 1)
@@ -19648,7 +19650,9 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 �
         name = sheet[:-1]  # drop the '!'
         if name.startswith("'"):
             name = name[1:-1].replace("''", "'")
-            return f"$'{name.replace(chr(39), chr(92) + chr(39))}'.{ref}"
+            # P51B95-F: ODF doubles the apostrophe
+            # ([$'O''Brien'.A1]); \' read #NAME? in LO.
+            return f"$'{name.replace(chr(39), chr(39) * 2)}'.{ref}"
         return f"{name}.{ref}"
 
     out: list[str] = []
@@ -20032,7 +20036,8 @@ def _ods_address(sheet_name: str, ref: str) -> str:
     """``'Marks Sheet'.B2`` — quote the sheet name when it needs it."""
     if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", sheet_name):
         return f"{sheet_name}.{ref}"
-    return "'" + sheet_name.replace("'", "\\'") + f"'.{ref}"
+    # P51B95-F: '' doubling, not \' (LibreOffice #NAME?).
+    return "'" + sheet_name.replace("'", "''") + f"'.{ref}"
 
 
 def _ods_range_address(sheet_name: str, start: str, end: str) -> str:
