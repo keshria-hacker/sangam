@@ -920,7 +920,9 @@ function tokenize(formula) {
           else if (/^[\p{L}_]/u.test(text)) kind = 'ident';
           const ends = ['ref', 'ident', 'colref', 'rowref',
             'number'].includes(prev.kind)
-            || (prev.kind === 'op' && [')', '}'].includes(prev.text));
+            || (prev.kind === 'op'
+              // P51B103-F: A1# A2:A3 intersection.
+              && [')', '}', '#'].includes(prev.text));
           const starts = ['ref', 'sheet', 'ident', 'colref',
             'rowref', 'number'].includes(kind)
             || (kind === 'op' && text === '('
@@ -1038,7 +1040,11 @@ class Parser {
       }
       return node;
     }
-    let node = this.primary();
+    let node = this.referenceOperators(this.primary());
+    while (this.isOp('%')) { this.next(); node = { k: 'unary', op: '%', v: node }; }
+    return node;
+  }
+  referenceOperators(node) {
     // Calling a result, LAMBDA(x,x*2)(21) (P32-OFFICE): parses
     // and reads #NAME? instead of degrading to text on export.
     while (this.isOp('(') && ['call', 'name'].includes(node.k)) {
@@ -1047,12 +1053,15 @@ class Parser {
       this.expect(')');
       node = { k: 'apply', fn: node, args };
     }
-    while (this.isOp(' ')) { // P51B94-F intersection
-      this.next(); this.enter();
-      try { node = { k: 'isect', l: node, r: this.primary() }; }
-      finally { this.leave(); }
+    // P51B94-F intersection; P51B103-F colon chains off
+    // any reference primary (A1#:A3, INDEX(...):A3).
+    while (this.isOp(' ') || this.isOp(':')) {
+      const op = this.next().text; this.enter();
+      try {
+        node = { k: op === ' ' ? 'isect' : 'rangeof',
+          l: node, r: this.primary() };
+      } finally { this.leave(); }
     }
-    while (this.isOp('%')) { this.next(); node = { k: 'unary', op: '%', v: node }; }
     return node;
   }
   implicitOperand() {
@@ -1062,19 +1071,7 @@ class Parser {
         return { k: 'implicit', v: this.implicitOperand() };
       } finally { this.leave(); }
     }
-    let node = this.primary();
-    while (this.isOp('(') && ['call', 'name'].includes(node.k)) {
-      this.next();
-      const args = this.argList();
-      this.expect(')');
-      node = { k: 'apply', fn: node, args };
-    }
-    while (this.isOp(' ')) {
-      this.next(); this.enter();
-      try { node = { k: 'isect', l: node, r: this.primary() }; }
-      finally { this.leave(); }
-    }
-    return node;
+    return this.referenceOperators(this.primary());
   }
   wholeKind(kind, text) {
     // P51B93-F whole column/row A:A, 1:1, mirroring Python.
@@ -1375,6 +1372,12 @@ class Parser {
     let upper = name.toUpperCase();
     for (const prefix of ['_XLFN._XLWS.', '_XLFN.', 'COM.MICROSOFT.']) {
       if (upper.startsWith(prefix)) { upper = upper.slice(prefix.length); break; }
+    }
+    if (upper === 'ANCHORARRAY' && sheet === null
+        && args.length === 1 && args[0].k === 'ref') {
+      // P51B103-F: Excel stores A1# in XLSX as
+      // _xlfn.ANCHORARRAY(A1); same node as A1#.
+      return { k: 'spill', sheet: args[0].sheet, ref: args[0].ref };
     }
     return { k: 'call', name: upper, args, sheet };
   }
@@ -3070,7 +3073,7 @@ class Evaluator {
   }
   couldSpill(node) {
     if (['range', 'range3d', 'spill', 'name', 'apply', 'array',
-      'isect', 'union'].includes(node.k)) return true;
+      'isect', 'union', 'rangeof'].includes(node.k)) return true;
     if (node.k === 'unary') return this.couldSpill(node.v);
     if (node.k === 'bin') return this.couldSpill(node.l) || this.couldSpill(node.r);
     if (node.k === 'call') {
@@ -3140,12 +3143,16 @@ class Evaluator {
     const outer = this.current;
     this.current = { row, col };
     let value;
+    // P51B103-F: error elements spill as errors
+    // (SEQUENCE(3)/0), mirroring Python.
+    this.tolerant += 1;
     try {
       value = guard(this.node(parseFormula(raw), idx));
     } catch (err) {
       if (err instanceof CellError) return null;
       throw err;
     } finally {
+      this.tolerant -= 1;
       this.visiting.delete(key);
       this.current = outer;
     }
@@ -3202,6 +3209,60 @@ class Evaluator {
           && cand.col + landed.cols - 1 >= c1) return true;
     }
     return false;
+  }
+  spillArray(idx, row, col) {
+    // P51B103-F mirroring Python: A1# is a reference to
+    // a dynamic-array formula's spill range; a value,
+    // scalar formula, erroring or blocked anchor has no
+    // spill range and reads #REF!. A one-cell array
+    // result (SEQUENCE(1), {5}) is still a spill.
+    if (row < 1 || row > MAX_ROWS || col > MAX_COLS) {
+      throw new CellError('#REF!');
+    }
+    const ref = makeRef(row, col);
+    const key = `${idx}:${ref}`;
+    if (this.visiting.has(key)) throw new CellError('#CIRC!');
+    const cell = this.wb.sheets[idx].cells[ref];
+    const raw = cell ? (cell.v || '') : '';
+    if (!raw.startsWith('=')) throw new CellError('#REF!');
+    const landed = this.spillAnchor(idx, ref);
+    if (landed === '#SPILL!' || landed === '#CALC!') {
+      throw new CellError('#REF!');
+    }
+    if (Array.isArray(landed)) {
+      // Reference semantics, not array-constant ones.
+      return makeArray(landed, landed.rows, landed.cols);
+    }
+    this.visiting.add(key);
+    const outer = this.current;
+    this.current = { row, col };
+    this.tolerant += 1;
+    try {
+      const value = this.node(parseFormula(raw), idx);
+      if (Array.isArray(value) && value.rows !== undefined) {
+        return makeArray(value, value.rows, value.cols);
+      }
+      if (Array.isArray(value)) {
+        return makeArray(value, value.length, 1);
+      }
+      throw new CellError('#REF!');
+    } catch (err) {
+      if (err instanceof CellError && err.code !== '#CIRC!') {
+        throw new CellError('#REF!');
+      }
+      throw err;
+    } finally {
+      this.tolerant -= 1;
+      this.visiting.delete(key);
+      this.current = outer;
+    }
+  }
+  spillBounds(node, sheetIdx) {
+    const idx = this.sheetIndex(node.sheet, sheetIdx);
+    const { row, col } = parseRef(node.ref);
+    const value = this.spillArray(idx, row, col);
+    return { idx, r1: row, c1: col,
+      r2: row + value.rows - 1, c2: col + value.cols - 1 };
   }
   rangeBounds(node, sheetIdx) {
     const idx = this.sheetIndex(node.sheet, sheetIdx);
@@ -3541,30 +3602,14 @@ class Evaluator {
       case 'spill': {
         const idx = this.sheetIndex(node.sheet, sheetIdx);
         const { row, col } = parseRef(node.ref);
-        if (row < 1 || row > MAX_ROWS || col > MAX_COLS) {
-          throw new CellError('#REF!');
-        }
-        if (this.spillState[idx].get(makeRef(row, col)) === '#SPILL!') {
-          throw new CellError('#SPILL!');
-        }
-        const key = `${idx}:${makeRef(row, col)}`;
-        if (this.visiting.has(key)) throw new CellError('#CIRC!');
-        const cell = this.wb.sheets[idx].cells[makeRef(row, col)];
-        const raw = cell ? (cell.v || '') : '';
-        if (!raw.startsWith('=')) throw new CellError('#REF!');
-        this.visiting.add(key);
-        const outer = this.current;
-        this.current = { row, col };
-        try {
-          const value = this.node(
-            parseFormula(raw), idx);
-          if (Array.isArray(value) && value.rows !== undefined) return value;
-          if (Array.isArray(value)) return makeArray(value, value.length, 1);
-          return makeArray([value], 1, 1);
-        } finally {
-          this.visiting.delete(key);
-          this.current = outer;
-        }
+        return this.spillArray(idx, row, col);
+      }
+      case 'rangeof': { // P51B103-F A1#:A3 rectangle
+        const b = this.refBounds(node, sheetIdx);
+        return this.node({ k: 'range',
+          sheet: this.wb.sheets[b.idx].name,
+          a: makeRef(b.r1, b.c1), b: makeRef(b.r2, b.c2) },
+        sheetIdx);
       }
       case 'unary': {
         const raw = this.node(node.v, sheetIdx);
@@ -3944,15 +3989,7 @@ class Evaluator {
       return this.implicitBounds(node.args[0], sheetIdx);
     }
     if (node.k === 'spill') {
-      const idx = this.sheetIndex(node.sheet, sheetIdx);
-      const { row, col } = parseRef(node.ref);
-      const value = this.node(node, sheetIdx);
-      const rows = Array.isArray(value) && value.rows !== undefined
-        ? value.rows : Array.isArray(value) ? value.length : 1;
-      const cols = Array.isArray(value) && value.cols !== undefined
-        ? value.cols : 1;
-      return { idx, r1: row, c1: col,
-        r2: row + rows - 1, c2: col + cols - 1 };
+      return this.spillBounds(node, sheetIdx);
     }
     return this.refBounds(node, sheetIdx);
   }
@@ -4054,6 +4091,19 @@ class Evaluator {
       return { idx, r1: row, c1: col, r2: row, c2: col };
     }
     if (node.k === 'range') return this.rangeBounds(node, sheetIdx);
+    if (node.k === 'spill') {
+      // P51B103-F: ROW/ISREF/OFFSET/… of A1# point at
+      // its footprint cells.
+      return this.spillBounds(node, sheetIdx);
+    }
+    if (node.k === 'rangeof') {
+      const a = this.refBounds(node.l, sheetIdx);
+      const b = this.refBounds(node.r, sheetIdx);
+      if (a.idx !== b.idx) throw new CellError('#REF!');
+      return { idx: a.idx, r1: Math.min(a.r1, b.r1),
+        c1: Math.min(a.c1, b.c1), r2: Math.max(a.r2, b.r2),
+        c2: Math.max(a.c2, b.c2) };
+    }
     if (node.k === 'implicit'
         || (node.k === 'call' && node.name === 'SINGLE')) {
       // P51B102-F: the pick is a single-cell reference;
@@ -4200,6 +4250,25 @@ class Evaluator {
         c1 = 1; c2 = MAX_COLS;
         r1 = Number(wholeRow[1]); r2 = Number(wholeRow[2]);
       } else {
+        const spill = /^\$?([A-Za-z]{1,3})\$?(\d{1,7})#(?::\$?([A-Za-z]{1,3})\$?(\d{1,7}))?$/
+          .exec(rest);
+        if (spill) {
+          // P51B103-F: INDIRECT("A1#") / "A1#:A3".
+          const bounds = this.spillBounds(
+            { k: 'spill', sheet, ref: `${spill[1]}${spill[2]}` },
+            sheetIdx);
+          if (!spill[3]) return bounds;
+          const rr = Number(spill[4]);
+          const cc = lettersToCol(spill[3]);
+          if (rr < 1 || rr > MAX_ROWS || cc < 1 || cc > MAX_COLS) {
+            throw new CellError('#REF!');
+          }
+          return { idx: bounds.idx,
+            r1: Math.min(bounds.r1, rr),
+            c1: Math.min(bounds.c1, cc),
+            r2: Math.max(bounds.r2, rr),
+            c2: Math.max(bounds.c2, cc) };
+        }
         const match = /^\$?([A-Za-z]{1,3})\$?(\d{1,7})(?::\$?([A-Za-z]{1,3})\$?(\d{1,7}))?$/
           .exec(rest);
         if (!match) throw new CellError('#REF!');
@@ -4220,6 +4289,12 @@ class Evaluator {
           ? Number(found[3]) : this.current.col + Number(found[4] || 0);
         return [row, col];
       };
+      if (rest.endsWith('#')) {
+        // P51B103-F: INDIRECT("R1C1#",FALSE).
+        const [rr, cc] = corner(rest.slice(0, -1));
+        return this.spillBounds(
+          { k: 'spill', sheet, ref: makeRef(rr, cc) }, sheetIdx);
+      }
       const parts = rest.split(':');
       if (parts.length > 2) throw new CellError('#REF!');
       [r1, c1] = corner(parts[0]);
@@ -11301,7 +11376,7 @@ class Evaluator {
     // cell is a reference argument (COUNT/SUM ignore its
     // text/boolean/error); @5/@"x" stay direct scalars
     // and a no-intersection pick stays #VALUE!.
-    if (['ref', 'range', 'range3d', 'name', 'spill']
+    if (['ref', 'range', 'range3d', 'name', 'spill', 'rangeof']
       .includes(node.k)) return true;
     let operand = null;
     if (node.k === 'implicit') operand = node.v;

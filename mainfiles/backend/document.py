@@ -1311,7 +1311,11 @@ def odf_formula_to_excel(formula: str) -> str:
         # P51B94-F: ODS intersection ! between bracketed
         # refs is Excel's space (SUM(A1:B2 B1:B2)); a sheet
         # separator Sheet!A1 is untouched (no brackets).
-        part = part.replace("]![", "] [")
+        # P51B103-F: a spill intersection spells
+        # [.A1]#![.A2:.A3] in ODS; the # ends the first
+        # reference, so the ! is still intersection.
+        part = part.replace("]![", "] [").replace(
+            "#![", "# [")
         converted = re.sub(r"\[([^\]]+)\]", ref, part)
         # P30-OFFICE: newer functions ride namespaces in ODS
         # (COM.MICROSOFT.TEXTJOIN, _xlfn.xlookup as LibreOffice

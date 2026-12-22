@@ -259,8 +259,8 @@ def test_docs_current_to_batch101():
     assert "449,082" in read("ARCHITECTURE.md")
     index = read("docs/README.md")
     assert "997 tracked" in index and "986 tracked" in index
-    assert "| `docs/planning/` | 886 |" in index
-    assert "875 → 886" in index
+    assert "| `docs/planning/` | 890 |" in index  # P51B103-F
+    assert "875 → 886" in index and "886 → 890" in index
     links = read("docs/planning/ALL_GIVEN_LINKS.md")
     nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|",
                                        links, re.M)]

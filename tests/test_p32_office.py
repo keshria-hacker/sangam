@@ -149,10 +149,11 @@ def test_visual_spill_lands_blocks_and_reads_back():
     assert values["C1"] == 12
     assert values["D1"] == 6
     assert [values["E1"], values["F1"], values["G1"]] == [1, 2, 3]
-    # Blocked by the filled cell below: honest #SPILL!, and the
-    # spill reference reads the same error.
+    # Blocked by the filled cell below: honest #SPILL! at the
+    # anchor, and the spill reference has no spill range to
+    # read, so it reads #REF! (P51B103-F, Excel's rule).
     assert values["A5"] == "#SPILL!"
-    assert values["H1"] == "#SPILL!"
+    assert values["H1"] == "#REF!"
     assert spill_overlay(wb)[0] == {"A2": "A1", "A3": "A1",
                                      "F1": "E1", "G1": "E1"}
     # A filled cell inside the spill area blocks it, even when
