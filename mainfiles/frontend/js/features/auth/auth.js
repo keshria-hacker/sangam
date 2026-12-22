@@ -27,6 +27,8 @@ let _popupController = null;
 /** @type {Element|null} — stores the element focused before popup opened */
 let _prevFocus = null;
 let _releasePopupTrap = null;
+/** P51B108-C: a finished reset makes the typed sign-in password stale. */
+let _resetDone = false;
 
 /**
  * Initialize DOM references.
@@ -712,11 +714,16 @@ async function submitAuthForm(event) {
     // Focus the field the person must change: a weak password is a
     // password problem, not a username problem (measured: focus
     // landed on Username and the password sat untouched).
-    const passwordProblem = /password/i.test(err.message || '');
-    showAuthError(elements.authError,
-      passwordProblem
-        ? [elements.authPassword, elements.authUsername]
-        : [elements.authUsername, elements.authPassword],
+    // P51B108-C: mark only the field the message actually names.
+    // A weak-password error also marked the (fine) username
+    // aria-invalid; "Invalid username or password" names both.
+    const msg = err.message || '';
+    const fields = /username or password/i.test(msg)
+      ? [elements.authUsername, elements.authPassword]
+      : /password/i.test(msg) ? [elements.authPassword]
+      : /username/i.test(msg) ? [elements.authUsername]
+      : [elements.authUsername, elements.authPassword];
+    showAuthError(elements.authError, fields,
       plainAuthMessage(err, err.httpStatus, err.detail));
   } finally {
     elements.authSubmit.disabled = false;
@@ -731,6 +738,16 @@ async function submitAuthForm(event) {
 function showLoginForm() {
   elements.authForm.classList.remove('hidden');
   _welcomeFlow?.showSignin();
+  if (_resetDone) {
+    // P51B108-C: the old (wrong) password sat in the sign-in field
+    // after a successful reset — typing the new one appended to it
+    // and failed. Clear it and land focus where the next word goes.
+    _resetDone = false;
+    elements.authPassword.value = '';
+    if (elements.authConfirmPassword) elements.authConfirmPassword.value = '';
+    if (elements.authTotp) elements.authTotp.value = '';
+    elements.authPassword.focus();
+  }
   elements.authForgotForm.classList.add('hidden');
   elements.authResetForm.classList.add('hidden');
   elements.authForgotError.classList.add('hidden');
@@ -776,9 +793,13 @@ export function initAuth() {
     elements.authForm.classList.add('hidden');
     elements.authForgotForm.classList.remove('hidden');
     elements.authOverlay.setAttribute('aria-labelledby', 'authForgotTitle');
-    elements.authForgotUsername.value = '';
-    elements.authForgotError.classList.add('hidden');
+    // P51B108-C: the username just typed on sign-in is the one to
+    // reset — carry it instead of making the person type it again.
+    elements.authForgotUsername.value = elements.authUsername.value.trim();
+    elements.authForgotUsername.disabled = false;
+    clearAuthError(elements.authForgotError, [elements.authForgotUsername]);
     elements.authTokenBox.classList.add('hidden');
+    elements.authTokenText.textContent = '';
     elements.authForgotSubmit.classList.remove('hidden');
     elements.authForgotSubmit.textContent = 'Show my reset code';
     elements.authForgotSubmit.disabled = false;
@@ -814,12 +835,23 @@ export function initAuth() {
         elements.authTokenText.textContent = data.reset_token;
         elements.authTokenBox.classList.remove('hidden');
         elements.authForgotSubmit.classList.add('hidden');
+        // P51B108-C: the code belongs to this username. Lock the
+        // field so editing it (or Enter, which re-clicked the
+        // hidden submit) cannot silently mint a new code, burn the
+        // 3-per-hour forgot limit, and invalidate the saved one.
+        elements.authForgotUsername.disabled = true;
+        clearAuthError(elements.authForgotError,
+          [elements.authForgotUsername]);
         elements.authContinueReset?.focus();
       } else {
-        // Username didn't exist - vague message
+        // Username didn't exist — stay vague (no enumeration), but
+        // in plain words a beginner can act on.
+        const vague = /would be issued/i.test(data.message || '');
         showAuthError(elements.authForgotError,
           [elements.authForgotUsername],
-          data.message || 'Could not process request.');
+          vague
+            ? 'No reset code was made for that username. Check it and try again.'
+            : data.message || 'Could not process request.');
       }
     } catch (err) {
       showAuthError(elements.authForgotError,
@@ -846,7 +878,10 @@ export function initAuth() {
       sel?.removeAllRanges();
       sel?.addRange(range);
       const original = elements.authCopyToken.innerHTML;
-      elements.authCopyToken.innerHTML = 'Selected — press Ctrl+C';
+      // P51B108-C: on a phone (LAN http has no clipboard API)
+      // there is no Ctrl+C — say the gesture that exists there.
+      elements.authCopyToken.innerHTML = window.matchMedia?.('(pointer: coarse)').matches
+        ? 'Selected — long-press to copy' : 'Selected — press Ctrl+C';
       setTimeout(() => { elements.authCopyToken.innerHTML = original; }, 2500);
     }
   });
@@ -903,6 +938,7 @@ export function initAuth() {
       const data = await res.json();
       elements.authResetSuccess.textContent = data.message || 'Password reset successfully!';
       elements.authResetSuccess.classList.remove('hidden');
+      _resetDone = true;
       elements.authResetSubmit.classList.add('hidden');
       elements.authResetToken.disabled = true;
       elements.authResetPassword.disabled = true;
@@ -927,7 +963,11 @@ export function initAuth() {
       [elements.authResetForm, elements.authResetSubmit]]) {
     form?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && e.target.matches('input')) {
-        e.preventDefault(); submit?.click();
+        e.preventDefault();
+        // P51B108-C: a hidden submit (code already issued, reset
+        // already done) must not fire again from Enter.
+        if (submit && !submit.disabled
+            && !submit.classList.contains('hidden')) submit.click();
       }
     });
   }

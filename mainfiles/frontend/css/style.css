@@ -6268,10 +6268,12 @@ input[type="range"]{accent-color:var(--accent);}
   border-radius:var(--radius-md);gap:var(--space-6);}
 .auth-token-box code{padding:var(--space-6) var(--space-7);
   border-radius:var(--radius-10);font-size:var(--text-meta);}
-.auth-token-actions{gap:var(--space-5);align-items:stretch;}
+.auth-token-actions{gap:var(--space-5);align-items:stretch;flex-wrap:wrap;}
+/* P51B108-C: at 390px the two token buttons squeezed side by side
+   (Continue 95x108px once the copy label grew). Wrap to full rows. */
 .auth-copy-btn{min-height:48px;padding:var(--space-5) var(--space-8);
-  border-radius:var(--radius-10);font-size:var(--text-sm);font-weight:600;flex:0 0 auto;}
-.auth-token-actions .auth-submit{margin-top:0;flex:1 1 auto;width:auto;}
+  border-radius:var(--radius-10);font-size:var(--text-sm);font-weight:600;flex:1 1 8rem;}
+.auth-token-actions .auth-submit{margin-top:0;flex:1.4 1 10rem;width:auto;}
 
 .auth-stage--welcome{grid-template-columns:minmax(320px,1.08fr) 1fr;
   gap:var(--space-20);align-items:center;}
