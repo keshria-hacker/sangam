@@ -47,7 +47,9 @@ def test_field_groups_and_type_hierarchy():
 
 
 def test_token_row_and_account_rows():
-    assert ".auth-token-actions .auth-submit{margin-top:0;flex:1 1 auto" in BLOCK
+    # P51B108-C: token row wraps at 390px instead of squeezing.
+    assert ".auth-token-actions .auth-submit{margin-top:0;flex:1.4 1 10rem" in BLOCK
+    assert "flex-wrap:wrap" in BLOCK
     assert ".auth-copy-btn{min-height:48px" in BLOCK
     # FIX14 reconciled the UITABS/UIWELCOME conflict (260px column
     # width, 36px menu rows; the seam brace accident had silently
@@ -72,8 +74,10 @@ def test_plain_errors_and_focus_field():
     assert "Can't reach Sangam. Make sure it is still running" in AUTH
     # Safe JSON: a non-JSON 502 no longer throws a parser message.
     assert "try { data = await response.json(); } catch { data = {}; }" in AUTH
-    # Weak/invalid password focuses the password field.
-    assert "const passwordProblem = /password/i.test(err.message || '');" in AUTH
+    # Weak/invalid password focuses (and marks) only the password
+    # field; "Invalid username or password" marks both (P51B108-C).
+    assert "/username or password/i.test(msg)" in AUTH
+    assert ": /password/i.test(msg) ? [elements.authPassword]" in AUTH
     # aria-describedby keeps the password rules beside the error.
     assert "described.push(errorEl.id)" in AUTH
     assert "setAttribute('aria-describedby', 'authPasswordRules')" in AUTH

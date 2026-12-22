@@ -205,11 +205,14 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
   if (!art || !langSelect) return null;
 
   const returning = isReturningUser() && !registering;
+  const greetingOn = welcomeGreetingOn();
   root.classList.toggle('auth-card--returning', returning);
   root.classList.toggle('auth-card--plain', !welcomeGreetingOn());
 
   // Artwork: chosen painting in the frame, motif as the quiet option.
-  const artSrc = WELCOME_ART[storedWelcomeArt()];
+  // P51B108-C: greeting off means plain sign-in — do not download
+  // the painting into a stage that will never be shown.
+  const artSrc = greetingOn ? WELCOME_ART[storedWelcomeArt()] : '';
   if (artSrc && frameEl && !frameEl.querySelector('img')) {
     const img = document.createElement('img');
     img.src = artworkUrl(artSrc, 768);
@@ -221,7 +224,7 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
     img.className = 'auth-welcome-painting';
     img.addEventListener('error', () => img.remove(), { once: true });
     frameEl.prepend(img);
-  } else if (frameEl && !frameEl.querySelector('svg')) {
+  } else if (greetingOn && frameEl && !frameEl.querySelector('svg')) {
     frameEl.insertAdjacentHTML('afterbegin', diyaLotusSvg());
   }
 
@@ -258,6 +261,11 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
     }
     if (taglineEl) taglineEl.textContent = t('welcome_tagline');
     if (captionEl) captionEl.textContent = t(WELCOME_ART[storedWelcomeArt()] ? WELCOME_ART_CAPTION_KEY : 'welcome_motif_caption');
+    // P51B108-C: shloka off (or returning) left an empty 7.5rem
+    // reserved block under the artwork — hide it, do not reserve it.
+    if (shlokaEl) {
+      shlokaEl.classList.toggle('hidden', returning || !welcomeShlokaOn());
+    }
     if (shlokaEl && !returning && welcomeShlokaOn()) {
       shlokaEl.innerHTML = '';
       const dev = document.createElement('p');
@@ -319,7 +327,6 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
   const backRow = root.querySelector('#authBackRow');
   const backBtn = root.querySelector('#authBackToWelcome');
   const overlay = root.closest('#authOverlay');
-  const greetingOn = welcomeGreetingOn();
   let stage = 'auth';
 
   function setStage(next, { focus = true } = {}) {
@@ -363,7 +370,13 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
     }
     if (focus) {
       const target = welcome ? beginBtn : root.querySelector('#authUsername');
-      target?.focus({ preventScroll: welcome });
+      // P51B108-C: on a short screen Begin sits below the fold;
+      // preventScroll left the focused primary action invisible.
+      // Keep the artwork-first calm only when Begin is on screen.
+      const r = welcome ? target?.getBoundingClientRect() : null;
+      const beginOffscreen = r && r.height > 0
+        && (r.bottom > window.innerHeight || r.top < 0);
+      target?.focus({ preventScroll: welcome && !beginOffscreen });
     }
   }
   const advance = () => { if (stage === 'welcome') setStage('auth'); };
