@@ -142,13 +142,31 @@ def test_models_force_refresh_and_warm_ignored_for_pat(monkeypatch):
             context_window=None, input_price_per_token_usd=None,
             output_price_per_token_usd=None, capabilities=None)]
 
-    monkeypatch.setattr(models_routes, "fetch_ollama_models", fake_fetch)
+    fetched = []
+
+    async def counting_fetch():
+        fetched.append(1)
+        return await fake_fetch()
+
+    monkeypatch.setattr(
+        models_routes, "fetch_ollama_models", counting_fetch)
+
+    # P51B101-G: P51B7-E — a PAT reads the cached catalogue
+    # and never probes the local engine, so seed the cache
+    # instead of expecting the live fetch to serve it.
+    async def fake_cached(db, user_id, force=False):
+        return [SimpleNamespace(
+            id="ollama::qwen", name="qwen", provider="ollama",
+            litellm_id="ollama/qwen")], set(), False
+
+    monkeypatch.setattr(
+        models_routes, "_cached_catalog", fake_cached)
 
     async def run_warm():
         out = await models_routes.get_provider_models(
             "ollama", warm="qwen", request=pat, db=None,
             user=SimpleNamespace(id="u1"))
-        assert out and warmed == []
+        assert out and warmed == [] and fetched == []
         await models_routes.get_provider_models(
             "ollama", warm="qwen", request=session, db=None,
             user=SimpleNamespace(id="u1"))

@@ -4173,6 +4173,12 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     word_count_prefix = re.fullmatch(
         r"word count of[:\s]+(.{1,500})", raw, flags=re.IGNORECASE) \
         or re.fullmatch(
+        # P51B101-G: "word count: of mice and men" fell through
+        # (FIX48-B rewrite dropped the colon form the frontend
+        # candidate still advertises); after a colon the text is
+        # verbatim, so a leading "of" is counted.
+        r"word count:\s*(.{1,500})", raw, flags=re.IGNORECASE) \
+        or re.fullmatch(
         # FIX48-B: "word count karo hello world" counted
         # the verb "karo" as a word of the text.
         r"word count (?:karo |kar do )?(.{1,500})", raw,
@@ -6432,14 +6438,22 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     if born47:
         return {"command": "age_born", "date": born47.group(1)}
     div47 = re.fullmatch(
-        _amt45 + r"(?: rupees)? divided (?:by|among|between) "
+        _amt45 + r"(?: rupees)? divided (by|among|between) "
         r"(\d{1,3})(?: people| persons| friends)?", low)
     if div47:
         _amt = float(div47.group(1).replace(",", ""))
-        _n = int(div47.group(2))
+        _n = int(div47.group(3))
         if 0 < _amt <= 10**9 and _n > 0:
-            return {"command": "calculate",
-                    "expression": f"({_amt:g})/({_n})"}
+            # P51B101-G: this branch shadowed the FIX39
+            # divided-among branch below, so "1000 divided
+            # among 4" answered a bare "(1000)/(4) = 250."
+            # instead of the each-share wording. Plain
+            # "divided by" stays a calculation.
+            if div47.group(2) == "by":
+                return {"command": "calculate",
+                        "expression": f"({_amt:g})/({_n})"}
+            return {"command": "divided_among",
+                    "amount": _amt, "people": _n}
         return None
     # FIX44-B: bare "interest" is simple interest (school form).
     interest_calc = re.fullmatch(
