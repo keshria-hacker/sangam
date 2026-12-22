@@ -48,7 +48,11 @@ if errorlevel 1 goto :py_any
 py -3.11 start.py %*
 goto :started
 :py_any
-py -3 -c "pass" >nul 2>nul
+rem P51B121-D: the launcher default can be an unsupported
+rem Python (too old/new) while a supported python sits on
+rem PATH - running the default refused to start and never
+rem tried the supported one. Probe the version first.
+py -3 -c "import sys; raise SystemExit(0 if (3,11) <= sys.version_info[:2] < (3,15) else 1)" >nul 2>nul
 if errorlevel 1 goto :try_python
 py -3 start.py %*
 goto :started
@@ -66,10 +70,12 @@ call "%PYTHON_EXE%" start.py %*
 goto :started
 :no_python
 echo.
-echo Sangam could not start: Python was not found on this computer
-echo ^(or only the Microsoft Store stub is present^).
-echo Install Python 3.11 to 3.14 from python.org and tick
+echo Sangam could not start: no supported Python was found on
+echo this computer ^(Python 3.11 to 3.14; the Microsoft Store
+echo stub does not count^).
+echo Install Python 3.12 from python.org and tick
 echo "Add python.exe to PATH", then double-click start.bat again.
+echo Nothing was changed.
 pause
 exit /b 1
 :started
@@ -97,5 +103,9 @@ if "%RC%"=="2" (
 endlocal & exit /b %RC%
 :pick_python
 set "CANDIDATE=%~1"
-if "%CANDIDATE%"=="%CANDIDATE:\WindowsApps\=%" set "PYTHON_EXE=%CANDIDATE%"
+if not "%CANDIDATE%"=="%CANDIDATE:\WindowsApps\=%" exit /b 0
+rem P51B121-D: an unsupported python first on PATH used to be
+rem picked over a supported one behind it. Probe the version.
+call "%CANDIDATE%" -c "import sys; raise SystemExit(0 if (3,11) <= sys.version_info[:2] < (3,15) else 1)" >nul 2>nul
+if not errorlevel 1 set "PYTHON_EXE=%CANDIDATE%"
 exit /b 0

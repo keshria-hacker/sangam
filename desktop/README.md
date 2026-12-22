@@ -232,16 +232,19 @@ python -m desktop
 ```
 
 Useful flags: `--lan` / `--no-lan` (phone linking, same decision as
-`start.py`), `--port 8001` (preferred backend port), `--check`
-(prints the launch plan, opens nothing).
+`start.py`; if both are given the last one wins), `--port 8001`
+(preferred backend port), `--check` (prints the launch plan, opens
+nothing). An option Sangam does not understand is refused in plain
+words and is not repeated back if it could contain something private.
 
 ## How it works
 
 - The shell starts the **same backend** `start.py` starts
   (`backend.main:app`), which already serves the Sangam frontend
   itself — so there is one local server, on `127.0.0.1:8001` when
-  free. If another app holds 8001, Sangam quietly uses a free port
-  instead of closing your other app.
+  free. If another app holds 8001, Sangam says so plainly and uses
+  a free port instead of closing your other app; your chats and
+  settings are safe, though you may need to sign in again that time.
 - A splash window shows instantly ("Starting Sangam…") while the
   backend warms up, then swaps to Sangam. Never a dead white window.
   If starting takes over 45 seconds the splash itself says so, offers
@@ -274,6 +277,9 @@ Useful flags: `--lan` / `--no-lan` (phone linking, same decision as
   webview storage lives with your Sangam data, not in a temp folder).
 - Opening Sangam again while it is running opens a second window on
   the **same** backend — never a second copy fighting over your data.
+  If that second open asks for different phone-linking or port
+  options, Sangam says plainly that they were not applied (close
+  Sangam first to change them) instead of silently ignoring them.
   If you then close the first window (or it dies), the second window
   notices within seconds, takes over, and restarts the background
   service itself — keep using it; no need to close and reopen. The

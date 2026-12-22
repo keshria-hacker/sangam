@@ -7,7 +7,25 @@ set -euo pipefail
 # ran anyway (venv created, packages installed); refuse it in
 # plain words first, before the lock, the trap or any change.
 if [ "$#" -ne 0 ]; then
-  echo "BUILD FAILED: the build does not understand: $*"
+  # P51B121-D: only a simple option-shaped word is named; a
+  # pasted value is never echoed into the window/log.
+  shown=""
+  safe=1
+  for arg in "$@"; do
+    case "$arg" in
+      --[a-z]*|-[a-z]*)
+        case "$arg" in
+          *[!a-z-]*) safe=0 ;;
+          *) shown="$shown $arg" ;;
+        esac ;;
+      *) safe=0 ;;
+    esac
+  done
+  if [ "$safe" -eq 1 ] && [ -n "$shown" ]; then
+    echo "BUILD FAILED: the build does not understand:$shown"
+  else
+    echo "BUILD FAILED: the build does not understand that option (it is not repeated here, in case it contains something private)."
+  fi
   echo "Nothing was built or changed. This build takes no options - run the one line exactly: desktop/build-desktop.sh"
   exit 1
 fi
