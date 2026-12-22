@@ -1,5 +1,6 @@
 # Sangam changelog
 
+- P51B117: run-stream plain errors, welcome reset re-arm, QR approval/cert truth, workflow runtime plain, fix chunk3; B blocked awaiting owner yes.
 - P51B116: validation plain names, chat/voice bhaiya root, start second-launch truth, design/code-agent plain states, fix chunk2; C blocked awaiting owner yes.
 - P51B115: height/unit plain answers, chat/voice dost root, Settings headings/search truth, projects/workspaces plain states; D/G blocked awaiting owner yes.
 - P51B114: converter/calculator plain states, chat/voice vocative root, artifacts panel focus/inert, build-script plain refusal, notes/documents plain states, collection 13,854 clean; all lanes done.
