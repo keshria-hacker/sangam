@@ -431,6 +431,32 @@ export function renderThemeTokensSection(container) {
     return '';
   }
 
+  // P51B95-C: a saved theme reads Current only while every part it
+  // captured still matches (mode, tokens, and accent/tab-bar/look
+  // when present — an old theme without a field says nothing about
+  // it, same presence rule as apply). Own CSS on means the screen
+  // is not the saved look, so it never reads Current then.
+  function savedThemeIsCurrent(theme) {
+    const stored = readStoredMap();
+    const keys = Object.keys(theme.tokens);
+    return (getSetting('theme') || 'light') === theme.theme
+      && !getSetting('customCssEnabled')
+      // P51B95-C: applying never clears the user's banner or
+      // message-box words and a saved theme never captures them,
+      // so while either is set the screen is not this look.
+      && !getSetting('announcementBanner')
+      && !getSetting('composerPlaceholder')
+      && Object.keys(stored).length === keys.length
+      && keys.every((k) => stored[k] === theme.tokens[k])
+      && (theme.accent === undefined
+        || (getSetting('accentColor') || 'amber') === theme.accent)
+      && (theme.tabBar === undefined
+        || ((getSetting('tabBarStyle') || 'transparent') === theme.tabBar.style
+          && Number(getSetting('tabBarOpacity') ?? 1) === theme.tabBar.opacity))
+      && (theme.look === undefined
+        || Object.entries(theme.look).every(([k, v]) => getSetting(k) === v));
+  }
+
   function renderSavedThemes() {
     const store = readStoredThemes();
     const rows = store.themes.map((theme) => {
@@ -441,6 +467,7 @@ export function renderThemeTokensSection(container) {
            <button type="button" class="btn-secondary btn-sm" data-rename-save="${escapeHtml(theme.id)}" aria-label="Save name for theme ${escapeHtml(theme.name)}">Save name</button>
            <button type="button" class="btn-secondary btn-sm" data-rename-cancel="${escapeHtml(theme.id)}" aria-label="Cancel renaming theme ${escapeHtml(theme.name)}">Cancel</button>`
         : `<strong>${escapeHtml(theme.name)}</strong>
+           ${savedThemeIsCurrent(theme) ? '<span class="kn-chip">Current</span>' : ''}
            <span class="settings-hint">${escapeHtml(THEME_MODE_LABELS[theme.theme] || theme.theme)} · ${tokenCount(theme.tokens)} ${tokenCount(theme.tokens) === 1 ? 'override' : 'overrides'}</span>`;
       return `<div class="sp-setting-row" data-saved-row="${escapeHtml(theme.id)}">
         <div class="sp-setting-info">${nameCell}</div>
@@ -455,7 +482,7 @@ export function renderThemeTokensSection(container) {
     }).join('');
     savedEl.innerHTML = `
       <h4 class="sp-section-subtitle">Saved themes</h4>
-      <p class="settings-hint">Applying restores the whole saved look. Your background image link and own CSS text stay yours; applying turns own styling off.</p>
+      <p class="settings-hint">Applying restores the whole saved look. Your banner, message-box words, background image link and own CSS text stay yours; applying turns own styling off.</p>
       ${store.themes.length ? rows : '<p class="settings-hint" data-saved-empty>No saved themes yet — design one above and save it here.</p>'}
       <div class="studio-row">
         <input type="text" data-saved-name placeholder="Name for the current theme" aria-label="Name for the current theme"
@@ -860,6 +887,11 @@ export function renderThemeTokensSection(container) {
       && (getSetting('tabBarStyle') || 'transparent') === 'transparent'
       && Number(getSetting('tabBarOpacity') ?? 1) === getDefault('tabBarOpacity')
       && !getSetting('customCssEnabled')
+      // P51B95-C: a preset never clears the user's banner or
+      // message-box words, so while either is set the screen is
+      // not the preset and it must not read Current.
+      && !getSetting('announcementBanner')
+      && !getSetting('composerPlaceholder')
       && Object.keys(stored).length === keys.length
       && keys.every((k) => stored[k] === preset.tokens[k])
       && Object.entries(presetLook(preset)).every(([k, v]) => getSetting(k) === v);
@@ -885,7 +917,7 @@ export function renderThemeTokensSection(container) {
             ${presetIsCurrent(preset) ? '<span class="kn-chip">Current</span>' : ''}
           </button>`).join('')}
       </div>
-      <p class="settings-hint">A ready look sets the whole design together, keeps your motion and touch choices, and turns your own CSS off (text kept).</p>`;
+      <p class="settings-hint">A ready look sets the whole design together, keeps your motion and touch choices, your banner and message-box words, and turns your own CSS off (text kept).</p>`;
     host.querySelectorAll('[data-theme-preset]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const preset = THEME_PRESETS.find((x) => x.id === btn.dataset.themePreset);
@@ -926,7 +958,7 @@ export function renderThemeTokensSection(container) {
   // (the duplicate schema rows in Appearance/Chat/General are gone;
   // see FRIENDLY_EDITOR_ONLY_KEYS).
   const DESIGN_GROUPS = [
-    ['Mode', [['theme', 'Look', [['light', 'Paper'], ['dark', 'Ink'], ['system', 'System'], ['contrast', 'High contrast'], ['oled', 'OLED']]]]],
+    ['Mode', [['theme', 'Theme', [['light', 'Paper'], ['dark', 'Ink'], ['system', 'System'], ['contrast', 'High contrast'], ['oled', 'OLED']]]]],
     ['Text', [
       ['fontFamily', 'Font', [['default', 'Sangam'], ['system', 'System'], ['serif', 'Serif']]],
       ['lineHeight', 'Line spacing', [['compact', 'Compact'], ['comfortable', 'Comfortable'], ['roomy', 'Roomy'], ['extra', 'Extra']]],
@@ -1006,7 +1038,7 @@ export function renderThemeTokensSection(container) {
       ${controls.map(([key, name, options]) => `
         <span class="design-control"><span class="design-control-name" id="design-${key}">${escapeHtml(name)}</span>
         <span class="sg-segmented" role="group" aria-labelledby="design-${key}">
-          ${options.map(([v, l]) => `<button type="button" class="sg-segment" data-design-key="${key}" data-design-value="${escapeHtml(String(v))}" aria-pressed="${getSetting(key) === v}">${escapeHtml(l)}</button>`).join('')}
+          ${options.map(([v, l]) => `<button type="button" class="sg-segment" data-design-key="${key}" data-design-value="${escapeHtml(String(v))}" aria-pressed="${getSetting(key) === v}" aria-label="${escapeHtml(`${label} ${name}: ${l}`)}">${escapeHtml(l)}</button>`).join('')}
         </span></span>`).join('')}
       ${label === 'Messages' ? '<span class="design-control"><span class="design-control-name">Sangam replies</span><span class="settings-hint">On the background — no white box, no black box.</span></span>' : ''}
       ${label === 'Text' ? `<span class="design-control"><label class="design-control-name" for="design-font-size">Text size</label>
@@ -1143,6 +1175,9 @@ export function renderThemeTokensSection(container) {
     showError('');
     showToast({ type: 'success', title: 'Theme tokens reset to preset' });
     render();
+    // P51B95-C: this button now disables itself, so focus fell to
+    // <body>; land on Reset design, the next control in the row.
+    wrap.querySelector('[data-appearance-reset-all]')?.focus();
   });
   wrap.querySelector('[data-appearance-reset-all]').addEventListener('click', async () => {
     const ok = await showConfirmDialog({
@@ -1185,7 +1220,8 @@ export function renderThemeTokensSection(container) {
     // bar) left the sliders and the preset "Current" claim stale.
     if (key === '*' || LOOK_KEYS.includes(key)
         || ['customThemeTokens', 'savedThemes', 'theme', 'accentColor',
-          'tabBarStyle', 'tabBarOpacity', 'customCssEnabled'].includes(key)) render();
+          'tabBarStyle', 'tabBarOpacity', 'customCssEnabled',
+          'announcementBanner', 'composerPlaceholder'].includes(key)) render();
   });
 
   render();

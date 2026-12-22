@@ -302,6 +302,13 @@
 .sp-multiselect{display:flex; flex-direction:column; gap:var(--space-3);}
 .sp-check{display:flex; align-items:center; min-height:var(--space-20); gap:var(--space-4); font-size:var(--text-sm); color:var(--text-secondary); cursor:pointer;}
 .sp-check input{accent-color:var(--accent);}
+/* P51B95-C: plain checkbox/radio labels (notification events,
+   tuning) were ~20px tall — the label is the tap target, so it
+   takes the same 40px floor as every other Settings control. */
+.sp-page fieldset label:has(> input[type="checkbox"]),
+.sp-page fieldset label:has(> input[type="radio"]),
+.sp-page label.settings-check{display:inline-flex;align-items:center;
+  gap:var(--space-4);min-height:40px;cursor:pointer;}
 /* FIX13-UISET premium placement: one control column, one rhythm.
    Before, control widths were ragged by type (select >=160 auto,
    text >=200, number 100, switch 40) so no two rows shared an
@@ -314,11 +321,11 @@
   margin:var(--space-12) 0 var(--space-2);padding:0 var(--space-2);}
 .sp-row-group:first-child{margin-top:var(--space-4);}
 .sp-search-clear{position:absolute;right:6px;top:50%;transform:translateY(-50%);
-  width:36px;height:36px;border:none;background:transparent;border-radius:var(--radius-pill);
+  width:40px;height:40px;border:none;background:transparent;border-radius:var(--radius-pill);
   color:var(--text-tertiary);cursor:pointer;display:flex;align-items:center;justify-content:center;}
 .sp-search-clear:hover{background:var(--bg-hover);color:var(--text-primary);}
 .sp-search-clear[hidden]{display:none;}
-.sp-search input{padding-right:var(--space-24);} /* FIX30-D: clears the 36px clear button */
+.sp-search input{padding-right:var(--space-24);} /* clears the 40px clear button */
 .sp-profile-head{display:flex;align-items:center;gap:var(--space-8);margin:var(--space-6) 0 var(--space-4);}
 .sp-profile-avatar{width:56px;height:56px;flex:0 0 auto;border-radius:var(--radius-pill);
   background:var(--bg-elevated);border:1px solid var(--border-soft);
