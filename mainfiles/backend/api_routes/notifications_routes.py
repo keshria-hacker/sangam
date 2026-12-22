@@ -98,7 +98,11 @@ async def read_notification(note_id: str, db: AsyncSession = Depends(get_db),
     """Mark one of the caller's notifications read."""
     note = await db.get(Notification, note_id)
     if not note or note.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Notification not found")
+        raise HTTPException(
+            status_code=404,
+            detail="That notification could not be found. "
+                   "It may have been deleted. Refresh "
+                   "the list and try again.")
     note.read = True
     await db.commit()
     return {"ok": True, "id": note.id}
@@ -219,7 +223,11 @@ async def telling_ack(event_id: str, db: AsyncSession = Depends(get_db),
 
     event = await acknowledge(db, user_id=user.id, event_id=event_id, via="strip")
     if event is None:
-        raise HTTPException(status_code=404, detail="Telling not found")
+        raise HTTPException(
+            status_code=404,
+            detail="That message from Sangam could not "
+                   "be found. It may already have been "
+                   "dismissed. Refresh and try again.")
     await db.commit()
     return {"ok": True, "event": event_out(event)}
 
@@ -233,7 +241,11 @@ async def telling_ack_all(payload: _TellingAckAllIn,
     from ..telling import IMPORTANCE, acknowledge_all
 
     if payload.importance is not None and payload.importance not in IMPORTANCE:
-        raise HTTPException(status_code=422, detail="Unknown importance")
+        raise HTTPException(
+            status_code=422,
+            detail="That importance level is not "
+                   "available here. Choose info, "
+                   "needs-you or urgent, then try again.")
     count = await acknowledge_all(
         db, user_id=user.id, via="digest", importance=payload.importance)
     await db.commit()

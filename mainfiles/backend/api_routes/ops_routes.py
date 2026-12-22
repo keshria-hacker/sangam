@@ -66,7 +66,12 @@ class BackupIn(BaseModel):
 
 def _check_channel(channel: str) -> None:
     if channel not in CHANNELS:
-        raise HTTPException(status_code=404, detail=f"Unknown channel: {channel}")
+        # Never echo the typed channel back (P51B127-A).
+        raise HTTPException(
+            status_code=404,
+            detail="That notification channel is not "
+                   "available here. Choose one from the "
+                   "list shown.")
 
 
 @router.get("/notifications/channels")
@@ -133,7 +138,13 @@ async def test_channel(channel: str, db: AsyncSession = Depends(get_db),
     _check_channel(channel)
     row = await db.get(NotifyChannel, (user.id, channel))
     if row is None:
-        raise HTTPException(status_code=404, detail=f"{channel} is not configured.")
+        from backend.notify_channels import CHANNEL_LABELS
+
+        raise HTTPException(
+            status_code=404,
+            detail=f"{CHANNEL_LABELS[channel]} is not "
+                   "set up yet. Fill in its settings "
+                   "above, save, then send a test.")
     http_status, error = await send_channel_message(
         row, title="Sangam test notification",
         body="This is a test notification from Sangam.")

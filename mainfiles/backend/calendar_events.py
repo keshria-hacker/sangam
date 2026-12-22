@@ -836,14 +836,21 @@ async def fire_due_reminders(db, *, user_id: str | None = None,
                 when = ("now" if offset == 0 else
                         f"in {offset} minute{'s' if offset != 1 else ''}")
                 dedup_key = f"calendar:{ev.id}:{occ['occurrence_start']}:{offset}"
+                # P51B127-A: plain local date/time, never the
+                # raw ISO instant + timezone name.
+                try:
+                    local = start.astimezone(ZoneInfo(ev.timezone))
+                except Exception:  # noqa: BLE001 — stored zone gone
+                    local = start
                 candidates.setdefault(dedup_key, {
                     "user_id": ev.user_id,
                     "dedup_key": dedup_key,
                     "kind": "calendar_reminder",
                     "title": f"{ev.title} starts {when}",
-                    "body": (f"{ev.title} · {occ['occurrence_start']} "
-                             f"({ev.timezone})"
-                             + (f" · {ev.location}" if ev.location else ""))[:2000],
+                    "body": (f"{ev.title} starts "
+                             f"{local:%d %b %Y at %H:%M}."
+                             + (f" Place: {ev.location}."
+                                if ev.location else ""))[:2000],
                     "source_type": "calendar", "source_id": ev.id,
                 })
     existing: set[str] = set()

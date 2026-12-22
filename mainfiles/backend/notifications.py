@@ -46,6 +46,26 @@ logger = logging.getLogger(__name__)
 # interrupted) -> *_attention.
 WORKFLOW_ATTENTION_STATUSES = ("paused", "awaiting_input", "cancelled", "interrupted")
 
+# P51B127-A: inbox/push bodies used to embed the stored run
+# error verbatim (raw exception, path or secret on legacy
+# rows), the machine status (``awaiting_input``), the
+# automation action code, a workflow id when its name was
+# gone, and a raw ISO timestamp. Authored plain sentences
+# are preserved; anything else becomes one plain sentence
+# with the next step.
+_STATUS_WORDS = {
+    "paused": "paused",
+    "awaiting_input": "waiting for your answer",
+    "cancelled": "cancelled",
+    "interrupted": "stopped before it finished",
+}
+
+
+def _plain_detail(detail: str | None, fallback: str) -> str:
+    from .contracts import plain_failure_message  # noqa: PLC0415
+
+    return plain_failure_message((detail or "")[:500], fallback)
+
 
 def dedup_key_for_workflow_run(workflow_id: str, run_id: str) -> str:
     """Dedup key for one workflow run (D-SN-8).
@@ -235,16 +255,28 @@ async def record_workflow_run_notification(
         body = "The scheduled workflow run completed successfully."
     elif run.status == "succeeded_with_errors":
         title = f"Workflow {workflow_name} finished with errors"
-        body = (f"The scheduled workflow run finished, but some steps "
-                f"failed: {(run.error or '')[:500]}")
+        body = ("The scheduled workflow run finished, but "
+                "some steps failed. " + _plain_detail(
+                    run.error,
+                    "Open the run to see which step needs "
+                    "attention."))
     elif kind == "workflow_failed":
         title = f"Workflow {workflow_name} failed"
-        body = f"The scheduled workflow run failed: {(run.error or 'unknown error')[:500]}"
+        body = ("The scheduled workflow run failed. "
+                + _plain_detail(
+                    run.error,
+                    "Open the run to see what happened, "
+                    "then try again."))
     else:
         title = f"Workflow {workflow_name} needs attention"
-        body = (f"The workflow run is {run.status}"
-                + (f": {(run.error or '')[:500]}" if run.error else "")
-                + ". Resume it from its checkpoint or inspect the run.")
+        body = (f"The workflow run is "
+                f"{_STATUS_WORDS.get(run.status, 'waiting')}. "
+                + (_plain_detail(
+                    run.error,
+                    "Open the run to continue it or see "
+                    "what happened.") + " " if run.error else "")
+                + "Open the run to continue it or see "
+                  "what happened.")
     return await record_notification(
         db, user_id=run.user_id,
         dedup_key=dedup_key_for_workflow_run(run.workflow_id, run.id),
@@ -266,10 +298,14 @@ async def record_automation_notification(  # noqa: PLR0913 — db + automation +
     kind = "automation_completed" if ok else "automation_failed"
     title = (f"Automation {auto.name} finished" if ok
              else f"Automation {auto.name} failed")
-    body = (f"The scheduled automation '{auto.name}' ({auto.action}) completed."
-            + (f" {detail}" if detail else "")) if ok else (
-        f"The scheduled automation '{auto.name}' ({auto.action}) failed: "
-        f"{(detail or 'unknown error')[:500]}")
+    plain = _plain_detail(detail, "") if detail else ""
+    body = (f"The scheduled automation '{auto.name}' completed."
+            + (f" {plain}" if plain else "")) if ok else (
+        f"The scheduled automation '{auto.name}' failed. "
+        + _plain_detail(
+            detail,
+            "Open the automation to see what happened, "
+            "then try again."))
     return await record_notification(
         db, user_id=auto.user_id,
         dedup_key=dedup_key_for_automation_run(auto.id, run_id),
@@ -334,15 +370,16 @@ async def reconcile_scheduled_notifications(db: Any, user_id: str) -> dict[str, 
                     Workflow.id.in_(workflow_ids[start:start + 500]))
             )).all())
     for run in missing:
-        name = workflow_names.get(run.workflow_id, run.workflow_id)
+        name = workflow_names.get(run.workflow_id) or "a workflow"
         note = await record_workflow_run_notification(db, run, name, deliver=False)
         if note is not None:
             # Mark the backfill honestly: the body gains the note, the
             # kind stays the run's own kind (a failed run backfills as
             # failed, not as attention).
-            note.body = (note.body + " [Recorded by reconciliation — the run "
-                         "finished before notification recording existed, or "
-                         "its original notification was lost.]")
+            note.body = (note.body + " This note was added "
+                         "later, because the run finished "
+                         "before notifications were kept, or "
+                         "its first notification was lost.")
             backfilled += 1
         else:  # pragma: no cover — record_* returns None only on error
             skipped += 1
@@ -377,9 +414,11 @@ async def reconcile_scheduled_notifications(db: Any, user_id: str) -> dict[str, 
             dedup_key=dedup_key_for_automation_backfill(auto.id, auto.last_run),
             kind="automation_attention",
             title=f"Automation {auto.name} needs attention",
-            body=(f"Automation '{auto.name}' ran at {auto.last_run.isoformat()} "
-                  "but no notification was recorded for that run — it predates "
-                  "notification recording. Check the automation's last run."),
+            body=(f"Automation '{auto.name}' ran on "
+                  f"{auto.last_run:%d %b %Y at %H:%M}, but "
+                  "no notification was kept for that run. "
+                  "Open the automation to check its last "
+                  "run."),
             source_type="automation", source_id=auto.id, deliver=False,
         )
         backfilled += 1

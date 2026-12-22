@@ -236,7 +236,8 @@ def test_channel_config_masking_and_validation(tmp_path, monkeypatch):
     r = client.put("/api/notifications/channels/telegram", json={
         "target": "123", "secret": TELEGRAM_TOKEN,
         "config": {"api_base": "https://evil.example.com"}}, headers=h)
-    assert r.status_code == 422 and "loopback" in r.text
+    # P51B127-A: plain words, no "loopback" jargon.
+    assert r.status_code == 422 and "this computer" in r.text
     r = client.put("/api/notifications/channels/email", json={
         "target": "not-an-email", "secret": "pw",
         "config": {"host": "smtp.example.com"}}, headers=h)

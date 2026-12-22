@@ -142,14 +142,19 @@ def validate_server_url(server_url: str | None) -> str | None:
     """Return an error message or None when the server URL is valid."""
     url = (server_url or "").strip()
     if not url:
-        return "A Gotify server URL is required."
+        return ("Add your Gotify server address first, then "
+                "save again.")
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https"):
-        return "Server URL must start with http:// or https://."
+        return ("That server address must start with http:// "
+                "or https://. Check it and save again.")
     if not parsed.netloc:
-        return "Server URL must include a host."
+        return ("That server address is missing the server "
+                "name. Check it and save again.")
     if parsed.username or parsed.password:
-        return "Server URL must not embed credentials."
+        return ("That server address has a password inside "
+                "it. Paste the address without a password, "
+                "then save again.")
     return None
 
 
@@ -158,12 +163,16 @@ def validate_events(events: Any) -> str | None:
     if events is None:
         return None
     if not isinstance(events, dict):
-        return "Event toggles must be an object keyed by event type."
+        return ("Those notification choices could not be "
+                "read. Choose them again, then save.")
     for key, value in events.items():
         if key not in EVENT_TYPES:
-            return f"Unknown event type: {key}. Use: {', '.join(EVENT_TYPES)}."
+            return ("One of those notification choices is "
+                    "not available here. Choose from the "
+                    "list shown, then save again.")
         if not isinstance(value, bool):
-            return f"Event toggle {key} must be true or false."
+            return ("Each notification choice must be on "
+                    "or off. Choose again, then save.")
     return None
 
 
@@ -177,24 +186,107 @@ def validate_priority_overrides(raw: Any) -> dict[str, int]:
     if raw is None:
         return {}
     if not isinstance(raw, dict):
-        raise ValueError("priority_overrides must be an object.")
+        raise ValueError(
+            "Those importance choices could not be read. "
+            "Choose them again, then save.")
     out: dict[str, int] = {}
     for key, value in raw.items():
         if key not in EVENT_TYPES:
-            raise ValueError(f"Unknown event type: {key}")
+            raise ValueError(
+                "One of those importance choices is not "
+                "available here. Choose from the list "
+                "shown, then save again.")
         if not isinstance(value, int) or isinstance(value, bool) \
                 or not 0 <= value <= 10:
             raise ValueError(
-                f"Priority for {key} must be an integer from 0 to 10.")
+                "Each importance level must be a whole "
+                "number from 0 to 10. Choose again, "
+                "then save.")
         out[key] = value
     return out
 
 
-def _sanitise_error(text: str | None) -> str | None:
-    """Strip URLs (a Gotify URL carries the token) and cap length."""
-    if not text:
+_DELIVERY_FALLBACK = (
+    "That notification could not be sent. Check this "
+    "channel's settings, then send a test again.")
+
+
+def plain_delivery_error(text: str | None,
+                         http_status: int | None = None) -> str | None:
+    """P51B127-A: one plain sentence for a delivery failure.
+
+    Stored/shown errors used to be the raw transport text
+    (``ConnectError: ... /home/... token=...``, ``HTTP 401``)
+    with only URLs stripped — jargon, paths and non-URL
+    secrets rode into the delivery log and the test reply.
+    An authored plain sentence is preserved; anything else
+    becomes a plain sentence naming the likely fix. Legacy
+    stored rows are plainified on read the same way."""
+    if not text and http_status is None:
         return None
-    return _URL_RE.sub("[redacted-url]", text)[:MAX_ERROR_CHARS] or None
+    if text:
+        from .contracts import plain_failure_message  # noqa: PLC0415
+
+        authored = plain_failure_message(text, "")
+        if authored:
+            return authored
+    if http_status is not None and not (200 <= http_status < 300):
+        if http_status in (401, 403):
+            return ("The other service refused this "
+                    "notification. Check the saved key or "
+                    "password for this channel, then send "
+                    "a test again.")
+        if http_status == 404:
+            return ("The other service could not find that "
+                    "address. Check this channel's address, "
+                    "then send a test again.")
+        if http_status == 429:
+            return ("The other service is asking Sangam to "
+                    "slow down. Wait a few minutes, then "
+                    "send a test again.")
+        if http_status >= 500:
+            return ("The other service had a problem, so "
+                    "this notification was not sent. Try "
+                    "again later.")
+        return _DELIVERY_FALLBACK
+    return _DELIVERY_FALLBACK
+
+
+def plain_transport_error(exc: BaseException) -> str:
+    """Plain sentence for a send failure; raw text never rides.
+
+    Only the exception kind is read (timeout / connection /
+    certificate / sign-in), never its message, which can
+    carry the address, a path or a secret."""
+    name = type(exc).__name__.lower()
+    if "timeout" in name:
+        return ("The other service did not answer in time, "
+                "so this notification was not sent. Check "
+                "the address, then send a test again.")
+    if "ssl" in name or "certificate" in name:
+        return ("Sangam could not make a safe connection "
+                "to the other service, so this notification "
+                "was not sent. Check the address, then send "
+                "a test again.")
+    if "auth" in name:
+        return ("The other service refused the saved "
+                "sign-in for this channel. Check it, then "
+                "send a test again.")
+    if "recipient" in name or "sender" in name:
+        return ("The mail server refused that address, so "
+                "this notification was not sent. Check the "
+                "email addresses, then send a test again.")
+    if "connect" in name or "gaierror" in name or "dns" in name:
+        return ("Sangam could not reach the other service, "
+                "so this notification was not sent. Check "
+                "the address and that the service is "
+                "running, then send a test again.")
+    return _DELIVERY_FALLBACK
+
+
+def _sanitise_error(text: str | None) -> str | None:
+    """Plain stored/shown delivery error (see above)."""
+    return plain_delivery_error(text)
 
 
 # ---------------------------------------------------------------------------
@@ -241,8 +333,9 @@ async def send_gotify_message(  # noqa: PLR0913 — one send is destination + to
     """Send one message to a Gotify server.
 
     Returns ``(http_status, error_summary)``: ``error_summary`` is None
-    on a 2xx response, otherwise the real failure reason (``HTTP 401``,
-    ``ConnectError: ...``) with URLs stripped. Never raises — a
+    on a 2xx response, otherwise one plain sentence naming
+    the likely fix (P51B127-A; raw transport text never
+    rides). Never raises — a
     transport failure is a ``(None, reason)`` return, never an
     exception, so the caller can record it as a failed attempt.
     """
@@ -253,10 +346,11 @@ async def send_gotify_message(  # noqa: PLR0913 — one send is destination + to
             {"title": title, "message": message, "priority": priority},
         )
     except Exception as exc:  # noqa: BLE001 — transport failure is a failed attempt
-        return None, _sanitise_error(f"{type(exc).__name__}: {exc}")
+        return None, plain_transport_error(exc)
     if 200 <= http_status < 300:
         return http_status, None
-    return http_status, f"HTTP {http_status}"
+    return http_status, plain_delivery_error(
+        None, http_status=http_status)
 
 
 # ---------------------------------------------------------------------------
@@ -290,7 +384,7 @@ async def _record_attempt(  # noqa: PLR0913 — one attempt row is user + event 
         priority=priority,
         status=status,
         http_status=http_status,
-        error_summary=error_summary,
+        error_summary=plain_delivery_error(error_summary),
     )
     db.add(attempt)
     await db.flush()
@@ -380,7 +474,10 @@ async def deliver_event(  # noqa: PLR0913 — delivery is identity + event + con
                 priority=priority if priority is not None else channel.priority_for(event_type),
                 status="failed",
                 http_status=None,
-                error_summary="Stored token could not be decrypted.",
+                error_summary=(
+                    "The saved Gotify key could not be read. "
+                    "Paste the key again in Settings, then "
+                    "send a test."),
             )
             return attempt_out(attempt)
         if not token:
@@ -448,6 +545,9 @@ def attempt_out(attempt: GotifyDeliveryAttempt) -> dict:
         "priority": attempt.priority,
         "status": attempt.status,
         "http_status": attempt.http_status,
-        "error_summary": attempt.error_summary,
+        # Legacy rows stored raw transport text; plain on read.
+        "error_summary": plain_delivery_error(
+            attempt.error_summary, http_status=attempt.http_status
+            if attempt.status == "failed" else None),
         "attempted_at": (attempt.attempted_at.isoformat() if attempt.attempted_at else None),
     }

@@ -153,7 +153,10 @@ def test_automation_agent_failure_still_records_notification(tmp_path, monkeypat
     notes, run_audits = asyncio.run(_count_notes("automation.run"))
     assert len(notes) == 1
     assert notes[0].kind == "automation_failed"
-    assert "boom from fixture agent" in notes[0].body
+    # P51B127-A: raw failure detail no longer rides in the
+    # stored notification body; plain next step instead.
+    assert "boom from fixture agent" not in notes[0].body
+    assert "Open the automation" in notes[0].body
     assert len(run_audits) == 1
     assert "ollama::fixture-model (ollama)" in run_audits[0].summary
     _, recorded = asyncio.run(_count_notes("notification.recorded"))
@@ -275,7 +278,7 @@ def test_backfill_pre_batch_automation(tmp_path, monkeypatch):
     assert len(notes) == 1
     assert notes[0].kind == "automation_attention"
     assert notes[0].source_id == auto_id
-    assert "predates notification recording" in notes[0].body
+    assert "no notification was kept" in notes[0].body
 
     r = client.post("/api/notifications/reconcile", headers=h)
     assert r.json()["backfilled"] == 0

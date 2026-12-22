@@ -49,6 +49,7 @@ from .gotify import (
 from .gotify import (
     deliver_event as gotify_deliver_event,
 )
+from .gotify import plain_delivery_error, plain_transport_error
 
 # P40-PERF: tables live in the light notify_models module (startup
 # registration must not compile this module); re-exported
@@ -95,9 +96,9 @@ _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def _sanitise_error(text: str | None) -> str | None:
-    if not text:
-        return None
-    return _URL_RE.sub("[redacted-url]", text)[:MAX_ERROR_CHARS] or None
+    # P51B127-A: plain sentence, never raw transport text
+    # (only URLs were stripped before; paths/secrets rode).
+    return plain_delivery_error(text)
 
 
 def validate_channel(channel: str, target: str, secret: str | None,  # noqa: PLR0911, PLR0912 — one return per invalid shape keeps validation readable
@@ -105,17 +106,23 @@ def validate_channel(channel: str, target: str, secret: str | None,  # noqa: PLR
     """Return an error message or None. ``secret`` is the NEW secret if
     supplied; on update it may be None/empty to keep the stored one."""
     if channel not in CHANNELS:
-        return f"Unknown channel: {channel}. Use: {', '.join(CHANNELS)}."
+        return ("That notification channel is not available "
+                "here. Choose one from the list shown, then "
+                "save again.")
     if config is not None and not isinstance(config, dict):
-        return "Channel config must be an object."
+        return ("Those channel settings could not be read. "
+                "Fill them in again, then save.")
     config = config or {}
     target = (target or "").strip()
     secret = (secret or "").strip()
     if secret_required and not secret and channel not in ("ntfy", "webhook"):
-        return f"A {SECRET_LABELS[channel].lower()} is required to configure {CHANNEL_LABELS[channel]}."
+        return (f"Add the {SECRET_LABELS[channel].lower()} "
+                f"for {CHANNEL_LABELS[channel]} first, "
+                "then save again.")
     if channel == "telegram":
         if not target:
-            return "A Telegram chat id is required."
+            return ("Add the Telegram chat number first, "
+                    "then save again.")
         api_base = str(config.get("api_base") or "").strip()
         if api_base:
             parsed = urlparse(api_base)
@@ -123,29 +130,50 @@ def validate_channel(channel: str, target: str, secret: str | None,  # noqa: PLR
             # point at a loopback stub / self-hosted Bot API server, never
             # an arbitrary host (D-P3-74-2).
             if parsed.hostname not in ("127.0.0.1", "localhost", "::1"):
-                return "Telegram api_base override must be a loopback address."
+                return ("That extra Telegram server address "
+                        "must point to this computer. Check "
+                        "it, or clear it to use Telegram "
+                        "itself, then save again.")
             if parsed.scheme not in ("http", "https") or parsed.username or parsed.password:
-                return "Telegram api_base must be an http(s) URL without credentials."
+                return ("That extra Telegram server address "
+                        "must start with http:// or https:// "
+                        "and have no password inside it. "
+                        "Check it, then save again.")
     elif channel in ("discord", "slack"):
         if secret:
             parsed = urlparse(secret)
             if parsed.scheme not in ("http", "https") or not parsed.netloc:
-                return "Webhook URL must start with http:// or https:// and include a host."
+                return ("That webhook address must start with "
+                        "http:// or https:// and include the "
+                        "server name. Paste it again, then "
+                        "save.")
             if parsed.username or parsed.password:
-                return "Webhook URL must not embed credentials."
+                return ("That webhook address has a password "
+                        "inside it. Paste the address "
+                        "without a password, then save "
+                        "again.")
     elif channel == "ntfy":
         # Own server + topic, opt-in (P7-17): no public default server
         # is ever assumed — the user names their server explicitly.
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", target):
-            return "A topic (1-64 letters, digits, - or _) is required."
+            return ("Add a topic name using 1 to 64 "
+                    "letters, numbers, - or _, then save "
+                    "again.")
         server = str(config.get("server_url") or "").strip()
         if not server:
-            return "Your own server URL is required (no public default is used)."
+            return ("Add your own server address first "
+                    "(Sangam never uses a public one for "
+                    "you), then save again.")
         parsed = urlparse(server)
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
-            return "Server URL must start with http:// or https:// and include a host."
+            return ("That server address must start with "
+                    "http:// or https:// and include the "
+                    "server name. Check it, then save "
+                    "again.")
         if parsed.username or parsed.password:
-            return "Server URL must not embed credentials."
+            return ("That server address has a password "
+                    "inside it. Paste the address without "
+                    "a password, then save again.")
     elif channel == "webhook":
         # P8-EXT-1 event webhook-out (Open WebUI row #51): the owner
         # names an address; Sangam POSTs signed JSON events there.
@@ -153,24 +181,37 @@ def validate_channel(channel: str, target: str, secret: str | None,  # noqa: PLR
         # optional secret only signs, it is never sent.
         parsed = urlparse(target)
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
-            return "Webhook address must start with http:// or https:// and include a host."
+            return ("That webhook address must start with "
+                    "http:// or https:// and include the "
+                    "server name. Paste it again, then "
+                    "save.")
         if parsed.username or parsed.password:
-            return "Webhook address must not embed credentials; use the signing secret instead."
+            return ("That webhook address has a password "
+                    "inside it. Paste the address without "
+                    "a password and use the signing secret "
+                    "box instead, then save again.")
     elif channel == "email":
         if not _EMAIL_RE.match(target):
-            return "A valid recipient email address is required."
+            return ("Add a valid email address to send "
+                    "notifications to, then save again.")
         host = str(config.get("host") or "").strip()
         if not host:
-            return "An SMTP host is required for the email channel."
+            return ("Add your mail server name first, then "
+                    "save again.")
         port = config.get("port", 587)
         if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
-            return "SMTP port must be an integer between 1 and 65535."
+            return ("That mail server port must be a whole "
+                    "number between 1 and 65535. Check it, "
+                    "then save again.")
         sender = str(config.get("from") or "").strip()
         if sender and not _EMAIL_RE.match(sender):
-            return "SMTP from address must be a valid email address."
+            return ("That sending email address does not "
+                    "look right. Check it, then save "
+                    "again.")
         username = config.get("username")
         if username is not None and not isinstance(username, str):
-            return "SMTP username must be a string."
+            return ("That mail sign-in name could not be "
+                    "read. Type it again, then save.")
     return None
 
 
@@ -192,7 +233,9 @@ def channel_out(row: NotifyChannel | None, channel: str) -> dict:
             "config": row.config, "secret_set": bool(row.secret_encrypted),
             "secret_masked": row.secret_masked(), "events": row.events_out(),
             "auto_disabled": bool(row.auto_disabled),
-            "disabled_reason": row.disabled_reason,
+            "disabled_reason": plain_delivery_error(
+                row.disabled_reason) if row.disabled_reason
+            else None,
             "consecutive_failures": row.consecutive_failures or 0}
 
 
@@ -201,7 +244,11 @@ def attempt_out(attempt: NotifyDeliveryAttempt) -> dict:
         "id": attempt.id, "channel": attempt.channel,
         "event_type": attempt.event_type, "title": attempt.title,
         "status": attempt.status, "http_status": attempt.http_status,
-        "error_summary": attempt.error_summary,
+        # Legacy rows stored raw transport text; plain on read.
+        "error_summary": plain_delivery_error(
+            attempt.error_summary,
+            http_status=attempt.http_status
+            if attempt.status == "failed" else None),
         "attempted_at": attempt.attempted_at.isoformat() if attempt.attempted_at else None,
     }
 
@@ -251,9 +298,10 @@ def _smtp_send_default(config: dict, secret: str, target: str,
     if secret and not use_tls and host.strip().lower() not in (
             "localhost", "127.0.0.1", "::1", "[::1]"):
         raise ValueError(
-            "Refusing to send the SMTP password without TLS "
-            "(plaintext) to a non-local mail server. Turn TLS on "
-            "for this email channel.")
+            "Sangam will not send your mail password "
+            "without a safe connection. Turn on the safe "
+            "connection (TLS) for this email channel, "
+            "then send a test again.")
     with smtplib.SMTP(host, port, timeout=TIMEOUT_SECONDS) as smtp:
         if use_tls:
             # FIX9-SEC: smtplib's default context does not verify
@@ -279,9 +327,13 @@ async def send_channel_message(row: NotifyChannel, *, title: str, body: str,  # 
     try:
         secret = row.get_secret()
     except Exception:  # noqa: BLE001
-        return None, "Stored secret could not be decrypted."
+        return None, ("The saved key for this channel "
+                      "could not be read. Paste it again "
+                      "in Settings, then send a test.")
     if not secret and row.channel not in ("email", "ntfy", "webhook"):
-        return None, "Channel secret is missing."
+        return None, ("This channel has no saved key yet. "
+                      "Add it in Settings, then send a "
+                      "test.")
     text = f"{title}\n{body}".strip()
     post = http_post or _http_post
     try:
@@ -302,7 +354,10 @@ async def send_channel_message(row: NotifyChannel, *, title: str, body: str,  # 
             # Bearer header, never in the URL or the delivery log.
             server = str(row.config.get("server_url") or "").rstrip("/")
             if not server or not row.target:
-                return None, "Topic push channel is missing its server or topic."
+                return None, ("This topic-push channel is "
+                              "missing its server or topic. "
+                              "Add both in Settings, then "
+                              "send a test.")
             priority = 5 if event_type in (
                 "run_failed", "agent_needs_input", "backup_failed",
                 "system_alert") else 3
@@ -323,7 +378,9 @@ async def send_channel_message(row: NotifyChannel, *, title: str, body: str,  # 
                      "tags": ["sangam"]})
         elif row.channel == "webhook":
             if not row.target:
-                return None, "Webhook channel is missing its address."
+                return None, ("This webhook channel has no "
+                              "address yet. Add it in "
+                              "Settings, then send a test.")
             payload = {
                 "event": event_type or "notification",
                 "title": title[:500],
@@ -351,12 +408,20 @@ async def send_channel_message(row: NotifyChannel, *, title: str, body: str,  # 
             await asyncio.to_thread(send, row.config, secret, row.target, title, body)
             return None, None
         else:  # pragma: no cover — channel validated on write
-            return None, f"Unknown channel: {row.channel}"
+            return None, ("That notification channel is "
+                          "not available here. Choose one "
+                          "from the list in Settings.")
     except Exception as exc:  # noqa: BLE001 — transport failure is a failed attempt
-        return None, _sanitise_error(f"{type(exc).__name__}: {exc}")
+        # The authored mail-password refusal above is plain
+        # guidance; every other failure is classified by
+        # kind only, raw text never rides.
+        if isinstance(exc, ValueError) and str(exc).startswith(
+                "Sangam will not send your mail password"):
+            return None, str(exc)
+        return None, plain_transport_error(exc)
     if 200 <= status < 300:
         return status, None
-    return status, f"HTTP {status}"
+    return status, plain_delivery_error(None, http_status=status)
 
 
 async def record_attempt(db: Any, *, user_id: str, channel: str, event_type: str,  # noqa: PLR0913 — one attempt row's columns

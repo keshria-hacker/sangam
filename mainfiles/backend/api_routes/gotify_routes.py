@@ -30,6 +30,7 @@ from backend.gotify import (
     send_gotify_message,
     validate_events,
     validate_priority_overrides,
+    plain_delivery_error,
     validate_server_url,
 )
 from fastapi import Depends, HTTPException
@@ -91,7 +92,8 @@ def _channel_out(row: GotifyChannel | None) -> dict:
         "event_groups": {k: list(v) for k, v in EVENT_GROUPS.items()},
         "event_labels": EVENT_LABELS,
         "auto_disabled": bool(row.auto_disabled),
-        "disabled_reason": row.disabled_reason,
+        "disabled_reason": plain_delivery_error(
+            row.disabled_reason) if row.disabled_reason else None,
         "consecutive_failures": row.consecutive_failures or 0,
         "priority_overrides": _overrides_out(row),
     }
@@ -120,8 +122,9 @@ async def put_gotify_settings(
     if row is None:
         if not new_token:
             raise HTTPException(
-                status_code=422, detail="An application token is required to configure Gotify."
-            )
+                status_code=422,
+                detail="Add your Gotify application key "
+                       "first, then save again.")
         row = GotifyChannel(user_id=user.id, server_url=payload.server_url.strip())
         row.set_token(new_token)
         db.add(row)
@@ -170,13 +173,21 @@ async def test_gotify(db: AsyncSession = Depends(get_db), user=Depends(get_curre
     """
     row = await db.get(GotifyChannel, user.id)
     if row is None:
-        raise HTTPException(status_code=404, detail="Gotify is not configured.")
+        raise HTTPException(
+            status_code=404,
+            detail="Gotify is not set up yet. Add your "
+                   "server address and application key "
+                   "above, save, then send a test.")
     try:
         token = row.get_token()
     except Exception:  # noqa: BLE001 — undecryptable token is a failed test
         token = ""
     if not token:
-        raise HTTPException(status_code=409, detail="Gotify token is missing or unreadable.")
+        raise HTTPException(
+            status_code=409,
+            detail="The saved Gotify key is missing or "
+                   "could not be read. Paste it again "
+                   "above, save, then send a test.")
     http_status, error = await send_gotify_message(
         server_url=row.server_url,
         token=token,

@@ -311,7 +311,8 @@ def test_client_401_and_connection_failure_are_honest_failures(tmp_path, monkeyp
         mod.send_gotify_message(server_url=SERVER, token=TOKEN, title="T", message="M")
     )
     assert http_status == 401
-    assert error == "HTTP 401"
+    # P51B127-A: plain sentence, never bare "HTTP 401".
+    assert "saved key" in error and "HTTP" not in error
 
     # A transport failure returns (None, reason) — never raises — and
     # the reason never carries the token-bearing URL.
@@ -326,7 +327,7 @@ def test_client_401_and_connection_failure_are_honest_failures(tmp_path, monkeyp
     assert error is not None
     assert TOKEN not in error
     assert SERVER not in error
-    assert "ConnectionError" in error
+    assert "could not reach" in error  # P51B127-A plain
 
 
 def test_client_applies_ten_second_timeout(tmp_path, monkeypatch):
@@ -513,9 +514,9 @@ def test_delivery_failure_never_breaks_the_in_app_notification(tmp_path, monkeyp
     assert len(rows) == 1
     assert rows[0].status == "failed"
     assert rows[0].http_status is None
-    assert "ConnectionError" in (rows[0].error_summary or "")
+    assert "could not reach" in (rows[0].error_summary or "")
     assert TOKEN not in (rows[0].error_summary or "")
-    # HTTP 401: same shape, with the status code recorded.
+    # 401: same shape, status recorded, plain reason (P51B127-A).
     transport = _StubTransport(status=401)
     _stub(monkeypatch, transport)
     _record("workflow_failed", uid, "wf:2")
@@ -523,7 +524,7 @@ def test_delivery_failure_never_breaks_the_in_app_notification(tmp_path, monkeyp
     assert len(rows) == 2
     assert rows[1].status == "failed"
     assert rows[1].http_status == 401
-    assert rows[1].error_summary == "HTTP 401"
+    assert "saved key" in rows[1].error_summary
     assert len(asyncio.run(_notes(uid))) == 2
 
 
@@ -629,4 +630,6 @@ def test_test_action_success_and_401(tmp_path, monkeypatch):
     _stub(monkeypatch, transport)
     r = client.post("/api/notifications/gotify/test", json={}, headers=h)
     assert r.status_code == 200, r.text
-    assert r.json() == {"ok": False, "http_status": 401, "error": "HTTP 401"}
+    body = r.json()
+    assert body["ok"] is False and body["http_status"] == 401
+    assert "saved key" in body["error"]  # P51B127-A plain

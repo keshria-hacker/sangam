@@ -284,12 +284,16 @@ def validate_prefs(payload: Any) -> dict[str, Any]:
     """Normalise a telling-preferences payload or raise ValueError
     with a plain message. Unknown keys are refused, never stored."""
     if not isinstance(payload, dict):
-        raise ValueError("Telling settings must be an object.")
+        raise ValueError(
+            "Those telling settings could not be read. "
+            "Choose them again, then save.")
     unknown = set(payload) - set(DEFAULT_PREFS)
     if unknown:
-        raise ValueError("Unknown telling setting(s): "
-                         + ", ".join(sorted(str(k) for k in unknown))
-                         + ".")
+        # Never echo the typed names back (P51B127-A).
+        raise ValueError(
+            "One of those telling settings is not "
+            "available here. Choose from the settings "
+            "shown, then save again.")
     prefs: dict[str, Any] = {
         "enabled": DEFAULT_PREFS["enabled"],
         "quiet_start": DEFAULT_PREFS["quiet_start"],
@@ -301,52 +305,70 @@ def validate_prefs(payload: Any) -> dict[str, Any]:
     for key in ("enabled", "speak_urgent"):
         if key in payload:
             if not isinstance(payload[key], bool):
-                raise ValueError(f"{key} must be true or false.")
+                raise ValueError(
+                    "That telling switch must be on or "
+                    "off. Choose again, then save.")
             prefs[key] = payload[key]
     for key in ("quiet_start", "quiet_end"):
         if key in payload:
             value = payload[key]
             parsed = parse_quiet_time(value)
             if value is not None and parsed is None:
-                raise ValueError(f"{key} must be a time like 22:00, or null for no quiet hours.")
+                raise ValueError(
+                    "Quiet hours need a time like 22:00, "
+                    "or leave them empty for no quiet "
+                    "hours. Check the time, then save "
+                    "again.")
             # FIX36-BACKEND: normalise " 7:00 " to "07:00" so
             # equality/storage never depend on spelling.
             prefs[key] = (None if parsed is None else
                           f"{parsed.hour:02d}:{parsed.minute:02d}")
     if (prefs["quiet_start"] is None) != (prefs["quiet_end"] is None):
-        raise ValueError("Set both quiet-hours times, or neither.")
+        raise ValueError(
+            "Set both quiet-hours times, or leave both "
+            "empty, then save again.")
     if prefs["quiet_start"] is not None \
             and prefs["quiet_start"] == prefs["quiet_end"]:
         # FIX4-JARVIS: equal start/end was silently "no quiet hours"
         # here but "quiet hours configured" in the night runner, so
         # default night tasks were held forever. Refuse plainly.
         raise ValueError(
-            "Quiet hours need different start and end times, or "
-            "neither for no quiet hours.")
+            "Quiet hours need different start and end "
+            "times, or leave both empty for no quiet "
+            "hours. Check them, then save again.")
     if "timezone" in payload:
         value = payload["timezone"]
         if not isinstance(value, str) or not value.strip():
-            raise ValueError("timezone must be a timezone name like Asia/Kolkata.")
+            raise ValueError(
+                "Choose a timezone like Asia/Kolkata, "
+                "then save again.")
         try:
             ZoneInfo(value.strip())
         except (ZoneInfoNotFoundError, ValueError):
-            raise ValueError(f"Unknown timezone: {value}.") from None
+            raise ValueError(
+                "That timezone could not be recognised. "
+                "Choose one like Asia/Kolkata, then "
+                "save again.") from None
         prefs["timezone"] = value.strip()
     if "sources" in payload:
         sources = payload["sources"]
         if not isinstance(sources, dict):
-            raise ValueError("sources must be an object of on/off switches.")
+            raise ValueError(
+                "Those telling choices could not be "
+                "read. Choose them again, then save.")
         unknown_sources = set(sources) - set(SOURCES)
         if unknown_sources:
-            # FIX10-CHAT: non-string keys crashed sorted()/join with
-            # TypeError, escaping _prefs_from_blob's salvage.
+            # Never echo the typed names back (P51B127-A;
+            # non-string keys also crashed the old join).
             raise ValueError(
-                "Unknown telling source(s): "
-                + ", ".join(sorted(str(s) for s in unknown_sources))
-                + ".")
+                "One of those telling choices is not "
+                "available here. Choose from the list "
+                "shown, then save again.")
         for source, value in sources.items():
             if not isinstance(value, bool):
-                raise ValueError(f"sources.{source} must be true or false.")
+                raise ValueError(
+                    "Each telling choice must be on or "
+                    "off. Choose again, then save.")
             prefs["sources"][source] = value
     return prefs
 
@@ -416,7 +438,9 @@ async def save_prefs(db: Any, user_id: str, payload: Any) -> dict[str, Any]:
     )
 
     if not isinstance(payload, dict):
-        raise ValueError("Telling settings must be an object.")
+        raise ValueError(
+            "Those telling settings could not be read. "
+            "Choose them again, then save.")
     async with settings_write_lock(user_id):
         pref = await db.get(UserPreference, user_id)
         if pref is None:
@@ -556,9 +580,13 @@ async def tell(  # noqa: PLR0913 — one telling's full identity
     suppressed telling (engine off / source off) creates no row.
     """
     if source not in SOURCES:
-        raise ValueError(f"Unknown telling source: {source}.")
+        raise ValueError(
+            "That kind of telling is not available "
+            "here. Choose one from the list shown.")
     if importance not in IMPORTANCE:
-        raise ValueError(f"Unknown telling importance: {importance}.")
+        raise ValueError(
+            "That importance level is not available "
+            "here. Choose info, needs-you or urgent.")
     if surface not in SURFACES:
         surface = ""
     if prefs is None:
