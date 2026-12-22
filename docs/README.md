@@ -6,7 +6,7 @@ state, and how to run it. This page is the map for everything else.
 Current state in one line: version 1.0.0, 729 Implemented / 4 Partially
 implemented / 0 Not implemented of 733 requirements, Phases 15–50 and
 fix-and-perfect rounds 1–50 complete, Phase 51 in progress (batches
-1–116 merged at `0efc799ff`; batches 1–115 merged at `d0a0b1e8a`; batches 1–114 merged at `fd73398f0`; batches 1–113 merged at `31bcd7742`; batches 1–112 merged at `d0802e031`; batches 1–111 merged at `e97b911ed`; batches 1–110 merged at `96ac47f66`; batches 1–109 merged at `6193601a6`; batches 1–108 merged at `1a7f1dbab`; batches 1–107 merged at `d3372a47f`; batches 1–106 merged at `2224be789`; batches 1–105 merged at `f4a91e535`; batches 1–104 merged at `43819186e`; batches 1–103 merged at `44af66385`; batches 1–102 merged at `5d4e4e79c`; batches 1–101 merged at `80409d213`; batches 1–100 merged at `dca1e77e6`; batches 1–99 merged at `24bbb36f0`; batches 1–98 merged at `bec27168b`; batches 1–97 merged at `756aa264e`; batches 1–96 merged at `643df4018`; batches 1–95 merged at `94b454ebd`; batches 1–94 merged at `682ce6525`; batches 1–93 merged at `bf549b207`; batches 1–92 merged at `2375ee9b1`; batches 1–91 merged at `b1324c4f4`; batches 1–90 merged at `5d52a232d`; batches 1–89 merged at `393004369`; batches 1–88 merged at `ebcfc118a`; batches 1–87 merged at `ea9e06d54`; batches 1–86 merged at `281b83d12`; batches 1–85 merged at `37adf5bd9`; batches 1–84 merged at `fcf347155`; batches 1–83 merged at `51935757c` (final tested ZIP head); batches 1–82 merged at `63fd6ed5e`; batches 1–81 merged at `9cde139c5`; batches 1–80 merged at `435923be9`; batches 1–79 merged at `b7c8160eb`; batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at `f3e50793a`
+1–117 merged at `d3df27855`; batches 1–116 merged at `0efc799ff`; batches 1–115 merged at `d0a0b1e8a`; batches 1–114 merged at `fd73398f0`; batches 1–113 merged at `31bcd7742`; batches 1–112 merged at `d0802e031`; batches 1–111 merged at `e97b911ed`; batches 1–110 merged at `96ac47f66`; batches 1–109 merged at `6193601a6`; batches 1–108 merged at `1a7f1dbab`; batches 1–107 merged at `d3372a47f`; batches 1–106 merged at `2224be789`; batches 1–105 merged at `f4a91e535`; batches 1–104 merged at `43819186e`; batches 1–103 merged at `44af66385`; batches 1–102 merged at `5d4e4e79c`; batches 1–101 merged at `80409d213`; batches 1–100 merged at `dca1e77e6`; batches 1–99 merged at `24bbb36f0`; batches 1–98 merged at `bec27168b`; batches 1–97 merged at `756aa264e`; batches 1–96 merged at `643df4018`; batches 1–95 merged at `94b454ebd`; batches 1–94 merged at `682ce6525`; batches 1–93 merged at `bf549b207`; batches 1–92 merged at `2375ee9b1`; batches 1–91 merged at `b1324c4f4`; batches 1–90 merged at `5d52a232d`; batches 1–89 merged at `393004369`; batches 1–88 merged at `ebcfc118a`; batches 1–87 merged at `ea9e06d54`; batches 1–86 merged at `281b83d12`; batches 1–85 merged at `37adf5bd9`; batches 1–84 merged at `fcf347155`; batches 1–83 merged at `51935757c` (final tested ZIP head); batches 1–82 merged at `63fd6ed5e`; batches 1–81 merged at `9cde139c5`; batches 1–80 merged at `435923be9`; batches 1–79 merged at `b7c8160eb`; batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at `f3e50793a`
 was the delivered ZIP head, desktop hang fix at `7e9753a6`; final
 tested ZIP delivered 2026-12-21 ~21:51 IST, owner testing until
 2026-12-21 22:00 IST then extra time offered, his retest fixes
@@ -16,12 +16,14 @@ proof. Wake word is not shipped.
 
 ## Where every Markdown file lives (structure map, batch 76 audit)
 
-1,072 tracked `.md` files at batch 117-F re-audit
-(2026-12-22, HEAD `0efc799ff`): 0 exact duplicates; the
-5 added since batch 116-F are the five
-`phase51/P51B116-*.md` (A/B/D/F/G) records (planning
-956 → 961); this batch's record makes 1,073.
-Previous audit: 1,067 tracked `.md` files at batch
+1,077 tracked `.md` files at batch 118-F re-audit
+(2026-12-22, HEAD `d3df27855`): 0 exact duplicates; the
+5 added since batch 117-F are the five
+`phase51/P51B117-*.md` (A/C/D/F/G) records (planning
+961 → 966); this batch's record makes 1,078.
+Previous audit: 1,072 tracked `.md` files at batch
+117-F re-audit (HEAD `0efc799ff`, planning
+956 → 961); before that 1,067 tracked `.md` files at batch
 116-F re-audit (HEAD `d0a0b1e8a`, planning
 952 → 956); before that 1,063 tracked `.md` files at batch
 115-F re-audit (HEAD `fd73398f0`, planning
@@ -100,7 +102,7 @@ from this index, not churn.
 |---|---:|---|
 | repo root | 9 | `README.md`, `ARCHITECTURE.md`, `CHANGELOG.md`, `DESIGN.md`, `SECURITY.md`, `AGENTS.md`, `THIRD_PARTY_CREDITS.md`, `THIRD_PARTY_NOTICES.md`, `FIX_LOG.md` (dated fix history) — conventional root docs, heavily linked |
 | `docs/` | 13 | this index, operator/coverage/design-token docs, dated audits kept as history, `connectors/`, `extensions/`, `audit/` |
-| `docs/planning/` | 961 | continuation truth (`RESUME.md`), `HANDOVER.md`, `ALL_GIVEN_LINKS.md` (122), `requirements/` REQ-A…REQ-L, and dated `phase<N>/`, `fix<N>/`, `phase51/` batch records — history is kept, never deleted or renamed to look tidy |
+| `docs/planning/` | 966 | continuation truth (`RESUME.md`), `HANDOVER.md`, `ALL_GIVEN_LINKS.md` (122), `requirements/` REQ-A…REQ-L, and dated `phase<N>/`, `fix<N>/`, `phase51/` batch records — history is kept, never deleted or renamed to look tidy |
 | `integration-program/` | 19 | early integration analysis (history, kept, indexed from the README layout) |
 | `mainfiles/` | 67 | runtime content, not documentation to relocate: skill-pack `SKILL.md` files, team personas, config skills — the app loads these paths |
 | `desktop/`, `scripts/`, `tests/e2e/visual-baselines/` | 3 | colocated READMEs beside the code they describe |

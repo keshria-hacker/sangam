@@ -40,7 +40,7 @@ def analyze_image(data: bytes) -> dict:
     try:
         from PIL import Image
     except ImportError as exc:
-        raise ValueError("Pillow is not installed for image analysis.") from exc
+        raise ValueError("The picture tools are not installed on this computer, so this image cannot be analysed here.") from exc
     try:
         with Image.open(io.BytesIO(data)) as img:
             # FIX7-SEC: declared-pixel cap before load() inflates a
@@ -75,7 +75,7 @@ def analyze_image(data: bytes) -> dict:
     except ValueError:
         raise
     except Exception as exc:  # noqa: BLE001 — undecodable bytes are a caller error
-        raise ValueError(f"Not a readable image: {exc}") from exc
+        raise ValueError("This image is damaged and cannot be opened. Choose the picture again, or a different copy of it.") from exc
     # Luminance stats (stdlib statistics over a downsampled copy so a
     # huge image stays cheap).
 

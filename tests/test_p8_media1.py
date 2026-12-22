@@ -321,7 +321,7 @@ def test_voice_note_keeps_audio_transcript_honest(tmp_path, monkeypatch):
     with patch("backend.api_routes.voice_routes.transcribe",
                side_effect=VoiceError("No STT engine available")):
         r = client.post("/api/voice/notes", headers=h, files={
-            "file": ("note.webm", b"\x1a\x45\xdf\xa3fake", "audio/webm")})
+            "file": ("note.webm", b"\x1aE\xdf\xa3\x8fB\x86\x81\x01B\x82\x84webmB\x87\x81\x02\x18S\x80gfake", "audio/webm")})
     assert r.status_code == 201, r.text
     body = r.json()
     assert body["transcript"] is None
@@ -334,7 +334,7 @@ def test_voice_note_keeps_audio_transcript_honest(tmp_path, monkeypatch):
     with patch("backend.api_routes.voice_routes.transcribe",
                return_value="remember the milk"):
         r = client.post("/api/voice/notes", headers=h, files={
-            "file": ("note.webm", b"\x1a\x45\xdf\xa3fake", "audio/webm")})
+            "file": ("note.webm", b"\x1aE\xdf\xa3\x8fB\x86\x81\x01B\x82\x84webmB\x87\x81\x02\x18S\x80gfake", "audio/webm")})
     assert r.json()["transcript"] == "remember the milk"
 
 

@@ -110,13 +110,13 @@ def upscale(image_bytes: bytes, factor: float = 2.0, engine=None) -> tuple[list[
         resized.save(buf, format="PNG")
     except ImportError as exc:
         raise UnsupportedOp(
-            f"Upscaling is not supported by the {getattr(engine, 'name', 'current')} engine, "
-            "and Pillow is not installed for a local resize."
+            "Making this image bigger is not available on this "
+            "Sangam yet. Nothing was made."
         ) from exc
     except UnsupportedOp:
         raise
     except Exception as exc:  # noqa: BLE001
-        raise UnsupportedOp(f"Pillow could not resize this image for a local upscale: {exc}") from exc
+        raise UnsupportedOp("This image is damaged and cannot be opened. Choose the picture again, or a different copy of it. Nothing was made.") from exc
     return [GeneratedImage(buf.getvalue(), "image/png")], "local resize, not AI upscaling"
 
 
@@ -169,7 +169,7 @@ def outpaint(image_bytes: bytes, prompt: str, mask_bytes: bytes | None = None, e
         try:
             image_bytes, mask_bytes = _border_mask(image_bytes)
         except ImportError as exc:
-            raise UnsupportedOp("Outpaint needs a mask image (PNG), or Pillow installed to build one.") from exc
+            raise UnsupportedOp("Paint a mask picture marking the area to add around, then try again. Nothing was made.") from exc
     return fn(image_bytes, prompt, mask_bytes), "engine edits with border mask"
 
 
@@ -192,7 +192,7 @@ def feather_mask(mask_bytes: bytes, radius: float = 2.0) -> bytes:
     try:
         from PIL import Image, ImageFilter
     except Exception as exc:  # noqa: BLE001
-        raise UnsupportedOp("Pillow is not installed for mask feathering.") from exc
+        raise UnsupportedOp("The picture tools are not installed on this computer, so the mask cannot be softened here. Nothing was made.") from exc
     try:
         opened = Image.open(io.BytesIO(mask_bytes))
         _check_pixel_cap(*opened.size)
@@ -205,7 +205,7 @@ def feather_mask(mask_bytes: bytes, radius: float = 2.0) -> bytes:
     except UnsupportedOp:
         raise
     except Exception as exc:  # noqa: BLE001
-        raise UnsupportedOp(f"Mask is not a readable PNG: {exc}") from exc
+        raise UnsupportedOp("That mask picture could not be read. Paint the mask again, then try once more. Nothing was made.") from exc
 
 
 # ------------------------------------------------------------ Vision batch:
@@ -225,16 +225,16 @@ def _open_image(image_bytes: bytes):
     try:
         from PIL import Image, ImageOps  # noqa: PLC0415 — lazy Pillow
     except Exception as exc:  # noqa: BLE001
-        raise UnsupportedOp("Pillow is not installed for local image editing.") from exc
+        raise UnsupportedOp("The picture tools are not installed on this computer, so this edit cannot be done here. Nothing was made.") from exc
     try:
         img = Image.open(io.BytesIO(image_bytes))
     except Exception as exc:  # noqa: BLE001
-        raise UnsupportedOp(f"Not a readable image: {exc}") from exc
+        raise UnsupportedOp("This image is damaged and cannot be opened. Choose the picture again, or a different copy of it. Nothing was made.") from exc
     _check_pixel_cap(*img.size)
     try:
         img.load()
     except Exception as exc:  # noqa: BLE001
-        raise UnsupportedOp(f"Not a readable image: {exc}") from exc
+        raise UnsupportedOp("This image is damaged and cannot be opened. Choose the picture again, or a different copy of it. Nothing was made.") from exc
     return ImageOps.exif_transpose(img)
 
 
@@ -1410,7 +1410,7 @@ def remove_background(image_bytes: bytes, tolerance: int = 24,
     try:
         from PIL import Image, ImageChops, ImageDraw
     except Exception as exc:  # noqa: BLE001
-        raise UnsupportedOp("Pillow is not installed for local background removal.") from exc
+        raise UnsupportedOp("The picture tools are not installed on this computer, so the background cannot be removed here. Nothing was made.") from exc
     try:
         opened = Image.open(io.BytesIO(image_bytes))
         _check_pixel_cap(*opened.size)
@@ -1419,7 +1419,7 @@ def remove_background(image_bytes: bytes, tolerance: int = 24,
     except UnsupportedOp:
         raise
     except Exception as exc:  # noqa: BLE001
-        raise UnsupportedOp(f"Not a readable image: {exc}") from exc
+        raise UnsupportedOp("This image is damaged and cannot be opened. Choose the picture again, or a different copy of it. Nothing was made.") from exc
     w, h = img.size
     corners = [img.getpixel((0, 0)), img.getpixel((w - 1, 0)),
                img.getpixel((0, h - 1)), img.getpixel((w - 1, h - 1))]
@@ -1476,7 +1476,7 @@ def compare_images(first: bytes, second: bytes) -> dict:
     try:
         from PIL import Image, ImageChops, ImageStat
     except Exception as exc:  # noqa: BLE001
-        raise UnsupportedOp("Pillow is not installed for image compare.") from exc
+        raise UnsupportedOp("The picture tools are not installed on this computer, so these pictures cannot be compared here. Nothing was made.") from exc
     try:
         opened_a = Image.open(io.BytesIO(first))
         _check_pixel_cap(*opened_a.size)
@@ -1488,7 +1488,7 @@ def compare_images(first: bytes, second: bytes) -> dict:
     except UnsupportedOp:
         raise
     except Exception as exc:  # noqa: BLE001
-        raise UnsupportedOp(f"Not a readable image: {exc}") from exc
+        raise UnsupportedOp("This image is damaged and cannot be opened. Choose the picture again, or a different copy of it. Nothing was made.") from exc
     resized = b.size != a.size
     if resized:
         b = b.resize(a.size, Image.LANCZOS)

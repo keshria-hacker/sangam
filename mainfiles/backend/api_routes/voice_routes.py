@@ -90,7 +90,7 @@ from .common import router
 
 def _require_voice() -> None:
     if not is_enabled("voice"):
-        raise HTTPException(status_code=404, detail="Voice is not enabled")
+        raise HTTPException(status_code=404, detail="Voice is turned off in this Sangam. Turn on Voice in Settings, then try again. Nothing was recorded or spoken.")
 
 
 async def _user_local_engine_base_url(db: AsyncSession, user_id: str | None) -> str | None:
@@ -182,11 +182,11 @@ async def test_voice_engine(payload: EngineTestIn, user=Depends(get_current_user
     _require_voice()
     base = normalize_base_url(payload.base_url)
     if base is None:
-        raise HTTPException(status_code=422, detail="base_url must be an http(s) URL with a host")
+        raise HTTPException(status_code=422, detail="That speech-engine address could not be read. Paste the full address your local speech engine gave you, then try again. Nothing was saved.")
     if not is_local_url(base):
         raise HTTPException(
             status_code=422,
-            detail="Only local engine URLs (localhost or a private network address) can be tested.",
+            detail="Only a speech engine on this computer or your own network can be tested here. Check the address, then try again. Nothing was saved.",
         )
     result = await run_in_threadpool(detect_engine, base)
     return {"configured": True, "source": "test", **result}
@@ -300,12 +300,15 @@ async def speech_to_text(
     translation_note — never an invented translation."""
     _require_voice()
     filename = (file.filename or "audio.webm").rsplit("/", 1)[-1]
+    refusal = _audio_kind_refusal(filename)
+    if refusal is not None:
+        raise HTTPException(status_code=422, detail=refusal)
     limit = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
     data = await file.read(limit + 1)
     if len(data) > limit:
-        raise HTTPException(status_code=413, detail="Audio file exceeds size limit")
+        raise HTTPException(status_code=413, detail=f"This recording is too large (over {settings.MAX_UPLOAD_SIZE_MB} MB). Record a shorter one, then try again. Nothing was saved.")
     if not data:
-        raise HTTPException(status_code=400, detail="Empty audio file")
+        raise HTTPException(status_code=400, detail="That recording is empty, so there is nothing to hear. Record it again, then try once more. Nothing was saved.")
     # P8-MEDIA-1: optional ISO language hint ("en", "hi", ...);
     # empty/"auto" means detect. Anything else is a plain 422.
     hint = (language or "").strip().lower()
@@ -313,7 +316,7 @@ async def speech_to_text(
         hint = None
     elif not (2 <= len(hint) <= 5 and hint.replace("-", "").isalpha()):
         raise HTTPException(status_code=422,
-                            detail="language must be an ISO code like 'en' or 'auto'")
+                            detail="That language choice could not be read. Choose a language like English or Hindi, or leave it on automatic, then try again. Nothing was saved.")
     # FIX7-CHAT: validate your-words BEFORE transcribing — parsing
     # after threw the finished transcript away with a 422.
     words = {}
@@ -387,7 +390,7 @@ async def create_voice_note(
     if ext not in mime_by_ext:
         raise HTTPException(
             status_code=422,
-            detail="Voice notes must be webm, wav, mp3, ogg or m4a audio")
+            detail="That kind of file cannot be kept as a voice note. Choose a recording (webm, wav, mp3, ogg or m4a), then try again. Nothing was saved.")
     # FIX15-BACKEND: validate the language hint exactly like STT,
     # and BEFORE saving — an invalid hint used to save the note
     # anyway and pass the junk value to the engine.
@@ -397,10 +400,19 @@ async def create_voice_note(
     elif not (2 <= len(hint) <= 5 and hint.replace("-", "").isalpha()):
         raise HTTPException(
             status_code=422,
-            detail="language must be an ISO code like 'en' or 'auto'")
+            detail="That language choice could not be read. Choose a language like English or Hindi, or leave it on automatic, then try again. Nothing was saved.")
     data = await _read_audio_upload(file)
-    from .media_routes import save_media_file
+    # P51B118-F re-probe: a garbage file renamed .mp3 was kept
+    # as a voice note with success (201) and then failed in
+    # every player — the exact defect media import/upload
+    # already refuse (P51B108-F/P51B109-F). A kept recording
+    # gets the same container check before anything is saved.
+    from .media_routes import _av_damage_message, save_media_file
 
+    damage = await run_in_threadpool(_av_damage_message, data, ext)
+    if damage is not None:
+        raise HTTPException(
+            status_code=422, detail=damage + " Nothing was saved.")
     attachment = save_media_file(data, filename, mime_by_ext[ext],
                                  owner_id=user.id)
     transcript, note = None, None
@@ -414,14 +426,24 @@ async def create_voice_note(
             "transcript": transcript, "note": note}
 
 
+def _audio_kind_refusal(filename: str) -> str | None:
+    """Plain refusal for a file that is not a recording kind."""
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    if ext not in ("webm", "wav", "mp3", "ogg", "m4a", "flac"):
+        return ("That kind of file is not a recording Sangam "
+                "can hear. Choose a recording (webm, wav, mp3, "
+                "ogg or m4a), then try again. Nothing was saved.")
+    return None
+
+
 async def _read_audio_upload(file: UploadFile) -> bytes:
     """Bounded audio upload read shared by the voice-cluster routes."""
     limit = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
     data = await file.read(limit + 1)
     if len(data) > limit:
-        raise HTTPException(status_code=413, detail="Audio file exceeds size limit")
+        raise HTTPException(status_code=413, detail=f"This recording is too large (over {settings.MAX_UPLOAD_SIZE_MB} MB). Record a shorter one, then try again. Nothing was saved.")
     if not data:
-        raise HTTPException(status_code=400, detail="Empty audio file")
+        raise HTTPException(status_code=400, detail="That recording is empty, so there is nothing to hear. Record it again, then try once more. Nothing was saved.")
     return data
 
 
@@ -437,7 +459,12 @@ async def voice_activity_detection(file: UploadFile):
     try:
         return await run_in_threadpool(detect_voice_activity, data)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        # P51B118-F: the parser's own words ("file does not
+        # start with RIFF id") are not a customer message.
+        raise HTTPException(status_code=422, detail=(
+            "That recording could not be read as a wav file. "
+            "Choose the original wav recording, then try "
+            "again. Nothing was saved.")) from exc
 
 
 class SummarizeTextIn(BaseModel):
@@ -663,7 +690,7 @@ async def voice_approval_decision(
         if tray_item.status != "pending":
             raise HTTPException(
                 status_code=409,
-                detail="Approval already decided; decisions apply once")
+                detail="That approval was already decided, so it cannot be decided again. Nothing was changed.")
     else:
         from ..hooks import AgentApproval
         from ..models import AgentRun
@@ -671,11 +698,11 @@ async def voice_approval_decision(
         row = await db.get(AgentApproval, payload.approval_id)
         run = await db.get(AgentRun, row.run_id) if row and row.run_id else None
         if not row or not run or run.user_id != user.id:
-            raise HTTPException(status_code=404, detail="Approval not found")
+            raise HTTPException(status_code=404, detail="That approval could not be found. It may already have been decided. Nothing was changed.")
         if row.status != "pending":
             raise HTTPException(
                 status_code=409,
-                detail=f"Approval already {row.status}; decisions apply once")
+                detail="That approval was already decided, so it cannot be decided again. Nothing was changed.")
         tool, source = row.tool, "inbox"
         args_text = row.args_json or ""
 
@@ -700,7 +727,7 @@ async def voice_approval_decision(
                                 owner_id=user.id, filter_owner=True)
         if not result.get("ok"):
             raise HTTPException(status_code=409, detail=result.get("error")
-                                or "Approval already decided")
+                                or "That approval was already decided, so it cannot be decided again. Nothing was changed.")
         live = True
     else:
         from ..code_agent import resolve_approval
@@ -712,7 +739,7 @@ async def voice_approval_decision(
         if not claimed:
             raise HTTPException(
                 status_code=409,
-                detail="Approval already decided; decisions apply once")
+                detail="That approval was already decided, so it cannot be decided again. Nothing was changed.")
         live = resolve_approval(payload.approval_id, decision,
                                 reason="voice decision", owner_id=user.id)
     try:
@@ -793,10 +820,10 @@ async def voice_ask(  # noqa: PLR0913, PLR0917 — request + db added in P3-9 so
     if tool not in _VOICE_ASK_TOOLS:
         raise HTTPException(
             status_code=422,
-            detail=f"Voice can only run read-only tools: {', '.join(_VOICE_ASK_TOOLS)}.",
+            detail="Voice can only look things up for you here — it cannot change or delete anything. Ask a question instead, then try again.",
         )
     if not 1 <= max_results <= 10:
-        raise HTTPException(status_code=422, detail="max_results must be 1-10.")
+        raise HTTPException(status_code=422, detail="Choose between 1 and 10 results, then try again.")
     data = await _read_audio_upload(file)
     filename = (file.filename or "audio.webm").rsplit("/", 1)[-1]
     try:

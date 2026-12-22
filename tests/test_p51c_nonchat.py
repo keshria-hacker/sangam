@@ -241,7 +241,7 @@ def test_dictation_no_engine_plain_and_note_saved(tmp_path, monkeypatch):
     # A voice note is still saved without a transcript — never lost,
     # never faked.
     note = client.post("/api/voice/notes", headers=h,
-                       files={"file": ("n.webm", b"audio", "audio/webm")})
+                       files={"file": ("n.webm", b"\x1aE\xdf\xa3\x8fB\x86\x81\x01B\x82\x84webmB\x87\x81\x02\x18S\x80gfake", "audio/webm")})
     assert note.status_code == 201, note.text
     assert note.json()["transcript"] is None
     assert note.json()["media"]["id"]

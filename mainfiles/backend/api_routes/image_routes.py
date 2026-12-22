@@ -625,6 +625,34 @@ def _decode_b64(value: str | None, field: str) -> bytes:
         raise HTTPException(status_code=422, detail=f"That picture could not be read. Choose {words} again, then try once more. Nothing was made.") from exc
     if not data:
         raise HTTPException(status_code=422, detail=f"Choose {words} first. Nothing was made.")
+    # P51B118-F re-probe: valid base64 carrying garbage bytes
+    # passed this door, then leaked raw Pillow text ("cannot
+    # identify image file <_io.BytesIO object at 0x...>") from
+    # remove-background/analyze/edit/mask, was masked by the
+    # missing-engine/model state in vary/upscale/describe, and
+    # caption even answered 200 awaiting a model for a damaged
+    # picture. The picture itself is checked here, before any
+    # engine/model state — the import/upload precedent
+    # (P51B108-F). No Pillow here: the decode check stands.
+    too_large = False
+    try:
+        import io as _io  # noqa: PLC0415 — lazy, house shape
+
+        from PIL import Image as _Image  # noqa: PLC0415
+
+        if hasattr(_Image, "open"):
+            with _Image.open(_io.BytesIO(data)) as _im:
+                too_large = _im.width * _im.height > 100_000_000
+                if not too_large:
+                    _im.load()
+    except Exception as exc:  # noqa: BLE001 — one plain verdict
+        raise HTTPException(status_code=422, detail=(
+            f"That picture could not be read. Choose {words} "
+            "again, then try once more. Nothing was made.")) from exc
+    if too_large:
+        raise HTTPException(status_code=422, detail=(
+            "This image is too large to open "
+            "(over 100 megapixels). Nothing was made."))
     return data
 
 

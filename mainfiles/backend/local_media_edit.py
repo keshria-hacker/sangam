@@ -120,17 +120,17 @@ def _num(opts: dict, key: str, default, lo: float, hi: float) -> float:
         value = default
     if isinstance(value, bool) or not isinstance(value, (int, float)) \
             or not math.isfinite(float(value)):
-        raise LocalEditError(f"{key} must be a number.")
+        raise LocalEditError("That edit setting must be a number. Check it, then try again. Nothing was changed.")
     value = float(value)
     if not lo <= value <= hi:
-        raise LocalEditError(f"{key} must be between {lo:g} and {hi:g}.")
+        raise LocalEditError(f"That edit setting must be between {lo:g} and {hi:g}. Check it, then try again. Nothing was changed.")
     return value
 
 
 def _choice(opts: dict, key: str, default: str, allowed: tuple[str, ...]) -> str:
     value = opts.get(key, default)
     if value not in allowed:
-        raise LocalEditError(f"{key} must be one of: {', '.join(allowed)}.")
+        raise LocalEditError("That edit choice is not known here. Choose one of the choices offered, then try again. Nothing was changed.")
     return value
 
 
@@ -147,16 +147,18 @@ def validate_operation(  # noqa: PLR0912 — one branch per operation's options
     meta = OPERATIONS.get(operation)
     if meta is None:
         raise LocalEditError(
-            f"Unknown edit: {operation}. Choose one of: "
-            f"{', '.join(sorted(OPERATIONS))}.")
+            "That edit is not known here. Choose one of the "
+            "edits offered — trim, join, clean up, change the "
+            "speed or volume, or save a picture — then try "
+            "again. Nothing was changed.")
     if not meta["min"] <= input_count <= meta["max"]:
         want = (f"exactly {meta['min']}" if meta["min"] == meta["max"]
                 else f"between {meta['min']} and {meta['max']}")
-        raise LocalEditError(f"{meta['label']} needs {want} file(s); got {input_count}.")
+        raise LocalEditError(f"{meta['label']} needs {want} file(s). Choose the right number of files, then try again. Nothing was changed.")
     opts = dict(options or {})
     unknown = sorted(set(opts) - _ALLOWED_KEYS)
     if unknown:
-        raise LocalEditError(f"Unknown option(s): {', '.join(unknown)}.")
+        raise LocalEditError("One of those edit settings is not known here. Check the settings, then try again. Nothing was changed.")
     out: dict = {}
     if operation in ("video_trim", "audio_trim", "video_to_gif"):
         out["start_s"] = _num(opts, "start_s", 0.0, 0.0, _MAX_SECONDS)
@@ -170,7 +172,7 @@ def validate_operation(  # noqa: PLR0912 — one branch per operation's options
     if operation == "video_trim":
         fast = opts.get("fast", False)
         if not isinstance(fast, bool):
-            raise LocalEditError("fast must be true or false.")
+            raise LocalEditError("Choose whether to use the fast way or not, then try again. Nothing was changed.")
         out["fast"] = fast
     if operation == "video_to_gif":
         out["fps"] = _num(opts, "fps", 12.0, 1.0, 24.0)
@@ -208,7 +210,7 @@ def probe_media(path: str | Path) -> dict:
              "-of", "json", str(path)],
             capture_output=True, text=True, timeout=60, check=False, **no_window_kwargs())
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise LocalEditError(f"Could not read this file: {exc}") from exc
+        raise LocalEditError("This file could not be read as audio or video. Choose the original file, then try again. Nothing was changed.") from exc
     if proc.returncode != 0:
         raise LocalEditError("This file could not be read as audio or video.")
     try:

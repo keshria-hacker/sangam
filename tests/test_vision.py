@@ -137,7 +137,7 @@ def test_analyze_image_grayscale_has_no_colour():
 
 
 def test_analyze_image_rejects_non_image_bytes():
-    with pytest.raises(ValueError, match="readable image"):
+    with pytest.raises(ValueError, match="damaged and cannot be opened"):
         analyze_image(b"this is not an image")
     with pytest.raises(ValueError):
         analyze_image(b"")
