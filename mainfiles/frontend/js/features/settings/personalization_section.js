@@ -389,6 +389,11 @@ export async function renderPersonalizationSection(container) {
   q('[data-p-export]').addEventListener('click', async (ev) => {
     if (ev.currentTarget.disabled) return;
     ev.currentTarget.disabled = true;
+    const out = q('[data-p-data-out]');
+    // P51B105-D: plain states — a successful download used to say
+    // nothing (and leave any old error standing), so the owner
+    // could not tell whether the file was saved.
+    out.textContent = 'Preparing your download…';
     try {
       const res = await apiFetch('/user/data-export');
       if (!res.ok) throw new Error(plainApiMessage(res.status));
@@ -398,29 +403,64 @@ export async function renderPersonalizationSection(container) {
       a.download = 'sangam-my-data.json';
       a.click();
       URL.revokeObjectURL(a.href);
-    } catch (err) { q('[data-p-data-out]').textContent = err.message; }
-    finally { ev.currentTarget.disabled = false; }
+      out.textContent = 'Downloaded sangam-my-data.json — your settings and chats, '
+        + 'with no passwords or provider keys. Keep it somewhere safe.';
+    } catch (err) {
+      out.textContent = `Download failed: ${err.message} Nothing was downloaded.`;
+    } finally { ev.currentTarget.disabled = false; }
   });
+  let importingData = false;
   q('[data-p-import]').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     // Reset at once so re-picking the same file fires change again.
     e.target.value = '';
     const out = q('[data-p-data-out]');
-    if (!file) return;
+    if (!file || importingData) return;
+    // P51B105-D: read and check the file BEFORE asking to replace
+    // anything. A wrong file (theme, chat export, not JSON) used
+    // to be confirmed first, then either fail with a raw parser
+    // message or "succeed" with “Restored: nothing”.
+    const notMyData = 'That file is not a Sangam my-data file. Choose the '
+      + 'sangam-my-data.json file you downloaded here. Nothing was changed.';
+    if (!file.size || file.size > 32 * 1024 * 1024) {
+      out.textContent = 'Choose a my-data file up to 32 MB. Nothing was changed.';
+      return;
+    }
+    let parsed = null;
+    try { parsed = JSON.parse(await file.text()); } catch { parsed = null; }
+    const settings = (parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      && (parsed.format === undefined || parsed.format === 'sangam-my-data')
+      && parsed.settings && typeof parsed.settings === 'object'
+      && !Array.isArray(parsed.settings)) ? parsed.settings : null;
+    if (!settings) { out.textContent = notMyData; return; }
+    const count = Object.keys(settings).length;
+    if (!count) {
+      out.textContent = 'That file has no settings to restore. Nothing was changed.';
+      return;
+    }
     // Import replaces current settings — ask first, plainly.
     const ok = await showConfirmDialog({
       title: 'Import this file?',
-      message: `Replace your current settings with the ones in “${file.name}”? Settings in the file overwrite yours; chats are not changed.`,
+      message: `Replace your current settings with the ${count} setting${count === 1 ? '' : 's'} in “${file.name}”? Settings in the file overwrite yours; chats are not changed.`,
       confirmLabel: 'Replace my settings', danger: false,
     });
     if (!ok) { out.textContent = 'Import cancelled. Nothing was changed.'; return; }
+    importingData = true;
+    out.textContent = 'Restoring your settings…';
     try {
-      const parsed = JSON.parse(await file.text());
-      const res = await apiPost('/user/data-import', { settings: parsed.settings || {} });
+      const res = await apiPost('/user/data-import', { settings });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(plainApiMessage(res.status, body.detail));
-      out.textContent = `Restored: ${body.applied.join(', ') || 'nothing'}`
-        + (body.skipped?.length ? `. Skipped (not importable): ${body.skipped.join(', ')}` : '');
-    } catch (err) { out.textContent = `Import failed: ${err.message}`; }
+      const applied = Array.isArray(body.applied) ? body.applied : [];
+      const skipped = Array.isArray(body.skipped) ? body.skipped : [];
+      out.textContent = applied.length
+        ? `Restored ${applied.length} setting${applied.length === 1 ? '' : 's'}: ${applied.join(', ')}`
+          + (skipped.length ? `. Skipped (not importable here): ${skipped.join(', ')}` : '')
+        : 'Nothing was restored — none of the settings in that file can be '
+          + 'imported here. Your current settings are unchanged.'
+          + (skipped.length ? ` Skipped: ${skipped.join(', ')}` : '');
+    } catch (err) {
+      out.textContent = `Import failed: ${err.message}`;
+    } finally { importingData = false; }
   });
 }

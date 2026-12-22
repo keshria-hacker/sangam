@@ -160,8 +160,11 @@ def verify_backup_folder(folder: Path) -> tuple[bool, str]:  # noqa: PLR0912 —
         return False, "manifest.json is too large to be a Sangam manifest."
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (ValueError, OSError, RecursionError) as exc:
-        return False, f"manifest.json is unreadable: {exc}"
+    except (ValueError, OSError, RecursionError):
+        # P51B105-D: plain state — the raw JSON/OS error text told
+        # the owner nothing about what to do.
+        return False, ("manifest.json could not be read — this backup "
+                       "folder is damaged or incomplete. Run a new backup.")
     if not isinstance(manifest, dict):
         return False, "manifest.json is not a Sangam backup manifest."
     if manifest.get(MANIFEST_MARKER) != 1:
@@ -217,10 +220,11 @@ def verify_backup_folder(folder: Path) -> tuple[bool, str]:  # noqa: PLR0912 —
                     t for t in set(counts) | set(expected)
                     if counts.get(t) != expected.get(t))
                 problems.append(f"row counts differ for: {', '.join(differing)}")
-        except (sqlite3.Error, OSError) as exc:
+        except (sqlite3.Error, OSError):
             # P13-STRESS: disk-full copying the snapshot to scratch is
             # a verify failure to report, not an exception to raise.
-            problems.append(f"restored DB could not be verified: {exc}")
+            problems.append("the restored database could not be checked — "
+                            "this backup may be damaged; run a new backup")
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
     else:
@@ -399,6 +403,34 @@ def create_backup(*, destination: Path, retention: int = DEFAULT_RETENTION,
             "error": None if ok else f"Restore verification failed: {detail}"}
 
 
+def plain_backup_error(exc: Exception) -> str:
+    """P51B105-D: the failure text the owner reads (status line,
+    recent-backups list, notification) in plain words. It used to be
+    ``f"{type(exc).__name__}: {exc}"`` — "FileExistsError: [Errno 17]
+    File exists: ..." for the common mistake of picking a file as
+    the destination folder."""
+    if isinstance(exc, ValueError):
+        # create_backup's own refusals are already plain sentences.
+        return str(exc)[:1000]
+    if isinstance(exc, (FileExistsError, NotADirectoryError)):
+        return ("That destination is a file, not a folder. Choose a "
+                "folder for backups and try again — nothing was backed up.")
+    if isinstance(exc, PermissionError):
+        return ("Sangam cannot write to that folder (permission refused). "
+                "Choose another folder, or allow writing there, and try "
+                "again — nothing was backed up.")
+    if isinstance(exc, FileNotFoundError):
+        return ("That destination folder could not be found or created. "
+                "Check the path and try again — nothing was backed up.")
+    if isinstance(exc, OSError) and exc.errno == 28:  # ENOSPC
+        return ("There is not enough free space for this backup. Free "
+                "some space or choose another folder and try again — "
+                "nothing was backed up.")
+    return ("Sangam could not write the backup there. Check the folder "
+            "exists, has free space, and can be written to, then try "
+            "again — nothing was backed up.")
+
+
 async def run_backup(db: Any, *, user_id: str, automation_id: str | None = None,
                      config: dict | None = None) -> dict:
     """Record + execute one backup. Caller records the notification
@@ -421,7 +453,7 @@ async def run_backup(db: Any, *, user_id: str, automation_id: str | None = None,
     except Exception as exc:  # noqa: BLE001 — recorded as a failed backup
         result = {"ok": False, "path": None, "destination": destination,
                   "verified": False, "verify_detail": None, "size_bytes": 0,
-                  "pruned_count": 0, "error": f"{type(exc).__name__}: {exc}"[:1000]}
+                  "pruned_count": 0, "error": plain_backup_error(exc)}
     row.status = "succeeded" if result["ok"] else "failed"
     row.path = result.get("path")
     row.verified = bool(result.get("verified"))

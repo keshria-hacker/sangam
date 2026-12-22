@@ -1507,10 +1507,32 @@ export async function renderBackupsSection(container) {
   const body = wrap.querySelector('[data-backups-body]');
   const status = wrap.querySelector('[data-backups-status]');
   let data = null;
-  try { data = await (await apiFetch('/backups?limit=10')).json(); } catch { data = null; }
+  let loadError = '';
+  try { data = await (await apiFetch('/backups?limit=10')).json(); }
+  catch (error) { loadError = error.message || ''; }
   if (!wrap.isConnected) return;
-  if (!data || !Array.isArray(data.backups)) { body.innerHTML = '<p class="settings-hint">Could not load backups.</p>'; return; }
+  if (!data || !Array.isArray(data.backups)) {
+    // P51B105-D: plain error + retry (DESIGN.md), not a dead end
+    // that silently swallowed why loading failed.
+    body.innerHTML = `<p class="settings-hint">Could not load backups${loadError ? `: ${escapeHtml(loadError)}` : '.'} Your backups are not changed.</p>
+      <div class="qp-actions"><button class="btn-secondary btn-sm" type="button" data-backups-retry>Try again</button></div>`;
+    body.querySelector('[data-backups-retry]')?.addEventListener('click', async () => {
+      wrap.remove();
+      await renderBackupsSection(container);
+    });
+    return;
+  }
   const fmtSize = (n) => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+  // P51B105-D: plain list states — no raw "succeeded", no ISO
+  // timestamp, no "1 KB · not verified" for a failed backup that
+  // saved nothing.
+  const statusLabel = (b) => b.status === 'succeeded' ? 'Backup complete'
+    : b.status === 'running' ? 'Backing up…' : 'Backup failed';
+  const fmtWhen = (iso) => {
+    const when = iso ? new Date(iso) : null;
+    return when && !Number.isNaN(when.getTime())
+      ? when.toLocaleString() : (iso || '');
+  };
   body.innerHTML = `
     <div class="provider-status-row"><label>Destination folder
       <input type="text" class="provider-key-input" data-backup-destination autocomplete="off"
@@ -1520,21 +1542,30 @@ export async function renderBackupsSection(container) {
     <div class="qp-actions"><button class="btn-primary btn-sm" type="button" data-backup-run>Back up now</button></div>
     <h4>Recent backups</h4>
     ${data.backups.length ? `<ul>${data.backups.map((b) => `<li>
-      <strong>${escapeHtml(b.status)}</strong>${b.verified ? ' · restore verified' : ' · not verified'}
-      · ${escapeHtml(fmtSize(b.size_bytes || 0))} · <span class="settings-hint">${escapeHtml(b.created_at || '')}</span>
+      <strong>${escapeHtml(statusLabel(b))}</strong>${b.status === 'succeeded' ? (b.verified ? ' · restore verified' : ' · restore not checked') : ''}
+      ${b.size_bytes ? `· ${escapeHtml(fmtSize(b.size_bytes))}` : ''} · <span class="settings-hint">${escapeHtml(fmtWhen(b.created_at))}</span>
       ${b.path ? `<br><span style="font-family:var(--font-mono);">${escapeHtml(b.path)}</span>` : ''}
       ${b.error ? `<br>${escapeHtml(b.error)}` : ''}
       ${b.path ? ` <button class="btn-secondary btn-sm" type="button" data-backup-verify="${escapeHtml(b.id)}">Verify restore</button>` : ''}
-    </li>`).join('')}</ul>` : '<p class="settings-hint">No backups yet.</p>'}`;
+    </li>`).join('')}</ul>` : '<p class="settings-hint">No backups yet. Use “Back up now” above to save your first copy.</p>'}`;
   body.querySelector('[data-backup-run]')?.addEventListener('click', async (event) => {
-    event.currentTarget.disabled = true;
+    const runButton = event.currentTarget;
+    const retentionInput = body.querySelector('[data-backup-retention]');
+    const retention = Number(retentionInput.value);
+    if (!Number.isInteger(retention) || retention < 1 || retention > 100) {
+      // Plain, in the label's own words, before anything runs.
+      status.textContent = '“Keep newest” must be a whole number from 1 to 100. Nothing was backed up.';
+      retentionInput.focus();
+      return;
+    }
+    runButton.disabled = true;
     status.textContent = 'Backing up and verifying the restore…';
     try {
       const response = await apiFetch('/backups/run', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           destination: body.querySelector('[data-backup-destination]').value.trim(),
-          retention: Number(body.querySelector('[data-backup-retention]').value || 7),
+          retention,
           verify: true,
         }),
       });
@@ -1547,15 +1578,27 @@ export async function renderBackupsSection(container) {
       await renderBackupsSection(container);
       const freshStatus = container.querySelector('[data-backups-status]');
       if (freshStatus) freshStatus.textContent = message;
-    } catch (error) { if (wrap.isConnected) status.textContent = `Backup failed: ${error.message}`; }
+    } catch (error) {
+      // P51B105-D: a failed run used to leave “Back up now”
+      // disabled forever — no retry without leaving Settings.
+      if (wrap.isConnected) {
+        status.textContent = `Backup failed: ${error.message} You can try again.`;
+        runButton.disabled = false;
+      }
+    }
   });
   for (const button of body.querySelectorAll('[data-backup-verify]')) {
     button.addEventListener('click', async () => {
+      if (button.disabled) return;
+      button.disabled = true;
       status.textContent = 'Verifying restore into a scratch folder…';
       try {
         const d = await (await apiPost(`/backups/${encodeURIComponent(button.dataset.backupVerify)}/verify`, {})).json();
-        if (wrap.isConnected) status.textContent = d.ok ? `Restore verified. ${d.detail}` : `Verification failed: ${d.detail}`;
+        if (wrap.isConnected) status.textContent = d.ok
+          ? `Restore verified. ${d.detail || ''}`.trim()
+          : `Verification failed: ${d.detail || 'Sangam did not say why. Run a new backup.'}`;
       } catch (error) { if (wrap.isConnected) status.textContent = `Verification failed: ${error.message}`; }
+      finally { if (wrap.isConnected) button.disabled = false; }
     });
   }
 }
