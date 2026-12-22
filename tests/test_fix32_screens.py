@@ -81,7 +81,10 @@ def test_disabled_controls_name_their_reason():
 def test_search_inputs_meet_target_size():
     assert "min-height:40px;}\n@media (pointer:coarse){.tab-picker-search input,.palette-input-wrap input{min-height:44px;}}" in STYLE
     assert ".palette-input-wrap input{\n  flex:1; min-width:0; background:transparent; border:none; outline:none; font-size:var(--text-base); color:var(--text-primary); min-height:40px;\n}" in STYLE
-    assert ".palette-modes button{min-height:40px;}" in STYLE
+    # P51B124-G: selector strengthened in P51B112-C to beat
+    # .btn-sm 36px; phone width raises it to 44px.
+    assert ".palette-modes button.btn-sm{min-height:40px;}" in STYLE
+    assert ".palette-modes button.btn-sm{min-height:44px;}" in STYLE
     tabs = _read("js/features/tabs/tabs.js")
     assert 'data-picker-search-input enterkeyhint="search" autocapitalize="none" spellcheck="false"' in tabs
 
