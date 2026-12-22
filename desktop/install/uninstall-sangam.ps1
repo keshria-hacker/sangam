@@ -38,6 +38,13 @@
 # folder sitting where a shortcut belongs is left alone
 # instead of being deleted with everything in it; and the log
 # never writes through a link or folder at the log path.
+# P51B101-D audit added: a missing/relative TEMP no longer
+# blocks uninstalling (the temp folder falls back by itself,
+# like the installer), your data is deleted only after the
+# program files are gone (a locked program file then leaves
+# data whole for a retry), the failure message knows whether
+# data was really deleted, and the Done message admits when
+# a WARNING above left something for you to remove yourself.
 # P51B86-D audit added: the %TEMP% self-copy is cleaned up by
 # the parent after the child finishes (and a missing child
 # exit code is a failure, never a stale success), a Sangam
@@ -52,6 +59,15 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $script:Stage = "before anything was removed"
+# Set only when a data item is really removed, so the failure
+# message never claims data was kept after it was deleted
+# (the stage text alone moves on to shortcuts afterwards).
+$script:DataDeleted = $false
+# WARNING lines that left something behind (a folder where a
+# shortcut belongs, other files in the set-aside folder, an
+# empty folder that would not go): the Done message admits
+# them instead of claiming a clean uninstall.
+$script:WarningsLeft = 0
 
 function Wait-BeforeClose {
     if ($Quiet) { return }
@@ -65,7 +81,7 @@ function Wait-BeforeClose {
 
 # Plain failure for a broken environment, before any path is
 # built from a missing variable.
-foreach ($EnvName in @("LOCALAPPDATA", "APPDATA", "TEMP")) {
+foreach ($EnvName in @("LOCALAPPDATA", "APPDATA")) {
     $EnvValue = [Environment]::GetEnvironmentVariable($EnvName)
     if ([string]::IsNullOrWhiteSpace($EnvValue) -or
         -not [System.IO.Path]::IsPathRooted($EnvValue)) {
@@ -95,7 +111,20 @@ if (-not [string]::IsNullOrWhiteSpace($DesktopDir)) {
 }
 $UninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sangam"
 $DataItems = @("SangamData", ".env")
-$LogPath = Join-Path $env:TEMP "sangam-uninstall.log"
+# GetTempPath, not $env:TEMP: TEMP missing or relative used
+# to fail the whole uninstall before anything was removed,
+# even though Windows can always name a temp folder itself.
+# The log and the self-copy below both live there.
+$TempBase = ""
+try { $TempBase = [System.IO.Path]::GetTempPath() } catch { }
+if ([string]::IsNullOrWhiteSpace($TempBase) -or
+    -not [System.IO.Path]::IsPathRooted($TempBase)) {
+    # A relative TEMP can come back from GetTempPath as-is;
+    # the standard per-user temp folder is the fallback.
+    $TempBase = Join-Path $env:LOCALAPPDATA "Temp"
+    try { [void][System.IO.Directory]::CreateDirectory($TempBase) } catch { }
+}
+$LogPath = Join-Path $TempBase "sangam-uninstall.log"
 
 $LogLines = New-Object System.Collections.Generic.List[string]
 function Write-Log([string]$Message) {
@@ -199,17 +228,17 @@ if (-not $FromTemp -and (Test-WithinDir $PSScriptRoot $InstallDir)) {
         # A fresh folder every run: a fixed %TEMP% name could be
         # overwritten by a second uninstall while this one is
         # still running from it.
-        $TempDir = Join-Path $env:TEMP ("sangam-uninstall-" +
+        $TempDir = Join-Path $TempBase ("sangam-uninstall-" +
             [Guid]::NewGuid().ToString("N"))
         [void][System.IO.Directory]::CreateDirectory($TempDir)
         $TempCopy = Join-Path $TempDir "uninstall-sangam.ps1"
         Copy-Item -LiteralPath $PSCommandPath -Destination $TempCopy -Force
         if (-not (Test-Path -LiteralPath $TempCopy)) {
-            throw "the copy in $env:TEMP did not arrive"
+            throw "the copy in $TempBase did not arrive"
         }
     } catch {
-        Write-Host "UNINSTALL FAILED: the uninstaller could not copy itself to your %TEMP% folder ($($_.Exception.Message))."
-        Write-Host "Nothing was removed. Free some space in %TEMP%, or run uninstall-sangam.bat from the Sangam folder's desktop\install instead."
+        Write-Host "UNINSTALL FAILED: the uninstaller could not copy itself to your temp folder $TempBase ($($_.Exception.Message))."
+        Write-Host "Nothing was removed. Free some space in $TempBase, or run uninstall-sangam.bat from the Sangam folder's desktop\install instead."
         Wait-BeforeClose
         exit 1
     }
@@ -381,20 +410,39 @@ try {
         if ($RemoveData) {
             $script:Stage = "while removing the program and your data"
         }
+        # Two passes, program first and your data last (second
+        # pass below): deleting data mixed in with the program
+        # meant one locked program file could fail the
+        # uninstall after your data was already gone. Now a
+        # locked program file stops the uninstall with your
+        # data still whole and the Settings entry still there
+        # for a retry.
         foreach ($Child in (Get-ChildItem -LiteralPath $InstallDir -Force)) {
-            if (-not $RemoveData -and ($DataItems -contains $Child.Name)) {
-                continue
-            }
+            if ($DataItems -contains $Child.Name) { continue }
             Remove-TreeItem $Child.FullName
             $DidSomething = $true
             $RemovedChildren += 1
         }
         $Leftovers = @(Get-ChildItem -LiteralPath $InstallDir -Force |
-            Where-Object { $RemoveData -or ($DataItems -notcontains $_.Name) })
+            Where-Object { $DataItems -notcontains $_.Name })
         if ($Leftovers.Count -gt 0) {
             $Names = ($Leftovers | Select-Object -First 5 |
                 ForEach-Object { $_.Name }) -join ", "
-            throw "some files could not be removed ($Names). Close Sangam and any program using those files, wait a moment for antivirus, then uninstall again from Windows Settings -> Apps"
+            throw "some program files could not be removed ($Names), so your data was not deleted. Close Sangam and any program using those files, wait a moment for antivirus, then uninstall again from Windows Settings -> Apps"
+        }
+        if ($RemoveData) {
+            foreach ($Item in $DataPresent) {
+                # Before, not after: a locked file halfway
+                # through the tree means some data is already
+                # deleted, and the failure message must say so.
+                $script:DataDeleted = $true
+                Remove-TreeItem (Join-Path $InstallDir $Item)
+                if (Test-Path -LiteralPath (Join-Path $InstallDir $Item)) {
+                    throw "your data item $Item could not be removed from $InstallDir. Close any program using those files, then uninstall again from Windows Settings -> Apps"
+                }
+                $DidSomething = $true
+                $RemovedChildren += 1
+            }
         }
         if ($RemoveData) {
             if ($RemovedChildren -gt 0) {
@@ -434,6 +482,7 @@ try {
             if (-not (Test-Path -LiteralPath $InstallDir)) {
                 $DidSomething = $true
             } else {
+                $script:WarningsLeft += 1
                 Write-Log "WARNING: the empty folder $InstallDir could not be removed. You can delete it yourself."
             }
         }
@@ -449,6 +498,7 @@ try {
     if ($RemoveData -and (Test-Path -LiteralPath $PreserveDir)) {
         $script:Stage = "while removing the program and your data"
         foreach ($Item in $PreserveDataPresent) {
+            $script:DataDeleted = $true
             Remove-TreeItem (Join-Path $PreserveDir $Item)
             if (Test-Path -LiteralPath (Join-Path $PreserveDir $Item)) {
                 throw "the set-aside data item $Item could not be removed from $PreserveDir. Close any program using those files, then uninstall again from Windows Settings -> Apps"
@@ -461,6 +511,7 @@ try {
         if (@(Get-ChildItem -LiteralPath $PreserveDir -Force).Count -eq 0) {
             try { Remove-TreeItem $PreserveDir } catch { }
         } else {
+            $script:WarningsLeft += 1
             Write-Log "WARNING: other files were left in $PreserveDir - they are not Sangam data, so they were not deleted."
         }
     }
@@ -475,6 +526,7 @@ try {
                 # not Sangam's to delete with everything in it
                 # (the installer likewise refuses/warns). A
                 # link is removed link-only below.
+                $script:WarningsLeft += 1
                 Write-Log "WARNING: $Shortcut is a folder, so it was left as it is. Delete that folder yourself if you do not need it."
                 continue
             }
@@ -500,7 +552,11 @@ try {
     }
 
     Write-Log ""
-    if ($DidSomething) {
+    if ($script:WarningsLeft -gt 0) {
+        Write-Log "Done. Sangam is uninstalled for your user, but read"
+        Write-Log "the WARNING lines above: something was left for you"
+        Write-Log "to remove yourself."
+    } elseif ($DidSomething) {
         Write-Log "Done. Sangam is uninstalled for your user."
     } else {
         Write-Log "Done. Sangam was already uninstalled for your user; nothing needed removing."
@@ -512,7 +568,7 @@ try {
 } catch {
     Write-Log ""
     Write-Log "UNINSTALL FAILED: $($_.Exception.Message)"
-    if ($RemoveData -and $script:Stage -like "*your data*") {
+    if ($script:DataDeleted) {
         Write-Log "This happened $script:Stage, so some of your data"
         Write-Log "may already be deleted. Check $InstallDir and"
         Write-Log "your backups."
@@ -528,7 +584,7 @@ try {
     if (-not $script:LockRefused) {
         # On a lock refusal the other uninstaller owns the log
         # file; do not overwrite it from this window.
-        Write-Log "Send sangam-uninstall.log from your %TEMP% folder if"
+        Write-Log "Send sangam-uninstall.log from your temp folder $TempBase if"
         Write-Log "you need help."
         Save-Log
     }

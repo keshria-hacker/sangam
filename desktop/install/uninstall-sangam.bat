@@ -39,7 +39,12 @@ rem can kill the window before the result is shown. So when run
 rem from the install folder, copy this .bat and its .ps1 to
 rem %TEMP% first and continue from there.
 if defined SANGAM_UNINSTALL_FROM_TEMP goto :run
+rem A missing TEMP must not leave this .bat running from the
+rem folder being deleted: fall back to the standard per-user
+rem temp folder, like the .ps1 does.
+if not defined TEMP if defined LOCALAPPDATA set "TEMP=%LOCALAPPDATA%\Temp"
 if not defined TEMP goto :run
+if not exist "%TEMP%" mkdir "%TEMP%" 2>nul
 if not defined LOCALAPPDATA goto :run
 if /I not "%~dp0"=="%LOCALAPPDATA%\Programs\Sangam\" goto :run
 rem A fresh folder every run, so a second uninstall cannot
@@ -79,7 +84,8 @@ set "RC=%ERRORLEVEL%"
 
 echo.
 if "%RC%"=="0" (
-  echo Done. Sangam is uninstalled for your user.
+  echo Done. The message above says exactly what was removed
+  echo and what data was kept.
 ) else (
   echo UNINSTALL FAILED. The exact error is in
   echo sangam-uninstall.log in your %%TEMP%% folder - send that

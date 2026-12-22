@@ -156,7 +156,7 @@ def test_clear_and_uninstall_never_silently_leave_files():
     # program files (install) or leave files behind while
     # claiming success (uninstall).
     assert "old program files could not be removed" in INSTALL_PS1
-    assert "some files could not be removed" in UNINSTALL_PS1
+    assert "some program files could not be removed" in UNINSTALL_PS1
     for script in (INSTALL_PS1, UNINSTALL_PS1):
         assert "Remove-Item -Recurse -Force -ErrorAction SilentlyContinue" \
             not in script
@@ -169,7 +169,7 @@ def test_clear_and_uninstall_never_silently_leave_files():
 def test_uninstall_removes_program_before_registration():
     # If program files cannot be removed, the Settings entry
     # must still exist so the user can retry from Settings.
-    _before(UNINSTALL_PS1, "some files could not be removed",
+    _before(UNINSTALL_PS1, "some program files could not be removed",
             "Removed the Settings -> Apps entry")
     _before(UNINSTALL_PS1, "Removed the program",
             "Removed shortcut")
@@ -267,10 +267,12 @@ def test_errors_are_plain_and_stage_honest():
     assert "may already be deleted" in UNINSTALL_PS1
     # The uninstall .bat no longer blanket-claims data safety.
     assert "UNINSTALL FAILED. Your data was not deleted" not in UNINSTALL_BAT
-    # Log has a timestamp and a %TEMP% fallback on install.
+    # Log has a timestamp and a temp fallback on install
+    # (GetTempPath since P51B101-D: a missing/relative TEMP
+    # falls back by itself instead of being skipped).
     assert "yyyy-MM-dd HH:mm:ss" in INSTALL_PS1
     assert "yyyy-MM-dd HH:mm:ss" in UNINSTALL_PS1
-    assert "$Candidates += $env:TEMP" in INSTALL_PS1
+    assert "$Candidates += $TempCandidate" in INSTALL_PS1
 
 
 def test_scripts_stay_ascii():
