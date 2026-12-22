@@ -322,8 +322,16 @@ artifacts side panel reserves Close split's row so it never covers
 the panel's own controls, Escape never closes it while typing (and
 returns focus to the tab from panel, Close, or divider), a cancelled
 divider drag ends, the phone sheet makes the pane under it inert,
-and the divider announces its % share (P51B114-C); verify in a
-real browser at desktop and mobile widths, empty and data-filled.
+and the divider announces its % share (P51B114-C); welcome/auth
+(P51B117-C) — a second reset in one visit is a live form again
+(fields enabled, submit shown, no stale success), a wrong
+authentication code marks and focuses the code field alone, Copy
+code's label always restores, Back to sign-in focuses the next
+field needed, the artwork caption is spoken once, and the profile
+popup survives resize/scroll repositioning but closes truthfully
+(aria-expanded and focus agreeing) across the sidebar breakpoint;
+verify in a real browser at desktop and mobile widths, empty and
+data-filled.
 
 Do not: add sidebar destinations; copy another product's look, name,
 or branding; use gradients/glow/glass as decoration; hide actions

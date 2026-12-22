@@ -305,10 +305,14 @@ function positionProfilePopup() {
   const gap = 8;
   const viewportPad = 10;
 
-  // Show momentarily to measure actual height (no paint flicker — synchronous JS)
+  // Show momentarily to measure actual height (no paint flicker — synchronous JS).
+  // P51B117-C: preserve an already-open popup — resize/scroll
+  // repositioning removed 'show', leaving aria-expanded=true, the
+  // trap registered, and focus dropped to <body>.
+  const wasShown = popup.classList.contains('show');
   popup.classList.add('show');
   const popupH = popup.offsetHeight;
-  popup.classList.remove('show');
+  if (!wasShown) popup.classList.remove('show');
 
   // Default: position above the profile section
   let top = rect.top - popupH - gap;
@@ -650,7 +654,8 @@ async function submitAuthForm(event) {
   const password = elements.authPassword.value;
 
   clearAuthError(elements.authError,
-    [elements.authUsername, elements.authPassword, elements.authConfirmPassword]);
+    [elements.authUsername, elements.authPassword, elements.authConfirmPassword,
+     elements.authTotp]);
 
   if (registering && password !== elements.authConfirmPassword.value) {
     showAuthError(elements.authError,
@@ -718,7 +723,10 @@ async function submitAuthForm(event) {
     // A weak-password error also marked the (fine) username
     // aria-invalid; "Invalid username or password" names both.
     const msg = err.message || '';
-    const fields = /username or password/i.test(msg)
+    const fields = /authentication code|totp|recovery code/i.test(msg)
+      && !elements.authTotpWrap?.classList.contains('hidden')
+      ? [elements.authTotp]
+      : /username or password/i.test(msg)
       ? [elements.authUsername, elements.authPassword]
       : /password/i.test(msg) ? [elements.authPassword]
       : /username/i.test(msg) ? [elements.authUsername]
@@ -738,6 +746,14 @@ async function submitAuthForm(event) {
 function showLoginForm() {
   elements.authForm.classList.remove('hidden');
   _welcomeFlow?.showSignin();
+  // P51B117-C: Back landed on the already-filled username; the next
+  // word needed is the password (empty username still lands there).
+  if (!_resetDone && elements.authUsername.value.trim()) {
+    elements.authPassword.focus();
+  }
+  clearAuthError(elements.authResetError,
+    [elements.authResetToken, elements.authResetPassword,
+     elements.authResetConfirm]);
   if (_resetDone) {
     // P51B108-C: the old (wrong) password sat in the sign-in field
     // after a successful reset — typing the new one appended to it
@@ -863,13 +879,22 @@ export function initAuth() {
     }
   });
 
-  // Copy reset token
+  // Copy reset token. P51B117-C: a second click captured the
+  // transient label as the "original" and restored to it forever
+  // ("Selected — long-press to copy" stuck). One timer, fixed label.
+  let copyTimer;
+  const copyLabel = elements.authCopyToken?.innerHTML;
+  const flashCopy = (html, ms) => {
+    elements.authCopyToken.innerHTML = html;
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => {
+      elements.authCopyToken.innerHTML = copyLabel;
+    }, ms);
+  };
   elements.authCopyToken?.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(elements.authTokenText.textContent);
-      const original = elements.authCopyToken.innerHTML;
-      elements.authCopyToken.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i> Copied!';
-      setTimeout(() => { elements.authCopyToken.innerHTML = original; }, 2000);
+      flashCopy('<i class="fa-solid fa-check" aria-hidden="true"></i> Copied!', 2000);
     } catch {
       // Fallback: select the text
       const range = document.createRange();
@@ -877,12 +902,10 @@ export function initAuth() {
       const sel = window.getSelection();
       sel?.removeAllRanges();
       sel?.addRange(range);
-      const original = elements.authCopyToken.innerHTML;
       // P51B108-C: on a phone (LAN http has no clipboard API)
       // there is no Ctrl+C — say the gesture that exists there.
-      elements.authCopyToken.innerHTML = window.matchMedia?.('(pointer: coarse)').matches
-        ? 'Selected — long-press to copy' : 'Selected — press Ctrl+C';
-      setTimeout(() => { elements.authCopyToken.innerHTML = original; }, 2500);
+      flashCopy(window.matchMedia?.('(pointer: coarse)').matches
+        ? 'Selected — long-press to copy' : 'Selected — press Ctrl+C', 2500);
     }
   });
 
@@ -894,7 +917,16 @@ export function initAuth() {
     elements.authResetToken.value = elements.authTokenText.textContent;
     elements.authResetPassword.value = '';
     elements.authResetConfirm.value = '';
-    elements.authResetError.classList.add('hidden');
+    // P51B117-C: a finished reset disabled every field and hid the
+    // submit; a second reset in the same visit was a dead form
+    // (focus <body>, stale success text). Re-arm it whole.
+    for (const el of [elements.authResetToken, elements.authResetPassword,
+        elements.authResetConfirm]) el.disabled = false;
+    elements.authResetSubmit.classList.remove('hidden');
+    clearAuthError(elements.authResetError,
+      [elements.authResetToken, elements.authResetPassword,
+       elements.authResetConfirm]);
+    elements.authResetSuccess.textContent = '';
     elements.authResetSuccess.classList.add('hidden');
     elements.authResetPassword.focus();
   });

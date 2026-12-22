@@ -220,7 +220,9 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
     // pulled the 960 painting (151 KB) into a 92vw frame.
     img.srcset = artworkSrcset(artSrc, window.innerWidth <= 480 ? [480, 768] : [480, 768, 960]);
     img.sizes = '(max-width: 720px) 92vw, 520px';
-    img.alt = t(WELCOME_ART_CAPTION_KEY);
+    // P51B117-C: the figcaption already names the artwork; the same
+    // words as alt made screen readers say it twice.
+    img.alt = '';
     img.className = 'auth-welcome-painting';
     img.addEventListener('error', () => img.remove(), { once: true });
     frameEl.prepend(img);
