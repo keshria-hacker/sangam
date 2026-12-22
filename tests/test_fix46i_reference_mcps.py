@@ -55,7 +55,17 @@ def test_anti_slop_design_law_holds():
         if path.suffix != ".css":
             continue
         low = text.lower()
-        assert "background-clip:text" not in low.replace(" ", ""), path
+        compact = low.replace(" ", "")
+        # SLOP-08 waiver (scripts/design-slop-waivers.json): the
+        # token-derived Thinking headline shimmer is a deliberate
+        # live-status signal, not decorative gradient text. Only
+        # that one waived rule is exempt; any other gradient
+        # text still fails.
+        compact = re.sub(
+            r"background-size:200%100%;-webkit-background-clip:text;"
+            r"\s*background-clip:text;color:transparent;",
+            "", compact, count=1)
+        assert "background-clip:text" not in compact, path
         for grad in re.findall(r"linear-gradient\([^)]*\)", low):
             assert not re.search(
                 r"#(7c3aed|8b5cf6|6366f1|4f46e5|a855f7)|purple|indigo"

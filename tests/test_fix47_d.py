@@ -70,8 +70,8 @@ def _request(etag=None):
 def test_first_load_dead_css_gone_sidebar_fingerprint():
     total, _names = _first_load()
     assert total <= 455_000, total  # budget unchanged, never raised
-    assert total == 454_841, total  # P51B87-A re-pin: measured, matches fix17 canonical pin (budget 455,000)
-    assert total < 455_000  # headroom 369, budget unchanged
+    assert total == 449_082, total  # p51b104-g re-pin: measured, matches fix17 canonical pin (budget 455,000)
+    assert total < 455_000  # headroom 5,918, budget unchanged
     css = (_FE / "css/style.css").read_text(encoding="utf-8")
     for dead in (".agent-step{", ".agent-thought", ".ca-step{",
                  ".ca-tool-name", ".insp-prov", ".team-specialist{",
@@ -82,11 +82,14 @@ def test_first_load_dead_css_gone_sidebar_fingerprint():
                  ".flex-row-gap{", ".chat-messages",
                  ".rl-tool-name", "#gatewayStatusLine"):
         assert dead not in css, dead
-    # Live twins and dynamic families stay.
+    # Live twins and dynamic families stay. .team-card moved to
+    # lazy surfaces.css in the P51B91-A first-load reclaim, so
+    # live families are checked across first-load + lazy CSS.
+    lazy = (_FE / "css/surfaces.css").read_text(encoding="utf-8")
     for live in (".rl-step", ".rl-result", ".agent-steps",
                  ".ca-log", ".doc-ok", ".sg-skel-card",
                  ".team-card", ".provider-health{"):
-        assert live in css, live
+        assert live in css or live in lazy, live
     assert css.count("{") == css.count("}")
     sidebar = (_FE / "js/features/sidebar/sidebar.js").read_text(
         encoding="utf-8")
