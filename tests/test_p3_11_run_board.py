@@ -747,7 +747,8 @@ def test_code_agent_run_gate_validation(tmp_path, monkeypatch):
     r = client.post("/api/code-agent/run", headers=headers, json={
         **base, "lifecycle": True, "approval_gates": ["nope"]})
     assert r.status_code == 422, r.text
-    assert "nope" in r.text
+    # P51B59-B plain words: no echo of the bad stage name.
+    assert "Those approval stages are not supported" in r.text
 
 
 def test_finish_run_denied_status(tmp_path, monkeypatch):

@@ -435,8 +435,25 @@ def test_source_delete_leaves_insight_and_transform_provenance_intact(client, mo
         assert r.status_code == 200, r.text
         transforms = r.json()["transforms"]
         assert len(transforms) == 1
-        assert transforms[0]["source_ids"] == [source_id]
+        # FIX34-D light list omits prompt/source_ids; the stored
+        # provenance row itself must still carry the pointer intact.
+        assert "source_ids" not in transforms[0]
         assert transforms[0]["output"] == "TRANSFORM-OUTPUT-XYZ"
+
+        async def _stored_source_ids():
+            import json
+
+            from sqlalchemy import select
+
+            from backend.models import NotebookTransform
+            async with AsyncSessionLocal() as db:
+                row = (await db.execute(
+                    select(NotebookTransform)
+                    .where(NotebookTransform.id == transforms[0]["id"])
+                )).scalar_one()
+                return json.loads(row.source_ids or "[]")
+
+        assert asyncio.run(_stored_source_ids()) == [source_id]
         r = client.get(f"/api/notebooks/{nb_id}/insights", headers=h_alice)
         assert r.status_code == 200, r.text
         insights = r.json()["insights"]
