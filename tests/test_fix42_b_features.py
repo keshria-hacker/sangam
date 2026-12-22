@@ -20,6 +20,8 @@ if str(ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(ROOT / "mainfiles"))
 
 CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text()
+JOIN_JS = (ROOT / "mainfiles/frontend/js/features/chat"
+           / "continuation_join.js").read_text()  # P51B118-A lazy split
 INSTANT_JS = (ROOT / "mainfiles/frontend/js/features/chat"
               / "instant_commands.js").read_text()
 STREAM = (ROOT / "mainfiles/backend/api_routes"
@@ -90,7 +92,7 @@ def test_join_continuation_prose_glues_mid_sentence():
         "```python\nx = 1\n", "```python\ny = 2\n```")
     assert joined == "```python\nx = 1\ny = 2\n```"
     # Frontend mirrors the saved join (display == history).
-    assert "export function joinContinuation" in CHAT
+    assert "export function joinContinuation" in JOIN_JS
     assert "joinContinuation(resumeResponse.content, collected)" in CHAT
 
 

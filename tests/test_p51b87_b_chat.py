@@ -28,6 +28,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text(
     encoding="utf-8")
+JOIN_JS = (ROOT / "mainfiles/frontend/js/features/chat"
+           / "continuation_join.js").read_text(encoding="utf-8")  # P51B118-A
 
 
 def _parse(text):
@@ -137,8 +139,8 @@ def test_js_continue_join_matches_backend():
         ("Items:", "- one\n- two"), ("Hello wor", "world again"),
         ("abc", "def"),
     ]
-    start = CHAT.index("export function joinContinuation")
-    fn = CHAT[start:CHAT.index("\nexport ", start + 10)]
+    start = JOIN_JS.index("export function joinContinuation")
+    fn = JOIN_JS[start:]
     fn = fn.replace("export function", "function", 1)
     script = (fn + "\nconsole.log(JSON.stringify("
               + json.dumps(cases)

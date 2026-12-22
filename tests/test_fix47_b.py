@@ -37,6 +37,8 @@ INSTANT_JS = (ROOT / "mainfiles/frontend/js/features/chat"
               / "instant_commands.js").read_text()
 CHAT_JS = (ROOT / "mainfiles/frontend/js/features/chat"
            / "chat.js").read_text()
+JOIN_JS = (ROOT / "mainfiles/frontend/js/features/chat"
+           / "continuation_join.js").read_text()  # P51B118-A lazy split
 
 
 def _parse(text):
@@ -213,7 +215,7 @@ def test_continuation_restarts47():
     # Pinned: a whole shared word is never eaten.
     assert join_continuation("very", "very good") == \
         "veryvery good"
-    assert "export function joinContinuation" in CHAT_JS
+    assert "export function joinContinuation" in JOIN_JS
 
 
 # ------------------------------------------------------------- code
