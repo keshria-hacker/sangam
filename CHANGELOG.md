@@ -1,5 +1,6 @@
 # Sangam changelog
 
+- P51B97: REQ-A re-audit complete, first-open fixes, verification chunk5; B/D/F blocked.
 - P51B96: REQ-A chunk2, Hinglish chat/voice twins, sheet 3D refs, verification chunk4; C/D blocked.
 - P51B95: REQ-A re-audit + robots.txt, theme Current honesty, old .env upgrade safety, ODS quoted sheets, verification; B blocked.
 - P51B94: config copy-paste, settings search plain words, no black console windows, sheet intersection/union, verification; B blocked.

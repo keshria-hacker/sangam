@@ -1,3 +1,6 @@
+## Phase 51 batch 97 (2026-12-22, perfect existing, deadline today after 21:00 IST, no push/ZIP)
+A REQ-A re-audit COMPLETE final 35 rows (#96 loading.io have->partial; have 16/partial 78/flagged+partial 7/missing 2/not-required 2, dated rows 0, #97 names still owed) + BibTeX escaping fixed; C first-open probe 33/33 x2, language repaint/stale auth error/banner focus fixed, draft/Thinking/transparent verified; G chunk5 133/7 fixed rerun 141/0 incl weekly-recap tie defect, 302 lane files remain. B/D/F BLOCKED awaiting owner yes. Seam 15 passed, first-load 452,866/455,000. Counts 729/4/0. Records P51B97-A/C/G.md.
+
 ## Phase 51 batch 96 (2026-12-22, perfect existing, deadline today after 21:00 IST, no push/ZIP)
 A REQ-A re-audit 26 rows all stand (35 dated remain) + benchmark-note false cap message fixed; B Hinglish money/split/reminder/convert twins + sau dictation wrong-answer fixed, 21+97 tests; F sheet 3D refs SUM(Jan:Mar!A1) backend+JS+ODS/XLSX LibreOffice-verified, docs 969 MD, tabs 368 journeys 14/14; G chunk4 141/4 fixed rerun 145/0 incl real label-in-name defect, 322 lane files remain. C first-open UI + D build-script audit BLOCKED awaiting owner yes. Seam 25 passed. Counts 729/4/0. Records P51B96-A/B/F/G.md.
 
