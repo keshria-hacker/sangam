@@ -196,7 +196,8 @@ def validate_workflow_trigger(trigger: Any) -> str | None:
     app form), so they need no trigger value of their own.
     """
     if not isinstance(trigger, str) or not trigger.strip():
-        return "Trigger must be manual, a schedule, or event:<kind>."
+        return ("Choose when this workflow starts: by hand, on a "
+                "schedule, or when something happens.")
     value = trigger.strip()
     if value == "manual":
         return None
@@ -204,8 +205,9 @@ def validate_workflow_trigger(trigger: Any) -> str | None:
         kind = value[len("event:"):]
         if kind in EVENT_TRIGGER_KINDS:
             return None
-        return (f"Unknown event trigger: {kind}. Use one of: "
-                + ", ".join(f"event:{k}" for k in EVENT_TRIGGER_KINDS))
+        return ("That starting event is not one Sangam knows. "
+                "Choose a new email, a calendar event, a file "
+                "change, or a chat message.")
     from .automations import validate_automation
 
     return validate_automation(value, "agent")
@@ -247,24 +249,27 @@ def _coerce_skill_output(node_id: str, value: Any, output_type: str) -> Any:
                 as_float = float(stripped)
             except (TypeError, ValueError) as exc:
                 raise WorkflowError(
-                    f"skill node {node_id}: output {text!r} is not an integer") from exc
+                    f"Step '{node_id}' was meant to give a whole number, but "
+                    "what it gave was not one.") from exc
             if not as_float.is_integer():
                 raise WorkflowError(
-                    f"skill node {node_id}: output {text!r} is not an integer") from None
+                    f"Step '{node_id}' was meant to give a whole number, but "
+                    "what it gave was not one.") from None
             return int(as_float)
     if output_type == "number":
         try:
             number = float(stripped)
         except (TypeError, ValueError) as exc:
             raise WorkflowError(
-                f"skill node {node_id}: output {text!r} is not a number") from exc
+                f"Step '{node_id}' was meant to give a number, but what "
+                    "it gave was not one.") from exc
         # P23-AUTO-AGENT: "nan"/"inf"/"1e999" coerced to non-finite
         # numbers that compare silently and cannot be stored as
         # JSON in run history — the node fails honestly instead.
         if not math.isfinite(number):
             raise WorkflowError(
-                f"skill node {node_id}: output {text!r} is not a "
-                "finite number")
+                f"Step '{node_id}' was meant to give an ordinary "
+                "number, but what it gave was not one.")
         return number
     if output_type == "boolean":
         lowered = stripped.lower()
@@ -273,19 +278,25 @@ def _coerce_skill_output(node_id: str, value: Any, output_type: str) -> Any:
         if lowered in ("false", "0", "no"):
             return False
         raise WorkflowError(
-            f"skill node {node_id}: output {text!r} is not a boolean")
+            f"Step '{node_id}' was meant to give yes or no, but "
+                    "what it gave was neither.")
     if output_type in ("object", "array"):
         try:
             parsed = json.loads(stripped)
         except (ValueError, TypeError) as exc:
             raise WorkflowError(
-                f"skill node {node_id}: output is not valid JSON: {exc}") from exc
+                f"Step '{node_id}' was meant to give structured data, "
+                    "but what it gave could not be read.") from exc
         want = dict if output_type == "object" else list
         if not isinstance(parsed, want):
             raise WorkflowError(
-                f"skill node {node_id}: output is not a JSON {output_type}")
+                f"Step '{node_id}' gave structured data in the wrong "
+                    "shape for what this step promised.")
         return parsed
-    raise WorkflowError(f"skill node {node_id}: unknown output_type {output_type!r}")
+    raise WorkflowError(
+        f"Step '{node_id}' promises a kind of result Sangam "
+        "does not know. Choose text, a number, yes or no, or "
+        "structured data.")
 # Tool node allowlist: read-only tools only. Write/execute tools are
 # excluded from workflows by design — a non-interactive run must never
 # silently write files or run shell commands.
@@ -373,66 +384,67 @@ def validate_definition(definition: dict) -> list[str]:
     self-edge, or a cycle.
     """
     if not isinstance(definition, dict):
-        raise WorkflowError("definition must be an object")
+        raise WorkflowError("This workflow could not be read. Open it in the builder and save it again.")
     definition = _expanded(definition)
     nodes = definition.get("nodes")
     if not isinstance(nodes, list) or not nodes:
-        raise WorkflowError("definition.nodes must be a non-empty list")
+        raise WorkflowError("Add at least one step, then save the workflow again.")
     if len(nodes) > MAX_NODES:
-        raise WorkflowError(f"a workflow may have at most {MAX_NODES} steps")
+        raise WorkflowError(f"A workflow can have at most {MAX_NODES} steps. Split it into smaller workflows.")
     settings_block = definition.get("settings")
     if settings_block is not None:
         if not isinstance(settings_block, dict):
-            raise WorkflowError("definition.settings must be an object")
+            raise WorkflowError("The workflow settings could not be read. Open the workflow and save it again.")
         cap = settings_block.get("max_runs_per_day")
         if cap is not None and (not isinstance(cap, int)
                                 or isinstance(cap, bool)
                                 or not 1 <= cap <= 10_000):
             raise WorkflowError(
-                "settings.max_runs_per_day must be an integer 1..10000")
+                "The daily run limit must be a whole number from 1 to 10,000.")
     edges = definition.get("edges", [])
     if not isinstance(edges, list):
-        raise WorkflowError("definition.edges must be a list")
+        raise WorkflowError("The connections between steps could not be read. Open the workflow and save it again.")
     if len(edges) > 5_000:
-        raise WorkflowError("a workflow may have at most 5000 wires")
+        raise WorkflowError("A workflow can have at most 5,000 connections between steps.")
     seen: set[str] = set()
     by_id: dict[str, dict] = {}
     for node in nodes:
         if not isinstance(node, dict) or not isinstance(node.get("id"), str) or not node["id"].strip():
-            raise WorkflowError("every node needs a non-empty string id")
+            raise WorkflowError("Every step needs a name. Name the unnamed step, then save again.")
         if node["id"] in seen:
-            raise WorkflowError(f"duplicate node id: {node['id']}")
+            raise WorkflowError(f"Two steps are both named '{node['id']}'. Give each step its own name.")
         if not isinstance(node.get("type"), str) or node["type"] not in NODE_TYPES:
-            raise WorkflowError(f"unknown node type: {node.get('type')!r}")
+            raise WorkflowError(f"Step '{node['id']}' is a kind of step Sangam does not know. Replace it with a step from the list.")
         config = node.get("config", {})
         if not isinstance(config, dict):
-            raise WorkflowError(f"node {node['id']}: config must be an object")
+            raise WorkflowError(f"The settings for step '{node['id']}' could not be read. Open that step and save it again.")
         retries = node.get("retries", 0)
         if not isinstance(retries, int) or isinstance(retries, bool) \
                 or not 0 <= retries <= MAX_RETRIES:
-            raise WorkflowError(f"node {node['id']}: retries must be 0..{MAX_RETRIES}")
+            raise WorkflowError(f"Step '{node['id']}' can try again at most {MAX_RETRIES} times. Choose a number from 0 to {MAX_RETRIES}.")
         retry_delay = node.get("retry_delay_seconds")
         if retry_delay is not None and (
                 not isinstance(retry_delay, (int, float))
                 or isinstance(retry_delay, bool)
                 or not 0 <= retry_delay <= 60):
             raise WorkflowError(
-                f"node {node['id']}: retry_delay_seconds must be 0..60 "
-                "(the first wait; each retry waits twice as long)")
+                f"Step '{node['id']}' must wait between 0 and 60 "
+                "seconds before trying again (each later try "
+                "waits twice as long).")
         timeout = node.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS)
         if not isinstance(timeout, (int, float)) \
                 or isinstance(timeout, bool) or not 1 <= timeout <= 300:
-            raise WorkflowError(f"node {node['id']}: timeout_seconds must be 1..300")
+            raise WorkflowError(f"Step '{node['id']}' must be given between 1 and 300 seconds to finish.")
         # P9-AUTO: what happens when this step fails after retries.
         if node.get("on_error", "stop") not in ("stop", "continue", "branch"):
             raise WorkflowError(
-                f"node {node['id']}: on_error must be 'stop', 'continue' "
-                "or 'branch' (branch: run the steps wired with "
-                "on='error' and keep the flow going)")
+                f"For step '{node['id']}', choose what happens if it "
+                "fails: stop the workflow, carry on anyway, or "
+                "follow the failure path.")
         if node["type"] == "transform" and (
             not isinstance(config.get("op"), str) or config["op"] not in TRANSFORM_OPS
         ):
-            raise WorkflowError(f"node {node['id']}: transform op must be one of {sorted(TRANSFORM_OPS)}")
+            raise WorkflowError(f"Step '{node['id']}' can make text upper case, lower case, reversed, trimmed, or title case. Choose one of those.")
         _validate_new_node(node)
         seen.add(node["id"])
         by_id[node["id"]] = node
@@ -440,15 +452,16 @@ def validate_definition(definition: dict) -> list[str]:
     outgoing: dict[str, list[str]] = {nid: [] for nid in seen}
     for edge in edges:
         if not isinstance(edge, dict) or not all(isinstance(edge.get(key), str) for key in ("from", "to")):
-            raise WorkflowError("every edge needs 'from' and 'to'")
+            raise WorkflowError("Every connection must join two steps. Remove the incomplete connection, then save again.")
         if edge["from"] not in seen or edge["to"] not in seen:
-            raise WorkflowError(f"edge references unknown node: {edge}")
+            raise WorkflowError("A connection points to a step that is no longer there. Remove that connection, then save again.")
         if edge["from"] == edge["to"]:
-            raise WorkflowError(f"self-edge on node {edge['from']}")
+            raise WorkflowError(f"Step '{edge['from']}' is connected to itself. Remove that connection, then save again.")
         if edge.get("on") is not None and edge["on"] not in EDGE_ON:
             raise WorkflowError(
-                "edge 'on' must be 'success' or 'error' "
-                "(leave it out for a normal wire)")
+                "A connection can follow success or failure. "
+                "Choose one of those, or leave it as a normal "
+                "connection.")
         outgoing[edge["from"]].append(edge["to"])
         indegree[edge["to"]] += 1
     # Kahn's algorithm; leftover indegree > 0 means a cycle.
@@ -462,7 +475,7 @@ def validate_definition(definition: dict) -> list[str]:
             if indegree[nxt] == 0:
                 queue.append(nxt)
     if len(order) != len(seen):
-        raise WorkflowError("definition contains a cycle")
+        raise WorkflowError("These steps loop back on themselves, so the workflow would never finish. Remove one connection in the loop.")
     return order
 
 
@@ -568,21 +581,21 @@ def _validate_new_node(node: dict) -> None:
     """Per-type config validation for Batch 3 node types."""
     ntype, config, nid = node["type"], node.get("config") or {}, node["id"]
     if ntype == "llm" and not config.get("prompt"):
-        raise WorkflowError(f"node {nid}: llm needs config.prompt")
+        raise WorkflowError(f"Step '{nid}' needs a prompt telling the model what to do.")
     if ntype == "agent" and not config.get("team"):
-        raise WorkflowError(f"node {nid}: agent needs config.team (a team id)")
+        raise WorkflowError(f"Step '{nid}' needs an agent team to run.")
     if ntype == "tool" and (not isinstance(config.get("tool"), str) or config["tool"] not in TOOL_NODE_TOOLS):
-        raise WorkflowError(f"node {nid}: tool must be one of {sorted(TOOL_NODE_TOOLS)}")
+        raise WorkflowError(f"Step '{nid}' can search the web or map the code. Choose one of those.")
     if ntype == "code" and not config.get("expression"):
-        raise WorkflowError(f"node {nid}: code needs config.expression")
+        raise WorkflowError(f"Step '{nid}' needs the calculation it should work out.")
     if ntype == "condition":
         if not isinstance(config.get("op"), str) or config["op"] not in CONDITION_OPS:
-            raise WorkflowError(f"node {nid}: condition op must be one of {sorted(CONDITION_OPS)}")
+            raise WorkflowError(f"Step '{nid}' needs a comparison Sangam knows, such as equal to, greater than, or contains.")
         if "left" not in config or "right" not in config:
-            raise WorkflowError(f"node {nid}: condition needs left and right")
+            raise WorkflowError(f"Step '{nid}' needs both things it should compare.")
     if ntype == "loop":
         if not config.get("items") or not config.get("item_template"):
-            raise WorkflowError(f"node {nid}: loop needs items and item_template")
+            raise WorkflowError(f"Step '{nid}' needs the list to go through and what to do with each item.")
         # Default stays generous: long loops are an established shape
         # (they yield to the event loop); max_items is the author's
         # own tighter guard when they want one.
@@ -590,23 +603,23 @@ def _validate_new_node(node: dict) -> None:
         if not isinstance(max_items, int) or isinstance(max_items, bool) \
                 or not 1 <= max_items <= 5_000_000:
             raise WorkflowError(
-                f"node {nid}: loop max_items must be 1..5000000")
+                f"Step '{nid}' can go through at most 5,000,000 items.")
     if ntype == "crawl":
         if not config.get("url"):
-            raise WorkflowError(f"node {nid}: crawl needs config.url")
+            raise WorkflowError(f"Step '{nid}' needs the web address to start from.")
         try:
             max_pages = int(config.get("max_pages", 5))
             max_depth = int(config.get("max_depth", 1))
         except (TypeError, ValueError, OverflowError) as exc:
-            raise WorkflowError(f"node {nid}: crawl limits must be integers") from exc
+            raise WorkflowError(f"Step '{nid}' needs whole numbers for how many pages to visit and how deep to go.") from exc
         if not 1 <= max_pages <= 20:
-            raise WorkflowError(f"node {nid}: crawl max_pages must be 1..20")
+            raise WorkflowError(f"Step '{nid}' can visit between 1 and 20 pages.")
         if not 0 <= max_depth <= 2:
-            raise WorkflowError(f"node {nid}: crawl max_depth must be 0..2")
+            raise WorkflowError(f"Step '{nid}' can follow links up to 2 levels deep.")
     if ntype == "web_extract" and not str(config.get("url") or "").strip():
-        raise WorkflowError(f"node {nid}: web_extract needs config.url")
+        raise WorkflowError(f"Step '{nid}' needs the web address to read.")
     if ntype == "extract" and not (config.get("pattern") or config.get("json_path")):
-        raise WorkflowError(f"node {nid}: extract needs pattern or json_path")
+        raise WorkflowError(f"Step '{nid}' needs to say what to pull out of the text.")
     if ntype == "workflow":
         # P13-AUTO-AGENT sub-workflow reuse: the child is resolved at
         # run time (owner-scoped, must be enabled); validation covers
@@ -614,13 +627,13 @@ def _validate_new_node(node: dict) -> None:
         if not isinstance(config.get("workflow_id"), str) \
                 or not config["workflow_id"].strip():
             raise WorkflowError(
-                f"node {nid}: workflow needs config.workflow_id "
-                "(a saved workflow to run as this step)")
+                f"Step '{nid}' needs a saved workflow to run as "
+                "this step.")
         if config.get("input") is not None \
                 and not isinstance(config["input"], dict):
             raise WorkflowError(
-                f"node {nid}: workflow input must be an object of "
-                "name -> value/template")
+                f"The inputs for step '{nid}' could not be read. "
+                "Give each input a name and a value.")
     if ntype == "extract" and config.get("pattern"):
         from .resource_limits import USER_REGEX_MAX_PATTERN_CHARS  # noqa: PLC0415 — lazy: leaf bound
 
@@ -628,17 +641,18 @@ def _validate_new_node(node: dict) -> None:
         if not isinstance(pattern, str) \
                 or len(pattern) > USER_REGEX_MAX_PATTERN_CHARS:
             raise WorkflowError(
-                f"node {nid}: extract pattern must be at most "
-                f"{USER_REGEX_MAX_PATTERN_CHARS} characters")
+                f"The search pattern in step '{nid}' is too long. "
+                f"Keep it under {USER_REGEX_MAX_PATTERN_CHARS} "
+                "characters.")
         try:
             re.compile(pattern)
         except re.error as exc:
             raise WorkflowError(
-                f"node {nid}: extract pattern is invalid: {exc}") from exc
+                f"The search pattern in step '{nid}' could not be understood. Check it and try again.") from exc
     if ntype == "note" and not str(config.get("text") or "").strip():
-        raise WorkflowError(f"node {nid}: note needs config.text (why this step exists)")
+        raise WorkflowError(f"Step '{nid}' needs a note saying why this step is here.")
     if ntype == "human_input" and not config.get("prompt"):
-        raise WorkflowError(f"node {nid}: human_input needs config.prompt")
+        raise WorkflowError(f"Step '{nid}' needs the question to ask the person.")
     if ntype == "skill":
         # SG-0103: typed skill I/O. The skill itself is resolved at run
         # time (the registry may gain skills after the definition is
@@ -646,30 +660,31 @@ def _validate_new_node(node: dict) -> None:
         # unknown skill or a parameter-schema mismatch fails the node
         # at run time with a dead letter.
         if not isinstance(config.get("skill"), str) or not config["skill"].strip():
-            raise WorkflowError(f"node {nid}: skill needs config.skill (a skill id)")
+            raise WorkflowError(f"Step '{nid}' needs a skill to run.")
         if "params" in config and not isinstance(config["params"], dict):
-            raise WorkflowError(f"node {nid}: skill config.params must be an object")
+            raise WorkflowError(f"The inputs for step '{nid}' could not be read. Give each input a name and a value.")
         output_type = config.get("output_type", "string")
         if output_type not in SKILL_OUTPUT_TYPES:
             raise WorkflowError(
-                f"node {nid}: skill output_type must be one of {sorted(SKILL_OUTPUT_TYPES)}")
+                f"Step '{nid}' must promise text, a whole number, a number, yes or no, or structured data.")
     # --- P9-AUTO builder library ---
     if ntype == "trigger" and config.get("kind", "manual") not in TRIGGER_KINDS:
         raise WorkflowError(
-            f"node {nid}: trigger kind must be one of {list(TRIGGER_KINDS)}")
+            f"Step '{nid}' must start by hand, on a schedule, "
+            "or when something happens.")
     if ntype == "set_data" and not isinstance(config.get("fields"), dict):
-        raise WorkflowError(f"node {nid}: set_data needs config.fields (an object)")
+        raise WorkflowError(f"Step '{nid}' needs the named values it should set.")
     if ntype == "switch":
         if "value" not in config or not isinstance(config.get("cases"), list) \
                 or not config["cases"]:
-            raise WorkflowError(f"node {nid}: switch needs value and a non-empty cases list")
+            raise WorkflowError(f"Step '{nid}' needs a value to check and at least one case to match it against.")
         for case in config["cases"]:
             if not isinstance(case, dict) or "equals" not in case \
                     or not str(case.get("label") or "").strip():
                 raise WorkflowError(
-                    f"node {nid}: each switch case needs equals and a label")
+                    f"Every case in step '{nid}' needs a value to match and a name.")
     if ntype == "split" and not (config.get("source") or config.get("items")):
-        raise WorkflowError(f"node {nid}: split needs source or items")
+        raise WorkflowError(f"Step '{nid}' needs the list it should split up.")
     if ntype == "wait":
         until = config.get("until")
         if until is not None and str(until).strip():
@@ -678,145 +693,155 @@ def _validate_new_node(node: dict) -> None:
             # refused at save time, not discovered mid-run.
             if "{{" not in str(until) and _parse_wait_until(str(until)) is None:
                 raise WorkflowError(
-                    f"node {nid}: wait until must be an ISO time like "
-                    "2026-12-13T09:30:00+05:30 (or use seconds)")
+                    f"Step '{nid}' needs a clear date and time to "
+                    "wait until, or a number of seconds to wait.")
         else:
             try:
                 seconds = float(config.get("seconds", 0))
             except (TypeError, ValueError) as exc:
-                raise WorkflowError(f"node {nid}: wait seconds must be a number") from exc
+                raise WorkflowError(f"Step '{nid}' needs a number of seconds to wait.") from exc
             if isinstance(config.get("seconds"), bool) \
                     or not 0 <= seconds <= MAX_WAIT_SECONDS:
                 raise WorkflowError(
-                    f"node {nid}: wait seconds must be 0..{MAX_WAIT_SECONDS}")
+                    f"Step '{nid}' can wait at most {MAX_WAIT_SECONDS} "
+                    "seconds.")
     if ntype == "http_request":
         if config.get("method", "GET") not in HTTP_METHODS:
             raise WorkflowError(
-                f"node {nid}: http_request method must be one of {list(HTTP_METHODS)}")
+                f"Step '{nid}' must read, add, replace, update, or "
+                "delete at the web address. Choose one of those.")
         if not str(config.get("url") or "").strip():
-            raise WorkflowError(f"node {nid}: http_request needs config.url")
+            raise WorkflowError(f"Step '{nid}' needs the web address to call.")
         if "headers" in config and not isinstance(config["headers"], dict):
-            raise WorkflowError(f"node {nid}: http_request headers must be an object")
+            raise WorkflowError(f"The extra details for step '{nid}' could not be read. Give each one a name and a value.")
     if ntype == "notify":
         if config.get("channel", "inbox") not in NOTIFY_CHANNELS:
             raise WorkflowError(
-                f"node {nid}: notify channel must be one of {list(NOTIFY_CHANNELS)}")
+                f"Step '{nid}' must send its message to the inbox "
+                "or to a notification service you set up.")
         if config.get("channel") in ("ntfy", "webhook") \
                 and not str(config.get("url") or "").strip():
             raise WorkflowError(
-                f"node {nid}: notify channel {config['channel']} needs config.url")
+                f"Step '{nid}' needs the address of the "
+                "notification service it should send to.")
         if not (config.get("title") or config.get("message")):
-            raise WorkflowError(f"node {nid}: notify needs a title or message")
+            raise WorkflowError(f"Step '{nid}' needs a title or a message to send.")
     if ntype == "calendar_create" and not (
             config.get("title") and config.get("starts_at")):
         raise WorkflowError(
-            f"node {nid}: calendar_create needs title and starts_at")
+            f"Step '{nid}' needs an event title and the time "
+            "it starts.")
     if ntype == "note_create" and not (config.get("title") or config.get("body")):
-        raise WorkflowError(f"node {nid}: note_create needs a title or body")
+        raise WorkflowError(f"Step '{nid}' needs a title or some text for the note.")
     if ntype == "email":
         if not (config.get("to") and config.get("subject")):
-            raise WorkflowError(f"node {nid}: email needs to and subject")
+            raise WorkflowError(f"Step '{nid}' needs who the email goes to and a subject.")
         mode = config.get("mode", "draft")
         if mode not in ("draft", "send"):
-            raise WorkflowError(f"node {nid}: email mode must be draft or send")
+            raise WorkflowError(f"Step '{nid}' must either write a draft or send the email. Choose one.")
         # Sending is the automation the user built — their instruction —
         # but it must be an explicit, separate confirmation in the step,
         # never the accidental default.
         if mode == "send" and config.get("confirm_send") is not True:
             raise WorkflowError(
-                f"node {nid}: email mode 'send' needs confirm_send: true "
-                "(or keep mode 'draft' and send it yourself)")
+                f"Step '{nid}' would send email by itself. "
+                "Confirm that clearly in the step, or keep it "
+                "as a draft you send yourself.")
     if ntype == "diagram" and not str(config.get("source") or "").strip():
-        raise WorkflowError(f"node {nid}: diagram needs config.source")
+        raise WorkflowError(f"Step '{nid}' needs the diagram to draw.")
     if ntype in ("file_read", "file_write") \
             and not str(config.get("path") or "").strip():
-        raise WorkflowError(f"node {nid}: {ntype} needs config.path")
+        raise WorkflowError(f"Step '{nid}' needs the file it should use.")
     if ntype == "knowledge_search" and not str(config.get("query") or "").strip():
-        raise WorkflowError(f"node {nid}: knowledge_search needs config.query")
+        raise WorkflowError(f"Step '{nid}' needs what to search for.")
     if ntype == "image_generate" and not str(config.get("prompt") or "").strip():
-        raise WorkflowError(f"node {nid}: image_generate needs config.prompt")
+        raise WorkflowError(f"Step '{nid}' needs a description of the image to make.")
     if ntype == "voice_speak" and not str(config.get("text") or "").strip():
-        raise WorkflowError(f"node {nid}: voice_speak needs config.text")
+        raise WorkflowError(f"Step '{nid}' needs the words to speak.")
     # --- P10-AUTO depth steps ---
     if ntype == "data_transform":
         if config.get("op") not in DATA_TRANSFORM_OPS:
             raise WorkflowError(
-                f"node {nid}: data_transform op must be one of "
-                f"{list(DATA_TRANSFORM_OPS)}")
+                f"Step '{nid}' can filter, sort, remove repeats, "
+                "pick fields, take one field, summarise, limit, "
+                "or reverse the data. Choose one of those.")
         if config["op"] in ("filter", "sort", "pluck") \
                 and not str(config.get("field") or "").strip() \
                 and config["op"] != "sort":
             raise WorkflowError(
-                f"node {nid}: data_transform {config['op']} needs a field")
+                f"Step '{nid}' needs the field it should work "
+                "on.")
         if config["op"] == "filter" and config.get("compare", "==") \
                 not in CONDITION_OPS:
             raise WorkflowError(
-                f"node {nid}: data_transform compare must be one of "
-                f"{sorted(CONDITION_OPS)}")
+                f"Step '{nid}' needs a comparison Sangam knows, "
+                "such as equal to, greater than, or contains.")
         if config["op"] == "pick" and not (
                 isinstance(config.get("fields"), list) and config["fields"]):
             raise WorkflowError(
-                f"node {nid}: data_transform pick needs fields (a list)")
+                f"Step '{nid}' needs the fields it should keep.")
         if config["op"] == "aggregate" and config.get("fn", "count") \
                 not in AGGREGATE_FNS:
             raise WorkflowError(
-                f"node {nid}: data_transform fn must be one of "
-                f"{list(AGGREGATE_FNS)}")
+                f"Step '{nid}' can add up, average, or take the "
+                "smallest, largest, or count of the values. "
+                "Choose one of those.")
         if config["op"] == "limit":
             limit = config.get("limit", 10)
             if not isinstance(limit, int) or isinstance(limit, bool) \
                     or not 0 <= limit <= 10_000:
                 raise WorkflowError(
-                    f"node {nid}: data_transform limit must be 0..10000")
+                    f"Step '{nid}' can keep at most 10,000 items.")
     if ntype == "date_time":
         if config.get("op", "now") not in DATE_TIME_OPS:
             raise WorkflowError(
-                f"node {nid}: date_time op must be one of {list(DATE_TIME_OPS)}")
+                f"Step '{nid}' can give the current time, add to "
+                "a date, or format a date. Choose one of those.")
         for key in ("days", "hours", "minutes"):
             value = config.get(key, 0)
             if not isinstance(value, (int, float)) \
                     or isinstance(value, bool) or not -3660 <= value <= 3660:
                 raise WorkflowError(
-                    f"node {nid}: date_time {key} must be a number "
-                    "between -3660 and 3660")
+                    f"Step '{nid}' can move a date by at most 3,660 "
+                    "days, hours, or minutes at a time.")
     if ntype == "file_list":
         limit = config.get("limit", 100)
         if not isinstance(limit, int) or isinstance(limit, bool) \
                 or not 1 <= limit <= 500:
-            raise WorkflowError(f"node {nid}: file_list limit must be 1..500")
+            raise WorkflowError(f"Step '{nid}' can list between 1 and 500 files.")
     if ntype == "file_append" and not str(config.get("path") or "").strip():
-        raise WorkflowError(f"node {nid}: file_append needs config.path")
+        raise WorkflowError(f"Step '{nid}' needs the file it should add to.")
     if ntype == "calendar_list":
         days = config.get("days_ahead", 7)
         limit = config.get("limit", 20)
         if not isinstance(days, int) or isinstance(days, bool) \
                 or not 0 <= days <= 3650:
             raise WorkflowError(
-                f"node {nid}: calendar_list days_ahead must be 0..3650")
+                f"Step '{nid}' can look up to 3,650 days ahead.")
         if not isinstance(limit, int) or isinstance(limit, bool) \
                 or not 1 <= limit <= 100:
-            raise WorkflowError(f"node {nid}: calendar_list limit must be 1..100")
+            raise WorkflowError(f"Step '{nid}' can show between 1 and 100 events.")
     if ntype in ("note_search", "email_list", "task_list"):
         limit = config.get("limit", 20)
         if not isinstance(limit, int) or isinstance(limit, bool) \
                 or not 1 <= limit <= 100:
-            raise WorkflowError(f"node {nid}: {ntype} limit must be 1..100")
+            raise WorkflowError(f"Step '{nid}' can show between 1 and 100 results.")
     if ntype == "email_draft":
         if not (config.get("to") and config.get("subject")):
-            raise WorkflowError(f"node {nid}: email_draft needs to and subject")
+            raise WorkflowError(f"Step '{nid}' needs who the draft goes to and a subject.")
         if config.get("mode") not in (None, "draft"):
             raise WorkflowError(
-                f"node {nid}: email_draft never sends — it only writes "
-                "a draft you review and send yourself")
+                f"Step '{nid}' only writes a draft for you to "
+                "review and send yourself. It never sends.")
     if ntype == "task_create":
         if not str(config.get("title") or "").strip():
-            raise WorkflowError(f"node {nid}: task_create needs a title")
+            raise WorkflowError(f"Step '{nid}' needs a title for the task.")
         if config.get("priority", "medium") not in TASK_PRIORITIES:
             raise WorkflowError(
-                f"node {nid}: task_create priority must be one of "
-                f"{list(TASK_PRIORITIES)}")
+                f"Step '{nid}' needs a low, medium, or high "
+                "priority for the task.")
     if ntype == "llm" and config.get("output_format", "text") not in ("text", "json"):
-        raise WorkflowError(f"node {nid}: llm output_format must be text or json")
+        raise WorkflowError(f"Step '{nid}' must ask the model for plain text or structured data.")
 
 
 def _truthy(text: str) -> bool:
@@ -1345,14 +1370,16 @@ def _eval_expr(tree: _ast.AST, variables: dict) -> Any:
     if isinstance(tree, _ast.Name):
         if tree.id in variables:
             return variables[tree.id]
-        raise WorkflowError(f"code node: unknown name {tree.id!r}")
+        raise WorkflowError(
+            "This calculation uses a name that has no value. "
+            "Check the names in it and try again.")
     if isinstance(tree, _ast.BinOp):
         left, right = _eval_expr(tree.left, variables), _eval_expr(tree.right, variables)
         if isinstance(tree.op, _ast.Add):
             if isinstance(left, (str, bytes, list, tuple)) and isinstance(right, type(left)):
                 if len(left) + len(right) > MAX_REPEAT_RESULT:
                     raise WorkflowError(
-                        "code node: concatenation result over "
+                        "This calculation would make text longer than "
                         f"{MAX_REPEAT_RESULT:,} characters/elements")
             return left + right
         if isinstance(tree.op, _ast.Sub):
@@ -1366,7 +1393,7 @@ def _eval_expr(tree: _ast.AST, variables: dict) -> Any:
             if seq is not None and times is not None and times > 0:
                 if len(seq) * times > MAX_REPEAT_RESULT:
                     raise WorkflowError(
-                        "code node: repetition result over "
+                        "This calculation would repeat text to longer than "
                         f"{MAX_REPEAT_RESULT:,} characters/elements")
             return left * right
         if isinstance(tree.op, _ast.Div):
@@ -1386,7 +1413,7 @@ def _eval_expr(tree: _ast.AST, variables: dict) -> Any:
                     if digits and (len(digits) > 9
                                    or int(digits) > MAX_REPEAT_RESULT):
                         raise WorkflowError(
-                            "code node: format width over "
+                            "This calculation would pad text wider than "
                             f"{MAX_REPEAT_RESULT:,} characters")
                 star_widths = right if isinstance(right, tuple) else (right,)
                 if b"*" in (left if isinstance(left, bytes)
@@ -1394,18 +1421,21 @@ def _eval_expr(tree: _ast.AST, variables: dict) -> Any:
                         isinstance(v, int) and abs(v) > MAX_REPEAT_RESULT
                         for v in star_widths):
                     raise WorkflowError(
-                        "code node: format width over "
+                        "This calculation would pad text wider than "
                         f"{MAX_REPEAT_RESULT:,} characters")
                 result = left % right
                 if len(result) > MAX_REPEAT_RESULT:
                     raise WorkflowError(
-                        "code node: format result over "
+                        "This calculation would make text longer than "
                         f"{MAX_REPEAT_RESULT:,} characters")
                 return result
             return left % right
         if isinstance(tree.op, _ast.FloorDiv):
             return left // right
-        raise WorkflowError("code node: operator not allowed")
+        raise WorkflowError(
+            "This calculation uses a sign Sangam does not allow "
+            "here. Use adding, taking away, multiplying, or "
+            "dividing.")
     if isinstance(tree, _ast.UnaryOp) and isinstance(tree.op, _ast.USub):
         return -_eval_expr(tree.operand, variables)
     if isinstance(tree, _ast.Compare) and len(tree.ops) == 1 and len(tree.comparators) == 1:
@@ -1425,7 +1455,9 @@ def _eval_expr(tree: _ast.AST, variables: dict) -> Any:
             return left <= right
         if isinstance(op, _ast.In):
             return left in right
-        raise WorkflowError("code node: comparison not allowed")
+        raise WorkflowError(
+            "This calculation compares in a way Sangam does not "
+            "allow here.")
     if isinstance(tree, _ast.BoolOp):
         # P20-AUTO-AGENT: Python short-circuit semantics — the old
         # eager evaluation raised on "False and missing" and returned
@@ -1452,7 +1484,8 @@ def _eval_expr(tree: _ast.AST, variables: dict) -> Any:
                 unpacked = _eval_expr(value_node, variables)
                 if not isinstance(unpacked, dict):
                     raise WorkflowError(
-                        "code node: ** needs an object to unpack")
+                        "This calculation tries to spread a value that is "
+                        "not a set of named values.")
                 merged.update(unpacked)
             else:
                 merged[_eval_expr(key_node, variables)] = \
@@ -1469,11 +1502,14 @@ def _eval_expr(tree: _ast.AST, variables: dict) -> Any:
         for keyword in tree.keywords:
             if keyword.arg is None:
                 raise WorkflowError(
-                    "code node: ** arguments are not allowed here")
+                    "This calculation passes extra values in a way "
+                    "Sangam does not allow here.")
             kwargs[keyword.arg] = _eval_expr(keyword.value, variables)
         return SAFE_BUILTINS[tree.func.id](
             *[_eval_expr(a, variables) for a in tree.args], **kwargs)
-    raise WorkflowError("code node: expression form not allowed")
+    raise WorkflowError(
+        "This calculation is written in a way Sangam does not "
+        "allow here. Keep it to values, names, and simple sums.")
 
 
 def eval_code_expression(expression: str, variables: dict) -> Any:
@@ -1481,7 +1517,9 @@ def eval_code_expression(expression: str, variables: dict) -> Any:
     try:
         tree = _ast.parse(expression, mode="eval")
     except (SyntaxError, ValueError, RecursionError) as exc:
-        raise WorkflowError(f"code node: invalid expression: {exc}") from exc
+        raise WorkflowError(
+            "This calculation could not be read. Check it and "
+            "try again.") from exc
     try:
         result = _eval_expr(tree, variables)
     except WorkflowError:
@@ -1491,7 +1529,9 @@ def eval_code_expression(expression: str, variables: dict) -> Any:
         # P20-AUTO-AGENT: division by zero / missing key / unhashable
         # dict key escaped as raw exceptions; the contract is
         # WorkflowError on anything the expression cannot do.
-        raise WorkflowError(f"code node: {exc}") from exc
+        raise WorkflowError(
+            "This calculation could not be worked out. "
+            "Check the values it uses and try again.") from exc
     # P23-AUTO-AGENT: bytes/complex/non-finite results cannot be
     # stored in run history as JSON — the run crashed at finalize
     # instead of the step failing honestly with a plain reason.
@@ -1499,8 +1539,8 @@ def eval_code_expression(expression: str, variables: dict) -> Any:
         json.dumps(result, allow_nan=False)
     except (TypeError, ValueError, RecursionError) as exc:
         raise WorkflowError(
-            "code node: the result cannot be stored (use text, "
-            "numbers, lists or objects)") from exc
+            "This calculation gave a result Sangam cannot "
+            "keep. Use text, numbers, lists, or named values.") from exc
     return result
 
 
@@ -6064,9 +6104,9 @@ def parse_workflow_bundle(bundle: object) -> tuple[str, dict]:
     creates it paused/manual: importing never activates anything.
     """
     if not isinstance(bundle, dict):
-        raise WorkflowError("import needs a JSON object")
+        raise WorkflowError("That file could not be read as a workflow. Choose a workflow file exported from Sangam.")
     if bundle.get("format") not in (None, BUNDLE_FORMAT):
-        raise WorkflowError("not a Sangam workflow bundle")
+        raise WorkflowError("That file is not a Sangam workflow. Choose a workflow file exported from Sangam.")
     if isinstance(bundle.get("nodes"), list):
         definition = bundle
         name = "Imported automation"
@@ -6074,24 +6114,24 @@ def parse_workflow_bundle(bundle: object) -> tuple[str, dict]:
         definition = bundle.get("definition")
         name = " ".join(str(bundle.get("name") or "").split())[:200]
     if not isinstance(definition, dict):
-        raise WorkflowError("bundle needs a name and a definition")
+        raise WorkflowError("That workflow file is missing its steps, so there is nothing to import.")
     if not name:
         name = "Imported automation"
     try:
         encoded = json.dumps(definition, sort_keys=True)
     except (ValueError, RecursionError) as exc:  # P12-STRESS: deep nesting
-        raise WorkflowError("bundle definition is nested too deeply") from exc
+        raise WorkflowError("That workflow file is nested too deeply to import safely.") from exc
     if len(encoded) > 2_000_000:
         raise WorkflowError(
-            "bundle definition is too large (over 2,000,000 characters); "
-            "split the automation into smaller flows")
+            "That workflow file is too large to import. Split "
+            "the workflow into smaller ones and import those.")
     checksum = bundle.get("checksum")
     if checksum and bundle.get("format") == BUNDLE_FORMAT:
         core = {"name": bundle.get("name"), "definition": definition}
         actual = hashlib.sha256(
             json.dumps(core, sort_keys=True).encode()).hexdigest()
         if actual != checksum:
-            raise WorkflowError("bundle checksum does not match its contents")
+            raise WorkflowError("That workflow file looks changed or damaged since it was exported, so it was not imported.")
     validate_definition(definition)
     return name, definition
 
