@@ -1,3 +1,6 @@
+## Phase 51 batch 95 (2026-12-22, perfect existing, deadline today after 21:00 IST, no push/ZIP)
+A REQ-A re-audit 26 rows (25 stand, #28 impeccable have->partial honest; have 17/partial 77/flagged+partial 7/missing 2/not-required 2, 61 dated rows remain) + robots.txt RFC9309 defects fixed; C saved/preset Current honesty, reset focus, 40px targets, segment names probe 22/22; D old .env UTF-16/cp1252/env-key/symlink upgrade preservation, frozen upgrade login 200; F ODS quoted sheet names both ways LibreOffice-verified, docs 964 MD, tabs 368 journeys 14/14; G collection 13,344/0, chunk3 138/4 fixed rerun 143/0, 342 lane files remain. B chat BLOCKED awaiting owner yes. Seam 41 passed, first-load 452,866/455,000. Counts 729/4/0. Records P51B95-A/C/D/F/G.md.
+
 ## Phase 51 batch 94 (2026-12-22, perfect existing, deadline today after 21:00 IST, no push/ZIP)
 A config copy-paste last remainder (ENV/API prefix/DB URL/model ids); C settings search plurals/plain words/Design controls probe 65/65; D every background child CREATE_NO_WINDOW (49/50 unflagged fixed, AST pin, frozen pass); F sheet intersection/union refs + XLSX/ODS round-trip, docs 958 MD, tabs 368 journeys 14/14; G collection 13,324/0 errors, chunk2 121/4 fixed. B chat BLOCKED awaiting owner yes. Seam 27 passed. Counts 729/4/0. Records P51B94-A/C/D/F/G.md.
 
