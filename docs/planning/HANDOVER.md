@@ -1,9 +1,25 @@
 # Sangam — complete handover
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches
-19–22 (agent F), swarm H, batches 26–124 (agent F)
-at base HEAD `55aff7c1b` (branch `integration/full-program`,
-4,044 commits, batches 1–123 merged, 5 lanes
+19–22 (agent F), swarm H, batches 26–126 (agent F)
+at base HEAD `5ae14d9fd` (branch `integration/full-program`,
+4,068 commits, batches 1–125 merged, 4 lanes
+(A/B/C/D, F/G/H/I blocked awaiting owner yes,
+zero edits, retry batch 126) incl. health/ready/
+version/startup plain, chat/voice twins (96
+answered), Settings probe 52/52, build/install
+plain next steps frozen proof and first-load pin
+452,342/455,000 (2,658 headroom, unchanged);
+batch 124 seam was `68c250f0c`, 4,060 commits,
+batches 1–124 merged, all 8 lanes
+(A/B/C/D/F/G/H/I, zero blocked) incl. import/
+export/backup validate-first, welcome probe
+30/30 twice, media damaged/empty refused plain,
+fix-series chunk 7, usability probe 46/46,
+cosmetic probe 42/42, first-load 452,342/455,000
+(2,658 headroom); batch 123 seam was
+`55aff7c1b`, 4,044 commits, batches 1–123 merged,
+5 lanes
 (A/B/C/D/I, F/G/H blocked awaiting owner yes,
 zero edits, retry batch 124) incl. auth plain
 waits, chat/voice twins (96 answered), chat probe
@@ -180,6 +196,32 @@ ZIP delivered 2026-12-21 ~21:51 IST; owner testing until
 from 18:00 IST; the earlier gate was NO ZIP until near deadline
 after proof — that gate is superseded by the delivery, not
 deleted from history). No push without his fresh word.
+Delivery, in plain words: the owner's deadline is
+today 2026-12-22 after 21:00 IST. Perfect the
+existing Sangam only; no hardcore new features.
+No ZIP and no push without his fresh word for that
+delivery. Sangam is not claimed perfect and zero
+defects is not claimed — his Windows laptop retest
+is the real proof. Batch 125: 4 lanes (A/B/C/D)
+merged, F/G/H/I blocked awaiting owner yes (zero
+edits, retry batch 126); health/ready/version/
+startup plain with no leak, chat/voice twins (96
+answered, tau/tai vocative root), Settings probe
+52/52, build/install plain next steps with frozen
+proof, tabs 368, journeys 14/14; docs 1,122 MD
+0 duplicates (batch 126-F re-audit at base HEAD
+`5ae14d9fd`; 1,123 after batch 126-F record),
+1,598 test files, first-load 452,342/455,000
+(2,658 headroom, unchanged).
+Batch 124: all 8 lanes (A/B/C/D/F/G/H/I) merged,
+zero blocked; import/export/backup validate-first
+plain, chat/voice twins (96 answered), welcome/
+sidebar probe 30/30 twice, installer other-copy
+guards, media damaged/empty refused plain,
+fix-series chunk 7 (255 passed, 129/269 remain),
+usability probe 46/46, cosmetic probe 42/42,
+tabs 368, journeys 14/14, first-load
+452,342/455,000 (2,658 headroom).
 Batch 123: 5 lanes (A/B/C/D/I) merged, F/G/H
 blocked awaiting owner yes (zero edits, retry
 batch 124); auth/session plain waits named,
