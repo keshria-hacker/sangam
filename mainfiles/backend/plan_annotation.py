@@ -103,20 +103,31 @@ def apply_annotations(*, task: str, steps: list[dict], decision: str,
     from the client's label), or ``rejected`` (execution_task None:
     nothing runs).
     """
-    decision = (decision or "").strip().lower()
+    decision = {"accept": "approve", "approved": "approve",
+                "yes": "approve", "decline": "reject",
+                "rejected": "reject", "no": "reject"}.get(
+        (decision or "").strip().lower(),
+        (decision or "").strip().lower())
     if decision not in ("approve", "reject"):
         raise ValueError(
-            f"decision must be 'approve' or 'reject', got {decision!r}")
+            "Choose approve to go ahead with this plan, or "
+            "reject to stop it.")
     if not steps:
-        raise ValueError("this plan has no steps to annotate")
+        raise ValueError(
+            "This plan has no steps to check. Make a new plan "
+            "first.")
     by_id = {s["id"]: s for s in steps}
     marks: dict[str, dict] = {}
     for ann in annotations or []:
         step_id = str((ann or {}).get("step_id") or "")
         if step_id not in by_id:
-            raise ValueError(f"unknown step: {step_id!r}")
+            raise ValueError(
+                "That is an unknown step in this plan. Refresh "
+                "the plan and try again.")
         if step_id in marks:
-            raise ValueError(f"step {step_id} was annotated twice")
+            raise ValueError(
+                "One step was marked twice. Keep one mark for "
+                "each step.")
         marks[step_id] = ann
 
     resolved = []
@@ -129,8 +140,8 @@ def apply_annotations(*, task: str, steps: list[dict], decision: str,
             text = _clean(str(ann["text"]))
             if not text and not skipped:
                 raise ValueError(
-                    f"step {step['id']} was edited to empty text; "
-                    "skip it instead, or write what should happen")
+                    "One step was emptied. Skip that step "
+                    "instead, or write what should happen.")
             if not text:
                 text = step["text"]
         comment = str(ann.get("comment") or "").strip()[:MAX_COMMENT_CHARS]
@@ -148,8 +159,9 @@ def apply_annotations(*, task: str, steps: list[dict], decision: str,
     kept = [s for s in resolved if not s["skipped"]]
     if not kept:
         raise ValueError(
-            "every step is skipped, so there is nothing to do; "
-            "reject the plan instead, or keep at least one step")
+            "Every step is skipped, so there is nothing to do. "
+            "Reject the plan instead, or keep at least one "
+            "step.")
     status = "approved_with_changes" if changed else "approved"
     return {"status": status, "steps": resolved,
             "execution_task": _execution_task(task, resolved)}

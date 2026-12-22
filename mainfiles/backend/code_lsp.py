@@ -53,12 +53,17 @@ JS_KEYWORDS = (
 def _read(root: Path, rel: str) -> str:
     path = resolve_contained(root, rel)
     if is_secret_name(path.name):
-        raise WorkspaceError(f"{rel} is secret-like and is never read")
+        raise WorkspaceError(
+            "That file may hold secrets, so Sangam will not "
+            "read it.")
     if not path.is_file():
-        raise WorkspaceError(f"No such file: {rel}")
+        raise WorkspaceError(
+            "That file could not be found in the workspace. "
+            "It may have been moved or deleted.")
     if path.stat().st_size > MAX_FILE_BYTES:
-        raise WorkspaceError(f"{rel} is too large for LSP-lite "
-                             f"(>{MAX_FILE_BYTES} bytes)")
+        raise WorkspaceError(
+            "That file is too large to look through here. "
+            "Open a smaller file.")
     return path.read_text(encoding="utf-8", errors="replace")
 
 
@@ -199,7 +204,9 @@ def _resolve_word(root: Path, rel: str, line: int, character: int,
                   symbol: str) -> str:
     if symbol:
         if not _WORD_RE.fullmatch(symbol):
-            raise WorkspaceError("Symbol must be a plain identifier")
+            raise WorkspaceError(
+                "Write the name using only letters, numbers "
+                "and underscores.")
         return symbol
     return word_at(_read(root, rel), line, character)
 

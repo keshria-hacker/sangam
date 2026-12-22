@@ -55,18 +55,41 @@ class CodeDepthError(ValueError):
 # Wrong shapes crashed as bare 500s (int("bogus") in the route,
 # iterating an int task list) or silently mangled input (a task
 # string split into one-letter tasks, port 22.9 truncated to 22).
+_FIELD_WORDS = {
+    "url": "The web address", "label": "The name",
+    "mode": "The permission choice", "tool": "The tool choice",
+    "name": "The machine name", "host": "The machine address",
+    "user": "The sign-in name",
+    "key_path": "The key file place",
+    "permission_mode": "The permission choice",
+    "task": "The task", "port": "The port number",
+    "max_parallel": "How many tasks run at once",
+}
+
+
 def _need_text(value, field: str, default: str = "") -> str:
     if value is None:
         return default
     if not isinstance(value, str):
-        raise CodeDepthError(f"{field} must be text")
+        raise CodeDepthError(
+            f"{_FIELD_WORDS.get(field, 'That choice')} must be "
+            "written in words.")
     return value
 
 
 def _need_whole(value, field: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
-        raise CodeDepthError(f"{field} must be a whole number")
+        raise CodeDepthError(
+            f"{_FIELD_WORDS.get(field, 'That number')} must be "
+            "a whole number.")
     return value
+
+
+def _plain_permission(mode: str) -> str:
+    return {"ask first": "ask", "plan only": "plan",
+            "accept edits": "accept-edits",
+            "automatic": "auto",
+            "no asking": "bypass"}.get(mode, mode)
 
 
 def classify_approval(mode: str, tool: str, args: dict | None) -> dict:
@@ -84,10 +107,14 @@ def classify_approval(mode: str, tool: str, args: dict | None) -> dict:
         # never auto-allow, whatever the mode/tool.
         return {"decision": "ask",
                 "reason": "tool arguments were not an object"}
-    mode = _need_text(mode, "mode", "ask").strip().lower() or "ask"
+    mode = _plain_permission(
+        _need_text(mode, "mode", "ask").strip().lower() or "ask")
     tool = _need_text(tool, "tool")
     if mode not in PERMISSION_MODES:
-        raise CodeDepthError(f"Unknown permission mode: {mode!r}")
+        raise CodeDepthError(
+            "Choose how much the agent may do without asking: "
+            "ask first, plan only, accept edits, automatic or "
+            "no asking.")
     if tool in _READ_ONLY:
         return {"decision": "allow", "reason": "read-only tool"}
     if mode in ("accept-edits", "auto") and tool in _EDIT_TOOLS:
@@ -127,9 +154,14 @@ def _check_pane_url(url: str) -> str:
     url = _need_text(url, "url")
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        raise CodeDepthError("Pane URL must be http(s) with a host.")
+        raise CodeDepthError(
+            "Write a full web address, starting with http:// "
+            "or https://.")
     if parsed.username or parsed.password:
-        raise CodeDepthError("URLs with embedded credentials are refused.")
+        raise CodeDepthError(
+            "That web address has a sign-in name or password "
+            "inside it, so Sangam will not open it. Remove "
+            "them and try again.")
     return url
 
 
@@ -141,7 +173,8 @@ def pane_create(owner: str, url: str, label: str = "") -> dict:
                 if p["owner"] == owner and p["state"] == "open"]
         if len(mine) >= _MAX_PANES_PER_OWNER:
             raise CodeDepthError(
-                f"At most {_MAX_PANES_PER_OWNER} parallel browser spaces.")
+                f"At most {_MAX_PANES_PER_OWNER} browser spaces "
+                "can be open at once. Stop one first.")
         pane = {"id": uuid.uuid4().hex[:12], "owner": owner,
                 "label": (label or "Browser")[:80], "url": url,
                 "state": "open", "created_at": time.time(),
@@ -166,19 +199,28 @@ def _pane_out(pane: dict) -> dict:
 def _own_pane(owner: str, pane_id: str) -> dict:
     pane = _panes.get(pane_id)
     if pane is None or pane["owner"] != owner:
-        raise CodeDepthError("No such browser space.")
+        raise CodeDepthError(
+            "That browser space could not be found. It may "
+            "have been stopped.")
     return pane
 
 
 def pane_act(owner: str, pane_id: str, action: str,
              detail: dict | None = None) -> dict:
     detail = detail or {}
+    action = {"follow-up": "follow_up",
+              "design pick": "design_pick"}.get(action, action)
     if action not in _PANE_ACTIONS:
-        raise CodeDepthError(f"Unknown pane action: {action!r}")
+        raise CodeDepthError(
+            "Choose what to do in the browser space: go to a "
+            "page, click, type, take out text, take a picture, "
+            "follow up, or pick a design part.")
     with _panes_lock:
         pane = _own_pane(owner, pane_id)
         if pane["state"] != "open":
-            raise CodeDepthError("Browser space is stopped.")
+            raise CodeDepthError(
+                "That browser space is stopped. Open a new "
+                "one first.")
         record = {"action": action}
         if action == "navigate":
             record["url"] = _check_pane_url(str(detail.get("url") or ""))
@@ -203,10 +245,11 @@ def pane_file(owner: str, pane_id: str, kind: str, filename: str,
               existing: list[str] | None = None) -> dict:
     """Upload/download bookkeeping with no-overwrite naming."""
     if kind not in ("download", "upload"):
-        raise CodeDepthError("kind must be download or upload")
+        raise CodeDepthError(
+            "Choose download or upload for that file.")
     name = Path(filename or "").name
     if not name:
-        raise CodeDepthError("filename required")
+        raise CodeDepthError("Give the file a name first.")
     taken = set(existing or [])
     candidate, n = name, 1
     while candidate in taken:
@@ -249,13 +292,16 @@ def pane_snapshot(page_html: str) -> dict:
 def plan_batch(tasks: list[str], max_parallel: int = 4) -> dict:
     if not isinstance(tasks, list) or not all(
             isinstance(t, str) for t in tasks):
-        raise CodeDepthError("tasks must be a list of task text")
+        raise CodeDepthError(
+            "Write the tasks as a list, one task per item.")
     max_parallel = _need_whole(max_parallel, "max_parallel")
     clean = [t.strip() for t in tasks if t.strip()]
     if not clean:
-        raise CodeDepthError("Batch needs at least one task.")
+        raise CodeDepthError("Write at least one task first.")
     if len(clean) > 30:
-        raise CodeDepthError("Batch is capped at 30 tasks.")
+        raise CodeDepthError(
+            "That is more than 30 tasks. Split them into "
+            "smaller groups.")
     parallel = max(1, min(max_parallel, 8))
     return {"tasks": clean, "count": len(clean), "max_parallel": parallel,
             "headless": True,
@@ -281,12 +327,17 @@ async def run_batch(tasks: list[str], runner, max_parallel: int = 4) -> dict:
 
 
 def headless_argv(task: str, permission_mode: str = "ask") -> list[str]:
-    permission_mode = _need_text(permission_mode, "permission_mode", "ask")
+    permission_mode = _plain_permission(_need_text(
+        permission_mode, "permission_mode", "ask").strip().lower()
+        or "ask")
     task = _need_text(task, "task")
     if permission_mode not in PERMISSION_MODES:
-        raise CodeDepthError(f"Unknown permission mode: {permission_mode!r}")
+        raise CodeDepthError(
+            "Choose how much the agent may do without asking: "
+            "ask first, plan only, accept edits, automatic or "
+            "no asking.")
     if not task.strip():
-        raise CodeDepthError("task required")
+        raise CodeDepthError("Write the task first.")
     return ["sangam", "run", "--headless", "--permission", permission_mode,
             "--", task.strip()]
 
@@ -395,7 +446,10 @@ _BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,120}$")
 def pr_preview_plan(branch: str, base: str = "main") -> dict:
     for name in (branch, base):
         if not _BRANCH.match(name or "") or ".." in name:
-            raise CodeDepthError(f"Invalid branch name: {name!r}")
+            raise CodeDepthError(
+                "That branch name is not in the right form. "
+                "Use letters, numbers, dots, dashes, "
+                "underscores and slashes.")
     return {"branch": branch, "base": base, "dry_run": True,
             "steps": [
                 {"step": "checks", "argv": ["gh", "pr", "checks", branch]},
@@ -407,10 +461,17 @@ def pr_preview_plan(branch: str, base: str = "main") -> dict:
 
 
 def deploy_plan(environment: str, ref: str) -> dict:
+    environment = {"test": "preview", "live": "production"}.get(
+        environment, environment)
     if environment not in ("preview", "staging", "production"):
-        raise CodeDepthError("environment must be preview/staging/production")
-    if not _BRANCH.match(ref or ""):
-        raise CodeDepthError(f"Invalid ref: {ref!r}")
+        raise CodeDepthError(
+            "Choose where this goes: preview, staging or "
+            "production.")
+    if not _BRANCH.match(ref or "") or ".." in (ref or ""):
+        raise CodeDepthError(
+            "That version name is not in the right form. Use "
+            "letters, numbers, dots, dashes, underscores and "
+            "slashes.")
     return {"environment": environment, "ref": ref, "dry_run": True,
             "requires_confirm": environment == "production",
             "argv": ["gh", "workflow", "run", "deploy.yml",
@@ -440,19 +501,25 @@ def machine_add(owner: str, name: str, host: str, user: str,
     if extra:
         # Passwords (or anything unexpected) are refused, never stored.
         raise CodeDepthError(
-            f"Refused fields: {', '.join(sorted(extra))}. "
-            "Sangam stores no passwords — key path only.")
+            "Some of those details cannot be saved here. "
+            "Sangam stores no passwords — only where the key "
+            "file is.")
     name = _need_text(name, "name")
     host = _need_text(host, "host")
     user = _need_text(user, "user")
     key_path = _need_text(key_path, "key_path")
     port = _need_whole(port, "port")
     if not _HOST.match(host) or not _USER.match(user):
-        raise CodeDepthError("Invalid host or user.")
+        raise CodeDepthError(
+            "Check the machine address and sign-in name, "
+            "then try again.")
     if not (1 <= port <= 65535):
-        raise CodeDepthError("Invalid port.")
+        raise CodeDepthError(
+            "The port number must be between 1 and 65535.")
     if key_path and not key_path.startswith(("/", "~")):
-        raise CodeDepthError("key_path must be an absolute or ~/ path.")
+        raise CodeDepthError(
+            "Write the full place of the key file, starting "
+            "with / or ~/.")
     machine = {"id": uuid.uuid4().hex[:12], "owner": owner,
                "name": (name or host)[:80], "host": host, "user": user,
                "port": port, "key_path": key_path}
@@ -469,7 +536,7 @@ def machine_add(owner: str, name: str, host: str, user: str,
         if len(_machines) >= _MAX_MACHINES_TOTAL:
             raise CodeDepthError(
                 f"At most {_MAX_MACHINES_TOTAL} machines can be "
-                "registered in one session.")
+                "saved in one session.")
         _machines[machine["id"]] = machine
     return {k: v for k, v in machine.items() if k != "owner"}
 
@@ -485,7 +552,9 @@ def machine_ssh_argv(owner: str, machine_id: str,
     with _machines_lock:
         machine = _machines.get(machine_id)
     if machine is None or machine["owner"] != owner:
-        raise CodeDepthError("No such machine.")
+        raise CodeDepthError(
+            "That machine could not be found. It may have "
+            "been removed.")
     argv = ["ssh", "-o", "BatchMode=yes", "-p", str(machine["port"])]
     if machine["key_path"]:
         argv += ["-i", machine["key_path"]]
@@ -522,11 +591,15 @@ def mcp_catalogue_search(query: str = "") -> dict:
 def environment_spec(name: str, internet: str = "off",
                      secret_names: list[str] | None = None) -> dict:
     if internet not in ("off", "limited", "full"):
-        raise CodeDepthError("internet must be off/limited/full")
+        raise CodeDepthError(
+            "Choose how much internet access this gets: off, "
+            "limited or full.")
     names = secret_names or []
     for n in names:
         if not re.match(r"^[A-Z][A-Z0-9_]{0,63}$", n or ""):
-            raise CodeDepthError(f"Secret names only, like API_KEY: {n!r}")
+            raise CodeDepthError(
+                "Write only the names of secrets, in capital "
+                "letters like API_KEY — never their values.")
     return {"name": (name or "env")[:80], "internet": internet,
             "secret_names": names, "reusable": True,
             "note": "Names only — values stay in the vault, never in specs."}
@@ -534,7 +607,9 @@ def environment_spec(name: str, internet: str = "off",
 
 def tmux_pane_argv(name: str, action: str, command: str = "") -> list[str]:
     if not re.match(r"^[A-Za-z0-9_-]{1,40}$", name or ""):
-        raise CodeDepthError("Invalid pane name.")
+        raise CodeDepthError(
+            "That name is not in the right form. Use letters, "
+            "numbers, dashes and underscores.")
     if action == "start":
         return ["tmux", "new-session", "-d", "-s", name,
                 *(shlex.split(command) if command else [])]
@@ -542,7 +617,8 @@ def tmux_pane_argv(name: str, action: str, command: str = "") -> list[str]:
         return ["tmux", "attach-session", "-t", name]
     if action == "kill":
         return ["tmux", "kill-session", "-t", name]
-    raise CodeDepthError("action must be start/attach/kill")
+    raise CodeDepthError(
+        "Choose start, attach or kill for that session.")
 
 
 def ci_gate_plan() -> dict:
@@ -557,7 +633,7 @@ def ci_gate_plan() -> dict:
 
 def idea_assessment(idea: str) -> dict:
     if not idea.strip():
-        raise CodeDepthError("idea required")
+        raise CodeDepthError("Write the idea first.")
     return {"idea": idea.strip()[:500],
             "stages": ["intake", "research", "define", "shape", "decide"],
             "decision_options": ["go", "clarify", "kill"],
@@ -567,7 +643,9 @@ def idea_assessment(idea: str) -> dict:
 
 def resolve_template(root: Path, name: str) -> dict:
     if not re.match(r"^[A-Za-z0-9._-]{1,80}$", name or ""):
-        raise CodeDepthError("Invalid template name.")
+        raise CodeDepthError(
+            "That template name is not in the right form. Use "
+            "letters, numbers, dots, dashes and underscores.")
     local = Path(root) / ".sangam" / "templates" / name
     if local.is_file():
         return {"name": name, "source": "project-override",
@@ -602,7 +680,9 @@ def e2e_locator_test(url: str, steps: list[dict]) -> str:
         elif action == "expect_text":
             lines.append(f"    expect(page.get_by_text({name!r})).to_be_visible()")
         else:
-            raise CodeDepthError(f"Unknown e2e step: {action!r}")
+            raise CodeDepthError(
+                "Choose a step Sangam knows: click, fill or "
+                "check text.")
     return "\n".join(lines) + "\n"
 
 
@@ -611,7 +691,9 @@ def crawl_plan(urls: list[str], use_cache: bool = True,
     allowed_hooks = {"wait_for_js", "scroll", "lazy_load"}
     bad = sorted(set(hooks or []) - allowed_hooks)
     if bad:
-        raise CodeDepthError(f"Unknown crawl hooks: {bad}")
+        raise CodeDepthError(
+            "Choose only page-reading helpers Sangam knows: "
+            "wait for the page, scroll, or load lazy parts.")
     for url in urls:
         _check_pane_url(url)
     return {"urls": urls[:100], "cache": bool(use_cache),
@@ -623,7 +705,9 @@ def mocks_from_recordings(exchanges: list[dict]) -> dict:
     for ex in exchanges[:100]:
         method = str(ex.get("method") or "GET").upper()
         if method not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
-            raise CodeDepthError(f"Bad method: {method}")
+            raise CodeDepthError(
+                "That request kind is not supported. Choose "
+                "GET, POST, PUT, PATCH or DELETE.")
         mocks.append({"method": method, "path": str(ex.get("path") or "/"),
                       "status": int(ex.get("status") or 200),
                       "response": ex.get("response")})

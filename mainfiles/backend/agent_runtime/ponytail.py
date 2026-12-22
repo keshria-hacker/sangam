@@ -54,9 +54,13 @@ _NON_NEGOTIABLES = ("validation", "error handling", "security", "accessibility")
 
 def validate_ponytail_mode(mode: str | None) -> str:
     """Normalise a ponytail mode string; unknown modes are a 422, not a guess."""
-    mode = (mode or "off").strip().lower()
+    mode = {"none": "off", "light": "lite"}.get(
+        (mode or "off").strip().lower(),
+        (mode or "off").strip().lower())
     if mode not in PONYTAIL_MODES:
-        raise ValueError(f"Unknown ponytail mode: {mode!r} (off/lite/full/ultra)")
+        raise ValueError(
+            "Unknown ponytail mode. Choose how strongly to reuse "
+            "existing code: off, lite, full or ultra.")
     return mode
 
 
@@ -147,9 +151,9 @@ def decide_rung(  # noqa: PLR0913 — the ladder's inputs are its eight named op
         area = cuts_non_negotiable.strip().lower()
         if area not in _NON_NEGOTIABLES:
             raise ValueError(
-                f"Unknown non-negotiable area: {cuts_non_negotiable!r} "
-                f"(one of {list(_NON_NEGOTIABLES)})"
-            )
+                "Choose which safeguard must be kept: checking "
+                "inputs, handling errors, security or "
+                "accessibility.")
     held: int | None = None
     evidence = ""
     if not needed:
@@ -408,8 +412,8 @@ def normalize_severity(severity: str) -> str:
     if key in _SEVERITY_ALIASES:
         return _SEVERITY_ALIASES[key]
     raise ValueError(
-        f"Unknown finding severity: {severity!r} (critical/major/minor, or Must/Should/Nice)"
-    )
+        "Choose how serious this finding is: critical, major "
+        "or minor.")
 
 
 def ponytail_finding(
@@ -418,9 +422,12 @@ def ponytail_finding(
     """One review finding. Every field is required — a finding without
     a fix, or without what happens if it is skipped, is not a finding."""
     fields = {"what": what, "problem": problem, "fix": fix, "if_skipped": if_skipped}
-    for name, value in fields.items():
+    for _name, value in fields.items():
         if not str(value or "").strip():
-            raise ValueError(f"Review finding needs a non-empty {name!r}")
+            raise ValueError(
+                "Write every part of the review finding: what it "
+                "is, what goes wrong, the fix, and what happens "
+                "if it is skipped.")
     return {
         "severity": normalize_severity(severity),
         **{k: str(v).strip() for k, v in fields.items()},

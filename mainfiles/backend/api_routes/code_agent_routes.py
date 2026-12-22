@@ -157,8 +157,9 @@ def _validate_ponytail_request(payload: CodeAgentIn) -> str:
     if payload.lifecycle and mode != "off":
         raise HTTPException(
             status_code=422,
-            detail="Ponytail mode applies to build runs only; "
-                   "lifecycle runs use their own stage prompts")
+            detail="That reuse choice works for build runs only. "
+                   "Guided step-by-step runs already choose how "
+                   "much to reuse at each step.")
     return mode
 
 
@@ -173,7 +174,9 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
 
     model_id = payload.model or await llm.default_model_id(db, user_id=user.id)
     if not model_id:
-        raise HTTPException(status_code=400, detail="No model available")
+        raise HTTPException(status_code=400, detail=(
+            "No model available. Add a provider key or start a "
+            "local model, then try again."))
 
     max_iter = max(1, min(int(payload.max_iterations or 12), 25))
     requested_approvals = set(payload.require_approval or [])
@@ -190,58 +193,75 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
     if payload.lifecycle and mode != "build":
         raise HTTPException(
             status_code=422,
-            detail="The run lifecycle applies to build runs only; "
-                   "review and audit runs are single-purpose.")
+            detail="The guided step-by-step run works for build "
+                   "runs only. Review and audit runs do one job.")
     from ..agent_runtime.lifecycle import STAGE_IDS
     skip_stages = list(payload.skip_stages or [])
     unknown_stages = sorted(set(skip_stages) - set(STAGE_IDS))
     if unknown_stages:
         raise HTTPException(
             status_code=422,
-            detail="Those skip stages are not supported. Choose real run stages.")  # P51B59-B plain words
+            detail=("Those steps to skip are not supported. Choose "
+                    "real run steps: clarify, design, plan, build, "
+                    "test, review or finish."))
     # P3-11: approval gates are lifecycle-only and name real stages.
     approval_gates = list(payload.approval_gates or [])
     if approval_gates and not payload.lifecycle:
         raise HTTPException(
             status_code=422,
-            detail="Approval gates apply to lifecycle runs only; "
-                   "a plain run has no stage boundaries to gate on")
+            detail=("Approval pauses work only in guided "
+                    "step-by-step runs. A plain run has no steps "
+                    "to pause between."))
     unknown_gates = sorted(set(approval_gates) - set(STAGE_IDS))
     if unknown_gates:
         raise HTTPException(
             status_code=422,
-            detail="Those approval stages are not supported. Choose real run stages.")  # P51B59-B plain words
+            detail=("Those approval steps are not supported. "
+                    "Choose real run steps: clarify, design, plan, "
+                    "build, test, review or finish."))
     # P3-37: fresh-context review is a lifecycle gate (it runs after
     # the build stage); non-lifecycle runs use POST /runs/{id}/review.
     if payload.fresh_review and not payload.lifecycle:
         raise HTTPException(
             status_code=422,
-            detail="Fresh-context review applies to lifecycle runs only; "
-                   "a plain run has no build stage to review")
+            detail=("A fresh-eyes review works only in guided "
+                    "step-by-step runs. A plain run has no build "
+                    "step to review."))
     # P8-CODE-1 validation: mode/scope/isolation fail before any model call.
     from ..code_agent import PERMISSION_MODES
     from ..code_workspace import WorkspaceError, is_git_repo, resolve_contained
-    permission_mode = (payload.permission_mode or "ask").strip().lower()
+    permission_mode = {
+        "ask first": "ask", "plan only": "plan",
+        "accept edits": "accept-edits", "automatic": "auto",
+        "no asking": "bypass",
+    }.get((payload.permission_mode or "ask").strip().lower(),
+          (payload.permission_mode or "ask").strip().lower())
     if permission_mode not in PERMISSION_MODES:
         raise HTTPException(status_code=422, detail=(
-            "That permission choice is not supported. "
-            "Choose how much the code agent may do."))  # P51B62-B
+            "That permission choice is not supported. Choose "
+            "how much the code agent may do without asking: "
+            "ask first, plan only, accept edits, automatic or "
+            "no asking."))
     if permission_mode == "plan" and (payload.lifecycle or mode != "build"):
         raise HTTPException(status_code=422, detail=(
-            "Plan permission mode applies to plain build runs; "
-            "review/audit/lifecycle already have their own shape"))
+            "Plan-only permission works for plain build runs. "
+            "Review, audit and guided runs already have their "
+            "own shape."))
     scope = (payload.scope or "").strip().strip("/")
     workspace_root = _get_workspace_root()
     if scope:
         try:
             if not resolve_contained(workspace_root, scope).is_dir():
-                raise WorkspaceError(f"scope is not a directory: {scope}")
+                raise WorkspaceError(
+                    "Choose a folder inside the workspace for "
+                    "this run.")
         except WorkspaceError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     if payload.isolate and not is_git_repo(workspace_root):
         raise HTTPException(status_code=422, detail=(
-            "Worktree isolation needs a git workspace; this workspace "
-            "is not a git repository"))
+            "Working in a separate copy needs this workspace to "
+            "be a Git project. Turn that choice off, or open a "
+            "Git project."))
     preference = await db.get(UserPreference, user.id)
     if preference and preference.settings_json:
         try:
@@ -566,7 +586,9 @@ async def code_agent_plan_decide(payload: PlanDecideIn,
 
     run = await db.get(AgentRun, (payload.run_id or "").strip())
     if run is None or run.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Plan not found")
+        raise HTTPException(status_code=404, detail=(
+            "That plan could not be found. It may have been "
+            "deleted."))
     try:
         recorded = json.loads(run.steps_json or "[]")
     except (TypeError, ValueError, RecursionError):
@@ -589,14 +611,15 @@ async def code_agent_plan_decide(payload: PlanDecideIn,
             and plan_args.get("surface") == "lifecycle":
         raise HTTPException(
             status_code=409,
-            detail="That plan belongs to a guided lifecycle run; it "
-                   "is decided at the build-stage gate, not here.")
+            detail="That plan belongs to a guided step-by-step "
+                   "run. Decide it at the pause before building, "
+                   "not here.")
     steps = plan_args.get("steps") if isinstance(plan_args, dict) else None
     if not steps:
         raise HTTPException(
             status_code=404,
-            detail="That run has no annotatable plan. Run it in Plan "
-                   "permission mode first.")
+            detail="That run has no plan you can mark up. Run it "
+                   "in Plan permission mode first.")
     if run.status == "running":
         raise HTTPException(
             status_code=409,
@@ -701,7 +724,9 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
 
     model_id = payload.model or await llm.default_model_id(db, user_id=user.id)
     if not model_id:
-        raise HTTPException(status_code=400, detail="No model available")
+        raise HTTPException(status_code=400, detail=(
+            "No model available. Add a provider key or start a "
+            "local model, then try again."))
 
     max_steps = max(1, min(int(payload.max_steps or 8), 15))
     # Only allow known-safe chat tools
@@ -716,7 +741,9 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
     if tool_names:
         model_info = await _resolve_agent_model(model_id, db, user_id=user.id)
         if model_info is None:
-            raise HTTPException(status_code=400, detail=f"Unknown model: {model_id}")
+            raise HTTPException(status_code=400, detail=(
+                "Unknown model. Choose a model in Settings and "
+                "try again."))
         capabilities = model_info.capabilities
         if model_info.provider_id == "ollama":
             # The catalog heuristic gives Ollama tools=False; the installed
@@ -730,8 +757,9 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
         if not (capabilities.tools or capabilities.chart_tools):
             raise HTTPException(
                 status_code=422,
-                detail=(f"Model {model_id} does not support tool calling. "
-                        "Choose a model that supports tool calling to use Agent mode."),
+                detail=("That model does not support tool calling. "
+                        "Choose a model that can use tools to use "
+                        "Agent mode."),
             )
 
     # P33-AUTO-AGENT: claim the intent before any reservation.
@@ -876,7 +904,7 @@ async def claim_design(project_id: str, db: AsyncSession = Depends(get_db),
 
     The project directory must already exist. Claiming a project that
     already belongs to another account returns 404 with the same
-    "Design project not found" message as a missing project
+    plain not-found message as a missing project
     (D-STAB7-4) and never changes its owner; claiming your own
     project, or a legacy project, returns its owner and whether it
     was legacy before this call. This is the explicit migration path
@@ -888,14 +916,20 @@ async def claim_design(project_id: str, db: AsyncSession = Depends(get_db),
 
     from ..design_ownership import claim_design_project, is_valid_design_project_id
     if not is_valid_design_project_id(project_id):
-        raise HTTPException(status_code=400, detail="Bad project id")
+        raise HTTPException(status_code=400, detail=(
+            "That design project link is not in the right form. "
+            "Open the design again from Sangam."))
     from ..tools.builtin import _get_workspace_root
     project = (_get_workspace_root() / "designs" / project_id).resolve()
     if not project.is_dir():
-        raise HTTPException(status_code=404, detail="Design project not found")
+        raise HTTPException(status_code=404, detail=(
+            "That design project could not be found. It may "
+            "have been deleted."))
     claimed = await claim_design_project(db, project_id, user.id)
     if claimed is None:
-        raise HTTPException(status_code=404, detail="Design project not found")
+        raise HTTPException(status_code=404, detail=(
+            "That design project could not be found. It may "
+            "have been deleted."))
     return claimed
 
 
@@ -908,9 +942,9 @@ async def serve_design_file(project_id: str, filename: str, request: Request, pr
 
     Authenticated and owner-scoped: a project with a recorded owner is
     served only to that account — another account gets 404 with the
-    same "Not found" message as a missing project or file (D-STAB7-4:
+    same plain not-found message as a missing project or file (D-STAB7-4:
     a project with no owner row passes the access check, so a
-    nonexistent project answers 404 "Not found" from the file checks
+    nonexistent project answers the same plain 404 from the file checks
     below, and only that message is indistinguishable from it), for
     preview, download, and every linked asset, which all go through
     this route. A legacy project with no recorded owner stays
@@ -920,25 +954,37 @@ async def serve_design_file(project_id: str, filename: str, request: Request, pr
     from fastapi import HTTPException
     # Keep a preview within the selected project, including resolved paths.
     if not project_id.replace("-", "").replace("_", "").isalnum():
-        raise HTTPException(status_code=400, detail="Bad project id")
+        raise HTTPException(status_code=400, detail=(
+            "That design project link is not in the right form. "
+            "Open the design again from Sangam."))
     if ".." in filename or filename.startswith("/"):
-        raise HTTPException(status_code=400, detail="Bad filename")
+        raise HTTPException(status_code=400, detail=(
+            "That design file link is not in the right form. "
+            "Open the design again from Sangam."))
     from ..design_ownership import can_access_design
     if not await can_access_design(db, project_id, user.id):
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail=(
+            "That design file could not be found. It may have "
+            "been deleted."))
     from ..tools.builtin import _get_workspace_root
     root = (_get_workspace_root() / "designs").resolve()
     project = root / project_id
     target = (project / filename).resolve()
     if project not in target.parents:
-        raise HTTPException(status_code=403, detail="Outside design project")
+        raise HTTPException(status_code=403, detail=(
+            "That file is outside this design project, so it "
+            "cannot be shown."))
     if target.suffix.lower() not in {
         ".html", ".css", ".js", ".mjs", ".json", ".png", ".jpg", ".jpeg", ".gif", ".webp",
         ".avif", ".ico", ".svg", ".woff", ".woff2", ".ttf",
     }:
-        raise HTTPException(status_code=404, detail="Not a preview asset")
+        raise HTTPException(status_code=404, detail=(
+            "That kind of file cannot be shown in the design "
+            "preview."))
     if not target.is_file():
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail=(
+            "That design file could not be found. It may have "
+            "been deleted."))
     media = "text/html" if target.suffix.lower() == ".html" else None
     ancestors = " ".join(["'self'", *getattr(request.app.state, "design_frame_origins", [])])
     headers = {
@@ -978,7 +1024,9 @@ async def approve_tool_call(approval_id: str, payload: ApprovalIn,
     ok = resolve_approval(approval_id, payload.approved, owner_id=user.id)
     if not ok:
         from fastapi import HTTPException
-        raise HTTPException(status_code=404, detail="Approval not found or expired")
+        raise HTTPException(status_code=404, detail=(
+            "That approval could not be found or has expired. "
+            "Start again if you still want this done."))
     # Q1-CALM: one decision, whichever surface made it. Claim the
     # durable row too (best-effort: some gates have no row, and the
     # strip may have claimed first) and tell live subscribers, so
@@ -1048,7 +1096,9 @@ async def chat_agent_plan_decide(payload: ChatPlanDecideIn,
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if result is None:
-        raise HTTPException(status_code=404, detail="Plan not found")
+        raise HTTPException(status_code=404, detail=(
+            "That plan could not be found. It may have been "
+            "deleted."))
     # Audit the decision like a tool approval (status only — never
     # step text or notes, which may contain sensitive values).
     try:
@@ -1229,7 +1279,14 @@ async def code_agent_lsp(payload: LspIn, user=Depends(get_current_user)):
     from .. import code_lsp
     from ..code_workspace import WorkspaceError
     root = _get_workspace_root()
-    method = payload.method.strip().lower()
+    method = {
+        "where defined": "definition", "uses": "references",
+        "help": "hover", "suggestions": "completion",
+        "outline": "document-symbols", "problems": "diagnostics",
+        "hints": "inlay-hints", "tidy": "format",
+        "tidy layout": "format",
+    }.get(payload.method.strip().lower(),
+          payload.method.strip().lower())
     try:
         if method == "definition":
             fn = lambda: code_lsp.definitions(  # noqa: E731
@@ -1305,11 +1362,12 @@ async def _code_model_text(db, user_id: str, model: str | None,
         if isinstance(exc, InvalidModelIdError):
             raise HTTPException(
                 status_code=422,
-                detail=(f"That model is not available ({model_id}). "
-                        "Pick a model in Settings and try again.")) from exc
+                detail=("That model is not available. Pick a "
+                        "model in Settings and try again.")) from exc
         raise HTTPException(
             status_code=503,
-            detail=f"Model did not answer: {str(exc)[:200]}") from exc
+            detail=("The model did not answer, so no suggestion "
+                    "was made. Try again in a moment.")) from exc
     text = "".join(parts).strip()
     if text.startswith("```"):
         lines = text.splitlines()
@@ -1379,7 +1437,8 @@ async def code_agent_next_edit(payload: NextEditIn,
         db, user.id, payload.model, system, prompt, 512)
     lines = payload.content.splitlines()
     suggestion = None
-    abstain = "Model gave no confident, verifiable next edit."
+    abstain = ("The model gave no next edit Sangam could "
+               "check against this file.")
     try:
         data = json.loads(text[text.find("{"):text.rfind("}") + 1])
     except (ValueError, IndexError):
@@ -1396,9 +1455,10 @@ async def code_agent_next_edit(payload: NextEditIn,
                 "reason": str(data.get("reason") or "")[:300]}
             abstain = ""
         else:
-            abstain = ("Model suggestion did not match the file's "
-                       "current text at that line — abstaining rather "
-                       "than pointing at the wrong place.")
+            abstain = ("The model's suggestion did not match "
+                       "the file's current text at that line, so "
+                       "Sangam made no suggestion rather than "
+                       "point at the wrong place.")
     return {"model": model_id, "suggestion": suggestion,
             "abstain_reason": abstain,
             "note": "Suggestion only — nothing was written."}
@@ -1499,4 +1559,7 @@ async def depth_helpers(payload: _DepthIn, user=Depends(get_current_user)):
                       data.get("mode"), data.get("tool"),
                       data.get("args"))
     from fastapi import HTTPException
-    raise HTTPException(status_code=422, detail="That helper is not supported.")  # P51B58-B plain words
+    raise HTTPException(status_code=422, detail=(
+        "Choose a helper: pull-request preview, deploy plan, "
+        "tool catalogue, project explainer, checks plan or "
+        "approval check."))
