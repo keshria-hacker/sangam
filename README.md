@@ -66,7 +66,7 @@ local model, your own provider keys, or no model at all.
   verification chunk 19 (404 passed), docs 1,051 MD
   0 duplicates (batch 113-F re-audit at `d0802e031`;
   1,052 after batch 113-F record), 1,535 test files
-  at base HEAD, first-load 452,762/455,000.
+  at base HEAD, first-load 453,467/455,000.
 - Batch 111 evidence, stated plainly: 5 lanes
   (A/B/C/F/G) merged, validation answers plain
   field sentences, chat/voice twins, sidebar/search
@@ -146,7 +146,7 @@ local model, your own provider keys, or no model at all.
   test files at base HEAD.
   Batch 101 evidence, stated plainly: 5 lanes
   (A/B/C/D/G) merged (F sheet/docs blocked), first-load
-  reclaim 454,222 → 452,762 B gz, REQ-B C1–D6 re-audit,
+  reclaim 454,222 → 453,467 B gz, REQ-B C1–D6 re-audit,
   birth-year/daypart/fraction twins, settings probe
   30/30, installer honesty fixes, verification chunk 9
   (193 passed), docs 997 MD 0 duplicates (batch 102-F
