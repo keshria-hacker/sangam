@@ -1,0 +1,421 @@
+"""Per-account provider-key ownership + multi-key pool (SG-0094 / SG-0147, P7-5).
+
+Provider keys used to be global: ``ProviderKey`` was keyed by
+``provider_id`` alone, with no owner column, so any authenticated
+account could read (masked), overwrite, or delete the one shared key
+for a provider — and every LLM call resolved that shared key for
+everyone.
+
+Scoping decision (recorded in ``docs/planning/CODEX_PROGRESS.md`` and
+``docs/planning/LEGACY_OWNERSHIP_MIGRATION_PLAN.md`` §5):
+
+* ``provider_keys`` carries a nullable ``user_id`` (FK to ``users``);
+  existing pre-scoping rows keep ``user_id = NULL`` — legacy/global,
+  unattributed. Provenance does not exist for them and must not be
+  guessed, and there is deliberately NO claim flow for legacy keys.
+* Resolution order for user U: U's own DB key pool -> the operator
+  env key (explicit fallback) -> no key. Legacy (NULL-owner) rows
+  are NEVER resolved. Fail-closed: no account silently spends a key
+  another account stored.
+* Legacy rows are preserved, listed as legacy presence only — no
+  masked fragment — deletable by any authenticated account, and a
+  re-PUT by an account creates an owned row (re-entry, not silent
+  re-assignment).
+* Key set/delete writes a ``security_audit`` row; no key material
+  ever appears in an audit row, a log line, an error message, or a
+  list response.
+
+Phase 7 P7-5 (OmniRoute ADAPT, MIT — multi-key pool, per-connection
+cooldown, per-model lockout, terminal states; idea-level, Sangam's
+own code): an account may hold MANY keys per provider, each row one
+connection with label/priority/enabled + persisted health. Selection
+policy: enabled + healthy first, lowest ``priority``, then
+least-recently-used (so equal-priority keys rotate), then oldest.
+A 429 benches only that connection (``cooldown_until``); an
+auth-invalid or credits-exhausted key goes terminal and is never
+selected again until re-entered/re-enabled; a model-scoped failure
+locks only ``(connection, model)`` in ``provider_model_lockouts``.
+Sibling keys, sibling models, and other accounts keep serving.
+``get_owned_provider_key_row`` keeps its old meaning — the pool's
+primary (first in selection order ignoring health) — so single-row
+consumers (OAuth tokens, gateway key) are unchanged.
+"""
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import delete, select
+
+from .models import ProviderKey, ProviderModelLockout
+from .quota_routing import quota_cooldown_seconds
+
+#: Error categories that bench/terminal/lock a connection (P7-5).
+#: Everything else only counts toward ``consecutive_failures`` (the
+#: provider circuit breaker owns transient-failure handling).
+TERMINAL_AUTH = "auth_invalid"
+TERMINAL_CREDITS = "credits_exhausted"
+_CREDIT_CODES = {"insufficient_quota", "billing_hard_limit_reached",
+                 "insufficient_balance"}
+
+
+def mask_key(api_key: str) -> str:
+    """Mask a key for display: first 6 + last 4 chars, or a stub."""
+    if not api_key:
+        return "···"
+    return f"{api_key[:6]}···{api_key[-4:]}" if len(api_key) > 10 else "···"
+
+
+def _now() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+def pool_order(rows: list[ProviderKey]) -> list[ProviderKey]:
+    """Selection order: priority, least-recently-used, oldest, id.
+
+    Least-recently-used within a priority tier is the rotation
+    policy — equal-priority keys take turns instead of the first
+    key absorbing every request (and every 429).
+    """
+    epoch = datetime.min
+    return sorted(rows, key=lambda r: (
+        getattr(r, "priority", None) or 0,
+        getattr(r, "last_used_at", None) or epoch,
+        getattr(r, "created_at", None) or epoch,
+        getattr(r, "id", None) or "",
+    ))
+
+
+def primary_order(rows: list[ProviderKey]) -> list[ProviderKey]:
+    """Stable pool order for display and the primary row: priority,
+    then oldest. Unlike selection order this never changes when a
+    key is used, so Settings rows do not jump and replace/delete
+    always act on the same primary."""
+    epoch = datetime.min
+    return sorted(rows, key=lambda r: (
+        getattr(r, "priority", None) or 0,
+        getattr(r, "created_at", None) or epoch,
+        getattr(r, "id", None) or "",
+    ))
+
+
+def key_state(row: ProviderKey, *, now: datetime | None = None) -> str:
+    """Honest per-key state: disabled | terminal | cooldown | healthy."""
+    # getattr defaults: a pre-pool row shape (no health columns)
+    # is a healthy key, not a crash.
+    if getattr(row, "enabled", None) is False:
+        return "disabled"
+    if getattr(row, "terminal_reason", None):
+        return "terminal"
+    cooldown_until = getattr(row, "cooldown_until", None)
+    if cooldown_until is not None and cooldown_until > (now or _now()):
+        return "cooldown"
+    return "healthy"
+
+
+def key_entry_out(row: ProviderKey, lockouts: list[ProviderModelLockout] | None = None,
+                  *, now: datetime | None = None) -> dict[str, Any]:
+    """Wire shape for one pool key. Masked only — never key material."""
+    now = now or _now()
+    state = key_state(row, now=now)
+    return {
+        "id": row.id,
+        "provider_id": row.provider_id,
+        "label": row.label or "",
+        "masked_key": mask_key(row.api_key),
+        "priority": row.priority if row.priority is not None else 0,
+        "enabled": row.enabled is not False,
+        "state": state,
+        "terminal_reason": row.terminal_reason,
+        "cooldown_until": (row.cooldown_until.isoformat() + "Z"
+                           if state == "cooldown" and row.cooldown_until else None),
+        "cooldown_seconds_remaining": (
+            max(0.0, (row.cooldown_until - now).total_seconds())
+            if state == "cooldown" and row.cooldown_until else None),
+        "consecutive_failures": row.consecutive_failures or 0,
+        "last_error_category": row.last_error_category,
+        "last_used_at": (row.last_used_at.isoformat() + "Z"
+                         if row.last_used_at else None),
+        "model_lockouts": [lockout_out(lock, now=now)
+                           for lock in (lockouts or [])
+                           if lockout_active(lock, now=now)],
+    }
+
+
+def lockout_active(lock: ProviderModelLockout, *, now: datetime | None = None) -> bool:
+    return lock.locked_until is None or lock.locked_until > (now or _now())
+
+
+def lockout_out(lock: ProviderModelLockout, *, now: datetime | None = None) -> dict[str, Any]:
+    now = now or _now()
+    return {
+        "id": lock.id,
+        "provider_id": lock.provider_id,
+        "provider_key_id": lock.provider_key_id,
+        "model_id": lock.model_id,
+        "reason": lock.reason,
+        "locked_until": (lock.locked_until.isoformat() + "Z"
+                         if lock.locked_until else None),
+        "seconds_remaining": (
+            max(0.0, (lock.locked_until - now).total_seconds())
+            if lock.locked_until else None),
+        "manual_reenable_required": lock.locked_until is None,
+    }
+
+
+def _owner_clause(provider_id: str, user_id: str | None):
+    if user_id is None:
+        return (ProviderKey.provider_id == provider_id) & ProviderKey.user_id.is_(None)
+    return (ProviderKey.provider_id == provider_id) & (ProviderKey.user_id == user_id)
+
+
+async def list_pool_rows(
+    db: Any, provider_id: str, user_id: str | None,
+) -> list[ProviderKey]:
+    """One account's pool for a provider, in selection order.
+
+    ``user_id=None`` lists legacy (ownerless) rows.
+    """
+    result = await db.execute(
+        select(ProviderKey).where(_owner_clause(provider_id, user_id)))
+    return pool_order(list(result.scalars().all()))
+
+
+async def get_provider_key_row(
+    db: Any, provider_id: str, user_id: str | None
+) -> ProviderKey | None:
+    """The pool's primary row for ``(provider_id, user_id)``.
+
+    Primary = first in stable primary order ignoring health, so
+    existing single-key consumers (OAuth, gateway, replace/delete)
+    keep acting on the same row they always did. ``user_id=None``
+    loads the legacy (ownerless) row.
+    """
+    rows = primary_order(await list_pool_rows(db, provider_id, user_id))
+    return rows[0] if rows else None
+
+
+async def get_owned_provider_key_row(
+    db: Any, provider_id: str, user_id: str
+) -> ProviderKey | None:
+    """Load the caller's primary own row (never a legacy row)."""
+    return await get_provider_key_row(db, provider_id, user_id)
+
+
+async def get_legacy_provider_key_row(
+    db: Any, provider_id: str
+) -> ProviderKey | None:
+    """Load the legacy (ownerless) row for a provider, if one exists."""
+    return await get_provider_key_row(db, provider_id, None)
+
+
+async def get_pool_key_by_id(
+    db: Any, key_id: str, user_id: str,
+) -> ProviderKey | None:
+    """One owned pool key by id — another account's key is invisible."""
+    return await db.scalar(select(ProviderKey).where(
+        (ProviderKey.id == key_id) & (ProviderKey.user_id == user_id)))
+
+
+async def list_provider_key_rows(
+    db: Any, user_id: str
+) -> list[ProviderKey]:
+    """All rows the caller may see: their own keys plus legacy rows."""
+    result = await db.execute(
+        select(ProviderKey).where(
+            (ProviderKey.user_id == user_id) | ProviderKey.user_id.is_(None)
+        )
+    )
+    return list(result.scalars().all())
+
+
+async def list_model_lockouts(
+    db: Any, user_id: str, provider_id: str | None = None,
+) -> list[ProviderModelLockout]:
+    """The caller's active model lockouts (optionally one provider)."""
+    clause = ProviderModelLockout.user_id == user_id
+    if provider_id is not None:
+        clause = clause & (ProviderModelLockout.provider_id == provider_id)
+    result = await db.execute(select(ProviderModelLockout).where(clause))
+    now = _now()
+    return [lock for lock in result.scalars().all()
+            if lockout_active(lock, now=now)]
+
+
+def locked_model_ids(
+    lockouts: list[ProviderModelLockout], key_id: str | None,
+) -> set[str]:
+    """Model ids locked on one connection (key id, or None = env)."""
+    return {lock.model_id for lock in lockouts
+            if lock.provider_key_id == key_id}
+
+
+async def delete_provider_key_row(
+    db: Any, provider_id: str, user_id: str | None
+) -> bool:
+    """Delete the primary ``(provider_id, user_id)`` row; True if one existed.
+
+    A Core DELETE by row id (the caller should ``db.expunge`` any
+    ORM-loaded instance first). Pool siblings are untouched — use
+    :func:`delete_pool_key_by_id` to remove a specific key.
+    """
+    row = await get_provider_key_row(db, provider_id, user_id)
+    if row is None:
+        return False
+    result = await db.execute(
+        delete(ProviderKey).where(ProviderKey.id == row.id))
+    return bool(result.rowcount)
+
+
+async def delete_pool_key_by_id(db: Any, key_id: str, user_id: str) -> bool:
+    """Delete one owned pool key by id (lockouts cascade)."""
+    result = await db.execute(delete(ProviderKey).where(
+        (ProviderKey.id == key_id) & (ProviderKey.user_id == user_id)))
+    return bool(result.rowcount)
+
+
+def clear_key_health(row: ProviderKey) -> None:
+    """Operator fixed it (re-entered / re-enabled): health resets."""
+    row.terminal_reason = None
+    row.cooldown_until = None
+    row.consecutive_failures = 0
+    row.last_error_category = None
+
+
+async def clear_model_lockouts(
+    db: Any, *, user_id: str, provider_key_id: str | None,
+    provider_id: str | None = None, model_id: str | None = None,
+) -> int:
+    """Manually re-enable locked models on one connection."""
+    clause = ((ProviderModelLockout.user_id == user_id)
+              & (ProviderModelLockout.provider_key_id == provider_key_id)
+              if provider_key_id is not None else
+              (ProviderModelLockout.user_id == user_id)
+              & ProviderModelLockout.provider_key_id.is_(None))
+    if provider_id is not None:
+        clause = clause & (ProviderModelLockout.provider_id == provider_id)
+    if model_id is not None:
+        clause = clause & (ProviderModelLockout.model_id == model_id)
+    result = await db.execute(delete(ProviderModelLockout).where(clause))
+    return int(result.rowcount or 0)
+
+
+def classify_connection_outcome(error: Any) -> str:  # noqa: PLR0911 — one return per health action, read as a table
+    """Map a normalized provider error to a connection-health action.
+
+    - ``terminal:auth_invalid`` — 401 / auth message: the key itself
+      is bad; retrying it can never succeed until fixed.
+    - ``terminal:credits_exhausted`` — 402 / billing codes: wait for
+      the operator (top up, then re-enable).
+    - ``lock_model:access_denied`` — 403: this key cannot use THIS
+      model; sibling models may still work.
+    - ``lock_model:model_not_found`` — 404 for this model on this key.
+    - ``cooldown`` — 429 / generic quota: bench this connection for
+      Retry-After (clamped), siblings keep serving.
+    - ``failure`` — transient/other: count it, bench nothing.
+    """
+    category = getattr(error, "category", None)
+    value = str(getattr(category, "value", category) or "")
+    status = getattr(error, "status", None)
+    code = str(getattr(error, "code", None) or "")
+    if value == "authentication_error":
+        if status == 403:
+            return "lock_model:access_denied"
+        return f"terminal:{TERMINAL_AUTH}"
+    if value == "quota_exceeded":
+        if status == 402 or code in _CREDIT_CODES:
+            return f"terminal:{TERMINAL_CREDITS}"
+        return "cooldown"
+    if value == "rate_limit":
+        return "cooldown"
+    if value == "model_not_found":
+        return "lock_model:model_not_found"
+    return "failure"
+
+
+def _cooldown_seconds(error: Any) -> float:
+    seconds = quota_cooldown_seconds(getattr(error, "retry_after_seconds", None))
+    category = getattr(error, "category", None)
+    value = str(getattr(category, "value", category) or "")
+    if value == "quota_exceeded" and getattr(error, "retry_after_seconds", None) is None:
+        # A quota (not rate) limit with no Retry-After does not reset
+        # in 60 s; bench for the clamp ceiling instead of hammering.
+        seconds = max(seconds, 900.0)
+    return seconds
+
+
+async def record_key_outcome(
+    db: Any, row: ProviderKey, error: Any, *, model_id: str | None,
+) -> str:
+    """Persist one failed attempt's health effect on a DB pool key.
+
+    Returns the action taken (see :func:`classify_connection_outcome`).
+    Flushes but does not commit — the caller owns the transaction.
+    """
+    action = classify_connection_outcome(error)
+    category = getattr(error, "category", None)
+    row.consecutive_failures = (row.consecutive_failures or 0) + 1
+    row.last_error_category = str(getattr(category, "value", category) or "unknown")
+    row.last_used_at = _now()
+    if action.startswith("terminal:"):
+        row.terminal_reason = action.split(":", 1)[1]
+        row.cooldown_until = None
+    elif action == "cooldown":
+        row.cooldown_until = _now() + timedelta(seconds=_cooldown_seconds(error))
+    elif action.startswith("lock_model:") and model_id:
+        await upsert_model_lockout(
+            db, provider_key_id=row.id, provider_id=row.provider_id,
+            user_id=row.user_id, model_id=model_id,
+            reason=action.split(":", 1)[1], locked_until=None)
+    await db.flush()
+    return action
+
+
+async def upsert_model_lockout(  # noqa: PLR0913 — keyword-only lockout identity
+    db: Any, *, provider_key_id: str | None, provider_id: str,
+    user_id: str | None, model_id: str, reason: str,
+    locked_until: datetime | None,
+) -> ProviderModelLockout:
+    """Create/refresh the lockout for one (connection, model)."""
+    key_clause = (ProviderModelLockout.provider_key_id == provider_key_id
+                  if provider_key_id is not None
+                  else ProviderModelLockout.provider_key_id.is_(None))
+    user_clause = (ProviderModelLockout.user_id == user_id
+                   if user_id is not None
+                   else ProviderModelLockout.user_id.is_(None))
+    existing = await db.scalar(select(ProviderModelLockout).where(
+        key_clause & user_clause
+        & (ProviderModelLockout.provider_id == provider_id)
+        & (ProviderModelLockout.model_id == model_id)))
+    if existing is None:
+        existing = ProviderModelLockout(
+            provider_key_id=provider_key_id, provider_id=provider_id,
+            user_id=user_id, model_id=model_id)
+        db.add(existing)
+    existing.reason = reason
+    existing.locked_until = locked_until
+    existing.updated_at = _now()
+    await db.flush()
+    return existing
+
+
+def record_key_success(row: ProviderKey) -> None:
+    """A served request clears the failure streak (not terminal state:
+    a terminal key is never selected, so success cannot revive it)."""
+    row.consecutive_failures = 0
+    row.last_error_category = None
+    if row.cooldown_until is not None and row.cooldown_until <= _now():
+        row.cooldown_until = None
+    row.last_used_at = _now()
+
+
+def audit_provider_key(db: Any, *, user_id: str, action: str, provider_id: str) -> None:
+    """Record a key set/delete in the audit table. Never carries key material."""
+    from .security_guardrails import audit_row  # noqa: PLC0415 — lazy, as before
+
+    db.add(audit_row(
+        run_id=provider_id,
+        user_id=user_id,
+        action=action,
+        summary=f"Provider key {provider_id} {action.split('.', 1)[-1]} by {user_id}.",
+    ))

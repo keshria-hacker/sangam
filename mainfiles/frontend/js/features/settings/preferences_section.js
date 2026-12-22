@@ -1,0 +1,375 @@
+/**
+ * P7-11b settings depth: profile editor, change password,
+ * default/pinned models, retrieval tuning panel with live preview.
+ * Values persist through the typed settings store / profile API.
+ */
+import { apiDelete, apiFetch, apiPost, apiPostForm, apiPut, plainApiMessage } from '../../shared/http.js';
+import { getSetting, setSetting } from '../../shared/settings_store.js';
+import { showToast } from '../../shared/toast.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
+import { escapeHtml, plural } from '../../shared/utils.js';
+import { getModels } from '../../core/state.js';
+import { getApiBaseUrl } from '../../shared/http.js';
+
+
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
+function field(label, inputHtml) {
+  return `<label class="settings-field"><span>${escapeHtml(label)}</span>${inputHtml}</label>`;
+}
+
+export async function renderProfileSection(container, preserved = null) {
+  let profile;
+  try {
+    const res = await apiFetch('/user/profile');
+    if (!res.ok) throw new Error(plainApiMessage(res.status));
+    profile = await res.json();
+  } catch (err) {
+    // P29-UI22: a failed load must not render blank fields — Save
+    // would write the blanks over the real profile. Say so, offer
+    // a retry, and show no form at all.
+    container.innerHTML = `<h3 class="sp-section-title">Profile &amp; password</h3>
+      <p class="settings-note" role="alert">Your profile could not be loaded (${escapeHtml(err?.message || String(err))}), so nothing was changed. Check your connection and try again.</p>
+      <button type="button" class="btn-secondary" data-profile-retry>Try again</button>`;
+    container.querySelector('[data-profile-retry]').addEventListener('click', (ev) => {
+      ev.currentTarget.disabled = true;
+      void renderProfileSection(container, preserved);
+    });
+    return;
+  }
+  const avatarText = preserved?.profileAvatar
+    ?? (profile.profileAvatar === 'photo' ? '' : profile.profileAvatar || '');
+  const previewInner = profile.profileAvatar === 'photo'
+    ? `<img src="${escapeHtml(getApiBaseUrl())}/user/profile/avatar" alt="">`
+    : escapeHtml(avatarText || (profile.displayName || profile.username || '?').slice(0, 1).toUpperCase());
+  container.innerHTML = `
+    <h3 class="sp-section-title">Profile &amp; password</h3>
+    <div class="sp-profile-head">
+      <span class="sp-profile-avatar" data-avatar-preview aria-hidden="true">${previewInner}</span>
+      <p class="settings-note">Signed in as <strong>${escapeHtml(profile.username || '')}</strong>.<br>
+      Your display name and avatar appear on your messages.</p>
+    </div>
+    <div class="sp-profile-grid">
+    ${field('Display name', `<input data-profile-name maxlength="80" autocomplete="name" value="${escapeHtml(preserved?.displayName ?? profile.displayName ?? '')}" placeholder="Your name">`)}
+    ${field('Avatar (emoji or initials)', `<input data-profile-avatar maxlength="8" value="${escapeHtml(avatarText)}" placeholder="🙂">`)}
+    </div>
+    ${field('Avatar photo', `<input type="file" data-avatar-photo accept="image/png,image/jpeg,image/gif,image/webp" aria-describedby="sp-avatar-note">`)}
+    <p class="settings-note" id="sp-avatar-note" data-avatar-status role="status">${profile.profileAvatar === 'photo'
+      ? 'A photo is your avatar. Upload another to replace it, or remove it to go back to emoji/initials.'
+      : 'Or upload a photo (PNG, JPEG, GIF or WebP, up to 2 MB). It is only shown to you.'}</p>
+    ${profile.profileAvatar === 'photo' ? '<button type="button" class="btn-secondary" data-avatar-remove>Remove photo</button>' : ''}
+    ${field('Bio', `<textarea data-profile-bio rows="3" maxlength="500" placeholder="A short line about you">${escapeHtml(preserved?.profileBio ?? profile.profileBio ?? '')}</textarea>`)}
+    <div class="sp-form-actions"><button type="button" class="btn-primary" data-profile-save>Save profile</button></div>
+    <h3 class="sp-subhead">Change password</h3>
+    <p class="settings-note">Changing your password signs out every other session, unpairs phones and revokes API tokens.</p>
+    <div class="sp-profile-grid">
+    ${field('Current password', '<input type="password" data-pw-current autocomplete="current-password">')}
+    ${field('New password', '<input type="password" data-pw-new autocomplete="new-password" aria-describedby="sp-pw-note">')}
+    ${field('New password again', '<input type="password" data-pw-confirm autocomplete="new-password">')}
+    </div>
+    <p class="settings-note" id="sp-pw-note">Type the new password twice so a typing mistake cannot lock you out.</p>
+    <div class="sp-form-actions"><button type="button" class="btn-secondary" data-pw-save>Change password</button></div>
+    <p class="settings-note">Your default and pinned models live in Settings › Models &amp; providers › All models.</p>
+    <h3 class="sp-subhead">Sign out</h3>
+    <p class="settings-note">Sign out of Sangam on this device. Your chats and settings stay saved.</p>
+    <div class="sp-form-actions"><button type="button" class="btn-secondary" data-profile-signout>Sign out</button></div>
+`;
+  // Avatar upload/remove re-renders this section; carry unsaved
+  // name/avatar/bio edits across so they are not silently lost.
+  const preserveProfileEdits = () => ({
+    displayName: container.querySelector('[data-profile-name]')?.value ?? '',
+    profileAvatar: container.querySelector('[data-profile-avatar]')?.value ?? '',
+    profileBio: container.querySelector('[data-profile-bio]')?.value ?? '',
+  });
+  container.querySelector('[data-profile-save]').addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      // P51B110-C: apiFetch with a JSON body but no Content-Type
+      // made every profile save fail with 422 (measured); apiPut
+      // sends the header. The button is captured above because
+      // ev.currentTarget is null after the first await.
+      const sent = {
+        displayName: container.querySelector('[data-profile-name]').value,
+        profileAvatar: container.querySelector('[data-profile-avatar]').value,
+        profileBio: container.querySelector('[data-profile-bio]').value,
+      };
+      const res = await apiPut('/user/profile', sent);
+      if (!res.ok) throw new Error(plainApiMessage(res.status));
+      const saved = await res.json();
+      setSetting('displayName', saved.displayName);
+      setSetting('profileAvatar', saved.profileAvatar);
+      setSetting('profileBio', saved.profileBio);
+      showToast({ type: 'success', title: 'Profile saved' });
+      // P51B125-C: show what was actually saved (the server trims
+      // spaces) — but never overwrite words typed during the save.
+      for (const [key, sel] of [['displayName', '[data-profile-name]'],
+          ['profileAvatar', '[data-profile-avatar]'],
+          ['profileBio', '[data-profile-bio]']]) {
+        const el = container.querySelector(sel);
+        if (el && el.value === sent[key] && saved[key] != null
+            && saved[key] !== 'photo') el.value = saved[key];
+      }
+    } catch (err) { showToast({ type: 'error', title: 'Profile not saved', message: err.message }); }
+    finally { btn.disabled = false; }
+  });
+  container.querySelector('[data-avatar-photo]').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    // Reset at once: re-picking the same file (e.g. after a failure)
+    // must fire change again instead of doing nothing.
+    e.target.value = '';
+    if (!file) return;
+    const status = container.querySelector('[data-avatar-status]');
+    if (!['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(file.type)) {
+      status.textContent = 'That file is not a PNG, JPEG, GIF or WebP image. Nothing was changed.';
+      markInvalid(e.target);
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      status.textContent = 'That photo is over 2 MB. Pick a smaller one — nothing was changed.';
+      markInvalid(e.target);
+      return;
+    }
+    const edits = preserveProfileEdits();
+    const form = new FormData();
+    form.append('file', file);
+    try {
+      await apiPostForm('/user/profile/avatar', form);
+      setSetting('profileAvatar', 'photo');
+      showToast({ type: 'success', title: 'Avatar photo saved' });
+      await renderProfileSection(container, edits);
+      container.querySelector('[data-avatar-photo]')?.focus();
+    } catch (err) {
+      showToast({ type: 'error', title: 'Photo not saved', message: err.message });
+    }
+  });
+  container.querySelector('[data-avatar-remove]')?.addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const edits = preserveProfileEdits();
+    try {
+      await apiDelete('/user/profile/avatar');
+      setSetting('profileAvatar', '');
+      showToast({ type: 'success', title: 'Avatar photo removed' });
+      await renderProfileSection(container, edits);
+      container.querySelector('[data-avatar-photo]')?.focus();
+    } catch (err) {
+      showToast({ type: 'error', title: 'Photo not removed', message: err.message });
+      btn.disabled = false;
+    }
+  });
+  container.querySelector('[data-pw-save]').addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    if (btn.disabled) return;
+    const currentPw = container.querySelector('[data-pw-current]');
+    const newPw = container.querySelector('[data-pw-new]');
+    if (!currentPw.value || !newPw.value) {
+      showToast({ type: 'error', title: 'Password not changed',
+        message: 'Enter your current password and a new password first.' });
+      markInvalid(currentPw.value ? newPw : currentPw);
+      return;
+    }
+    const confirmPw = container.querySelector('[data-pw-confirm]');
+    if (confirmPw && confirmPw.value !== newPw.value) {
+      showToast({ type: 'error', title: 'Password not changed',
+        message: 'The two new passwords do not match. Type them again.' });
+      markInvalid(confirmPw);
+      return;
+    }
+    btn.disabled = true;
+    try {
+      const res = await apiPost('/auth/change-password', {
+        current_password: container.querySelector('[data-pw-current]').value,
+        new_password: container.querySelector('[data-pw-new]').value,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
+      container.querySelector('[data-pw-current]').value = '';
+      container.querySelector('[data-pw-new]').value = '';
+      const confirmEl = container.querySelector('[data-pw-confirm]');
+      if (confirmEl) confirmEl.value = '';
+      showToast({ type: 'success', title: 'Password changed',
+        message: `${plural(data.other_sessions_revoked, 'other session')} signed out; `
+          + 'paired devices and API tokens were revoked — re-pair your phone '
+          + 'and re-create tokens you still need.' });
+    } catch (err) { showToast({ type: 'error', title: 'Password not changed', message: err.message }); }
+    finally { btn.disabled = false; }
+  });
+  // P51B88-C: sign out also lives here — settings search for
+  // "logout"/"sign out" used to dead-end (it was only in the
+  // profile popup). Same confirm words as the popup.
+  container.querySelector('[data-profile-signout]').addEventListener('click', async () => {
+    const approved = await showConfirmDialog({
+      title: 'Sign out?',
+      message: 'You will need to sign in again to use Sangam on this device.',
+      confirmLabel: 'Sign out',
+      danger: false,
+    });
+    if (!approved) return;
+    const { logout } = await import('../auth/auth.js');
+    await logout();
+  });
+  // Live avatar preview: what you type is what your messages show.
+  const avatarInput = container.querySelector('[data-profile-avatar]');
+  const preview = container.querySelector('[data-avatar-preview]');
+  avatarInput?.addEventListener('input', () => {
+    if (!preview || profile.profileAvatar === 'photo') return;
+    preview.textContent = avatarInput.value
+      || (container.querySelector('[data-profile-name]')?.value || profile.username || '?').slice(0, 1).toUpperCase();
+  });
+}
+
+
+// P51B84-SETTINGS: default/pinned models lived inside Profile
+// (General › You) while every other model choice lives under
+// Models & providers — the place a person looks. One home now:
+// Models › All models. Same keys, same controls.
+export function renderDefaultModelsSection(container) {
+  const models = getModels() || [];
+  let pinned = [];
+  try { pinned = JSON.parse(getSetting('pinnedModels') || '[]'); } catch { pinned = []; }
+  container.innerHTML = `
+    <h3 class="sp-section-title">Default &amp; pinned models</h3>
+    ${field('Default model for new chats', `<select data-default-model>
+      <option value="">Last used model</option>
+      ${models.map((m) => `<option value="${escapeHtml(m.id)}" ${getSetting('defaultModel') === m.id ? 'selected' : ''}>${escapeHtml(m.name || m.id)}</option>`).join('')}
+    </select>`)}
+    <p class="settings-note" id="sp-pinned-note">Pinned models sort first in the model picker. <span data-pinned-count></span></p>
+    <div data-pinned-models class="sp-pinned-models" role="group" aria-label="Pinned models" aria-describedby="sp-pinned-note">
+      ${models.filter((m, i) => i < 40 || pinned.includes(m.id)).map((m) => `<label class="settings-check">
+        <input type="checkbox" data-pin-model="${escapeHtml(m.id)}" ${pinned.includes(m.id) ? 'checked' : ''}>
+        Pin ${escapeHtml(m.name || m.id)}</label>`).join('') || '<p class="settings-note">No models connected yet.</p>'}
+      ${models.length > 40 ? `<p class="settings-note">Showing the first 40 of ${models.length} models, plus any you already pinned. Pin from the model list in chat for the rest.</p>` : ''}
+    </div>`;
+  container.querySelector('[data-default-model]').addEventListener('change', (e) => {
+    setSetting('defaultModel', e.target.value);
+    showToast({ type: 'success', title: 'Default model saved' });
+  });
+  const pinnedCount = container.querySelector('[data-pinned-count]');
+  const syncPinnedCount = () => {
+    const n = container.querySelectorAll('[data-pin-model]:checked').length;
+    if (pinnedCount) pinnedCount.textContent = n ? `${n} pinned.` : 'None pinned yet.';
+  };
+  syncPinnedCount();
+  container.querySelectorAll('[data-pin-model]').forEach((box) => {
+    box.addEventListener('change', () => {
+      const next = [...container.querySelectorAll('[data-pin-model]:checked')]
+        .map((b) => b.dataset.pinModel);
+      setSetting('pinnedModels', JSON.stringify(next));
+      syncPinnedCount();
+    });
+  });
+}
+
+const TUNING_FIELDS = [
+  ['retrievalTopK', 'Passages fetched (TopK)', 1, 50, 1],
+  ['retrievalRerankerTopK', 'Passages kept after re-ranking', 1, 50, 1],
+  ['retrievalRelevanceThreshold', 'Passage relevance cut-off (0–1)', 0, 1, 0.05],
+  ['retrievalBm25Weight', 'Keyword vs meaning balance (0–1)', 0, 1, 0.05],
+  ['retrievalFullTextThreshold', 'Send whole document up to (characters)', 0, 100000, 500],
+  ['chunkSize', 'Passage size (characters)', 200, 8000, 100],
+  ['chunkOverlap', 'Passage overlap (characters)', 0, 2000, 50],
+];
+
+export async function renderRetrievalTuningSection(container) {
+  container.innerHTML = `
+    <h3 class="sp-section-title">Search tuning</h3>
+    <p class="settings-note">How Sangam finds and ranks passages in your files. Preview scores
+    sample documents with these values before you save.</p>
+    ${TUNING_FIELDS.map(([key, label, min, max, step]) => field(label,
+      `<input type="number" data-tuning="${key}" min="${min}" max="${max}" step="${step}"
+        value="${escapeHtml(String(getSetting(key) ?? ''))}">`)).join('')}
+    <label class="settings-check"><input type="checkbox" data-tuning-hybrid
+      ${getSetting('retrievalHybrid') !== false ? 'checked' : ''}> Keyword + meaning search (hybrid retrieval)</label>
+    ${field('How documents are split', `<select data-chunk-mode>
+      ${[['paragraph', 'Paragraphs'], ['sentence', 'Sentences'], ['heading', 'Headings / topics'], ['separator', 'Separator pattern']]
+        .map(([v, l]) => `<option value="${v}" ${getSetting('chunkMode') === v ? 'selected' : ''}>${l}</option>`).join('')}
+    </select>`)}
+    ${field('Separator pattern (only for separator splitting)',
+      `<input data-chunk-separator value="${escapeHtml(getSetting('chunkSeparator') || '')}" placeholder="A line of dashes, for example">`)}
+    <p class="settings-note">Splitting applies to new indexing and reindexing.</p>
+    ${field('Passage prompt template ({{CONTEXT}} / {{QUERY}})',
+      `<textarea data-rag-template rows="4" placeholder="Answer using this context:\\n{{CONTEXT}}\\n\\nQuestion: {{QUERY}}">${escapeHtml(getSetting('ragTemplate') || '')}</textarea>`)}
+    <button type="button" class="btn-primary" data-tuning-save>Save tuning</button>
+    <h4>Preview</h4>
+    ${field('Preview query', '<input data-preview-query value="how does retrieval ranking work">')}
+    <button type="button" class="btn-secondary" data-preview-run>Score sample documents</button>
+    <div data-preview-results aria-live="polite"></div>`;
+  const readTuning = () => {
+    const tuning = {};
+    container.querySelectorAll('[data-tuning]').forEach((input) => {
+      tuning[input.dataset.tuning] = Number(input.value);
+    });
+    tuning.retrievalHybrid = container.querySelector('[data-tuning-hybrid]').checked;
+    return tuning;
+  };
+  container.querySelector('[data-tuning-save]').addEventListener('click', () => {
+    // P29-UI22: empty/out-of-range numbers became NaN or were
+    // refused by setSetting, yet success was toasted. Validate
+    // against the field's own min/max and mark the blamed field.
+    for (const input of container.querySelectorAll('[data-tuning]')) {
+      const value = Number(input.value);
+      if (input.value.trim() === '' || !Number.isFinite(value)
+        || value < Number(input.min) || value > Number(input.max)) {
+        showToast({ type: 'error', title: 'Tuning not saved',
+          message: `Enter a number from ${input.min} to ${input.max} in the marked field.` });
+        markInvalid(input);
+        return;
+      }
+    }
+    for (const [key, value] of Object.entries(readTuning())) {
+      if (!setSetting(key, value)) {
+        showToast({ type: 'error', title: 'Tuning not saved',
+          message: 'One value was not accepted. Check it and try again.' });
+        return;
+      }
+    }
+    setSetting('chunkMode', container.querySelector('[data-chunk-mode]').value);
+    setSetting('chunkSeparator', container.querySelector('[data-chunk-separator]').value);
+    if (!setSetting('ragTemplate', container.querySelector('[data-rag-template]').value)) {
+      showToast({ type: 'error', title: 'Tuning not saved',
+        message: 'The prompt template was not accepted (it may be too long).' });
+      markInvalid(container.querySelector('[data-rag-template]'));
+      return;
+    }
+    showToast({ type: 'success', title: 'Search tuning saved' });
+  });
+  container.querySelector('[data-preview-run]').addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    if (btn.disabled) return;
+    const out = container.querySelector('[data-preview-results]');
+    const queryInput = container.querySelector('[data-preview-query]');
+    if (!queryInput.value.trim()) {
+      out.textContent = 'Type a preview query first.';
+      markInvalid(queryInput);
+      return;
+    }
+    btn.disabled = true;
+    try {
+      const res = await apiPost('/knowledge/retrieval-preview', {
+        query: container.querySelector('[data-preview-query]').value,
+        tuning: readTuning(),
+        documents: [
+          { id: 'a', title: 'Ranking guide', text: 'Retrieval ranking blends keyword BM25 scores with vector similarity, then reranks the top chunks by relevance.' },
+          { id: 'b', title: 'Cooking notes', text: 'Boil pasta in salted water for nine minutes and reserve a cup of the cooking water.' },
+          { id: 'c', title: 'Chunking', text: 'Chunk size and overlap decide how documents are split before embedding and retrieval.' },
+        ],
+      });
+      const data = await res.json();
+      out.innerHTML = data.results?.length
+        ? `<ul>${data.results.map((r) => `<li><strong>${escapeHtml(r.title)}</strong>
+            score ${r.score} · coverage ${r.coverage} · ${escapeHtml(r.mode)}</li>`).join('')}</ul>`
+        : '<p>No documents passed the relevance cut-off.</p>';
+    } catch (err) { out.textContent = `Preview failed: ${err.message}`; }
+    finally { btn.disabled = false; }
+  });
+}

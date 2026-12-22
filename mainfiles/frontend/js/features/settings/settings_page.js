@@ -1,0 +1,1612 @@
+/**
+ * Settings page — full-page settings UI driven by the settings schema (Sangam-native).
+ *
+ * Left: searchable category list. Main: setting rows for the selected category
+ * (or cross-category search results). Each row: label, description, control,
+ * per-setting Reset, and a "Changed" dot when the value differs from default.
+ *
+ * Controls write through settings_store (setSetting); persistence is handled
+ * server-side by the store.
+ *
+ * Phase 8 B2: categories can also render custom sections (provider keys,
+ * Smart gateway, feature toggles, memory browser, voice settings) migrated from
+ * the deleted legacy modal. See ./sections.js.
+ */
+import { SETTING_CATEGORIES, SETTINGS_SCHEMA, FRIENDLY_EDITOR_ONLY_KEYS, matchesSettingsQuery, searchSettings } from '../../shared/settings_schema.js';
+import {
+  getSetting, setSetting, resetSetting, resetAllSettings,
+  getSettingsSaveState, retrySettingsSave,
+} from '../../shared/settings_store.js';
+import { showToast } from '../../shared/toast.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
+import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
+import {
+  renderAboutSection, renderProviderKeysSection, renderConnectorsSection, renderGatewaySection, renderFeatureTogglesSection,
+  renderMemorySection, renderVoiceSection, renderRoutesSection, renderDoctorSection, renderGotifySection,
+  renderNotifyChannelsSection, renderBackupsSection, renderTellingSection,
+  renderPresetsSection, renderSetupPresetsSection, renderWebSearchSection, renderInsightsSection, renderQualityPreview,
+  FEATURE_TOGGLES, PROVIDER_KEY_LABELS, readConnectorStatuses,
+} from './sections.js';
+// REF-5 (D-REF-5-A4): eval tasks live in their own Settings section now;
+// the Routes tab keeps a labelled link to it.
+import { renderEvalTasksSection } from '../routing/routes.js';
+// Batch 7: Model Fit section (Settings > Models & providers).
+import { renderModelFitSection } from '../create/fit.js';
+import { renderDevicesSection } from './devices.js';
+import { renderSecuritySection } from './security.js';
+import { renderDistributionSection } from './distribution.js';
+import { renderActionsFiltersSection } from './actions_filters.js';
+import { renderBudgetsSection } from './budgets.js';
+import { renderPrivacySection } from './privacy.js';
+import { renderProfileSection, renderDefaultModelsSection, renderRetrievalTuningSection } from './preferences_section.js';
+import { renderPersonalizationSection } from './personalization_section.js';
+import { renderLanguageSection } from './language_section.js';
+import { t } from '../../shared/i18n.js';
+import { renderShortcutsSection } from './shortcuts.js';
+import { renderThemeTokensSection } from './theme_tokens.js';
+import { renderArtworkSection } from './artwork_section.js';
+import { wireSettingsPortability } from './settings_portability.js';
+import { PRESETS } from '../presets/presets.js';
+import { registerSectionActivator } from '../tabs/tabs.js';
+import { apiFetch } from '../../shared/http.js';
+import { getFeatures } from '../../shared/features.js';
+
+
+// D-P4-A2-2: the Models feature's own renderer is the model catalog, not
+// a Settings section — under the grouped tab model it needs a section
+// home here, or the palette "Models" destination would land on provider
+// keys and the catalog would have no home at all.
+async function renderModelCatalogSection(host) {
+  const { renderModelsWorkspace } = await import('../models/catalog.js');
+  await renderModelsWorkspace(host);
+}
+
+const CUSTOM_SECTIONS = [
+  { id: 'profile', category: 'general', label: 'Profile & password', render: renderProfileSection,
+    description: 'Display name, avatar, bio and change password.',
+    terms: 'profile display name avatar photo bio password change account your name picture username' },
+  { id: 'language', category: 'general', label: 'Language', render: renderLanguageSection,
+    description: 'Choose your language — all 22 scheduled languages of India, with honest translation coverage.',
+    terms: 'language reply language answer language hindi bangla bengali tamil telugu marathi gujarati kannada malayalam punjabi odia assamese urdu sanskrit nepali sindhi konkani maithili dogri santali kashmiri manipuri bodo bhasha rtl direction translate translation' },
+  { id: 'personalization', category: 'general', label: 'Make Sangam yours', render: renderPersonalizationSection,
+    description: 'Your variables, button words, + menu, folder defaults, task wording, location, your own styling and your data.',
+    terms: 'personalization make yours variables labels rename buttons plus menu start here hide features picker folder defaults custom css styling location geolocation follow-up autocomplete wording my data' },
+  { id: 'retrieval-tuning', category: 'knowledge', label: 'Search tuning', render: renderRetrievalTuningSection,
+    description: 'How Sangam finds passages in your files, with a live preview.',
+    terms: 'retrieval tuning passages fetched topk reranker bm25 keyword meaning threshold chunk overlap rag template preview search documents split' },
+  { id: 'about', category: 'general', label: 'About Sangam', render: renderAboutSection,
+    description: 'Version, changelog, documentation, credits and support links.',
+    terms: 'about version changelog credits documentation support notices help' },
+  { id: 'shortcuts', category: 'general', label: 'Shortcuts', render: renderShortcutsSection,
+    description: 'Rebind the keyboard shortcuts.',
+    terms: 'shortcuts keyboard keys rebind hotkeys' },
+  // P3-66: opt-in Gotify push channel — server + token + per-event toggles + delivery log.
+  // P47-TELLING: quiet hours + per-source toggles for proactive telling.
+  { id: 'telling', category: 'general', label: 'Telling you things', render: renderTellingSection,
+    description: 'What Sangam proactively tells you, quiet hours, and spoken urgent things.',
+    terms: 'telling proactive quiet hours reminders approvals budget urgent speak digest needs you' },
+  { id: 'gotify', category: 'general', label: 'Push notifications', render: renderGotifySection,
+    description: 'Send run alerts to your phone via your own Gotify server (opt-in).',
+    terms: 'gotify push notifications phone alerts server token run finished failed' },
+  // P3-74 (#55): Telegram/Discord/Slack/email channels + scheduled backups.
+  { id: 'notify-channels', category: 'general', label: 'Notification channels', render: renderNotifyChannelsSection,
+    description: 'Send alerts to Telegram, Discord, Slack or email, each with its own events.',
+    terms: 'telegram discord slack email ntfy topic push notifications channels alerts webhook bot smtp' },
+  { id: 'backups', category: 'general', label: 'Backups', render: renderBackupsSection,
+    description: 'Save a copy of your data to a folder and check it can be restored.',
+    terms: 'backup restore snapshot retention schedule database chroma folder' },
+  { id: 'theme-tokens', category: 'appearance', label: 'Design your Sangam', render: renderThemeTokensSection,
+    description: 'The one place for how Sangam looks: ready looks, saved themes, colours, text, spacing, message box, bars and panels.',
+    terms: 'design appearance theme dark mode light paper ink colors colours accent font text size zoom density spacing corners radius buttons motion reduce accessibility saved themes presets look preview reset customize customise personalize personalise' },
+  { id: 'background-artwork', category: 'appearance', label: 'Background artwork', render: renderArtworkSection,
+    description: 'Hand-drawn chalk scenes (the main theme) and devotional images for the chat background.',
+    terms: 'background artwork chalk scene lotus diya temple tulsi sandhya devotional hanuman kali saraswati ram krishna vishnu shiv ganesh durga lakshmi wallpaper gradient dots grid image none' },
+  { id: 'model-catalog', category: 'models', label: 'Model catalogue', render: renderModelCatalogSection,
+    description: 'Browse connected providers and model capabilities.',
+    terms: 'models catalog browse capabilities search available' },
+  { id: 'default-models', category: 'models', label: 'Default & pinned models', render: renderDefaultModelsSection,
+    description: 'The model new chats start with, and models pinned to the top of the picker.',
+    terms: 'default model pinned models new chats picker favourite favorite' },
+  { id: 'provider-keys', category: 'models', label: 'Provider API keys', render: renderProviderKeysSection,
+    description: 'Connect a model provider, test its key or remove it.',
+    terms: 'Anthropic OpenAI Gemini NVIDIA Together Groq OpenRouter DeepSeek Mistral credentials api key apikey' },
+  { id: 'connectors', category: 'models', label: 'Connected services', render: renderConnectorsSection,
+    description: 'Connect or disconnect accounts that Sangam can use.', terms: 'connectors OAuth authorization' },
+  { id: 'gateway', category: 'models', label: 'Model gateway (optional)', render: renderGatewaySection,
+    description: 'One gateway account that reaches many providers’ models. Different from your Sangam key in Security, which other tools use to reach Sangam.', terms: 'smart gateway endpoint sync models one key' },
+  { id: 'routes', category: 'models', label: 'Automatic model choice', render: renderRoutesSection,
+    description: 'Choose models automatically based on the message.', terms: 'routing rules combos fallback aliases cost cap automatic choice which model answers' },
+  // REF-5 (D-REF-5-A4): eval approvals used to live inside Routing rules;
+  // they have their own home now (linked from the Home suggestion).
+  { id: 'eval-tasks', category: 'models', label: 'Model score checks', render: renderEvalTasksSection,
+    description: 'Approve checks that score models on the same prompt, and see the scores.',
+    terms: 'eval evaluation approve approval score benchmark test models' },
+  { id: 'doctor', category: 'models', label: 'Connection check', render: renderDoctorSection,
+    description: 'Check which model providers can connect, with a fix for each failure.', terms: 'doctor diagnostics health troubleshoot connection check' },
+  { id: 'model-fit', category: 'models', label: 'Models for this computer', render: renderModelFitSection,
+    description: 'Find local models that fit this computer and manage downloads.', terms: 'hardware GPU VRAM benchmark Ollama pull delete' },
+  { id: 'memory', category: 'knowledge', label: 'Memories', render: renderMemorySection,
+    description: 'Browse memories or open their Knowledge workspace.', terms: 'memory browse delete room drawer' },
+  { id: 'voice', category: 'voice_output', label: 'Voice', render: renderVoiceSection,
+    description: 'Set how Sangam records your speech and reads replies aloud.', terms: 'voice settings microphone mic dictation dictate audio talk listen recording transcribe speech playback speak aloud autospeak TTS STT engine address browser voice typing read aloud wake word speaker speakers sound volume' },
+  { id: 'quality-preview', category: 'writing', label: 'Writing cleanup', render: renderQualityPreview,
+    description: 'Check pasted text for repeated phrases and preview edits.', terms: 'AI clichés lint detect edit no-slop quality' },
+  { id: 'actions-filters', category: 'agents', label: 'Your actions & filters', render: renderActionsFiltersSection,
+    description: 'Your own reply buttons and privacy filters that hide text before it reaches a model.',
+    terms: 'actions filters buttons redact privacy hide pattern regex prompt template valves custom safety' },
+  { id: 'features', category: 'agents', label: 'Features', render: renderFeatureTogglesSection,
+    description: 'Enable or disable optional capabilities.', terms: 'feature flags toggles enable disable' },
+  // REF-5 (D-REF-5-A3): Usage is its own entry now, not a section of Agents & Safety.
+  { id: 'usage', category: 'usage', label: 'Usage', render: renderInsightsSection,
+    description: 'See completed Chat requests, tokens, reply time and estimated cost.', terms: 'analytics cost requests tokens spend provider latency', flag: 'analytics' },
+  // P7-3: budgets + all-modality ledger. No analytics flag — budgets
+  // are enforcement and must work with telemetry off.
+  { id: 'budgets', category: 'usage', label: 'Budgets', render: renderBudgetsSection,
+    description: 'Set daily and monthly spending limits and see the full usage ledger.',
+    terms: 'budget cap spend limit cost daily monthly hard soft ledger p95 cache csv' },
+  { id: 'web-test', category: 'research', label: 'Test web search', render: renderWebSearchSection,
+    description: 'Check the live web search connection with a sample query.', terms: 'web research search provider connectivity internet online' },
+  { id: 'presets', category: 'general', label: 'Settings presets', render: renderPresetsSection,
+    description: 'Apply a group of settings for a particular way of working.', terms: 'bundle defaults workspace configuration' },
+  { id: 'setup-presets', category: 'general', label: 'Setup presets', render: renderSetupPresetsSection,
+    description: 'Apply a whole working setup at once — tools, default prompt, agent defaults and settings — with preview and undo.',
+    terms: 'setup preset researcher coder writer reversible undo apply' },
+  { id: 'devices', category: 'devices', label: 'Devices & LAN access', render: renderDevicesSection,
+    description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code TLS encrypted encryption secure certificate pairing revoke' },
+  { id: 'privacy-overview', category: 'privacy', label: 'Data overview', render: renderPrivacySection,
+    description: 'Inspect memories, projects, connected services and draft retention.',
+    terms: 'privacy data overview storage browser draft recovery artifact retention delete remove erase account clear history archive chats conversations' },
+  // P7-2: personal API tokens + TOTP two-factor authentication.
+  { id: 'security', category: 'privacy', label: 'Security', render: renderSecuritySection,
+    description: 'Create scoped API tokens for scripts and turn on two-factor authentication.',
+    terms: 'security secure encryption your sangam key gateway base url openai api tokens personal access token pat totp otp one time code two factor 2fa authenticator recovery codes model aliases' },
+  // P7-14: personal distribution — publish/embed/packages/annotation evals.
+  { id: 'distribution', category: 'privacy', label: 'Sharing & distribution', render: renderDistributionSection,
+    description: 'Publish pages, embed chat on your site, share agent/prompt/notebook packages, run annotation evals.',
+    terms: 'share publish page public link embed widget website agent prompt package annotation eval dataset thumbs correction' },
+];
+
+// P7-UI-2 settings decomposition: the two worst categories split into
+// named sub-sections behind a sub-nav instead of one concatenated
+// scroll (Models & providers was 125 buttons / 18 headings). Landing
+// shows one group; deep links, quick links and search land on the
+// group that owns their section (search still spans everything).
+const CATEGORY_GROUPS = {
+  // P51B84-SETTINGS: groups in the order a person looks for things,
+  // every section with a browse home (Telling you things had none —
+  // search-only), and notification switches gathered in one group
+  // instead of four categories.
+  models: [
+    { id: 'keys', label: 'Keys', sections: ['provider-keys', 'connectors'] },
+    { id: 'catalog', label: 'All models', sections: ['default-models', 'model-catalog'],
+      schemaKeys: ['defaultImageModel', 'systemModel', 'titleTagsPrompt'] },
+    { id: 'local', label: 'Local models', sections: ['model-fit'] },
+    { id: 'routing', label: 'Automatic choice', sections: ['routes', 'eval-tasks'] },
+    { id: 'gateway', label: 'Gateway', sections: ['gateway'] },
+    { id: 'diagnostics', label: 'Connection check', sections: ['doctor'] },
+  ],
+  general: [
+    { id: 'personalization', label: 'You', sections: ['profile', 'language', 'personalization'] },
+    { id: 'notifications', label: 'Notifications', sections: ['telling', 'gotify', 'notify-channels'],
+      schemaKeys: ['notifyOnDone', 'notificationSound', 'whatsNewOnLogin', 'updateToasts'] },
+    { id: 'presets', label: 'Presets', sections: ['presets', 'setup-presets'] },
+    { id: 'backups', label: 'Backups', sections: ['backups'] },
+    { id: 'basics', label: 'Opening & about', sections: ['about', 'shortcuts'],
+      schemaKeys: ['landingMode', 'calendarDefaultView', 'filesDefaultSort', 'designPreviewWidth'] },
+  ],
+};
+// FIX13-UISET: the two long categories were one ungrouped scroll
+// (Chat 63 rows, Appearance 36) — every control in a deliberate
+// group under a plain heading, common things first, developer
+// depth last. Keys only; no setting added, removed or re-valued.
+const ROW_GROUPS = {
+  // P51B84-SETTINGS: how chat looks lives in Design your Sangam;
+  // Chat keeps how chat behaves. Appearance rows are only the
+  // details Design does not cover (your own fonts, panel sizes,
+  // your own background image, banner) — no key twice.
+  chat: [
+    ['New chats & replies', ['defaultMode', 'accountSystemPrompt', 'temporaryChatByDefault',
+      'showThinking', 'defaultTemperature', 'defaultMaxTokens']],
+    ['Message box', ['composerSendKey', 'composerPlaceholder']],
+    ['Reading & copying', ['chatColumnWidth', 'renderAssistantMarkdown', 'renderUserMarkdown',
+      'autoScrollResponses', 'copyMessageFormat', 'copyFormattedText', 'autoCopyResponse',
+      'keepFollowUpPrompts', 'insertFollowUpToInput']],
+    ['Automatic helpers', ['titleAutoGeneration', 'tagsAutoGeneration',
+      'followUpAutoGeneration', 'promptAutocomplete', 'customQuickActions']],
+    ['Pasting & attaching', ['pasteLargeTextAsFile', 'pasteLargeTextThreshold',
+      'imageCompression', 'imageMaxWidth']],
+    // P51B85-C: developer depth last — top-p/repeat penalty used to
+    // sit in the first group, ahead of the message box itself.
+    ['Advanced reply tuning', ['defaultTopP', 'defaultFrequencyPenalty']],
+  ],
+  appearance: [
+    ['Your own fonts', ['customFontFamily', 'displayFontFamily', 'monoFontFamily']],
+    ['Panel sizes', ['sidebarWidth', 'panelWidth', 'inspectorWidth']],
+    ['Banner & feedback', ['announcementBanner', 'announcementBannerType', 'hapticFeedback']],
+  ],
+};
+// P51B115-C: schema rows floated headingless above the named
+// sections in nine categories/groups (measured both widths) —
+// the owner complaint in miniature: controls with no named place.
+// Every row block now sits under one plain heading, like Chat and
+// Appearance already did. Keyed by category, or category/group.
+const ROW_HEADINGS = {
+  'general/notifications': 'Notification switches',
+  'general/basics': 'Opening choices',
+  'models/catalog': 'Other model choices',
+  writing: 'How replies are written',
+  voice_output: 'Speaking & listening',
+  knowledge: 'Memory & uploads',
+  research: 'Web search choices',
+  agents: 'Agent limits & approvals',
+  privacy: 'Data choices',
+  devices: 'LAN access switches',
+};
+// P51B84-SETTINGS: no "Most used" shortcut list — it repeated seven
+// sections that already live in the categories below, so the nav read
+// as duplicates (owner 2026-12-21). One list; search at the top and
+// the palette/profile shortcuts outside Settings still jump straight
+// to a section.
+
+// Search routes target the existing controls. Results never open a connection or submit a form.
+const CUSTOM_CONTROLS = {
+  about: [
+    ['About Sangam', 'Version, credits and support links.', '[data-about-version]', 'version credits support help notices', true],
+    ['Changelog', 'Recent changes to Sangam.', '[data-about-changelog]', 'changes release notes'],
+    ['Documentation', 'Open the in-app documentation.', '[data-about-docs]', 'docs manual'],
+  ],
+  // P51B104-C: the gateway key's one search home is the Gateway
+  // section below — listing it here too gave two results for one
+  // key. The description also named provider/models/Chat, so every
+  // key matched those three broad searches (and 'token').
+  'provider-keys': Object.entries(PROVIDER_KEY_LABELS)
+    .filter(([id]) => id !== 'gateway').map(([id, label]) => [
+    `${label} API key`, `API key for ${label}.`,
+    `input[data-provider="${id}"]`, 'credential',
+  ]),
+  gateway: [
+    ['Smart gateway server address', 'Set the server address Sangam uses to reach the gateway.', '[data-or-endpoint]', 'base URL server address endpoint'],
+    ['Gateway access key', 'Set the key Sangam sends to the configured gateway.', '[data-or-key]', 'smart gateway API key credential'],
+    ['Sync gateway models', 'Refresh the models listed by the gateway.', '[data-or-sync]'],
+  ],
+  routes: [
+    ['Add routing rule', 'Choose a model for messages containing specific words.', '#routeAdd', 'match keyword'],
+    ['Add model combo', 'Save an ordered list of models; a failed first model falls back to the next in the combo.', '#comboAdd', 'combination sequence'],
+    ['Per-run cost cap', 'The cap excludes models whose estimated run cost exceeds it from preset selection. 0 = no limit.', '#routeCostCap', 'cost cap usd preset selection'],
+    ['Context efficiency', 'Shrink long tool output, reuse an identical reply, keep the same model, brief a new model — with saved-token stats.', '#efficiencyToggles', 'cache compression shrink reuse identical reply context relay prompt cache'],
+  ],
+  doctor: [
+    ['Review diagnostics', 'Review connection check results before copying or downloading.', '#docReviewDiag', 'copy download'],
+  ],
+  'model-fit': [
+    ['Local model use case', 'Choose the kind of work a local model should handle.', '[data-fit-usecase]', 'task category'],
+    ['Local model context limit', 'Filter recommendations by how much text the model can take in.', '[data-fit-context]', 'maximum context window'],
+    ['Benchmark model', 'Measure the selected model’s response time on this Sangam instance.', '[data-fit-bench-model]', 'speed latency'],
+    ['Allow remote benchmark', 'Allow the benchmark to use a cloud model, which may incur provider charges.', '[data-fit-allow-remote]'],
+    ['Manage an Ollama model', 'Enter a model name to download or remove it.', '[data-fit-ollama-model]', 'install pull delete'],
+  ],
+  memory: [
+    ['Open Memories in Knowledge', 'Review and manage what Sangam has saved about your conversations.', '[data-mem-open]', 'memory memories saved conversations', true],
+  ],
+  voice: [
+    ['Voice for reading replies', 'Choose the voice Sangam uses to read messages aloud.', '[data-voice-select]', 'TTS speech playback text to speech read aloud reading aloud'],
+    ['Automatically read replies aloud', 'Play each reply after it finishes.', '[data-voice-autospeak]', 'auto speak speech'],
+    ['Local speech engine URL', 'Web address of a local speech engine on this machine or your private network.', '[data-voice-engine-url]', 'engine url address local speech voiceenginebaseurl'],
+    ['Wake word', 'Not available yet — Sangam is not always listening.', '[data-voice-wakeword]', 'wake word hey sangam listening always'],
+  ],
+  'quality-preview': [
+    ['Text for writing cleanup', 'Enter a draft to check for repeated phrases or preview edits.', '[data-qp-input]', 'paste sample lint'],
+    ['Writing cleanup preview mode', 'Choose how much editing the preview suggests.', '[data-qp-mode]'],
+  ],
+  features: FEATURE_TOGGLES.map(([id, label, description]) => [
+    `${label} feature`, description, `[data-feature="${id}"]`, 'enable disable toggle',
+  ]),
+  usage: [
+    ['Usage date range', 'Choose how many days of requests, tokens and cost to show.', '#analyticsDays', 'period history'],
+  ],
+  budgets: [
+    ['Daily budget limit', 'Daily stopping limit: refuse or ask before a call that would cross this daily USD limit.', '#budgetDailyHard', 'budget cap spend spending cost limit hard stopping daily'],
+    ['Monthly budget limit', 'Monthly stopping limit: refuse or ask before a call that would cross this monthly USD limit.', '#budgetMonthlyHard', 'budget cap spend spending cost limit hard stopping monthly'],
+    ['Save budgets', 'Save the budget limits and policies.', '#budgetSave', 'budget save'],
+  ],
+  // P51B85-C: a preset is a bundle, not the setting itself — its
+  // description mentioning voice/usage/theme made it a search hit
+  // for those words, ahead of the one real place. Label-only match
+  // (5th element); the description still shows in the result.
+  presets: Object.entries(PRESETS).map(([id, { label, desc }]) => [
+    `${label} preset`, desc, `[data-preset="${id}"]`, 'workspace defaults configuration', true,
+  ]),
+  'web-test': [
+    ['Web search test query', 'Enter a sample query to test the configured search provider.', '[data-search-query]', 'sample test connection'],
+  ],
+  'theme-tokens': [
+    ['Theme (Paper or Ink)', 'Light Paper, dark Ink, System, High contrast or OLED — in Design your Sangam.', '[data-design-key="theme"]', 'dark mode light paper ink appearance look night night mode follow system system theme'],
+    ['Accent colour', 'The accent used for controls and links — in Design your Sangam.', '[data-accent-picker]', 'color colour accent'],
+    ['Saved themes & ready looks', 'Save your whole look, or apply a ready one — in Design your Sangam.', '[data-saved-name]', 'saved themes presets look design'],
+    // P51B94-C: friendly-editor keys (fontSize/reduceMotion/
+    // codeTheme/codeLinesWrap) have no schema row, so search must
+    // reach their Design controls directly — "code theme",
+    // "syntax highlighting", "animation", "larger text" and
+    // "word wrap" were measured dead ends.
+    ['Text size', 'How large text is across Sangam — in Design your Sangam.', '[data-design-font-size]', 'font size text size larger increase decrease bigger smaller zoom fontsize'],
+    ['Reduce motion', 'Calm the interface: fewer and gentler animations — in Design your Sangam.', '[data-design-key="reduceMotion"]', 'animation animations motion reduce calm accessibility'],
+    ['Code colours', 'Colour scheme for code and syntax highlighting — in Design your Sangam.', '[data-design-key="codeTheme"]', 'code theme syntax highlighting color colour colors colours'],
+    ['Wrap long code lines', 'Wrap long code lines instead of scrolling sideways — in Design your Sangam.', '[data-design-key="codeLinesWrap"]', 'word wrap line wrap code lines long lines'],
+    ['Reset design to Sangam default', 'Undo your design choices and return to the Sangam look — in Design your Sangam.', '[data-appearance-reset-all]', 'reset default look design undo'],
+    // P51B104-C: friendly Design controls search must reach
+    // directly — 'show attach', 'message actions', 'sidebar starts
+    // open', 'recent chats' and 'home' were measured dead ends, and
+    // background/sidebar/panel/tab bar/message box only found the
+    // generic Design section beside the one specific place.
+    ['Interface size', 'Make everything on screen bigger or smaller — in Design your Sangam.', '[data-design-ui-scale]', 'interface size zoom bigger smaller scale uiscale'],
+    ['Font family', 'Interface font: Sangam, System or Serif — in Design your Sangam.', '[data-design-key="fontFamily"]', 'font family serif system fontfamily'],
+    ['Line spacing', 'Space between lines of text — in Design your Sangam.', '[data-design-key="lineHeight"]', 'line spacing height lineheight'],
+    ['Letter spacing', 'Space between letters — in Design your Sangam.', '[data-design-key="letterSpacing"]', 'letter spacing letterspacing'],
+    ['Spacing (density)', 'How much space sits between things — in Design your Sangam.', '[data-design-key="density"]', 'spacing density compact roomy'],
+    ['Corner style', 'How rounded buttons and cards look — in Design your Sangam.', '[data-design-key="cornerStyle"]', 'corner style corners rounded sharp cornerstyle'],
+    ['Message actions', 'Copy, Regenerate and friends under each message — in Design your Sangam.', '[data-design-key="messageActionsVisibility"]', 'message actions copy regenerate visibility messageactionsvisibility'],
+    ['Attach button', 'Show or hide the attach button beside the message box — in Design your Sangam.', '[data-design-key="composerShowAttach"]', 'show attach button hide attachment file composershowattach'],
+    ['Message box', 'Message box size, corners, see-through, tint and buttons — in Design your Sangam.', '[data-design-key="composerSize"]', 'message box composer size buttons composersize'],
+    ['Sidebar starts open', 'Open the sidebar when Sangam starts on a wide screen — in Design your Sangam.', '[data-design-key="sidebarStartsOpen"]', 'sidebar starts open closed sidebarstartsopen'],
+    ['Tab bar look', 'See-through, Solid bar or Soft colour tint at the top — in Design your Sangam.', '[data-tabbar-style]', 'tab bar look style see-through solid tint tabbarstyle'],
+    ['Side panel position', 'Which side of the chat the panel opens on — in Design your Sangam.', '[data-design-key="panelSide"]', 'side panel position left right panelside'],
+    ['Background strength', 'How strongly the background artwork shows — in Design your Sangam.', '[data-design-bg-strength]', 'background strength opacity chatbackgroundopacity'],
+    ['Background shows', 'Background artwork everywhere, or only in chat — in Design your Sangam.', '[data-design-key="backgroundScope"]', 'background shows everywhere only chat scope backgroundscope'],
+    ['Welcome greeting & artwork', 'Namaste greeting, artwork and daily shloka on the welcome screen — in Design your Sangam.', '[data-design-key="welcomeGreeting"]', 'welcome greeting namaste shloka artwork welcomegreeting'],
+    ['Recent chats on Home', 'How many recent chats Home lists — in Design your Sangam.', '[data-design-key="homeRecentChats"]', 'home recent chats homerecentchats'],
+    ['Export theme', 'Download your current look as a theme — in Design your Sangam.', '[data-export-current-download]', 'export theme download look'],
+    ['Import theme', 'Bring back a theme you saved — in Design your Sangam.', '[data-import-file-btn]', 'import theme look'],
+  ],
+  // P51B104-C: Make Sangam yours controls by name — export/import
+  // there read as a second generic result beside Export settings,
+  // and location/css/variables only found the whole section.
+  personalization: [
+    ['Export your data', 'Download my data: settings and personalization only.', '[data-p-export]', 'export your data download my data'],
+    ['Import your data', 'Import a my-data file to restore settings and personalization.', '[data-p-import]', 'import your data restore my data'],
+    ['Your variables', 'Reusable values for your prompts, like city and role.', '[data-p-vars]', 'variables reusable prompts uservariables'],
+    ['Your words for buttons', 'Rename core buttons.', '[data-p-label]', 'words buttons rename labels labeloverrides'],
+    ['Folder defaults', 'Default model and wording per chat folder.', '[data-p-folders]', 'folder defaults folders folderdefaults'],
+    ['Your + menu', 'Start here list and hidden features in the + menu.', '[data-p-picker-add]', 'plus menu start here hide features picker'],
+    ['Your own styling (CSS)', 'Optional styling for your screen only.', '[data-p-css]', 'css styling custom style customcss'],
+    ['My location', 'Place text used for your location in prompts.', '[data-p-location]', 'location place city geolocation homelocation'],
+    ['Follow-up suggestions wording', 'Wording for follow-up chips.', '[data-p-followup]', 'follow-up suggestions wording followupprompt'],
+    ['Autocomplete wording', 'Wording for ghost-text completion.', '[data-p-autocomplete]', 'autocomplete wording ghost autocompleteprompt'],
+  ],
+  distribution: [
+    ['Export package', 'Export a shared package.', '[data-pkg-export]', 'export package'],
+    ['Import package', 'Import a shared package.', '[data-pkg-import]', 'import package'],
+  ],
+  'background-artwork': [
+    ['Background artwork', 'Chalk scenes, devotional images, gradient, dots, grid, your own image, or none.', '[data-artwork]', 'wallpaper background picture chalk image address url blur'],
+  ],
+  'default-models': [
+    ['Default model', 'The model new chats start with.', '[data-default-model]', 'default model new chats defaultmodel'],
+    ['Pinned models', 'Models pinned to the top of the picker.', '[data-pinned-models]', 'pinned favourite favorite models picker'],
+  ],
+  profile: [
+    ['Change password', 'Change your password in Profile & password.', '[data-pw-current]', 'password change forgot password reset password'],
+    ['Display name & avatar', 'Your name and picture on your messages.', '[data-profile-name]', 'profile display name avatar photo bio username change name'],
+    ['Sign out', 'Sign out of Sangam on this device.', '[data-profile-signout]', 'sign out logout log out'],
+  ],
+  backups: [
+    ['Back up now', 'Save a copy of your data now, or check a copy can be restored.', '[data-backup-run]', 'backup now run snapshot restore'],
+  ],
+  devices: [
+    ['Device name for pairing', 'Name another device before starting pairing, in the Link your phone card.', '[data-pair-name]', 'phone laptop'],
+    ['Refresh pending device pairings', 'Check for new requests waiting for your approval.', '[data-pairings-refresh]', 'reload requests'],
+    ['Revoke all paired devices', 'End access for all devices paired to this Sangam server.', '[data-revoke-all]'],
+  ],
+};
+
+// P51B91-C: the header actions are real settings controls, but they
+// sat above the search results unsearchable — "reset settings",
+// "export settings" and "import settings" returned nothing. They
+// are search results now; choosing one only focuses the header
+// button, so Reset still asks first and Export/Import still start
+// from the user's own press, never from a search click.
+const HEADER_ACTIONS = [
+  ['Export settings', 'Download a copy of your settings (JSON file).', '#spExport',
+    'export settings download copy json save settings'],
+  ['Import settings', 'Bring back settings from a copy you exported.', '#spImportBtn',
+    'import settings restore copy json upload load settings'],
+  ['Reset all settings', 'Reset all settings to their defaults. Asks first.', '#spResetAll',
+    'reset settings reset all defaults default clear settings'],
+];
+
+function isChanged(def) {
+  const v = getSetting(def.key);
+  return JSON.stringify(v) !== JSON.stringify(def.default);
+}
+
+// P51B84-SETTINGS: one plain line per category saying what lives
+// here (and where the neighbouring thing lives), so the list
+// explains itself instead of making the user guess.
+const CATEGORY_HINTS = {
+  general: 'You, language, notifications, presets, backups, and opening & about.',
+  appearance: 'Design your Sangam is the one place for how Sangam looks.',
+  chat: 'How chat behaves. How it looks is in Appearance.',
+  writing: 'How replies are written, and writing cleanup.',
+  voice_output: 'Speaking to Sangam and Sangam speaking back. Writing style is in Writing.',
+  models: 'Provider keys, your models, local models, and which model answers.',
+  knowledge: 'What Sangam remembers and how it finds passages in your files.',
+  research: 'Web search for research and chat.',
+  agents: 'What agents may do, and optional features.',
+  usage: 'Requests, tokens, cost and spending limits.',
+  devices: 'Pair a phone on your Wi-Fi, and LAN access.',
+  privacy: 'Your data, security and sharing.',
+};
+
+function catLabel(id) {
+  const c = SETTING_CATEGORIES.find((x) => x.id === id);
+  return c ? t(`cat_${c.id}`) === `cat_${c.id}` ? c.label : t(`cat_${c.id}`) : id;
+}
+
+// FIX13-UISET: a refused value used to revert silently — the row
+// looked saved, nothing said why not. Refuse out loud, mark the
+// field, and name the allowed range where there is one.
+function rejectValue(def, el, message) {
+  el.setAttribute?.('aria-invalid', 'true');
+  el.addEventListener?.('input', () => el.removeAttribute('aria-invalid'), { once: true });
+  showToast({ type: 'error', title: `"${def.label}" not saved`, message });
+}
+
+// P51B110-C: typed words in a custom section were silently lost on
+// a category switch — measured at both widths for every explicit-
+// Save form (profile, personalization, telling, Gotify, notification
+// channels, budgets, search tuning; only the gateway and provider
+// keys kept theirs, via their own draft markers). A section host is
+// now retained while a field the person touched differs from the
+// value it loaded with, and the host carries the workspace-draft
+// marker (tab dot + leave warning) until a Save in that section
+// succeeds. Checkbox/radio-only sections auto-save, so they count
+// only where the section has its own Save button (telling toggles).
+const hostDrafts = new WeakMap();
+let pendingSave = null; // {host, values} captured at the Save press
+
+function draftFields(host) {
+  return [...host.querySelectorAll('input, select, textarea')]
+    .filter((el) => !['file', 'hidden', 'button', 'submit'].includes(el.type));
+}
+function fieldValue(el) {
+  return (el.type === 'checkbox' || el.type === 'radio')
+    ? String(el.checked) : el.value;
+}
+function hostHasSaveButton(host) {
+  return [...host.querySelectorAll('button')].some((b) =>
+    /\bsave\b/i.test(`${b.textContent} ${b.getAttribute('aria-label') || ''}`));
+}
+function hostUnsaved(host) {
+  const state = hostDrafts.get(host);
+  if (!state) return false;
+  // P51B111-F: only explicit-Save forms use this marker. A
+  // section with its own action and draft marker (Devices
+  // pairing) was marked unsaved forever after pairing
+  // succeeded, because its name field never gets a Save.
+  if (!hostHasSaveButton(host)) return false;
+  for (const el of state.touched) {
+    if (!el.isConnected) continue;
+    const base = state.baseline.get(el);
+    if (base === undefined
+      ? fieldValue(el) !== '' && fieldValue(el) !== 'false'
+      : fieldValue(el) !== base) return true;
+  }
+  return false;
+}
+function refreshHostDraft(host) {
+  setWorkspaceDraftStatus(host, hostUnsaved(host));
+}
+function snapshotHost(host) {
+  const state = hostDrafts.get(host);
+  if (!state) return;
+  for (const el of draftFields(host)) {
+    if (!state.touched.has(el)) state.baseline.set(el, fieldValue(el));
+  }
+}
+function wireHostDraft(host) {
+  if (hostDrafts.has(host)) return;
+  const state = { baseline: new Map(), touched: new Set() };
+  hostDrafts.set(host, state);
+  const touch = (event) => {
+    const el = event.target;
+    if (!draftFields(host).includes(el)) return;
+    state.touched.add(el);
+    refreshHostDraft(host);
+  };
+  host.addEventListener('input', touch);
+  host.addEventListener('change', touch);
+  host.addEventListener('click', (event) => {
+    const btn = event.target.closest?.('button');
+    if (btn && /\bsave\b/i.test(
+      `${btn.textContent} ${btn.getAttribute('aria-label') || ''}`)) {
+      // P51B125-C: remember exactly what this Save sends. Words
+      // typed while it is in flight were marked saved by its
+      // success toast and then lost on a category switch.
+      pendingSave = { host, values: new Map(
+        draftFields(host).map((el) => [el, fieldValue(el)])) };
+    }
+  });
+  // Inner re-renders (provider rows, avatar) replace fields; prune
+  // touched fields that left the page so the marker cannot stick.
+  new MutationObserver(() => {
+    let pruned = false;
+    for (const el of [...state.touched]) {
+      if (!el.isConnected) { state.touched.delete(el); pruned = true; }
+    }
+    if (pruned) refreshHostDraft(host);
+  }).observe(host, { childList: true, subtree: true });
+}
+document.addEventListener('sangam:toast', (event) => {
+  if (!pendingSave) return;
+  const { host, values } = pendingSave;
+  if (event.detail?.type === 'success') {
+    pendingSave = null;
+    const state = hostDrafts.get(host);
+    if (state) {
+      // Only what was sent is saved: a field edited during the
+      // save stays touched against the sent value, so its draft
+      // marker and retained host survive until its own Save.
+      for (const [el, sent] of values) {
+        state.baseline.set(el, sent);
+        if (fieldValue(el) === sent) state.touched.delete(el);
+        else state.touched.add(el);
+      }
+      snapshotHost(host);
+    }
+    refreshHostDraft(host);
+  } else if (event.detail?.type === 'error') {
+    pendingSave = null;
+  }
+});
+
+/** Build the control element for one setting definition. */
+function buildControl(def, onChange) {
+  const val = getSetting(def.key);
+  let el;
+
+  if (def.type === 'boolean') {
+    el = document.createElement('label');
+    el.className = 'switch';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = !!val;
+    input.setAttribute('aria-label', def.label);
+    input.addEventListener('change', () => {
+      if (!setSetting(def.key, input.checked)) { input.checked = !!getSetting(def.key); }
+      else onChange();
+    });
+    el.appendChild(input);
+    const track = document.createElement('span');
+    track.className = 'switch-track';
+    const thumb = document.createElement('span');
+    thumb.className = 'switch-thumb';
+    track.appendChild(thumb);
+    el.appendChild(track);
+    return el;
+  }
+
+  if (def.type === 'select') {
+    el = document.createElement('select');
+    el.className = 'provider-key-input';
+    el.setAttribute('aria-label', def.label);
+    for (const o of def.options || []) {
+      const opt = document.createElement('option');
+      opt.value = o.v;
+      opt.textContent = o.l;
+      if (o.v === val) opt.selected = true;
+      el.appendChild(opt);
+    }
+    el.addEventListener('change', () => {
+      if (!setSetting(def.key, el.value)) { el.value = getSetting(def.key); }
+      else onChange();
+    });
+    return el;
+  }
+
+  if (def.type === 'number') {
+    el = document.createElement('input');
+    el.type = 'number';
+    el.className = 'provider-key-input sp-number';
+    el.value = val;
+    if (def.min != null) el.min = def.min;
+    if (def.max != null) el.max = def.max;
+    if (def.step != null) el.step = def.step;
+    el.setAttribute('aria-label', def.label);
+    // P51B110-C: typed-but-uncommitted words warn before a reload
+    // discards them; committing (or refusing) clears the marker.
+    el.addEventListener('input', () =>
+      setWorkspaceDraftStatus(el, el.value !== String(getSetting(def.key))));
+    el.addEventListener('change', () => {
+      setWorkspaceDraftStatus(el, false);
+      const n = Number(el.value);
+      // Empty used to become 0 and save; out-of-range used to save
+      // too (validation never checked min/max). Both refuse now.
+      if (el.value.trim() === '' || !Number.isFinite(n)
+        || (def.min != null && n < def.min) || (def.max != null && n > def.max)) {
+        rejectValue(def, el, def.min != null && def.max != null
+          ? `Enter a number from ${def.min} to ${def.max}.`
+          : 'Enter a number.');
+        el.value = getSetting(def.key);
+        return;
+      }
+      if (!setSetting(def.key, n)) { el.value = getSetting(def.key); }
+      else onChange();
+    });
+    return el;
+  }
+
+  if (def.type === 'multiselect') {
+    el = document.createElement('div');
+    el.className = 'sp-multiselect';
+    // P51B110-C: the options alone ("Delete", "Publish") lost the
+    // question they answer; name the group like its row label.
+    el.setAttribute('role', 'group');
+    el.setAttribute('aria-label', def.label);
+    const cur = Array.isArray(val) ? val : [];
+    for (const o of def.options || []) {
+      const lab = document.createElement('label');
+      lab.className = 'sp-check';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = cur.includes(o.v);
+      cb.addEventListener('change', () => {
+        const next = [...el.querySelectorAll('input:checked')]
+          .map((i) => i.value);
+        if (!setSetting(def.key, next)) { cb.checked = !cb.checked; }
+        else onChange();
+      });
+      cb.value = o.v;
+      lab.appendChild(cb);
+      lab.appendChild(document.createTextNode(o.l));
+      el.appendChild(lab);
+    }
+    return el;
+  }
+
+  // string (default)
+  el = document.createElement('input');
+  // FIX43-C: a web-address setting gets the URL keyboard and no
+  // spellcheck/autocapitalise mangling; a JSON-shaped setting is
+  // code, not prose — no red squiggles or smart quotes.
+  const isUrlSetting = /url$/i.test(def.key) || /\bURL\b/.test(def.label || '');
+  const isJsonSetting = /^\s*[[{]/.test(String(def.default));
+  el.type = isUrlSetting ? 'url' : 'text';
+  if (isUrlSetting) { el.inputMode = 'url'; el.autocomplete = 'off'; }
+  if (isUrlSetting || isJsonSetting) {
+    el.spellcheck = false; el.autocapitalize = 'off';
+  }
+  el.className = 'provider-key-input';
+  el.value = val ?? '';
+  if (def.placeholder) el.placeholder = def.placeholder;
+  el.setAttribute('aria-label', def.label);
+  el.addEventListener('input', () =>
+    setWorkspaceDraftStatus(el, el.value !== String(getSetting(def.key) ?? '')));
+  el.addEventListener('change', () => {
+    setWorkspaceDraftStatus(el, false);
+    // JSON rows: broken JSON used to save and then be ignored by
+    // every reader — refuse it here, where the person can fix it.
+    if (/^\s*[[{]/.test(String(def.default)) && el.value.trim()) {
+      try { JSON.parse(el.value); } catch {
+        rejectValue(def, el, 'That is not valid JSON, so nothing was changed. Check brackets and quotes.');
+        el.value = getSetting(def.key) ?? '';
+        return;
+      }
+    }
+    if (!setSetting(def.key, el.value)) { el.value = getSetting(def.key); }
+    else onChange();
+  });
+  return el;
+}
+
+/** Build one setting row. */
+function settingRow(def, opts = {}) {
+  const row = document.createElement('div');
+  row.className = 'sp-setting-row';
+  row.dataset.key = def.key;
+
+  const info = document.createElement('div');
+  info.className = 'sp-setting-info';
+  // P51B110-C: the row name is a real <label> for its control —
+  // clicking the words did nothing (measured both widths), while
+  // every custom-section field label focuses/toggles its field.
+  const label = document.createElement('label');
+  label.className = 'sp-setting-label';
+  label.textContent = def.label;
+  if (def.type !== 'multiselect') label.htmlFor = `sp-field-${def.key}`;
+  const dot = document.createElement('span');
+  dot.className = 'sp-changed-dot' + (isChanged(def) ? '' : ' hidden');
+  dot.title = 'Changed from default';
+  dot.setAttribute('aria-hidden', 'true');
+  label.appendChild(dot);
+  // The dot was title-only: screen readers never heard "changed".
+  const changedNote = document.createElement('span');
+  changedNote.className = 'sr-only' + (isChanged(def) ? '' : ' hidden');
+  changedNote.textContent = '(changed from default)';
+  label.appendChild(changedNote);
+  info.appendChild(label);
+  if (def.description) {
+    const desc = document.createElement('div');
+    desc.className = 'sp-setting-desc';
+    desc.id = `sp-desc-${def.key}`;
+    desc.textContent = def.description;
+    info.appendChild(desc);
+  }
+  if (opts.showCategory) {
+    const badge = document.createElement('div');
+    badge.className = 'sp-cat-badge';
+    badge.textContent = catLabel(def.category);
+    info.appendChild(badge);
+  }
+  row.appendChild(info);
+
+  const right = document.createElement('div');
+  right.className = 'sp-setting-right';
+  const refreshDot = () => {
+    dot.classList.toggle('hidden', !isChanged(def));
+    changedNote.classList.toggle('hidden', !isChanged(def));
+    // P51B115-C: an unchanged row's Reset was a Tab stop on every
+    // row (Chat: 28 controls + 28 Resets) and claimed "restored"
+    // for a value already at default. It is a Tab stop only when
+    // there is something to reset; hover/click still reach it.
+    const btn = row.querySelector('.sp-reset-btn');
+    if (btn) btn.tabIndex = isChanged(def) ? 0 : -1;
+  };
+  right.appendChild(describedControl(def, refreshDot));
+  const resetBtn = document.createElement('button');
+  // D-P4-A3 (F-P2-14): the reset control carries a visible "Reset" label,
+  // not just an icon + title tooltip — an icon alone does not say what it
+  // does. The D-POL-2 show-when-meaningful rule (hover/focus/changed) is
+  // unchanged, so the label only appears where a reset is meaningful.
+  resetBtn.className = 'btn-secondary btn-sm sp-reset-btn';
+  resetBtn.type = 'button';
+  resetBtn.title = `Reset "${def.label}" to default`;
+  resetBtn.setAttribute('aria-label', resetBtn.title);
+  resetBtn.innerHTML = '<i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Reset';
+  resetBtn.tabIndex = isChanged(def) ? 0 : -1;
+  resetBtn.addEventListener('click', () => {
+    if (!isChanged(def)) {
+      showToast({ type: 'info', title: 'Already at default',
+        message: `"${def.label}" is already at its default.` });
+      return;
+    }
+    resetSetting(def.key);
+    refreshRowControl(row, def);
+    refreshDot();
+    showToast({ type: 'info', title: 'Reset', message: `"${def.label}" restored to default.` });
+  });
+  right.appendChild(resetBtn);
+  row.appendChild(right);
+  return row;
+}
+
+/** Rebuild the control of an existing row (after reset). */
+function refreshRowControl(row, def) {
+  const right = row.querySelector('.sp-setting-right');
+  const resetBtn = right.querySelector('.sp-reset-btn');
+  const oldControl = right.firstChild;
+  const ctrl = describedControl(def, () => {
+    row.querySelector('.sp-changed-dot')?.classList.toggle('hidden', !isChanged(def));
+    row.querySelector('.sp-setting-label .sr-only')
+      ?.classList.toggle('hidden', !isChanged(def));
+    const btn = row.querySelector('.sp-reset-btn');
+    if (btn) btn.tabIndex = isChanged(def) ? 0 : -1;
+  });
+  right.insertBefore(ctrl, resetBtn);
+  oldControl?.remove();
+}
+
+function describedControl(def, onChange) {
+  const control = buildControl(def, onChange);
+  if (def.type !== 'multiselect') {
+    const field = control.matches('input, select, textarea')
+      ? control : control.querySelector('input, select, textarea');
+    if (field) field.id = `sp-field-${def.key}`;
+  }
+  if (def.description) {
+    const fields = control.matches('input, select, textarea') ? [control] : control.querySelectorAll('input, select, textarea');
+    for (const field of fields) field.setAttribute('aria-describedby', `sp-desc-${def.key}`);
+  }
+  return control;
+}
+
+const SAVE_STATUS = {
+  saving: 'Saving settings…',
+  saved: 'Settings saved.',
+  retrying: 'Connection interrupted. Retrying save…',
+  failed: 'The server could not save your changes. They are still applied in this tab.',
+};
+
+function renderSaveStatus() {
+  const status = document.getElementById('spSaveStatus');
+  if (!status) return;
+  const state = getSettingsSaveState();
+  // P14-UI7: a save that finished before Settings opened (login sync)
+  // is not news — "Settings saved." showed before any change. Only a
+  // save the user watches happen earns the line; saving/failed on
+  // open still show, they need attention.
+  if (!status.dataset.spSaveArmed) {
+    status.dataset.spSaveArmed = '1';
+    if (state === 'saved') { status.textContent = ''; return; }
+  }
+  status.textContent = SAVE_STATUS[state] || '';
+  document.getElementById('spRetrySave').hidden = state !== 'failed';
+}
+
+document.addEventListener('sangam:settings-save-state', renderSaveStatus);
+
+/** Render the Settings page into bodyEl. */
+export function renderSettingsPage(bodyEl) {
+  let activeCategory = 'general';
+  let activeSection = null;
+  const activeGroup = {}; // category -> group id (P7-UI-2 sub-nav)
+  let query = '';
+  let backQuery = ''; // P51B115-C: search words a result landing came from
+  let connectorSearch;
+  const sectionReady = new WeakMap();
+  let listRevision = 0;
+
+  bodyEl.innerHTML = `
+    <div class="sp-page">
+      <aside class="sp-sidebar" aria-label="Settings list">
+        <div class="sp-search">
+          <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+          <input type="search" id="spSearchInput" class="provider-key-input" placeholder="Search settings…" aria-label="Search settings" aria-controls="spList">
+          <button type="button" id="spSearchClear" class="sp-search-clear" aria-label="Clear settings search" hidden><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </div>
+        <nav class="sp-cats" id="spCats" aria-label="Settings categories"></nav>
+      </aside>
+      <section class="sp-main" aria-labelledby="spTitle">
+        <div class="sp-header">
+          <h2 id="spTitle">General</h2>
+          <div class="sp-actions">
+            <button class="btn-secondary btn-sm" id="spExport" type="button" title="Download a copy of your settings (JSON file)"><i class="fa-solid fa-download" aria-hidden="true"></i> Export settings</button>
+            <button class="btn-secondary btn-sm" id="spImportBtn" type="button" title="Bring back settings from a copy you exported"><i class="fa-solid fa-upload" aria-hidden="true"></i> Import settings</button>
+            <input type="file" id="spImportFile" accept="application/json" hidden>
+            <button class="btn-secondary btn-sm sp-danger" id="spResetAll" type="button" title="Reset all settings to their defaults"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Reset all settings</button>
+          </div>
+        </div>
+        <p class="sp-cat-hint" id="spCatHint"></p>
+        <div id="spBackRow" hidden></div>
+        <div class="sp-save-row">
+          <p id="spSaveStatus" role="status" tabindex="-1"></p>
+          <button type="button" class="btn-secondary btn-sm" id="spRetrySave" hidden>Try saving again</button>
+        </div>
+        <p id="spSearchStatus" class="sr-only" role="status"></p>
+        <div class="sp-list" id="spList"></div>
+      </section>
+    </div>`;
+
+  const catsEl = bodyEl.querySelector('#spCats');
+  const listEl = bodyEl.querySelector('#spList');
+  const titleEl = bodyEl.querySelector('#spTitle');
+  const searchInput = bodyEl.querySelector('#spSearchInput');
+  bodyEl.querySelector('#spRetrySave').addEventListener('click', () => {
+    bodyEl.querySelector('#spSaveStatus').focus();
+    retrySettingsSave();
+  });
+  renderSaveStatus();
+  const searchStatus = bodyEl.querySelector('#spSearchStatus');
+  const navEl = document.createElement('div');
+  const rowsEl = document.createElement('div');
+  const customEl = document.createElement('div');
+  listEl.append(navEl, rowsEl, customEl);
+
+  function countChanged(catId) {
+    return SETTINGS_SCHEMA.filter((s) => s.category === catId && isChanged(s)).length;
+  }
+
+  // D-P4-A3 (F-P2-15): scroll-state fade for the category list, same
+  // pattern as the tab strip (syncTabStripOverflow). The flags are
+  // re-synced after every renderCats, which rebuilds the list.
+  function syncCatsOverflow() {
+    catsEl.dataset.overflowTop = catsEl.scrollTop > 0 ? '1' : '0';
+    catsEl.dataset.overflowBottom =
+      catsEl.scrollTop + catsEl.clientHeight < catsEl.scrollHeight - 1 ? '1' : '0';
+  }
+  catsEl.addEventListener('scroll', syncCatsOverflow, { passive: true });
+
+  function renderCats() {
+    const focused = catsEl.contains(document.activeElement) ? document.activeElement : null;
+    const focusedCategory = focused?.dataset.cat;
+    catsEl.innerHTML = '';
+    for (const c of SETTING_CATEGORIES) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'sp-cat' + (c.id === activeCategory && !query ? ' active' : '');
+      b.dataset.cat = c.id;
+      if (c.id === activeCategory && !query) b.setAttribute('aria-current', 'page');
+      const n = countChanged(c.id);
+      // D-P4-A3 (F-P2-05): the count is settings changed from their
+      // defaults in this category (e.g. 1 after switching theme) — say
+      // so in the tooltip and the button's accessible name, not just "1".
+      b.innerHTML = `<i class="fa-solid ${escapeHtml(c.icon)}" aria-hidden="true"></i><span>${escapeHtml(catLabel(c.id))}</span>`
+        + (n ? `<span class="sp-cat-count" title="${n} setting${n === 1 ? '' : 's'} changed from default">${n}</span>` : '');
+      if (n) b.setAttribute('aria-label', `${c.label} — ${n} setting${n === 1 ? '' : 's'} changed from default`);
+      b.addEventListener('click', () => { backQuery = ''; showCategory(c.id); });
+      catsEl.appendChild(b);
+      if (focusedCategory === c.id) b.focus({ preventScroll: true });
+    }
+    syncCatsOverflow();
+    syncCatsTabStops();
+  }
+
+  // P13-UI6: the settings nav is ONE Tab stop, not 19 on every
+  // Settings page. Arrow keys move through the category list,
+  // Home/End jump; the active entry is where Tab lands.
+  function syncCatsTabStops(preferred) {
+    const items = [...catsEl.querySelectorAll('button.sp-cat')];
+    if (!items.length) return;
+    const active = preferred && items.includes(preferred) ? preferred
+      : items.find((b) => b.classList.contains('active')) || items[0];
+    items.forEach((b) => { b.tabIndex = b === active ? 0 : -1; });
+  }
+
+  catsEl.addEventListener('keydown', (e) => {
+    const current = e.target.closest?.('button.sp-cat');
+    if (!current) return;
+    const items = [...catsEl.querySelectorAll('button.sp-cat')];
+    const index = items.indexOf(current);
+    const target = e.key === 'ArrowDown' ? items[index + 1]
+      : e.key === 'ArrowUp' ? items[index - 1]
+      : e.key === 'Home' ? items[0]
+      : e.key === 'End' ? items.at(-1)
+      : null;
+    if (!target) return;
+    e.preventDefault();
+    syncCatsTabStops(target);
+    target.focus();
+  });
+  catsEl.addEventListener('focusin', (e) => {
+    const current = e.target.closest?.('button.sp-cat');
+    if (current) syncCatsTabStops(current);
+  });
+
+  // P51B2-D: a category/group switch replaces the whole list, so
+  // keeping the old scroll position lands mid-page (the measured
+  // ~0.42 jump on Appearance). Start at the top like Claude/ChatGPT
+  // settings; section deep links keep their own scroll below.
+  function resetSettingsScroll() {
+    listEl.scrollTop = 0;
+    for (let el = listEl.parentElement; el && el !== document.body;
+         el = el.parentElement) {
+      if (el.scrollTop > 0) el.scrollTop = 0;
+    }
+    // Narrow screens stack the category list above the content, so
+    // "top" still leaves the chosen category ~1100px below the fold.
+    // Bring its heading into view; desktop already shows it.
+    if (getComputedStyle(listEl).overflowY === 'visible') {
+      titleEl.scrollIntoView({ block: 'start' });
+    }
+  }
+
+  function showCategory(category, sectionId, selector) {
+    activeCategory = category;
+    activeSection = sectionId || null;
+    if (sectionId && CATEGORY_GROUPS[category]) {
+      const owner = CATEGORY_GROUPS[category].find((g) => g.sections.includes(sectionId));
+      if (owner) activeGroup[category] = owner.id;
+    }
+    query = '';
+    searchInput.value = '';
+    const clearBtn = bodyEl.querySelector('#spSearchClear');
+    if (clearBtn) clearBtn.hidden = true;
+    renderCats();
+    renderList(sectionId);
+    if (!sectionId) { resetSettingsScroll(); return; }
+    const target = listEl.querySelector(`[data-settings-section="${CSS.escape(sectionId)}"]`);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'start' });
+    // Sections above the target load asynchronously (provider keys,
+    // routes, doctor…); their expansion pushes the target down after
+    // this scroll, so a deep link would land on the wrong section.
+    // Re-scroll once every section on the page has settled — but only
+    // if the user hasn't moved on (focus still on the target).
+    const revision = listRevision;
+    const hosts = [...listEl.querySelectorAll('[data-settings-section]')];
+    Promise.all(hosts.map((host) => sectionReady.get(host) || Promise.resolve())).then(() => {
+      if (revision !== listRevision || !target?.isConnected || target.hidden
+        || document.activeElement !== target) return;
+      target.scrollIntoView({ block: 'start' });
+    });
+    if (!selector || !target) return;
+    Promise.resolve(sectionReady.get(target)).then(() => {
+      // A slow section can finish after the user moves on. Leave their focus alone.
+      if (revision !== listRevision || !target.isConnected || target.hidden || document.activeElement !== target) return;
+      const field = target.querySelector(selector);
+      if (!field?.getClientRects().length || field.matches(':disabled, [aria-disabled="true"]')) return;
+      field.focus({ preventScroll: true });
+      field.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  function sectionResult(section, control) {
+    const row = document.createElement('div');
+    row.className = 'sp-setting-row';
+    const info = document.createElement('div');
+    info.className = 'sp-setting-info';
+    const title = document.createElement('button');
+    title.type = 'button';
+    title.className = 'btn-secondary btn-sm';
+    title.textContent = control?.[0] || section.label;
+    title.addEventListener('click', () => { backQuery = query; showCategory(section.category, section.id, control?.[2]); });
+    const description = document.createElement('p');
+    description.className = 'sp-setting-desc';
+    description.textContent = control?.[1] || section.description;
+    const badge = document.createElement('span');
+    badge.className = 'sp-cat-badge';
+    badge.textContent = control ? section.label : catLabel(section.category);
+    info.append(title, description, badge);
+    row.append(info);
+    return row;
+  }
+
+  function headerResult([label, description, selector]) {
+    const row = document.createElement('div');
+    row.className = 'sp-setting-row';
+    const info = document.createElement('div');
+    info.className = 'sp-setting-info';
+    const title = document.createElement('button');
+    title.type = 'button';
+    title.className = 'btn-secondary btn-sm';
+    title.textContent = label;
+    title.addEventListener('click', () => {
+      const target = bodyEl.querySelector(selector);
+      target?.scrollIntoView({ block: 'nearest' });
+      target?.focus({ preventScroll: true });
+    });
+    const desc = document.createElement('p');
+    desc.className = 'sp-setting-desc';
+    desc.textContent = description;
+    const badge = document.createElement('span');
+    badge.className = 'sp-cat-badge';
+    badge.textContent = 'Settings';
+    info.append(title, desc, badge);
+    row.append(info);
+    return row;
+  }
+
+  function renderList(targetSectionId) {
+    listRevision++;
+    navEl.replaceChildren();
+    // P51B115-C: landing on a search result wiped the search
+    // words — a wrong result meant retyping to get back. The way
+    // back stays named until the person navigates elsewhere.
+    const backRow = bodyEl.querySelector('#spBackRow');
+    if (backRow) {
+      backRow.hidden = !backQuery || Boolean(query);
+      backRow.replaceChildren();
+      if (!backRow.hidden) {
+        const back = document.createElement('button');
+        back.type = 'button';
+        back.className = 'btn-secondary btn-sm';
+        back.textContent = `Back to search results for \u201c${backQuery}\u201d`;
+        back.addEventListener('click', () => {
+          query = backQuery; backQuery = '';
+          searchInput.value = query;
+          const clearBtn = bodyEl.querySelector('#spSearchClear');
+          if (clearBtn) clearBtn.hidden = false;
+          renderCats(); renderList(); searchInput.focus();
+        });
+        backRow.append(back);
+      }
+    }
+    listEl.dataset.category = query ? 'search' : activeCategory;
+    rowsEl.replaceChildren();
+    for (const host of [...customEl.children]) {
+      if (host.matches('[data-workspace-draft="true"]') || hostUnsaved(host)
+        || host.querySelector('[data-workspace-draft="true"], [data-workspace-pending-action], [data-settings-retain]')) {
+        const grp = CATEGORY_GROUPS[activeCategory];
+        const inGroup = !grp || grp.find((g) => g.id === activeGroup[activeCategory])
+          ?.sections.includes(host.dataset.settingsSection);
+        host.hidden = Boolean(query) || host.dataset.category !== activeCategory || !inGroup;
+      } else host.remove();
+    }
+    searchStatus.textContent = '';
+    let defs;
+    if (query) {
+      const qwords = query.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+      // P51B121-C: typing a category's own name finds that category.
+      // Single words already landed there (115), but the full name
+      // found almost nothing — 'chat & composer' gave 1 result,
+      // 'voice & output' 1, 'agents & safety' led with a Privacy
+      // result and 'models & providers' with Allow remote
+      // benchmark — because rows do not match on their category
+      // (104 flood guard) and the category bonus was single-word
+      // only. When every typed word is part of one category name,
+      // that category's own places are the results.
+      // P51B125-C: a one-word category name typed in full is the
+      // same intent ('appearance' found 2 of its places, 'writing'
+      // only cleanup) — exact label only, so 'chat'/'voice' partial
+      // words keep the flood guard.
+      const namedCategory = SETTING_CATEGORIES.find((c) => {
+        const words = catLabel(c.id).toLowerCase()
+          .split(/[^a-z0-9]+/).filter(Boolean);
+        return qwords.length >= 2
+          ? qwords.every((w) => words.includes(w))
+          : words.length === 1 && words[0] === qwords[0];
+      }) || null;
+      // REF-4 (D-REF-15): keys with a friendly editor never surface as
+      // schema rows — in search results either, or the row would still be
+      // editable through search. The friendly sections match the same
+      // queries via CUSTOM_SECTIONS / CUSTOM_CONTROLS instead.
+      defs = searchSettings(query).filter((def) => !FRIENDLY_EDITOR_ONLY_KEYS.has(def.key));
+      if (namedCategory) {
+        const seen = new Set(defs.map((def) => def.key));
+        defs = [...defs, ...SETTINGS_SCHEMA.filter((def) =>
+          def.category === namedCategory.id
+          && !FRIENDLY_EDITOR_ONLY_KEYS.has(def.key)
+          && !seen.has(def.key))];
+      }
+      const controls = CUSTOM_SECTIONS.flatMap((section) =>
+        (CUSTOM_CONTROLS[section.id] || []).filter(([label, description, , terms, labelOnly]) =>
+          matchesSettingsQuery(query, labelOnly ? [label, terms] : [label, description, terms]))
+          .map((control) => ({ section, control })));
+      // P51B84-SETTINGS: search finds the one place — a section whose
+      // own control already matched does not also appear as a second
+      // result for the same thing. P51B126-H: unless the typed words
+      // name the section itself ("design" -> Design your Sangam):
+      // suppressing it led with the obscure "Design preview opens
+      // at" row and ArrowDown landed on its select.
+      const controlSections = new Set(controls.map(({ section }) => section.id));
+      const namedSection = (section) => {
+        const words = section.label.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+        return qwords.length && qwords.every((w, i) => words[i] === w);
+      };
+      const sections = CUSTOM_SECTIONS.filter((section) =>
+        (!controlSections.has(section.id) || namedSection(section))
+        && (section.category === namedCategory?.id
+          || matchesSettingsQuery(query, [
+            section.label, section.description, section.terms, catLabel(section.category),
+          ])));
+      // Label/terms only: Import's description ("settings from a
+      // copy you exported") made it a hit for "export settings".
+      const headerActions = HEADER_ACTIONS.filter(([label, , , terms]) =>
+        matchesSettingsQuery(query, [label, terms]));
+      const search = query;
+      const baseCount = defs.length + sections.length + controls.length
+        + headerActions.length;
+      titleEl.textContent = 'Search results';
+      const hintEl = bodyEl.querySelector('#spCatHint');
+      if (hintEl) hintEl.textContent = 'Each result goes to the one place that setting lives.';
+      const connectedResults = document.createElement('div');
+      const empty = document.createElement('p');
+      empty.className = 'no-results';
+      empty.textContent = `No settings match “${search}”.`;
+      const announce = (count) => {
+        searchStatus.textContent = `${count} ${count === 1 ? 'match' : 'matches'} for “${search}”.`;
+        empty.hidden = count > 0;
+      };
+      // P51B85-C: the result named what you typed comes first —
+      // "memory" used to lead with Search tuning (description
+      // match) ahead of Memories; "model" buried Model catalogue
+      // under provider keys. Label matches first, then the rest.
+      // P51B89-B: rank by where the match lives across every kind
+      // of result — label, then terms/options, then description.
+      // "enter" led with a description match ("Enter a model
+      // name") over Send message with (Enter is its option).
+      const stem = (w) => w.replace(/ies$/, 'y').replace(/(s|x|z|ch|sh)es$/, '$1').replace(/([^s])s$/, '$1');
+      // P51B104-C: an exact word outranks a prefix of a longer,
+      // different word in the same tier — 'lan' led with Language
+      // and Landing ahead of the LAN rows, 'research' with the
+      // researcher preset, 'web' with webhook/website, 'import'
+      // with important. Partial typing ('notif') still matches.
+      const hit = (text, exact) => { const ws = (text || '').toLowerCase()
+          .split(/[^a-z0-9]+/).filter(Boolean);
+        return qwords.every((w) => ws.some((x) => exact
+          ? (x === w || x === stem(w) || stem(x) === w)
+          : (x.startsWith(w) || x.startsWith(stem(w))))); };
+      // P51B125-C: an exact word in the terms outranks a mere
+      // prefix of a different label word ('mic' led with
+      // Microsoft 365 ahead of Voice).
+      const score = (label, terms, desc, category) =>
+        (hit(label, true) ? 7 : hit(terms, true) ? 6
+        : hit(label) ? 5 : hit(desc, true) ? 4
+        : hit(terms) ? 3 : hit(desc) ? 1 : 0)
+        // The result named with what you typed first: 'chat' led
+        // with Recent chats ahead of Chat width.
+        + ((label || '').toLowerCase().startsWith(qwords[0] || '') ? 0.5 : 0)
+        // P51B115-C: the exact name beats a longer name starting
+        // with it ('Web search' led with 'Web search test query'),
+        // and a category word lands on that category's own places
+        // first ('general' led with Technical depth, 'privacy'
+        // with Your actions & filters).
+        + ((label || '').toLowerCase() === query.toLowerCase() ? 2 : 0)
+        // P51B121-C: the category bonus covers the full category
+        // name too, not only one word of it.
+        + (category && qwords.every((w) =>
+            catLabel(category).toLowerCase().split(/[^a-z0-9]+/)
+              .includes(w)) ? 5 : 0);
+      // P51B121-C: for a category-name search the map comes first —
+      // the category's sections, then its named controls, then its
+      // rows — so an obscure description match inside the category
+      // (Allow remote benchmark) never leads its own category.
+      const kind = (category, weight) =>
+        namedCategory && category === namedCategory.id ? weight : 0;
+      const ranked = [
+        ...headerActions.map((action) => ({
+          el: headerResult(action),
+          s: score(action[0], action[3], action[1]) })),
+        ...controls.map(({ section, control }) => ({
+          el: sectionResult(section, control),
+          s: score(control[0], control[3], control[1], section.category)
+            + kind(section.category, 0.3) })),
+        ...sections.map((section) => ({ el: sectionResult(section),
+          s: score(section.label, section.terms, section.description,
+            section.category) + kind(section.category, 0.6) })),
+        ...defs.map((def) => ({
+          el: settingRow(def, { showCategory: true }),
+          s: score(def.label,
+            (def.options || []).map((o) => o.l).join(' '),
+            def.description, def.category) + kind(def.category, 0.15) })),
+      ].sort((a, b) => b.s - a.s);
+      for (const { el, s } of ranked) el.dataset.searchScore = s;
+      rowsEl.append(...ranked.map(({ el }) => el), connectedResults, empty);
+      announce(baseCount);
+      connectorSearch ??= readConnectorStatuses().catch(() => []);
+      connectorSearch.then((items) => {
+        if (!connectedResults.isConnected) return;
+        const section = CUSTOM_SECTIONS.find(({ id }) => id === 'connectors');
+        // Name only: generic connect terms made every connected
+        // service a result for 'connect' (23 results).
+        const matches = items.filter(({ name, label }) =>
+          matchesSettingsQuery(search, [name, label]));
+        // P51B104-C: connected services rank with everything else —
+        // an exact 'Slack' result used to append below every other
+        // match because it arrived asynchronously.
+        for (const { name, label } of matches) {
+          const el = sectionResult(section, [
+            label, 'View the connection status or manage access to this service.',
+            `[data-connector="${CSS.escape(name)}"]`,
+          ]);
+          const s = score(label, 'connect disconnect authorization service',
+            'View the connection status or manage access to this service.',
+            section.category);
+          el.dataset.searchScore = s;
+          const before = [...rowsEl.children].find((child) =>
+            child !== connectedResults && child !== empty
+            && Number(child.dataset.searchScore || 0) < s) || empty;
+          rowsEl.insertBefore(el, before);
+        }
+        announce(baseCount + matches.length);
+      });
+      return;
+    } else {
+      // REF-4 (D-REF-15): friendly-editor-only keys have no schema row.
+      defs = SETTINGS_SCHEMA.filter((s) => s.category === activeCategory && !FRIENDLY_EDITOR_ONLY_KEYS.has(s.key));
+      titleEl.textContent = catLabel(activeCategory);
+      const hintEl = bodyEl.querySelector('#spCatHint');
+      if (hintEl) hintEl.textContent = CATEGORY_HINTS[activeCategory] || '';
+      const groups = CATEGORY_GROUPS[activeCategory];
+      if (groups) {
+        if (!groups.some((g) => g.id === activeGroup[activeCategory])) {
+          activeGroup[activeCategory] = groups[0].id;
+        }
+        const group = groups.find((g) => g.id === activeGroup[activeCategory]);
+        // P51B85-C: group order is the order on screen — filtering
+        // kept schema order, so Notifications showed the sound
+        // switch last and Opening buried the landing choice.
+        const keyOrder = group.schemaKeys || [];
+        defs = defs.filter((def) => keyOrder.includes(def.key))
+          .sort((a, b) => keyOrder.indexOf(a.key) - keyOrder.indexOf(b.key));
+        const nav = document.createElement('nav');
+        nav.className = 'sp-subnav';
+        nav.setAttribute('aria-label', `${catLabel(activeCategory)} sections`);
+        for (const g of groups) {
+          const chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'sp-subnav-chip' + (g.id === group.id ? ' active' : '');
+          chip.dataset.settingsGroup = g.id;
+          chip.textContent = g.label;
+          // FIX33-C: on phones the General > Notifications chip shared
+          // its exact name with the top-bar notifications bell — two
+          // different destinations, one name. Name the category too;
+          // the visible words stay inside the name.
+          chip.setAttribute('aria-label', `${catLabel(activeCategory)}: ${g.label}`);
+          if (g.id === group.id) chip.setAttribute('aria-current', 'page');
+          chip.addEventListener('click', () => {
+            backQuery = '';
+            activeGroup[activeCategory] = g.id;
+            activeSection = null;
+            renderList();
+            resetSettingsScroll();
+            listEl.querySelector(`[data-settings-group="${g.id}"]`)?.focus({ preventScroll: true });
+          });
+          nav.append(chip);
+        }
+        navEl.append(nav);
+        // P51B101-C: section chips are one Tab stop with arrows,
+        // like the category nav beside them.
+        syncRovingTabStops(nav, '.sp-subnav-chip',
+          nav.querySelector('.sp-subnav-chip.active'));
+      }
+    }
+    const rowGroups = !query && ROW_GROUPS[activeCategory];
+    if (rowGroups) {
+      const byKey = new Map(defs.map((d) => [d.key, d]));
+      const placed = new Set();
+      for (const [heading, keys] of rowGroups) {
+        const rows = keys.filter((k) => byKey.has(k));
+        if (!rows.length) continue;
+        const h = document.createElement('h3');
+        h.className = 'sp-row-group';
+        h.textContent = heading;
+        rowsEl.appendChild(h);
+        for (const k of rows) { rowsEl.appendChild(settingRow(byKey.get(k))); placed.add(k); }
+      }
+      // A future key with no group still shows — never search-only.
+      const rest = defs.filter((d) => !placed.has(d.key));
+      if (rest.length) {
+        const h = document.createElement('h3');
+        h.className = 'sp-row-group';
+        h.textContent = 'More';
+        rowsEl.appendChild(h);
+        for (const def of rest) rowsEl.appendChild(settingRow(def));
+      }
+    } else {
+      const heading = !query && defs.length && (ROW_HEADINGS[
+        `${activeCategory}/${activeGroup[activeCategory]}`]
+        || ROW_HEADINGS[activeCategory]);
+      if (heading) {
+        const h = document.createElement('h3');
+        h.className = 'sp-row-group';
+        h.textContent = heading;
+        rowsEl.appendChild(h);
+      }
+      for (const def of defs) {
+        rowsEl.appendChild(settingRow(def));
+      }
+    }
+    // Phase 8 B2: custom sections migrated from the legacy modal.
+    const groups = CATEGORY_GROUPS[activeCategory];
+    const allowed = groups
+      ? new Set(groups.find((g) => g.id === activeGroup[activeCategory])?.sections || [])
+      : null;
+    // P51B84-SETTINGS: where a friendly section is the main editor
+    // (Design, Voice) it comes first and the remaining rows follow;
+    // grouped categories keep sub-nav first. P51B104-C: Knowledge
+    // and Usage rows come first — the memory switches sat below
+    // Search tuning (developer depth) and 'Usage screen opens on'
+    // below the whole Budgets ledger.
+    // P51B115-C: All models opened with Default image model /
+    // System model above Default & pinned models — the model new
+    // chats start with was not first in its own group.
+    if (['appearance', 'voice_output'].includes(activeCategory)
+      || (activeCategory === 'models'
+        && activeGroup[activeCategory] === 'catalog')) {
+      listEl.append(navEl, customEl, rowsEl);
+    } else {
+      listEl.append(navEl, rowsEl, customEl);
+    }
+    renderCustomSections(customEl, activeCategory, targetSectionId, allowed);
+    // D-STAB14-13: no version line here — the About section
+    // (renderAboutSection, SG-0173) is the single home for version
+    // info. Rendering it here too duplicated the exact text whenever
+    // an update was available (the full app-smoke failed on it).
+  }
+
+  /**
+   * Custom (non-schema) sections per category, migrated from the old modal.
+   * Rendered after the schema rows. Each render is guarded: a throwing
+   * section shows an inline error instead of hanging on "Loading…".
+   */
+  function safeRender(fn, list, label) {
+    const report = (error) => {
+      if (!list.isConnected) return;
+      console.warn(`[settings] section "${label}" failed`, error);
+      const hint = document.createElement('p');
+      hint.className = 'settings-hint settings-error-hint';
+      hint.textContent = `Could not load ${label}. ${error?.message || error}`;
+      list.append(hint);
+    };
+    try {
+      return Promise.resolve(fn(list)).catch(report);
+    } catch (error) {
+      report(error);
+    }
+  }
+
+  function renderCustomSections(list, category, targetSectionId, allowed = null) {
+    // P51B85-C: the group's section list is the order on screen.
+    // Rendering in CUSTOM_SECTIONS order put About before Shortcuts,
+    // the model catalogue before Default & pinned models, and
+    // Search tuning (developer depth) before Memories.
+    const order = allowed ? [...allowed]
+      : (category === 'knowledge' ? ['memory', 'retrieval-tuning'] : []);
+    const entries = CUSTOM_SECTIONS.filter((section) => section.category === category
+      && (!allowed || allowed.has(section.id)))
+      .sort((a, b) => (order.indexOf(a.id) + 1 || 99) - (order.indexOf(b.id) + 1 || 99));
+    for (const entry of entries) {
+      const retained = list.querySelector(`[data-settings-section="${CSS.escape(entry.id)}"]`);
+      if (retained) {
+        retained.hidden = false;
+        list.append(retained);
+        continue;
+      }
+      const host = document.createElement('section');
+      host.dataset.settingsSection = entry.id;
+      host.dataset.category = category;
+      host.setAttribute('aria-label', entry.label);
+      host.tabIndex = -1;
+      list.append(host);
+      wireHostDraft(host);
+      if (!entry.flag) {
+        const ready = safeRender(entry.render, host, entry.label);
+        sectionReady.set(host, ready);
+        Promise.resolve(ready).then(() => snapshotHost(host));
+        continue;
+      }
+      host.hidden = entry.id !== targetSectionId;
+      const status = document.createElement('p');
+      status.className = 'settings-hint';
+      status.setAttribute('role', 'status');
+      status.textContent = 'Checking Analytics availability…';
+      host.append(status);
+      // OPT-8: shared getter — one /features request for the whole startup.
+      const ready = getFeatures().then((features) => {
+        if (!host.isConnected) return;
+        if (!features?.[entry.flag]) {
+          // D-POL-9 (R-02): the host must NOT stay hidden here — the
+          // status text lives inside it, so a hidden host rendered the
+          // whole Usage page blank when Analytics was off.
+          host.hidden = false;
+          status.textContent = 'Usage analytics is off. Turn on Analytics in Features to see usage.';
+          const enable = document.createElement('button');
+          enable.type = 'button';
+          enable.className = 'btn-secondary btn-sm';
+          enable.textContent = 'Turn on Analytics';
+          enable.addEventListener('click', async () => {
+            enable.disabled = true;
+            try {
+              const { apiPost } = await import('../../shared/http.js');
+              const { updateFeaturesCache } = await import('../../shared/features.js');
+              const data = await (await apiPost('/features/analytics', { enabled: true })).json();
+              updateFeaturesCache(data.features);
+              document.dispatchEvent(new CustomEvent('sangam:features-changed',
+                { detail: { features: data.features || {} } }));
+              status.remove();
+              enable.remove();
+              await safeRender(entry.render, host, entry.label);
+            } catch (err) {
+              status.textContent = `Could not turn on Analytics: ${err?.message || String(err)}`;
+              enable.disabled = false;
+            }
+          });
+          host.append(enable);
+          return;
+        }
+        host.hidden = false;
+        status.remove();
+        return safeRender(entry.render, host, entry.label);
+      }).catch(() => {
+        status.textContent = 'Could not check Analytics availability.';
+      });
+      sectionReady.set(host, ready);
+      Promise.resolve(ready).then(() => snapshotHost(host));
+    }
+  }
+
+  // Keep "changed" dots/badges fresh when settings change elsewhere
+  // (guard: tabs re-rendering shouldn't stack listeners)
+  if (!bodyEl.dataset.spWired) {
+    bodyEl.dataset.spWired = '1';
+    document.addEventListener('sangam:settings-changed', () => {
+      if (bodyEl.isConnected) renderCats();
+    });
+    // P9-I18N: category names + page title follow the interface language.
+    document.addEventListener('sangam:language-changed', () => {
+      if (!bodyEl.isConnected) return;
+      renderCats();
+      if (!query) titleEl.textContent = catLabel(activeCategory);
+    });
+  }
+
+  const searchClear = bodyEl.querySelector('#spSearchClear');
+  searchClear.addEventListener('click', () => {
+    showCategory(activeCategory);
+    searchInput.focus();
+  });
+  searchInput.addEventListener('input', () => {
+    backQuery = '';
+    query = searchInput.value.trim();
+    searchClear.hidden = !query;
+    renderCats();
+    renderList();
+  });
+  searchInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && query) {
+      event.preventDefault();
+      event.stopPropagation();
+      showCategory(activeCategory);
+      return;
+    }
+    // P51B101-C: ArrowDown/Enter go to the first result, like chat
+    // search. They did nothing, so keyboard users Tabbed through
+    // clear + categories + Export/Import/Reset to reach a result.
+    // Enter only moves focus — a result row can be a live switch,
+    // and Enter must never toggle it unseen.
+    if (!query || event.isComposing
+        || (event.key !== 'ArrowDown' && event.key !== 'Enter')) return;
+    const first = [...rowsEl.querySelectorAll(
+      'button, input, select, textarea, a[href]')]
+      .find((el) => !el.disabled && el.getClientRects().length);
+    if (!first) return;
+    event.preventDefault();
+    first.focus();
+    first.scrollIntoView({ block: 'nearest' });
+  });
+
+  // P51B115-C: ArrowDown from search lands on the first result,
+  // but ArrowUp there edited it instead of going back — measured
+  // Chat width 0 -> 20, saved, from one ArrowUp. ArrowUp on the
+  // first result returns to the search words; Escape anywhere in
+  // the results clears the search and returns focus to it
+  // (blurring first, so typed words commit or refuse out loud).
+  listEl.addEventListener('keydown', (event) => {
+    if (!query || event.isComposing) return;
+    if (event.key === 'Escape') {
+      event.preventDefault(); event.stopPropagation();
+      document.activeElement?.blur?.();
+      backQuery = '';
+      showCategory(activeCategory);
+      searchInput.focus();
+      return;
+    }
+    if (event.key !== 'ArrowUp') return;
+    const first = [...rowsEl.querySelectorAll(
+      'button, input, select, textarea, a[href]')]
+      .find((el) => !el.disabled && el.getClientRects().length);
+    if (!first || document.activeElement !== first) return;
+    event.preventDefault();
+    searchInput.focus();
+    searchInput.setSelectionRange?.(searchInput.value.length,
+      searchInput.value.length);
+  });
+
+  // --- Reset all (with confirm) ---
+  // REF-9 (D-REF-20): the one shared confirmation overlay
+  // (shared/confirm.js) — the hand-rolled copy of the same markup is
+  // gone, so this cannot drift from the chat-delete pattern.
+  async function showResetAllConfirm() {
+    const approved = await showConfirmDialog({
+      title: 'Reset all settings?',
+      message: 'All settings return to their defaults. This cannot be undone.',
+      confirmLabel: 'Reset all settings',
+    });
+    if (!approved) return;
+    resetAllSettings();
+    renderCats();
+    renderList();
+    showToast({ type: 'info', title: 'Settings reset', message: 'All settings restored to defaults.' });
+  }
+  bodyEl.querySelector('#spResetAll').addEventListener('click', showResetAllConfirm);
+
+  wireSettingsPortability(bodyEl, () => {
+    renderCats();
+    renderList();
+  });
+
+  // Batch 1: section activator for palette/alias deep-links. 'models' opens
+  // the Model catalog — the feature's own renderer (features.js) — with
+  // provider keys one section down in the same category. Every other
+  // section resolves through CUSTOM_SECTIONS, so a moved section (REF-5:
+  // Usage, Evaluation tasks, Writing cleanup) lands on its new home
+  // without a special case here.
+  registerSectionActivator('settings', bodyEl, (section) => {
+    // FIX3-SCREENS-SMOOTH: re-opening the section already shown must
+    // not re-render the whole list or wipe a typed settings search
+    // (showCategory clears the query). Tab switches away and back
+    // lost the person's words and paid a full re-render each time.
+    if (section === 'models') {
+      if (activeCategory !== 'models' || activeSection !== 'model-catalog') {
+        showCategory('models', 'model-catalog');
+      }
+    } else {
+      const target = CUSTOM_SECTIONS.find(({ id }) => id === section);
+      if (target && (activeCategory !== target.category || activeSection !== target.id)) {
+        showCategory(target.category, target.id);
+      }
+    }
+  });
+
+  renderCats();
+  renderList();
+}

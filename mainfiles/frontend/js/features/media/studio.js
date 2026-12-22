@@ -1,0 +1,518 @@
+/**
+ * Studio section (Batch 11) — a SECTION inside Create, not a destination.
+ *
+ * One panel for the unified media pipeline: create a staged pipeline
+ * job, approve a checkpoint, validate a diagram, critique a prototype,
+ * and run a node graph. Every output is an asset with its sidecar
+ * (engine, parameters, evidence, cost) shown next to it. Plain-language
+ * empty states explain what each tool does and what it refuses to do:
+ * no voice cloning, no face-identity work. Video/music generation
+ * (P8-MEDIA-1) runs through the user's own provider key via the
+ * backend adapters — never faked, honestly unavailable unconfigured.
+ */
+import { apiFetch, apiPost } from '../../shared/http.js';
+import { showToast } from '../../shared/toast.js';
+import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+
+
+// P24-UI17: validation marks and focuses the blamed field (the
+// toast/status words stay); typing or picking a file clears it.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
+export async function renderStudioSection(container) {
+  container.innerHTML = `
+    <div class="studio-panel sg-lane">
+      <section class="sg-panel sg-prompt-panel" aria-labelledby="studioJobsTitle">
+      <div class="sg-panel-head"><h3 class="sg-panel-title" id="studioJobsTitle">Make voice, image or audiobook</h3></div>
+      <textarea id="studioText" class="sg-prompt-box" rows="4" aria-label="Words to turn into voice, image or audiobook"
+        placeholder="Describe it — text to voice, an image prompt, or audiobook text…"></textarea>
+      <div class="sg-prompt-row">
+        <select id="studioKind" class="provider-key-input" aria-label="What to make">
+          <option value="tts">Voice a script</option>
+          <option value="image">Image</option>
+          <option value="audiobook">Audiobook</option>
+        </select>
+        <label class="kn-toggle"><input type="checkbox" id="studioCheckpoint">
+          Pause for approval between steps</label>
+        <button class="btn-primary" id="studioCreate">Start creating</button>
+      </div>
+      <p class="settings-hint">Stages run in order. No voice cloning or face identity.</p>
+      </section>
+      <section class="sg-panel" aria-label="Your creations">
+        <div class="sg-panel-head"><h3 class="sg-panel-title">Gallery</h3></div>
+        <div id="studioJobs" class="sg-gallery"><p class="settings-hint">Loading your creations…</p></div>
+      </section>
+      <details class="sg-panel sg-panel-collapse">
+      <summary id="studioDiagramTitle">Diagram check</summary>
+      <p class="settings-hint">Advanced: check a diagram written as JSON, or check a layout grid.</p>
+      <div class="studio-form">
+        <textarea id="studioDiagram" class="create-ed-input" rows="3" spellcheck="false" autocapitalize="off" aria-label="Diagram JSON"
+          placeholder='{"schema_version": 1, "diagram_type": "erd", "meta": {"title": "…", "evidence": "illustrative"}, "tables": []}'></textarea>
+        <button class="btn-secondary btn-sm" id="studioValidate">Validate diagram</button>
+        <pre id="studioValidateOut" class="settings-hint" role="status"></pre>
+      </div>
+      </details>
+      <details class="sg-panel sg-panel-collapse">
+      <summary id="studioDubTitle">Subtitles for video</summary>
+      <p class="settings-hint">Fit a script onto timed segments; downloads subtitle files (.srt, .vtt, .ass — the usual subtitle formats). Timings are never invented.</p>
+      <div class="studio-form">
+        <textarea id="studioDub" class="create-ed-input" rows="3" spellcheck="false" autocapitalize="off" aria-label="Timed subtitle segments and script"
+          placeholder='{"segments": [{"start": 0, "end": 2.5, "text": "Hello"}], "script": "Hello"}'></textarea>
+        <button class="btn-secondary btn-sm" id="studioDubBtn">Build subtitles</button>
+        <div class="sg-prompt-row">
+          <button class="btn-secondary btn-sm" type="button" data-subtitle-download="srt" disabled title="Build subtitles first" aria-describedby="studioDubHint">Download .srt</button>
+          <button class="btn-secondary btn-sm" type="button" data-subtitle-download="vtt" disabled title="Build subtitles first" aria-describedby="studioDubHint">Download .vtt</button>
+          <button class="btn-secondary btn-sm" type="button" data-subtitle-download="ass" disabled title="Build subtitles first" aria-describedby="studioDubHint">Download .ass</button>
+        </div>
+        <p class="settings-hint" id="studioDubHint">Build subtitles first — the download buttons turn on after.</p>
+        <pre id="studioDubOut" class="settings-hint" role="status"></pre>
+      </div>
+      </details>
+      <section class="sg-panel" aria-labelledby="studioGenTitle">
+      <div class="sg-panel-head"><h3 class="sg-panel-title" id="studioGenTitle">Make a video or music</h3></div>
+      <p class="settings-hint" id="genStatus">Checking what is configured…</p>
+      <textarea id="genPrompt" class="sg-prompt-box" rows="3" aria-label="What to generate"
+        placeholder="Describe the video or track…"></textarea>
+      <textarea id="genLyrics" class="create-ed-input" rows="2" aria-label="Lyrics (music only)"
+        placeholder="Lyrics (music only, optional)" hidden></textarea>
+      <div class="sg-prompt-row">
+        <select id="genKind" class="provider-key-input" aria-label="Generate video or music">
+          <option value="video">Video</option>
+          <option value="music">Music</option>
+        </select>
+        <input id="genModel" class="provider-key-input" type="text" aria-label="Model name (optional)"
+          placeholder="Model (optional)">
+        <input id="genBaseUrl" class="provider-key-input" type="url" aria-label="Service address (optional)"
+          placeholder="Service address (optional)">
+        <input id="genKey" class="provider-key-input" type="password" autocomplete="off"
+          aria-label="Your API key" placeholder="Your API key">
+        <button class="btn-primary" id="genCreate" aria-label="Generate video or music">Generate</button>
+      </div>
+      <p class="settings-hint">Your key is used for this job only and is never stored — so retrying a failed job needs the key entered again. Generation happens at the service you picked and can take minutes; the job keeps running if you leave this tab.</p>
+      <div id="genResult" role="status"></div>
+      </section>
+    </div>`;
+
+  const select = (id) => container.querySelector(id);
+  const kindInput = select('#studioKind');
+  const script = select('#studioText');
+  const checkpoint = select('#studioCheckpoint');
+  const diagramInput = select('#studioDiagram');
+  const dubInput = select('#studioDub');
+  const jobs = select('#studioJobs');
+  const activeRequests = new Set();
+  // SG-0010: pipeline jobs keep running server-side after their 202,
+  // exactly like Media jobs (media.js watchJob). The pending-action
+  // marker must survive the submit until the job reaches a terminal
+  // state, so closing the tab warns "leave submitted server requests
+  // running". Confirming the close never cancels the job: pipeline
+  // jobs are deliberately not registered in the client job store, so
+  // closeTabs() has nothing to stop. A job paused for approval stays
+  // pending: it still needs the user.
+  const watchedJobs = new Set();
+  const TERMINAL_PIPELINE_STATUSES = new Set(['succeeded', 'failed', 'cancelled']);
+  let listRevision = 0;
+
+  function syncPendingMarker() {
+    container.toggleAttribute(
+      'data-workspace-pending-action',
+      activeRequests.size > 0 || watchedJobs.size > 0,
+    );
+  }
+
+  function watchPipelineJob(jobId) {
+    // One watcher per job: the create/approve submit already adds the
+    // id to watchedJobs before this starts polling. P41-UI34: a
+    // cancelled job is terminal (it polled forever), polls never
+    // overlap, hidden tabs skip, and failures back off 2s -> 15s
+    // (parity with media.js watchJob, P40-UI33).
+    let approvalReloaded = false;
+    let pollInFlight = false;
+    let delay = 2000;
+    let jobEtag = null; // P41-PERF: conditional watcher poll
+    const finish = () => {
+      watchedJobs.delete(jobId);
+      if (container.isConnected) { syncPendingMarker(); void loadJobs(); }
+    };
+    const tick = async () => {
+      if (!container.isConnected) return;
+      if (document.hidden || pollInFlight) { setTimeout(tick, delay); return; }
+      pollInFlight = true;
+      try {
+        const res = await apiFetch(`/media-jobs/${encodeURIComponent(jobId)}`, {
+          headers: jobEtag ? { 'X-Sangam-If-None-Match': jobEtag } : {},
+        });
+        delay = 2000;
+        if (res.status === 304) {
+          // unchanged job state: keep watching
+        } else {
+          jobEtag = res.headers.get('etag') || jobEtag;
+          const data = await res.json();
+          if (!data || typeof data.status !== 'string') { finish(); return; }
+          if (data.status === 'awaiting_approval' && !approvalReloaded) {
+            approvalReloaded = true;
+            if (container.isConnected) void loadJobs();
+          } else if (TERMINAL_PIPELINE_STATUSES.has(data.status)) {
+            finish(); return;
+          }
+        }
+      } catch {
+        delay = Math.min(15000, delay * 2);
+      } finally {
+        pollInFlight = false;
+      }
+      if (container.isConnected) setTimeout(tick, delay);
+    };
+    setTimeout(tick, delay);
+  }
+
+  async function submit(button, run, key = button) {
+    if (activeRequests.has(key)) return;
+    activeRequests.add(key);
+    button.disabled = true;
+    container.setAttribute('data-workspace-pending-action', '');
+    try {
+      await run();
+    } finally {
+      activeRequests.delete(key);
+      button.disabled = false;
+      for (const other of jobs.querySelectorAll('[data-approve]')) {
+        other.disabled = activeRequests.has(other.dataset.approve);
+      }
+      // SG-0010: keep the marker while a created pipeline job is still
+      // running; watchPipelineJob() clears it at a terminal state.
+      syncPendingMarker();
+    }
+  }
+
+  function bindDraft({ buttonId, read, run, onError }) {
+    const button = select(buttonId);
+    const form = button.closest('.studio-form, .sg-prompt-panel');
+    let saved = JSON.stringify(read());
+    const update = () => setWorkspaceDraftStatus(form, JSON.stringify(read()) !== saved);
+    form.addEventListener('input', update);
+    form.addEventListener('change', update);
+    button.addEventListener('click', () => submit(button, async () => {
+      const input = read();
+      try {
+        if (await run(input) === false) return;
+        saved = JSON.stringify(input);
+        update();
+      } catch (err) {
+        if (container.isConnected) onError(err?.message || String(err));
+      }
+    }));
+  }
+
+  bindDraft({
+    buttonId: '#studioCreate',
+    read: () => ({ kind: kindInput.value, text: script.value, checkpoint: checkpoint.checked }),
+    onError: (message) => showToast({ type: 'error', title: 'Job failed', message }),
+    async run({ kind, text, checkpoint: pause }) {
+      text = text.trim();
+      if (!text) { markInvalid(script); throw new Error('Enter some text or a prompt first'); }
+      const stage = kind === 'image'
+        ? { name: 'generate', action: 'image', checkpoint_required: pause, input: { prompt: text } }
+        : kind === 'audiobook'
+          ? { name: 'plan', action: 'audiobook_plan', checkpoint_required: pause, input: { text } }
+          : { name: 'voice', action: 'voice_script', checkpoint_required: pause, input: { text } };
+      const res = await apiPost('/media-jobs', {
+        kind,
+        text: kind === 'image' ? undefined : text,
+        prompt: kind === 'image' ? text : undefined,
+        pipeline: { stages: [stage] },
+      });
+      const data = await res.json();
+      if (!container.isConnected) return;
+      showToast({ type: 'success', title: `Creation ${data.id} started (${data.status})` });
+      // SG-0010: the job keeps running after the 202 — watch it until
+      // a terminal state so the tab's close warning survives submit.
+      if (data.id) { watchedJobs.add(data.id); syncPendingMarker(); watchPipelineJob(data.id); }
+      void loadJobs();
+    },
+  });
+
+  const validation = select('#studioValidateOut');
+  // P41-UI34: a result for earlier words must not stand as current.
+  let builtDiagramSource = null;
+  let builtDiagramOutput = '';
+  diagramInput.addEventListener('input', () => {
+    if (builtDiagramSource === null) return;
+    validation.textContent = diagramInput.value === builtDiagramSource
+      ? builtDiagramOutput
+      : `This result is for the earlier diagram — validate again for the words above.\n${builtDiagramOutput}`;
+  });
+  bindDraft({
+    buttonId: '#studioValidate',
+    read: () => diagramInput.value,
+    onError: (message) => { validation.textContent = `Could not validate: ${message}`; },
+    async run(source) {
+      const res = await apiPost('/diagrams/validate', { diagram: JSON.parse(source) });
+      const result = await res.json();
+      builtDiagramSource = source;
+      builtDiagramOutput = JSON.stringify(result, null, 2);
+      validation.textContent = builtDiagramOutput;
+      return result.valid;
+    },
+  });
+
+  const subtitles = select('#studioDubOut');
+  // P15-CREATIVE: built subtitles download as real files (the panel
+  // promised SRT/VTT/ASS export but only showed text, ASS hidden).
+  let subtitleFiles = {};
+  let builtSubtitleSource = null;
+  let builtSubtitleOutput = '';
+  dubInput.addEventListener('input', () => {
+    if (builtSubtitleSource === null) return;
+    const current = dubInput.value === builtSubtitleSource;
+    for (const btn of container.querySelectorAll('[data-subtitle-download]')) {
+      btn.disabled = !current || !subtitleFiles[btn.dataset.subtitleDownload];
+      btn.title = btn.disabled ? 'Build subtitles again for the current words first' : '';
+    }
+    subtitles.textContent = current ? builtSubtitleOutput
+      : `These subtitles are for the earlier words — build again before downloading.\n${builtSubtitleOutput}`;
+    const hint = select('#studioDubHint');
+    if (hint) hint.textContent = current
+      ? 'Subtitles are built — pick a format to download.'
+      : 'These subtitles are for the earlier words — build again to turn downloads back on.';
+  });
+  for (const btn of container.querySelectorAll('[data-subtitle-download]')) {
+    btn.addEventListener('click', () => {
+      const kind = btn.dataset.subtitleDownload;
+      const text = subtitleFiles[kind];
+      if (!text) return;
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+      const link = document.createElement('a');
+      link.href = url; link.download = `subtitles.${kind}`; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+  }
+  bindDraft({
+    buttonId: '#studioDubBtn',
+    read: () => dubInput.value,
+    onError: (message) => { subtitles.textContent = `Could not build subtitles: ${message}`; },
+    async run(source) {
+      const res = await apiPost('/voice/dub', JSON.parse(source));
+      const data = await res.json();
+      subtitleFiles = { srt: data.srt || '', vtt: data.vtt || '', ass: data.ass || '' };
+      for (const btn of container.querySelectorAll('[data-subtitle-download]')) {
+        btn.disabled = !subtitleFiles[btn.dataset.subtitleDownload];
+        btn.title = btn.disabled ? 'This subtitle format was not produced' : '';
+      }
+      builtSubtitleSource = source;
+      builtSubtitleOutput = `SRT:\n${data.srt}\nVTT:\n${data.vtt}\nASS:\n${data.ass || ''}`;
+      subtitles.textContent = builtSubtitleOutput;
+      const hint = select('#studioDubHint');
+      if (hint) hint.textContent = 'Subtitles are built — pick a format to download.';
+    },
+  });
+
+  async function loadJobs() {
+    const revision = ++listRevision;
+    try {
+      const data = await (await apiFetch('/media-jobs')).json();
+      if (!container.isConnected || revision !== listRevision) return;
+      const staged = (data.jobs || []).filter((j) => j.input && j.input.pipeline);
+      jobs.dataset.hasJobs = staged.length ? '1' : '';
+      if (!staged.length) {
+        jobs.innerHTML = '<p class="settings-hint">No creations yet — start one above.</p>'
+          + '<button type="button" class="btn-secondary btn-sm sg-empty-action" data-studio-start>Write what to make</button>';
+        jobs.querySelector('[data-studio-start]')?.addEventListener('click', () => {
+          const box = container.querySelector('#studioText');
+          box?.scrollIntoView({ block: 'center' });
+          box?.focus();
+        });
+        return;
+      }
+      jobs.innerHTML = staged.map((j) => `
+      <article class="sg-card">
+        <div class="sg-card-head"><strong>${escapeHtml(j.kind)}</strong>
+          <span class="kn-chip">${escapeHtml(j.status)}</span></div>
+        <div class="sg-card-body"><span class="settings-hint">Job ${escapeHtml(j.id)}</span>
+        <details><summary>Stage detail</summary><pre class="settings-hint">${escapeHtml(JSON.stringify(j.result?.pipeline_state || {}, null, 2))}</pre></details></div>
+        <div class="sg-card-foot">
+        ${j.status === 'awaiting_approval'
+          ? `<button class="btn-primary btn-sm" data-approve="${escapeHtml(j.id)}">Approve &amp; continue</button>`
+          : ''}
+        ${['failed', 'cancelled'].includes(j.status)
+          ? `<button class="btn-secondary btn-sm" data-retry-job="${escapeHtml(j.id)}">Retry job</button>`
+          : ''}
+        </div>
+      </article>`).join('');
+      jobs.querySelectorAll('[data-retry-job]').forEach((b) => {
+        const id = b.dataset.retryJob;
+        b.disabled = activeRequests.has(id);
+        b.addEventListener('click', () => submit(b, async () => {
+          try {
+            const data = await (await apiPost(`/media-jobs/${encodeURIComponent(id)}/retry`, {})).json();
+            if (!container.isConnected) return;
+            showToast({ type: 'success', title: `Creation retried — new creation ${data.id}` });
+            // SG-0010: the retried job keeps running — watch it until
+            // a terminal state, as after create.
+            if (data.id && !watchedJobs.has(data.id)) {
+              watchedJobs.add(data.id); syncPendingMarker(); watchPipelineJob(data.id);
+            }
+            await loadJobs();
+          } catch (err) {
+            if (container.isConnected) showToast({ type: 'error', title: 'Retry failed', message: err?.message || String(err) });
+          }
+        }, id));
+      });
+      jobs.querySelectorAll('[data-approve]').forEach((b) => {
+        const id = b.dataset.approve;
+        b.disabled = activeRequests.has(id);
+        b.addEventListener('click', () => submit(b, async () => {
+          try {
+            await apiPost(`/media-jobs/${encodeURIComponent(id)}/approve`, {});
+            if (!container.isConnected) return;
+            showToast({ type: 'success', title: 'Approved — it continues' });
+            // SG-0010: the approved job keeps running — watch it until
+            // a terminal state, as after create.
+            if (!watchedJobs.has(id)) { watchedJobs.add(id); syncPendingMarker(); watchPipelineJob(id); }
+          
+            await loadJobs();
+          } catch (err) {
+            if (container.isConnected) showToast({ type: 'error', title: 'Approve failed', message: err?.message || String(err) });
+          }
+        }, id));
+      });
+    } catch {
+      if (!container.isConnected || revision !== listRevision) return;
+      // P41-UI34 (P40-UI33 leftover): never wipe shown jobs on a
+      // failed refresh — keep them, labelled, with retry in place.
+      const note = document.createElement('p');
+      note.className = 'settings-hint';
+      note.dataset.studioJobsNote = '';
+      note.textContent = jobs.dataset.hasJobs
+        ? 'Could not refresh — the jobs below may be out of date. '
+        : 'Could not load your creations. ';
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn-secondary btn-sm';
+      retry.setAttribute('data-studio-jobs-retry', '');
+      retry.textContent = 'Try again';
+      retry.addEventListener('click', () => void loadJobs());
+      note.appendChild(retry);
+      jobs.querySelector('[data-studio-jobs-note]')?.remove();
+      if (jobs.dataset.hasJobs) jobs.prepend(note);
+      else jobs.replaceChildren(note);
+    }
+  }
+
+
+  // P8-MEDIA-1: video/music generation panel.
+  const genStatus = select('#genStatus');
+  const genResult = select('#genResult');
+  // P41-UI34: typed generation words warn on tab close like the other
+  // studio forms (P40-UI33 leftover). The provider key is never part
+  // of the draft snapshot.
+  const genSection = genResult.closest('section');
+  const genDraftFields = ['#genKind', '#genPrompt', '#genLyrics', '#genModel', '#genBaseUrl']
+    .map((id) => select(id));
+  const readGenDraft = () => JSON.stringify(genDraftFields.map((f) => f.value));
+  let savedGenDraft = readGenDraft();
+  const syncGenDraft = () => setWorkspaceDraftStatus(genSection, readGenDraft() !== savedGenDraft);
+  genSection.addEventListener('input', syncGenDraft);
+  genSection.addEventListener('change', syncGenDraft);
+  void apiFetch('/media-gen/status').then((r) => r.json()).then((st) => {
+    if (!container.isConnected) return;
+    const line = (label, v) => v?.configured
+      ? `${label}: ready (${v.provider_host}${v.model ? `, ${v.model}` : ''}).`
+      : `${label}: not configured on the server — enter your provider base URL and key below.`;
+    genStatus.textContent = `${line('Video', st.video)} ${line('Music', st.music)}`;
+  }).catch(() => { if (container.isConnected) genStatus.textContent = 'Could not check generation setup.'; });
+
+  select('#genKind').addEventListener('change', (event) => {
+    select('#genLyrics').hidden = event.target.value !== 'music';
+  });
+  select('#genCreate').addEventListener('click', async () => {
+    const kind = select('#genKind').value;
+    const prompt = select('#genPrompt').value.trim();
+    if (!prompt) { showToast({ type: 'info', title: 'Describe what to generate first' }); markInvalid(select('#genPrompt')); return; }
+    const btn = select('#genCreate');
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const submittedGenDraft = readGenDraft();
+    container.setAttribute('data-workspace-pending-action', '');
+    genResult.innerHTML = '<p class="settings-hint">Sending to your provider…</p>';
+    try {
+      const res = await apiPost('/media-jobs', {
+        kind, prompt,
+        lyrics: kind === 'music' ? (select('#genLyrics').value.trim() || undefined) : undefined,
+        model: select('#genModel').value.trim() || undefined,
+        provider_base_url: select('#genBaseUrl').value.trim() || undefined,
+        api_key: select('#genKey').value.trim() || undefined,
+      });
+      const job = await res.json();
+      if (!job.id) throw new Error('The provider job could not be started. Nothing was generated.');
+      select('#genKey').value = '';
+      savedGenDraft = submittedGenDraft;
+      syncGenDraft();
+      let genPollDelay = 3000;
+      let genEtag = null; // FIX48-D: conditional poll (media/motion parity)
+      const poll = async () => {
+        if (!container.isConnected) return;
+        if (document.hidden) { setTimeout(poll, genPollDelay); return; }
+        try {
+          const res = await apiFetch(`/media-jobs/${encodeURIComponent(job.id)}`, {
+            headers: genEtag ? { 'X-Sangam-If-None-Match': genEtag } : {},
+          });
+          if (res.status === 304) {
+            // Unchanged job: 0 B body, no DOM rewrite, same cadence.
+            genPollDelay = 3000;
+            setTimeout(poll, genPollDelay);
+            return;
+          }
+          genEtag = res.headers.get('etag') || genEtag;
+          const data = await res.json();
+          const r = data.result || {};
+          if (data.status === 'succeeded' && r.media_id) {
+            const blob = await (await apiFetch(`/media/${encodeURIComponent(r.media_id)}`)).blob();
+            const url = URL.createObjectURL(blob);
+            genResult.innerHTML = kind === 'video'
+              ? `<video class="media-result-video" controls src="${url}"></video>`
+              : `<audio class="media-result-audio" controls src="${url}"></audio>`;
+            btn.disabled = false;
+            container.removeAttribute('data-workspace-pending-action');
+            return;
+          }
+          if (['failed', 'cancelled'].includes(data.status)) {
+            genResult.innerHTML = `<p class="settings-hint">${escapeHtml(data.error || 'Generation did not finish.')}</p>`;
+            btn.disabled = false;
+            container.removeAttribute('data-workspace-pending-action');
+            return;
+          }
+          const pct = typeof r.provider_progress === 'number'
+            ? ` (${Math.round(r.provider_progress)}%)` : '';
+          genResult.innerHTML = `<p class="settings-hint">Generating at your provider — ${escapeHtml(r.provider_status || data.status)}${pct}. This can take minutes.</p>`;
+          genPollDelay = 3000;
+          setTimeout(poll, genPollDelay);
+        } catch {
+          // Named, not silent: the job may still be running.
+          genResult.innerHTML = '<p class="settings-hint">Still checking on your generation — the connection hiccuped, trying again. The job keeps running at your provider.</p>';
+          genPollDelay = Math.min(15000, genPollDelay * 2);
+          setTimeout(poll, genPollDelay);
+        }
+      };
+      void poll();
+    } catch (err) {
+      genResult.innerHTML = `<p class="settings-hint">${escapeHtml(err?.message || String(err))}</p>`;
+      btn.disabled = false;
+      container.removeAttribute('data-workspace-pending-action');
+    }
+  });
+
+  await loadJobs();
+  // P7-17: multi-speaker podcast studio section.
+  try {
+    const { renderPodcastSection } = await import('../polish/polish.js');
+    if (container.isConnected) await renderPodcastSection(container);
+  } catch { /* studio stays usable without it */ }
+}

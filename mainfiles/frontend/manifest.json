@@ -1,0 +1,32 @@
+{
+  "background_color": "#F3EDE0",
+  "description": "Chat, write, create and automate in one place, with the AI models you choose.",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "192x192",
+      "src": "assets/icon-192.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "any",
+      "sizes": "512x512",
+      "src": "assets/icon-512-tile.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "maskable",
+      "sizes": "512x512",
+      "src": "assets/icon-maskable-512.png",
+      "type": "image/png"
+    }
+  ],
+  "lang": "en",
+  "name": "Sangam — your all-in-one AI workspace",
+  "orientation": "any",
+  "scope": "./",
+  "short_name": "Sangam",
+  "start_url": "./",
+  "theme_color": "#F3EDE0"
+}

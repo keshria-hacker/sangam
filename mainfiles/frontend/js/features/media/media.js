@@ -1,0 +1,665 @@
+/**
+ * Media tab — Phase 4 (all-in-one plan): media work as observable jobs.
+ *
+ * Create a job (transcribe / TTS / dub / image), then poll it from the
+ * list below. Results render natively: transcript text, an audio
+ * player for TTS/dub output, or generated images. Voice cloning is
+ * not offered here — it was proposed as consent-gated and the user
+ * has not confirmed it.
+ */
+import { apiFetch, apiPost } from '../../shared/http.js';
+import { escapeHtml, setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
+import { showToast } from '../../shared/toast.js';
+
+// FIX7-SCREENS: the local-edit and ref2 panels both ask what this
+// computer can do when Media opens — one shared answer (in-flight
+// plus a short window, so installing an engine still shows up on a
+// later open) instead of two identical requests on a phone.
+let capsCache = null;
+function mediaCapabilities() {
+  if (!capsCache || Date.now() - capsCache.at > 15000) {
+    const promise = apiFetch('/media-edit/capabilities').then((r) => r.json());
+    capsCache = { at: Date.now(), promise };
+    promise.catch(() => { if (capsCache?.promise === promise) capsCache = null; });
+  }
+  return capsCache.promise;
+}
+
+
+// P24-UI17: validation marks and focuses the blamed field (the
+// toast/status words stay); typing or picking a file clears it.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
+// REF-9 (D-REF-17): media-job tracking lives here, in the Track tab —
+// creation and tracking in one surface. The Runs tab keeps only a
+// labelled link to this tab.
+export async function renderMediaTab(bodyEl, { initialTab = 'create' } = {}) {
+  // P7-UI-2 prompt-first lane: composer panel first, gallery below.
+  // The old Create/Track inner tab row is gone — tracking is the
+  // gallery on the same surface. initialTab='track' scrolls to it.
+  bodyEl.innerHTML = `
+    <div class="sg-lane">
+      <div data-media-panel="create"></div>
+      <div data-media-panel="local-edit"></div>
+      <div data-media-panel="ref2"></div>
+      <div data-media-panel="track"></div>
+    </div>`;
+  const createPanel = bodyEl.querySelector('[data-media-panel="create"]');
+  const trackPanel = bodyEl.querySelector('[data-media-panel="track"]');
+  const goGallery = () => trackPanel.scrollIntoView({ block: 'start' });
+  const goCreate = () => bodyEl.querySelector('#mjText')?.focus();
+  renderCreatePanel(bodyEl, createPanel, goGallery);
+  renderLocalEditPanel(bodyEl, bodyEl.querySelector('[data-media-panel="local-edit"]'), goGallery);
+  renderRef2Panel(bodyEl, bodyEl.querySelector('[data-media-panel="ref2"]'), goGallery);
+  renderTrackPanel(bodyEl, trackPanel, goCreate);
+  loadJobs(bodyEl);
+  if (initialTab === 'track') goGallery();
+}
+
+function renderCreatePanel(bodyEl, panel, goTrack) {
+  panel.innerHTML = `
+      <section class="sg-panel sg-prompt-panel">
+        <div class="sg-panel-head"><h3 class="sg-panel-title">New media job</h3></div>
+        <textarea id="mjText" class="sg-prompt-box" rows="3"
+          placeholder="Describe it — a video, an image, music, text to voice, or a recording to write out as text…"
+          aria-label="Media job input"></textarea>
+        <div class="sg-prompt-row">
+          <select id="mjKind" class="provider-key-input" aria-label="Media job kind">
+            <option value="tts">Text to speech</option>
+            <option value="dub">Voice a script</option>
+            <option value="transcribe">Transcribe audio</option>
+            <option value="image">Generate image</option>
+            <option value="video">Generate video</option>
+            <option value="music">Generate music</option>
+          </select>
+          <button class="btn-primary" id="mjCreateBtn">Create job</button>
+        </div>
+        <div id="mjCreateStatus" class="settings-hint" role="status"></div>
+      </section>`;
+  const kindInput = panel.querySelector('#mjKind');
+  const textInput = panel.querySelector('#mjText');
+  const create = panel.querySelector('#mjCreateBtn');
+  const status = panel.querySelector('#mjCreateStatus');
+  const readDraft = () => JSON.stringify([kindInput.value, textInput.value]);
+  let saved = readDraft();
+  const syncDraft = () => setWorkspaceDraftStatus(bodyEl, readDraft() !== saved);
+  kindInput.addEventListener('change', syncDraft);
+  textInput.addEventListener('input', syncDraft);
+
+  // SG-0010: a media job keeps running server-side after its POST
+  // returns 202, so the tab must keep warning about it until the job
+  // reaches a terminal state (watchJob, module scope, polls until
+  // then). A job paused for approval stays pending: it still needs
+  // the user. Closing the tab never cancels the job: closeTabs()
+  // only stops jobs-store jobs, and media jobs are deliberately not
+  // registered there — the confirm says "leave submitted server
+  // requests running", which is exactly what happens.
+
+  create.addEventListener('click', async () => {
+    if (create.disabled) return;
+    const submitted = readDraft();
+    const kind = kindInput.value;
+    const text = textInput.value.trim();
+    if (!text) {
+      status.textContent = kind === 'transcribe' ? 'Paste the code shown under the recording in the gallery.' : 'Enter text or a prompt.';
+      markInvalid(textInput);
+      return;
+    }
+    const payload = { kind };
+    if (kind === 'transcribe') payload.media_id = text;
+    else if (kind === 'image' || kind === 'video' || kind === 'music') payload.prompt = text;
+    else payload.text = text;
+    create.disabled = true;
+    bodyEl.setAttribute('data-workspace-pending-action', '');
+    status.textContent = 'Submitting job…';
+    let createdJobId = null;
+    try {
+      const data = await (await apiPost('/media-jobs', payload)).json();
+      if (!bodyEl.isConnected) return;
+      createdJobId = data.id || null;
+      saved = submitted;
+      syncDraft();
+      status.textContent = 'Started — watch it in the gallery below.';
+      showToast({ type: 'success', title: 'Media job started' });
+      loadJobs(bodyEl);
+      // REF-9 (D-REF-17): creation and tracking share this surface —
+      // a created job opens on the Track tab so the user watches it
+      // where it lives, instead of staying on the form.
+      goTrack();
+      if (createdJobId) watchJob(bodyEl, status, createdJobId);
+    } catch (err) {
+      status.textContent = `Create failed: ${err?.message || String(err)}`;
+    } finally {
+      create.disabled = false;
+      // Keep the pending marker while a created job is still running;
+      // watchJob() clears it at a terminal state. Only a failed
+      // submit (no job created) clears it here.
+      if (!createdJobId) bodyEl.removeAttribute('data-workspace-pending-action');
+    }
+  });
+}
+
+// P16-CAPABILITY: everyday video/audio editing on this computer.
+// No AI, no key, no cost — the system ffmpeg does the work and the
+// files never leave this machine. When ffmpeg is missing the panel
+// says so plainly and disables itself instead of failing later.
+const LOCAL_EDIT_FIELDS = {
+  video_trim: [['start_s', 'Start (seconds)', 0], ['end_s', 'End (seconds, blank = to the end)', '']],
+  audio_trim: [['start_s', 'Start (seconds)', 0], ['end_s', 'End (seconds, blank = to the end)', '']],
+  video_to_gif: [['start_s', 'Start (seconds)', 0], ['end_s', 'End (seconds, max 60s of GIF)', 5],
+                 ['width', 'Width (pixels)', 480], ['fps', 'Frames per second', 12]],
+  video_speed: [['speed', 'Speed (0.25 slow – 4 fast)', 2]],
+  audio_speed: [['speed', 'Speed (0.25 slow – 4 fast)', 1.5]],
+  video_shrink: [['max_height', 'Tallest picture (pixels, e.g. 480)', 480]],
+  video_poster: [['at_s', 'Moment (seconds)', 1]],
+  audio_join: [['gap_s', 'Quiet gap between (seconds)', 0.5]],
+  audio_volume_fade: [['volume_db', 'Volume change (dB, + louder)', 0],
+                      ['fade_in_s', 'Fade in (seconds)', 0], ['fade_out_s', 'Fade out (seconds)', 0]],
+};
+const LOCAL_EDIT_FORMAT_OPS = new Set(['video_extract_audio', 'audio_trim', 'audio_join',
+  'audio_clean', 'audio_even_volume', 'audio_cut_silence', 'audio_speed', 'audio_volume_fade']);
+
+function renderLocalEditPanel(bodyEl, panel, goTrack) {
+  panel.innerHTML = `
+      <section class="sg-panel">
+        <div class="sg-panel-head"><h3 class="sg-panel-title">Edit video or audio on this computer</h3></div>
+        <p class="settings-hint" data-le-note>Trim, join, make a GIF, clean up a voice
+          recording and more. Runs here — no AI, no key, no cost, nothing leaves this machine.</p>
+        <div class="sg-prompt-row">
+          <select data-le-op class="provider-key-input" aria-label="Edit to do"></select>
+        </div>
+        <label class="settings-hint">Which media? Copy the code shown under it in the gallery below — several codes, separated by commas, to join them
+          <input data-le-ids class="provider-key-input" type="text"
+                 placeholder="e.g. mj-a1b2c3d4e5f6" aria-label="Media to edit, by its gallery code">
+        </label>
+        <div data-le-fields></div>
+        <div class="sg-prompt-row">
+          <label class="settings-hint" data-le-format-wrap hidden>Save sound as
+            <select data-le-format class="provider-key-input" aria-label="Sound format">
+              <option value="mp3">MP3 (smaller)</option><option value="wav">WAV (exact)</option>
+            </select></label>
+          <label class="settings-hint" data-le-fast-wrap hidden>
+            <input data-le-fast type="checkbox"> Fast trim (cut may land on a nearby keyframe)</label>
+          <button class="btn-primary" data-le-run>Edit on this computer</button>
+        </div>
+        <div data-le-status class="settings-hint" role="status"></div>
+      </section>`;
+  const opSel = panel.querySelector('[data-le-op]');
+  const fieldsBox = panel.querySelector('[data-le-fields]');
+  const status = panel.querySelector('[data-le-status]');
+  const runBtn = panel.querySelector('[data-le-run]');
+  // P40-UI33: switching the edit keeps each edit's typed values —
+  // coming back finds your numbers, not the defaults.
+  const fieldValues = {};
+  let shownOp = '';
+  const syncFields = () => {
+    if (shownOp) {
+      fieldValues[shownOp] = {};
+      fieldsBox.querySelectorAll('[data-le-field]').forEach((input) => {
+        fieldValues[shownOp][input.dataset.leField] = input.value;
+      });
+    }
+    shownOp = opSel.value;
+    const fields = LOCAL_EDIT_FIELDS[opSel.value] || [];
+    fieldsBox.innerHTML = fields.map(([key, label, value]) =>
+      `<label class="settings-hint">${escapeHtml(label)}
+         <input class="provider-key-input" type="number" step="any" min="0"
+                data-le-field="${key}" value="${escapeHtml(fieldValues[shownOp]?.[key] ?? value)}" aria-label="${escapeHtml(label)}">
+       </label>`).join('');
+    panel.querySelector('[data-le-format-wrap]').hidden = !LOCAL_EDIT_FORMAT_OPS.has(opSel.value);
+    panel.querySelector('[data-le-fast-wrap]').hidden = opSel.value !== 'video_trim';
+    const note = opSel.selectedOptions[0]?.dataset.note;
+    if (note) status.textContent = note;
+  };
+  opSel.addEventListener('change', syncFields);
+  // P40-UI33: no operation is known yet, so Run cannot fire an empty
+  // operation while capabilities load — or after they fail to load.
+  runBtn.disabled = true;
+  runBtn.title = 'Checking if editing on this computer is ready…';
+  status.textContent = 'Checking if editing on this computer is ready…';
+  mediaCapabilities().then((caps) => {
+    if (!panel.isConnected) return;
+    opSel.innerHTML = (caps.operations || []).map((op) =>
+      `<option value="${escapeHtml(op.id)}" data-note="${escapeHtml(op.note)}">${escapeHtml(op.label)}</option>`).join('');
+    if (!caps.available || !opSel.value) {
+      runBtn.disabled = true;
+      panel.querySelector('[data-le-note]').textContent = caps.note
+        || 'Local editing is not available on this computer.';
+    } else {
+      runBtn.disabled = false;
+      runBtn.title = '';
+      status.textContent = '';
+    }
+    syncFields();
+  }).catch(() => {
+    if (!panel.isConnected) return;
+    runBtn.disabled = true;
+    status.textContent = 'Could not check local editing on this computer, so this panel is paused. Reload the tab to try again.';
+  });
+  runBtn.addEventListener('click', async () => {
+    if (runBtn.disabled) return;
+    const mediaIds = panel.querySelector('[data-le-ids]').value
+      .split(/[,\s]+/).map((v) => v.trim()).filter(Boolean);
+    if (!mediaIds.length) { status.textContent = 'Paste the code of the media to edit — it is shown under each gallery item.'; markInvalid(panel.querySelector('[data-le-ids]')); return; }
+    const editOptions = {};
+    fieldsBox.querySelectorAll('[data-le-field]').forEach((input) => {
+      if (input.value !== '') editOptions[input.dataset.leField] = Number(input.value);
+    });
+    if (LOCAL_EDIT_FORMAT_OPS.has(opSel.value)) {
+      editOptions.format = panel.querySelector('[data-le-format]').value;
+    }
+    if (opSel.value === 'video_trim' && panel.querySelector('[data-le-fast]').checked) {
+      editOptions.fast = true;
+    }
+    runBtn.disabled = true;
+    bodyEl.setAttribute('data-workspace-pending-action', '');
+    status.textContent = 'Editing on this computer…';
+    let createdJobId = null;
+    try {
+      const data = await (await apiPost('/media-jobs', {
+        kind: 'local_edit', operation: opSel.value,
+        media_ids: mediaIds, edit_options: editOptions,
+      })).json();
+      if (!bodyEl.isConnected) return;
+      createdJobId = data.id || null;
+      status.textContent = 'Editing started — watch it in the gallery below.';
+      showToast({ type: 'success', title: 'Local edit started' });
+      loadJobs(bodyEl);
+      goTrack();
+      if (createdJobId) watchJob(bodyEl, status, createdJobId);
+    } catch (err) {
+      status.textContent = `Could not start: ${err?.message || String(err)}`;
+    } finally {
+      runBtn.disabled = !opSel.value;
+      if (!createdJobId) bodyEl.removeAttribute('data-workspace-pending-action');
+    }
+  });
+}
+
+
+function renderTrackPanel(bodyEl, panel, goCreate) {
+  panel.innerHTML = `
+      <section class="sg-panel" data-mj-gallery>
+        <div class="sg-panel-head"><h3 class="sg-panel-title">Gallery</h3>
+          <button class="btn-secondary btn-sm" type="button" data-mj-refresh-all >Refresh gallery</button>
+        </div>
+        <label class="settings-hint">Search history
+          <input class="provider-key-input" type="search" data-media-history-q
+                 placeholder="Prompt, kind, or status…" aria-label="Search media history">
+        </label>
+        <div data-media-history role="status"></div>
+        <div id="mjList" class="sg-gallery"></div>
+      </section>`;
+  let historyTimer = null;
+  let historySeq = 0;
+  panel.querySelector('[data-media-history-q]')?.addEventListener('input', (event) => {
+    clearTimeout(historyTimer);
+    const q = event.target.value.trim();
+    const box = panel.querySelector('[data-media-history]');
+    // P40-UI33: clearing stops any in-flight search resurrecting
+    // results; a slow earlier search never overwrites a newer one.
+    const seq = ++historySeq;
+    if (!q) { box.innerHTML = ''; return; }
+    historyTimer = setTimeout(async () => {
+      try {
+        const data = await (await apiFetch(
+          `/media-history?q=${encodeURIComponent(q)}`)).json();
+        if (!panel.isConnected || seq !== historySeq) return;
+        const items = data.items || [];
+        box.innerHTML = items.length
+          ? `<p class="settings-hint">${data.count > items.length
+              ? `Showing ${items.length} of ${plural(data.count, 'matching item')}:`
+              : `${plural(data.count, 'matching item')}:`}</p>`
+            + items.map((i) => `<p class="settings-hint">${escapeHtml(i.kind)} · ${escapeHtml(i.status)} · ${escapeHtml(i.title)}</p>`).join('')
+          : '<p class="settings-hint">No history matches that search.</p>';
+      } catch {
+        if (panel.isConnected && seq === historySeq) box.innerHTML = '<p class="settings-hint">Could not search history.</p>';
+      }
+    }, 300);
+  });
+  panel.addEventListener('click', (event) => {
+    if (event.target.closest('[data-mj-create]')) goCreate();
+    if (event.target.closest('[data-mj-retry]')) loadJobs(bodyEl);
+    if (event.target.closest('[data-mj-refresh-all]')) loadJobs(bodyEl);
+  });
+}
+
+const TERMINAL_JOB_STATUSES = new Set(['succeeded', 'failed', 'cancelled']);
+
+// SG-0033: announce a job outcome once, in the tab's persistent
+// live region and as a global toast, so a screen-reader user hears
+// the completion without watching the list. Announced only from
+// watchJob — never from loadJobs, which also runs on Refresh and
+// initial load. The text always names the job id and status so a
+// repeated announcement is not suppressed as identical.
+function announceJobOutcome(statusEl, jobId, kind, jobStatus, error) {
+  const label = kind ? `${kind} job ${jobId}` : `Job ${jobId}`;
+  let text;
+  let type;
+  let title;
+  if (jobStatus === 'succeeded') {
+    text = `${label} succeeded.`;
+    type = 'success';
+    title = 'Media job finished';
+  } else if (jobStatus === 'failed') {
+    text = error ? `${label} failed: ${error}` : `${label} failed.`;
+    type = 'error';
+    title = 'Media job failed';
+  } else if (jobStatus === 'cancelled') {
+    text = `${label} was cancelled. Completed work was kept.`;
+    type = 'info';
+    title = 'Media job cancelled';
+  } else if (jobStatus === 'awaiting_approval') {
+    text = `${label} is awaiting approval.`;
+    type = 'info';
+    title = 'Media job awaiting approval';
+  } else {
+    return;
+  }
+  if (statusEl) statusEl.textContent = text;
+  showToast({ type, title, message: text });
+}
+
+// SG-0010 (see renderMediaTab): poll a job until a terminal state,
+// announcing the outcome and clearing the pending marker then.
+function watchJob(bodyEl, statusEl, jobId) {
+  let approvalAnnounced = false;
+  let jobEtag = null; // P51-PERF-MOBILE: unchanged job -> 304/0 B
+  let pollInFlight = false;
+  let failures = 0;
+  let done = false;
+  let delay = 2000;
+  let timer = null;
+  const schedule = () => { timer = setTimeout(poll, delay); };
+  async function poll() {
+    if (!bodyEl.isConnected) return;
+    // P40-UI33 + P40-PERF: a hidden tab (phone locked, app switched) does not
+    // poll; the job keeps running server-side and the next visible
+    // poll announces the outcome. Slow polls never overlap.
+    if (document.hidden || pollInFlight) { schedule(); return; }
+    pollInFlight = true;
+    try {
+      const res = await apiFetch(`/media-jobs/${encodeURIComponent(jobId)}`, {
+        headers: jobEtag ? { 'X-Sangam-If-None-Match': jobEtag } : {},
+      });
+      // 304 = job unchanged since the last poll: keep watching on
+      // the same cadence, nothing to announce or re-render.
+      const data = res.status === 304 ? null : await res.json();
+      if (res.status !== 304) jobEtag = res.headers.get('etag') || jobEtag;
+      failures = 0; delay = 2000;
+      if (res.status === 304) {
+        // unchanged; fall through to reschedule below
+      } else if (!data || typeof data.status !== 'string') {
+        // Cannot see a job status at all (e.g. a fixture list
+        // response): treat as terminal so the marker cannot stick
+        // forever. Nothing to announce without a status.
+        done = true;
+        if (bodyEl.isConnected) {
+          bodyEl.removeAttribute('data-workspace-pending-action');
+          loadJobs(bodyEl);
+        }
+      }
+      if (data && data.status === 'awaiting_approval' && !approvalAnnounced) {
+        // Paused for approval: not terminal — keep polling — but
+        // announce once and re-render so the paused state is
+        // visible in the list.
+        approvalAnnounced = true;
+        if (bodyEl.isConnected) {
+          announceJobOutcome(statusEl, jobId, data.kind, data.status, data.error);
+          loadJobs(bodyEl);
+        }
+      }
+      if (data && TERMINAL_JOB_STATUSES.has(data.status)) {
+        done = true;
+        if (bodyEl.isConnected) {
+          announceJobOutcome(statusEl, jobId, data.kind, data.status, data.error);
+          bodyEl.removeAttribute('data-workspace-pending-action');
+          loadJobs(bodyEl);
+        }
+      }
+    } catch {
+      // Transient poll failure: keep watching (backing off to 15s);
+      // the marker stays until a poll proves the job finished.
+      failures += 1;
+      delay = Math.min(15000, 2000 * 2 ** failures);
+    } finally {
+      pollInFlight = false;
+    }
+    if (!done && bodyEl.isConnected) schedule();
+  }
+  schedule();
+}
+
+async function loadJobs(bodyEl) {
+  const box = bodyEl.querySelector('#mjList');
+  const current = String(Number(box.dataset.loadVersion || '0') + 1);
+  box.dataset.loadVersion = current;
+  // SG-0033: capture focus before the wipe destroys the focused row,
+  // so the re-render can restore it by job id — the list is
+  // newest-first, so indexes shift when a job is added. The capture
+  // is stashed on the list: a stale load that returns early leaves it
+  // for the winning load to honour.
+  if (box.contains(document.activeElement)) {
+    const focusedRow = document.activeElement.closest('[data-job-id]');
+    if (focusedRow) box.dataset.focusJobId = focusedRow.dataset.jobId;
+    const buttons = [...box.querySelectorAll('.mj-refresh-btn')];
+    box.dataset.focusJobIndex = String(Math.max(0, buttons.indexOf(document.activeElement)));
+    box.dataset.restoreListFocus = '1';
+  }
+  // P40-UI33: a refresh keeps the shown jobs on screen (labelled if
+  // it fails) instead of wiping to Loading / an error-only box.
+  if (!box.dataset.hasJobs) box.innerHTML = '<p class="settings-hint" role="status">Loading your media…</p>';
+  try {
+    const data = await (await apiFetch('/media-jobs')).json();
+    if (!bodyEl.isConnected || box.dataset.loadVersion !== current) return;
+    const jobs = data.jobs || [];
+    box.dataset.hasJobs = jobs.length ? '1' : '';
+    if (!jobs.length) {
+      // REF-9 (principle 4): the empty state names the job, the one
+      // action that fills it, and where that action lives — in the
+      // empty state itself. One wording: the Runs mirror is gone.
+      box.innerHTML = '<div class="sg-empty"><p>No media jobs yet. Your results will collect here.</p>'
+        + '<div class="sg-empty-actions"><button class="btn-secondary btn-sm" type="button" data-mj-create>Create a media job</button></div></div>';
+      restoreListFocus(bodyEl, box);
+      // D-P4-A1-3: the early return below used to skip loadRecentJobs,
+      // so "Recent jobs" stayed on "Loading…" forever on an account
+      // with no jobs. The recent list loads on every path out of here.
+      return;
+    }
+    box.innerHTML = jobs.map((j) => {
+      const r = j.result || {};
+      let resultHtml = '';
+      if (j.status === 'succeeded' && r.text) resultHtml = `<br>${escapeHtml(r.text.slice(0, 300))}`;
+      if (j.status === 'succeeded' && r.url) {
+        // P16-CAPABILITY: render by the real type — a trimmed video
+        // is a video player, a GIF/poster is a picture, sound is audio.
+        const mime = r.mime_type || '';
+        if (mime.startsWith('video/')) resultHtml = `<video class="media-result-video" controls src="${escapeHtml(r.url)}"></video>`;
+        else if (mime.startsWith('image/')) resultHtml = `<img src="${escapeHtml(r.url)}" alt="Edited picture" class="media-result-img">`;
+        else resultHtml = `<audio class="media-result-audio" controls src="${escapeHtml(r.url)}"></audio>`;
+        if (r.operation_label) resultHtml += `<br>${escapeHtml(r.operation_label)} — done on this computer.`;
+        if (r.note) resultHtml += `<br>${escapeHtml(r.note)}`;
+        resultHtml += `<br><a href="${escapeHtml(r.url)}" download>Download result</a>`;
+      }
+      if (j.status === 'succeeded' && r.images) resultHtml = r.images.map((im) => `<img src="${escapeHtml(im.url || '')}" alt="Generated image" class="media-result-img">`).join('');
+      if (j.status === 'failed' && j.error) resultHtml = `<br>Error: ${escapeHtml(j.error.slice(0, 200))}`;
+      if (j.status === 'cancelled') resultHtml = `<br>Cancelled — completed work was kept.`;
+      return `<article class="sg-card" data-job-id="${escapeHtml(j.id)}"><div class="sg-card-head"><strong>${escapeHtml(j.kind)}</strong><span class="kn-chip">${escapeHtml(j.status)}</span></div><div class="sg-card-body">${resultHtml}</div><div class="sg-card-foot"><span class="settings-hint">Code: <code>${escapeHtml(j.id)}</code></span>
+        ${['failed', 'cancelled'].includes(j.status)
+          ? `<button class="btn-secondary btn-sm mj-retry-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Retry ${escapeHtml(j.kind)} job ${escapeHtml(j.id)}">Retry</button>` : ''}
+        <button class="btn-secondary btn-sm mj-refresh-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Refresh ${escapeHtml(j.kind)} job ${escapeHtml(j.id)}">Refresh</button></div></article>`;
+    }).join('');
+    box.querySelectorAll('.mj-refresh-btn').forEach((btn) => {
+      btn.addEventListener('click', () => loadJobs(bodyEl));
+    });
+    // SG-0379 (D-CR-11): a failed or cancelled job can start a fresh
+    // attempt with the same kind + input; the original row stays as
+    // the record. The retried job is watched like a fresh create.
+    box.querySelectorAll('.mj-retry-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (btn.disabled) return;
+        btn.disabled = true;
+        bodyEl.setAttribute('data-workspace-pending-action', '');
+        try {
+          const data = await (await apiPost(`/media-jobs/${encodeURIComponent(btn.dataset.jobId)}/retry`, {})).json();
+          if (!bodyEl.isConnected) return;
+          showToast({ type: 'success', title: `Media job retried — new job ${data.id}` });
+          await loadJobs(bodyEl);
+          if (data.id) watchJob(bodyEl, bodyEl.querySelector('#mjCreateStatus'), data.id);
+          else bodyEl.removeAttribute('data-workspace-pending-action');
+        } catch (err) {
+          if (bodyEl.isConnected) {
+            showToast({ type: 'error', title: 'Could not retry the media job', message: err?.message || String(err) });
+            bodyEl.removeAttribute('data-workspace-pending-action');
+          }
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+    restoreListFocus(bodyEl, box);
+  } catch {
+    if (bodyEl.isConnected && box.dataset.loadVersion === current) {
+      if (box.dataset.hasJobs) {
+        box.querySelector('[data-mj-stale]')?.remove();
+        box.insertAdjacentHTML('afterbegin',
+          '<p class="settings-hint" data-mj-stale>Could not refresh — the jobs below may be out of date. '
+          + '<button class="btn-secondary btn-sm" type="button" data-mj-retry aria-label="Retry loading your media">Retry</button></p>');
+      } else {
+        box.innerHTML = '<p class="settings-hint">Could not load media jobs.</p>'
+          + '<button class="btn-secondary btn-sm" type="button" data-mj-retry aria-label="Retry loading your media">Retry</button>';
+      }
+      restoreListFocus(bodyEl, box);
+    }
+  }
+}
+
+// SG-0033: after a list re-render, return focus to the same job's
+// Refresh control by job id, falling back to the same index (clamped)
+// when that job is gone, and to the Create button when the list has
+// no focusable row. Only restores focus the wipe itself dropped — if
+// the user has already moved on, focus stays where they put it.
+function restoreListFocus(bodyEl, box) {
+  if (box.dataset.restoreListFocus !== '1') return;
+  delete box.dataset.restoreListFocus;
+  const jobId = box.dataset.focusJobId;
+  const index = Number(box.dataset.focusJobIndex || '0');
+  delete box.dataset.focusJobId;
+  delete box.dataset.focusJobIndex;
+  if (document.activeElement !== document.body) return;
+  const buttons = [...box.querySelectorAll('.mj-refresh-btn')];
+  const target = (jobId && buttons.find((b) => b.dataset.jobId === jobId))
+    || buttons[Math.min(Math.max(index, 0), buttons.length - 1)]
+    || bodyEl.querySelector('#mjCreateBtn');
+  target?.focus({ preventScroll: true });
+}
+
+// P16-REF2: save from a link + storyboard film. Both run on this
+// computer; when a tool is missing the panel says so plainly and
+// disables that half instead of failing later. No names/branding.
+function renderRef2Panel(bodyEl, panel, goTrack) {
+  panel.innerHTML = `
+      <section class="sg-panel">
+        <div class="sg-panel-head"><h3 class="sg-panel-title">Save from a link, or make a storyboard film</h3></div>
+        <h4 class="sg-subhead">Save from a link</h4>
+        <p class="settings-hint" data-r2-fetch-note>Checking this computer…</p>
+        <label class="settings-hint">Link to a video or audio page
+          <input data-r2-url class="provider-key-input" type="url"
+                 placeholder="https://…" aria-label="Link to save from">
+        </label>
+        <div class="sg-prompt-row">
+          <label class="settings-hint">Save
+            <select data-r2-mode class="provider-key-input" aria-label="Save video or audio only">
+              <option value="video">Video</option><option value="audio">Audio only</option>
+            </select></label>
+          <label class="settings-hint">Tallest picture
+            <select data-r2-height class="provider-key-input" aria-label="Tallest picture">
+              <option value="360">360p</option><option value="480">480p</option>
+              <option value="720" selected>720p</option><option value="1080">1080p</option>
+            </select></label>
+          <button class="btn-primary" data-r2-fetch>Save on this computer</button>
+        </div>
+        <h4 class="sg-subhead">Storyboard film</h4>
+        <p class="settings-hint" data-r2-story-note></p>
+        <label class="settings-hint">Storyboard — one scene per line: Title | words | seconds
+          <textarea data-r2-scenes class="sg-prompt-box" rows="4"
+            placeholder="Welcome | A calm start. | 3&#10;The idea | One thing at a time. | 4"
+            aria-label="Storyboard scenes"></textarea>
+        </label>
+        <div class="sg-prompt-row">
+          <button class="btn-primary" data-r2-story>Make the film here</button>
+        </div>
+        <div data-r2-status class="settings-hint" role="status"></div>
+      </section>`;
+  const status = panel.querySelector('[data-r2-status]');
+  const fetchBtn = panel.querySelector('[data-r2-fetch]');
+  const storyBtn = panel.querySelector('[data-r2-story]');
+  mediaCapabilities().then((caps) => {
+    if (!panel.isConnected) return;
+    panel.querySelector('[data-r2-fetch-note]').textContent =
+      caps.fetch_url?.note || '';
+    fetchBtn.disabled = !caps.fetch_url?.available;
+    fetchBtn.title = fetchBtn.disabled ? (caps.fetch_url?.note || 'Saving from a link is not available on this computer') : '';
+    if (fetchBtn.disabled) fetchBtn.dataset.capsOff = '1';
+    panel.querySelector('[data-r2-story-note]').textContent =
+      caps.storyboard_video?.note || '';
+    storyBtn.disabled = !caps.storyboard_video?.available;
+    storyBtn.title = storyBtn.disabled ? (caps.storyboard_video?.note || 'Making a storyboard film is not available on this computer') : '';
+    if (storyBtn.disabled) storyBtn.dataset.capsOff = '1';
+  }).catch(() => {
+    if (panel.isConnected) status.textContent = 'Could not check this computer.';
+  });
+  let ref2Busy = false;
+  const submit = async (payload, label) => {
+    // P40-UI33: one job at a time from this panel — a double-click or
+    // the sibling button cannot start (and spend on) a second job.
+    if (ref2Busy) return;
+    ref2Busy = true;
+    fetchBtn.disabled = storyBtn.disabled = true;
+    bodyEl.setAttribute('data-workspace-pending-action', '');
+    status.textContent = label;
+    let jobId = null;
+    try {
+      const data = await (await apiPost('/media-jobs', payload)).json();
+      if (!bodyEl.isConnected) return;
+      jobId = data.id || null;
+      status.textContent = 'Started — watch it in the gallery below.';
+      loadJobs(bodyEl); goTrack();
+      if (jobId) watchJob(bodyEl, status, jobId);
+    } catch (err) {
+      status.textContent = `Could not start: ${err?.message || String(err)}`;
+    } finally {
+      ref2Busy = false;
+      // Buttons return only if capabilities allowed them in the first
+      // place (their note says why when they stay disabled).
+      if (!fetchBtn.dataset.capsOff) fetchBtn.disabled = false;
+      if (!storyBtn.dataset.capsOff) storyBtn.disabled = false;
+      if (!jobId) bodyEl.removeAttribute('data-workspace-pending-action');
+    }
+  };
+  fetchBtn.addEventListener('click', () => {
+    const url = panel.querySelector('[data-r2-url]').value.trim();
+    if (!url) { status.textContent = 'Paste a link first.'; markInvalid(panel.querySelector('[data-r2-url]')); return; }
+    submit({ kind: 'fetch_url', url,
+             fetch_mode: panel.querySelector('[data-r2-mode]').value,
+             max_height: Number(panel.querySelector('[data-r2-height]').value) },
+           'Saving on this computer…');
+  });
+  storyBtn.addEventListener('click', () => {
+    const scenes = panel.querySelector('[data-r2-scenes]').value
+      .split('\n').map((l) => l.trim()).filter(Boolean).map((line) => {
+        const [title = '', body = '', seconds = '3'] = line.split('|').map((v) => v.trim());
+        return { title, body, seconds: Number(seconds) || 3 };
+      });
+    if (!scenes.length) { status.textContent = 'Write at least one scene.'; markInvalid(panel.querySelector('[data-r2-scenes]')); return; }
+    submit({ kind: 'storyboard_video', scenes, title: 'storyboard' },
+           'Making the film on this computer…');
+  });
+}

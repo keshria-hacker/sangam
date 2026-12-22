@@ -1,0 +1,510 @@
+"""
+api_routes/goals_routes.py — Wave-2 deep-knowledge: Goal + Task API.
+
+Surfaced in the Work tab via API (frontend wiring is the parent's;
+this module + goal_models.py are the endpoints + data model).
+
+  POST   /goals                        create goal (tree via parent_id)
+  GET    /goals                        goals with task counts
+  GET    /goals/{id}                   goal tree (subgoals + tasks)
+  PATCH  /goals/{id}                   title/description/status
+  POST   /goals/{id}/tasks             create task under a goal
+  GET    /goals/{id}/tasks             tasks of a goal
+  GET    /tasks                        open tasks (or all with ?open=false; ?goal_id= / ?project_id= scope)
+  GET    /tasks/{id}                   one task
+  PATCH  /tasks/{id}                   status/priority/work_ref/assignee
+
+Importing this module registers the handlers on the shared router
+AND the goals/tasks tables on Base.metadata. The parent wires it by
+importing this module from api.py (routes are not self-mounting).
+"""
+from __future__ import annotations
+
+from fastapi import Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import case, desc, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..auth import get_current_user
+from ..database import get_db
+from ..goal_models import (
+    GOAL_STATUSES,
+    TASK_PRIORITIES,
+    TASK_STATUSES,
+    WORK_REF_TYPES,
+    Goal,
+    Task,
+    TASK_LIST_COLUMNS,
+    goal_list_columns,
+    goal_list_out,
+    goal_out,
+    goal_tree,
+    set_goal_status,
+    set_task_status,
+    task_list_out,
+    task_out,
+)
+from .common import router
+
+
+def _clean_title(value: str, label: str) -> str:
+    # FIX16: min_length=1 let a whitespace-only title save as a
+    # blank goal/task row (project/chat titles already refuse).
+    title = value.strip()
+    if not title:
+        raise HTTPException(status_code=422,
+                            detail=f"Enter a {label} title.")
+    return title
+
+
+# P51B21-B: plain words a person actually types ("In Progress",
+# "urgent", "completed") map to the stored vocabulary; junk
+# still refuses plainly naming the choices.
+_PRIORITY_WORDS = {"urgent": "high", "important": "high",
+                   "normal": "medium", "minor": "low"}
+_GOAL_STATUS_WORDS = {"in progress": "active", "in_progress": "active",
+                      "started": "active", "todo": "planned",
+                      "to do": "planned", "completed": "done",
+                      "complete": "done", "finished": "done",
+                      "canceled": "cancelled"}
+_TASK_STATUS_WORDS = {"in progress": "in_progress",
+                      "in review": "in_review", "to do": "todo",
+                      "completed": "done", "complete": "done",
+                      "finished": "done", "canceled": "cancelled"}
+
+
+# P51B113-F: choices in words, never an echo of the typed
+# value or stored codes like in_progress / in_review.
+_STATUS_WORDS = {"planned": "planned", "active": "being worked on",
+                 "backlog": "waiting to start", "todo": "to do",
+                 "in_progress": "in progress",
+                 "in_review": "being checked",
+                 "blocked": "blocked", "done": "done",
+                 "cancelled": "cancelled"}
+
+
+def _clean_status(value: str, allowed, words, label: str) -> str:
+    status = " ".join(value.strip().lower().split())
+    status = words.get(status, status)
+    if status not in allowed:
+        choices = ", ".join(_STATUS_WORDS[s] for s in allowed)
+        raise HTTPException(
+            status_code=422,
+            detail=f"Choose where this {label} stands: {choices}.")
+    return status
+
+
+def _clean_priority(value: str | None) -> str:
+    priority = (value or "medium").strip().lower()
+    priority = _PRIORITY_WORDS.get(priority, priority)
+    if priority not in TASK_PRIORITIES:
+        raise HTTPException(
+            status_code=422,
+            detail="Choose how important the task is: "
+                   "low, medium or high.")
+    return priority
+
+__all__ = [
+    "create_goal", "list_goals", "get_goal", "update_goal",
+    "create_task", "list_goal_tasks", "list_tasks", "get_task",
+    "update_task",
+]
+
+def _new_goal_id() -> str:
+    from ..goal_models import _new_id
+
+    return _new_id("goal")
+
+
+def _new_task_id() -> str:
+    from ..goal_models import _new_id
+
+    return _new_id("task")
+
+
+async def _get_goal(db: AsyncSession, user_id: str, goal_id: str) -> Goal:
+    row = await db.get(Goal, goal_id)
+    if row is None or row.user_id != user_id:
+        raise HTTPException(
+            status_code=404,
+            detail="That goal could not be found. "
+                   "It may have been deleted.")
+    return row
+
+
+async def _get_task(db: AsyncSession, user_id: str, task_id: str) -> Task:
+    row = await db.get(Task, task_id)
+    if row is None or row.user_id != user_id:
+        raise HTTPException(
+            status_code=404,
+            detail="That task could not be found. "
+                   "It may have been deleted.")
+    return row
+
+
+# FIX21-BACKEND: description was unbounded — a 2 MB goal
+# description saved whole and rode every goals-list response
+# (200 rows). Generous cap, plain refusal, nothing half-saved.
+MAX_DESCRIPTION = 10_000
+
+
+class GoalIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=MAX_DESCRIPTION)
+    parent_id: str | None = None
+
+
+class GoalUpdateIn(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None,
+                                    max_length=MAX_DESCRIPTION)
+    status: str | None = Field(default=None, max_length=32)
+
+
+@router.post("/goals", status_code=201)
+async def create_goal(
+    payload: GoalIn, db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    if payload.parent_id is not None:
+        await _get_goal(db, user.id, payload.parent_id)
+    row = Goal(id=_new_goal_id(), user_id=user.id,
+               title=_clean_title(payload.title, "goal"),
+               description=payload.description or "",
+               parent_id=payload.parent_id)
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return goal_out(row)
+
+
+def _page(limit: int, offset: int) -> tuple[int, int]:
+    """P19-EVERYDAY paging guard shared by goals/tasks lists.
+
+    FIX30-BACKEND: also clamps a huge offset (SQLite INTEGER
+    overflow 500'd the list; PaginationParams clamps at 100M)."""
+    if offset < 0:
+        raise HTTPException(
+            status_code=422,
+            detail="That page of the list does not exist. "
+                   "Start from the beginning of the list.")
+    return max(1, min(limit, 200)), min(offset, 100_000_000)
+
+
+@router.get("/goals")
+async def list_goals(
+    q: str = Query(default="", max_length=200),
+    limit: int = 100, offset: int = 0,
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    # P15-CAPABILITY: q searches title + description (case-insensitive,
+    # wildcards literal); goals/tasks had no search at all.
+    # P19-EVERYDAY: limit/offset paging with an exact total (the list
+    # was unbounded), and task counts come from one grouped query for
+    # the page instead of one query per goal (weak-laptop friendly).
+    limit, offset = _page(limit, offset)
+    # FIX43-D: light columns (see goal_models.goal_list_columns);
+    # the q search below still matches description in SQL.
+    stmt = select(*goal_list_columns()).where(Goal.user_id == user.id)
+    if needle := q.strip():
+        stmt = stmt.where(or_(
+            Goal.title.icontains(needle, autoescape=True),
+            Goal.description.icontains(needle, autoescape=True)))
+    total = await db.scalar(
+        stmt.with_only_columns(func.count())) or 0
+    goals = (await db.execute(
+        stmt.order_by(desc(Goal.created_at), desc(Goal.id))
+        .limit(limit).offset(offset)
+    )).all()
+    counts: dict[str, tuple[int, int]] = {}
+    if goals:
+        rows = (await db.execute(
+            select(Task.goal_id, func.count(),
+                   func.sum(case((Task.status.notin_(("done", "cancelled")), 1),
+                                 else_=0)))
+            .where(Task.user_id == user.id,
+                   Task.goal_id.in_([g.id for g in goals]))
+            .group_by(Task.goal_id))).all()
+        counts = {gid: (n, int(open_n or 0)) for gid, n, open_n in rows}
+    out = []
+    for g in goals:
+        item = goal_list_out(g)
+        item["task_count"], item["open_task_count"] = counts.get(g.id, (0, 0))
+        out.append(item)
+    return {"goals": out, "total": total,
+            "has_more": offset + len(out) < total,
+            "limit": limit, "offset": offset}
+
+
+@router.get("/goals/{goal_id}")
+async def get_goal(
+    goal_id: str, db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    tree = await goal_tree(db, user.id, goal_id)
+    if tree is None:
+        raise HTTPException(
+            status_code=404,
+            detail="That goal could not be found. "
+                   "It may have been deleted.")
+    return tree
+
+
+@router.patch("/goals/{goal_id}")
+async def update_goal(
+    goal_id: str, payload: GoalUpdateIn,
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    row = await _get_goal(db, user.id, goal_id)
+    if payload.title is not None:
+        row.title = _clean_title(payload.title, "goal")
+    if payload.description is not None:
+        row.description = payload.description
+    if payload.status is not None:
+        set_goal_status(row, _clean_status(
+            payload.status, GOAL_STATUSES, _GOAL_STATUS_WORDS, "goal"))
+    await db.commit()
+    await db.refresh(row)
+    return goal_out(row)
+
+
+class TaskIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=MAX_DESCRIPTION)
+    parent_id: str | None = None
+    priority: str = Field(default="medium", max_length=32)
+    assignee_team: str | None = Field(default=None, max_length=120)
+    work_ref_type: str | None = Field(default=None, max_length=64)
+    work_ref_id: str | None = Field(default=None, max_length=200)
+
+
+class TaskUpdateIn(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None,
+                                    max_length=MAX_DESCRIPTION)
+    status: str | None = Field(default=None, max_length=32)
+    priority: str | None = Field(default=None, max_length=32)
+    assignee_team: str | None = Field(default=None, max_length=120)
+    work_ref_type: str | None = Field(default=None, max_length=64)
+    work_ref_id: str | None = Field(default=None, max_length=200)
+
+
+def _check_work_ref(payload_work_ref_type: str | None) -> None:
+    if payload_work_ref_type is not None and payload_work_ref_type not in WORK_REF_TYPES:
+        raise HTTPException(
+            status_code=422,
+            detail="Choose what this task is linked to: "
+                   "a team run, a workflow, a notebook, "
+                   "a run, or something else.")
+
+
+@router.post("/goals/{goal_id}/tasks", status_code=201)
+async def create_task(
+    goal_id: str, payload: TaskIn,
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    goal = await _get_goal(db, user.id, goal_id)
+    _check_work_ref(payload.work_ref_type)
+    if payload.parent_id is not None:
+        parent = await _get_task(db, user.id, payload.parent_id)
+        if parent.goal_id != goal.id:
+            raise HTTPException(
+                status_code=422,
+                detail="That larger task belongs to a different "
+                       "goal. Choose a task from this goal, or "
+                       "add this task on its own.")
+    row = Task(id=_new_task_id(), user_id=user.id, goal_id=goal.id,
+               parent_id=payload.parent_id,
+               title=_clean_title(payload.title, "task"),
+               description=payload.description or "",
+               priority=_clean_priority(payload.priority),
+               assignee_team=payload.assignee_team,
+               work_ref_type=payload.work_ref_type, work_ref_id=payload.work_ref_id)
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return task_out(row)
+
+
+@router.get("/goals/{goal_id}/tasks")
+async def list_goal_tasks(
+    goal_id: str, limit: int = 100, offset: int = 0,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    # P19-EVERYDAY: paged with an exact total, like every other list.
+    limit, offset = _page(limit, offset)
+    goal = await _get_goal(db, user.id, goal_id)
+    # FIX39-D: light columns (see goal_models.task_list_out).
+    stmt = select(*TASK_LIST_COLUMNS).where(
+        Task.user_id == user.id, Task.goal_id == goal.id)
+    total = await db.scalar(
+        stmt.with_only_columns(func.count())) or 0
+    rows = (await db.execute(
+        stmt.order_by(Task.created_at, Task.id)
+        .limit(limit).offset(offset)
+    )).all()
+    return {"goal_id": goal.id,
+            "tasks": [task_list_out(r) for r in rows],
+            "total": total, "has_more": offset + len(rows) < total,
+            "limit": limit, "offset": offset}
+
+
+@router.get("/tasks")
+async def list_tasks(
+    goal_id: str | None = None, project_id: str | None = None,
+    open_only: bool = True, status: str | None = None,
+    q: str = Query(default="", max_length=200),
+    limit: int = 100, offset: int = 0,
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    # P15-CAPABILITY: q searches title + description, composing with
+    # open_only / goal / project scoping (never widening it).
+    # P19-EVERYDAY: one SQL path for open/all (search used to filter
+    # in Python after fetching every open task), a server-side status
+    # filter (the view filtered client-side over the whole list), and
+    # limit/offset paging with an exact total. ``status`` composes
+    # with ``open_only``: done + open-only is honestly empty.
+    limit, offset = _page(limit, offset)
+    if status is not None:
+        status = _clean_status(
+            status, TASK_STATUSES, _TASK_STATUS_WORDS, "task")
+    # FIX39-D: light columns (see goal_models.task_list_out);
+    # the q search below still matches description in SQL.
+    stmt = select(*TASK_LIST_COLUMNS).where(Task.user_id == user.id)
+    if open_only:
+        stmt = stmt.where(Task.status.notin_(("done", "cancelled")))
+    if status is not None:
+        stmt = stmt.where(Task.status == status)
+    if goal_id is not None:
+        stmt = stmt.where(Task.goal_id == goal_id)
+    if project_id is not None:
+        stmt = stmt.where(Task.project_id == project_id)
+    if needle := q.strip():
+        stmt = stmt.where(or_(
+            Task.title.icontains(needle, autoescape=True),
+            Task.description.icontains(needle, autoescape=True)))
+    total = await db.scalar(
+        stmt.with_only_columns(func.count())) or 0
+    rows = (await db.execute(
+        stmt.order_by(desc(Task.created_at), desc(Task.id))
+        .limit(limit).offset(offset))).all()
+    return {"tasks": [task_list_out(r) for r in rows], "total": total,
+            "has_more": offset + len(rows) < total,
+            "limit": limit, "offset": offset}
+
+
+@router.get("/tasks/{task_id}")
+async def get_task(
+    task_id: str, db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    return task_out(await _get_task(db, user.id, task_id))
+
+
+@router.patch("/tasks/{task_id}")
+async def update_task(
+    task_id: str, payload: TaskUpdateIn,
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    row = await _get_task(db, user.id, task_id)
+    _check_work_ref(payload.work_ref_type)
+    if payload.title is not None:
+        row.title = _clean_title(payload.title, "task")
+    if payload.description is not None:
+        row.description = payload.description
+    if payload.status is not None:
+        set_task_status(row, _clean_status(
+            payload.status, TASK_STATUSES, _TASK_STATUS_WORDS, "task"))
+    if payload.priority is not None:
+        row.priority = _clean_priority(payload.priority)
+    if payload.assignee_team is not None:
+        row.assignee_team = payload.assignee_team
+    if payload.work_ref_type is not None:
+        row.work_ref_type = payload.work_ref_type
+    if payload.work_ref_id is not None:
+        row.work_ref_id = payload.work_ref_id
+    await db.commit()
+    await db.refresh(row)
+    return task_out(row)
+
+
+# P10-AGENT: owner-scoped deletes so agent-created goals/tasks have a
+# real Undo (tools/undo.py) and the user can remove them too. Deleting
+# a goal detaches its tasks (goal_id nulled) rather than deleting work
+# the user may still want; deleting a task removes just that task.
+@router.delete("/goals/{goal_id}")
+async def delete_goal(
+    goal_id: str, db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    row = await _get_goal(db, user.id, goal_id)
+    tasks = (await db.execute(
+        select(Task).where(Task.user_id == user.id,
+                           Task.goal_id == goal_id)
+    )).scalars().all()
+    for task in tasks:
+        task.goal_id = None
+    # FIX16: subgoals kept parent_id pointing at the deleted goal,
+    # so the FK refused the delete with a misleading generic 409
+    # ("already exists… nothing new was saved") and the goal could
+    # never be removed. Detach subgoals like tasks; undo relinks
+    # exactly the ones detached here and still unlinked.
+    subgoals = (await db.execute(
+        select(Goal).where(Goal.user_id == user.id,
+                           Goal.parent_id == goal_id)
+    )).scalars().all()
+    for subgoal in subgoals:
+        subgoal.parent_id = None
+    # P49-UNDO: snapshot + the exact tasks this delete unlinked,
+    # so undo brings the goal back and relinks them (only ones
+    # still unlinked).
+    from ..undo_journal import goal_snapshot, journal_add
+    entry = await journal_add(
+        db, user.id, action="delete_goal", surface="home",
+        label=f"Deleted goal '{row.title}'",
+        inverse_kind="goal_restore",
+        payload={"goal": goal_snapshot(row),
+                 "relink_task_ids": [t.id for t in tasks],
+                 "relink_subgoal_ids": [s.id for s in subgoals]},
+        actor="user")
+    await db.delete(row)
+    await db.commit()
+    out = {"ok": True, "detached_tasks": len(tasks),
+           "detached_subgoals": len(subgoals)}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
+
+
+@router.delete("/tasks/{task_id}")
+async def delete_task(
+    task_id: str, db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    row = await _get_task(db, user.id, task_id)
+    # FIX16: subtasks kept parent_id pointing at the deleted task,
+    # so the FK refused the delete with a misleading generic 409
+    # and a parent task could never be removed. Detach subtasks
+    # (they survive as top-level tasks); undo relinks exactly the
+    # ones detached here and still unlinked.
+    subtasks = (await db.execute(
+        select(Task).where(Task.user_id == user.id,
+                           Task.parent_id == task_id)
+    )).scalars().all()
+    for subtask in subtasks:
+        subtask.parent_id = None
+    from ..undo_journal import journal_add, task_snapshot
+    entry = await journal_add(
+        db, user.id, action="delete_task", surface="home",
+        label=f"Deleted task '{row.title}'",
+        inverse_kind="task_restore",
+        payload={"mode": "recreate", "task": task_snapshot(row),
+                 "relink_subtask_ids": [s.id for s in subtasks]},
+        actor="user")
+    await db.delete(row)
+    await db.commit()
+    out = {"ok": True, "detached_subtasks": len(subtasks)}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out

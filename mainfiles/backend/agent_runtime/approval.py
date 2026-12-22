@@ -1,0 +1,671 @@
+"""agent_runtime/approval.py — async approval channel (Batch 10).
+
+the async approvals's portable lesson (out-of-context notification routing) +
+the approvals tray's ambient approval UX, on top of Sangam's existing approval
+backend — NOT a replacement for it:
+
+* The per-run approval policy (default/automatic/always_ask), the
+  risk-tier policy (blacklist wins), and the durable DB approval rows
+  in ``hooks.py`` are unchanged. This module adds the *waiting shape*.
+* Old shape (blocking): the SSE stream stalls on a gated call until
+  the user answers in chat.
+* New shape (async): :func:`defer` parks the risky call in the tray
+  with a capped preview; the run continues with independent calls
+  only (see ``loop.independent_calls``); the decision arrives later
+  from chat OR from a paired LAN device through the tray endpoint.
+  A deferred call is never executed before its decision, and a
+  decision applies exactly once — a second decision is refused.
+
+The tray store here is in-memory per process (the "Needs you" tray in
+Work). Durable approval rows remain the audit log: callers that have
+a DB session should still record the row via ``hooks.record_approval_row``
+exactly as ``code_agent.run_agent`` does today; this channel does not
+invent its own audit trail.
+"""
+from __future__ import annotations
+
+import re
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+
+
+@dataclass
+class DeferredApproval:
+    """One risky call waiting in the tray."""
+
+    id: str
+    run_id: str
+    tool: str
+    args_preview: str
+    status: str = "pending"  # pending | approved | denied | expired
+    decision: str = ""
+    reason: str = ""
+    source: str = ""  # "chat" | "paired-device" | "" (undecided)
+    call_id: str = ""  # tool-call id, so the run matches the decision back
+    owner_id: str | None = None  # P5-C: account that deferred the call
+    created_at: float = field(default_factory=time.time)
+
+    def to_dict(self) -> dict:
+        return {"id": self.id, "run_id": self.run_id, "tool": self.tool,
+                "args_preview": self.args_preview, "status": self.status,
+                "decision": self.decision, "reason": self.reason,
+                "source": self.source, "created_at": self.created_at}
+
+
+# P21-AUTO-AGENT: secret-named keys in every spelling a model or an
+# API uses — segments (x-api-key, session_id, auth, cookie) and
+# joined forms (apiKey, private_key). Segment matching keeps
+# "author" readable while "auth" is redacted.
+_SECRET_KEY_SEGMENTS = frozenset({
+    "password", "passwd", "secret", "token", "authorization",
+    "credential", "credentials", "auth", "cookie", "session",
+    "bearer", "otp", "pin",
+    # P23-AUTO-AGENT: key-material names a model/API uses that carry
+    # no secret/token word — encryption_key, signing_key, ssh_key.
+    # Segment matching keeps "monkey"/"keyboard" readable.
+    "private", "signing", "encryption", "master", "ssh", "pgp",
+    "gpg",
+    # P25-AUTO-AGENT: a webhook URL is itself the credential, a
+    # DSN carries its password inside the value, and sessionid
+    # arrives as one joined segment.
+    "webhook", "dsn", "sessionid",
+    # P26-AUTO-AGENT: passphrase/pwd/totp/mnemonic carried
+    # credentials under no recognised secret segment.
+    "passphrase", "pwd", "totp", "mnemonic",
+    # P27-AUTO-AGENT: jwt/signature/salt/keystore siblings.
+    "jwt", "signature", "salt", "keystore",
+    # P28-AUTO-AGENT: payment-card segments (see workflows).
+    "cvv", "cvc",
+    # FIX7-JARVIS: one-time/recovery codes, signed/share/magic
+    # links and financial identifiers rode through both scrubbers
+    # (a recovery_code or signed_url is itself the credential).
+    # Identifiers that are not secrets (client_id, public_key,
+    # key_id) stay readable for judgement.
+    "iban", "ssn",
+    # FIX27-SEC: passcode/mpin and the code/link/seed/identity
+    # key names below rode through the tray preview, the hook
+    # redactor and the undo journal (all share this list) —
+    # login_code, invite_link and seed_words are credentials,
+    # credit_card/passport/aadhaar are identity material.
+    # Ordinary names (author, monkey, keyboard, client_id)
+    # stay readable: segment/joined matching only.
+    "passcode", "mpin", "aadhaar", "passport", "gstin",
+    # FIX28-SEC: mfa/puk/pem/seed and identity-document segments
+    # rode through (totp/mnemonic/passport were known).
+    "mfa", "puk", "pem", "seed", "ifsc", "dob",
+    # FIX29-SEC: psk/tpin are credential segments with no other
+    # secret word in the name.
+    "psk", "tpin",
+    # FIX33-BACKEND: keypair/passkey/kubeconfig/pepper carry
+    # credentials under no recognised secret segment.
+    "keypair", "passkey", "kubeconfig", "pepper", "yubikey",
+    # FIX34-BACKEND: xprv (extended private key) carried a
+    # credential under no recognised segment.
+    "xprv",
+    # FIX35-BACKEND: bare csrf/xsrf values are tokens (only the
+    # csrf_token compound matched, via "token").
+    "csrf", "xsrf",
+    # FIX38-BACKEND: kerberos/keytab segments carried
+    # credential material under no recognised secret segment
+    # (passport/aadhaar were known). Bare biometric/
+    # fingerprint stay readable: after_fingerprint is undo
+    # bookkeeping, and redacting it broke undo conflict checks.
+    "kerberos", "keytab",
+})
+_SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
+                      "refreshtoken", "clientsecret", "signingkey",
+                      "encryptionkey", "masterkey",
+                      "connectionstring", "seedphrase",
+                      "databaseurl", "redisurl", "mongodburl",
+                      # P28-AUTO-AGENT licence/payment compounds.
+                      "licensekey", "activationkey", "productkey",
+                      "cardnumber",
+                      # FIX7-JARVIS code/link/uri compounds.
+                      "recoverycode", "backupcode",
+                      "verificationcode", "onetimecode",
+                      "securitycode", "oauthcode", "signedurl",
+                      "presignedurl", "shareurl", "magiclink",
+                      "resetlink", "mongodburi", "connectionuri",
+                      "serviceaccountkey", "accesskeyid",
+                      "accountnumber", "routingnumber",
+                      "socialsecuritynumber",
+                      # FIX27-SEC code/link/seed/identity compounds.
+                      "logincode", "confirmationcode",
+                      "pairingcode", "accesscode", "entrycode",
+                      "invitelink", "sharelink", "seedwords",
+                      "recoverywords", "walletseed",
+                      "creditcard", "debitcard", "bankaccount",
+                      "passportnumber", "pannumber",
+                      "securityanswer", "socialsecurity", "maidenname",
+                      # FIX28-SEC: key/code/phrase compounds whose
+                      # text labels FIX27/FIX28 scrub — the tray
+                      # key list had not learned them (access_key,
+                      # recovery_key, mfa_code, lock_code, …).
+                      "accesskey", "consumerkey", "appkey",
+                      "clientkey", "serverkey", "servicekey",
+                      "accountkey", "recoverykey", "securitykey",
+                      "serialkey", "mfacode",
+                      "smscode", "emailcode", "whatsappcode",
+                      "authenticationcode", "lockcode", "doorcode",
+                      "gatecode", "alarmcode", "garagecode",
+                      "recoveryphrase", "backupphrase",
+                      "drivinglicense", "drivinglicence",
+                      "voterid", "dateofbirth", "birthdate",
+                      "securityquestion", "maidenname",
+                      # FIX29-SEC: deploy/wifi/wpa/network/
+                      # wireless/preshared key, invite/gift-card/
+                      # voucher/coupon code, snmp community and
+                      # safe/locker/vault/keypad code compounds
+                      # whose text labels the scrub lists know —
+                      # the tray key list had not learned them.
+                      "deploykey", "wifikey", "wpakey",
+                      "networkkey", "wirelesskey", "presharedkey",
+                      "invitecode", "giftcardcode", "vouchercode",
+                      "couponcode", "snmpcommunity",
+                      "communitystring", "safecode", "lockercode",
+                      "combinationcode", "safecombination",
+                      "vaultcode", "keypadcode", "intercomcode",
+                      "buildingcode",
+                      # FIX31-BACKEND: PKCE/OAuth/device-code
+                      # credential names with no secret segment.
+                      "codeverifier", "clientassertion",
+                      "samlresponse", "devicecode", "usercode",
+                      "activationcode", "licensecode",
+                      "licencecode",
+                      # FIX33-BACKEND: db/user pass, credential-link
+                      # and vendor/merchant/salt/root key compounds
+                      # whose text labels FIX33 scrub — the tray
+                      # key list had not learned them. Ordinary
+                      # sort_key/cache_key/primary_key and
+                      # identifiers (account_id) stay readable.
+                      "dbpass", "userpass", "loginpass", "adminpass",
+                      "patternlock", "merchantkey", "saltkey",
+                      "checksumkey", "rootkey", "authkey",
+                      "storageaccountkey", "biometrickey",
+                      "fingerprintkey", "hardwarekey", "fidokey",
+                      "stripekey", "sendgridkey", "cosmoskey",
+                      "gcpkey", "azurekey",
+                      "downloadurl", "reseturl", "verifyurl",
+                      "inviteurl", "loginlink", "authlink",
+                      "authurl", "verifylink", "downloadlink",
+                      "temporaryurl", "tempurl",
+                      "smtpurl", "ftpurl", "amqpurl",
+                      "keypair", "webauthnkey", "authenticatorkey",
+                      "idkey",
+                      # FIX34-BACKEND: hmac/vendor/tls/vault and
+                      # licence-family *_key compounds and the
+                      # swift_code label whose text forms FIX34
+                      # scrubs — the tray key list had not
+                      # learned them (sort_key/cache_key stay
+                      # readable: only credential compounds).
+                      "swiftcode", "hmackey", "firebasekey",
+                      "supabasekey", "restrictedkey", "wepkey",
+                      "vpnkey", "wireguardkey", "openvpnkey",
+                      "certkey", "tlskey", "sslkey",
+                      "decryptionkey", "vaultkey", "kmskey",
+                      "datakey", "samlkey", "cdkey", "steamkey",
+                      "serialkey", "licencekey",
+                      # FIX35-BACKEND: reset/card-expiry/bank-code
+                      # and vendor *_key compounds, jdbc/conn_str
+                      # and identity labels whose text forms
+                      # FIX35 scrubs — the tray key list (and the
+                      # undo journal, which shares it) had not
+                      # learned them. sort_key/status_code and
+                      # account_id stay readable.
+                      "resetcode", "cardexpiry", "ifsccode",
+                      "sortcode", "biccode", "routingcode",
+                      "applicationkey", "developerkey",
+                      "partnerkey", "vendorkey", "terminalkey",
+                      "poskey", "storagekey", "twiliokey",
+                      "mailgunkey", "razorpaykey", "backupkey",
+                      "jdbcurl", "jdbcuri", "connstr",
+                      "postgresurl", "postgresqlurl", "mysqlurl",
+                      "mariadburl", "postgresuri", "mysqluri",
+                      "rationcard", "taxid", "pancard",
+                      "aadhaarnumber", "aadharnumber",
+                      "uidnumber", "licensenumber",
+                      "licencenumber", "gcpserviceaccount",
+                      # FIX36-BACKEND: pass_code/signin/puk codes,
+                      # mongo/ldap URLs, mnemonic phrase, identity
+                      # labels and vendor *_key compounds whose
+                      # text forms FIX36 scrubs — the tray key
+                      # list (and undo journal sharing it) had not
+                      # learned them.
+                      "passcode", "signincode", "pukcode",
+                      "mongouri", "mongourl", "ldapurl", "ldapuri",
+                      "mnemonicphrase", "ssnnumber",
+                      "aadhaarcard", "aadharcard", "ibannumber",
+                      "cardcvv", "backupcodes", "recoverycodes",
+                      "credentialfile", "credentialsfile",
+                      "awscredentials", "giftcard", "bankifsc",
+                      "gstnumber", "nationalid", "paypalkey",
+                      "mailchimpkey", "geminikey", "grokkey",
+                      "deepseekkey", "provisioningkey",
+                      "enrollmentkey", "certificatekey", "keyfile",
+                      # FIX37-BACKEND: authenticator/grant codes,
+                      # hint/recovery answers, bank-account-number/
+                      # acct/passport-no/voter-card, telegram/signal
+                      # codes, conn_string/db_url and wrapping/
+                      # emergency/registration/vendor *_key compounds
+                      # whose text forms FIX37 scrubs — the tray key
+                      # list (and undo journal sharing it) had not
+                      # learned them. 2fa/two-factor codes too
+                      # (digit-led segment broke the code compounds).
+                      "authenticatorcode", "authorizationcode",
+                      "grantcode", "hintanswer", "recoveryanswer",
+                      "acctnumber", "passportno", "votercard",
+                      "telegramcode", "signalcode", "connstring",
+                      "dburl", "dburi", "wrappingkey",
+                      "emergencykey", "registrationkey",
+                      "cloudflarekey", "herokukey", "renderkey",
+                      "keymaterial", "paperkey", "2facode",
+                      "twofactorcode",
+                      # FIX38-BACKEND: drivers-licence/dl/vat/
+                      # ein/tax-id numbers, passphrase hint,
+                      # cvv-number, face template, voice print
+                      # and retina scan compounds whose text
+                      # forms FIX38 scrubs — the tray key list
+                      # (and undo journal sharing it) had not
+                      # learned them.
+                      "driverslicense", "driverlicense",
+                      "driverslicence", "driverlicence",
+                      "dlnumber", "vatnumber", "einnumber",
+                      "taxidnumber", "passphrasehint",
+                      "cvvnumber", "facetemplate",
+                      "biometrictemplate", "fingerprinttemplate",
+                      "voiceprint", "retinascan",
+                      # FIX39-BACKEND: *_no identity/financial
+                      # numbers, cvv/cvc codes, biometric
+                      # identifiers, medical/insurance/policy/
+                      # imei/sim numbers and subscription_key
+                      # compounds whose text forms FIX39 scrubs
+                      # — the tray key list (and undo journal
+                      # sharing it) had not learned them.
+                      # account_id/policy_id stay readable.
+                      "aadhaarno", "aadharno", "panno", "ssnno",
+                      "socialsecurityno", "bankaccountno",
+                      "accountno", "routingno", "ibanno",
+                      "rationcardno", "drivinglicenceno",
+                      "drivinglicenseno", "medicalrecordno",
+                      "insuranceno", "policyno", "imeino",
+                      "simno", "cvvcode", "cvccode",
+                      "secretquestionanswer", "fingerprintid",
+                      "faceiddata", "irisscan", "palmprint",
+                      "biometricdata", "healthid",
+                      "subscriptionkey",
+                      # FIX40-BACKEND: *_number identity/financial
+                      # compounds, gift/redeem codes, backup/
+                      # challenge answers, biometric hash/
+                      # embedding/data, health/insurance cards,
+                      # workspace/project/team/user/customer/
+                      # seller/buyer/admin/tenant keys, coin
+                      # seeds and beneficiary/wallet addresses
+                      # whose text forms FIX40 scrubs — the tray
+                      # key list (and undo journal sharing it)
+                      # had not learned them. Order/invoice/
+                      # ticket/room/page/version/model numbers
+                      # and account_id/policy_id stay readable.
+                      "rationcardnumber", "drivinglicencenumber",
+                      "drivinglicensenumber",
+                      "medicalrecordnumber", "insurancenumber",
+                      "policynumber", "imeinumber", "simnumber",
+                      "creditcardnumber", "debitcardnumber",
+                      "voternumber", "voteridnumber",
+                      "epfnumber", "uannumber", "pfnumber",
+                      "esinumber", "tannumber", "cinnumber",
+                      "dinnumber", "transitnumber", "abanumber",
+                      "chequenumber", "checknumber",
+                      "loannumber", "mortgagenumber",
+                      "pensionnumber", "atmnumber",
+                      "pinnumber", "otpnumber", "mpinnumber",
+                      "cvcnumber", "beneficiaryaccount", "senderaccount",
+                      "receiveraccount", "gstinnumber",
+                      "totpnumber",
+                      "walletaddress", "bitcoinaddress",
+                      "ethereumaddress", "giftcode",
+                      "redeemcode", "redemptioncode",
+                      "backupanswer", "challengeanswer",
+                      "fingerprinthash", "faceembedding",
+                      "voiceembedding", "irisdata", "palmdata",
+                      "gaitdata", "dnadata", "genomedata",
+                      "healthcard", "insurancecard",
+                      "workspacekey", "projectkey",
+                      "organizationkey", "organisationkey",
+                      "teamkey", "userkey", "customerkey",
+                      "sellerkey", "buyerkey", "adminkey",
+                      "tenantkey", "bitcoinseed",
+                      "ethereumseed", "solanaseed", "pskvalue",
+                      # FIX41-C: session/hash/fingerprint/
+                      # device/vehicle compounds whose text
+                      # forms FIX41-C scrubs — the tray key
+                      # list (and undo journal sharing it)
+                      # had not learned them. order_id/
+                      # customer_id stay readable.
+                      "usersession", "authsession",
+                      "loginsession", "apihash", "facehash",
+                      "voicehash", "biometrichash",
+                      "devicehash", "devicefingerprint",
+                      "browserfingerprint", "canvasfingerprint",
+                      "imei", "imsi", "macaddress",
+                      "deviceserial", "vinnumber",
+                      "chassisnumber", "enginenumber",
+                      "vehiclenumber", "licenseplate",
+                      "licenceplate")
+# Secrets also hide inside plain strings: a command line
+# (--token=… / --password …), a URL query (?api_key=…), a header
+# line (Authorization: …, Cookie: …), URL userinfo.
+_SECRET_IN_TEXT_RES = (
+    re.compile(r"(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|"
+               r"password|passwd|secret|token|auth|credential|cookie|"
+               # P25-AUTO-AGENT: sessionid=… rode along verbatim.
+               # P26-AUTO-AGENT: bare siblings — private_key=,
+               # passphrase=, pwd=, otp=, csrf=/xsrf=, cloud
+               # access-key names.
+               r"session[_-]?id|session|(?:csrf|xsrf)(?:[_-]?token)?|"
+               r"private[_-]?key|passphrase|pwd|otp|"
+               r"secret[_-]?access[_-]?key|access[_-]?key|"
+               # P27-AUTO-AGENT labelled siblings (see workflows).
+               r"jwt|signature|salt|webhook|dsn|"
+               r"license[_-]?key|activation[_-]?key|"
+               r"card[_-]?(?:number|no)|cvv|cvc|"
+               r"connection[_-]?string|"
+               r"(?:database|redis|mongodb|postgres|mysql|amqp)"
+               r"[_-]?url)"
+               r"\d*([\"']?\s*[=:]\s*[\"']?)([^\s\"',&}\]]+)"),
+    # FIX9-JARVIS: "password is hunter2" / "api key is abc…" /
+    # "X-Api-Key abc…" (space form, no colon) rode verbatim.
+    re.compile(r"(?i)\b(password|passwd|passphrase|api[_\- ]?key|"
+               r"access[_\- ]?token|secret|token)"
+               r"(\s+is\s+)([^\s\"',&}\]]+)"),
+    re.compile(r"(?i)\b(x-api-key|api-key)(\s+)([^\s\"',&}\]]+)"),
+    # FIX9-JARVIS: Digest auth carries response=/cnonce= hashes;
+    # the colon pattern ate only "Digest username=u,".
+    re.compile(r"(?i)(Authorization\s*:\s*Digest\s+)([^\n\r]+)"),
+    # P25-AUTO-AGENT: signed-URL query secrets (?sig= / ?key=).
+    re.compile(r"(?i)([?&](?:key|sig|signature))([=])"
+               r"([^&\s\"',}\]]+)"),
+    re.compile(r"(?i)(--(?:token|password|passwd|api[-_]?key|secret|"
+               r"auth|passphrase|pwd)\s+)(\S+)"),
+    # P26-AUTO-AGENT: authorization=VALUE matched no pattern (the
+    # header pattern below requires the colon form).
+    re.compile(r"(?i)(authorization\s*=\s*)([^\s\"',}&]+)"),
+    re.compile(r"(?i)\b(Bearer|Basic)\s+([A-Za-z0-9._~+/=-]{8,})"),
+    re.compile(r"(?i)(Authorization\s*:\s*)(\S+(?:\s+\S+)?)"),
+    # FIX7-JARVIS: JSON-quoted "Authorization": "Token …" — the
+    # journal scrub knew it, the preview did not.
+    re.compile(r'(?i)("authorization"\s*:\s*")'
+               r'(?:token|apikey|api-key)\s+[^"]+(")'),
+    re.compile(r"(?i)\b(Cookie|Set-Cookie)(\s*:\s*)([^\n\r]+)"),
+)
+_URL_USERINFO_RE = re.compile(r"(://[^\s/:@]+:)([^\s/@]+)(@)")
+
+
+_SECRET_KEY_JOINED_RE = re.compile(
+    "|".join(re.escape(part) for part in _SECRET_KEY_JOINED))
+
+
+def _is_secret_key(key: str) -> bool:
+    segments = [s for s in re.split(
+        r"[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])", key) if s]
+    # FIX9-JARVIS: digit-suffixed names (password1, myPassword123,
+    # token2, cvv2, auth2) leaked — the journal regex knew some,
+    # the preview none. A trailing number is a sibling, not a
+    # different word ("author2" stays readable: author is no secret).
+    lowered = [s.lower().rstrip("0123456789") for s in segments]
+    if any(segment in _SECRET_KEY_SEGMENTS for segment in lowered):
+        return True
+    joined = "".join(lowered)
+    # FIX38-BACKEND: the joined-compound scan was a Python loop
+    # over ~250 substrings per key (50k keys = seconds in undo
+    # journaling); one compiled alternation is the same test.
+    return bool(_SECRET_KEY_JOINED_RE.search(joined))
+
+
+_CARD_RE = re.compile(r"(?<!\d)(?:\d[ -]?){14,15}\d(?!\d)")
+
+
+def _scrub_card_numbers(text: str) -> str:
+    """FIX9-JARVIS: a bare Luhn-valid card number (grouped or not)
+    rode through preview/journal/telling; labelled card_number was
+    already secret. Luhn keeps order ids / timestamps readable."""
+    def _sub(m: re.Match) -> str:
+        digits = re.sub(r"\D", "", m.group(0))
+        if not 15 <= len(digits) <= 16:
+            return m.group(0)
+        total = 0
+        for i, ch in enumerate(reversed(digits)):
+            d = int(ch)
+            if i % 2 == 1:
+                d = d * 2 - 9 if d * 2 > 9 else d * 2
+            total += d
+        return "[redacted]" if total % 10 == 0 else m.group(0)
+
+    return _CARD_RE.sub(_sub, text)
+
+
+def _scrub_preview_text(text: str) -> str:
+    # P23-AUTO-AGENT: a bare provider-shaped key in a plain string
+    # ("deploy sk-…") matched no labelled pattern and rode into the
+    # tray; the canonical redactor set knows those shapes.
+    from ..response_events import (  # noqa: PLC0415, TID252
+        _plain_ident_needs_no_scrub,
+        _plain_text_needs_no_scrub,
+        redact_secrets,
+    )
+
+    # FIX38-BACKEND: plain key names in a many-key payload and
+    # plain prose in a huge string paid the full scrub each
+    # (see response_events helpers).
+    if _plain_ident_needs_no_scrub(text) \
+            or _plain_text_needs_no_scrub(text):
+        return text
+    text = redact_secrets(text)
+    text = _scrub_card_numbers(text)
+    text = _URL_USERINFO_RE.sub(r"\1[redacted]\3", text)
+    for pattern in _SECRET_IN_TEXT_RES:
+        # FIX3-REL: the canonical scrub now keeps the label
+        # (api_key=***REDACTED***); do not re-redact its marker
+        # into a different spelling downstream.
+        def _sub(m, _groups=pattern.groups):  # noqa: ANN001, ANN202
+            if "redacted" in m.group(_groups).lower():  # FIX9: own marker too
+                return m.group(0)
+            # FIX9-JARVIS: "password is required" / "token is
+            # expired" is a sentence, not a credential — the
+            # space/"is" forms only redact credential-shaped
+            # values (digit, mixed case, or long).
+            if _groups == 3 and m.group(2).strip() in ("is", ""):
+                value = m.group(3)
+                if value.isalpha() and value.islower() \
+                        and len(value) < 10:
+                    return m.group(0)
+            if _groups == 3:
+                return m.group(1) + m.group(2) + "[redacted]"
+            if m.group(2) == '"':
+                return m.group(1) + "[redacted]" + m.group(2)
+            return (m.group(1)
+                    + ("" if m.group(1)[-1:] in " \t" else " ")
+                    + "[redacted]")
+
+        text = pattern.sub(_sub, text)
+    return text
+
+
+def _redact_preview(value, key: str = "", depth: int = 0,
+                    _budget: list[int] | None = None):  # noqa: PLR0911 - one return per value shape
+    # FIX36-BACKEND: depth/width caps alone still traversed a
+    # branching payload exponentially (50-wide to depth 6; a
+    # shared sub-list referenced 50x per level hung defer for
+    # 30s+) for a preview that is capped at 500 chars. One
+    # shared node budget bounds the whole walk; past it the
+    # preview says "[...]" like the depth cap does. Ordinary
+    # tool args are far under the budget and unchanged.
+    if _budget is None:
+        _budget = [1000]
+    _budget[0] -= 1
+    if _budget[0] < 0:
+        return "[...]"
+    if key and _is_secret_key(key):
+        return "[redacted]"
+    if depth > 6:
+        return "[...]"
+    if isinstance(value, dict):
+        # P23-AUTO-AGENT: dict keys are preview text too — a secret
+        # used as a key leaked verbatim.
+        # FIX37-BACKEND: a megabyte string/key was scrubbed
+        # whole (100+ patterns, seconds) for a preview capped
+        # at 500/200 chars; scrub a bounded head that still
+        # covers everything the preview can show.
+        return {_scrub_preview_text(str(k)[:1000])[:200]:
+                _redact_preview(v, str(k), depth + 1, _budget)
+                for k, v in list(value.items())[:50]}
+    if isinstance(value, (list, tuple, set, frozenset)):
+        # P23-AUTO-AGENT: a set fell through to str() at preview
+        # time, unscrubbed.
+        return [_redact_preview(v, "", depth + 1, _budget)
+                for v in list(value)[:50]]
+    if isinstance(value, (bytes, bytearray)):
+        # Raw bytes in a preview are never readable judgement
+        # material; name the size instead of leaking the content.
+        return f"[{len(value)} bytes]"
+    if isinstance(value, str):
+        return _scrub_preview_text(value[:2000])[:500]
+    return value
+
+
+class AsyncApprovalChannel:
+    """Tray for deferred approvals with exactly-once decisions.
+
+    P5-C: items are owner-stamped; the API filters tray/strip by
+    owner and a wrong-owner decision reads as unknown. Bounded:
+    decided items evict first, then oldest pending."""
+
+    MAX_ITEMS = 512
+
+    def __init__(self) -> None:
+        self._items: dict[str, DeferredApproval] = {}
+        # P43-AUTO-AGENT: decide is check-then-set and defer evicts;
+        # sync route handlers run in a threadpool, so two opposite
+        # decisions could both read "pending" and both apply (last
+        # writer wins on a delete/publish/spend gate). One lock
+        # makes the decision apply exactly once.
+        # FIX6-JARVIS: RLock — tray() reads via pending() under
+        # the same lock that defer/decide mutate under; plain
+        # iteration raced eviction (dict changed size).
+        self._lock = threading.RLock()
+
+    def defer(self, run_id: str, tool: str, args: dict | None = None,
+              call_id: str | None = None,
+              owner_id: str | None = None) -> DeferredApproval:
+        """Park a risky call. ``args`` are preview-capped, never stored raw
+        beyond 500 chars (previews only — the full args stay with the run)."""
+        # P20-AUTO-AGENT: the preview is shown in the tray (and to a
+        # paired device) — secret-looking values are redacted, the
+        # rest stays readable so the user can judge the call.
+        preview = "" if args is None else str(_redact_preview(args))[:500]
+        with self._lock:
+            return self._defer_locked(run_id, tool, preview, call_id,
+                                      owner_id)
+
+    def _defer_locked(self, run_id, tool, preview, call_id, owner_id):
+        item = DeferredApproval(
+            id=f"def-{uuid.uuid4().hex[:12]}", run_id=run_id or "",
+            tool=tool, args_preview=preview, call_id=call_id or "",
+            owner_id=owner_id)
+        self._items[item.id] = item
+        while len(self._items) > self.MAX_ITEMS:
+            decided = next((i for i in self._items.values()
+                            if i.status != "pending"), None)
+            # FIX31-BACKEND: one account flooding the tray evicted
+            # another account's oldest pending approval (denying
+            # it unseen). The flooding owner's own oldest pending
+            # goes first; decided items still evict before any
+            # pending one.
+            own = next((i for i in self._items.values()
+                        if i.id != item.id and i.status == "pending"
+                        and i.owner_id == owner_id), None)
+            # FIX35-BACKEND: with no decided/own item the fallback
+            # evicted another account's oldest pending approval
+            # (denying it unseen) — the FIX31 flood case with a
+            # fresh owner each time. The new item itself goes
+            # instead: the flooder's call reads unknown, other
+            # accounts' pending decisions are never sacrificed.
+            victim = decided or own or item
+            del self._items[victim.id]
+        return item
+
+    def pending(self, run_id: str | None = None,
+                owner_id: str | None = None,
+                *, filter_owner: bool = False) -> list[DeferredApproval]:
+        with self._lock:
+            items = [i for i in self._items.values()
+                     if i.status == "pending"]
+        if run_id is not None:
+            items = [i for i in items if i.run_id == run_id]
+        if filter_owner:
+            items = [i for i in items if i.owner_id == owner_id]
+        return items
+
+    def get(self, approval_id: str) -> DeferredApproval | None:
+        with self._lock:
+            return self._items.get(approval_id)
+
+    def decide(self, approval_id: str, approved: bool,  # noqa: PLR0913 — owner scope
+               source: str = "chat", reason: str = "",
+               owner_id: str | None = None, 
+               *, filter_owner: bool = False) -> dict:
+        """Apply a decision exactly once. Returns {ok, ...} or {ok: False, error}.
+        With ``filter_owner``, another account's item is unknown."""
+        with self._lock:
+            return self._decide_locked(approval_id, approved, source,
+                                       reason, owner_id, filter_owner)
+
+    def _decide_locked(self, approval_id, approved, source, reason,  # noqa: PLR0913, PLR0917 — mirrors decide
+                       owner_id, filter_owner):
+        item = self._items.get(approval_id)
+        if item is None or (filter_owner and item.owner_id != owner_id):
+            return {"ok": False, "error": f"unknown deferred approval: {approval_id!r}"}
+        if item.status != "pending":
+            return {"ok": False, "error": f"approval already {item.status}; decisions apply once"}
+        if source not in ("chat", "paired-device"):
+            return {"ok": False, "error": "source must be 'chat' or 'paired-device'"}
+        # P20-AUTO-AGENT: any truthy value approved — the string
+        # "false" included. A decision is a real boolean or it is
+        # refused and the call stays pending.
+        if not isinstance(approved, bool):
+            return {"ok": False,
+                    "error": "approved must be true or false"}
+        # P21-AUTO-AGENT: validate the reason before mutating — a
+        # non-text reason used to crash after the decision was
+        # applied, so the caller saw an error for a decision that
+        # had in fact landed.
+        if reason is not None and not isinstance(reason, str):
+            return {"ok": False, "error": "reason must be text"}
+        item.status = "approved" if approved else "denied"
+        item.decision = "allow" if approved else "deny"
+        item.source = source
+        # FIX7-JARVIS: the reason is tray output; a labelled
+        # secret in it rode there unscrubbed (preview precedent).
+        item.reason = _scrub_preview_text(reason or "")[:500]
+        return {"ok": True, "id": item.id, "status": item.status,
+                "decision": item.decision, "source": source}
+
+    def tray(self, owner_id: str | None = None,
+             *, filter_owner: bool = False) -> list[dict]:
+        """The 'Needs you' tray: pending items first, then decided.
+
+        P51B2-C: decided history is capped at the newest 50 —
+        the tray UI renders pending only, but every load shipped
+        up to 512 decided items with 500-char previews."""
+        with self._lock:
+            pending = [i.to_dict() for i in self.pending(
+                owner_id=owner_id, filter_owner=filter_owner)]
+            decided = [i.to_dict() for i in self._items.values()
+                       if i.status != "pending"
+                       and (not filter_owner or i.owner_id == owner_id)]
+        return pending + decided[-50:]
+
+
+# Process-wide tray (the Work destination polls this via the API).
+CHANNEL = AsyncApprovalChannel()

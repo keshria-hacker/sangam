@@ -1,0 +1,41 @@
+# Normalise line endings so Windows (CRLF) and Linux/macOS (LF) contributors
+# never produce whole-file diffs again. FIX10-PERF: the owner's Windows
+# pull was blocked by a CRLF phantom change in start.bat; every file type
+# whose bytes or line endings matter is now pinned explicitly instead of
+# relying on git's text/binary sniffing (a .webp/.ttf with no NUL byte in
+# its first 8 KB would otherwise be treated as text and rewritten).
+* text=auto eol=lf
+
+# Windows launchers must stay CRLF (cmd.exe label/goto parsing)
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# POSIX scripts must stay LF even when checked out on Windows, or
+# bash/WSL dies on the carriage returns ("$'\r': command not found")
+*.sh text eol=lf
+
+# SVG is text; keep it LF like every other source file
+*.svg text eol=lf
+
+# Binary assets: never touch
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.webp binary
+*.ico  binary
+*.pdf  binary
+*.zip  binary
+*.gz   binary
+*.mp3  binary
+*.wav  binary
+*.mp4  binary
+*.mov  binary
+*.woff2 binary
+*.woff binary
+*.ttf  binary
+*.otf  binary
+*.db   binary
+*.sqlite3 binary
+*.bin  binary

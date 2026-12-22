@@ -1,0 +1,480 @@
+"""api_routes/life_routes.py — P8-LIFE-1 private life data endpoints.
+
+Owner-scoped manual records (reminders/money/shopping/places/health),
+deterministic summary, due-reminder notifications (deduped), a safe
+calculator + unit converter widget, and owner JSON export. No
+connected accounts, no live feeds, no purchases.
+"""
+from __future__ import annotations
+
+import math
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from typing import Any
+
+from fastapi import Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import asc, desc, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..auth import get_current_user
+from ..database import get_db
+from ..life_data import (  # noqa: TID252
+    KIND_CHOICES,
+    KINDS,
+    LifeEntry,
+    convert_unit,
+    entry_out,
+    summarise,
+    validate_entry,
+)
+from ..models import Notification
+from .common import router
+
+
+class LifeIn(BaseModel):
+    kind: str = Field(max_length=16)
+    title: str = Field(min_length=1, max_length=200)
+    note: str = Field(default="", max_length=2000)
+    category: str = Field(default="", max_length=60)
+    amount: float | None = None
+    currency: str = Field(default="", max_length=8)
+    due_at: str | None = Field(default=None, max_length=40)
+    done: bool = False
+
+
+class LifePatchIn(BaseModel):
+    title: str | None = Field(default=None, max_length=200)
+    note: str | None = Field(default=None, max_length=2000)
+    category: str | None = Field(default=None, max_length=60)
+    amount: float | None = None
+    currency: str | None = Field(default=None, max_length=8)
+    due_at: str | None = Field(default=None, max_length=40)
+    done: bool | None = None
+
+
+def _parse_due(raw: str | None) -> datetime | None:
+    if not raw:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        # P51B20-B: "21 Dec 2026 9am" is a reminder time a
+        # person/model writes; ISO-only refused it as jargon.
+        from ..natural_dates import parse_natural_datetime
+        parsed = parse_natural_datetime(raw)
+        if parsed is None:
+            raise HTTPException(
+                status_code=422,
+                detail="That due date/time was not understood — "
+                       "try 21 Dec 2026 9:00 am or "
+                       "2026-12-21 09:00.") from None
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(UTC).replace(tzinfo=None)
+    return parsed
+
+
+async def _owned(db: AsyncSession, entry_id: str, user_id: str) -> LifeEntry:
+    entry = await db.get(LifeEntry, entry_id)
+    if entry is None or entry.user_id != user_id:
+        raise HTTPException(
+            status_code=404,
+            detail="That entry could not be found. "
+                   "It may have been deleted.")
+    return entry
+
+
+_LIFE_SORTS = ("newest", "oldest", "due", "title")
+
+
+@router.get("/life/entries")
+async def list_life_entries(  # noqa: PLR0913, PLR0917 — FastAPI route: query + deps
+                            kind: str | None = None, include_done: bool = True,
+                            q: str = "", sort: str = "newest",
+                            limit: int = 200, offset: int = 0,
+                            db: AsyncSession = Depends(get_db),
+                            user=Depends(get_current_user)):
+    """P19-EVERYDAY: search (title/note/category, wildcards literal),
+    a plain sort choice, and limit/offset paging with an exact total
+    — the list used to stop at the newest 100 in the UI with no way
+    to reach or even count older entries. Filtering happens in SQL
+    before the cap, and id breaks ties so pages never repeat/skip."""
+    if kind is not None and kind not in KINDS:
+        raise HTTPException(
+            status_code=422,
+            detail="That kind of life entry is not supported. "
+                   f"Choose {KIND_CHOICES}.")  # P51B65-B, P51B113-F
+    if sort not in _LIFE_SORTS:
+        raise HTTPException(status_code=422,
+                            detail="That order is not supported. "
+                            "Choose newest first, oldest first, "
+                            "soonest due first or title order."
+                            )  # P51B65-B, P51B113-F
+    if offset < 0:
+        raise HTTPException(
+            status_code=422,
+            detail="That page of the list does not exist. "
+                   "Start from the beginning of the list.")
+    offset = min(offset, 100_000_000)  # FIX30-BACKEND: SQLite overflow
+    needle = q.strip()
+    if len(needle) > 200:
+        raise HTTPException(status_code=422,
+                            detail="That search is too long. "
+                                   "Use at most 200 characters.")
+    query = select(LifeEntry).where(LifeEntry.user_id == user.id)
+    if kind:
+        query = query.where(LifeEntry.kind == kind)
+    if not include_done:
+        query = query.where(LifeEntry.done.is_(False))
+    if needle:
+        query = query.where(or_(
+            LifeEntry.title.icontains(needle, autoescape=True),
+            LifeEntry.note.icontains(needle, autoescape=True),
+            LifeEntry.category.icontains(needle, autoescape=True)))
+    total = await db.scalar(
+        query.with_only_columns(func.count())) or 0
+    order = {
+        "newest": (desc(LifeEntry.created_at), desc(LifeEntry.id)),
+        "oldest": (asc(LifeEntry.created_at), asc(LifeEntry.id)),
+        # Soonest due first; entries with no due date go last, not first.
+        "due": (asc(LifeEntry.due_at.is_(None)), asc(LifeEntry.due_at),
+                asc(LifeEntry.id)),
+        "title": (asc(func.lower(LifeEntry.title)), asc(LifeEntry.id)),
+    }[sort]
+    limit = max(1, min(limit, 500))
+    rows = (await db.execute(query.order_by(*order)
+                             .limit(limit).offset(offset))).scalars().all()
+    return {"entries": [entry_out(r) for r in rows], "total": total,
+            "has_more": offset + len(rows) < total,
+            "limit": limit, "offset": offset}
+
+
+@router.post("/life/entries", status_code=201)
+async def create_life_entry(payload: LifeIn, db: AsyncSession = Depends(get_db),
+                            user=Depends(get_current_user)):
+    try:
+        kind, title, amount, currency = validate_entry(
+            payload.kind, payload.title, payload.amount, payload.currency)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    entry = LifeEntry(user_id=user.id, kind=kind, title=title,
+                      note=payload.note.strip(), category=payload.category.strip(),
+                      amount=amount, currency=currency,
+                      due_at=_parse_due(payload.due_at), done=payload.done)
+    db.add(entry)
+    await db.commit()
+    await db.refresh(entry)
+    return {"entry": entry_out(entry)}
+
+
+@router.patch("/life/entries/{entry_id}")
+async def patch_life_entry(entry_id: str, payload: LifePatchIn,
+                           db: AsyncSession = Depends(get_db),
+                           user=Depends(get_current_user)):
+    entry = await _owned(db, entry_id, user.id)
+    if payload.title is not None:
+        title = " ".join(payload.title.split())[:200]
+        if not title:
+            raise HTTPException(status_code=422, detail="Write a title first.")
+        entry.title = title
+    if payload.note is not None:
+        entry.note = payload.note.strip()
+    if payload.category is not None:
+        entry.category = payload.category.strip()
+    if payload.amount is not None or payload.currency is not None:
+        try:
+            _, _, entry.amount, entry.currency = validate_entry(
+                entry.kind, entry.title,
+                payload.amount if payload.amount is not None else entry.amount,
+                payload.currency if payload.currency is not None else entry.currency)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if payload.due_at is not None:
+        entry.due_at = _parse_due(payload.due_at) if payload.due_at else None
+    if payload.done is not None:
+        entry.done = payload.done
+    await db.commit()
+    await db.refresh(entry)
+    return {"entry": entry_out(entry)}
+
+
+@router.delete("/life/entries/{entry_id}")
+async def delete_life_entry(entry_id: str, db: AsyncSession = Depends(get_db),
+                            user=Depends(get_current_user)):
+    entry = await _owned(db, entry_id, user.id)
+    from ..undo_journal import journal_add, life_snapshot
+    journal_entry = await journal_add(
+        db, user.id, action="delete_life_entry", surface="home",
+        label=f"Deleted {entry.kind} entry '{entry.title}'",
+        inverse_kind="life_restore",
+        payload={"entry": life_snapshot(entry)}, actor="user")
+    await db.delete(entry)
+    await db.commit()
+    out = {"ok": True}
+    if journal_entry is not None:
+        out["undo_journal_id"] = journal_entry.id
+    return out
+
+
+@router.get("/life/summary")
+async def life_summary(db: AsyncSession = Depends(get_db),
+                       user=Depends(get_current_user)):
+    # P19-EVERYDAY: no silent 2,000-row stop — counts and this
+    # month's money must stay exact however long the lists get
+    # (single-person rows are small; the shown lists stay capped
+    # inside summarise, with exact totals beside them).
+    # FIX20-SPEED: light columns — summarise reads every field
+    # except note, and notes (up to 2,000 chars each) are only
+    # shown for the capped lists; fetch those notes in one IN
+    # query after summarising (5,000 seeded: ~1.1 s median here).
+    rows = (await db.execute(select(
+        LifeEntry.id, LifeEntry.kind, LifeEntry.title,
+        LifeEntry.category, LifeEntry.amount, LifeEntry.currency,
+        LifeEntry.due_at, LifeEntry.done, LifeEntry.created_at,
+        LifeEntry.updated_at).where(
+        LifeEntry.user_id == user.id))).all()
+    entries = [SimpleNamespace(note="", **row._mapping) for row in rows]
+    summary = summarise(entries)
+    shown = [item for key in ("overdue_reminders",
+                              "due_soon_reminders", "open_shopping")
+             for item in summary[key]]
+    if shown:
+        notes = dict((await db.execute(select(
+            LifeEntry.id, LifeEntry.note).where(
+            LifeEntry.user_id == user.id,
+            LifeEntry.id.in_([item["id"] for item in shown])))).all())
+        for item in shown:
+            item["note"] = notes.get(item["id"], "")
+    return summary
+
+
+@router.get("/life/export")
+async def life_export(db: AsyncSession = Depends(get_db),
+                      user=Depends(get_current_user)):
+    # P19-EVERYDAY: the export is the recovery copy, so it is
+    # complete (no silent 5,000-row truncation) and states its total.
+    rows = (await db.execute(select(LifeEntry).where(LifeEntry.user_id == user.id)
+                             .order_by(LifeEntry.created_at,
+                                       LifeEntry.id))).scalars().all()
+    return {"format": "sangam-life-data", "version": 1,
+            "total": len(rows),
+            "entries": [entry_out(r) for r in rows]}
+
+
+def _life_dedup_key(  # noqa: PLR0913, PLR0917 — the dedup identity fields
+                    kind, title, note, category, amount, currency,
+                    due_at, done):
+    return (kind, title, note, category, amount, currency,
+            due_at.isoformat() if due_at else None, bool(done))
+
+
+@router.post("/life/import", status_code=201)
+async def life_import(request: Request, db: AsyncSession = Depends(get_db),
+                      user=Depends(get_current_user)):
+    """P19-EVERYDAY: bring an export back (new laptop, restored
+    account). Additive only — nothing existing is changed or deleted.
+    Rows already present (same kind/title/note/category/amount/
+    currency/due/done) are skipped, so importing the same file twice
+    never piles up duplicates; unusable rows are skipped and counted
+    in plain numbers instead of failing the whole file."""
+    try:
+        payload = await request.json()
+    except Exception as exc:  # noqa: BLE001 — plain refusal below
+        raise HTTPException(status_code=422,
+                            detail="That file is not a Sangam "
+                                   "life-data file. Export your life "
+                                   "data from Sangam first, then "
+                                   "import that file.") from exc
+    if not isinstance(payload, dict) \
+            or payload.get("format") != "sangam-life-data" \
+            or not isinstance(payload.get("entries"), list):
+        raise HTTPException(
+            status_code=422,
+            detail="That file is not a Sangam life-data file. "
+                   "Export your life data from Sangam first, "
+                   "then import that file.")
+    if payload.get("version") is not None \
+            and payload.get("version") != 1:
+        raise HTTPException(
+            status_code=422,
+            detail="That life-data file was made by a "
+                   "different version of Sangam. Update "
+                   "Sangam first, then import it. Nothing "
+                   "was imported.")
+    entries = payload["entries"]
+    if not entries:
+        raise HTTPException(
+            status_code=422,
+            detail="That life-data file is empty, so there "
+                   "is nothing to import. Export your life "
+                   "data from Sangam first, then import "
+                   "that file.")
+    if len(entries) > 5000:
+        raise HTTPException(
+            status_code=422,
+            detail="That file has more than 5,000 entries. "
+                   "Split it and import it in parts.")
+    existing = (await db.execute(select(LifeEntry).where(
+        LifeEntry.user_id == user.id))).scalars().all()
+    seen = {_life_dedup_key(e.kind, e.title, e.note, e.category, e.amount,
+                            e.currency, e.due_at, e.done) for e in existing}
+    imported = duplicates = invalid = 0
+    for raw in entries:
+        if not isinstance(raw, dict):
+            invalid += 1
+            continue
+        try:
+            kind, title, amount, currency = validate_entry(
+                raw.get("kind"), raw.get("title"), raw.get("amount"),
+                raw.get("currency"))
+            note = str(raw.get("note") or "").strip()[:2000]
+            category = str(raw.get("category") or "").strip()[:60]
+            due_at = _parse_due(raw.get("due_at")) if raw.get("due_at") else None
+            created_at = _parse_due(raw.get("created_at")) \
+                if raw.get("created_at") else None
+        except (ValueError, HTTPException):
+            invalid += 1
+            continue
+        done = bool(raw.get("done"))
+        key = _life_dedup_key(kind, title, note, category, amount,
+                              currency, due_at, done)
+        if key in seen:
+            duplicates += 1
+            continue
+        seen.add(key)
+        entry = LifeEntry(user_id=user.id, kind=kind, title=title, note=note,
+                          category=category, amount=amount,
+                          currency=currency, due_at=due_at, done=done)
+        if created_at is not None:
+            # Keep the original date so this month's money stays honest.
+            entry.created_at = created_at
+            entry.updated_at = created_at
+        db.add(entry)
+        imported += 1
+    if not imported and not duplicates:
+        raise HTTPException(
+            status_code=422,
+            detail="None of the entries in that file could "
+                   "be read, so nothing was imported. Export "
+                   "your life data from Sangam first, then "
+                   "import that file.")
+    if imported:
+        await db.commit()
+    return {"imported": imported, "skipped_duplicates": duplicates,
+            "skipped_invalid": invalid}
+
+
+@router.post("/life/reminders/notify-due")
+async def notify_due_reminders(db: AsyncSession = Depends(get_db),
+                               user=Depends(get_current_user)):
+    """One deduped inbox notification per due reminder per due day."""
+    now = datetime.now(UTC).replace(tzinfo=None)
+    rows = (await db.execute(select(LifeEntry).where(
+        LifeEntry.user_id == user.id, LifeEntry.kind == "reminder",
+        LifeEntry.done.is_(False), LifeEntry.due_at.is_not(None),
+        LifeEntry.due_at <= now).limit(100))).scalars().all()
+    # FIX7-SPEED: one IN query for every dedup key instead of a
+    # SELECT per due reminder (100 due measured 102 SQL statements
+    # on the repeat call the calendar tab makes; now 2 + auth).
+    # The dedup scope is unchanged (global dedup_key, as before).
+    dedup_by_id = {
+        entry.id: f"life-reminder:{entry.id}:{entry.due_at.date().isoformat()}"
+        for entry in rows}
+    existing: set[str] = set()
+    if dedup_by_id:
+        existing = set((await db.scalars(select(Notification.dedup_key).where(
+            Notification.dedup_key.in_(dedup_by_id.values())))).all())
+    created = 0
+    for entry in rows:
+        dedup = dedup_by_id[entry.id]
+        if dedup in existing:
+            continue
+        db.add(Notification(
+            user_id=user.id, dedup_key=dedup, kind="life_reminder",
+            title=f"Reminder: {entry.title}",
+            body=entry.note or "This reminder is due.",
+            source_type="life", source_id=entry.id, read=False))
+        created += 1
+    if created:
+        await db.commit()
+    return {"ok": True, "due": len(rows), "notified": created}
+
+
+class CalcIn(BaseModel):
+    # P51B114-A: loose on purpose — the handler refuses in
+    # plain sentences, never field-name validation words
+    # ("Expression is too short...").
+    expression: Any = None
+
+
+@router.post("/life/calculate")
+async def life_calculate(payload: CalcIn, user=Depends(get_current_user)):
+    """Safe calculator: the workflow restricted-expression evaluator."""
+    from ..workflows import WorkflowError, eval_code_expression
+
+    if not isinstance(payload.expression, str) \
+            or not payload.expression.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Write a calculation first, like 2 + 3.")
+    if len(payload.expression) > 200:
+        raise HTTPException(
+            status_code=422,
+            detail="That calculation is too long. "
+                   "Keep it to at most 200 characters.")
+    try:
+        result = eval_code_expression(payload.expression, {})
+    except (WorkflowError, ZeroDivisionError, OverflowError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if isinstance(result, bool) or not isinstance(result, (int, float)):
+        raise HTTPException(
+            status_code=422,
+            detail="That calculation does not give a number. "
+                   "Check it and try again.")
+    return {"expression": payload.expression, "result": result}
+
+
+class ConvertIn(BaseModel):
+    # P51B114-A: loose on purpose (see CalcIn) — plain
+    # sentences from the handler, no field names, no echo;
+    # true/false is not a number to convert (it used to
+    # slip through as 1). Full unit names ("kilometre",
+    # "fahrenheit", P51B20-B) stay welcome up to 32 letters.
+    value: Any = None
+    from_unit: Any = None
+    to_unit: Any = None
+
+
+@router.post("/life/convert")
+async def life_convert(payload: ConvertIn, user=Depends(get_current_user)):
+    value = payload.value
+    if isinstance(value, str):
+        try:
+            value = float(value.strip())
+        except ValueError:
+            value = None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) \
+            or not math.isfinite(value):
+        raise HTTPException(status_code=422,
+                            detail="Enter a number to convert.")
+    for unit in (payload.from_unit, payload.to_unit):
+        if not isinstance(unit, str) or not unit.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="Choose both units first — for example, "
+                       "kilometres to miles or kilograms to "
+                       "pounds.")
+        if len(unit.strip()) > 32:
+            raise HTTPException(
+                status_code=422,
+                detail="That unit name is too long. Use a short "
+                       "unit name like kilometres, miles or "
+                       "kilograms.")
+    try:
+        result = convert_unit(float(value), payload.from_unit,
+                              payload.to_unit)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"value": float(value),
+            "from_unit": payload.from_unit.lower(),
+            "to_unit": payload.to_unit.lower(), "result": result}

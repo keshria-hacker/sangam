@@ -1,0 +1,406 @@
+/**
+ * Sharing & distribution (P7-14) — Settings custom section
+ * (Privacy & Data). Single-person distribution:
+ *  - Publish-as-page: revocable, expiring public snapshot links for
+ *    artifacts/notes (link shown once; only a hash is stored).
+ *  - Embed widget: chat for your own sites, bound to a chat-scoped
+ *    API token, origin allowlist + daily caps. The snippet never
+ *    contains your API token.
+ *  - Agent/prompt packages: export/import shareable JSON files.
+ *  - Annotation eval loop: thumbs/corrections become a dataset you
+ *    approve, then run against models.
+ * Conventions as security.js: api* return the RAW Response.
+ */
+import { apiDelete, apiGet, apiPost, apiPut } from '../../shared/http.js';
+import { showToast } from '../../shared/toast.js';
+import { escapeHtml, syncRovingTabStops, plural } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
+
+// P38-AUTO-AGENT: one idempotency key per user intent, scoped to
+// the exact form content, kept only while the outcome is unknown
+// (network failure, 409 still running) and rotated after a
+// definitive answer — a deliberate re-run still runs, a lost
+// response retried by hand re-shows the original instead of
+// spending again. Copied per lazy module (learn.js precedent).
+const intentKeys = new Map();
+function intentKey(slot, scope) {
+  const current = intentKeys.get(slot);
+  if (!current || current.scope !== scope) {
+    intentKeys.set(slot, { scope, key: globalThis.crypto?.randomUUID?.()
+      || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` });
+  }
+  return intentKeys.get(slot).key;
+}
+function intentSettled(slot, err) {
+  if (!err || (err?.status && err.status !== 409)) intentKeys.delete(slot);
+}
+
+// P27-UI20: mark + focus the blamed field (toast/status words stay);
+// typing or picking clears it. Copied per lazy module, as rounds 17-19.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
+// One run in flight per button: publish/embed/eval double-clicks
+// created two public links, two widgets, or two paid eval runs.
+const once = async (btn, run) => {
+  if (!btn || btn.disabled) return;
+  btn.disabled = true;
+  try { await run(); } finally { if (btn.isConnected) btn.disabled = false; }
+};
+
+
+function fmtDate(iso) {
+  if (!iso) return 'never';
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
+}
+
+async function jsonOrThrow(response) {
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.detail || 'Something went wrong. Try again.');
+  return data;
+}
+
+export async function renderDistributionSection(container) {
+  const wrap = document.createElement('div');
+  wrap.className = 'sp-custom-section';
+  wrap.innerHTML = `
+    <h3 class="sp-section-title"><i class="fa-solid fa-share-nodes" aria-hidden="true"></i> Sharing &amp; distribution</h3>
+    <p class="settings-hint">Publish a page, put a chat on your own site, share agents, prompts and notebooks as files, and turn your thumbs-up/down corrections into test sets. You can turn any of these off again — nothing here exposes your account, files or memory.</p>
+    <div class="sp-section-body" data-dist-body><p class="settings-hint" role="status">Loading sharing settings…</p></div>
+    <p role="status" data-dist-status></p>`;
+  container.appendChild(wrap);
+  const body = wrap.querySelector('[data-dist-body]');
+  const status = wrap.querySelector('[data-dist-status]');
+  const say = (msg) => { status.textContent = msg; };
+  const fail = (err) => showToast({ type: 'error', title: 'Sharing', message: err.message });
+
+  let pages = []; let widgets = []; let datasets = [];
+  let artifacts = []; let notes = []; let tokens = []; let agents = [];
+  try {
+    [pages, widgets, datasets, artifacts, notes, tokens, agents] = await Promise.all([
+      apiGet('/distribution/pages').then(jsonOrThrow).then((d) => d.pages),
+      apiGet('/distribution/embeds').then(jsonOrThrow).then((d) => d.widgets),
+      apiGet('/distribution/eval-loop/datasets').then(jsonOrThrow).then((d) => d.datasets),
+      apiGet('/artifacts?limit=100').then(jsonOrThrow).then((d) => d.artifacts || []),
+      apiGet('/notes?limit=100').then(jsonOrThrow).then((d) => d.notes || []),
+      apiGet('/security/api-tokens').then(jsonOrThrow).then((d) => d.tokens || []),
+      apiGet('/agents').then(jsonOrThrow).then((d) => (Array.isArray(d) ? d : [])),
+    ]);
+  } catch (err) {
+    body.innerHTML = `<p class="settings-hint" role="alert">Could not load sharing settings: ${escapeHtml(err.message)}</p>
+      <button class="btn-secondary btn-sm" type="button" data-dist-retry>Try again</button>`;
+    body.querySelector('[data-dist-retry]')?.addEventListener('click', () => {
+      body.innerHTML = ''; renderDistributionSection(container).then(() => wrap.remove());
+    });
+    return;
+  }
+  if (!wrap.isConnected) return;
+
+  const chatTokens = tokens.filter((t) => !t.revoked_at
+    && (t.scopes || []).includes('chat') && !(t.scopes || []).includes('admin-lite'));
+  const sourceOptions = [
+    ...artifacts.map((a) => `<option value="artifact:${escapeHtml(a.id)}">Artifact — ${escapeHtml(a.title)}</option>`),
+    ...notes.map((n) => `<option value="note:${escapeHtml(n.id)}">Note — ${escapeHtml(n.title)}</option>`),
+  ].join('');
+
+  body.innerHTML = `
+    <h4>Published pages</h4>
+    <p class="settings-hint">A frozen snapshot behind an unguessable link. Editing the original does not change the page; republish to update (the old link dies). Links are shown once.</p>
+    <div class="sp-row">
+      <select data-pub-source aria-label="Artifact or note to publish">${sourceOptions || '<option value="">No artifacts or notes yet</option>'}</select>
+      <select data-pub-expiry aria-label="Link expiry">
+        <option value="24">Expires in 1 day</option>
+        <option value="168" selected>Expires in 7 days</option>
+        <option value="720">Expires in 30 days</option>
+        <option value="0">Never expires</option>
+      </select>
+      <button class="btn-secondary btn-sm" data-pub-create ${sourceOptions ? '' : 'disabled title="Create an artifact or note first"'}>Publish</button>
+    </div>
+    ${(artifacts.length >= 100 || notes.length >= 100)
+      ? '<p class="settings-hint">Showing the first 100 artifacts and notes to publish.</p>' : ''}
+    <div class="sp-row">
+      <input data-pub-desc placeholder="Short description shown on the page (optional)" aria-label="Page description" maxlength="300" style="flex:1">
+    </div>
+    <div data-pub-result></div>
+    <div data-pub-list>${pages.map((p) => `
+      <div class="provider-status-row">
+        <span class="provider-label">${escapeHtml(p.title)}</span>
+        <span class="provider-state">${p.revoked ? 'revoked' : (p.expired ? 'expired' : `live · ${p.view_count} views · expires ${escapeHtml(fmtDate(p.expires_at))}`)}</span>
+        ${p.revoked ? '' : `<button class="btn-secondary btn-sm" data-dist-action data-pub-diff="${escapeHtml(p.id)}" aria-label="What changed in published page ${escapeHtml(p.title)}">What changed?</button>
+        <button class="btn-secondary btn-sm" data-dist-action data-pub-republish="${escapeHtml(p.id)}" aria-label="Republish ${escapeHtml(p.title)}">Republish</button>
+        <button class="btn-secondary btn-sm" data-dist-action data-pub-revoke="${escapeHtml(p.id)}" aria-label="Revoke published page ${escapeHtml(p.title)}">Revoke</button>`}
+      </div>`).join('') || '<p class="settings-hint">Nothing published yet.</p>'}</div>
+
+    <div data-pub-diff-out></div>
+    <p><button class="btn-secondary btn-sm" data-revoke-all>Revoke everything (all pages + widgets)</button></p>
+
+    <h4>Embed chat on your site</h4>
+    <p class="settings-hint">Uses a chat-only key from Security (delete the key and the widget stops), works only on websites you list, and has daily message and spend limits. The widget cannot reach your tools, files or memory.</p>
+    <div class="sp-row">
+      <input data-emb-name placeholder="Widget name" aria-label="Widget name" maxlength="100">
+      <select data-emb-token aria-label="API token">${chatTokens.map((t) =>
+        `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)} (${escapeHtml(t.prefix)}…)</option>`).join('')
+        || '<option value="">Create a chat-only key in Security first</option>'}</select>
+      <select data-emb-agent aria-label="Agent (optional)"><option value="">Plain chat (default model)</option>
+        ${agents.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('')}</select>
+    </div>
+    <div class="sp-row">
+      <input data-emb-origins placeholder="Websites allowed, comma-separated — https://example.com" aria-label="Websites allowed" style="flex:1">
+      <input data-emb-limit type="number" value="100" min="1" aria-label="Daily message limit" title="Daily message limit">
+      <input data-emb-cap type="number" value="1" min="0" step="0.1" aria-label="Daily spend cap in USD" title="Daily spend cap (USD, worst-case)">
+      <button class="btn-secondary btn-sm" data-emb-create ${chatTokens.length ? '' : 'disabled aria-describedby="embCreateHint"'}>Create widget</button>
+    </div>
+    ${chatTokens.length ? '' : '<p class="settings-hint" id="embCreateHint">Create widget turns on after you make a chat-only key in Security.</p>'}
+    <div data-emb-result></div>
+    <div data-emb-list>${widgets.map((w) => `
+      <div class="provider-status-row">
+        <span class="provider-label">${escapeHtml(w.name)}</span>
+        <span class="provider-state">${w.revoked ? 'revoked' : `${w.enabled ? 'on' : 'off'} · ${escapeHtml(w.origins.join(', '))} · today ${w.today.messages}/${w.daily_message_limit} messages`}</span>
+        ${w.revoked ? '' : `<button class="btn-secondary btn-sm" data-dist-action data-emb-usage="${escapeHtml(w.id)}" aria-label="Last 7 days for widget ${escapeHtml(w.name)}">Last 7 days</button>
+        <button class="btn-secondary btn-sm" data-dist-action data-emb-toggle="${escapeHtml(w.id)}" data-enabled="${w.enabled}" aria-label="Turn ${w.enabled ? 'off' : 'on'} widget ${escapeHtml(w.name)}">${w.enabled ? 'Turn off' : 'Turn on'}</button>
+        <button class="btn-secondary btn-sm" data-dist-action data-emb-revoke="${escapeHtml(w.id)}" aria-label="Revoke widget ${escapeHtml(w.name)}">Revoke</button>`}
+      </div>`).join('') || '<p class="settings-hint">No widgets yet.</p>'}</div>
+
+    <h4>Agent &amp; prompt packages</h4>
+    <p class="settings-hint">Export all your agents and prompts as one shareable JSON file (checksum-protected; no ids, keys or knowledge links inside). Importing never grants automatic tool approval.</p>
+    <div class="sp-row">
+      <button class="btn-secondary btn-sm" data-pkg-export>Export package</button>
+      <label class="btn-secondary btn-sm">Import package
+        <input type="file" accept="application/json,.json" data-pkg-import class="sr-only"></label>
+    </div>
+
+    <h4>Test sets from your ratings</h4>
+    <p class="settings-hint">Your thumbs-up/down ratings and corrections become test cases. Build a set (a dataset), approve it — approval is what allows model spend — then run it against models.</p>
+    <div class="sp-row">
+      <input data-eval-name placeholder="Dataset name (optional)" aria-label="Dataset name" maxlength="120">
+      <button class="btn-secondary btn-sm" data-eval-build>Build from my ratings</button>
+    </div>
+    <div data-eval-list>${datasets.map((d) => `
+      <div class="provider-status-row">
+        <span class="provider-label">${escapeHtml(d.name)}</span>
+        <span class="provider-state">${d.case_count} cases · ${d.source.up || 0} up / ${d.source.down || 0} down · ${d.approved ? 'approved' : 'not approved'}</span>
+        ${d.approved ? `<input data-eval-models="${escapeHtml(d.id)}" placeholder="Model IDs, comma-separated" aria-label="Models to run for dataset ${escapeHtml(d.name)}">
+        <button class="btn-secondary btn-sm" data-dist-action data-eval-run="${escapeHtml(d.id)}" aria-label="Run dataset ${escapeHtml(d.name)}">Run</button>`
+        : `<button class="btn-secondary btn-sm" data-dist-action data-eval-approve="${escapeHtml(d.id)}" aria-label="Approve dataset ${escapeHtml(d.name)}">Approve</button>`}
+        <button class="btn-secondary btn-sm" data-dist-action data-eval-delete="${escapeHtml(d.id)}" aria-label="Delete dataset ${escapeHtml(d.name)}">Delete</button>
+      </div>`).join('') || '<p class="settings-hint">No test sets yet — rate some replies first.</p>'}</div>
+    <div data-eval-result></div>`;
+
+  // P17-UI10: each named list is one Tab stop (arrows move within).
+  for (const sel of ['[data-pub-list]', '[data-emb-list]', '[data-eval-list]']) {
+    syncRovingTabStops(body.querySelector(sel), '[data-dist-action]');
+  }
+  const refresh = () => { body.innerHTML = ''; renderDistributionSection(container).then(() => wrap.remove()); };
+  const showOnce = (selector, label, text) => {
+    body.querySelector(selector).innerHTML =
+      `<p class="settings-hint">${escapeHtml(label)} — copy it now, it will not be shown again:</p>
+       <textarea readonly rows="3" style="width:100%" aria-label="${escapeHtml(label)}">${escapeHtml(text)}</textarea>`;
+  };
+
+  body.querySelector('[data-pub-create]')?.addEventListener('click',
+    (event) => once(event.currentTarget, async () => {
+    const [kind, sourceId] = body.querySelector('[data-pub-source]').value.split(':');
+    try {
+      const pubBody = {
+        kind, source_id: sourceId,
+        description: body.querySelector('[data-pub-desc]')?.value.trim() || '',
+        expires_in_hours: Number(body.querySelector('[data-pub-expiry]').value),
+      };
+      const data = await jsonOrThrow(await apiPost('/distribution/pages', {
+        ...pubBody,
+        idempotency_key: intentKey('pub-create', JSON.stringify(pubBody)),
+      }));
+      intentSettled('pub-create');
+      if (data.deduplicated) {
+        say(data.detail || 'Already published — not published twice. The link was shown once; republish for a new link.');
+      } else {
+        showOnce('[data-pub-result]', 'Published link', data.url);
+        say('Page published.');
+      }
+    } catch (err) { fail(err); }
+    }));
+  body.querySelectorAll('[data-pub-revoke]').forEach((btn) =>
+    btn.addEventListener('click', () => once(btn, async () => {
+    if (!await showConfirmDialog({ title: 'Revoke link?', message: 'Anyone with this link will immediately lose access.', confirmLabel: 'Revoke link' })) return;
+    try { await jsonOrThrow(await apiDelete(`/distribution/pages/${btn.dataset.pubRevoke}`)); refresh(); }
+    catch (err) { fail(err); }
+    })));
+  body.querySelectorAll('[data-pub-republish]').forEach((btn) =>
+    btn.addEventListener('click', () => once(btn, async () => {
+    try {
+      const slot = `pub-republish-${btn.dataset.pubRepublish}`;
+      const data = await jsonOrThrow(await apiPost(
+        `/distribution/pages/${btn.dataset.pubRepublish}/republish`,
+        { expires_in_hours: 168,
+          idempotency_key: intentKey(slot, btn.dataset.pubRepublish) }));
+      intentSettled(slot);
+      if (data.deduplicated) {
+        say(data.detail || 'Already republished — the link from the first answer is still live.');
+      } else {
+        showOnce('[data-pub-result]', 'New published link (old link is dead)', data.url);
+      }
+    } catch (err) { fail(err); }
+    })));
+
+  body.querySelectorAll('[data-pub-diff]').forEach((btn) => btn.addEventListener('click', async () => {
+    const out = body.querySelector('[data-pub-diff-out]');
+    try {
+      const data = await jsonOrThrow(await apiGet(`/distribution/pages/${btn.dataset.pubDiff}/diff`));
+      out.innerHTML = data.source_gone
+        ? `<p class="settings-hint">${escapeHtml(data.detail)}</p>`
+        : (data.changed
+          ? `<p class="settings-hint">Changed since publishing (${data.published_chars} → ${data.current_chars} characters). Republishing replaces the snapshot and kills the old link.</p>
+             <pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(data.diff)}</pre>`
+          : '<p class="settings-hint">No changes since publishing.</p>');
+    } catch (err) { fail(err); }
+  }));
+  body.querySelector('[data-revoke-all]')?.addEventListener('click',
+    (event) => once(event.currentTarget, async () => {
+    if (!await showConfirmDialog({ title: 'Revoke everything?', message: 'Every published page link and embedded chat stops working immediately.', confirmLabel: 'Revoke everything' })) return;
+    try {
+      const data = await jsonOrThrow(await apiPost('/distribution/revoke-all', { pages: true, embeds: true }));
+      say(`Revoked ${data.pages_revoked} ${data.pages_revoked === 1 ? 'page' : 'pages'} and ${data.embeds_revoked} ${data.embeds_revoked === 1 ? 'widget' : 'widgets'}.`);
+      refresh();
+    } catch (err) { fail(err); }
+    }));
+  body.querySelectorAll('[data-emb-usage]').forEach((btn) => btn.addEventListener('click', async () => {
+    try {
+      const data = await jsonOrThrow(await apiGet(`/distribution/embeds/${btn.dataset.embUsage}/usage?days=7`));
+      say(`Last 7 days: ${data.total_messages} messages, about $${data.total_est_cost_usd} estimated.`);
+    } catch (err) { fail(err); }
+  }));
+
+  body.querySelector('[data-emb-create]')?.addEventListener('click',
+    (event) => once(event.currentTarget, async () => {
+    const originsInput = body.querySelector('[data-emb-origins]');
+    if (!originsInput.value.split(',').some((s) => s.trim())) {
+      fail(new Error('List at least one allowed origin, like https://example.com.'));
+      markInvalid(originsInput);
+      return;
+    }
+    try {
+      const embBody = {
+        name: body.querySelector('[data-emb-name]').value.trim() || 'Website chat',
+        pat_id: body.querySelector('[data-emb-token]').value,
+        agent_id: body.querySelector('[data-emb-agent]').value || null,
+        origins: body.querySelector('[data-emb-origins]').value.split(',').map((s) => s.trim()).filter(Boolean),
+        daily_message_limit: Number(body.querySelector('[data-emb-limit]').value) || 100,
+        daily_usd_cap: Number(body.querySelector('[data-emb-cap]').value) || 0,
+      };
+      const data = await jsonOrThrow(await apiPost('/distribution/embeds', {
+        ...embBody,
+        idempotency_key: intentKey('emb-create', JSON.stringify(embBody)),
+      }));
+      intentSettled('emb-create');
+      if (data.deduplicated) {
+        say(data.detail || 'Already created — not created twice. The snippet was shown once.');
+      } else {
+        showOnce('[data-emb-result]', 'Embed snippet for your site', data.snippet);
+        say('Widget created.');
+      }
+    } catch (err) { fail(err); }
+    }));
+  body.querySelectorAll('[data-emb-toggle]').forEach((btn) =>
+    btn.addEventListener('click', () => once(btn, async () => {
+    try {
+      await jsonOrThrow(await apiPut(`/distribution/embeds/${btn.dataset.embToggle}`,
+        { enabled: btn.dataset.enabled !== 'true' }));
+      refresh();
+    } catch (err) { fail(err); }
+    })));
+  body.querySelectorAll('[data-emb-revoke]').forEach((btn) =>
+    btn.addEventListener('click', () => once(btn, async () => {
+    if (!await showConfirmDialog({ title: 'Revoke widget?', message: 'The embedded chat will stop working everywhere immediately.', confirmLabel: 'Revoke widget' })) return;
+    try { await jsonOrThrow(await apiDelete(`/distribution/embeds/${btn.dataset.embRevoke}`)); refresh(); }
+    catch (err) { fail(err); }
+    })));
+
+  body.querySelector('[data-pkg-export]').addEventListener('click',
+    (event) => once(event.currentTarget, async () => {
+    try {
+      const response = await apiPost('/distribution/packages/export', { all: true });
+      if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || 'Export failed');
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url; link.download = 'sangam-package.json'; link.click();
+      URL.revokeObjectURL(url);
+      say('Package exported.');
+    } catch (err) { fail(err); }
+    }));
+  body.querySelector('[data-pkg-import]').addEventListener('change', async (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+    try {
+      const pkg = JSON.parse(await file.text());
+      const data = await jsonOrThrow(await apiPost('/distribution/packages/import', {
+        package: pkg,
+        idempotency_key: intentKey('pkg-import', pkg.checksum || JSON.stringify(pkg)),
+      }));
+      intentSettled('pkg-import');
+      say(data.deduplicated
+        ? 'Already imported — not imported twice.'
+        : `Imported ${plural(data.created.length, 'item')}${data.skipped.length ? `, skipped ${data.skipped.length}` : ''}${data.checksum_verified ? ' (checksum verified)' : ''}.`);
+    } catch (err) { fail(err); } finally {
+      // Re-picking the same file must fire change again.
+      event.target.value = '';
+    }
+  });
+
+  body.querySelector('[data-eval-build]').addEventListener('click',
+    (event) => once(event.currentTarget, async () => {
+    try {
+      const dsName = body.querySelector('[data-eval-name]').value.trim();
+      const data = await jsonOrThrow(await apiPost('/distribution/eval-loop/datasets', {
+        name: dsName,
+        idempotency_key: intentKey('eval-build', dsName),
+      }));
+      intentSettled('eval-build');
+      say(data.deduplicated
+        ? 'Already built — not built twice.'
+        : `Dataset built: ${data.dataset.case_count} cases. Approve it to allow model runs.`);
+      refresh();
+    } catch (err) { fail(err); }
+    }));
+  body.querySelectorAll('[data-eval-approve]').forEach((btn) =>
+    btn.addEventListener('click', () => once(btn, async () => {
+    try { await jsonOrThrow(await apiPost(`/distribution/eval-loop/datasets/${btn.dataset.evalApprove}/approve`, {})); refresh(); }
+    catch (err) { fail(err); }
+    })));
+  body.querySelectorAll('[data-eval-delete]').forEach((btn) =>
+    btn.addEventListener('click', () => once(btn, async () => {
+    if (!await showConfirmDialog({ title: 'Delete dataset?', message: 'Its cases and results are deleted. Your ratings stay.', confirmLabel: 'Delete dataset' })) return;
+    try { await jsonOrThrow(await apiDelete(`/distribution/eval-loop/datasets/${btn.dataset.evalDelete}`)); refresh(); }
+    catch (err) { fail(err); }
+    })));
+  body.querySelectorAll('[data-eval-run]').forEach((btn) =>
+    btn.addEventListener('click', () => once(btn, async () => {
+    const modelsInput = body.querySelector(`[data-eval-models="${btn.dataset.evalRun}"]`);
+    const models = modelsInput.value
+      .split(',').map((s) => s.trim()).filter(Boolean);
+    if (!models.length) {
+      fail(new Error('Enter at least one model ID.'));
+      markInvalid(modelsInput);
+      return;
+    }
+    say('Running evals…');
+    try {
+      const slot = `eval-run-${btn.dataset.evalRun}`;
+      const data = await jsonOrThrow(await apiPost(
+        `/distribution/eval-loop/datasets/${btn.dataset.evalRun}/run`,
+        { models, idempotency_key: intentKey(slot, models.join(',')) }));
+      intentSettled(slot);
+      if (data.deduplicated && data.detail) say(data.detail);
+      body.querySelector('[data-eval-result]').innerHTML = data.summary.map((s) =>
+        `<p class="settings-hint">${escapeHtml(s.model)}: ${s.passes}/${s.runs} passed · avg score ${s.avg_score}</p>`).join('');
+      say('Eval run complete.');
+    } catch (err) { intentSettled(`eval-run-${btn.dataset.evalRun}`, err); fail(err); }
+    })));
+}

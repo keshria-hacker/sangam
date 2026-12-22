@@ -1,0 +1,411 @@
+"""api_routes/everyday_routes.py — P17-CAPABILITY everyday tools.
+
+PDF merge/split/rotate/shrink, JSON/CSV/XML tidy+check, password
+maker, bill splitter (all stateless: processed in memory, never
+stored) and owner-scoped habits. Focus timer and QR are client-side
+in the Calendar page. No AI, no network.
+"""
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, date, datetime, timedelta
+
+from fastapi import Depends, File, Form, HTTPException, Response, UploadFile
+from pydantic import BaseModel, Field, StrictBool
+from sqlalchemy import case, delete, func, select, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..auth import get_current_user
+from ..database import get_db
+from ..everyday import (
+    MAX_PDF_BYTES,
+    EverydayError,
+    Habit,
+    HabitCheckin,
+    format_data,
+    habit_out,
+    make_password,
+    pdf_tool,
+    photo_details,
+    photo_palette,
+    split_expenses,
+)
+from .common import router
+
+
+@router.post("/everyday/pdf")
+async def everyday_pdf(
+        operation: str = Form(...), pages: str = Form(""),
+        angle: int = Form(90),
+        files: list[UploadFile] = File(...),
+        user=Depends(get_current_user)):
+    payload: list[tuple[str, bytes]] = []
+    for upload in files:
+        # Read one byte past the cap so an oversize file is refused
+        # plainly instead of being loaded whole into memory.
+        data = await upload.read(MAX_PDF_BYTES + 1)
+        payload.append((upload.filename or "file.pdf", data))
+    try:
+        out, page_count, size_before = await asyncio.to_thread(
+            pdf_tool, operation, payload, pages, angle)
+    except EverydayError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    names = {"merge": "merged.pdf", "split": "pages.pdf",
+              "rotate": "rotated.pdf", "compress": "smaller.pdf"}
+    return Response(
+        content=out, media_type="application/pdf",
+        headers={
+            "Content-Disposition":
+                f'attachment; filename="{names.get(operation, "result.pdf")}"',
+            "X-Sangam-Pages": str(page_count),
+            "X-Sangam-Size-Before": str(size_before),
+            "X-Sangam-Size-After": str(len(out)),
+            "Cache-Control": "no-store",
+        })
+
+
+class FormatIn(BaseModel):
+    kind: str = Field(max_length=8)
+    action: str = Field(max_length=16)
+    text: str = Field(default="", max_length=2_100_000)
+
+
+@router.post("/everyday/format")
+async def everyday_format(payload: FormatIn,
+                          user=Depends(get_current_user)):
+    return await asyncio.to_thread(
+        format_data, payload.kind, payload.action, payload.text)
+
+
+class PasswordIn(BaseModel):
+    length: int = Field(default=16, ge=1, le=512)
+    lower: StrictBool = True  # FIX50-B
+    upper: StrictBool = True  # FIX50-B
+    digits: StrictBool = True  # FIX50-B
+    symbols: StrictBool = True  # FIX50-B
+    avoid_ambiguous: StrictBool = False  # FIX50-B
+
+
+@router.post("/everyday/password")
+async def everyday_password(payload: PasswordIn,
+                            user=Depends(get_current_user)):
+    try:
+        return make_password(
+            length=payload.length, lower=payload.lower, upper=payload.upper,
+            digits=payload.digits, symbols=payload.symbols,
+            avoid_ambiguous=payload.avoid_ambiguous)
+    except EverydayError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+class SplitIn(BaseModel):
+    people: list = Field(default_factory=list, max_length=60)
+    expenses: list = Field(default_factory=list, max_length=220)
+    currency: str = Field(default="INR", max_length=8)
+
+
+@router.post("/everyday/split")
+async def everyday_split(payload: SplitIn, user=Depends(get_current_user)):
+    try:
+        return split_expenses(payload.people, payload.expenses,
+                              payload.currency)
+    except EverydayError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+# ---------------------------------------------------------------- habits
+class HabitIn(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+
+
+class CheckIn(BaseModel):
+    day: str | None = Field(default=None, max_length=10)
+
+
+async def _owned_habit(db: AsyncSession, habit_id: str, user_id: str) -> Habit:
+    habit = await db.get(Habit, habit_id)
+    if habit is None or habit.user_id != user_id:
+        raise HTTPException(status_code=404, detail="Habit not found")
+    return habit
+
+
+async def _habit_summaries(db: AsyncSession, habit_ids: list[str],
+                           today: date) -> dict:
+    """Per-habit {total, checked_today, last7, streak} from SQL.
+
+    FIX49-D: the list hauled every check-in day ever recorded
+    (20 habits x 3,650 days in the bench: 73,000 rows, ~23 MB
+    peak, 8.6 s on this VM) to compute a count, seven flags and
+    a streak. Counts/flags aggregate in one GROUP BY; the
+    streak is a gaps-and-islands window count anchored at
+    today (or yesterday when today is pending — streak_for's
+    rule), so only one row per habit leaves SQLite. Answers
+    are identical, future-dated legacy rows included in the
+    total only, exactly as the set-based code did.
+    """
+    summaries = {hid: {"total": 0, "checked_today": False,
+                       "last7": [False] * 7, "streak": 0}
+                 for hid in habit_ids}
+    if not habit_ids:
+        return summaries
+    last7_days = [today - timedelta(days=offset)
+                  for offset in range(6, -1, -1)]
+    rows = (await db.execute(select(
+        HabitCheckin.habit_id, func.count(func.distinct(HabitCheckin.day)),
+        *[func.sum(case((HabitCheckin.day == day, 1), else_=0))
+          for day in last7_days]).where(
+        HabitCheckin.habit_id.in_(habit_ids))
+        .group_by(HabitCheckin.habit_id))).all()
+    anchors = {}
+    for row in rows:
+        summary = summaries[row[0]]
+        summary["total"] = int(row[1] or 0)
+        summary["last7"] = [bool(v) for v in row[2:]]
+        summary["checked_today"] = summary["last7"][-1]
+        anchors[row[0]] = today if summary["checked_today"] \
+            else today - timedelta(days=1)
+    if anchors:
+        values = ", ".join(f"(:h{i}, :a{i})" for i in range(len(anchors)))
+        params = {}
+        for i, (hid, anchor) in enumerate(anchors.items()):
+            params[f"h{i}"] = hid
+            params[f"a{i}"] = anchor.isoformat()
+        streaks = (await db.execute(text(
+            f"WITH anchors(habit_id, anchor) AS (VALUES {values}) "
+            "SELECT habit_id, COUNT(*) FROM ("
+            "SELECT habit_id, day, anchor, ROW_NUMBER() OVER ("
+            "PARTITION BY habit_id ORDER BY day DESC) AS rn FROM ("
+            "SELECT DISTINCT c.habit_id AS habit_id, c.day AS day, "
+            "a.anchor AS anchor FROM habit_checkins c "
+            "JOIN anchors a ON a.habit_id = c.habit_id "
+            "WHERE c.day <= a.anchor)) "
+            "WHERE julianday(anchor) - julianday(day) = rn - 1 "
+            "GROUP BY habit_id"), params)).all()
+        for hid, streak in streaks:
+            summaries[hid]["streak"] = int(streak or 0)
+    return summaries
+
+
+def _habit_summary_out(habit, summary: dict) -> dict:
+    return {
+        "id": habit.id, "title": habit.title,
+        "checked_today": summary["checked_today"],
+        "streak": summary["streak"],
+        "total_checkins": summary["total"],
+        "last7": summary["last7"],
+        "created_at": habit.created_at.isoformat() + "Z"
+        if habit.created_at else None,
+    }
+
+
+@router.get("/everyday/habits")
+async def list_habits(db: AsyncSession = Depends(get_db),
+                      user=Depends(get_current_user)):
+    habits = (await db.execute(select(
+        Habit.id, Habit.title, Habit.created_at).where(
+        Habit.user_id == user.id).order_by(Habit.created_at)
+        .limit(100))).all()
+    today = datetime.now(UTC).date()
+    summaries = await _habit_summaries(db, [h.id for h in habits], today)
+    return {"habits": [_habit_summary_out(h, summaries[h.id])
+                       for h in habits]}
+
+
+@router.post("/everyday/habits", status_code=201)
+async def create_habit(payload: HabitIn, db: AsyncSession = Depends(get_db),
+                       user=Depends(get_current_user)):
+    title = " ".join(payload.title.split())[:120]
+    if not title:
+        raise HTTPException(status_code=422, detail="Give the habit a name.")
+    count = len((await db.execute(select(Habit.id).where(
+        Habit.user_id == user.id).limit(101))).scalars().all())
+    if count >= 100:
+        raise HTTPException(
+            status_code=422,
+            detail="That is 100 habits already — delete one first.")
+    habit = Habit(user_id=user.id, title=title)
+    db.add(habit)
+    await db.commit()
+    await db.refresh(habit)
+    return {"habit": habit_out(habit, set(), datetime.now(UTC).date())}
+
+
+@router.post("/everyday/habits/{habit_id}/check")
+async def check_habit(habit_id: str, payload: CheckIn,
+                      db: AsyncSession = Depends(get_db),
+                      user=Depends(get_current_user)):
+    habit = await _owned_habit(db, habit_id, user.id)
+    today = datetime.now(UTC).date()
+    if payload.day:
+        try:
+            day = date.fromisoformat(payload.day)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422, detail="day must look like 2026-12-14") from exc
+        if day > today or day < today - timedelta(days=366):
+            raise HTTPException(
+                status_code=422,
+                detail="You can only tick today or a day in the past year.")
+    else:
+        day = today
+    # FIX17-BACKEND: toggle is read-check-write; two concurrent
+    # taps could both see "none" and both insert, and the loser
+    # died on the (habit_id, day) unique constraint as a 500.
+    # Retry the toggle once against the winner's row instead.
+    for attempt in range(2):
+        existing = (await db.execute(select(HabitCheckin).where(
+            HabitCheckin.habit_id == habit.id,
+            HabitCheckin.day == day))).scalars().first()
+        if existing is not None:
+            await db.delete(existing)  # tapping again un-ticks (mistake-safe)
+        else:
+            db.add(HabitCheckin(habit_id=habit.id, user_id=user.id, day=day))
+        try:
+            await db.commit()
+            break
+        except IntegrityError:
+            await db.rollback()
+            if attempt == 1:
+                raise HTTPException(
+                    status_code=409,
+                    detail="That habit changed while you were tapping "
+                           "it. Try again.") from None
+    summary = (await _habit_summaries(db, [habit.id], today))[habit.id]
+    return {"habit": _habit_summary_out(habit, summary)}
+
+
+@router.delete("/everyday/habits/{habit_id}")
+async def delete_habit(habit_id: str, db: AsyncSession = Depends(get_db),
+                       user=Depends(get_current_user)):
+    habit = await _owned_habit(db, habit_id, user.id)
+    await db.execute(delete(HabitCheckin).where(
+        HabitCheckin.habit_id == habit.id))
+    await db.delete(habit)
+    await db.commit()
+    return {"ok": True}
+
+
+# ------------------------------------------- P18-EVERYDAY depth
+class MoneyIn(BaseModel):
+    action: str = Field(max_length=16)
+    amount: float = 0
+    rate_percent: float = 0
+    months: int = Field(default=12, ge=-1, le=10000)
+    rate: float = 0
+    from_currency: str = Field(default="", max_length=8)
+    to_currency: str = Field(default="", max_length=8)
+
+
+@router.post("/everyday/money")
+async def everyday_money(payload: MoneyIn, user=Depends(get_current_user)):
+    from ..everyday import money_tool
+    try:
+        return money_tool(payload.action, payload.amount,
+                          payload.rate_percent, payload.months,
+                          payload.rate, payload.from_currency,
+                          payload.to_currency)
+    except EverydayError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+class DatesIn(BaseModel):
+    action: str = Field(max_length=16)
+    # P51B20-B: plain dates ("20 December 2026") are longer
+    # than ISO; the 10-char cap refused them before parsing.
+    start: str = Field(default="", max_length=40)
+    end: str = Field(default="", max_length=40)
+    days: int = 0
+    weeks: int = 0
+    months: int = 0
+    years: int = 0
+
+
+@router.post("/everyday/dates")
+async def everyday_dates(payload: DatesIn, user=Depends(get_current_user)):
+    from ..everyday import date_tool
+    try:
+        return date_tool(payload.action, payload.start, payload.end,
+                         payload.days, payload.weeks, payload.months,
+                         payload.years)
+    except EverydayError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+class TextIn(BaseModel):
+    action: str = Field(max_length=16)
+    text: str = Field(default="", max_length=2_100_000)
+    mode: str = Field(default="", max_length=16)
+    # P20-CREATIVE-EVERYDAY: second text for the compare job.
+    other: str = Field(default="", max_length=2_100_000)
+
+
+@router.post("/everyday/text")
+async def everyday_text(payload: TextIn, user=Depends(get_current_user)):
+    from ..everyday import text_tool
+    try:
+        return await asyncio.to_thread(
+            text_tool, payload.action, payload.text, payload.mode,
+            payload.other)
+    except EverydayError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+class ColourIn(BaseModel):
+    colour: str = Field(max_length=40)
+    background: str = Field(default="#ffffff", max_length=40)
+
+
+@router.post("/everyday/colour")
+async def everyday_colour(payload: ColourIn,
+                          user=Depends(get_current_user)):
+    from ..everyday import colour_tool
+    try:
+        return colour_tool(payload.colour, payload.background)
+    except EverydayError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/everyday/image")
+async def everyday_image(
+        file: UploadFile = File(...), format: str = Form("jpg"),
+        max_width: int = Form(0), quality: int = Form(85),
+        target_kb: int = Form(0), job: str = Form("shrink"),
+        user=Depends(get_current_user)):
+    from ..everyday import MAX_IMAGE_BYTES, image_tool
+    data = await file.read(MAX_IMAGE_BYTES + 1)
+    if job == "details":
+        # P22-CREATIVE-EVERYDAY: check before sharing (JSON, presence
+        # only — hidden values are never returned, photo not stored).
+        try:
+            return await asyncio.to_thread(photo_details, data)
+        except EverydayError as exc:
+            raise HTTPException(status_code=422,
+                                detail=str(exc)) from exc
+    if job == "palette":
+        # P21-CREATIVE-EVERYDAY: main colours of the photo (JSON),
+        # same stateless upload; the photo is never stored.
+        try:
+            return await asyncio.to_thread(photo_palette, data)
+        except EverydayError as exc:
+            raise HTTPException(status_code=422,
+                                detail=str(exc)) from exc
+    try:
+        out, mime, info = await asyncio.to_thread(
+            image_tool, data, format, max_width, quality, target_kb)
+    except EverydayError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    ext = {"image/jpeg": "jpg", "image/png": "png",
+           "image/webp": "webp"}[mime]
+    return Response(
+        content=out, media_type=mime,
+        headers={
+            "Content-Disposition":
+                f'attachment; filename="sangam-photo.{ext}"',
+            "X-Sangam-Width": str(info["width"]),
+            "X-Sangam-Height": str(info["height"]),
+            "X-Sangam-Size-Before": str(info["size_before"]),
+            "X-Sangam-Size-After": str(info["size_after"]),
+            "X-Sangam-Under-Target": "1" if info["under_target"] else "0",
+            "Cache-Control": "no-store",
+        })

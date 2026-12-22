@@ -1,0 +1,411 @@
+"""api_routes/calendar_routes.py — calendar core endpoints (P7-8).
+
+Owner-scoped throughout: another account's event/subscription is a
+404, never a leak. ``GET /calendar/events?start&end`` returns expanded
+occurrences in the window; the raw row is ``GET /calendar/events/{id}``.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+from datetime import UTC, datetime, timedelta
+from urllib.parse import urlparse
+
+from fastapi import Depends, HTTPException, Request
+from fastapi.responses import PlainTextResponse
+from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..auth import get_current_user
+from ..calendar_events import (
+    CalendarError,
+    CalendarEvent,
+    CalendarSubscription,
+    encrypt_subscription_url,
+    event_out,
+    export_ics,
+    fire_due_reminders,
+    iso_utc,
+    list_occurrences,
+    next_or_last_occurrence,
+    normalise_event_payload,
+    parse_ics,
+    parse_instant,
+    subscription_out,
+    sync_subscription,
+    upsert_imported_events,
+)
+from ..database import get_db
+from .common import json_body, router
+
+MAX_WINDOW_DAYS = 400
+
+
+def _bad(exc: CalendarError):
+    raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+async def _own_event(db: AsyncSession, user, event_id: str) -> CalendarEvent:
+    ev = await db.get(CalendarEvent, event_id)
+    if ev is None or ev.user_id != user.id:
+        raise HTTPException(status_code=404, detail="That event could not be found.")
+    return ev
+
+
+async def _own_subscription(db, user, sub_id: str) -> CalendarSubscription:
+    sub = await db.get(CalendarSubscription, sub_id)
+    if sub is None or sub.user_id != user.id:
+        raise HTTPException(status_code=404, detail="That calendar link could not be found.")
+    return sub
+
+
+@router.get("/calendar/events")
+async def list_calendar_events(start: str | None = None, end: str | None = None,
+                               q: str | None = None,
+                               limit: int = 50, offset: int = 0,
+                               db: AsyncSession = Depends(get_db),
+                               user=Depends(get_current_user)):
+    """Expanded occurrences overlapping [start, end) (default: next 30d).
+
+    With ``q`` (P12-CAPABILITY): search the owner's events by title,
+    location or description across all time — "when was the dentist?"
+    should not depend on which month is on screen. Upcoming matches
+    come first (soonest first), then past ones (most recent first).
+    Recurring series match once, flagged ``recurring``; since
+    P13-CAPABILITY the shown date is the next occurrence (or the
+    last, when the series has finished), never the series start.
+    """
+    needle = (q or "").strip()
+    if needle:
+        if len(needle) > 200:
+            raise HTTPException(status_code=422,
+                                detail="That search is too long (200 characters at most).")
+        # P15-CAPABILITY: limit/offset page the ordered matches and
+        # total is exact (it used to cap at the 200 fetched rows,
+        # and matches past the first 50 were unreachable).
+        if not 1 <= limit <= 50 or offset < 0:
+            raise HTTPException(
+                status_code=422,
+                detail="Show between 1 and 50 events at a time.")
+        offset = min(offset, 100_000_000)  # FIX30-BACKEND: clamp
+        # P16-LEFTOVERS: the tail past 1,000 matching series used to
+        # be unreachable (fetch capped at 1,000 while total counted
+        # every match). Ordering is by resolved occurrence, so every
+        # match must resolve before paging — fetch lightweight columns
+        # only (never description bodies) for all matches, resolve,
+        # then page. Single-person scale: even 10k series is a small
+        # column scan, and the page the person asked for is exact.
+        match = select(
+            CalendarEvent.id, CalendarEvent.title,
+            CalendarEvent.location, CalendarEvent.all_day,
+            CalendarEvent.color, CalendarEvent.starts_at,
+            CalendarEvent.ends_at, CalendarEvent.timezone,
+            CalendarEvent.recurrence_json).where(
+            CalendarEvent.user_id == user.id,
+            or_(CalendarEvent.title.icontains(needle, autoescape=True),
+                CalendarEvent.location.icontains(needle, autoescape=True),
+                CalendarEvent.description.icontains(needle,
+                                                    autoescape=True)))
+        rows = (await db.execute(match)).all()
+        now_aware = datetime.now(UTC)
+        now = now_aware.replace(tzinfo=None)
+        # P13-CAPABILITY: resolve each match to the occurrence the
+        # person means (next, or last when finished) before ordering,
+        # so a weekly class started last year sorts as upcoming.
+        resolved = []
+        for ev in rows:
+            occ = next_or_last_occurrence(ev, now_aware)
+            if occ is None:
+                continue
+            start = occ[0].replace(tzinfo=None)
+            end = occ[1].replace(tzinfo=None)
+            resolved.append((ev, start, end))
+        # Total counts pageable matches (a series with every date
+        # excepted resolves to nothing and must not inflate it), and
+        # id breaks ties so pages never repeat or skip a match.
+        total = len(resolved)
+        upcoming = sorted((r for r in resolved if r[2] >= now),
+                          key=lambda r: (r[1], r[0].id))
+        past = sorted((r for r in resolved if r[2] < now),
+                      key=lambda r: (r[1], r[0].id), reverse=True)
+        ordered = (upcoming + past)[offset:offset + limit]
+        return {"events": [{
+            "event_id": ev.id, "title": ev.title,
+            "location": ev.location, "all_day": bool(ev.all_day),
+            "color": ev.color,
+            "occurrence_start": iso_utc(start),
+            "occurrence_end": iso_utc(end),
+            "recurring": bool(ev.recurrence_json),
+        } for ev, start, end in ordered], "total": total,
+            "has_more": offset + len(ordered) < total,
+            "search": needle}
+    try:
+        window_start = parse_instant(start) if start else datetime.now(UTC)
+        window_end = (parse_instant(end) if end
+                      else window_start + timedelta(days=30))
+    except CalendarError as exc:
+        _bad(exc)
+    if window_end <= window_start:
+        raise HTTPException(status_code=422, detail="The end date must be after the start date.")
+    if window_end - window_start > timedelta(days=MAX_WINDOW_DAYS):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Choose a span of {MAX_WINDOW_DAYS} days or less.")
+    occurrences = await list_occurrences(db, user.id, window_start, window_end)
+    return {"events": occurrences,
+            "window": {"start": iso_utc(window_start), "end": iso_utc(window_end)}}
+
+
+@router.post("/calendar/events", status_code=201)
+async def create_calendar_event(request: Request,
+                                db: AsyncSession = Depends(get_db),
+                                user=Depends(get_current_user)):
+    payload = await json_body(request)
+    try:
+        values = normalise_event_payload(payload or {})
+    except CalendarError as exc:
+        _bad(exc)
+    ev = CalendarEvent(user_id=user.id, source="manual", **values)
+    db.add(ev)
+    await db.commit()
+    await db.refresh(ev)
+    return event_out(ev)
+
+
+@router.get("/calendar/events/{event_id}")
+async def get_calendar_event(event_id: str, db: AsyncSession = Depends(get_db),
+                             user=Depends(get_current_user)):
+    return event_out(await _own_event(db, user, event_id))
+
+
+@router.put("/calendar/events/{event_id}")
+async def update_calendar_event(event_id: str, request: Request,
+                                db: AsyncSession = Depends(get_db),
+                                user=Depends(get_current_user)):
+    ev = await _own_event(db, user, event_id)
+    payload = await json_body(request)
+    try:
+        values = normalise_event_payload(payload or {}, existing=ev)
+    except CalendarError as exc:
+        _bad(exc)
+    for key, value in values.items():
+        setattr(ev, key, value)
+    await db.commit()
+    await db.refresh(ev)
+    return event_out(ev)
+
+
+@router.delete("/calendar/events/{event_id}")
+async def delete_calendar_event(event_id: str,
+                                db: AsyncSession = Depends(get_db),
+                                user=Depends(get_current_user)):
+    ev = await _own_event(db, user, event_id)
+    # P49-UNDO: the user's own delete journals too (actor=user),
+    # so an accidental delete can be brought back from the undo
+    # list. Same transaction.
+    from ..undo_journal import calendar_snapshot, journal_add
+    entry = await journal_add(
+        db, user.id, action="calendar_delete_event",
+        surface="work.calendar", label=f"Deleted event '{ev.title}'",
+        inverse_kind="calendar_restore",
+        payload={"mode": "recreate", "event": calendar_snapshot(ev)},
+        actor="user")
+    await db.delete(ev)
+    await db.commit()
+    out = {"ok": True, "id": event_id}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
+
+
+@router.post("/calendar/events/{event_id}/exceptions")
+async def add_event_exception(event_id: str, request: Request,
+                              db: AsyncSession = Depends(get_db),
+                              user=Depends(get_current_user)):
+    """Skip one occurrence of a recurring event (adds an exdate)."""
+    ev = await _own_event(db, user, event_id)
+    payload = await json_body(request)
+    if not ev.recurrence_json:
+        raise HTTPException(status_code=422,
+                            detail="Only a repeating event can skip one date.")
+    try:
+        occurrence = iso_utc(parse_instant(payload.get("occurrence_start")))
+    except CalendarError as exc:
+        _bad(exc)
+    from ..calendar_events import _safe_recurrence
+
+    rule = _safe_recurrence(ev.recurrence_json)
+    if rule is None:
+        raise HTTPException(status_code=422,
+                            detail="This event's repeat could not be read. Edit the event and set the repeat again.")
+    exdates = sorted(set(rule.get("exdates") or []) | {occurrence})
+    rule["exdates"] = exdates
+    ev.recurrence_json = json.dumps(rule)
+    await db.commit()
+    return {"ok": True, "id": ev.id, "exdates": exdates}
+
+
+@router.delete("/calendar/events/{event_id}/exceptions")
+async def remove_event_exception(event_id: str, occurrence_start: str,
+                                 db: AsyncSession = Depends(get_db),
+                                 user=Depends(get_current_user)):
+    ev = await _own_event(db, user, event_id)
+    if not ev.recurrence_json:
+        raise HTTPException(status_code=422,
+                            detail="Only a repeating event can skip one date.")
+    try:
+        occurrence = iso_utc(parse_instant(occurrence_start))
+    except CalendarError as exc:
+        _bad(exc)
+    from ..calendar_events import _safe_recurrence
+
+    rule = _safe_recurrence(ev.recurrence_json)
+    if rule is None:
+        raise HTTPException(status_code=422,
+                            detail="This event's repeat could not be read. Edit the event and set the repeat again.")
+    rule["exdates"] = [e for e in rule.get("exdates") or [] if e != occurrence]
+    if not rule["exdates"]:
+        rule.pop("exdates")
+    ev.recurrence_json = json.dumps(rule)
+    await db.commit()
+    return {"ok": True, "id": ev.id, "exdates": rule.get("exdates", [])}
+
+
+@router.get("/calendar/export.ics")
+async def export_calendar(db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    rows = (await db.execute(select(CalendarEvent).where(
+        CalendarEvent.user_id == user.id).order_by(CalendarEvent.starts_at))
+    ).scalars().all()
+    return PlainTextResponse(
+        export_ics(list(rows)), media_type="text/calendar",
+        # FIX7-SEC: owner's calendar — private, never cached.
+        headers={"Content-Disposition": 'attachment; filename="sangam-calendar.ics"',
+                 "Cache-Control": "private, no-store"})
+
+
+@router.post("/calendar/import")
+async def import_calendar(request: Request,
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Import .ics text (JSON ``{ics_text}`` or a raw text/calendar body).
+
+    Dedupes by UID per account: re-importing updates in place.
+    """
+    content_type = request.headers.get("content-type", "")
+    # P12-STRESS: stream with a cap instead of reading an unbounded
+    # body into memory before parse_ics' 5 MB check ever runs. The
+    # JSON wrapper/escaping gets headroom over the 5 MB text limit.
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > 6_000_000:
+            raise HTTPException(
+                status_code=413,
+                detail="That calendar file is too large (5 MB at most).")
+        raw.extend(chunk)
+    if "application/json" in content_type:
+        try:
+            payload = json.loads(bytes(raw)) or {}
+        except (ValueError, RecursionError):
+            raise HTTPException(status_code=422,
+                                detail="That calendar file could not be read. Choose the .ics file again.") from None
+        text = str(payload.get("ics_text") or "") if isinstance(payload, dict) else ""
+    else:
+        text = bytes(raw).decode("utf-8", "replace")
+    if not text.strip():
+        raise HTTPException(status_code=422, detail="Choose a calendar (.ics) file to import.")
+    try:
+        # FIX15-SPEED: up to 5 MB / 2,000 events of pure parsing
+        # (~107 ms measured) off the event loop.
+        parsed = await asyncio.to_thread(parse_ics, text)
+        if not parsed["events"]:
+            raise HTTPException(
+                status_code=422,
+                detail="No usable events were found in that "
+                       "calendar file, so nothing was "
+                       "imported. Choose the .ics file again, "
+                       "or export it again first.")
+        result = await upsert_imported_events(
+            db, user.id, parsed["events"], source="import")
+    except CalendarError as exc:
+        _bad(exc)
+    await db.commit()
+    return {"ok": True, "imported": result["imported"],
+            "updated": result["updated"], "skipped": parsed["skipped"],
+            "unsupported": parsed["unsupported"]}
+
+
+@router.get("/calendar/subscriptions")
+async def list_subscriptions(db: AsyncSession = Depends(get_db),
+                             user=Depends(get_current_user)):
+    # FIX49-D: light list — subscription_out never shows the
+    # encrypted private iCal URL, but the full entity hauled its
+    # ciphertext for every row (100 x 20 KB in the bench: ~2.3 MB
+    # peak for a 15 KB payload). It never leaves SQLite now.
+    # Payload identical; create/sync unchanged.
+    rows = (await db.execute(select(
+        CalendarSubscription.id, CalendarSubscription.name,
+        CalendarSubscription.url_host, CalendarSubscription.enabled,
+        CalendarSubscription.last_synced_at,
+        CalendarSubscription.last_error,
+        CalendarSubscription.created_at).where(
+        CalendarSubscription.user_id == user.id)
+        .order_by(CalendarSubscription.created_at))).all()
+    return {"subscriptions": [subscription_out(s) for s in rows]}
+
+
+@router.post("/calendar/subscriptions", status_code=201)
+async def create_subscription(request: Request,
+                              db: AsyncSession = Depends(get_db),
+                              user=Depends(get_current_user)):
+    payload = await json_body(request)
+    url = str(payload.get("url") or "").strip()
+    if url.lower().startswith("webcal://"):
+        url = "https://" + url[len("webcal://"):]
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise HTTPException(
+            status_code=422,
+            detail="Paste a calendar link that starts with https:// or webcal://.")
+    if parsed.username or parsed.password:
+        raise HTTPException(status_code=422,
+                            detail="That calendar link has a password inside it. Paste the link without a password.")
+    name = str(payload.get("name") or parsed.hostname)[:120]
+    sub = CalendarSubscription(
+        user_id=user.id, name=name,
+        url_encrypted=encrypt_subscription_url(url),
+        url_host=parsed.hostname)
+    db.add(sub)
+    await db.commit()
+    await db.refresh(sub)
+    sync = await sync_subscription(db, sub)
+    return {**subscription_out(sub), "sync": sync}
+
+
+@router.post("/calendar/subscriptions/{sub_id}/sync")
+async def sync_one_subscription(sub_id: str,
+                                db: AsyncSession = Depends(get_db),
+                                user=Depends(get_current_user)):
+    sub = await _own_subscription(db, user, sub_id)
+    result = await sync_subscription(db, sub)
+    return {**subscription_out(sub), "sync": result}
+
+
+@router.delete("/calendar/subscriptions/{sub_id}")
+async def delete_subscription(sub_id: str,
+                              db: AsyncSession = Depends(get_db),
+                              user=Depends(get_current_user)):
+    sub = await _own_subscription(db, user, sub_id)
+    # Its events cascade-delete with the subscription row.
+    await db.delete(sub)
+    await db.commit()
+    return {"ok": True, "id": sub_id}
+
+
+@router.post("/calendar/reminders/run")
+async def run_reminders(db: AsyncSession = Depends(get_db),
+                        user=Depends(get_current_user)):
+    """Fire the caller's due reminders now (the loop does this minutely)."""
+    result = await fire_due_reminders(db, user_id=user.id)
+    await db.commit()
+    return {"ok": True, **result}

@@ -1,0 +1,1280 @@
+"""
+browser_agent.py — Batch 2 browser agent (Python wrapper).
+
+TWO separately-gated modes, never one merged tool:
+- mode="automation": QA / forms / extraction on allowlisted own sites
+  plus public, non-authenticated research pages.
+- mode="security-test": client-side probing of the user's own
+  allowlisted app.
+
+Each mode needs its own approval flag on the security run (see
+security_guardrails.SecurityRun); this wrapper only validates the
+mode string — the route enforces the per-mode flag.
+
+The driver is browser_driver.mjs (Node + playwright-core, isolated
+profile dir under the workspace, never the user's daily profile).
+If Node, the driver file, or the Playwright engine is unavailable,
+run_actions raises BrowserDriverUnavailable and the route returns
+503 — it never fabricates results. Tests inject ``driver_runner``
+and never launch a real browser.
+
+P3-17: a `type` action may carry a ``secret`` name — the value is
+typed by the driver but recorded only as ``<secret:name>`` (traces,
+checkpoints, audit rows, UI); paused sessions store redacted actions
+and the real values live in an in-process vault for resume. An
+``execution_mode="ultrafast"`` run addresses elements by
+accessibility-tree role+name (``a11y`` refs) instead of selectors,
+plus an ``a11y_snapshot`` action.
+"""
+from __future__ import annotations
+
+import ipaddress
+import json
+import re
+import shutil
+import subprocess
+import threading
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Callable
+from .python_child import no_window_kwargs
+
+MODES = ("automation", "security-test")
+# SG-0652: "download" is a validated action shape ({action, url}) but
+# is NEVER forwarded to the driver — the route handles downloads
+# server-side via security_guardrails.fetch_download. run_browser_actions
+# raises if one ever reaches it (defence in depth).
+# SG-0650/SG-0657: "submit" submits a form / completes a purchase /
+# sends a message ({selector, purpose}); it is a consequential action
+# that needs a matching review (see D-BR-1/D-BR-2) and the driver
+# executes it as a click on the selector plus the scope re-check.
+ACTIONS = ("navigate", "click", "type", "extract", "screenshot", "download", "submit",
+            # P3-17: accessibility-tree snapshot for ultrafast mode.
+            "a11y_snapshot")
+SUBMIT_PURPOSES = ("form", "purchase", "message")
+
+# P3-17: execution modes for the browser tool. "selector" is the
+# original CSS-selector addressing; "ultrafast" addresses elements by
+# accessibility-tree role+name (``a11y`` refs) instead of selectors.
+EXECUTION_MODES = ("selector", "ultrafast")
+
+# P3-17: secret names for the `secret` key on `type` actions
+# (browser-use `sensitive_data` pattern, idea-level only). The marker
+# is what every trace / checkpoint / audit row / UI surface records;
+# the real value is typed by the driver and never recorded.
+SECRET_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+SECRET_VALUE_MIN_LEN = 4  # shorter values are not scrubbed from
+# extracted text (a 1-3 char "secret" would scrub ordinary words)
+
+DRIVER_TIMEOUT_SECONDS = 120.0
+
+# SG-0654: in-process live registry for browser runs in flight.
+# Keyed by run_id -> {"mode", "started_at" (ISO UTC)}. The driver is
+# synchronous with no per-action progress channel, so this is the whole
+# live signal: an in-flight flag plus mode and start time. It is
+# in-process only and does not survive a restart or span workers;
+# screenshots on disk (listed by the live route) are the durable part.
+_BROWSER_LIVE: dict[str, dict[str, str]] = {}
+_BROWSER_LIVE_LOCK = threading.Lock()
+
+# FIX16-SPEED: every browser registry below is keyed by run id and
+# was unbounded — an abandoned pause/review/cancel (or a flood of
+# distinct run ids) kept its entry, and for paused sessions its
+# secret vault entry, for the process life. All stores now cap at
+# 512, evicting oldest first; evicting a paused session also drops
+# its secrets (and vice versa) so no secret outlives its session.
+_BROWSER_REGISTRY_MAX = 512
+
+
+def _bounded_browser_put(store: dict, key: str, value,
+                         paired: dict | None = None) -> None:
+    """Insert under _BROWSER_LIVE_LOCK (caller holds it), bounded."""
+    store.pop(key, None)
+    while len(store) >= _BROWSER_REGISTRY_MAX:
+        evicted = next(iter(store))
+        store.pop(evicted, None)
+        if paired is not None:
+            paired.pop(evicted, None)
+    store[key] = value
+
+
+def _bounded_browser_add(store: set, key: str) -> None:
+    """Add under _BROWSER_LIVE_LOCK (caller holds it), bounded."""
+    if key not in store:
+        while len(store) >= _BROWSER_REGISTRY_MAX:
+            store.discard(next(iter(store)))
+    store.add(key)
+
+# SG-0655: cancel registry, kept next to _BROWSER_LIVE under the same
+# lock so the route / live endpoint see cancel_requested atomically
+# with the in-flight flag. Same limits as the live registry:
+# in-process only, does not survive a restart or span workers. The
+# on-disk marker (cancel.requested under the run's profile dir) is the
+# second home for the flag — it is what the Node driver polls, since
+# the driver cannot see this process's memory. "Cancelled" describes
+# the browser INVOCATION, never the run: run.status is untouched
+# (a run is already terminal SUCCEEDED before browsing starts).
+_BROWSER_CANCEL: set[str] = set()
+CANCEL_MARKER_NAME = "cancel.requested"
+
+
+def request_browser_cancel(run_id: str) -> None:
+    """Record a cancel request for an in-flight browser run (SG-0655)."""
+    with _BROWSER_LIVE_LOCK:
+        _bounded_browser_add(_BROWSER_CANCEL, run_id)
+
+
+def is_browser_cancel_requested(run_id: str) -> bool:
+    """True when a cancel has been requested and not yet cleared."""
+    with _BROWSER_LIVE_LOCK:
+        return run_id in _BROWSER_CANCEL
+
+
+def clear_browser_cancel(run_id: str) -> None:
+    """Clear a run's cancel request (SG-0655). No-op when absent."""
+    with _BROWSER_LIVE_LOCK:
+        _BROWSER_CANCEL.discard(run_id)
+
+
+# ------------------------------------------------- SG-0655 (D-BR2-4) pause
+# Pause mirrors cancel exactly: an in-process flag (the route's view)
+# plus an on-disk marker (<profile_root>/<run.id>/pause.requested)
+# that the Node driver polls at the top of each action iteration.
+# Pause means stop-after-current-action HOLDING state — unlike cancel,
+# the remaining actions are kept in a paused session (below) so a
+# later resume continues the same plan in the same profile dir.
+# Cancel wins when both are set (the driver checks cancel first).
+_BROWSER_PAUSE: set[str] = set()
+PAUSE_MARKER_NAME = "pause.requested"
+
+
+def request_browser_pause(run_id: str) -> None:
+    """Record a pause request for an in-flight browser run (SG-0655)."""
+    with _BROWSER_LIVE_LOCK:
+        _bounded_browser_add(_BROWSER_PAUSE, run_id)
+
+
+def is_browser_pause_requested(run_id: str) -> bool:
+    """True when a pause has been requested and not yet cleared."""
+    with _BROWSER_LIVE_LOCK:
+        return run_id in _BROWSER_PAUSE
+
+
+def clear_browser_pause(run_id: str) -> None:
+    """Clear a run's pause request (SG-0655). No-op when absent."""
+    with _BROWSER_LIVE_LOCK:
+        _BROWSER_PAUSE.discard(run_id)
+
+
+def pause_marker_path(profile_dir: str | Path) -> Path:
+    """On-disk pause marker for a run's profile dir (SG-0655)."""
+    return Path(profile_dir) / PAUSE_MARKER_NAME
+
+
+def create_pause_marker(profile_dir: str | Path) -> Path:
+    """Create the on-disk pause marker the driver polls (SG-0655)."""
+    profile = Path(profile_dir)
+    profile.mkdir(parents=True, exist_ok=True)
+    marker = pause_marker_path(profile)
+    marker.touch(exist_ok=True)
+    return marker
+
+
+def pause_marker_exists(profile_dir: str | Path) -> bool:
+    """True when the on-disk pause marker exists (SG-0655)."""
+    try:
+        return pause_marker_path(profile_dir).is_file()
+    except OSError:
+        return False
+
+
+def clear_pause_marker(profile_dir: str | Path) -> None:
+    """Remove the on-disk pause marker, if present (SG-0655)."""
+    try:
+        pause_marker_path(profile_dir).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+# Paused sessions (SG-0655, D-BR2-4): the remaining validated actions
+# of a paused invocation, keyed by run id under the same lock as the
+# live/cancel/pause registries. Shape: {"mode", "remaining_actions"
+# (validated clean action dicts), "patterns" (allowlist at pause
+# time), "completed", "total"}. Same durability limit as the other
+# registries: in-process only, lost on restart — the durable record
+# of a pause is the `browser.paused` audit row. A paused run is
+# resumed or abandoned; a new browser POST on the same run does NOT
+# resume it (it starts a fresh list, like the cancel contract).
+_BROWSER_PAUSED: dict[str, dict] = {}
+
+
+def store_browser_paused(run_id: str, session: dict) -> None:
+    """Store a paused session for a run (SG-0655). Overwrites any
+    previous paused session for the run (only one pause can be
+    outstanding — resume consumes it).
+
+    P3-17: remaining actions are stored REDACTED — a `type` action
+    carrying a `secret` keeps only the `<secret:name>` marker here
+    (see `redact_actions`); the real value lives in the in-process
+    secret vault (`store_browser_secrets`) and is rehydrated on
+    resume. A paused session must never be the place a secret value
+    is recorded.
+    """
+    with _BROWSER_LIVE_LOCK:
+        stored: dict = {
+            "mode": session.get("mode", ""),
+            "remaining_actions": redact_actions(
+                session.get("remaining_actions", [])),
+            "patterns": list(session.get("patterns", [])),
+            "completed": int(session.get("completed", 0)),
+            "total": int(session.get("total", 0)),
+        }
+        # P3-17: carried only when the caller supplies it (older
+        # callers / tests store sessions without it; resume defaults
+        # a missing mode to "selector").
+        if "execution_mode" in session:
+            stored["execution_mode"] = session.get("execution_mode")
+        _bounded_browser_put(_BROWSER_PAUSED, run_id, stored,
+                             paired=_BROWSER_SECRETS)
+
+
+def get_browser_paused(run_id: str) -> dict | None:
+    """Copy of a run's paused session, or None (SG-0655)."""
+    with _BROWSER_LIVE_LOCK:
+        entry = _BROWSER_PAUSED.get(run_id)
+        if entry is None:
+            return None
+        return {**entry,
+                "remaining_actions": [dict(a) for a in entry["remaining_actions"]],
+                "patterns": list(entry["patterns"])}
+
+
+# ------------------------------------------------- P3-17 secrets vault
+# In-process secret values for paused browser runs, keyed by run id:
+# {name: value}. The paused SESSION (above) stores only
+# `<secret:name>` markers; this vault is the only home for the real
+# values, so a resume can still type them. Same durability limit as
+# the paused session: in-process only, lost on restart — a resume
+# after a restart finds the vault empty and fails cleanly (409)
+# instead of typing the marker. Cleared when the session is
+# consumed, abandoned, or superseded (the route owns that).
+_BROWSER_SECRETS: dict[str, dict[str, str]] = {}
+
+
+def store_browser_secrets(run_id: str, secrets: list[dict]) -> None:
+    """Store a run's secret values (name -> value) for a later resume.
+
+    No-op when the list is empty. Values are keyed by secret name;
+    a later list for the same run replaces the earlier one.
+    """
+    if not secrets:
+        return
+    with _BROWSER_LIVE_LOCK:
+        _bounded_browser_put(_BROWSER_SECRETS, run_id, {
+            str(s["name"]): str(s["value"]) for s in secrets
+            if isinstance(s, dict) and s.get("name") and s.get("value")},
+            paired=_BROWSER_PAUSED)
+
+
+def get_browser_secrets(run_id: str) -> dict[str, str]:
+    """Copy of a run's stored secret values, or {} when none."""
+    with _BROWSER_LIVE_LOCK:
+        return dict(_BROWSER_SECRETS.get(run_id, {}))
+
+
+def clear_browser_secrets(run_id: str) -> None:
+    """Clear a run's stored secret values. No-op when absent."""
+    with _BROWSER_LIVE_LOCK:
+        _BROWSER_SECRETS.pop(run_id, None)
+
+
+def secret_marker(name: str) -> str:
+    """The recorded form of a secret: `<secret:name>`."""
+    return f"<secret:{name}>"
+
+
+def extract_secrets(actions: list[dict] | None) -> list[dict]:
+    """The (name, value) secrets in an action list.
+
+    Only well-shaped `type` actions with a valid `secret` name and a
+    string `text` count; malformed entries are ignored here (the
+    driver validation rejects them before anything runs). The
+    returned values are the real secrets — callers must never log,
+    audit, or return them; they exist so the wrapper/route can scrub
+    them out of results and so the route can vault them for resume.
+    """
+    secrets: list[dict] = []
+    for action in actions or []:
+        if not isinstance(action, dict):
+            continue
+        if action.get("action") != "type":
+            continue
+        name = action.get("secret")
+        text = action.get("text")
+        if (isinstance(name, str) and SECRET_NAME_RE.fullmatch(name)
+                and isinstance(text, str) and text):
+            secrets.append({"name": name, "value": text})
+    return secrets
+
+
+def redact_actions(actions: list[dict] | None) -> list[dict]:
+    """Copy of an action list with secret values replaced by markers.
+
+    Used for every stored checkpoint of actions (paused sessions):
+    the marker keeps the plan readable (which secret goes where)
+    without recording the value. Non-secret actions pass through
+    unchanged (copied, so the caller cannot mutate the stored list
+    through the original).
+    """
+    out: list[dict] = []
+    for action in actions or []:
+        if not isinstance(action, dict):
+            continue
+        copied = dict(action)
+        if (copied.get("action") == "type"
+                and isinstance(copied.get("secret"), str)
+                and SECRET_NAME_RE.fullmatch(copied["secret"])
+                and isinstance(copied.get("text"), str)):
+            copied["text"] = secret_marker(copied["secret"])
+        out.append(copied)
+    return out
+
+
+def rehydrate_actions(actions: list[dict] | None,
+                      secrets: dict[str, str]) -> list[dict]:
+    """Restore real secret values into redacted actions for execution.
+
+    The inverse of `redact_actions`: a `type` action whose text is
+    exactly `<secret:name>` gets the vault value for that name. An
+    action whose secret is NOT in the vault is returned with a
+    ``_secret_missing`` marker key (never the marker text itself) so
+    the caller can fail cleanly instead of typing `<secret:name>`
+    into the page.
+    """
+    out: list[dict] = []
+    for action in actions or []:
+        if not isinstance(action, dict):
+            continue
+        copied = dict(action)
+        if (copied.get("action") == "type"
+                and isinstance(copied.get("secret"), str)
+                and copied.get("text") == secret_marker(copied["secret"])):
+            value = secrets.get(copied["secret"])
+            if value is None:
+                copied["_secret_missing"] = copied["secret"]
+            else:
+                copied["text"] = value
+        out.append(copied)
+    return out
+
+
+def redact_secrets_from_results(results: list[dict] | None,
+                                secrets: list[dict] | None) -> list[dict]:
+    """Scrub secret values out of driver results (deep copy).
+
+    Every string field of every result has each secret value (length
+    >= 4) replaced by its `<secret:name>` marker. This covers the
+    case the driver cannot see: an `extract` that echoes a typed
+    value back from the page. Values shorter than 4 chars are not
+    scrubbed from page text (a 1-3 char value would scrub ordinary
+    words) — such values are still never recorded by the driver
+    itself, which records no typed text at all.
+    """
+    if not results:
+        return []
+    scrub: list[tuple[str, str]] = [
+        (str(s["value"]), secret_marker(str(s["name"])))
+        for s in (secrets or [])
+        if isinstance(s, dict) and s.get("value")
+        and len(str(s["value"])) >= SECRET_VALUE_MIN_LEN]
+    if not scrub:
+        return [dict(r) if isinstance(r, dict) else r for r in results]
+
+    def _scrub(value):
+        if isinstance(value, str):
+            for real, marker in scrub:
+                if real in value:
+                    value = value.replace(real, marker)
+            return value
+        if isinstance(value, dict):
+            return {k: _scrub(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [_scrub(v) for v in value]
+        return value
+
+    out: list[dict] = []
+    for result in results:
+        if not isinstance(result, dict):
+            out.append(result)
+            continue
+        out.append({k: _scrub(v) for k, v in result.items()})
+    return out
+
+
+def _action_target(action: dict) -> str:
+    """Display form of an action's target: the selector, or
+    `role/name` for an ultrafast (P3-17) a11y-addressed action."""
+    selector = action.get("selector")
+    if isinstance(selector, str) and selector:
+        return selector
+    a11y = action.get("a11y")
+    if isinstance(a11y, dict):
+        return f"{a11y.get('role') or '?'}/{a11y.get('name') or '?'}"
+    return ""
+
+
+def clear_browser_paused(run_id: str) -> None:
+    """Clear a run's paused session (SG-0655). No-op when absent."""
+    with _BROWSER_LIVE_LOCK:
+        _BROWSER_PAUSED.pop(run_id, None)
+
+
+def cancel_marker_path(profile_dir: str | Path) -> Path:
+    """On-disk cancel marker for a run's profile dir (SG-0655)."""
+    return Path(profile_dir) / CANCEL_MARKER_NAME
+
+
+def create_cancel_marker(profile_dir: str | Path) -> Path:
+    """Create the on-disk cancel marker the driver polls (SG-0655)."""
+    profile = Path(profile_dir)
+    profile.mkdir(parents=True, exist_ok=True)
+    marker = cancel_marker_path(profile)
+    marker.touch(exist_ok=True)
+    return marker
+
+
+def cancel_marker_exists(profile_dir: str | Path) -> bool:
+    """True when the on-disk cancel marker exists (SG-0655)."""
+    try:
+        return cancel_marker_path(profile_dir).is_file()
+    except OSError:
+        return False
+
+
+def clear_cancel_marker(profile_dir: str | Path) -> None:
+    """Remove the on-disk cancel marker, if present (SG-0655)."""
+    try:
+        cancel_marker_path(profile_dir).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def set_browser_live(run_id: str, mode: str) -> None:
+    """Mark a browser run in flight (SG-0654)."""
+    with _BROWSER_LIVE_LOCK:
+        _bounded_browser_put(_BROWSER_LIVE, run_id, {
+            "mode": mode,
+            "started_at": datetime.now(UTC).isoformat(),
+        })
+
+
+def clear_browser_live(run_id: str) -> None:
+    """Clear a browser run's in-flight flag (SG-0654)."""
+    with _BROWSER_LIVE_LOCK:
+        _BROWSER_LIVE.pop(run_id, None)
+
+
+def get_browser_live(run_id: str) -> dict[str, str] | None:
+    """Copy of the in-flight entry for a run, or None (SG-0654)."""
+    with _BROWSER_LIVE_LOCK:
+        entry = _BROWSER_LIVE.get(run_id)
+        return dict(entry) if entry is not None else None
+
+
+def list_browser_live() -> dict[str, dict[str, str]]:
+    """Copy of the whole in-flight registry (SG-0654)."""
+    with _BROWSER_LIVE_LOCK:
+        return {run_id: dict(entry) for run_id, entry in _BROWSER_LIVE.items()}
+
+
+# ------------------------------------------------- SG-0650 / SG-0657 review
+# Review-then-confirm for consequential actions (D-BR-1/D-BR-2). The
+# review endpoint stores only the plan hash + review id + expiry —
+# never a filled value — keyed by run id under the same lock as the
+# live/cancel registries. Same durability limit: in-process only, does
+# not survive a restart (a restart just means re-reviewing).
+_BROWSER_REVIEWS: dict[str, dict[str, str]] = {}
+REVIEW_TTL_SECONDS = 900  # 15 minutes; a stale review is not confirmable
+REVIEW_ID_PREFIX = "brv-"
+
+# SG-0657: selector patterns that make a bare `click` consequential
+# (D-BR-1). Substring match on the selector, case-insensitive. A
+# consequential control whose selector matches none of these (e.g.
+# `#btn-7` for a buy button) is NOT gated — the recorded boundary; its
+# selector is still in the `browser.<mode>` audit row. `send` is
+# deliberately broad (fail-closed: a "Send" that only opens a dialog
+# costs one review round-trip, not a bypass).
+_CONSEQUENTIAL_CLICK_PATTERNS: tuple[tuple[str, str], ...] = (
+    ("type=submit", "form"), ("submit", "form"),
+    ("checkout", "purchase"), ("place-order", "purchase"),
+    ("place_order", "purchase"), ("buy-now", "purchase"),
+    ("buy_now", "purchase"), ("purchase", "purchase"),
+    ("pay-now", "purchase"), ("pay_now", "purchase"),
+    ("send-message", "message"), ("send_message", "message"),
+    ("sendmessage", "message"), ("send", "message"),
+)
+_PASSWORD_SELECTOR_TOKENS = ("password", "pass", "pwd")
+
+
+def consequential_action(action: dict) -> dict | None:
+    """D-BR-1: the consequential reading of one action, or None.
+
+    `submit` actions are always consequential (purpose from the
+    action, default "form"); a `click` is consequential only when its
+    selector matches a pinned pattern (purpose inferred from it).
+    P3-17: an ultrafast (a11y-addressed) action has no selector, so
+    the same patterns are matched against the accessible NAME
+    instead — an a11y "Buy now" button is gated like a `#buy-now`
+    selector. The returned dict carries the `a11y` ref when the
+    action has one (and `selector` is None then); callers must not
+    assume a selector is present.
+    """
+    if not isinstance(action, dict):
+        return None
+    kind = action.get("action")
+    a11y = action.get("a11y") if isinstance(action.get("a11y"), dict) else None
+    if kind == "submit":
+        purpose = action.get("purpose") or "form"
+        hit = {"action": "submit", "selector": action.get("selector"),
+               "purpose": purpose if purpose in SUBMIT_PURPOSES else "form"}
+        if a11y is not None:
+            hit["a11y"] = a11y
+        return hit
+    if kind == "click":
+        selector = str(action.get("selector") or "")
+        lowered = selector.lower()
+        # P3-17: an a11y name has spaces where a selector has hyphens
+        # ("Buy now" vs "#buy-now"), so the patterns are matched
+        # against the raw name AND its hyphen/underscore-normalised
+        # forms — otherwise no a11y click would ever be gated.
+        candidates = [lowered]
+        if not lowered and a11y is not None:
+            lowered = str(a11y.get("name") or "").lower()
+            candidates = [lowered, lowered.replace(" ", "-"),
+                          lowered.replace(" ", "_")]
+        for pattern, purpose in _CONSEQUENTIAL_CLICK_PATTERNS:
+            if any(pattern in candidate for candidate in candidates):
+                hit = {"action": "click", "selector": selector or None,
+                       "purpose": purpose}
+                if a11y is not None:
+                    hit["a11y"] = a11y
+                return hit
+    return None
+
+
+def plan_hash_for_actions(actions: list[dict]) -> str:
+    """D-BR-2: hash of the submission plan — every `type` action
+    (selector + value) and every consequential action (kind + selector
+    + purpose), in list order. Navigate / ordinary-click / screenshot /
+    extract actions do not affect what gets submitted and are excluded
+    (adding a screenshot does not invalidate a review). P3-17: the
+    a11y ref is part of the entry when the action has one, so two
+    different ultrafast targets never hash alike; the entry key is
+    only present then, so hashes of selector-addressed plans are
+    unchanged."""
+    import hashlib
+
+    entries: list[dict] = []
+    for action in actions or []:
+        if not isinstance(action, dict):
+            continue
+        if action.get("action") == "type":
+            entry = {"action": "type",
+                     "selector": action.get("selector"),
+                     "text": action.get("text")}
+            if isinstance(action.get("a11y"), dict):
+                entry["a11y"] = action["a11y"]
+            entries.append(entry)
+        else:
+            hit = consequential_action(action)
+            if hit is not None:
+                entries.append(hit)
+    canonical = json.dumps(entries, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def build_fill_plan(actions: list[dict]) -> dict:
+    """D-BR-2: the user-facing fill plan for a review — what the user
+    sees before anything is submitted. `type` values are shown except
+    for password-like selectors (contains password/pass/pwd), whose
+    value is redacted to None; consequential actions are listed with
+    their purpose. No execution happens here. P3-17: a `type` action
+    carrying a `secret` name shows `<secret:name>` (redacted: true)
+    instead of the value — the secret is named, never shown. An a11y
+    (ultrafast) fill carries the `a11y` ref alongside the (null)
+    selector, and a11y clicks are listed by role/name."""
+    import hashlib
+
+    fills: list[dict] = []
+    consequential: list[dict] = []
+    navigates: list[str] = []
+    clicks: list[str] = []
+    for action in actions or []:
+        if not isinstance(action, dict):
+            continue
+        kind = action.get("action")
+        if kind == "type":
+            selector = str(action.get("selector") or "")
+            lowered = selector.lower()
+            redacted = any(tok in lowered for tok in _PASSWORD_SELECTOR_TOKENS)
+            secret = action.get("secret")
+            fill: dict = {"selector": selector or None,
+                          "value": None if redacted else action.get("text"),
+                          "redacted": redacted}
+            if isinstance(secret, str) and SECRET_NAME_RE.fullmatch(secret):
+                # A named secret wins over the password-field rule:
+                # the value is hidden either way, but the marker names
+                # WHICH secret will be typed.
+                fill["value"] = secret_marker(secret)
+                fill["redacted"] = True
+                fill["secret"] = secret
+            if isinstance(action.get("a11y"), dict):
+                fill["a11y"] = action["a11y"]
+            fills.append(fill)
+        elif kind == "navigate" and action.get("url"):
+            navigates.append(str(action.get("url")))
+        elif kind == "click":
+            hit = consequential_action(action)
+            if hit is not None:
+                consequential.append(hit)
+            else:
+                clicks.append(_action_target(action))
+        elif kind == "submit":
+            consequential.append(consequential_action(action))
+    plan_hash = plan_hash_for_actions(actions)
+    review_id = REVIEW_ID_PREFIX + hashlib.sha256(
+        (plan_hash + datetime.now(UTC).isoformat()).encode("utf-8")
+    ).hexdigest()[:12]
+    return {"review_id": review_id, "plan_hash": plan_hash,
+            "fills": fills, "consequential": consequential,
+            "navigates": navigates, "clicks": clicks}
+
+
+def _review_expired(entry: dict, now: datetime) -> bool:
+    try:
+        return now >= datetime.fromisoformat(entry["expires_at"])
+    except (KeyError, ValueError, TypeError):
+        return True
+
+
+def store_browser_review(run_id: str, review_id: str, plan_hash: str) -> None:
+    """Store a review for a run (hash only, never filled values)."""
+    expires = (datetime.now(UTC).timestamp() + REVIEW_TTL_SECONDS)
+    with _BROWSER_LIVE_LOCK:
+        # Prune expired reviews on store too (was read-only: an
+        # abandoned review stayed forever if never re-read).
+        now = datetime.now(UTC)
+        for stale in [k for k, v in _BROWSER_REVIEWS.items()
+                      if _review_expired(v, now)]:
+            _BROWSER_REVIEWS.pop(stale, None)
+        _bounded_browser_put(_BROWSER_REVIEWS, run_id, {
+            "review_id": review_id, "plan_hash": plan_hash,
+            "expires_at": datetime.fromtimestamp(expires, UTC).isoformat(),
+        })
+
+
+def get_browser_review(run_id: str) -> dict[str, str] | None:
+    """Copy of a run's stored review, or None when absent/expired
+    (an expired entry is deleted on read)."""
+    with _BROWSER_LIVE_LOCK:
+        entry = _BROWSER_REVIEWS.get(run_id)
+        if entry is None:
+            return None
+        try:
+            expires = datetime.fromisoformat(entry["expires_at"])
+        except (KeyError, ValueError):
+            _BROWSER_REVIEWS.pop(run_id, None)
+            return None
+        if datetime.now(UTC) >= expires:
+            _BROWSER_REVIEWS.pop(run_id, None)
+            return None
+        return dict(entry)
+
+
+def clear_browser_review(run_id: str) -> None:
+    """Clear a run's stored review. No-op when absent."""
+    with _BROWSER_LIVE_LOCK:
+        _BROWSER_REVIEWS.pop(run_id, None)
+
+
+# ------------------------------------------------- SG-0654 driver progress
+# D-BR-4: the driver writes browser.progress.json into the run profile
+# after each action (never typed/extracted text or field values). The
+# live endpoint reads it through this helper, which whitelists the
+# fields it copies — a file carrying anything else (e.g. a `text` key)
+# never has it echoed into a response.
+
+PROGRESS_FILENAME = "browser.progress.json"
+_PROGRESS_FIELDS: dict[str, type] = {
+    "action_index": int, "action": str, "selector": str, "url": str,
+    "completed": int, "total": int, "updated_at": str,
+}
+
+
+def browser_progress_path(profile_dir: str | Path) -> Path:
+    """On-disk progress file for a run's profile dir (SG-0654)."""
+    return Path(profile_dir) / PROGRESS_FILENAME
+
+
+def clear_browser_progress(profile_dir: str | Path) -> None:
+    """Remove a run's stale progress file, if present (SG-0654). No-op
+    when absent; never raises — a stale file must never block a run."""
+    try:
+        browser_progress_path(profile_dir).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def read_browser_progress(profile_dir: str | Path) -> dict | None:
+    """Whitelisted copy of a run's driver progress file, or None when
+    absent, unparsable, or not an object. Never raises."""
+    try:
+        raw = browser_progress_path(profile_dir).read_text(encoding="utf-8")
+        parsed = json.loads(raw)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    out: dict = {}
+    for key, kind in _PROGRESS_FIELDS.items():
+        value = parsed.get(key)
+        if value is None:
+            continue
+        if kind is int:
+            if isinstance(value, bool) or not isinstance(value, int):
+                continue
+        elif not isinstance(value, str):
+            continue
+        out[key] = value
+    return out or None
+
+# SG-0656: access-barrier detection is detection-only. It never bypasses
+# a barrier, never retries past one, and never echoes typed text,
+# password-field values, or full page text — evidence is a matched
+# signal phrase, a page title, or a URL only, capped at 200 chars.
+_EVIDENCE_MAX_CHARS = 200
+# URL path/query tokens that mark a redirect to a gate (matched as whole
+# tokens, so "/author/" or "?q=authentication" do not fire).
+_URL_BARRIER_TOKENS = {
+    "login": "login", "signin": "login", "sign-in": "login",
+    "auth": "login", "captcha": "captcha", "challenge": "captcha",
+}
+_CAPTCHA_MARKERS = ("recaptcha", "hcaptcha", "captcha",
+                    "verify you are human", "verify you're human",
+                    "i'm not a robot")
+_DENIED_MARKERS = ("access denied", "403 forbidden", "forbidden")
+_TIMEOUT_MARKERS = ("timeout", "timed out")
+
+
+from .security_guardrails import validate_download_url
+
+
+class BrowserDriverUnavailable(RuntimeError):
+    """Node, the driver script, or the Playwright engine is missing."""
+
+
+class BrowserActionError(ValueError):
+    """An action list failed validation before anything ran."""
+
+
+def _validate_a11y_ref(value: object, index: int) -> dict:
+    """Validate one ultrafast (P3-17) a11y ref: {role, name, exact?}.
+
+    Returns the cleaned ref. ``role`` is a non-empty string (Playwright
+    validates it against the ARIA roles when the driver resolves it);
+    ``name`` is a string of 1..512 chars; ``exact`` is a bool when
+    present. Anything else is a validation error, never silently
+    treated as a selector.
+    """
+    if not isinstance(value, dict):
+        raise BrowserActionError(f"action {index}: a11y must be an object")
+    role = value.get("role")
+    name = value.get("name")
+    if not isinstance(role, str) or not role.strip() or len(role) > 128:
+        raise BrowserActionError(
+            f"action {index}: a11y.role must be a non-empty string")
+    if not isinstance(name, str) or not name.strip() or len(name) > 512:
+        raise BrowserActionError(
+            f"action {index}: a11y.name must be a non-empty string")
+    clean: dict = {"role": role.strip(), "name": name}
+    if "exact" in value:
+        if not isinstance(value.get("exact"), bool):
+            raise BrowserActionError(
+                f"action {index}: a11y.exact must be a boolean")
+        clean["exact"] = value["exact"]
+    return clean
+
+
+def validate_actions(actions: object, patterns: list[str] | None = None,
+                     execution_mode: str = "selector") -> list[dict]:
+    """Validate an action list. Raises BrowserActionError on bad input.
+
+    When ``patterns`` (the user's allowlist) is given, every navigate
+    and download URL is also validated against it via
+    validate_download_url — scheme, credentials, host, scope — so a
+    bad URL fails before anything runs. The route is the authoritative
+    gate and always passes patterns; direct callers without patterns
+    get shape validation only.
+
+    P3-17: ``execution_mode`` is "selector" (default) or "ultrafast".
+    In ultrafast mode a click/type/submit may carry an ``a11y`` ref
+    ({role, name, exact?}) INSTEAD of a selector; an action carrying
+    BOTH is ambiguous and rejected. In selector mode an ``a11y`` key
+    is stripped as an unknown key. A `type` action may carry a
+    ``secret`` name (``[A-Za-z0-9][A-Za-z0-9_-]{0,63}``) — the value
+    is typed by the driver but recorded only as `<secret:name>`.
+    """
+    if execution_mode not in EXECUTION_MODES:
+        raise BrowserActionError(
+            f"execution_mode must be one of {sorted(EXECUTION_MODES)}, "
+            f"got {execution_mode!r}")
+    if not isinstance(actions, list) or not actions:
+        raise BrowserActionError("actions must be a non-empty list")
+    if len(actions) > 50:
+        raise BrowserActionError("at most 50 actions per browser run")
+    clean: list[dict] = []
+    for i, action in enumerate(actions):
+        if not isinstance(action, dict):
+            raise BrowserActionError(f"action {i} is not an object")
+        kind = action.get("action")
+        if kind not in ACTIONS:
+            raise BrowserActionError(f"action {i}: unknown action {kind!r}")
+        if kind in ("navigate", "download") and not action.get("url"):
+            raise BrowserActionError(f"action {i}: {kind} needs url")
+        a11y = None
+        if kind in ("click", "type", "submit"):
+            selector = action.get("selector")
+            raw_a11y = action.get("a11y")
+            if execution_mode == "ultrafast" and raw_a11y is not None:
+                a11y = _validate_a11y_ref(raw_a11y, i)
+                if selector:
+                    raise BrowserActionError(
+                        f"action {i}: {kind} takes either selector or "
+                        "a11y, not both")
+            elif not selector:
+                if execution_mode == "ultrafast":
+                    raise BrowserActionError(
+                        f"action {i}: {kind} needs selector or a11y")
+                raise BrowserActionError(f"action {i}: {kind} needs selector")
+        if kind == "type" and "text" not in action:
+            raise BrowserActionError(f"action {i}: type needs text")
+        if kind == "type" and action.get("secret") is not None:
+            secret = action.get("secret")
+            if not isinstance(secret, str) or not SECRET_NAME_RE.fullmatch(secret):
+                raise BrowserActionError(
+                    f"action {i}: secret must match "
+                    "[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+        if kind == "submit":
+            # SG-0650/SG-0657: purpose names what the submission does
+            # (form / purchase / message); an unknown purpose is a
+            # validation error, never silently treated as a plain form.
+            purpose = action.get("purpose", "form")
+            if purpose not in SUBMIT_PURPOSES:
+                raise BrowserActionError(
+                    f"action {i}: submit purpose must be one of "
+                    f"{sorted(SUBMIT_PURPOSES)}, got {purpose!r}")
+        if kind == "extract" and "fields" in action:
+            # SG-0651: structured extraction schema — 1..20 named
+            # selectors. Validated here so a bad schema fails before
+            # anything runs; the driver enforces the same shape.
+            fields = action.get("fields")
+            if not isinstance(fields, dict) or not fields or len(fields) > 20:
+                raise BrowserActionError(
+                    f"action {i}: extract fields must be a dict of 1..20 entries")
+            for name, selector in fields.items():
+                if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", str(name)):
+                    raise BrowserActionError(
+                        f"action {i}: extract field name {name!r} is invalid")
+                if (not isinstance(selector, str) or not selector.strip()
+                        or len(selector) > 512):
+                    raise BrowserActionError(
+                        f"action {i}: extract field {name!r} needs a selector")
+        if patterns is not None and kind in ("navigate", "download"):
+            try:
+                validate_download_url(str(action.get("url") or ""), patterns)
+            except ValueError as exc:
+                raise BrowserActionError(f"action {i}: {exc}") from exc
+        kept = {k: v for k, v in action.items()
+                if k in ("action", "url", "selector", "text", "name",
+                         "fields", "purpose", "secret",
+                         # P3-27: opt-in full-page screenshot for the
+                         # pixel-RAG render (validate_actions otherwise
+                         # strips it as an unknown key); the driver
+                         # coerces it to boolean, default false.
+                         "fullPage")}
+        if a11y is not None:
+            kept["a11y"] = a11y
+        clean.append(kept)
+    return clean
+
+
+@dataclass
+class BrowserResult:
+    mode: str
+    results: list[dict]
+    screenshot_paths: list[str]
+    # SG-0656: detector output for the run, or None when no barrier fired.
+    barrier: dict | None = None
+    # SG-0655: True when the invocation was cancelled (stop after the
+    # current action). Partial results / screenshots are still in
+    # results / screenshot_paths; the run itself is not "cancelled".
+    cancelled: bool = False
+    # SG-0655 (D-BR2-4): True when the invocation was PAUSED (stop
+    # after the current action, holding state). Partial results /
+    # screenshots are still in results / screenshot_paths, and the
+    # remaining actions live in the paused session — resume continues
+    # them in the same profile dir. paused_index is the index into
+    # the driver action list where the run stopped (the first
+    # unexecuted action); None when the index is unknown.
+    paused: bool = False
+    paused_index: int | None = None
+    # SG-0659: True when any result URL left the approved scope mid-run
+    # (redirect / onward navigation the pre-run check could not see).
+    # The offending URLs are listed; the driver stops the run at the
+    # first out-of-scope navigation, so this is detection + audit on
+    # top of the driver's prevention.
+    out_of_scope: bool = False
+    out_of_scope_urls: list[str] = field(default_factory=list)
+    # P3-17: the execution mode the run used ("selector" or
+    # "ultrafast"); echoed in the route response.
+    execution_mode: str = "selector"
+
+
+# ------------------------------------------------------------ SG-0653 profile cleanup
+
+#: Profile entries that survive cleanup: the user's artefacts. Everything
+#: else in the run profile is browser state (cookies, storage, caches,
+#: service workers) and is removed at run end (decision D-S8).
+_PROFILE_KEEP_DIRS = ("screenshots", "downloads")
+
+
+def cleanup_browser_profile(profile_dir: str | Path,
+                            keep: tuple[str, ...] = _PROFILE_KEEP_DIRS) -> dict:
+    """Remove browser state from a run's profile dir, keeping artefacts.
+
+    Returns ``{removed, kept, kept_paths}``. A missing dir is a no-op
+    (``removed: 0``). Failures on individual entries are collected and
+    reported, never raised — cleanup must never break the run response.
+    """
+    profile = Path(profile_dir)
+    removed, kept, errors = [], [], []
+    if not profile.is_dir():
+        return {"removed": [], "kept": [], "errors": []}
+    for entry in sorted(profile.iterdir()):
+        if entry.name in keep and entry.is_dir():
+            kept.append(entry.name)
+            continue
+        try:
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink()
+            removed.append(entry.name)
+        except OSError as exc:
+            errors.append(f"{entry.name}: {exc}")
+    return {"removed": removed, "kept": kept, "errors": errors}
+
+
+def check_result_urls_in_scope(results: list[dict],
+                               patterns: list[str] | None) -> list[str]:
+    """SG-0659 (Python side): every result URL re-validated vs the allowlist.
+
+    Returns the out-of-scope URLs (empty when in scope or when no
+    patterns were given). Mirrors the driver's own check; the driver
+    prevents, this detects + audits.
+    """
+    if not patterns:
+        return []
+    from .security_guardrails import check_scope
+    bad: list[str] = []
+    for result in results or []:
+        if not isinstance(result, dict):
+            continue
+        url = result.get("url")
+        if isinstance(url, str) and url and not check_scope(url, patterns):
+            bad.append(url)
+    return bad
+
+
+def _evidence(text: str) -> str:
+    """Cap detector evidence; callers only ever pass a signal phrase,
+    a page title, a URL, or a short driver error — never page text or
+    typed values."""
+    return str(text or "")[:_EVIDENCE_MAX_CHARS]
+
+
+def _url_barrier(url: object) -> dict | None:
+    if not isinstance(url, str) or not url:
+        return None
+    lowered = url.lower()
+    # Path + query only (drop scheme/host so a host like login.example.com
+    # alone does not fire); split into tokens on URL delimiters.
+    rest = re.sub(r"^[a-z][a-z0-9+.-]*://[^/?#]*", "", lowered)
+    tokens = re.split(r"[/:?&#=._-]+", rest)
+    for token in tokens:
+        kind = _URL_BARRIER_TOKENS.get(token)
+        if kind:
+            return {"kind": kind, "signal": f"redirect to {token} URL",
+                    "evidence": _evidence(url)}
+    return None
+
+
+def _check_text_markers(text: str) -> dict | None:
+    """Markers inside extracted page text. A lone 'login'/'account'
+    word in ordinary prose deliberately does NOT fire: login needs a
+    sign-in phrase together with a password prompt, and CAPTCHA /
+    access-denied need their own challenge markers."""
+    lowered = text.lower()
+    for marker in _CAPTCHA_MARKERS:
+        if marker in lowered:
+            return {"kind": "captcha", "signal": f"challenge marker: {marker}",
+                    "evidence": _evidence(marker)}
+    for marker in _DENIED_MARKERS:
+        if marker in lowered:
+            return {"kind": "access_denied", "signal": f"denied marker: {marker}",
+                    "evidence": _evidence(marker)}
+    if ("sign in" in lowered or "log in" in lowered) and "password" in lowered:
+        return {"kind": "login",
+                "signal": "sign-in prompt with password",
+                "evidence": "sign-in prompt with password"}
+    return None
+
+
+def detect_access_barrier(results: list[dict]) -> dict | None:
+    """Detect a login / CAPTCHA / access-denied barrier from driver
+    output, and nothing else.
+
+    Pure function over the existing per-action results (navigate url +
+    title, extract text, per-action error). Returns
+    {"kind", "signal", "evidence"} or None. Timeout and other
+    mechanical failures return None — they are errors/unknown, never
+    a barrier. Evidence is a matched signal phrase, a page title, or
+    a URL only (<=200 chars); typed text, password-field values, and
+    full page text are never returned. Detection stops the run and
+    hands off to the user; it never bypasses, logs in, or retries.
+    """
+    if not isinstance(results, list):
+        return None
+    for result in results:
+        if not isinstance(result, dict):
+            continue
+        # 1. Redirect to a login/auth/captcha/challenge URL.
+        hit = _url_barrier(result.get("url"))
+        if hit:
+            return hit
+        error = result.get("error")
+        if isinstance(error, str) and error:
+            lowered_err = error.lower()
+            # 2. Mechanical failure (e.g. timeout) is not a barrier.
+            if any(m in lowered_err for m in _TIMEOUT_MARKERS):
+                continue
+            if re.search(r"\b401\b|\b403\b", lowered_err):
+                return {"kind": "access_denied",
+                        "signal": "HTTP 401/403 in driver error",
+                        "evidence": _evidence(error)}
+        # 2b. SG-0656 (D-BR-8): the driver records the navigate HTTP
+        # status directly (no error-string parsing needed). A 401/403
+        # status is access-denied whatever the page says.
+        status = result.get("status")
+        if isinstance(status, int) and not isinstance(status, bool) \
+                and status in (401, 403):
+            return {"kind": "access_denied",
+                    "signal": f"HTTP {status} response status",
+                    "evidence": f"HTTP {status}"}
+        title = result.get("title")
+        if isinstance(title, str) and title:
+            lowered_title = title.lower()
+            for marker in _CAPTCHA_MARKERS:
+                if marker in lowered_title:
+                    return {"kind": "captcha",
+                            "signal": f"challenge marker in title: {marker}",
+                            "evidence": _evidence(title)}
+            if ("sign in" in lowered_title or "log in" in lowered_title
+                    or "login" in lowered_title):
+                return {"kind": "login",
+                        "signal": "login page title",
+                        "evidence": _evidence(title)}
+        text = result.get("text")
+        if isinstance(text, str) and text:
+            hit = _check_text_markers(text)
+            if hit:
+                return hit
+    return None
+
+
+def default_driver_path() -> Path:
+    return Path(__file__).resolve().parent / "browser_driver.mjs"
+
+
+def _default_runner(payload: dict, driver: Path, timeout: float) -> dict:
+    if not driver.exists():
+        raise BrowserDriverUnavailable(f"Browser driver not found: {driver}")
+    node = "node"
+    try:
+        proc = subprocess.run(
+            [node, str(driver)], input=json.dumps(payload), capture_output=True,
+            text=True, timeout=timeout, **no_window_kwargs())
+    except FileNotFoundError as exc:
+        raise BrowserDriverUnavailable("Node.js is not available") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise BrowserDriverUnavailable(f"Browser driver timed out after {timeout}s") from exc
+    try:
+        parsed = json.loads(proc.stdout.strip().splitlines()[-1]) if proc.stdout.strip() else {}
+    except (json.JSONDecodeError, IndexError) as exc:
+        raise BrowserDriverUnavailable(f"Browser driver returned unparsable output: {proc.stderr[:500]}") from exc
+    if proc.returncode != 0 or parsed.get("error"):
+        raise BrowserDriverUnavailable(
+            parsed.get("error") or f"Browser driver failed (exit {proc.returncode}): {proc.stderr[:500]}")
+    return parsed
+
+
+def run_browser_actions(mode: str, actions: list[dict], profile_dir: str | Path,
+                        driver_runner: Callable[[dict, Path, float], dict] | None = None,
+                        driver: Path | None = None,
+                        timeout: float = DRIVER_TIMEOUT_SECONDS,
+                        patterns: list[str] | None = None,
+                        pinned_hosts: dict[str, str] | None = None,
+                        block_private_requests: bool = False,
+                        execution_mode: str = "selector",
+                        cancel_file: str | Path | None = None,
+                        pause_file: str | Path | None = None) -> BrowserResult:
+    """Run a validated action list through the driver.
+
+    ``driver_runner`` is the injection point for tests (a fake driver);
+    production always uses the real Node driver. Every caller must log
+    the returned actions + screenshot paths to the audit table.
+    ``patterns`` (allowlist) re-validates navigate URLs as defence in
+    depth — the route already did so. Download actions are never
+    forwarded to the driver: they are handled server-side by the route,
+    so one reaching here is rejected outright. P3-17: ``execution_mode``
+    ("selector" / "ultrafast") is validated and forwarded to the driver
+    as ``executionMode``; results are scrubbed of any secret values
+    (``secret`` names on `type` actions) before they are returned, so
+    no caller of this function can leak a typed secret into a trace,
+    audit row, or response. P3-42: ``cancel_file`` / ``pause_file``
+    override the marker files the driver polls (default: under
+    ``profile_dir``) — the replay heal pass runs in a scratch profile
+    but must still see cancels/pauses posted against the run's own
+    profile dir.
+    """
+    if mode not in MODES:
+        raise BrowserActionError(f"Unknown browser mode {mode!r}; expected one of {MODES}")
+    clean = validate_actions(actions, patterns=patterns,
+                             execution_mode=execution_mode)
+    if any(a["action"] == "download" for a in clean):
+        raise BrowserActionError(
+            "download actions are handled server-side and are never sent to the driver")
+    profile = Path(profile_dir)
+    profile.mkdir(parents=True, exist_ok=True)
+    # P3-17: the secrets in this plan (name + value), collected BEFORE
+    # the driver runs — the driver needs the real values to type, and
+    # the scrub below needs them to remove the values from results.
+    secrets = extract_secrets(clean)
+    # SG-0655: the driver polls this marker file at the top of each
+    # action iteration and breaks (keeping partial results +
+    # screenshots) when it appears. The in-process flag is the route's
+    # view; the file is the driver's view.
+    # SG-0659: the driver receives the allowlist so it can re-check the
+    # live URL after every navigate/click (continuous scope enforcement —
+    # the pre-run check alone cannot see redirects or onward navigation).
+    # Q3 SSRF: pinned_hosts (host -> already-validated public IP)
+    # is forwarded so Chromium connects to that exact address
+    # instead of re-resolving; block_private_requests turns on the
+    # driver's fetch-time private-address guard for untrusted-URL
+    # renders. Validate the pin shape here — a malformed pin must
+    # fail loudly, never silently unpin.
+    clean_pins: dict[str, str] = {}
+    for pin_host, pin_ip in (pinned_hosts or {}).items():
+        try:
+            ipaddress.ip_address(str(pin_ip))
+        except ValueError:
+            raise BrowserActionError(
+                f"pinned address for {pin_host!r} is not an IP") from None
+        if not pin_host or any(c.isspace() for c in str(pin_host)):
+            raise BrowserActionError(f"pinned host {pin_host!r} is invalid")
+        clean_pins[str(pin_host).lower()] = str(pin_ip)
+    payload = {"actions": clean, "profileDir": str(profile),
+               "pinnedHosts": clean_pins,
+               "blockPrivateRequests": bool(block_private_requests),
+               "cancelFile": str(cancel_file or cancel_marker_path(profile)),
+               "pauseFile": str(pause_file or pause_marker_path(profile)),
+               "allowedPatterns": list(patterns or []),
+               # P3-17: ultrafast addressing is a driver-side concern
+               # (getByRole / accessibility snapshot).
+               "executionMode": execution_mode}
+    runner = driver_runner or _default_runner
+    parsed = runner(payload, driver or default_driver_path(), timeout)
+    results = parsed.get("results", [])
+    # P3-17: scrub secret values out of driver results before anything
+    # else sees them (an extract echoing a typed value, a chatty fake
+    # driver) — the marker stays, the value never leaves this function.
+    results = redact_secrets_from_results(results, secrets)
+    screenshots = [r["screenshot"] for r in results
+                   if isinstance(r, dict) and r.get("screenshot")]
+    # SG-0651: defence in depth on the driver's per-field cap — a
+    # fake / older driver that returns over-long field values still
+    # yields capped records here. Non-string values pass through
+    # untouched (only the driver produces strings).
+    for result in results:
+        if isinstance(result, dict) and isinstance(result.get("fields"), dict):
+            result["fields"] = {
+                name: (value[:2000] if isinstance(value, str) else value)
+                for name, value in result["fields"].items()}
+    # SG-0659 (Python side): re-validate every result URL against the
+    # same allowlist — detection + audit on top of driver prevention.
+    # A fake/older driver that ignores allowedPatterns still yields a
+    # flagged result here.
+    bad_urls = check_result_urls_in_scope(results, patterns)
+    out_of_scope = bool(bad_urls) or bool(parsed.get("out_of_scope"))
+    # SG-0655: cancelled when the driver says so (its own marker
+    # result or a "cancelled" flag), or when the on-disk marker
+    # appeared while it ran — a fake / older driver that ignores the
+    # file still yields a cancelled result here.
+    cancelled = bool(parsed.get("cancelled")) or cancel_marker_exists(profile) or any(
+        isinstance(r, dict) and r.get("cancelled") for r in results)
+    # SG-0659: merge the driver's own out-of-scope flag with the
+    # Python re-validation (either side may have seen it first).
+    if parsed.get("out_of_scope_urls"):
+        for url in parsed["out_of_scope_urls"]:
+            if isinstance(url, str) and url not in bad_urls:
+                bad_urls.append(url)
+    # SG-0655 (D-BR2-4): paused when the driver says so (its own
+    # marker result or a "paused" flag), or when the on-disk marker
+    # appeared while it ran — a fake / older driver that ignores the
+    # file still yields a paused result here. paused_index comes from
+    # the driver when it reports one; otherwise it is derived as the
+    # count of completed (non-marker) results, which is the first
+    # unexecuted action index for a driver that stops at a boundary.
+    paused_index = parsed.get("paused_index")
+    if not isinstance(paused_index, int) or isinstance(paused_index, bool):
+        paused_index = None
+    paused = bool(parsed.get("paused")) or pause_marker_exists(profile) or any(
+        isinstance(r, dict) and r.get("paused") for r in results)
+    if paused and paused_index is None:
+        completed = 0
+        for result in results:
+            if not isinstance(result, dict):
+                continue
+            if result.get("paused") or result.get("cancelled"):
+                break
+            if result.get("action") in ("barrier", "scope"):
+                continue
+            completed += 1
+        paused_index = completed
+    if paused and paused_index is not None:
+        paused_index = max(0, min(paused_index, len(clean)))
+    # Cancel wins over pause (the driver checks the cancel marker
+    # first, so a real driver never reports both — this is defence in
+    # depth for a fake / older driver that does): a cancelled run
+    # holds no paused session.
+    if cancelled:
+        paused = False
+        paused_index = None
+    return BrowserResult(mode=mode, results=results, screenshot_paths=screenshots,
+                         barrier=detect_access_barrier(results),
+                         cancelled=cancelled,
+                         paused=paused, paused_index=paused_index,
+                         out_of_scope=out_of_scope or bool(bad_urls),
+                         out_of_scope_urls=bad_urls,
+                         execution_mode=execution_mode)

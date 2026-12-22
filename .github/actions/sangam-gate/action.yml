@@ -1,0 +1,28 @@
+name: Sangam gate
+description: >-
+  Headless exit-code gate against a running Sangam (health/doctor/models).
+  Shape only: point it at a Sangam you run; nothing is packaged or published.
+inputs:
+  url:
+    description: Running Sangam URL
+    required: false
+    default: http://127.0.0.1:8001
+  checks:
+    description: Comma-separated checks (health,doctor,models)
+    required: false
+    default: health,doctor
+  token:
+    description: Personal API token (read scope) — pass via secrets
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Sangam gate
+      shell: bash
+      env:
+        SANGAM_URL: ${{ inputs.url }}
+        SANGAM_TOKEN: ${{ inputs.token }}
+      run: >-
+        python mainfiles/cli.py gate
+        --checks "${{ inputs.checks }}" --json
