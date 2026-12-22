@@ -13,7 +13,7 @@ tested ZIP delivered 2026-12-21 ~21:51 IST, owner testing until
 landed in batch 84, no push without his fresh word). Sangam is
 not claimed perfect; the owner's laptop and phone retest is the real
 proof. Wake word is not shipped. First-load pin
-452,342/455,000 B gz (2,658 headroom, batch 124 seam,
+452,667/455,000 B gz (2,333 headroom, batch 126 seam,
 unchanged batch 125 seam; 452,024, 2,976 headroom,
 batch 123 seam;
 451,636, 3,364 headroom, batch 122 seam;

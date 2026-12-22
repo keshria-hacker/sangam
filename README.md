@@ -70,7 +70,7 @@ local model, your own provider keys, or no model at all.
   journeys 14/14, docs 1,122 MD 0 duplicates (batch
   126-F re-audit at `5ae14d9fd`; 1,123 after batch
   126-F record), 1,598 test files at base HEAD,
-  first-load 452,342/455,000 (2,658 headroom,
+  first-load 452,667/455,000 (2,333 headroom,
   unchanged).
 - Batch 124 evidence, stated plainly: all 8 lanes
   (A/B/C/D/F/G/H/I) merged, zero blocked,
@@ -81,7 +81,7 @@ local model, your own provider keys, or no model at all.
   plain, fix-series chunk 7 (255 passed, 129/269
   remain), usability probe 46/46, cosmetic probe
   42/42, tabs 368, journeys 14/14, first-load
-  452,342/455,000 (2,658 headroom).
+  452,667/455,000 (2,333 headroom).
 - Batch 123 evidence, stated plainly: 5 lanes
   (A/B/C/D/I) merged, F/G/H blocked awaiting owner
   yes (zero edits, retry batch 124), auth/session

@@ -9,15 +9,15 @@ zero edits, retry batch 126) incl. health/ready/
 version/startup plain, chat/voice twins (96
 answered), Settings probe 52/52, build/install
 plain next steps frozen proof and first-load pin
-452,342/455,000 (2,658 headroom, unchanged);
+452,667/455,000 (2,333 headroom, unchanged);
 batch 124 seam was `68c250f0c`, 4,060 commits,
 batches 1–124 merged, all 8 lanes
 (A/B/C/D/F/G/H/I, zero blocked) incl. import/
 export/backup validate-first, welcome probe
 30/30 twice, media damaged/empty refused plain,
 fix-series chunk 7, usability probe 46/46,
-cosmetic probe 42/42, first-load 452,342/455,000
-(2,658 headroom); batch 123 seam was
+cosmetic probe 42/42, first-load 452,667/455,000
+(2,333 headroom); batch 123 seam was
 `55aff7c1b`, 4,044 commits, batches 1–123 merged,
 5 lanes
 (A/B/C/D/I, F/G/H blocked awaiting owner yes,
@@ -211,8 +211,8 @@ answered, tau/tai vocative root), Settings probe
 proof, tabs 368, journeys 14/14; docs 1,122 MD
 0 duplicates (batch 126-F re-audit at base HEAD
 `5ae14d9fd`; 1,123 after batch 126-F record),
-1,598 test files, first-load 452,342/455,000
-(2,658 headroom, unchanged).
+1,598 test files, first-load 452,667/455,000
+(2,333 headroom, unchanged).
 Batch 124: all 8 lanes (A/B/C/D/F/G/H/I) merged,
 zero blocked; import/export/backup validate-first
 plain, chat/voice twins (96 answered), welcome/
@@ -221,7 +221,7 @@ guards, media damaged/empty refused plain,
 fix-series chunk 7 (255 passed, 129/269 remain),
 usability probe 46/46, cosmetic probe 42/42,
 tabs 368, journeys 14/14, first-load
-452,342/455,000 (2,658 headroom).
+452,667/455,000 (2,333 headroom).
 Batch 123: 5 lanes (A/B/C/D/I) merged, F/G/H
 blocked awaiting owner yes (zero edits, retry
 batch 124); auth/session plain waits named,

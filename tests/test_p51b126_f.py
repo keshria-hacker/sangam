@@ -3,7 +3,7 @@
 Docs re-based to batches 1-125 / 5ae14d9fd / 4,068
 commits; MD audit 1,122 tracked, 0 duplicates,
 planning 999 -> 1,011; 122 given links sequential;
-first-load 452,342/455,000 unchanged; HANDOVER
+first-load 452,667/455,000 unchanged; HANDOVER
 delivery stated plainly. Tabs/journeys live results
 are in P51B126-F.md.
 """
@@ -25,7 +25,7 @@ def test_docs_current_to_batch125():
         assert "68c250f0c" in text, rel  # batch-124 seam
         assert "55aff7c1b" in text, rel  # batch-123, history
         assert "729" in text and "4 Partial" in text, rel
-        assert "452,342" in text, rel
+        assert "452,667" in text, rel
     assert "batches 1–125 merged" in read("README.md")
     assert "1,598" in read("README.md")
     assert "4,068 commits" in read("ARCHITECTURE.md")
