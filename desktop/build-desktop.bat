@@ -64,6 +64,8 @@ if "%RC%"=="0" (
   echo Done. Your desktop app is here:
   echo   dist\Sangam\Sangam.exe
   echo Double-click it - Sangam opens in its own window, no browser.
+  echo To install it so Windows Search finds Sangam, now run:
+  echo   desktop\install\install-sangam.bat
 ) else (
   echo BUILD FAILED. The message above says exactly what happened
   echo and what to do next - follow that first.

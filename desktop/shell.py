@@ -4833,6 +4833,13 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         if port != args.port:
             print(_port_busy_message(args.port, port)
                   + " (This was only a check; nothing was opened.)")
+        # P51B125-D plain first line for the owner reading a
+        # photo/log: what this check is, and that the lines
+        # below are log details (an ABSENT line still rules).
+        print("Sangam start check: this only checks the launch "
+              "plan - it does not open Sangam or the browser. "
+              "The lines below are details for the log; if a "
+              "line says ABSENT, follow that line.")
         print(
             f"Sangam desktop check: root={root} frozen={is_frozen()} "
             f"host={host} port={port} lan={lan} data={state_dir}"
@@ -4843,7 +4850,9 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             else "webview"))
         runtime = _webview2_runtime_present()
         print("WebView2 runtime:", "present" if runtime
-              else "ABSENT - install Microsoft Edge WebView2 Runtime"
+              else "ABSENT - install the free Microsoft Edge "
+              "WebView2 Runtime from Microsoft, then open "
+              "Sangam again"
               if runtime is False else "not applicable/unknown")
         print(f"Start watchdog: {_start_watchdog_seconds():.0f}s "
               "per stage (splash load, then title-bar ack)")

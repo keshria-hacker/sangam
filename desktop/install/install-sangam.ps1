@@ -658,7 +658,7 @@ try {
         }
     }
     if (($InstallDir.Length + $LongestRelative) -gt 259) {
-        Fail "The install path would be too long for Windows: $InstallDir plus the longest built-app file name is $($InstallDir.Length + $LongestRelative) characters (limit 259). Nothing was installed."
+        Fail "The install path would be too long for Windows: $InstallDir plus the longest built-app file name is $($InstallDir.Length + $LongestRelative) characters (limit 259). Nothing was installed. You can still open the portable copy by double-clicking Sangam.exe in the dist\Sangam folder; send install.log if you need help installing."
     }
 
     # --- The uninstaller must travel with the install ------------------
@@ -712,7 +712,7 @@ try {
     try {
         Ensure-Dir $StartMenuDir
     } catch {
-        Fail "The Start menu folder ($StartMenuDir) could not be used: $($_.Exception.Message) Nothing was installed."
+        Fail "The Start menu folder ($StartMenuDir) could not be used: $($_.Exception.Message) Nothing was installed. Restart Windows, then run this installer again; if it keeps happening, send install.log for help."
     }
     if ([string]::IsNullOrWhiteSpace($DesktopDir) -or
         -not (Test-Path -LiteralPath $DesktopDir) -or
@@ -739,7 +739,7 @@ try {
     try {
         $Shell = New-Object -ComObject WScript.Shell
     } catch {
-        Fail "Windows could not create shortcuts on this computer: $($_.Exception.Message) Nothing was installed."
+        Fail "Windows could not create shortcuts on this computer: $($_.Exception.Message) Nothing was installed. Restart Windows, then run this installer again; if it keeps happening, send install.log for help."
     }
 
     $IsUpdate = Test-Path -LiteralPath (Join-Path $InstallDir "Sangam.exe")
@@ -802,9 +802,11 @@ try {
     $script:Stage = "while copying the program files"
     Ensure-Dir $InstallDir
     if (Test-Path -LiteralPath $PreserveDir) {
-        # Left over from an interrupted earlier install: its data is
-        # the newest copy, so it wins over anything in InstallDir.
-        Write-Log "Found data set aside by an earlier interrupted install - restoring it first (it replaces any data in the install folder)."
+        # Left over from an interrupted earlier install. It is
+        # restored only where the install folder has no copy of
+        # that item: both copies present was refused plainly in
+        # preflight (P51B124-D), so nothing is replaced here.
+        Write-Log "Found data set aside by an earlier interrupted install - putting it back first. Nothing already in the install folder is replaced."
         foreach ($Item in $DataItems) {
             $Saved = Join-Path $PreserveDir $Item
             $Target = Join-Path $InstallDir $Item

@@ -27,7 +27,10 @@ internet for the package downloads. When it finishes you get:
 dist\Sangam\Sangam.exe
 ```
 
-Double-click `Sangam.exe` — Sangam opens in its own window with its
+The build's Done message names the next step too: run
+`desktop\install\install-sangam.bat` to install it so Windows
+Search finds Sangam (next section), or just double-click the
+portable copy. Double-click `Sangam.exe` — Sangam opens in its own window with its
 own minimal title bar (minimize / maximize / close, top right, like
 VS Code). To give Sangam to someone, zip the **whole** `dist\Sangam`
 folder; they unzip it anywhere and double-click `Sangam.exe`. Nothing
