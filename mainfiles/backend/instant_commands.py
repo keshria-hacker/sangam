@@ -866,7 +866,11 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
     # increase on 200" answered. Both values stated, so the
     # change is exact; a zero base still routes onward.
     pct_change = re.fullmatch(
-        r"(.+?)\s+se\s+(.+?)(?:\s+tak)?\s+kitn[ae]\s+"
+        # P51B98-B: "price 500 se 600 ho gaya kitne percent
+        # badha" matched here with a non-numeric base and
+        # refused whole.
+        r"(?:(?:price|daam|keemat)\s+)?(.+?)\s+se\s+(.+?)"
+        r"(?:\s+tak|\s+ho\s+gaya)?\s+kitn[ae]\s+"
         r"(?:%|percent|pratishat|प्रतिशत)\s+(?:ki\s+)?"
         r"(badha|badhi|badhotri|ghata|kam)"
         r"(?:\s+(?:hua|hui|hoga|hai))?", low)
@@ -946,6 +950,180 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
                 else "-"
             return {"command": "calculate",
                     "expression": f"({left96}){sign96}({right96})"}
+        return None
+    # P51B98-B: bare-kam remainder + fresh twins fell through
+    # — "500 rupaye me 200 rupaye kam" (no karo/kitna),
+    # "500 me 50 jodkar kitna", "500 plus 200 kitna hoga",
+    # "500 ko 3 se guna karo" (bhaag twin answered),
+    # "price 500 discount 10%" / "500 price discount 10%"
+    # (mrp twin answered), bill-tip forms, doston/friends
+    # split, space-list average with kitna, and price
+    # percent-change with ho-gaya. Both operands stated.
+    bare_kam98 = re.fullmatch(
+        r"(.+?)\s+me(?:in)?(?:\s+se)?\s+(.+?)\s+kam"
+        r"(?:\s+(?:kitna(?:\s+(?:bacha|bachega|hoga|hai))?"
+        r"|hoga|hai|bachega))?", low)
+    if bare_kam98:
+        left98 = _money_operand(bare_kam98.group(1))
+        right98 = _money_operand(bare_kam98.group(2))
+        if left98 is not None and right98 is not None \
+                and abs(float(left98)) <= 10**12 \
+                and abs(float(right98)) <= 10**12:
+            return {"command": "calculate",
+                    "expression": f"({left98})-({right98})"}
+        return None
+    jod_ghata98 = re.fullmatch(
+        r"(.+?)\s+me(?:in)?(?:\s+se)?\s+(.+?)\s+"
+        r"(jodkar|jod\s+kar|jodne\s+(?:par|se)|ghatakar|"
+        r"ghata\s+kar|ghataane\s+(?:par|se)|kam\s+karke)"
+        r"\s+kitna(?:\s+(?:hoga|hai|bachega|bacha))?", low)
+    if jod_ghata98:
+        left98 = _money_operand(jod_ghata98.group(1))
+        right98 = _money_operand(jod_ghata98.group(2))
+        if left98 is not None and right98 is not None \
+                and abs(float(left98)) <= 10**12 \
+                and abs(float(right98)) <= 10**12:
+            sign98 = ("+" if jod_ghata98.group(3).startswith("jod")
+                      else "-")
+            return {"command": "calculate",
+                    "expression": f"({left98}){sign98}({right98})"}
+        return None
+    plus_minus98 = re.fullmatch(
+        r"(.+?)\s+(plus|minus)\s+(.+?)\s+kitna"
+        r"(?:\s+(?:hoga|hai|hua))?", low)
+    if plus_minus98:
+        left98 = _money_operand(plus_minus98.group(1))
+        right98 = _money_operand(plus_minus98.group(3))
+        if left98 is not None and right98 is not None \
+                and abs(float(left98)) <= 10**12 \
+                and abs(float(right98)) <= 10**12:
+            sign98 = "+" if plus_minus98.group(2) == "plus" else "-"
+            return {"command": "calculate",
+                    "expression": f"({left98}){sign98}({right98})"}
+        return None
+    guna_se98 = re.fullmatch(
+        r"(.+?)\s+ko\s+(.+?)\s+se\s+guna"
+        r"(?:\s+(?:karo|kar\s+do))?", low)
+    if guna_se98:
+        left98 = _money_operand(guna_se98.group(1))
+        right98 = _money_operand(guna_se98.group(2))
+        if left98 is not None and right98 is not None \
+                and abs(float(left98)) <= 10**12 \
+                and abs(float(right98)) <= 10**6:
+            return {"command": "calculate",
+                    "expression": f"({left98})*({right98})"}
+        return None
+    price_disc98 = re.fullmatch(
+        r"(?:price|daam|keemat)\s+(.+?)\s+discount\s+(.+?)"
+        r"\s*(?:%|percent)(?:\s+off)?"
+        r"(?:\s+kitna(?:\s+(?:padega|hoga|hai))?)?", low) \
+        or re.fullmatch(
+        r"(.+?)\s+price\s+discount\s+(.+?)"
+        r"\s*(?:%|percent)(?:\s+off)?"
+        r"(?:\s+kitna(?:\s+(?:padega|hoga|hai))?)?", low) \
+        or re.fullmatch(
+        r"(.+?)\s+wali\s+cheez\s+(.+?)"
+        r"\s*(?:%|percent|pratishat)\s+(?:chhoot|discount)"
+        r"\s+ke\s+baad\s+kitne\s+ki", low)
+    if price_disc98:
+        amount98 = _money_operand(price_disc98.group(1))
+        rate98 = _money_operand(price_disc98.group(2))
+        if amount98 is not None and rate98 is not None \
+                and 0 < float(amount98) <= 10**9 \
+                and 0 <= float(rate98) <= 100:
+            return {"command": "calculate",
+                    "expression": f"({amount98})-"
+                                  f"(({rate98}/100)*({amount98}))"}
+        return None
+    tip98 = re.fullmatch(
+        r"(?:mera\s+)?bill\s+(.+?)\s+hai\s+(.+?)"
+        r"\s*(?:%|percent)\s+tip\s+kitna"
+        r"(?:\s+(?:hoga|hai|dena\s+hoga))?", low) \
+        or re.fullmatch(
+        r"(.+?)\s+bill\s+par\s+(.+?)\s*(?:%|percent)"
+        r"\s+tip\s+kitna(?:\s+(?:hoga|hai))?", low) \
+        or re.fullmatch(
+        r"(.+?)\s+ka\s+(.+?)\s*(?:%|percent)\s+tip"
+        r"(?:\s+kitna(?:\s+(?:hoga|hai))?)?", low) \
+        or re.fullmatch(
+        r"(.+?)\s*(?:%|percent)\s+tip\s+on\s+(.+?)"
+        r"\s+bill", low)
+    if tip98:
+        # The tip-on-bill form states rate first.
+        if low.rstrip().endswith("bill") and "tip on" in low:
+            rate98 = _money_operand(tip98.group(1))
+            amount98 = _money_operand(tip98.group(2))
+        else:
+            amount98 = _money_operand(tip98.group(1))
+            rate98 = _money_operand(tip98.group(2))
+        if amount98 is not None and rate98 is not None \
+                and 0 < float(amount98) <= 10**9 \
+                and 0 <= float(rate98) <= 100:
+            return {"command": "calculate",
+                    "expression": f"({rate98}/100)*({amount98})"}
+        return None
+    tip_total98 = re.fullmatch(
+        r"(.+?)\s+par\s+(.+?)\s*(?:%|percent)\s+tip"
+        r"\s+jodkar\s+kitna(?:\s+(?:hoga|hai))?", low) \
+        or re.fullmatch(
+        r"(.+?)\s+bill\s+(.+?)\s*(?:%|percent)\s+tip"
+        r"\s+ke\s+saath\s+kitna(?:\s+(?:hoga|hai))?", low)
+    if tip_total98:
+        amount98 = _money_operand(tip_total98.group(1))
+        rate98 = _money_operand(tip_total98.group(2))
+        if amount98 is not None and rate98 is not None \
+                and 0 < float(amount98) <= 10**9 \
+                and 0 <= float(rate98) <= 100:
+            return {"command": "calculate",
+                    "expression": f"({amount98})+"
+                                  f"(({rate98}/100)*({amount98}))"}
+        return None
+    split98 = re.fullmatch(
+        r"(.+?)(?:\s+ko)?\s+(.+?)\s+"
+        r"(?:doston|dost|friends?)\s+me(?:in)?\s+"
+        r"(?:barabar\s+)?(?:baanto|baant\s+do)", low) \
+        or re.fullmatch(
+        r"(.+?)\s+ko\s+(.+?)\s+me(?:in)?\s+"
+        r"(?:baanto|baant\s+do)", low) \
+        or re.fullmatch(
+        r"(.+?)\s+ko\s+(.+?)\s+se\s+"
+        r"(?:baanto|baant\s+do)", low) \
+        or re.fullmatch(
+        r"(.+?)\s+(.+?)\s+me(?:in)?\s+"
+        r"(?:baanto|baant\s+do)", low) \
+        or re.fullmatch(
+        r"split\s+(?:the\s+)?bill\s+(.+?)\s+among\s+(.+?)"
+        r"\s+(?:friends?|people|persons?)", low) \
+        or re.fullmatch(
+        r"bill\s+(.+?)\s+hai\s+hum\s+(.+?)\s+"
+        r"(?:dost|log|friends?)\s+hain\s+kitna\s+kitna"
+        r"(?:\s+dena\s+hoga)?", low)
+    if split98:
+        amount98 = _money_operand(split98.group(1))
+        people98 = _money_operand(split98.group(2))
+        if amount98 is not None and people98 is not None \
+                and 0 <= float(amount98) <= 10**9 \
+                and float(people98).is_integer() \
+                and 1 <= int(float(people98)) <= 100000:
+            return {"command": "divided_among",
+                    "amount": float(amount98),
+                    "people": int(float(people98))}
+        return None
+    avg98 = re.fullmatch(
+        r"(?:average|mean)\s+"
+        r"(-?\d+(?:\.\d+)?(?:[ ,]+-?\d+(?:\.\d+)?)+)", low) \
+        or re.fullmatch(
+        r"(-?\d+(?:\.\d+)?(?:[ ,]+-?\d+(?:\.\d+)?)+"
+        r"(?:\s+aur\s+-?\d+(?:\.\d+)?)?)"
+        r"\s+ka\s+(?:average|mean|ausat)"
+        r"(?:\s+kitna(?:\s+(?:hoga|hai))?)?", low)
+    if avg98:
+        values98 = re.findall(r"-?\d+(?:\.\d+)?",
+                              avg98.group(1))
+        if 2 <= len(values98) <= 50:
+            joined98 = "+".join(f"({v})" for v in values98)
+            return {"command": "calculate",
+                    "expression": f"({joined98})/{len(values98)}"}
         return None
     # P51B17-B: dozen/darjan — "ek darjan me kitne hote
     # hain", "do darjan ande kitne hue" — fell through
@@ -2220,11 +2398,11 @@ def _parse_square_root(low: str) -> dict[str, Any] | None:
     # through while "square root of 144" worked.
     match = re.fullmatch(
         r"(?:calculate|compute|what is|what's)?\s*(?:the\s+)?"
-        r"(?:square root|sqrt)(?: of)?\s+(.+)", low)
+        r"(?:square root|sqrt|vargmool|vargmul)(?: of)?\s+(.+)", low)
     if not match:
         # FIX45-B: "144 ka square root" fell through.
         match = re.fullmatch(
-            r"(.+?)\s+ka\s+(?:square root|sqrt)", low)
+            r"(.+?)\s+ka\s+(?:square root|sqrt|vargmool|vargmul)", low)
     if not match:
         return None
     rest = match.group(1).strip()
@@ -2906,6 +3084,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             # FIX16-E2E: Hindi spoken time (Roman + Devanagari)
             # fell through to the model — FIX15 honest remainder.
             "samay kya hai", "kya samay hai", "samay batao",
+            "kitne baje hain abhi", "kitne baje hai abhi",
             "samay kya hua hai", "kitne baje hain", "kitne baje hai",
             "समय क्या है", "क्या समय है", "समय बताओ",
             "कितने बजे हैं", "कितने बजे है"):
@@ -2933,6 +3112,8 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             "what year is it", "current year", "current month",
             # FIX16-E2E: Hindi spoken date/day, same defect class.
             "aaj ki tareekh kya hai", "aaj ki tarikh kya hai",
+            "aaj ki taarikh kya hai", "aaj taarikh kya hai",
+            "aaj kaun si taarikh hai",
             # FIX45-B: "aaj ki date kya hai" / "what is today
             # date" fell through while tareekh/today's-date worked.
             "aaj ki date kya hai", "aaj date kya hai",
@@ -2960,6 +3141,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                "what day is it tomorrow",
                "which day is tomorrow", "tomorrow is which day",
                "kal ki tareekh kya hai", "kal ki tarikh kya hai",
+               "kal ki taarikh kya hai", "kal kaun si taarikh hogi",
+               "kal kaun si taarikh hai",
+               "kal ki taarikh kya hogi",
                "kal kaun sa din hai", "kal konsa din hai",
                # P51B6-B: future-tense twin fell through.
                "kal kaun sa din hoga", "kal konsa din hoga",
@@ -6919,13 +7103,13 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     baad_rem = re.match(
         r"(?:mujhe\s+)?(.+?)\s+"
         r"(minute|minutes|min|ghante|ghanta|hours?|din|days?)"
-        r"\s+baad\s+(?:mujhe\s+)?yaad\s+"
+        r"\s+(?:baad|mein|me)\s+(?:mujhe\s+)?yaad\s+"
         r"(?:dilana|dilao|dila\s+dena|dila\s+do)[:\s]+(.+)$",
         raw, flags=re.IGNORECASE) or re.match(
         r"(?:mujhe\s+)?yaad\s+"
         r"(?:dilana|dilao|dila\s+dena|dila\s+do)[:\s]+(.+?)\s+"
         r"(minute|minutes|min|ghante|ghanta|hours?|din|days?)"
-        r"\s+baad[:\s]+(.+)$", raw, flags=re.IGNORECASE)
+        r"\s+(?:baad|mein|me)[:\s]+(.+)$", raw, flags=re.IGNORECASE)
     if baad_rem and baad_rem.group(3).strip(" ."):
         _span96 = baad_rem.group(1).strip().lower()
         _value96 = (0.5 if _span96 in ("aadha", "aadhe")

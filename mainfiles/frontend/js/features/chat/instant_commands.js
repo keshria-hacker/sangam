@@ -682,6 +682,36 @@ const CANDIDATE_RE = new RegExp(
   + '|(?:mujhe )?yaad (?:dilana|dilao|dila dena|dila do) .+ (?:minute|minutes|min|ghante|ghanta|hours?|din|days?) baad .+'
   + '|(?:mujhe )?(?:kal|parso) (?:mujhe )?yaad (?:dilana|dilao|dila dena|dila do) .+'
   + '|ek (?:saal|hafte|hafta) me(?:in)? kitne din(?: hote hain| hota hai| honge| hai)?|[0-9]+ saal me(?:in)? kitne din(?: hote hain| hai)?'
+  // P51B98-B: bare-kam/price-discount remainders + fresh
+  // twins (jodkar/plus-minus kitna, ko-se-guna, bill tip,
+  // doston/friends split, space average, taarikh spelling,
+  // ghante-me reminder, vargmool) were never sent.
+  + '|.+ me(?:in)?(?: se)? .+ kam(?: kitna(?: bacha| bachega| hoga| hai)?| hoga| hai| bachega)?'
+  + '|.+ me(?:in)?(?: se)? .+ (?:jodkar|jod kar|jodne (?:par|se)|ghatakar|ghata kar|ghataane (?:par|se)|kam karke) kitna(?: hoga| hai| bachega| bacha)?'
+  + '|.+ (?:plus|minus) .+ kitna(?: hoga| hai| hua)?'
+  + '|.+ ko .+ se guna(?: karo| kar do)?'
+  + '|(?:price|daam|keemat) .+ discount .+\\s*(?:%|percent)(?: off)?(?: kitna(?: padega| hoga| hai)?)?'
+  + '|.+ price discount .+\\s*(?:%|percent)(?: off)?(?: kitna(?: padega| hoga| hai)?)?'
+  + '|.+ wali cheez .+\\s*(?:%|percent|pratishat) (?:chhoot|discount) ke baad kitne ki'
+  + '|(?:mera )?bill .+ hai .+\\s*(?:%|percent) tip kitna(?: hoga| hai| dena hoga)?'
+  + '|.+ bill par .+\\s*(?:%|percent) tip kitna(?: hoga| hai)?'
+  + '|.+ ka .+\\s*(?:%|percent) tip(?: kitna(?: hoga| hai)?)?'
+  + '|.+\\s*(?:%|percent) tip on .+ bill'
+  + '|.+ par .+\\s*(?:%|percent) tip jodkar kitna(?: hoga| hai)?'
+  + '|.+ bill .+\\s*(?:%|percent) tip ke saath kitna(?: hoga| hai)?'
+  + '|.+(?: ko)? .+ (?:doston|dost|friends?) me(?:in)? (?:barabar )?(?:baanto|baant do)'
+  + '|.+ ko .+ me(?:in)? (?:baanto|baant do)|.+ ko .+ se (?:baanto|baant do)'
+  + '|.+ .+ me(?:in)? (?:baanto|baant do)'
+  + '|split (?:the )?bill .+ among .+ (?:friends?|people|persons?)'
+  + '|bill .+ hai hum .+ (?:dost|log|friends?) hain kitna kitna(?: dena hoga)?'
+  + '|(?:average|mean) -?[0-9]+(?:\\.[0-9]+)?(?:[ ,]+-?[0-9]+(?:\\.[0-9]+)?)+'
+  + '|-?[0-9]+(?:\\.[0-9]+)?(?:[ ,]+-?[0-9]+(?:\\.[0-9]+)?)+(?: aur -?[0-9]+(?:\\.[0-9]+)?)? ka (?:average|mean|ausat)(?: kitna(?: hoga| hai)?)?'
+  + '|(?:price|daam|keemat) .+ se .+ ho gaya kitn[ae] (?:%|percent|pratishat) (?:badha|ghata|kam)(?: hua| hoga| hai)?'
+  + '|kitne baje (?:hain|hai) abhi|aaj ki taarikh kya hai|aaj taarikh kya hai|aaj kaun si taarikh hai'
+  + '|kal ki taarikh kya hai|kal kaun si taarikh (?:hogi|hai)|kal ki taarikh kya hogi'
+  + '|(?:mujhe )?.+ (?:minute|minutes|min|ghante|ghanta|hours?|din|days?) (?:baad|mein|me) (?:mujhe )?yaad (?:dilana|dilao|dila dena|dila do) .+'
+  + '|(?:mujhe )?yaad (?:dilana|dilao|dila dena|dila do) .+ (?:minute|minutes|min|ghante|ghanta|hours?|din|days?) (?:baad|mein|me) .+'
+  + '|(?:vargmool|vargmul) .+|.+ ka (?:vargmool|vargmul)'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
