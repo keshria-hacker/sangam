@@ -5,6 +5,7 @@
 import { getApiBaseUrl, apiFetch, apiIsCrossOrigin } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
+import { trapFocus } from '../../shared/focus_trap.js';
 import { STORAGE_KEYS } from '../../shared/constants.js';
 import { initSettingsAccount, setSetting } from '../../shared/settings_store.js';
 import { t } from '../../shared/i18n.js';
@@ -25,6 +26,7 @@ let _welcomeFlow = null;
 let _popupController = null;
 /** @type {Element|null} — stores the element focused before popup opened */
 let _prevFocus = null;
+let _releasePopupTrap = null;
 
 /**
  * Initialize DOM references.
@@ -236,22 +238,11 @@ export function initProfilePopup() {
         : e.key === 'End' ? items.length - 1
         : (index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
       items[next].focus();
-    } else if (e.key === 'Tab') {
-      // Trap focus inside popup
-      const focusable = elements.profilePopup.querySelectorAll(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-      );
-      if (!focusable.length) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
     }
+    // Tab trapping is the shared trapFocus registered in
+    // showProfilePopup: as the newest trap it supersedes the phone
+    // drawer's, which used to yank Tab out of this aria-modal popup
+    // to "Close menu" behind it (P51B100-C).
   }, { signal: sig });
 
   // Reposition on scroll/resize while open
@@ -358,6 +349,8 @@ function showProfilePopup() {
   _prevFocus = document.activeElement;
   positionProfilePopup();
   elements.profilePopup.classList.add('show');
+  _releasePopupTrap = trapFocus(elements.profilePopup,
+    { focusOnOpen: false, restoreFocus: false });
   elements.profileSection?.setAttribute('aria-expanded', 'true');
   // Focus first button inside popup
   const firstBtn = elements.profilePopup.querySelector('button');
@@ -366,6 +359,8 @@ function showProfilePopup() {
 
 /** Hide the popup and restore focus */
 function hideProfilePopup() {
+  _releasePopupTrap?.();
+  _releasePopupTrap = null;
   elements.profileSection?.setAttribute('aria-expanded', 'false');
   elements.profilePopup.classList.remove('show');
   // Restore focus to the profile section trigger
