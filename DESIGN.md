@@ -172,7 +172,11 @@ analytics/shortcuts/setup-presets UI24; runs crew/team/needs-you/
 approaches, learnings, memory editor, model catalogue, work
 loader UI25 — a poll re-render never wipes typed words, Allow/Deny
 pairs disable together, unparsed goal lines block instead of
-vanishing; workflows describe/templates/graph-server/app-form/runs,
+vanishing; Settings P51B110-C — typed-but-unsaved words in any Settings form
+survive a category switch and warn before leaving, a row's name is
+a real label for its control, and changed-from-default is spoken,
+not only a dot;
+workflows describe/templates/graph-server/app-form/runs,
 library developer tools, privacy overview UI26 — a reload or live
 refresh never wipes typed words, a partial load shows what loaded
 and names what did not, a failed toggle returns to its true state;

@@ -37,6 +37,11 @@ export function showToast({ type = 'info', title = '', message = '', duration })
   duration ??= Math.min(12000, Math.max(4200,
     2500 + (title.length + message.length) * 45));
   if (!Number.isFinite(duration)) duration = 4200;
+  // P51B110-C: settings draft tracking listens for a Save outcome;
+  // the toast is the one success/error signal every form shares.
+  document.dispatchEvent(new CustomEvent('sangam:toast', {
+    detail: { type, title },
+  }));
   const container = $(`#${TOAST_CONTAINER_ID}`);
   if (!container) {
     console.warn('Toast container not found');

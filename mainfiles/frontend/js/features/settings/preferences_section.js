@@ -3,7 +3,7 @@
  * default/pinned models, retrieval tuning panel with live preview.
  * Values persist through the typed settings store / profile API.
  */
-import { apiDelete, apiFetch, apiPost, apiPostForm, plainApiMessage } from '../../shared/http.js';
+import { apiDelete, apiFetch, apiPost, apiPostForm, apiPut, plainApiMessage } from '../../shared/http.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
@@ -89,16 +89,18 @@ export async function renderProfileSection(container, preserved = null) {
     profileBio: container.querySelector('[data-profile-bio]')?.value ?? '',
   });
   container.querySelector('[data-profile-save]').addEventListener('click', async (ev) => {
-    if (ev.currentTarget.disabled) return;
-    ev.currentTarget.disabled = true;
+    const btn = ev.currentTarget;
+    if (btn.disabled) return;
+    btn.disabled = true;
     try {
-      const res = await apiFetch('/user/profile', {
-        method: 'PUT',
-        body: JSON.stringify({
-          displayName: container.querySelector('[data-profile-name]').value,
-          profileAvatar: container.querySelector('[data-profile-avatar]').value,
-          profileBio: container.querySelector('[data-profile-bio]').value,
-        }),
+      // P51B110-C: apiFetch with a JSON body but no Content-Type
+      // made every profile save fail with 422 (measured); apiPut
+      // sends the header. The button is captured above because
+      // ev.currentTarget is null after the first await.
+      const res = await apiPut('/user/profile', {
+        displayName: container.querySelector('[data-profile-name]').value,
+        profileAvatar: container.querySelector('[data-profile-avatar]').value,
+        profileBio: container.querySelector('[data-profile-bio]').value,
       });
       if (!res.ok) throw new Error(plainApiMessage(res.status));
       const saved = await res.json();
@@ -107,7 +109,7 @@ export async function renderProfileSection(container, preserved = null) {
       setSetting('profileBio', saved.profileBio);
       showToast({ type: 'success', title: 'Profile saved' });
     } catch (err) { showToast({ type: 'error', title: 'Profile not saved', message: err.message }); }
-    finally { ev.currentTarget.disabled = false; }
+    finally { btn.disabled = false; }
   });
   container.querySelector('[data-avatar-photo]').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
@@ -140,8 +142,9 @@ export async function renderProfileSection(container, preserved = null) {
     }
   });
   container.querySelector('[data-avatar-remove]')?.addEventListener('click', async (ev) => {
-    if (ev.currentTarget.disabled) return;
-    ev.currentTarget.disabled = true;
+    const btn = ev.currentTarget;
+    if (btn.disabled) return;
+    btn.disabled = true;
     const edits = preserveProfileEdits();
     try {
       await apiDelete('/user/profile/avatar');
@@ -151,11 +154,12 @@ export async function renderProfileSection(container, preserved = null) {
       container.querySelector('[data-avatar-photo]')?.focus();
     } catch (err) {
       showToast({ type: 'error', title: 'Photo not removed', message: err.message });
-      ev.currentTarget.disabled = false;
+      btn.disabled = false;
     }
   });
   container.querySelector('[data-pw-save]').addEventListener('click', async (ev) => {
-    if (ev.currentTarget.disabled) return;
+    const btn = ev.currentTarget;
+    if (btn.disabled) return;
     const currentPw = container.querySelector('[data-pw-current]');
     const newPw = container.querySelector('[data-pw-new]');
     if (!currentPw.value || !newPw.value) {
@@ -171,7 +175,7 @@ export async function renderProfileSection(container, preserved = null) {
       markInvalid(confirmPw);
       return;
     }
-    ev.currentTarget.disabled = true;
+    btn.disabled = true;
     try {
       const res = await apiPost('/auth/change-password', {
         current_password: container.querySelector('[data-pw-current]').value,
@@ -188,7 +192,7 @@ export async function renderProfileSection(container, preserved = null) {
           + 'paired devices and API tokens were revoked — re-pair your phone '
           + 'and re-create tokens you still need.' });
     } catch (err) { showToast({ type: 'error', title: 'Password not changed', message: err.message }); }
-    finally { ev.currentTarget.disabled = false; }
+    finally { btn.disabled = false; }
   });
   // P51B88-C: sign out also lives here — settings search for
   // "logout"/"sign out" used to dead-end (it was only in the
@@ -330,7 +334,8 @@ export async function renderRetrievalTuningSection(container) {
     showToast({ type: 'success', title: 'Search tuning saved' });
   });
   container.querySelector('[data-preview-run]').addEventListener('click', async (ev) => {
-    if (ev.currentTarget.disabled) return;
+    const btn = ev.currentTarget;
+    if (btn.disabled) return;
     const out = container.querySelector('[data-preview-results]');
     const queryInput = container.querySelector('[data-preview-query]');
     if (!queryInput.value.trim()) {
@@ -338,7 +343,7 @@ export async function renderRetrievalTuningSection(container) {
       markInvalid(queryInput);
       return;
     }
-    ev.currentTarget.disabled = true;
+    btn.disabled = true;
     try {
       const res = await apiPost('/knowledge/retrieval-preview', {
         query: container.querySelector('[data-preview-query]').value,
@@ -355,6 +360,6 @@ export async function renderRetrievalTuningSection(container) {
             score ${r.score} · coverage ${r.coverage} · ${escapeHtml(r.mode)}</li>`).join('')}</ul>`
         : '<p>No documents passed the relevance cut-off.</p>';
     } catch (err) { out.textContent = `Preview failed: ${err.message}`; }
-    finally { ev.currentTarget.disabled = false; }
+    finally { btn.disabled = false; }
   });
 }
