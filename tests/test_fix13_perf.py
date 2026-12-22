@@ -369,8 +369,8 @@ def test_workflow_file_list_scan_off_loop(tmp_path, monkeypatch):
 
     root = tmp_path / "ws"
     (root / "sub").mkdir(parents=True)
-    (root / "a.txt").write_text("a")
-    (root / "sub" / "b.txt").write_text("b")
+    (root / "a.txt").write_text("a", encoding="utf-8")
+    (root / "sub" / "b.txt").write_text("b", encoding="utf-8")
     monkeypatch.setattr(settings, "WORKSPACE_ROOT", root)
     seen_threads = []
     real_glob = Path.glob
@@ -396,7 +396,7 @@ def test_live_runs_disk_state_and_downloads_off_loop(tmp_path, monkeypatch):
     shots.mkdir()
     (shots / "old.png").write_bytes(b"x")
     (shots / "new.PNG").write_bytes(b"y")
-    (shots / "note.txt").write_text("n")
+    (shots / "note.txt").write_text("n", encoding="utf-8")
     os.utime(shots / "old.png", (1000, 1000))
     os.utime(shots / "new.PNG", (2000, 2000))
     try:

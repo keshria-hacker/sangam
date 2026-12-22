@@ -187,7 +187,7 @@ def test_workflow_file_write_dedupe_streamed(tmp_path, monkeypatch):
                               "content": "y" * 200_000}}
         out = await _run_node(changed, {}, {})
         assert "deduplicated" not in out
-        assert (tmp_path / "out.txt").read_text() == "y" * 200_000
+        assert (tmp_path / "out.txt").read_text(encoding="utf-8") == "y" * 200_000
         # Empty content dedupes against an empty file.
         empty = {"type": "file_write",
                  "config": {"path": "empty.txt", "content": ""}}

@@ -6,9 +6,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "mainfiles"))
 from backend.schema_migration import validate_saved_themes, validate_setting_value  # noqa: E402
 
-TT = (ROOT/"mainfiles/frontend/js/features/settings/theme_tokens.js").read_text()
-CSS = (ROOT/"mainfiles/frontend/css/style.css").read_text()
-ST = (ROOT/"mainfiles/frontend/js/shared/saved_themes.js").read_text()
+TT = (ROOT/"mainfiles/frontend/js/features/settings/theme_tokens.js").read_text(encoding="utf-8")
+CSS = (ROOT/"mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+ST = (ROOT/"mainfiles/frontend/js/shared/saved_themes.js").read_text(encoding="utf-8")
 
 def _lum(hexv):
     rgb=[int(hexv[i:i+2],16)/255 for i in (1,3,5)]
@@ -41,7 +41,7 @@ def test_reset_is_actually_everything_design():
     # P51B5-D: reset derives from LOOK_KEYS (+ named extras).
     block=TT.rsplit("data-appearance-reset-all",1)[1]
     assert "[...new Set([...LOOK_KEYS," in block
-    saved=(ROOT/"mainfiles/frontend/js/shared/saved_themes.js").read_text()
+    saved=(ROOT/"mainfiles/frontend/js/shared/saved_themes.js").read_text(encoding="utf-8")
     for key in ("cornerStyle","lineHeight","uiScale","chatBackground","sidebarWidth","panelSide",
                 "composerSize","composerShowAttach","messageSpacing"):
         assert key in saved, key

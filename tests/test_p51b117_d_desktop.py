@@ -207,7 +207,7 @@ def test_cert_info_distinguishes_missing_damaged_expired_valid(
     monkeypatch.setattr(lan_pairing, "KEY_FILE", tmp_path / "key.pem")
     info = lan_pairing.cert_info()
     assert info["state"] == "missing" and info["exists"] is False
-    (tmp_path / "cert.pem").write_text("not a certificate")
+    (tmp_path / "cert.pem").write_text("not a certificate", encoding="utf-8")
     info = lan_pairing.cert_info()
     assert info["state"] == "damaged" and info["exists"] is False
 

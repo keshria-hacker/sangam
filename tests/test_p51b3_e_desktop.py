@@ -108,7 +108,7 @@ def test_lock_records_backend_pid_and_detects_dead_backend(tmp_path):
 
 def test_lock_record_rejects_garbage_port(tmp_path):
     (tmp_path / "desktop-instance.json").write_text(
-        json.dumps({"pid": 123, "port": 99999}))
+        json.dumps({"pid": 123, "port": 99999}), encoding="utf-8")
     lock = shell.InstanceLock(tmp_path)
     assert lock.record() is None
     assert lock.existing_backend_port(
@@ -124,9 +124,9 @@ def test_tasklist_pid_match_is_exact():
 
 def test_master_key_comment_only_value_is_empty(tmp_path, monkeypatch):
     monkeypatch.delenv("MASTER_KEY", raising=False)  # P51B95-D env key wins
-    (tmp_path / ".env").write_text("MASTER_KEY= # fill me in\nOTHER=1\n")
+    (tmp_path / ".env").write_text("MASTER_KEY= # fill me in\nOTHER=1\n", encoding="utf-8")
     shell.ensure_master_key(tmp_path, frozen=True)
-    text = (tmp_path / ".env").read_text()
+    text = (tmp_path / ".env").read_text(encoding="utf-8")
     key_line = [ln for ln in text.splitlines() if ln.startswith("MASTER_KEY=")][0]
     assert len(key_line.split("=", 1)[1]) >= 40
     assert "OTHER=1" in text
@@ -151,7 +151,7 @@ def test_frozen_env_redirects_history_stores_to_sangamdata(tmp_path):
 
 def test_window_state_clamps_corrupt_position(tmp_path):
     (tmp_path / "desktop-window.json").write_text(json.dumps(
-        {"width": 1280, "height": 820, "x": 10**18, "y": -(10**18)}))
+        {"width": 1280, "height": 820, "x": 10**18, "y": -(10**18)}), encoding="utf-8")
     state = shell.load_window_state(tmp_path)
     assert -7680 <= state["x"] <= 15360
     assert -7680 <= state["y"] <= 15360
@@ -189,7 +189,7 @@ def test_titlebar_js_depth_guards():
 
 
 def test_spec_bundles_icon_all_platforms_and_required_collects():
-    spec = (_ROOT / "desktop" / "Sangam.spec").read_text()
+    spec = (_ROOT / "desktop" / "Sangam.spec").read_text(encoding="utf-8")
     assert 'for package in ("uvicorn", "webview")' in spec
     assert "WARNING: optional package" in spec
     # Icon datas append is outside the IS_WINDOWS block.
@@ -197,9 +197,9 @@ def test_spec_bundles_icon_all_platforms_and_required_collects():
 
 
 def test_build_sh_verifies_fresh_dist():
-    sh = (_ROOT / "desktop" / "build-desktop.sh").read_text()
+    sh = (_ROOT / "desktop" / "build-desktop.sh").read_text(encoding="utf-8")
     assert "dist/Sangam/_internal" in sh
     assert "not from this build" in sh
     assert "3.11|3.12" in sh
-    ps1 = (_ROOT / "desktop" / "build-desktop.ps1").read_text()
+    ps1 = (_ROOT / "desktop" / "build-desktop.ps1").read_text(encoding="utf-8")
     assert "venv-desktop uses Python" in ps1  # stale-venv version gate

@@ -4,7 +4,7 @@ u UA underline; reset/token now. B61 comment shortened
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 def test_default_leak_closed():
-    css=(ROOT/"mainfiles/frontend/css/style.css").read_text()
+    css=(ROOT/"mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
     assert "dfn,var{font-style:normal;}" in css
     assert "samp{font-family:var(--font-mono);}" in css
     assert "u{text-decoration:none;}" in css

@@ -196,7 +196,7 @@ def test_frontend_fallback_plain():
     for rel in ("mainfiles/frontend/js/features/chat/chat.js",
                 "mainfiles/frontend/js/features/chat/"
                 "response_controller.js"):
-        text = (_ROOT / rel).read_text()
+        text = (_ROOT / rel).read_text(encoding="utf-8")
         assert "Provider request failed" not in text, rel
         assert "The model could not answer. Try again." in text, rel
 

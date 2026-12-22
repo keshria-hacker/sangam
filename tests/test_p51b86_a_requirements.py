@@ -89,7 +89,7 @@ def test_corrupt_ledger_is_preserved_not_silently_wiped(tmp_path):
     ledger = OutcomeLedger(path)
     assert ledger.entries == {}
     backup = tmp_path / "l.json.corrupt"
-    assert backup.exists() and "BROKEN" in backup.read_text()
+    assert backup.exists() and "BROKEN" in backup.read_text(encoding="utf-8")
     ledger.record("New", "owner", "2027-01-01", "kill")
-    assert "BROKEN" in backup.read_text()  # original bytes survive
+    assert "BROKEN" in backup.read_text(encoding="utf-8")  # original bytes survive
     assert OutcomeLedger(path).entries  # new ledger loads cleanly

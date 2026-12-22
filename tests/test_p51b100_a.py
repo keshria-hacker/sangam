@@ -69,8 +69,8 @@ def test_push_version_truncated_duplicate_not_kept_twice():
 
 
 def test_req_b_ab_chunk_reaudit_pinned():
-    req = (ROOT / "docs/planning/requirements/REQ-B-BIG-APPS.md").read_text()
-    record = (ROOT / "docs/planning/phase51/P51B100-A.md").read_text()
+    req = (ROOT / "docs/planning/requirements/REQ-B-BIG-APPS.md").read_text(encoding="utf-8")
+    record = (ROOT / "docs/planning/phase51/P51B100-A.md").read_text(encoding="utf-8")
     assert "B100 chunk re-audit addendum (2026-12-22)" in req
     assert "A1–B6" in req and "43 rows" in req
     for row in [f"A{i}" for i in range(1, 11)] + [f"B{i}" for i in range(1, 7)]:

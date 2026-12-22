@@ -97,7 +97,7 @@ def test_speed_indexes_registered_and_mirrored(tmp_path, monkeypatch):
         name: {index.name for index in table.indexes}
         for name, table in Base.metadata.tables.items()}
     migration = (_ROOT / "mainfiles/backend/migrations/versions"
-                 / "f17spd1a2b3c4_speed_indexes.py").read_text()
+                 / "f17spd1a2b3c4_speed_indexes.py").read_text(encoding="utf-8")
     assert 'down_revision: str | Sequence[str] | None = "f16spd1a2b3c4"' \
         in migration
     for table, names in _EXPECTED_INDEXES.items():

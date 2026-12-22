@@ -6,6 +6,6 @@ ROOT=Path(__file__).resolve().parents[1]
 def test_fallback():
     for rel in ("mainfiles/frontend/css/style.css",
                 "mainfiles/frontend/css/surfaces.css"):
-        css=(ROOT/rel).read_text()
+        css=(ROOT/rel).read_text(encoding="utf-8")
         assert "var(--tweak-label-size,1)" in css,rel
         assert "var(--tweak-label-size)" not in css,rel

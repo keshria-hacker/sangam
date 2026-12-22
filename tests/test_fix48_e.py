@@ -21,11 +21,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTANT_JS = (ROOT / "mainfiles/frontend/js/features/chat"
-              / "instant_commands.js").read_text()
+              / "instant_commands.js").read_text(encoding="utf-8")
 CHAT_JS = (ROOT / "mainfiles/frontend/js/features/chat"
-           / "chat.js").read_text()
-RATELIMIT = (ROOT / "mainfiles/backend/ratelimit.py").read_text()
-MAIN = (ROOT / "mainfiles/backend/main.py").read_text()
+           / "chat.js").read_text(encoding="utf-8")
+RATELIMIT = (ROOT / "mainfiles/backend/ratelimit.py").read_text(encoding="utf-8")
+MAIN = (ROOT / "mainfiles/backend/main.py").read_text(encoding="utf-8")
 
 
 def test_instant_429_signalled_distinctly():
@@ -60,7 +60,7 @@ def test_cors_exposes_rate_headers():
 
 
 def test_probe_covers_new_journeys_and_reuses_session():
-    PROBE = (ROOT / "tests/e2e/probe_fix48_e2e.py").read_text()
+    PROBE = (ROOT / "tests/e2e/probe_fix48_e2e.py").read_text(encoding="utf-8")
     for needle in ("K25 customization", "K26 instant rate limit",
                    "K27 reload restores",
                    "sangam-access-token",

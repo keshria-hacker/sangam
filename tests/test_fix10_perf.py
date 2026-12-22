@@ -194,7 +194,7 @@ def test_json_store_windows_lock_path(tmp_path, monkeypatch):
         store, lambda cur: ({"n": (cur or {}).get("n", 0) + 1}, "ok"),
         default={})
     assert (data, result) == ({"n": 1}, "ok")
-    assert json.loads(store.read_text()) == {"n": 1}
+    assert json.loads(store.read_text(encoding="utf-8")) == {"n": 1}
     assert calls == [(1, 1), (2, 1)]  # LK_LOCK then LK_UNLCK
 
 
@@ -328,7 +328,7 @@ def test_media_claim_race_single_winner(tmp_path, monkeypatch):
     results, db_a, db_b = asyncio.run(race())
     winners = [r for r in results if r is not None]
     assert len(winners) == 1, results
-    owner = json.loads(sidecar.read_text())["owner_id"]
+    owner = json.loads(sidecar.read_text(encoding="utf-8"))["owner_id"]
     assert owner == winners[0]["owner_id"]
     # Exactly one audit row across both attempts.
     assert len(db_a.added) + len(db_b.added) == 1
@@ -389,7 +389,7 @@ def test_edit_file_size_cap_and_roundtrip(tmp_path, monkeypatch):
     small.write_text("one two", encoding="utf-8")
     result = asyncio.run(
         builtin.edit_file_handler("a.txt", "two", "three"))
-    assert result["ok"] and small.read_text() == "one three"
+    assert result["ok"] and small.read_text(encoding="utf-8") == "one three"
 
     big = tmp_path / "big.log"
     with big.open("wb") as fh:
@@ -401,7 +401,7 @@ def test_edit_file_size_cap_and_roundtrip(tmp_path, monkeypatch):
     result = asyncio.run(
         builtin.write_file_handler("b.txt", "written"))
     assert result["ok"]
-    assert (tmp_path / "b.txt").read_text() == "written"
+    assert (tmp_path / "b.txt").read_text(encoding="utf-8") == "written"
 
 
 def test_workflow_file_nodes(tmp_path, monkeypatch):

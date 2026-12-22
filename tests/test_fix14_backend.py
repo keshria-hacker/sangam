@@ -169,7 +169,7 @@ def test_corrupt_skill_pack_persona_files_do_not_crash(tmp_path):
     from backend.skills.registry import _parse_skill_file
     from backend.skills.verify import _frontmatter_id_name, _parse_frontmatter
 
-    (tmp_path / "pack.yaml").write_text("- just\n- a\n- list\n")
+    (tmp_path / "pack.yaml").write_text("- just\n- a\n- list\n", encoding="utf-8")
     assert _load_manifest(tmp_path) is None
     assert _pack_source(tmp_path) == ""
     (tmp_path / "pack.yaml").write_bytes(b"\xff\xfe bad")
@@ -183,16 +183,16 @@ def test_corrupt_skill_pack_persona_files_do_not_crash(tmp_path):
 
     skill = tmp_path / "skill"
     skill.mkdir()
-    (skill / "SKILL.md").write_text("---\n- list\n---\nbody")
+    (skill / "SKILL.md").write_text("---\n- list\n---\nbody", encoding="utf-8")
     assert _parse_skill_file(skill / "SKILL.md") is None
     assert _frontmatter_id_name(skill / "SKILL.md") == (None, None)
-    (skill / "SKILL.md").write_text("---\nname: x\nno closing")
+    (skill / "SKILL.md").write_text("---\nname: x\nno closing", encoding="utf-8")
     parsed, err = _parse_frontmatter(skill)
     assert parsed is None and err
     assert _parse_conformance_frontmatter("---\nname: x")[0] is None
 
     persona = tmp_path / "p.md"
-    persona.write_text("---\nname: x\nno closing")
+    persona.write_text("---\nname: x\nno closing", encoding="utf-8")
     assert _parse_persona(persona) is None
     persona.write_bytes(b"---\n\xff\xfe\n---\nbody")
     assert _parse_persona(persona) is None
@@ -215,13 +215,13 @@ def _git_repo(tmp_path):
     run("init", "-q")
     run("config", "user.email", "a@b.c")
     run("config", "user.name", "A")
-    (repo / ".env").write_text("KEY=old\n")
-    (repo / "a.txt").write_text("x\n")
+    (repo / ".env").write_text("KEY=old\n", encoding="utf-8")
+    (repo / "a.txt").write_text("x\n", encoding="utf-8")
     run("add", "-A")
     run("commit", "-qm", "init")
-    (repo / ".env").write_text("KEY=NEWSECRETVALUE\n")
-    (repo / "a.txt").write_text("y\n")
-    (repo / ".env.local").write_text("TOPSECRET=1\n")
+    (repo / ".env").write_text("KEY=NEWSECRETVALUE\n", encoding="utf-8")
+    (repo / "a.txt").write_text("y\n", encoding="utf-8")
+    (repo / ".env.local").write_text("TOPSECRET=1\n", encoding="utf-8")
     return repo
 
 
@@ -254,7 +254,7 @@ def test_crew_and_verification_diff_secret_and_symlink(tmp_path):
     if repo is None:
         return
     outside = tmp_path / "outside.txt"
-    outside.write_text("OUTSIDESECRET\n")
+    outside.write_text("OUTSIDESECRET\n", encoding="utf-8")
     (repo / "link.txt").symlink_to(outside)
 
     crew = worker_diff(repo, repo)

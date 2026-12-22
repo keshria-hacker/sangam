@@ -4,7 +4,7 @@ Token sizes now; surface rules still win (more specific)."""
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 def test_heading_voice_complete():
-    css=(ROOT/"mainfiles/frontend/css/style.css").read_text()
+    css=(ROOT/"mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
     for kept in ("h1{font-size:var(--text-display)",
                  "h5{font-size:var(--text-sm)",
                  "h6{font-size:var(--text-meta)",

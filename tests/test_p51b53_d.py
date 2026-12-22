@@ -14,6 +14,6 @@ def test_garbage_cannot_break(tmp_path, monkeypatch):
         data=shell.ensure_data_dirs(bad)
         assert data.name=="SangamData" and (data/"logs").is_dir()
         key=shell.ensure_master_key(bad, frozen=True)
-        assert key.name==".env" and "MASTER_KEY=" in key.read_text()
+        assert key.name==".env" and "MASTER_KEY=" in key.read_text(encoding="utf-8")
     assert shell.ensure_data_dirs(str(tmp_path))==tmp_path/"SangamData"
     assert shell.ensure_data_dirs(tmp_path)==tmp_path/"SangamData"

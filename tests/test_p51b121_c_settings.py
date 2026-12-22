@@ -9,9 +9,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SETTINGS = ROOT / "mainfiles/frontend/js/features/settings"
-PAGE = (SETTINGS / "settings_page.js").read_text()
-SCHEMA = (ROOT / "mainfiles/frontend/js/shared/settings_schema.js").read_text()
-CATALOGUE = (ROOT / "mainfiles/frontend/js/shared/i18n_catalogue.js").read_text()
+PAGE = (SETTINGS / "settings_page.js").read_text(encoding="utf-8")
+SCHEMA = (ROOT / "mainfiles/frontend/js/shared/settings_schema.js").read_text(encoding="utf-8")
+CATALOGUE = (ROOT / "mainfiles/frontend/js/shared/i18n_catalogue.js").read_text(encoding="utf-8")
 
 
 def test_twelve_categories_in_self_organized_order():
@@ -37,12 +37,12 @@ def test_every_category_has_a_plain_hint():
 
 def test_rename_truth_no_visible_old_category_name():
     for path in SETTINGS.glob("*.js"):
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         assert "Providers &amp; routing" not in text, path.name
         assert "Providers & routing" not in text, path.name
     for name in ("preferences_section.js", "personalization_section.js"):
         assert "Settings › Models &amp; providers › All models" in (
-            SETTINGS / name).read_text(), name
+            SETTINGS / name).read_text(encoding="utf-8"), name
 
 
 def test_full_category_name_search_finds_that_category():

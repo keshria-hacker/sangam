@@ -302,7 +302,7 @@ def test_damaged_database_startup_plain_no_path(client, tmp_path,
 def test_uploads_folder_startup_plain_no_path(client, tmp_path,
                                               monkeypatch):
     blocker = tmp_path / MARKER
-    blocker.write_text("a file where the folder should be")
+    blocker.write_text("a file where the folder should be", encoding="utf-8")
     monkeypatch.setattr(settings, "UPLOAD_DIR", blocker / "uploads")
     app = create_app()
     with pytest.raises(RuntimeError) as caught:

@@ -52,5 +52,5 @@ def test_open_dispatcher_still_runs_in_order():
             break
         time.sleep(0.05)
     assert win.scripts == ["a", "b"]
-    src = (ROOT / "desktop/shell.py").read_text()
+    src = (ROOT / "desktop/shell.py").read_text(encoding="utf-8")
     assert "_JS_DISPATCHER.close()  # P51B28-D" in src

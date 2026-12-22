@@ -188,9 +188,9 @@ def test_workspace_tree_entries_order_scope_symlink(tmp_path):
     from backend.code_workspace import workspace_tree
 
     (tmp_path / "sub").mkdir()
-    (tmp_path / "sub" / "inner.txt").write_text("i")
-    (tmp_path / "b.txt").write_text("b")
-    (tmp_path / "a.txt").write_text("a")
+    (tmp_path / "sub" / "inner.txt").write_text("i", encoding="utf-8")
+    (tmp_path / "b.txt").write_text("b", encoding="utf-8")
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
     try:
         (tmp_path / "link.txt").symlink_to(tmp_path / "a.txt")
     except OSError:
@@ -212,8 +212,8 @@ def test_trigger_fingerprint_entries_and_symlinks(tmp_path):
     from backend.workflows import _file_trigger_fingerprint
 
     (tmp_path / "d").mkdir()
-    (tmp_path / "d" / "b.txt").write_text("b")
-    (tmp_path / "a.txt").write_text("a")
+    (tmp_path / "d" / "b.txt").write_text("b", encoding="utf-8")
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
     try:
         (tmp_path / "link.txt").symlink_to(tmp_path / "a.txt")
         (tmp_path / "linkdir").symlink_to(tmp_path / "d")
@@ -233,7 +233,7 @@ def test_trigger_fingerprint_bounded_entries(tmp_path):
         sub = tmp_path / f"d{i:03d}"
         sub.mkdir()
         for j in range(100):
-            (sub / f"f{j:03d}.txt").write_text("x")
+            (sub / f"f{j:03d}.txt").write_text("x", encoding="utf-8")
     tracemalloc.start()
     _fp, payload = _file_trigger_fingerprint(tmp_path, ".")
     _cur, peak = tracemalloc.get_traced_memory()

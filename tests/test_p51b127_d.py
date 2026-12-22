@@ -60,7 +60,7 @@ def test_check_while_sangam_running_names_it(tmp_path, monkeypatch, capsys):
     sock.listen(1)
     busy = sock.getsockname()[1]
     (tmp_path / "desktop-instance.json").write_text(json.dumps(
-        {"pid": os.getppid(), "port": busy, "lan": False}))
+        {"pid": os.getppid(), "port": busy, "lan": False}), encoding="utf-8")
     monkeypatch.setattr(shell, "data_home", lambda _root: tmp_path)
     try:
         assert shell.main(["--check", "--port", str(busy)]) == 0
@@ -71,7 +71,7 @@ def test_check_while_sangam_running_names_it(tmp_path, monkeypatch, capsys):
     assert "another application" not in out
     assert "not closed or changed" in out
     # Lock record untouched: check must not kill/change the runner.
-    rec = json.loads((tmp_path / "desktop-instance.json").read_text())
+    rec = json.loads((tmp_path / "desktop-instance.json").read_text(encoding="utf-8"))
     assert rec["port"] == busy
 
 

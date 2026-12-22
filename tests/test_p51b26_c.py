@@ -7,7 +7,7 @@ beside soft 1.23/1.56:1 in matched themes. Warning likewise
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text()
+CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
 
 
 def _lum(hexv):

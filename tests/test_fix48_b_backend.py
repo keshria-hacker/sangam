@@ -38,9 +38,9 @@ if str(ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(ROOT / "mainfiles"))
 
 INSTANT_JS = (ROOT / "mainfiles/frontend/js/features/chat"
-              / "instant_commands.js").read_text()
+              / "instant_commands.js").read_text(encoding="utf-8")
 CHAT_JS = (ROOT / "mainfiles/frontend/js/features/chat"
-           / "chat.js").read_text()
+           / "chat.js").read_text(encoding="utf-8")
 
 
 def _parse(text):

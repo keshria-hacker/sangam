@@ -220,15 +220,15 @@ def test_workflow_and_automation_light_lists():
 def test_pack_capped_read_scan_and_truncation(tmp_path):
     from backend.research.pack import MAX_FILE_CHARS, pack_directory
 
-    (tmp_path / "small.txt").write_text("hello pack")
-    (tmp_path / "big.txt").write_text("a" * (MAX_FILE_CHARS + 5000))
+    (tmp_path / "small.txt").write_text("hello pack", encoding="utf-8")
+    (tmp_path / "big.txt").write_text("a" * (MAX_FILE_CHARS + 5000), encoding="utf-8")
     # A secret inside the included text still blocks the file.
     (tmp_path / "notes.txt").write_text(
-        "api_key = 'sk-live-1234567890abcdef' " + "b" * 100)
+        "api_key = 'sk-live-1234567890abcdef' " + "b" * 100, encoding="utf-8")
     # A secret straddling the truncation boundary still blocks.
     (tmp_path / "edge.txt").write_text(
         "c" * (MAX_FILE_CHARS - 10)
-        + " api_key = 'sk-live-1234567890abcdef'")
+        + " api_key = 'sk-live-1234567890abcdef'", encoding="utf-8")
     # Binary / non-utf8 keep their filtered reasons.
     (tmp_path / "bin.dat").write_bytes(b"\x00\x01" + b"d" * 100)
     (tmp_path / "bad.txt").write_bytes(b"\xff\xfe" + b"e" * 100)
@@ -249,7 +249,7 @@ def test_pack_capped_read_scan_and_truncation(tmp_path):
 def test_pack_large_file_peak_bounded(tmp_path):
     from backend.research.pack import pack_directory
 
-    (tmp_path / "huge.txt").write_text("a" * (16 * 1024 * 1024))
+    (tmp_path / "huge.txt").write_text("a" * (16 * 1024 * 1024), encoding="utf-8")
     tracemalloc.start()
     try:
         out = pack_directory(tmp_path)
@@ -277,7 +277,7 @@ def test_streamed_hashing_digests_identical(tmp_path):
 
     skill = tmp_path / "skill"
     skill.mkdir()
-    (skill / "SKILL.md").write_text("# skill")
+    (skill / "SKILL.md").write_text("# skill", encoding="utf-8")
     (skill / "asset.bin").write_bytes(b"z" * 300_000)
     manual = hashlib.sha256()
     for name in ("SKILL.md", "asset.bin"):

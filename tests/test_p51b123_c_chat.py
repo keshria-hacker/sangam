@@ -8,9 +8,9 @@ Transparent output / Thinking / draft / Speak / Copy pins stand.
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text()
-VIEW = (ROOT / "mainfiles/frontend/js/features/chat/message_view.js").read_text()
-CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text()
+CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text(encoding="utf-8")
+VIEW = (ROOT / "mainfiles/frontend/js/features/chat/message_view.js").read_text(encoding="utf-8")
+CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
 
 
 def test_run_restores_focus_after_disabling_itself():

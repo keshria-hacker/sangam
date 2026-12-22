@@ -16,7 +16,7 @@ ICO = ROOT / "desktop" / "Sangam.ico"
 
 
 def test_pywebview_pinned_below_7():
-    req = (ROOT / "desktop" / "requirements-desktop.txt").read_text()
+    req = (ROOT / "desktop" / "requirements-desktop.txt").read_text(encoding="utf-8")
     line = next(ln for ln in req.splitlines() if ln.startswith("pywebview"))
     assert line.strip() == "pywebview>=5.0,<7"
 
@@ -62,7 +62,7 @@ def test_icon_send_is_timeout_abort_if_hung_never_synchronous():
     assert shell.apply_windows_window_icon(
         _Window(), str(ICO), user32=fake, platform="win32")
     assert [(m[4], m[5]) for m in fake.messages] == [(0x0002, 500)] * 2
-    src = (ROOT / "desktop" / "shell.py").read_text()
+    src = (ROOT / "desktop" / "shell.py").read_text(encoding="utf-8")
     assert "user32.SendMessageW(" not in src  # no synchronous send left
 
 
@@ -109,13 +109,13 @@ def test_splash_logo_embedded_once():
 
 def test_backend_log_tail_bounded(tmp_path):
     log = tmp_path / "desktop-backend.log"
-    log.write_text("\n".join(f"line {i}" for i in range(500)) + "\n")
+    log.write_text("\n".join(f"line {i}" for i in range(500)) + "\n", encoding="utf-8")
     tail = shell._backend_log_tail(log)
     assert tail.splitlines()[-1] == "line 499"
     assert len(tail.splitlines()) <= 12
     assert len(tail) <= 1600
     assert shell._backend_log_tail(tmp_path / "missing.log") == ""
-    log.write_text("")
+    log.write_text("", encoding="utf-8")
     assert shell._backend_log_tail(log) == ""
 
 
@@ -129,7 +129,7 @@ def test_slow_start_message_surfaces_tail_and_log_path():
 
 
 def test_bootstrap_escalates_and_rechecks_fast():
-    src = (ROOT / "desktop" / "shell.py").read_text()
+    src = (ROOT / "desktop" / "shell.py").read_text(encoding="utf-8")
     boot = src[src.index("def bootstrap():"):src.index("except Exception as exc:", src.index("def bootstrap():"))]
     assert "escalated = True" in boot
     assert "_backend_log_tail(log_path)" in boot

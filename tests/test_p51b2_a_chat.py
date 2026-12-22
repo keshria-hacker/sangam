@@ -14,9 +14,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(ROOT / "mainfiles"))
 
-CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text()
-CTRL = (ROOT / "mainfiles/frontend/js/features/voice/controller.js").read_text()
-STREAM = (ROOT / "mainfiles/backend/api_routes/chat_stream_routes.py").read_text()
+CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text(encoding="utf-8")
+CTRL = (ROOT / "mainfiles/frontend/js/features/voice/controller.js").read_text(encoding="utf-8")
+STREAM = (ROOT / "mainfiles/backend/api_routes/chat_stream_routes.py").read_text(encoding="utf-8")
 
 
 def test_thought_for_counts_thinking_not_writing():
@@ -61,7 +61,7 @@ def test_dictation_survives_pause_and_silence_settles():
     # Untranslatable engine note is shown, not dropped.
     assert "translation_note: translationNote" in CTRL
     assert "Words shown as heard" in CTRL
-    route = (ROOT / "mainfiles/backend/api_routes/voice_routes.py").read_text()
+    route = (ROOT / "mainfiles/backend/api_routes/voice_routes.py").read_text(encoding="utf-8")
     assert 'heard["translated"] or heard["language"] == "en"' in route
 
 

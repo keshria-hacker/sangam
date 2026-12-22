@@ -7,11 +7,11 @@ described in plain words in Mode, slash and the chat palette.
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MD = (ROOT / "mainfiles/frontend/js/shared/markdown.js").read_text()
-VIEW = (ROOT / "mainfiles/frontend/js/features/chat/message_view.js").read_text()
-POP = (ROOT / "mainfiles/frontend/js/features/composer/popovers.js").read_text()
-SLASH = (ROOT / "mainfiles/frontend/js/features/composer/slash.js").read_text()
-CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text()
+MD = (ROOT / "mainfiles/frontend/js/shared/markdown.js").read_text(encoding="utf-8")
+VIEW = (ROOT / "mainfiles/frontend/js/features/chat/message_view.js").read_text(encoding="utf-8")
+POP = (ROOT / "mainfiles/frontend/js/features/composer/popovers.js").read_text(encoding="utf-8")
+SLASH = (ROOT / "mainfiles/frontend/js/features/composer/slash.js").read_text(encoding="utf-8")
+CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text(encoding="utf-8")
 
 
 def test_copy_button_carries_visible_word():
@@ -20,7 +20,7 @@ def test_copy_button_carries_visible_word():
     assert "<span>Copy failed</span>" in MD
     assert "copyBtn.setAttribute('aria-label', 'Copy code');" in MD
     assert "copy-code-word-btn" in MD
-    css = (ROOT / "mainfiles/frontend/css/style.css").read_text()
+    css = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
     assert ".code-block-controls > .copy-code-btn.copy-code-word-btn{width:auto;min-width:64px;" in css
 
 

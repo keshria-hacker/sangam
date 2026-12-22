@@ -6,8 +6,8 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-LINKS = (ROOT / "docs/planning/ALL_GIVEN_LINKS.md").read_text()
-HAND = (ROOT / "docs/planning/HANDOVER.md").read_text()
+LINKS = (ROOT / "docs/planning/ALL_GIVEN_LINKS.md").read_text(encoding="utf-8")
+HAND = (ROOT / "docs/planning/HANDOVER.md").read_text(encoding="utf-8")
 
 
 def test_122_sequential():

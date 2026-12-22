@@ -7,9 +7,9 @@ while generating), phone keyboard focus is handed to the box.
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-VIEW = (ROOT / "mainfiles/frontend/js/features/chat/message_view.js").read_text()
-CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text()
-CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text()
+VIEW = (ROOT / "mainfiles/frontend/js/features/chat/message_view.js").read_text(encoding="utf-8")
+CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text(encoding="utf-8")
+CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
 
 
 def test_collapsed_thinking_current_step_is_spoken():

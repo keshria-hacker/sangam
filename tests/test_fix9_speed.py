@@ -570,7 +570,7 @@ def test_skill_run_pending_bounded(monkeypatch, tmp_path):
     skill_dir = tmp_path / "demo"
     (skill_dir / "scripts").mkdir(parents=True)
     script = skill_dir / "scripts" / "run.py"
-    script.write_text("print(1)\n")
+    script.write_text("print(1)\n", encoding="utf-8")
     monkeypatch.setattr(routes, "_skill_dir_or_404",
                         lambda _name: skill_dir)
     monkeypatch.setattr(routes, "assert_hash_ok",
@@ -600,12 +600,12 @@ def test_design_systems_list_off_loop_and_size_bounded(
     for i in range(24):
         (design_dir / f"u1-sys{i}.json").write_text(json.dumps(
             {"name": f"S{i}", "tokens": {"color": {"a": "#fff"}},
-             "evidence": [{"blob": "x" * 300_000}]}))
+             "evidence": [{"blob": "x" * 300_000}]}), encoding="utf-8")
     # Planted/corrupt oversize file: valid JSON, valid name, but
     # far beyond anything the create route can write (8 MiB body).
     (design_dir / "u1-huge.json").write_text(json.dumps(
-        {"name": "Huge", "evidence": [{"blob": "y" * 20_000_000}]}))
-    (design_dir / "u1-broken.json").write_text("{not json")
+        {"name": "Huge", "evidence": [{"blob": "y" * 20_000_000}]}), encoding="utf-8")
+    (design_dir / "u1-broken.json").write_text("{not json", encoding="utf-8")
     monkeypatch.setattr(routes, "_design_dir", lambda: design_dir)
 
     async def run():
@@ -625,7 +625,7 @@ def test_json_store_read_size_bounded(tmp_path):
     from backend.json_store import read_json
 
     small = tmp_path / "small.json"
-    small.write_text('{"a": 1}')
+    small.write_text('{"a": 1}', encoding="utf-8")
     assert read_json(small, {}) == {"a": 1}
     huge = tmp_path / "huge.json"
     with huge.open("wb") as fh:

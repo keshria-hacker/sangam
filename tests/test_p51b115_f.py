@@ -63,8 +63,8 @@ def test_workspace_engine_plain_no_echo(tmp_path):
     )
     from backend.project_pack import PackSecretsError
 
-    (tmp_path / "hello.py").write_text("print('hi')\n")
-    (tmp_path / "notes.txt").write_text("hello\n")
+    (tmp_path / "hello.py").write_text("print('hi')\n", encoding="utf-8")
+    (tmp_path / "notes.txt").write_text("hello\n", encoding="utf-8")
     for call in (
             lambda: resolve_contained(tmp_path, "../SECRETXYZ"),
             lambda: resolve_contained(tmp_path, "/etc/SECRETXYZ"),
@@ -111,7 +111,7 @@ def test_projects_workspaces_api_plain_states(tmp_path,
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "hello.py").write_text("print('hi')\n")
+    (ws / "hello.py").write_text("print('hi')\n", encoding="utf-8")
     monkeypatch.setattr(settings, "DATABASE_URL",
                         f"sqlite+aiosqlite:///{tmp_path}/p51b115f.db")
     monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path / "up"))

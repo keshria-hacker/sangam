@@ -142,7 +142,7 @@ def test_hang_on_primary_recovers_once_then_hard_exits(tmp_path):
     assert lock.released
     assert events == [("stop",), ("relaunch", ["--lan"]),
                       ("exit", 0)]  # no dialog: seamless reopen
-    log = (tmp_path / "logs" / "desktop-startup.log").read_text()
+    log = (tmp_path / "logs" / "desktop-startup.log").read_text(encoding="utf-8")
     assert "webview start hung stage=splash" in log
 
 

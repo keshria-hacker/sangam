@@ -19,7 +19,7 @@ real backend + Chromium); see docs/planning/fix48/FIX48-A.md.
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text()
+CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
 BLOCK = CSS.split("/* FIX48-A:", 1)[1]
 
 

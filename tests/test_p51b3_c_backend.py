@@ -156,8 +156,8 @@ def test_read_file_refuses_secret_twins(tmp_path):
     from backend.tools import builtin
 
     for name in (".envrc", ".npmrc", ".git-credentials", "id_ecdsa"):
-        (tmp_path / name).write_text("token=abc123\n")
-    (tmp_path / "notes.txt").write_text("hello\n")
+        (tmp_path / name).write_text("token=abc123\n", encoding="utf-8")
+    (tmp_path / "notes.txt").write_text("hello\n", encoding="utf-8")
     token = builtin.tool_root_override.set(str(tmp_path))
     try:
         for name in (".envrc", ".npmrc", ".git-credentials",

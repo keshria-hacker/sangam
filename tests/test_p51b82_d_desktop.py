@@ -51,13 +51,13 @@ def _spawn_leader(tmp_path):
         if marker.exists():
             break
         time.sleep(0.05)
-    return proc, int(marker.read_text())
+    return proc, int(marker.read_text(encoding="utf-8"))
 
 
 def _alive(pid):
     stat = Path(f"/proc/{pid}/stat")
     if stat.exists():
-        return stat.read_text().rsplit(")", 1)[1].split()[0] != "Z"
+        return stat.read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0] != "Z"
     try:
         os.kill(pid, 0)
     except OSError:

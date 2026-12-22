@@ -19,13 +19,13 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(ROOT / "mainfiles"))
 
-CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text()
+CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text(encoding="utf-8")
 JOIN_JS = (ROOT / "mainfiles/frontend/js/features/chat"
-           / "continuation_join.js").read_text()  # P51B118-A lazy split
+           / "continuation_join.js").read_text(encoding="utf-8")  # P51B118-A lazy split
 INSTANT_JS = (ROOT / "mainfiles/frontend/js/features/chat"
-              / "instant_commands.js").read_text()
+              / "instant_commands.js").read_text(encoding="utf-8")
 STREAM = (ROOT / "mainfiles/backend/api_routes"
-          / "chat_stream_routes.py").read_text()
+          / "chat_stream_routes.py").read_text(encoding="utf-8")
 
 
 def _budget(user, system=None, assistant=None):
@@ -208,7 +208,7 @@ def test_image_no_engine_plain_honesty():
     for path in ("mainfiles/backend/api_routes/image_routes.py",
                  "mainfiles/backend/image_ops.py",
                  "mainfiles/backend/image_gen/service.py"):
-        src = (ROOT / path).read_text()
+        src = (ROOT / path).read_text(encoding="utf-8")
         assert "image making is not set up" in src, path
         assert "nothing was made" in src, path
         assert "Set IMAGE_OPENAI_API_KEY" not in src, path

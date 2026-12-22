@@ -88,7 +88,7 @@ def test_no_what_if_stays_none_and_report_unchanged_shape():
 def test_all_given_links_audit_counts():
     """The 122 record; B86 extracted the 18 UNVERIFIED rows, so the
     owed-extraction marker is gone and refreshed rows replaced it."""
-    text = (ROOT / "docs/planning/ALL_GIVEN_LINKS.md").read_text()
+    text = (ROOT / "docs/planning/ALL_GIVEN_LINKS.md").read_text(encoding="utf-8")
     rows = re.findall(r"^\| (\d+) \|", text, re.M)
     assert [int(n) for n in rows] == list(range(1, 123))
     assert "UNVERIFIED (upstream extraction still owed)" not in text

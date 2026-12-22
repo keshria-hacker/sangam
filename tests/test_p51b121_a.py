@@ -98,14 +98,14 @@ def test_surfaces_use_plain_helper():
             "plain_failure_message(",
     }
     for rel, needle in sources.items():
-        text = (_ROOT / rel).read_text()
+        text = (_ROOT / rel).read_text(encoding="utf-8")
         assert needle in text, rel
     knowledge = (_ROOT / "mainfiles/backend/api_routes/"
-                 "knowledge_routes.py").read_text()
+                 "knowledge_routes.py").read_text(encoding="utf-8")
     assert "Crawl failed:" not in knowledge
     assert "relations query failed" not in knowledge
     conn2 = (_ROOT / "mainfiles/backend/api_routes/"
-             "conn2_routes.py").read_text()
+             "conn2_routes.py").read_text(encoding="utf-8")
     assert "MCP call failed" not in conn2
 
 

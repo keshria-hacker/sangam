@@ -155,11 +155,11 @@ def test_team_engine_errors_plain(monkeypatch):
 
 
 def test_http_js_fallback_plain_no_echo():
-    http = (_ROOT / "mainfiles/frontend/js/shared/http.js").read_text()
+    http = (_ROOT / "mainfiles/frontend/js/shared/http.js").read_text(encoding="utf-8")
     for rel in ("mainfiles/frontend/js/features/auth/auth.js",
                 "mainfiles/frontend/js/features/settings/"
                 "preferences_section.js"):
-        assert "Check the fields" not in (_ROOT / rel).read_text()
+        assert "Check the fields" not in (_ROOT / rel).read_text(encoding="utf-8")
     assert "Check the fields" not in http
     assert "response stream ended unexpectedly" not in http
     node = shutil.which("node")
@@ -308,6 +308,6 @@ def test_run_streams_error_event_plain_and_valid_unchanged(
 
 
 def test_record_pin():
-    record = (_ROOT / "docs/planning/phase51/P51B117-A.md").read_text()
+    record = (_ROOT / "docs/planning/phase51/P51B117-A.md").read_text(encoding="utf-8")
     assert "453,863" in record
     assert "729/4/0" in record

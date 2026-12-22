@@ -26,15 +26,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CHAT_JS = (ROOT / "mainfiles/frontend/js/features/chat"
-           / "chat.js").read_text()
+           / "chat.js").read_text(encoding="utf-8")
 MODELS_JS = (ROOT / "mainfiles/frontend/js/features/models"
-             / "models.js").read_text()
+             / "models.js").read_text(encoding="utf-8")
 INSTANT_JS = (ROOT / "mainfiles/frontend/js/features/chat"
-              / "instant_commands.js").read_text()
+              / "instant_commands.js").read_text(encoding="utf-8")
 HTTP_JS = (ROOT / "mainfiles/frontend/js/shared"
-           / "http.js").read_text()
+           / "http.js").read_text(encoding="utf-8")
 COMMON_PY = (ROOT / "mainfiles/backend/api_routes"
-             / "common.py").read_text()
+             / "common.py").read_text(encoding="utf-8")
 
 
 def _run(text):
@@ -104,7 +104,7 @@ def test_plain_422_field_message():
 
 
 def test_probe_covers_journeys():
-    PROBE = (ROOT / "tests/e2e/probe_fix49_e2e.py").read_text()
+    PROBE = (ROOT / "tests/e2e/probe_fix49_e2e.py").read_text(encoding="utf-8")
     for needle in ("J03 first model send", "J04 chat rename",
                    "J05 upload", "J06 instant", "J07 settings",
                    "J08 analyze/research/code", "J09 logout",
@@ -115,7 +115,7 @@ def test_probe_covers_journeys():
 
 def test_auto_title_delete_race_plain_404():
     prefs = (ROOT / "mainfiles/backend/api_routes"
-             / "preferences_routes.py").read_text()
+             / "preferences_routes.py").read_text(encoding="utf-8")
     assert "StaleDataError" in prefs
     branch = prefs[prefs.index("StaleDataError"):]
     assert "status_code=404" in branch[:600]

@@ -10,11 +10,11 @@ widened capture (JS + server mirror) and the grouped controls.
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SAVED = (ROOT / "mainfiles/frontend/js/shared/saved_themes.js").read_text()
-SERVER = (ROOT / "mainfiles/backend/schema_migration.py").read_text()
-STUDIO = (ROOT / "mainfiles/frontend/js/features/settings/theme_tokens.js").read_text()
-CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text()
-SURFACES = (ROOT / "mainfiles/frontend/css/surfaces.css").read_text()
+SAVED = (ROOT / "mainfiles/frontend/js/shared/saved_themes.js").read_text(encoding="utf-8")
+SERVER = (ROOT / "mainfiles/backend/schema_migration.py").read_text(encoding="utf-8")
+STUDIO = (ROOT / "mainfiles/frontend/js/features/settings/theme_tokens.js").read_text(encoding="utf-8")
+CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+SURFACES = (ROOT / "mainfiles/frontend/css/surfaces.css").read_text(encoding="utf-8")
 
 
 def test_saved_look_captures_background_and_composer_tint():

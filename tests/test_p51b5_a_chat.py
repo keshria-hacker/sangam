@@ -15,11 +15,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(ROOT / "mainfiles"))
 
-CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text()
-VIEW = (ROOT / "mainfiles/frontend/js/features/chat/message_view.js").read_text()
-CTRL = (ROOT / "mainfiles/frontend/js/features/voice/controller.js").read_text()
-VOICE = (ROOT / "mainfiles/frontend/js/features/voice/voice.js").read_text()
-INDEX = (ROOT / "mainfiles/frontend/index.html").read_text()
+CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text(encoding="utf-8")
+VIEW = (ROOT / "mainfiles/frontend/js/features/chat/message_view.js").read_text(encoding="utf-8")
+CTRL = (ROOT / "mainfiles/frontend/js/features/voice/controller.js").read_text(encoding="utf-8")
+VOICE = (ROOT / "mainfiles/frontend/js/features/voice/voice.js").read_text(encoding="utf-8")
+INDEX = (ROOT / "mainfiles/frontend/index.html").read_text(encoding="utf-8")
 
 
 def test_thinking_elapsed_never_reads_1m_60s():

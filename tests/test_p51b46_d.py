@@ -6,7 +6,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"desktop"))
 import shell  # noqa: E402
 def test_garbage_cannot_break(tmp_path):
-    log=tmp_path/"x.log"; log.write_text("a\nb\nc\n")
+    log=tmp_path/"x.log"; log.write_text("a\nb\nc\n", encoding="utf-8")
     assert shell._backend_log_tail(log,max_lines="x")
     assert shell._backend_log_tail(log,max_bytes=-5)
     assert shell._backend_log_tail(log,max_chars=None)

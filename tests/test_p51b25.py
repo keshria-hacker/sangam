@@ -25,9 +25,9 @@ from backend.providers.ollama import (  # noqa: E402
     tiny_anti_loop_options,
 )
 
-APP = (_ROOT / "mainfiles/frontend/js/app.js").read_text()
-OLLAMA = (_ROOT / "mainfiles/backend/providers/ollama.py").read_text()
-STREAM = (_ROOT / "mainfiles/backend/api_routes/chat_stream_routes.py").read_text()
+APP = (_ROOT / "mainfiles/frontend/js/app.js").read_text(encoding="utf-8")
+OLLAMA = (_ROOT / "mainfiles/backend/providers/ollama.py").read_text(encoding="utf-8")
+STREAM = (_ROOT / "mainfiles/backend/api_routes/chat_stream_routes.py").read_text(encoding="utf-8")
 
 
 def _msgs(user):
@@ -111,7 +111,7 @@ def test_first_load_454621_under_budget():
         if path in seen or not path.is_file():
             continue
         seen.add(path)
-        for match in import_re.finditer(path.read_text(errors="ignore")):
+        for match in import_re.finditer(path.read_text(errors="ignore", encoding="utf-8")):
             stack.append((path.parent / (match.group(1)
                                          or match.group(2))).resolve())
     files = list(seen) + [frontend / rel for rel in (

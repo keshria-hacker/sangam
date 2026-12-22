@@ -89,10 +89,10 @@ def test_hook_queue_history_bounded_pending_kept(tmp_path):
     path.write_text(json.dumps([
         {"id": f"hq-old-{i}", "status": "decided", "decision": "allow",
          "command_preview": f"cmd {i}", "created_at": 1700000000 + i}
-        for i in range(MAX_HISTORY + 500)]))
+        for i in range(MAX_HISTORY + 500)]), encoding="utf-8")
     queue = ApprovalQueue(path)
     queue.enqueue("s", "claude", "Bash", "fresh")
-    stored = json.loads(path.read_text())
+    stored = json.loads(path.read_text(encoding="utf-8"))
     assert len(stored) <= MAX_HISTORY + 5
     assert stored[-1]["command_preview"] == "fresh"
     # Drain the seeded pending-free queue head for the FIFO check.
@@ -112,11 +112,11 @@ def test_hook_queue_corrupt_store_starts_empty(tmp_path):
 
     path = tmp_path / "q.json"
     path.write_text(json.dumps(
-        [{"id": "hq-1", "created_at": "soon", "status": "pending"}]))
+        [{"id": "hq-1", "created_at": "soon", "status": "pending"}]), encoding="utf-8")
     assert ApprovalQueue(path).pending() == []
-    path.write_text(json.dumps([{"id": "hq-1", "created_at": "1e999"}]))
+    path.write_text(json.dumps([{"id": "hq-1", "created_at": "1e999"}]), encoding="utf-8")
     assert ApprovalQueue(path).pending() == []
-    path.write_text("[" * 50000 + "]" * 50000)
+    path.write_text("[" * 50000 + "]" * 50000, encoding="utf-8")
     assert ApprovalQueue(path).pending() == []
     # Never-block relay: deeply nested line is no-opinion, not a crash.
     deep = "[" * 50000 + "]" * 50000
@@ -244,12 +244,12 @@ def test_marker_lines_early_stop_and_bounded():
 def test_detect_test_command_corrupt_package_json(tmp_path):
     from backend.agent_runtime.sandbox import detect_test_command
 
-    (tmp_path / "package.json").write_text("[]")
+    (tmp_path / "package.json").write_text("[]", encoding="utf-8")
     assert detect_test_command(tmp_path)["command"] is None
-    (tmp_path / "package.json").write_text('{"scripts": ["test"]}')
+    (tmp_path / "package.json").write_text('{"scripts": ["test"]}', encoding="utf-8")
     assert detect_test_command(tmp_path)["command"] is None
     (tmp_path / "package.json").write_text(
-        '{"scripts": {"test": "vitest"}}')
+        '{"scripts": {"test": "vitest"}}', encoding="utf-8")
     assert detect_test_command(tmp_path)["command"] == ["npm", "test"]
 
 

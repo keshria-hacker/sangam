@@ -4,7 +4,7 @@ in motion/eval templates). Token/reset now; surfaces win."""
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 def test_default_leak_closed():
-    css=(ROOT/"mainfiles/frontend/css/style.css").read_text()
+    css=(ROOT/"mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
     for kept in ("h1,h2,h3,h4,h5,h6{font-family:var(--font-display);margin:0;",
                  "figure,dl{margin:0;}",
                  "dd{margin-inline-start:0;}",

@@ -48,7 +48,7 @@ def test_skill_approval_resume_runs_exactly_once(monkeypatch, tmp_path):
     from backend.api_routes import skills_v2_routes as routes
 
     script = tmp_path / "run.py"
-    script.write_text("print('hi')\n")
+    script.write_text("print('hi')\n", encoding="utf-8")
     runs = []
 
     def fake_run(cmd, **kwargs):

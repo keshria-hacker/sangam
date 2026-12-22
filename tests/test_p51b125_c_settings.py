@@ -11,8 +11,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SETTINGS = ROOT / "mainfiles/frontend/js/features/settings"
-PAGE = (SETTINGS / "settings_page.js").read_text()
-PROFILE = (SETTINGS / "preferences_section.js").read_text()
+PAGE = (SETTINGS / "settings_page.js").read_text(encoding="utf-8")
+PROFILE = (SETTINGS / "preferences_section.js").read_text(encoding="utf-8")
 
 
 def test_save_success_only_clears_what_was_sent():

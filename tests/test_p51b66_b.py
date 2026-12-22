@@ -2,8 +2,8 @@
 import ast
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-W=(ROOT/"mainfiles/backend/api_routes/writing_routes.py").read_text()
-F=(ROOT/"mainfiles/backend/api_routes/files_routes.py").read_text()
+W=(ROOT/"mainfiles/backend/api_routes/writing_routes.py").read_text(encoding="utf-8")
+F=(ROOT/"mainfiles/backend/api_routes/files_routes.py").read_text(encoding="utf-8")
 def test_plain_words():
     ast.parse(W); ast.parse(F)
     assert "tone must be one of {" not in W

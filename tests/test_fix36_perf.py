@@ -277,10 +277,10 @@ def test_git_head_ref_streams_packed_refs(tmp_path):
 
     git = tmp_path / ".git"
     (git / "refs" / "heads").mkdir(parents=True)
-    (git / "HEAD").write_text("ref: refs/heads/main\n")
+    (git / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
     lines = [f"{'a' * 40} refs/heads/other{i}\n" for i in range(50000)]
     lines.append(f"{'b' * 40} refs/heads/main\n")
-    (git / "packed-refs").write_text("".join(lines))
+    (git / "packed-refs").write_text("".join(lines), encoding="utf-8")
 
     tracemalloc.start()
     try:
@@ -292,9 +292,9 @@ def test_git_head_ref_streams_packed_refs(tmp_path):
     assert peak < 1024 * 1024, peak
 
     # Loose ref and detached HEAD still answer as before.
-    (git / "refs" / "heads" / "main").write_text("c" * 40 + "\n")
+    (git / "refs" / "heads" / "main").write_text("c" * 40 + "\n", encoding="utf-8")
     assert git_head_ref(tmp_path) == "main@cccccccccccc"
-    (git / "HEAD").write_text("d" * 40 + "\n")
+    (git / "HEAD").write_text("d" * 40 + "\n", encoding="utf-8")
     assert git_head_ref(tmp_path) == "d" * 12
 
 

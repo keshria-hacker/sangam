@@ -204,13 +204,13 @@ def test_start_sh_skips_unsupported_python(tmp_path):
     bindir.mkdir()
     for name in ("python3.12", "python3"):
         f = bindir / name
-        f.write_text("#!/bin/sh\nexit 1\n")
+        f.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
         f.chmod(0o755)
     chosen = bindir / "python"
     chosen.write_text(
         "#!/bin/sh\n"
         "if [ \"$1\" = \"-c\" ]; then exit 0; fi\n"
-        "echo CHOSEN-PYTHON \"$@\"\n")
+        "echo CHOSEN-PYTHON \"$@\"\n", encoding="utf-8")
     chosen.chmod(0o755)
     # python3.11 must not resolve to the real one.
     env = dict(os.environ, PATH=f"{bindir}:/usr/bin:/bin")

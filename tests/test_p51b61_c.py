@@ -4,7 +4,7 @@ italic, q UA quotes; reset now. B60 comment shortened
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 def test_default_leak_closed():
-    css=(ROOT/"mainfiles/frontend/css/style.css").read_text()
+    css=(ROOT/"mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
     assert "abbr{text-decoration:none;}" in css
     assert "cite{font-style:normal;}" in css
     assert "q{quotes:none;}" in css
