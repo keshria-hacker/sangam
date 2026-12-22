@@ -1369,16 +1369,18 @@ server auto-selected for the Code path or the artifact workspace. */
 .tab[data-beside]{border-color:var(--border-soft); background:var(--bg-hover);}
 
 /* Model selector — refined command control (not a pill) */
-.model-selector{position:relative;}
+/* P51B120-I: shrink in a narrow split column, never paint over. */
+.model-selector{position:relative; min-width:0;}
 .model-selector-btn{
-  display:flex; align-items:center; gap:var(--space-4); padding:var(--space-3) var(--space-6) var(--space-3) var(--space-5); background:var(--bg-elevated);
+  display:flex; align-items:center; max-width:100%; gap:var(--space-4); padding:var(--space-3) var(--space-6) var(--space-3) var(--space-5); background:var(--bg-elevated);
   border:1px solid var(--border); border-radius:var(--radius-sm); font-size:var(--text-meta); color:var(--text-primary);
   transition:background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 .model-selector-btn:hover{background:var(--bg-hover); border-color:var(--border-strong);}
 .model-selector.open .model-selector-btn{border-color:var(--accent); box-shadow:0 0 0 2px rgba(var(--accent-rgb),.12);}
 .provider-dot{width:7px; height:7px; border-radius:50%; background:var(--dot-color, var(--text-disabled)); flex:0 0 auto;}
-.model-name{font-weight:600; font-size:var(--text-meta);}
+.model-name{font-weight:600; font-size:var(--text-meta); min-width:0;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
 .model-provider{color:var(--text-tertiary); font-size:var(--text-label);}
 .model-selector-btn i.fa-chevron-down{font-size:var(--text-micro); color:var(--text-tertiary); margin-left:var(--space-2); transition:transform var(--dur-fast) var(--ease);}
 .model-selector.open .model-selector-btn i.fa-chevron-down{transform:rotate(180deg);}
@@ -5127,6 +5129,8 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .tab-strip{padding-left:var(--space-4);padding-right:var(--space-4);}
   .tab{max-width:34vw;padding-left:var(--space-4);padding-right:var(--space-3);gap:var(--space-3);}
   .tab-active{max-width:44vw;}
+  /* P51B120-I: two tabs only: label stays whole, not "Docu...". */
+  .tab-list:has(>:only-child) .tab{max-width:44vw;}
   /* Settings: one calm column of full-width rows; group labels get
      their own line instead of sitting inline beside a button. */
   .sp-cat{width:100%;}
@@ -7480,3 +7484,7 @@ body .composer-controls>[data-format-toggle].pill-control{min-height:36px}}
 .composer-controls:has(>#micBtn.recording)>
 :is(.model-selector,#attachBtn,#sourcesBtn,[data-format-toggle],.composer-meta){display:none}
 .composer-controls:has(>#micBtn.recording)>#micBtn{margin-inline-start:auto}}
+
+/* P51B120-I: model reserve capped to its slot in split view. */
+@media (min-width:641px){
+.composer-controls .model-selector-btn{min-width:min(9.5rem,100%)}}
