@@ -43,6 +43,15 @@ _XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 
 EXTENSIONS = {"docx": "docx", "xlsx": "xlsx", "pptx": "pptx", "pdf": "pdf",
               "md": "md", "txt": "txt", "html": "html", "csv": "csv"}
+# P51B107-F: plain words, never an echo of the asked-for format
+# (a 5,000-character format came back whole in the refusal).
+UNSUPPORTED_GENERATE = (
+    "That document format is not available. Sangam can make "
+    "docx, xlsx, pptx, pdf, md, txt, html and csv files.")
+UNSUPPORTED_EDIT = (
+    "That document format cannot be edited here. Sangam can "
+    "edit docx, xlsx, pptx, md, txt, html and csv files; a PDF "
+    "cannot be changed in place.")
 MEDIA_TYPES = {
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -918,14 +927,26 @@ def generate_document(fmt: str, title: str,
                       rows: list[list] | None = None) -> bytes:
     fmt = normalize_format(fmt)
     title = _clean_text(title)
+    if fmt not in EXTENSIONS:
+        raise ValueError(UNSUPPORTED_GENERATE)
+    # P51B107-F: no title, no words, no table used to succeed
+    # with an invented "Document" heading / blank file. A title
+    # alone is a real document and still generates.
+    has_words = bool(title.strip()) or any(
+        (sec.get("heading") or "").strip()
+        or (sec.get("body") or "").strip()
+        for sec in _norm_sections(sections)) or any(
+        _cell_text(cell).strip()
+        for row in _norm_rows(rows) for cell in row)
+    if not has_words:
+        raise ValueError(
+            "There is nothing to put in this document yet. Add "
+            "a title, some words or a table first, then make "
+            "the file again.")
     if fmt in ("md", "txt", "html", "csv"):
         return {"md": generate_md, "txt": generate_txt,
                 "html": generate_html, "csv": generate_csv}[fmt](
                     title, sections, rows)
-    if fmt not in GENERATORS:
-        raise ValueError(
-            f"Unsupported format: {fmt}. Sangam can make "
-            "docx, xlsx, pptx, pdf, md, txt, html and csv files.")
     if fmt == "xlsx":
         return generate_xlsx(title, rows, sections)
     return GENERATORS[fmt](title, sections, rows)
@@ -993,13 +1014,17 @@ def _open_edit_zip(data: bytes) -> zipfile.ZipFile:
     try:
         zin = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile as exc:
-        raise ValueError("not a valid ZIP-based document") from exc
+        raise ValueError(
+            "That file could not be read as this kind of "
+            "document. It may be damaged, or it may be a "
+            "different kind of file. Send the original file "
+            "and try again.") from exc
     infos = zin.infolist()
     total = sum(info.file_size for info in infos)
     if len(infos) > MAX_EDIT_ZIP_MEMBERS \
             or total > MAX_EDIT_ZIP_UNCOMPRESSED_BYTES:
         raise ValueError(
-            f"document is too large to edit safely: it expands to "
+            f"That document is too large to edit safely: it expands to "
             f"{total / (1024 * 1024):.0f} MB across {len(infos):,} parts "
             f"(limit {MAX_EDIT_ZIP_UNCOMPRESSED_BYTES // (1024 * 1024)} MB / "
             f"{MAX_EDIT_ZIP_MEMBERS:,} parts). Split it and try again.")
@@ -1012,7 +1037,7 @@ def _open_edit_zip(data: bytes) -> zipfile.ZipFile:
             zin, MAX_EDIT_ZIP_UNCOMPRESSED_BYTES, MAX_EDIT_ZIP_MEMBERS)
     except ZipSafetyError:
         raise ValueError(
-            "document is too large to edit safely: its parts expand "
+            "That document is too large to edit safely: its parts expand "
             f"past {MAX_EDIT_ZIP_UNCOMPRESSED_BYTES // (1024 * 1024)} MB "
             "in reality, whatever the archive declares. Split it and "
             "try again.") from None
@@ -1035,12 +1060,26 @@ def _edit_zip_xml(data: bytes, part_names, find: str,
         targets = [n for n in part_names if n in names]
     if not targets:
         raise ValueError(
-            "document has no editable text part "
-            "(is this really that kind of document?)")
+            "That file does not look like this kind of "
+            "document, so there is nothing Sangam can edit "
+            "in it. Check the file and its format, then try "
+            "again.")
     edited: dict[str, bytes] = {}
     total = 0
     for part in targets:
-        root = parse_xml_no_entities(zin.read(part))
+        try:
+            root = parse_xml_no_entities(zin.read(part))
+        except ValueError as exc:
+            raise ValueError(
+                "That document could not be read for editing. "
+                "It may be damaged. Nothing was changed; send "
+                "a clean copy and try again.") from exc
+        except (_ET.ParseError, zipfile.BadZipFile, RuntimeError,
+                NotImplementedError, KeyError) as exc:
+            raise ValueError(
+                "That document could not be read for editing. "
+                "It may be damaged. Nothing was changed; send "
+                "a clean copy and try again.") from exc
         total += _replace_in_paragraph_runs(root, para_tag, text_tag,
                                             find, replace)
         edited[part] = _ET.tostring(root, encoding="UTF-8",
@@ -1066,8 +1105,10 @@ def _edit_xlsx(data: bytes, find: str, replace: str) -> tuple[bytes, int]:
     names = zin.namelist()
     if "xl/workbook.xml" not in names:
         raise ValueError(
-            "document has no editable text part "
-            "(is this really an Excel spreadsheet?)")
+            "That file does not look like an Excel "
+            "spreadsheet, so there is nothing Sangam can "
+            "edit in it. Check the file and its format, "
+            "then try again.")
     ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
     parts = [n for n in names
              if n == "xl/sharedStrings.xml"
@@ -1075,7 +1116,15 @@ def _edit_xlsx(data: bytes, find: str, replace: str) -> tuple[bytes, int]:
     edited: dict[str, bytes] = {}
     total = 0
     for part in parts:
-        root = parse_xml_no_entities(zin.read(part))
+        try:
+            root = parse_xml_no_entities(zin.read(part))
+        except (_ET.ParseError, ValueError, zipfile.BadZipFile,
+                RuntimeError, NotImplementedError, KeyError) as exc:
+            raise ValueError(
+                "That spreadsheet could not be read for "
+                "editing. It may be damaged. Nothing was "
+                "changed; send a clean copy and try again."
+            ) from exc
         changed = 0
         for t in root.iter(f"{ns}t"):
             text = t.text or ""
@@ -1114,13 +1163,17 @@ def edit_document(fmt: str, data: bytes, find: str,
     """
     fmt = normalize_format(fmt)
     if not isinstance(find, str) or not find:
-        raise ValueError("find text must be a non-empty string")
+        raise ValueError(
+            "Type the words to find first, then try the "
+            "edit again.")
     if not isinstance(replace, str):
         raise TypeError("replace text must be a string")
     if not isinstance(data, (bytes, bytearray)):
         raise TypeError("document bytes are required")
     if not data:
-        raise ValueError("document is empty")
+        raise ValueError(
+            "That document is empty, so there is nothing "
+            "to edit.")
     if fmt in ("md", "txt", "html", "csv"):
         # P51-C: plain formats edit as text; invalid UTF-8 is a plain
         # error, never a mangled file.
@@ -1128,7 +1181,9 @@ def edit_document(fmt: str, data: bytes, find: str,
             text = bytes(data).decode("utf-8")
         except UnicodeDecodeError as exc:
             raise ValueError(
-                f"this {fmt} file is not readable UTF-8 text") from exc
+                "That file could not be read as plain text. "
+                "It may be damaged, or it may be a different "
+                "kind of file. Nothing was changed.") from exc
         count = text.count(find)
         return text.replace(find, replace).encode("utf-8"), count
     if fmt == "docx":
@@ -1153,6 +1208,7 @@ def edit_document(fmt: str, data: bytes, find: str,
         return _edit_xlsx(bytes(data), find, replace)
     if fmt == "pdf":
         raise ValueError(
-            "PDF has no in-place edit: regenerate the PDF from its "
-            "sections with generate_document instead")
-    raise ValueError(f"Unsupported format: {fmt}")
+            "A PDF cannot be changed in place. Make a new "
+            "PDF from the updated words instead; nothing "
+            "was changed.")
+    raise ValueError(UNSUPPORTED_EDIT)

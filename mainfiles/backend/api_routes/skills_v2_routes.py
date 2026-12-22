@@ -57,6 +57,8 @@ from backend.skills.audit import audit_for, audit_summary, refresh_manifest
 from backend.skills.docgen import (
     EXTENSIONS,
     MEDIA_TYPES,
+    UNSUPPORTED_EDIT,
+    UNSUPPORTED_GENERATE,
     edit_document,
     generate_document,
     normalize_format,
@@ -681,10 +683,26 @@ async def refresh_registry_audit_endpoint():
 async def generate_document_endpoint(payload: DocGenIn):
     fmt = normalize_format(payload.format)
     if fmt not in EXTENSIONS:
-        raise HTTPException(400, f"Unsupported format: {payload.format}. "
-                            "Sangam can make docx, xlsx, pptx, pdf, md, "
-                            "txt, html and csv files.")
+        # P51B107-F: plain words, no echo of the asked-for format.
+        raise HTTPException(400, UNSUPPORTED_GENERATE +
+                            " Nothing was downloaded.")
     sections = list(payload.sections)
+    # P51B107-F: a blank request (default title, no words, no
+    # table) used to download a blank "Untitled" file with
+    # success. Refuse plainly; a real title alone still makes
+    # a title document.
+    _words = payload.content.strip() or any(
+        str(sec.get(k) or "").strip()
+        for sec in sections if isinstance(sec, dict)
+        for k in ("heading", "title", "body", "text", "content")
+    ) or any(str(cell).strip() for row in payload.rows
+             for cell in (row if isinstance(row, list) else [row]))
+    if not _words and payload.title.strip() in ("", "Untitled"):
+        raise HTTPException(
+            400, "There is nothing to put in this document "
+            "yet. Add a title, some words or a table first, "
+            "then make the file again. Nothing was "
+            "downloaded.")
     if payload.content.strip():
         sections.insert(0, {"heading": "", "body": payload.content})
     try:
@@ -692,7 +710,10 @@ async def generate_document_endpoint(payload: DocGenIn):
             generate_document, fmt, payload.title,
             sections=sections, rows=payload.rows)
     except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
+        detail = str(exc)
+        if "Nothing was" not in detail:
+            detail += " Nothing was downloaded."
+        raise HTTPException(400, detail) from exc
     # P51-C: keep the title's own script. Combining marks (Devanagari
     # vowel signs) are not alnum, so the old slug turned a Hindi title
     # into "-------2026"; only path/header-unsafe chars become "-".
@@ -725,9 +746,8 @@ async def edit_document_endpoint(payload: DocEditIn):
     """
     fmt = normalize_format(payload.format)
     if fmt not in EXTENSIONS:
-        raise HTTPException(400, f"Unsupported format: {payload.format}. "
-                            "Sangam can make docx, xlsx, pptx, pdf, md, "
-                            "txt, html and csv files.")
+        raise HTTPException(400, UNSUPPORTED_EDIT +
+                            " Nothing was changed or downloaded.")
     # FIX16-SPEED: decode + edit in one thread hop. The decode ran
     # on the event loop (a near-8 MiB body is ~6 MiB of document,
     # ~16 ms of pure CPU here) while the edit already threaded.
@@ -735,14 +755,21 @@ async def edit_document_endpoint(payload: DocEditIn):
         try:
             data = base64.b64decode(payload.document_b64, validate=True)
         except (ValueError, base64.binascii.Error) as exc:
+            # P51B107-F: plain words, no field/encoding jargon.
             raise HTTPException(
-                422, f"document_b64 is not valid base64: {exc}") from exc
+                422, "That document could not be read. Send "
+                "the file again, then try the edit once "
+                "more. Nothing was changed or downloaded."
+            ) from exc
         return edit_document(fmt, data, payload.find, payload.replace)
 
     try:
         edited, count = await asyncio.to_thread(_decode_and_edit)
     except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
+        detail = str(exc)
+        if "Nothing was" not in detail:
+            detail += " Nothing was changed or downloaded."
+        raise HTTPException(400, detail) from exc
     return Response(
         content=edited, media_type=MEDIA_TYPES[fmt],
         headers={"Content-Disposition":
