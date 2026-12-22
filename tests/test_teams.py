@@ -85,12 +85,12 @@ async def test_run_team_specialist_failure_isolated(monkeypatch):
     assert result.error is None  # coordinator still ran
     assert result.synthesis == "SYNTHESIS of specialists"
     failed = [r for r in result.specialists if not r.ok]
-    assert len(failed) == 1 and "boom" in failed[0].error
+    assert len(failed) == 1 and "boom" not in failed[0].error  # P51B117-A plain, no raw echo
 
 
 @pytest.mark.asyncio
 async def test_run_team_unknown_team():
-    with pytest.raises(TeamError, match="Unknown team"):
+    with pytest.raises(TeamError, match="That team could not be found"):
         await run_team("nope", "task", "model-x", db=None)
 
 
@@ -99,7 +99,7 @@ async def test_run_team_flag_off(monkeypatch):
     from backend.config import settings
 
     monkeypatch.setattr(settings, "FEATURE_MULTI_AGENT", False)
-    with pytest.raises(TeamError, match="not enabled"):
+    with pytest.raises(TeamError, match="not turned on"):
         await run_team("research", "task", "model-x", db=None)
 
 

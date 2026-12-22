@@ -154,7 +154,7 @@ async def test_run_agent_budget_now_enforceable(monkeypatch):
         "hi", "openai::gpt-4o-mini", db=None, tool_names=["list_files"],
         max_iterations=5, max_cost_usd=0.01)]
     assert len(calls) == 1
-    assert any(s.kind == "error" and "Budget exceeded" in s.content
+    assert any(s.kind == "error" and "spending limit" in s.content
                for s in steps)
 
 

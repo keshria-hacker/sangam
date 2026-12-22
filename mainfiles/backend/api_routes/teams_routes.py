@@ -29,7 +29,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
 from ..auth import get_current_user
-from ..contracts import redact_error_message
 from ..database import get_db
 from ..feature_flags import is_enabled
 from ..run_guardrails import (
@@ -49,13 +48,15 @@ from ..run_history import (
     close_run,
     load_replay_run,
 )
+from backend.run_history import plain_run_error, plain_stored_run_error
+
 from ..teams import TeamError, list_teams, run_team
 from .common import router
 
 
 def _require_teams() -> None:
     if not is_enabled("multi_agent"):
-        raise HTTPException(status_code=404, detail="Multi-agent teams are not enabled")
+        raise HTTPException(status_code=404, detail="Team runs are not turned on here.")
 
 
 class TeamRunIn(BaseModel):
@@ -167,11 +168,12 @@ async def run_team_endpoint(
 
     model_id = payload.model or await default_model_id(db, user_id=user.id)
     if not model_id:
-        raise HTTPException(status_code=400, detail="No model available.")
+        raise HTTPException(status_code=400, detail=("No model available. Add a provider key or "
+                            "start a local model, then try again."))
     team = get_team(payload.team_id)
     if team is None:
         raise HTTPException(status_code=404,
-                            detail=f"Unknown team: {payload.team_id}")
+                            detail=plain_run_error("unknown team"))
     minted_run_id, claim, is_new = await _claim_team(
         user.id, f"team-run:{payload.team_id}", payload.idempotency_key)
     if not is_new:
@@ -195,11 +197,15 @@ async def run_team_endpoint(
         if result.error and not result.synthesis:
             status, error = "error", result.error
     except TeamError as exc:
-        status, error = "error", str(exc)
-        raise HTTPException(status_code=400, detail=redact_error_message(str(exc))) from exc
-    except Exception as exc:
-        status, error = "error", str(exc)
-        raise
+        status = "error"
+        error = plain_stored_run_error(str(exc))
+        raise HTTPException(status_code=400, detail=error) from exc
+    except Exception as exc:  # noqa: BLE001 — plain refusal, raw logged
+        status, error = "error", plain_run_error(exc)
+        import logging as _logging  # noqa: PLC0415
+        _logging.getLogger("sangam.teams_routes").warning(
+            "team run failed", exc_info=True)
+        raise HTTPException(status_code=502, detail=error) from exc
     finally:
         await close_run(run_id, user.id,
                         RunOutcome(status=status, error=error,
@@ -212,7 +218,8 @@ async def run_team_endpoint(
     await _record(db, await optional_user_id(request, db), _ae.TEAM_RUN,
                   {"team_id": payload.team_id})
     if result.error and not result.synthesis:
-        raise HTTPException(status_code=502, detail=redact_error_message(result.error))
+        raise HTTPException(status_code=502,
+                                detail=plain_stored_run_error(result.error))
     return {**result.to_dict(), "run_id": minted_run_id,
             "deduplicated": False}
 
@@ -234,11 +241,12 @@ async def run_team_stream_endpoint(
 
     model_id = payload.model or await default_model_id(db, user_id=user.id)
     if not model_id:
-        raise HTTPException(status_code=400, detail="No model available.")
+        raise HTTPException(status_code=400, detail=("No model available. Add a provider key or "
+                            "start a local model, then try again."))
     team = get_team(payload.team_id)
     if team is None:
         raise HTTPException(status_code=404,
-                            detail=f"Unknown team: {payload.team_id}")
+                            detail=plain_run_error("unknown team"))
     minted_run_id, claim, is_new = await _claim_team(
         user.id, f"team-stream:{payload.team_id}",
         payload.idempotency_key)
@@ -294,7 +302,7 @@ async def run_team_stream_endpoint(
                 async for event in events:
                     if await request.is_disconnected():
                         status = "cancelled"
-                        error = "Run stopped (client disconnected)"
+                        error = plain_run_error("client disconnected")
                         break
                     if event.get("type") == "specialist_done":
                         specialists.append({
@@ -305,9 +313,13 @@ async def run_team_stream_endpoint(
                     elif event.get("type") == "error":
                         status, error = "error", event.get("error")
                     yield format_sse(event)
-        except Exception as exc:  # noqa: BLE001 — recorded, then raised
-            status, error = "error", str(exc)
-            raise
+        except Exception as exc:  # noqa: BLE001 — plain error event, never truncated
+            status, error = "error", plain_run_error(exc)
+            import logging as _logging  # noqa: PLC0415
+            _logging.getLogger("sangam.teams_routes").warning(
+                "team stream failed", exc_info=True)
+            yield format_sse({"type": "error", "error": error})
+            yield format_sse({"type": "team_done", "elapsed_s": 0.0})
         finally:
             await close_run(
                 recorded_id, user.id,
@@ -368,15 +380,17 @@ async def retry_agent_endpoint(
 
     model_id = payload.model or await default_model_id(db, user_id=user.id)
     if not model_id:
-        raise HTTPException(status_code=400, detail="No model available.")
+        raise HTTPException(status_code=400, detail=("No model available. Add a provider key or "
+                            "start a local model, then try again."))
 
     team = get_team(payload.team_id)
     if not team:
-        raise HTTPException(status_code=404, detail="Team not found")
+        raise HTTPException(status_code=404, detail=plain_run_error("unknown team"))
 
     spec = next((s for s in team.specialists if s.id == payload.agent_id), None)
     if not spec:
-        raise HTTPException(status_code=404, detail="Agent not found in team")
+        raise HTTPException(status_code=404, detail=("That helper could not be found in this "
+                        "team. Choose another helper and try again."))
 
     minted_run_id, claim, is_new = await _claim_team(
         user.id, f"team-retry:{payload.team_id}:{payload.agent_id}",
@@ -403,9 +417,12 @@ async def retry_agent_endpoint(
         steps = _team_steps([], result.output or "")
         if result.error and not result.output:
             status, error = "error", result.error
-    except Exception as exc:
-        status, error = "error", str(exc)
-        raise
+    except Exception as exc:  # noqa: BLE001 — plain refusal, raw logged
+        status, error = "error", plain_run_error(exc)
+        import logging as _logging  # noqa: PLC0415
+        _logging.getLogger("sangam.teams_routes").warning(
+            "team retry failed", exc_info=True)
+        raise HTTPException(status_code=502, detail=error) from exc
     finally:
         await close_run(run_id, user.id,
                         RunOutcome(status=status, error=error,

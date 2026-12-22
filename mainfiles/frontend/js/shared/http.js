@@ -85,31 +85,24 @@ export class ApiError extends Error {
 // streaming path either, which used to bypass this. A specific
 // authored 4xx detail still wins; the raw detail stays on
 // error.detail for developer depth.
-// FIX49-E: a 422's per-field errors say exactly what to fix
-// ("title: at most 200 characters"); the generic "Check the
-// fields" left the customer guessing which field and why.
-// Map the first field error to plain words; never echo the
-// submitted value (the server strips it already).
+// FIX49-E/P51B117-A: a 422's first field error says what to
+// fix, but naming the field rebuilt jargon ("Milestone id is
+// required") and echoed typed dictionary keys. The backend
+// detail already names the thing plainly and wins above; this
+// last-resort fallback states only the rule, never the field.
 function plainFieldMessage(errors) {
-  const first = Array.isArray(errors) ? errors[0] : null;
-  if (!first || typeof first.msg !== 'string') return null;
-  const loc = Array.isArray(first.loc) ? first.loc : [];
-  const field = String(loc[loc.length - 1] || '')
-    .replace(/_/g, ' ').trim();
-  const label = field && field !== 'body'
-    ? field[0].toUpperCase() + field.slice(1) : 'That';
-  const tooLong = first.msg.match(/at most (\d+) characters/);
-  if (tooLong) {
-    return `${label} is too long — use at most ${tooLong[1]} characters.`;
-  }
-  const tooShort = first.msg.match(/at least (\d+) characters?/);
+  const msg = Array.isArray(errors) ? errors[0]?.msg : null;
+  if (typeof msg !== 'string') return null;
+  const tooLong = msg.match(/at most (\d+) characters/);
+  if (tooLong) return `That is too long — use at most ${tooLong[1]} characters.`;
+  const tooShort = msg.match(/at least (\d+) characters?/);
   if (tooShort) {
-    return `${label} is too short — use at least ${tooShort[1]} character${tooShort[1] === '1' ? '' : 's'}.`;
+    return `That is too short — use at least ${tooShort[1]} character${tooShort[1] === '1' ? '' : 's'}.`;
   }
-  if (/field required/i.test(first.msg)) return `${label} is required.`;
-  if (/valid (integer|number)/i.test(first.msg)) {
-    return `${label} must be a number.`;
+  if (/field required/i.test(msg)) {
+    return 'Something needed is missing. Fill it in and try again.';
   }
+  if (/valid (integer|number)/i.test(msg)) return 'That must be a number.';
   return null;
 }
 
@@ -121,7 +114,7 @@ export function plainApiMessage(status, detail, statusText, errors) {
     404: 'That could not be found. It may have been deleted.',
     409: 'That changed while you were working. Reload and try again.',
     413: 'That is too large to send.',
-    422: 'Some of that could not be accepted. Check the fields and try again.',
+    422: 'That could not be accepted. Check what you entered and try again.',
     429: 'Too many requests just now. Wait a moment and try again.',
     500: 'Something went wrong in Sangam. Try again.',
     502: 'Sangam could not reach a service it needs. Try again.',
@@ -369,7 +362,7 @@ export async function* parseSSE(stream, { acceptFinalFrame = false } = {}) {
         const parsed = parseFrame(buffer);
         if (parsed.data || parsed.event !== 'message') yield parsed;
       } else {
-        yield { event: 'error', data: 'The response stream ended unexpectedly.' };
+        yield { event: 'error', data: 'Sangam stopped receiving that reply. Try again.' };
       }
     }
   } finally {

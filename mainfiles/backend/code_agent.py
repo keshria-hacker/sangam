@@ -61,6 +61,7 @@ from .agent_runtime.lifecycle import AUDIT_SYSTEM, REUSE_FIRST, REVIEW_SYSTEM
 from .hooks import transition_approval_row
 from .plan_annotation import apply_annotations, parse_plan_steps
 from .resource_limits import truncate_tool_result
+from .run_history import plain_run_error
 from .run_board import (
     EDITED_PREFIX,
     gate_reason,
@@ -1125,9 +1126,10 @@ async def run_agent(task: str, model_id: str, db: Any,
                      {"role": "user", "content": task}],
                     [], db, user_id=user_id)
         except Exception as exc:  # noqa: BLE001 — honest plan failure
+            logger.warning("plan-first failed", exc_info=True)
             yield AgentStep(kind="error", content=(
-                f"Plan first could not get a plan: {exc}. "
-                "Nothing was done."))
+                "Plan first could not get a plan, so nothing "
+                "was done. " + plain_run_error(exc)))
             return
         meter.add(extract_usage(_plan_resp))
         if on_usage_detail:
@@ -1160,8 +1162,8 @@ async def run_agent(task: str, model_id: str, db: Any,
         if _plan_finish in ("length", "content_filter"):
             yield AgentStep(kind="error", content=(
                 "Plan first: the model's plan was cut off ("
-                + ("output length limit" if _plan_finish == "length"
-                   else "content filter")
+                + ("it ran out of room" if _plan_finish == "length"
+                   else "the safety check stopped it")
                 + "), so it is incomplete and nothing was done. "
                 "Try again or pick another model."))
             return
@@ -1314,7 +1316,11 @@ async def run_agent(task: str, model_id: str, db: Any,
             exceeded = meter.budget_exceeded(max_cost_usd)
             if exceeded is True:
                 yield AgentStep(kind="error",
-                                content=f"Budget exceeded (${max_cost_usd:.2f}). Stopping.")
+                                content=("This run stopped because it reached "
+                                 f"your spending limit "
+                                 f"(${max_cost_usd:.2f}). Raise the "
+                                 "limit or make the task smaller "
+                                 "to run again."))
                 return
             if exceeded is None and not budget_warned:
                 budget_warned = True
@@ -1337,7 +1343,9 @@ async def run_agent(task: str, model_id: str, db: Any,
             else:
                 resp = await _llm_with_tools(model_id, messages, tools, db, user_id=user_id)
         except Exception as exc:
-            yield AgentStep(kind="error", content=f"LLM call failed: {exc}")
+            logger.warning("model call failed", exc_info=True)
+            yield AgentStep(kind="error",
+                            content=plain_run_error(exc))
             return
 
         # P16-AUTO-AGENT: a weak provider can return no choices at
@@ -1348,9 +1356,9 @@ async def run_agent(task: str, model_id: str, db: Any,
         if not isinstance(_choices, list) or not _choices:
             yield AgentStep(
                 kind="error",
-                content="The model returned an empty response (no "
-                        "choices), so the run stopped instead of "
-                        "guessing. Try again or pick another model.")
+                content="The model gave no answer, so this run "
+                        "stopped instead of guessing. Try again "
+                        "or pick another model.")
             return
         choice = _choices[0]
         msg = _field(choice, "message", {}) or {}
@@ -1411,10 +1419,9 @@ async def run_agent(task: str, model_id: str, db: Any,
             # instead of recording a fake success.
             yield AgentStep(
                 kind="error",
-                content="The model returned an empty reply (no text "
-                        "and no tool calls), so the run stopped "
-                        "instead of guessing. Try again or pick "
-                        "another model.")
+                content="The model gave an empty answer, so "
+                        "this run stopped instead of guessing. "
+                        "Try again or pick another model.")
             return
         if text:
             last_text = text
@@ -1433,8 +1440,9 @@ async def run_agent(task: str, model_id: str, db: Any,
             yield AgentStep(
                 kind="error",
                 content=("The model's reply was cut off ("
-                         + ("output length limit" if finish_reason
-                            == "length" else "content filter")
+                         + ("it ran out of room" if finish_reason
+                            == "length"
+                            else "the safety check stopped it")
                          + "), so it is incomplete and was not "
                          "accepted as the answer. Try again or pick "
                          "another model."))
@@ -1448,9 +1456,11 @@ async def run_agent(task: str, model_id: str, db: Any,
                 yield hold
                 yield AgentStep(
                     kind="error",
-                    content="Changes held: this run contradicts a recorded "
-                            "learning. Record an override "
-                            "(POST /api/learnings/overrides) and re-run.")
+                    content="These changes are held because "
+                            "they go against something Sangam "
+                            "learned from you before. Record an "
+                            "exception in Learnings, then run "
+                            "again.")
                 return
             yield AgentStep(kind="answer", content=text)
             # Phase 3 P3-60: the run-completion contract (D-P60-2).
@@ -1490,9 +1500,10 @@ async def run_agent(task: str, model_id: str, db: Any,
             storm = breaker.record_error()
             yield AgentStep(
                 kind="error",
-                content="Model output was truncated (length limit); tool "
-                        "calls from this message were NOT executed because "
-                        "their arguments may be corrupt. Re-issue them.")
+                content="The model's answer was cut off, so "
+                        "the steps in it were not carried out "
+                        "because they may be incomplete. Send "
+                        "the task again.")
             if storm is not None:
                 yield AgentStep(kind="error", content=storm)
                 return
@@ -1532,7 +1543,10 @@ async def run_agent(task: str, model_id: str, db: Any,
             # Batch 5 tool-count budget: fired skills + tools executed.
             if max_tools_per_run > 0 and len(fired_skills) + tools_executed >= max_tools_per_run:
                 yield AgentStep(kind="error",
-                                content=f"Tool budget exceeded ({max_tools_per_run}). Stopping.")
+                                content=("This run stopped because it reached "
+                                 f"the limit of {max_tools_per_run} "
+                                 "steps. Make the task smaller, "
+                                 "or run it again to continue."))
                 return
             fn = _field(tc, "function", {}) or {}
             fname = _field(fn, "name", "")
@@ -1592,8 +1606,14 @@ async def run_agent(task: str, model_id: str, db: Any,
                 fargs = parse_tool_arguments(raw_args)
             except ToolArgumentsError as exc:
                 # Never execute with degraded {} arguments.
-                yield AgentStep(kind="error",
-                                content=f"Tool call to {fname} NOT executed: {exc}")
+                logger.warning("tool step not carried out: %s",
+                               exc)
+                yield AgentStep(
+                    kind="error",
+                    content="One step the model asked for was "
+                            "not carried out because it was "
+                            "not in a form Sangam could use. "
+                            "The run continues without it.")
                 messages.append({
                     "role": "tool", "tool_call_id": _field(tc, "id", ""),
                     "name": fname,
@@ -1696,9 +1716,11 @@ async def run_agent(task: str, model_id: str, db: Any,
                         if outcome["timed_out"]:
                             yield AgentStep(
                                 kind="error",
-                                content="Approval timed out for "
-                                        "wait_timer (not a refusal) "
-                                        "— skipped.",
+                                content="No approval arrived in "
+                                        "time for the waiting "
+                                        "step, so it was "
+                                        "skipped. That is not a "
+                                        "refusal.",
                                 approval_id=approval_id)
                             _tool_reply({"error": "Approval timed out "
                                          "(not a refusal). Tool skipped."})
@@ -1781,9 +1803,10 @@ async def run_agent(task: str, model_id: str, db: Any,
                         if outcome["timed_out"]:
                             yield AgentStep(
                                 kind="error",
-                                content="Approval timed out for "
-                                        "diary_write (not a refusal) "
-                                        "— skipped.",
+                                content="No approval arrived in "
+                                        "time to save that diary "
+                                        "note, so it was skipped. "
+                                        "That is not a refusal.",
                                 approval_id=approval_id)
                             _tool_reply({"error": "Approval timed out "
                                          "(not a refusal). Tool skipped."})
@@ -2051,7 +2074,9 @@ async def run_agent(task: str, model_id: str, db: Any,
                             await transition_approval_row(db, approval_id, "cancelled", "The run stopped during review.")
                     raise
                 if outcome["timed_out"]:
-                    yield AgentStep(kind="error", content=f"Approval timed out for {fname} (not a refusal) — skipped.",
+                    yield AgentStep(kind="error", content="No approval arrived in time for one "
+                                    "step, so it was skipped. That "
+                                    "is not a refusal.",
                                     approval_id=approval_id)
                     messages.append({
                         "role": "tool", "tool_call_id": _field(tc, "id", ""), "name": fname,
@@ -2252,9 +2277,10 @@ async def run_agent(task: str, model_id: str, db: Any,
         yield hold
         yield AgentStep(
             kind="error",
-            content="Changes held: this run contradicts a recorded "
-                    "learning. Record an override "
-                    "(POST /api/learnings/overrides) and re-run.")
+            content="These changes are held because they go "
+                    "against something Sangam learned from "
+                    "you before. Record an exception in "
+                    "Learnings, then run again.")
         return
     yield AgentStep(kind="done", content="Reached max steps. Stopping.")
 
@@ -2371,8 +2397,9 @@ async def _run_code_agent_impl(task: str, model_id: str, db: Any,
     permission_mode = (permission_mode or "ask").strip().lower()
     if permission_mode not in PERMISSION_MODES:
         yield AgentStep(kind="error", content=(
-            f"Unknown permission mode: {permission_mode!r} "
-            f"(expected one of {', '.join(PERMISSION_MODES)})"))
+            "That permission choice is not supported, so "
+            "this run did not start. Choose ask first, plan "
+            "only, accept edits, automatic or no asking."))
         return
     if permission_mode == "bypass" and approval_policy == "default":
         approval_policy = "automatic"

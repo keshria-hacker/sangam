@@ -137,7 +137,7 @@ function plainAuthMessage(err, status, detail) {
   }
   if (status === 429) return 'Too many attempts just now. Wait a moment and try again.';
   if (status >= 500) return 'Something went wrong in Sangam. Try again.';
-  if (status) return 'That could not be accepted. Check the fields and try again.';
+  if (status) return 'That could not be accepted. Check what you entered and try again.';
   const raw = String(err?.message || '');
   if (/failed to fetch|network|load failed/i.test(raw)) {
     return "Can't reach Sangam. Make sure it is still running, then try again.";

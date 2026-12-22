@@ -143,7 +143,7 @@ def test_concurrent_reservations_cannot_overshoot_token_cap(
 
     verdicts, plain, spent, again = _run(_probe())
     assert sum(1 for v in verdicts if v.allowed) == 1, verdicts
-    assert all("Budget hard stop" in v.reason
+    assert all("did not start" in v.reason
                for v in verdicts if not v.allowed), verdicts
     assert plain.allowed is False, plain
     assert spent == (100, 0.0), spent
@@ -186,7 +186,7 @@ def test_reservation_cost_axis_warn_only_and_no_budget(
 
     none, over, fits, unknown = _run(_probe())
     assert none.allowed and none.reservation_ids == ()
-    assert over.allowed is False and "spend cap" in over.reason, over
+    assert over.allowed is False and "spending limit" in over.reason, over
     assert fits.allowed and fits.reservation_ids, fits
     assert unknown.allowed, unknown
     tokens, cost = _run(_budget_state())

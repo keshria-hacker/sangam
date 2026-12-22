@@ -106,13 +106,116 @@ _LIVE_STATE = {
 }
 
 
+# P51B117-A: an error inside an already-started run used to reach
+# the person raw ("LLM call failed: <provider text>", a database
+# path, a typed value) or not at all (the stream just truncated).
+# One plain sentence for every run surface: known shapes say what
+# to do next, anything else is a calm generic — the raw text is
+# logged server-side by the caller, never streamed or recorded.
+_RUN_ERROR_SHAPES = (
+    (("timed out", "timeout", "deadline exceeded"),
+     "The model took too long to answer, so this run stopped. "
+     "Try again, or pick a smaller or local model."),
+    (("connection refused", "connection error", "connection reset",
+      "connection closed", "failed to connect", "network is unreachable",
+      "name or service not known", "could not connect",
+      "server disconnected"),
+     "Sangam could not reach the model, so this run stopped. "
+     "Check your connection, or pick a model on this computer."),
+    (("rate limit", "too many requests", "429"),
+     "The model service is limiting requests just now, so this "
+     "run stopped. Wait a moment and try again."),
+    (("insufficient_quota", "insufficient balance", "quota exceeded",
+      "billing", "credit balance"),
+     "That model account has reached its usage or billing "
+     "limit, so this run stopped. Check the account, or pick "
+     "another model."),
+    (("api key", "unauthorized", "authentication", "401", "403"),
+     "That model could not accept Sangam's sign-in for it, so "
+     "this run stopped. Check its key in Settings, or pick "
+     "another model."),
+    (("model not found", "does not exist", "no such model",
+      "not downloaded"),
+     "That model is not available, so this run stopped. "
+     "Pick another model and try again."),
+    (("context length", "context_length", "too many tokens",
+      "maximum context"),
+     "This task is too long for that model, so this run "
+     "stopped. Shorten it, or pick a model that can take more."),
+    (("content filter", "safety filter", "content policy"),
+     "The model service blocked this task with its safety "
+     "check, so this run stopped. Reword it, or pick another "
+     "model."),
+)
+_RUN_ERROR_GENERIC = (
+    "This run stopped before it finished because something "
+    "went wrong in Sangam. Try again, or pick another model.")
+# Words that mark a stored error as raw/internal rather than an
+# authored plain sentence a person was meant to read.
+_RUN_ERROR_JARGON = (
+    "llm", "traceback", "exception", "psycopg", "sqlalchemy",
+    "sqlite", "worktree", "idempotency", "client disconnected",
+    "hard stop", "warn-only", "worst-case", "unknown team:",
+    "not enabled", "empty response", "specialist", "synthesis",
+    "provider request failed", "post /api", "tool budget",
+    "budget exceeded", "output length limit", "content filter)",
+    "arguments may be corrupt", "re-issue", "/home/", ".env",
+    "secretxyz",
+)
+
+
+def plain_run_error(exc: BaseException | str | None) -> str:
+    """Plain in-stream/recorded sentence for a run failure."""
+    text = str(exc or "").strip()
+    low = text.lower()
+    if "client disconnected" in low or "run stopped" in low:
+        return ("This run stopped because the page was closed "
+                "or the connection ended.")
+    if low.startswith("unknown team"):
+        return "That team could not be found. Choose a team and try again."
+    for needles, sentence in _RUN_ERROR_SHAPES:
+        if any(needle in low for needle in needles):
+            return sentence
+    return _RUN_ERROR_GENERIC
+
+
+def plain_stored_run_error(text: str | None) -> str | None:
+    """Authored plain run errors pass; raw stored ones do not.
+
+    Old rows (and any missed source) may hold raw exception
+    text. A sentence with no internal markers is the authored
+    wording the person already saw, so it stays; anything else
+    is reworded plainly with no echo.
+    """
+    if not text:
+        return text
+    cleaned = " ".join(str(text).split())
+    low = cleaned.lower()
+    # Authored run evidence (scan/review/test findings) is the
+    # detail the person asked the run to produce; keep it whole.
+    if low.startswith(("pre-flight scan blocked",
+                       "fresh-context review blocked",
+                       "test gate", "tests still failing",
+                       "review gate failed")):
+        return str(text)
+    if (len(cleaned) <= 400 and cleaned[-1:] in ".!"
+            and not any(word in low for word in _RUN_ERROR_JARGON)
+            and not re.search(r"[A-Za-z]:\\|/[a-z]+/[a-z]+/", cleaned)
+            and "://" not in cleaned):
+        return cleaned
+    return plain_run_error(cleaned)
+
+
 def step_to_dict(step: Any) -> dict:
     """Build the SSE + recording dict for one loop step.
 
     Shared by the three agent-loop stream sites so stage steps and
     tool arguments travel identically to the client and the recorder.
     """
-    data: dict[str, Any] = {"kind": step.kind, "content": step.content}
+    content = step.content
+    if step.kind == "error":
+        content = plain_stored_run_error(content) or content
+    data: dict[str, Any] = {"kind": step.kind, "content": content}
     if getattr(step, "tool_name", ""):
         data["tool"] = step.tool_name
     if getattr(step, "tool_args", None):
@@ -136,9 +239,12 @@ def append_step(steps: list[dict], data: dict) -> None:
     """
     if not isinstance(data, dict) or data.get("kind") not in _RECORDED_STEP_KINDS:
         return
+    _content = str(data.get("content") or "")
+    if data.get("kind") == "error":
+        _content = plain_stored_run_error(_content) or _content
     entry: dict[str, Any] = {
         "kind": data.get("kind"),
-        "content": str(data.get("content") or "")[:_STEP_CONTENT_CAP],
+        "content": _content[:_STEP_CONTENT_CAP],
         # P3-11: the recorded timestamp. Replay scrubs over these;
         # steps recorded before this batch have no "ts" and replay
         # falls back to index order for them (never invented times).
@@ -285,7 +391,7 @@ async def finish_run(*, run_id: str, user_id: str,
     status = outcome.status
     if status not in _LIVE_STATE:
         raise ValueError(f"Unknown terminal run status: {status!r}")
-    error = outcome.error
+    error = plain_stored_run_error(outcome.error)
     steps = outcome.steps
     tokens = outcome.tokens
     cost_usd = outcome.cost_usd
@@ -567,6 +673,14 @@ def scrub_replay_value(value: Any, key: str = "") -> Any:
     return value
 
 
+def _plain_replay_step(step: dict) -> dict:
+    cleaned = scrub_replay_value(step)
+    if isinstance(cleaned, dict) and cleaned.get("kind") == "error":
+        cleaned = {**cleaned, "content": plain_stored_run_error(
+            str(cleaned.get("content") or "")) or ""}
+    return cleaned
+
+
 async def load_replay_run(user_id: str,
                           run_id: str | None) -> dict | None:
     """The original run's stored record, owner-scoped, or None."""
@@ -583,11 +697,12 @@ async def load_replay_run(user_id: str,
                 steps = []
             return {
                 "id": row.id, "kind": row.kind, "status": row.status,
-                "steps": [scrub_replay_value(s) for s in steps
+                "steps": [_plain_replay_step(s) for s in steps
                           if isinstance(s, dict)],
                 "tokens": int(row.tokens or 0),
                 "cost_usd": float(row.cost_usd or 0.0),
-                "error": scrub_replay_value(row.error or ""),
+                "error": plain_stored_run_error(
+                    scrub_replay_value(row.error or "")) or "",
             }
     except Exception:  # noqa: BLE001 — replay falls back to claim detail
         logger.warning("Could not load replay run %s", run_id,
@@ -632,6 +747,7 @@ async def replay_stream_events(claim: dict, user_id: str,
             events.append({"kind": "error", "content": run["error"]})
     elif claim.get("detail"):
         events.append({"kind": "thought",
-                       "content": scrub_replay_value(claim["detail"])})
+                       "content": plain_stored_run_error(
+                           scrub_replay_value(claim["detail"])) or ""})
     events.append({"kind": "end"})
     return events

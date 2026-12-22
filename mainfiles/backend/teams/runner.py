@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.database import AsyncSessionLocal
 from .definitions import AgentSpec, TeamDefinition, get_team
 from ..feature_flags import is_enabled
+from backend.run_history import plain_run_error
 
 logger = logging.getLogger(__name__)
 
@@ -115,11 +116,12 @@ async def _run_specialist(
             user_id=user_id,
         )
         if not output:
-            return AgentResult(spec.id, spec.role, error="Empty response", elapsed_s=time.monotonic() - started)
+            return AgentResult(spec.id, spec.role, error="That helper gave no answer. Try again, "
+                            "or pick another model.", elapsed_s=time.monotonic() - started)
         return AgentResult(spec.id, spec.role, output=output, elapsed_s=time.monotonic() - started)
     except Exception as exc:  # noqa: BLE001 — per-agent failure, not fatal
         logger.warning("specialist %s failed: %s", spec.id, exc)
-        return AgentResult(spec.id, spec.role, error=str(exc), elapsed_s=time.monotonic() - started)
+        return AgentResult(spec.id, spec.role, error=plain_run_error(exc), elapsed_s=time.monotonic() - started)
 
 
 def _fanout_sessions(db: Any, count: int) -> tuple[list[Any], bool]:
@@ -152,15 +154,16 @@ async def run_team(
     """Run a team: fan-out to specialists, fan-in through the coordinator."""
 
     if not is_enabled("multi_agent"):
-        raise TeamError("Multi-agent teams are not enabled (FEATURE_MULTI_AGENT=false).")
+        raise TeamError("Team runs are not turned on here.")
     team: TeamDefinition | None = get_team(team_id)
     if team is None:
-        raise TeamError(f"Unknown team: {team_id}")
+        raise TeamError(plain_run_error("unknown team"))
     task = (task or "").strip()
     if not task:
-        raise TeamError("Empty task.")
+        raise TeamError("Write the task first.")
     if not model_id:
-        raise TeamError("No model selected.")
+        raise TeamError("No model available. Add a provider key "
+                        "or start a local model, then try again.")
 
     started = time.monotonic()
     # Fan-out: specialists run concurrently (the teams engine pattern).
@@ -187,7 +190,9 @@ async def run_team(
         return TeamResult(
             team_id, task, specialists=list(specialist_results),
             elapsed_s=time.monotonic() - started,
-            error="All specialists failed.",
+            error="None of the helpers could answer, so this "
+                  "team run stopped. Try again, or pick "
+                  "another model.",
             model_id=model_id,
         )
 
@@ -215,7 +220,7 @@ async def run_team(
         return TeamResult(
             team_id, task, specialists=list(specialist_results),
             elapsed_s=time.monotonic() - started,
-            error=f"Coordinator failed: {exc}",
+            error=plain_run_error(exc),
             model_id=model_id,
         )
     return TeamResult(

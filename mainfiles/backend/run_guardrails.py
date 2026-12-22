@@ -3232,19 +3232,20 @@ class CircuitBreaker:
     def record_tool_call(self, tool_name: str, args: dict | None) -> str | None:
         """Record one tool call; returns a trip reason when the loop trips."""
         if self._loop_detector.record(tool_name, args):
-            return (f"Loop detected: {tool_name} with identical arguments "
-                    f"was called {self.loop_threshold} times in a row. "
-                    "Stopping and awaiting user direction instead of "
-                    "retrying.")
+            return (f"This run stopped because it kept repeating "
+                    f"the same step {self.loop_threshold} times "
+                    "in a row. Tell Sangam what to do next "
+                    "instead of letting it retry.")
         return None
 
     def record_error(self) -> str | None:
         """Record one consecutive error; returns a trip reason at the limit."""
         self.consecutive_errors += 1
         if self.consecutive_errors >= self.error_storm_limit:
-            return (f"Error storm: {self.consecutive_errors} consecutive "
-                    "errors. Stopping the run instead of retrying into "
-                    "the same failure.")
+            return (f"This run stopped after "
+                    f"{self.consecutive_errors} failures in a "
+                    "row, instead of retrying into the same "
+                    "failure. Try again, or pick another model.")
         return None
 
     def record_success(self) -> None:
@@ -3255,18 +3256,22 @@ class CircuitBreaker:
                       cost_usd: float | None) -> str | None:
         """Token/spend ceiling check. Returns a trip reason or None."""
         if self.max_tokens < 0 or self.max_cost_usd < 0:
-            return ("Budget cap is not a valid amount, so the run "
-                    "stopped before spending. Fix it in the budget "
-                    "settings.")
+            return ("Your budget limit is not a valid amount, "
+                    "so this run stopped before spending. Fix "
+                    "it in Settings under Budgets.")
         if self.max_tokens > 0 and total_tokens >= self.max_tokens:
-            return (f"Token cap reached: {total_tokens} tokens used "
-                    f"(cap {self.max_tokens}). Stopping the run.")
+            return (f"This run stopped because it reached your "
+                    f"word limit ({total_tokens} tokens used, "
+                    f"limit {self.max_tokens}). Raise the limit "
+                    "or make the task smaller to run again.")
         # FIX9-JARVIS: cost exactly at the cap kept spending (the
         # token axis and budget rows both trip at >=).
         if self.max_cost_usd > 0 and cost_usd is not None \
                 and cost_usd >= self.max_cost_usd:
-            return (f"Spend cap reached: ${cost_usd:.2f} spent "
-                    f"(cap ${self.max_cost_usd:.2f}). Stopping the run.")
+            return (f"This run stopped because it reached your "
+                    f"spending limit (${cost_usd:.2f} spent, "
+                    f"limit ${self.max_cost_usd:.2f}). Raise the "
+                    "limit or make the task smaller to run again.")
         return None
 
 
@@ -3754,6 +3759,13 @@ async def _reserved_sums(db: Any, budget_ids: list) -> dict:
         return {}
 
 
+def _budget_scope_words(scope: str) -> str:
+    """P51B117-A: budget refusals/warnings are read by the
+    person, so no internal scope/id/key or hard-stop jargon."""
+    return {"global": "overall", "agent": "this agent's",
+            "team": "this team's"}.get(scope, "saved")
+
+
 def _verdict_for_row(row: Any, scope: str, key: str,  # noqa: PLR0911
                      estimated_tokens: int | None,
                      estimated_cost_usd: float | None,
@@ -3773,10 +3785,10 @@ def _verdict_for_row(row: Any, scope: str, key: str,  # noqa: PLR0911
                           or _bad_budget_amount(row.spent_cost_usd)):
         return BudgetVerdict(
             allowed=False, budget_id=row.id,
-            reason=(f"Budget hard stop: the {scope} "
-                    f"{key or 'account'} budget setting is not a "
-                    "valid amount, so the model was not called. "
-                    "Fix it in the budget settings."),
+            reason=(f"Your {_budget_scope_words(scope)} budget "
+                    "setting is not a valid amount, so this run "
+                    "did not start and the model was not called. "
+                    "Fix it in Settings under Budgets."),
             estimated_tokens=estimated_tokens,
             estimated_cost_usd=estimated_cost_usd)
     spent_tokens = (row.spent_tokens or 0) + max(0, reserved_tokens)
@@ -3794,25 +3806,29 @@ def _verdict_for_row(row: Any, scope: str, key: str,  # noqa: PLR0911
         > row.cost_cap_usd
         and spent_cost < row.cost_cap_usd)
     if est_over_token or est_over_cost:
-        which = "token cap" if est_over_token else "spend cap"
+        which = "word limit" if est_over_token else "spending limit"
         estimate_text = (
-            f"worst-case estimate {estimated_tokens} tokens"
+            f"this run could use up to {estimated_tokens} tokens"
             + (f" / ${estimated_cost_usd:.4f}"
                if estimated_cost_usd is not None else "")
-            + f" would cross the {which} for {scope} {key or 'account'} "
+            + f" and would cross your "
+              f"{_budget_scope_words(scope)} {which} "
             f"({spent_tokens} tokens, ${spent_cost:.2f} "
-            f"already spent or reserved; caps {row.token_cap} tokens / "
+            f"already used or held; limits {row.token_cap} tokens / "
             f"${row.cost_cap_usd:.2f})")
         if row.hard_stop:
             return BudgetVerdict(
                 allowed=False, budget_id=row.id,
-                reason=f"Budget hard stop: {estimate_text}. Refused "
-                       "before the model call.",
+                reason=(f"This run did not start: "
+                        f"{estimate_text}. Raise the limit in "
+                        "Settings under Budgets, or make the "
+                        "task smaller."),
                 estimated_tokens=estimated_tokens,
                 estimated_cost_usd=estimated_cost_usd)
         return BudgetVerdict(
             allowed=True, budget_id=row.id,
-            warning=f"Budget {row.id} is warn-only; {estimate_text}.",
+            warning=(f"Your budget only warns, so this run "
+                         f"continues: {estimate_text}."),
             estimated_tokens=estimated_tokens,
             estimated_cost_usd=estimated_cost_usd)
     over_token = row.token_cap > 0 and spent_tokens >= row.token_cap
@@ -3837,16 +3853,18 @@ def _verdict_for_row(row: Any, scope: str, key: str,  # noqa: PLR0911
     if not row.hard_stop:
         return BudgetVerdict(
             allowed=True, budget_id=row.id,
-            warning=(f"Budget {row.id} is over its cap but is warn-only; "
-                     "the run proceeds."),
+            warning=("Your budget is over its limit, but it "
+                     "only warns, so this run continues."),
             estimated_tokens=estimated_tokens,
             estimated_cost_usd=estimated_cost_usd)
-    which = ("token cap" if over_token else "spend cap")
+    which = ("word limit" if over_token else "spending limit")
     return BudgetVerdict(
         allowed=False, budget_id=row.id,
-        reason=(f"Budget hard stop: {which} reached for {scope} "
-                f"{key or 'account'} ({spent_tokens} tokens, "
-                f"${spent_cost:.2f} spent or reserved)."),
+        reason=(f"This run did not start because your "
+                f"{_budget_scope_words(scope)} {which} has "
+                f"been reached ({spent_tokens} tokens, "
+                f"${spent_cost:.2f} used or held). Raise the "
+                "limit in Settings under Budgets to run again."),
         estimated_tokens=estimated_tokens,
         estimated_cost_usd=estimated_cost_usd)
 
@@ -4060,14 +4078,16 @@ async def reserve_budget(user_id: str, scope: str,  # noqa: PLR0911
                            scope, key, exc_info=True)
             return BudgetVerdict(
                 allowed=False,
-                reason=("Budget hard stop: Sangam could not reserve "
-                        f"this run against the {scope} "
-                        f"{key or 'account'} budget, so the model "
-                        "was not called. Try again in a moment."),
+                reason=("This run did not start because Sangam "
+                        "could not check it against your budget, "
+                        "so the model was not called. Try again "
+                        "in a moment."),
                 estimated_tokens=estimated_tokens,
                 estimated_cost_usd=estimated_cost_usd)
     return BudgetVerdict(  # pragma: no cover — loop returns
-        allowed=False, reason="Budget hard stop: reservation busy.")
+        allowed=False, reason=("This run did not start because your budget "
+                        "is busy being checked. Try again in a "
+                        "moment."))
 
 
 async def settle_budget_reservations(reservation_ids: Any,

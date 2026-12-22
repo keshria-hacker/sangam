@@ -1508,7 +1508,9 @@ async def chat_stream(  # noqa: PLR0912
                 except Exception as exc:  # noqa: BLE001
                     await clarify_db.rollback()
                     logger.warning("Clarification stream failed: %s", exc)
-                    yield sse_event("Could not start the clarification prompt.", event="error")
+                    yield sse_event("Sangam could not start that "
+                                    "question. Send your message "
+                                    "again.", event="error")
                     return
         return StreamingResponse(clarification_generator(), media_type="text/event-stream", headers=SSE_HEADERS)
 
@@ -2399,7 +2401,9 @@ async def chat_stream(  # noqa: PLR0912
                         if failed:
                             yield sse_event(json.dumps(failed), event="failed_turn")
                         yield sse_response_event(event)
-                        message = event.error.message if event.error else "Provider request failed"
+                        message = event.error.message if event.error else (
+                            "The model could not answer. Try again, "
+                            "or pick another model.")
                         yield sse_event(message, event="error")
                         return
                     if first_text_ms is None and event.type == ResponseEventType.TEXT_DELTA and (event.content or "").strip():
@@ -3279,7 +3283,11 @@ async def temporary_chat_stream(
             elif "rate limit" in low or "429" in low:
                 plain = "The model provider is limiting requests. Wait a moment and send again."
             else:
-                plain = raw
+                # P51B117-A: raw provider/OS text never reaches
+                # the person; known shapes above, plain generic
+                # for the rest.
+                plain = ("The model could not answer. Try "
+                         "again, or pick another model.")
             yield sse_event(plain, event="error")
         finally:
             concurrency.release(generation_slot)

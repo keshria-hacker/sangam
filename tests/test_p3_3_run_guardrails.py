@@ -173,7 +173,7 @@ def test_breaker_token_cap_trips_at_cap():
     breaker = CircuitBreaker(max_tokens=100)
     assert breaker.check_budgets(99, None) is None
     reason = breaker.check_budgets(100, None)
-    assert reason is not None and "Token cap reached" in reason
+    assert reason is not None and "word limit" in reason
     assert "100" in reason
 
 
@@ -187,7 +187,7 @@ def test_breaker_spend_ceiling_needs_known_cost():
     assert breaker.check_budgets(10, None) is None  # unknown cost: no trip
     assert breaker.check_budgets(10, 0.5) is None
     reason = breaker.check_budgets(10, 1.5)
-    assert reason is not None and "Spend cap reached" in reason
+    assert reason is not None and "spending limit" in reason
 
 
 def test_breaker_error_storm_trips_and_success_resets():
@@ -198,8 +198,8 @@ def test_breaker_error_storm_trips_and_success_resets():
     assert breaker.record_error() is None
     assert breaker.record_error() is None
     reason = breaker.record_error()
-    assert reason is not None and "Error storm" in reason
-    assert "3 consecutive" in reason
+    assert reason is not None and "failures in a" in reason
+    assert "3 failures" in reason
 
 
 def test_breaker_loop_trips_on_identical_calls():
@@ -208,8 +208,8 @@ def test_breaker_loop_trips_on_identical_calls():
     assert breaker.record_tool_call("read_file", args) is None
     assert breaker.record_tool_call("read_file", args) is None
     reason = breaker.record_tool_call("read_file", args)
-    assert reason is not None and "Loop detected" in reason
-    assert "read_file" in reason
+    assert reason is not None and "kept repeating" in reason
+    assert "read_file" not in reason  # P51B117-A plain, no internal name
 
 
 def test_breaker_loop_resets_on_different_call():
@@ -482,7 +482,7 @@ async def test_budget_check_and_spend(tmp_path, monkeypatch):
     assert await record_run_spend(user_id, "agent", "agent-1", 0, 0.0) is False
     async with _new_session() as db:
         verdict = await check_budget(db, user_id, "agent", "agent-1")
-        assert not verdict.allowed and "hard stop" in verdict.reason
+        assert not verdict.allowed and "did not start" in verdict.reason
         global_verdict = await check_budget(db, user_id, "global", None)
         assert global_verdict.allowed
         # Warn-only budgets allow with a warning instead of refusing.
@@ -526,7 +526,7 @@ def test_budget_hard_stop_refuses_code_agent_run(tmp_path, monkeypatch):
                     json={"task": "do a thing", "model": "mock::smoke-test"},
                     headers=headers)
     assert r.status_code == 429, r.text
-    assert "hard stop" in r.json()["detail"]
+    assert "did not start" in r.json()["detail"]
 
 
 # ---------------------------------------------------------------------------
@@ -943,7 +943,7 @@ async def test_run_agent_ask_shell_forces_approval_under_automatic(
     assert executed == []
     assert any(s.kind == "approval_needed" for s in steps), (
         "ask-tier shell must raise an approval, even under automatic")
-    assert any(s.kind == "error" and "Approval timed out" in s.content
+    assert any(s.kind == "error" and "No approval arrived in time" in s.content
                for s in steps)
 
 
@@ -970,7 +970,7 @@ async def test_run_agent_token_cap_trips(tmp_path, monkeypatch):
                 user_id="user-loop", max_tokens=100, run_id="run-cap-1"):
             steps.append(step)
     assert llm.calls == 2, "the cap must trip before the third LLM call"
-    assert any(s.kind == "error" and "Token cap reached" in s.content
+    assert any(s.kind == "error" and "word limit" in s.content
                for s in steps)
 
 
@@ -1001,7 +1001,7 @@ async def test_run_agent_error_storm_trips(tmp_path, monkeypatch):
                 user_id="user-loop", error_storm_limit=3,
                 run_id="run-storm-1"):
             steps.append(step)
-    assert any(s.kind == "error" and "Error storm" in s.content
+    assert any(s.kind == "error" and "failures in a" in s.content
                for s in steps), [(s.kind, s.content[:60]) for s in steps]
 
 
@@ -1029,7 +1029,7 @@ async def test_run_agent_loop_trip_preserved(tmp_path, monkeypatch):
                 "read notes", "mock::smoke-test", db,
                 user_id="user-loop", run_id="run-loop-1"):
             steps.append(step)
-    assert any(s.kind == "error" and "Loop detected" in s.content
+    assert any(s.kind == "error" and "kept repeating" in s.content
                for s in steps)
     assert len(executed) == 4, "the 5th identical call is never executed"
 

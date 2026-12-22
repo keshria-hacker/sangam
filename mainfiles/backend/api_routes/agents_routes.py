@@ -25,6 +25,7 @@ from backend.run_history import (
     append_step,
     begin_run,
     close_run,
+    plain_run_error,
     replay_stream_events,
     step_to_dict,
 )
@@ -1710,7 +1711,9 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0912,
     # the safety net for built-ins.
     model_id = payload.model or agent.model_id or await llm.default_model_id(db, user_id=current_user.id)
     if not model_id:
-        raise HTTPException(status_code=400, detail="No model available")
+        raise HTTPException(status_code=400, detail=(
+            "No model available. Add a provider key or start a "
+            "local model, then try again."))
     try:
         tool_names = _agent_tool_names(agent)
     except ValueError as exc:
@@ -1864,7 +1867,7 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0912,
         if budget_warnings:
             warn_data = {"kind": "thought",
                          "content": "Budget warning: " + "; ".join(budget_warnings)}
-            yield f"data: {json.dumps(warn_data)}\\n\\n"
+            yield f"data: {json.dumps(warn_data)}\n\n"
         checkpoint_at = 0
         try:
             async for step in run_agent(task, model_id, db,
@@ -1889,19 +1892,23 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0912,
                         cost_usd=float(latest_usage.get("cost_usd") or 0.0))
                 if step.kind == "error":
                     status = "error"
-                    error = step.content
+                    error = data["content"]
                 yield f"data: {json.dumps(data)}\n\n"
             if latest_usage:
                 yield f"data: {json.dumps({'kind': 'usage', 'content': '', 'usage': latest_usage})}\n\n"
             yield "data: {\"kind\": \"end\"}\n\n"
         except (asyncio.CancelledError, GeneratorExit):
             status = "cancelled"
-            error = "Run stopped (client disconnected)"
+            error = plain_run_error("client disconnected")
             raise
-        except Exception as exc:  # noqa: BLE001 — the loop raising still ends the run
+        except Exception as exc:  # noqa: BLE001 — plain error event, never a truncated stream
             status = "error"
-            error = str(exc)
-            raise
+            error = plain_run_error(exc)
+            import logging as _logging  # noqa: PLC0415
+            _logging.getLogger("sangam.agents_routes").warning(
+                "agent run stream failed", exc_info=True)
+            yield f"data: {json.dumps({'kind': 'error', 'content': error})}\n\n"
+            yield "data: {\"kind\": \"end\"}\n\n"
         finally:
             await close_run(run_id, current_user.id,
                             RunOutcome(status=status, error=error, steps=steps),

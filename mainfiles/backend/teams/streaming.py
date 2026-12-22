@@ -23,6 +23,7 @@ import uuid
 from typing import Any, AsyncIterator
 
 from .definitions import AgentSpec, TeamDefinition, get_team
+from backend.run_history import plain_run_error
 from ..feature_flags import is_enabled
 
 # (user_id, run_id, agent_id) -> asyncio.Task for live specialist producers.
@@ -77,13 +78,16 @@ async def _stream_specialist(
         yield {"type": "specialist_stopped", "agent_id": spec.id}
         raise
     except Exception as exc:
-        yield {"type": "specialist_error", "agent_id": spec.id, "error": str(exc)}
+        yield {"type": "specialist_error", "agent_id": spec.id,
+               "error": plain_run_error(exc)}
         return
 
     output = "".join(parts).strip()
     elapsed = time.monotonic() - started
     if not output:
-        yield {"type": "specialist_error", "agent_id": spec.id, "error": "Empty response"}
+        yield {"type": "specialist_error", "agent_id": spec.id,
+               "error": "That helper gave no answer. Try again, "
+                        "or pick another model."}
     else:
         yield {
             "type": "specialist_done",
@@ -108,17 +112,19 @@ async def stream_team_run(
     specialists. It is yielded in the team_start event.
     """
     if not is_enabled("multi_agent"):
-        yield {"type": "error", "error": "Multi-agent teams are not enabled"}
+        yield {"type": "error", "error": "Team runs are not "
+               "turned on here."}
         return
 
     team: TeamDefinition | None = get_team(team_id)
     if team is None:
-        yield {"type": "error", "error": f"Unknown team: {team_id}"}
+        yield {"type": "error",
+               "error": plain_run_error("unknown team")}
         return
 
     task = (task or "").strip()
     if not task:
-        yield {"type": "error", "error": "Empty task."}
+        yield {"type": "error", "error": "Write the task first."}
         return
 
     run_id = run_id or new_run_id()
@@ -173,7 +179,9 @@ async def stream_team_run(
     # Fan-in: coordinator synthesizes
     succeeded = [sid for sid, out in specialist_outputs.items() if out]
     if not succeeded:
-        yield {"type": "error", "error": "All specialists failed."}
+        yield {"type": "error", "error": "None of the helpers "
+               "could answer, so this team run stopped. Try "
+               "again, or pick another model."}
         return
 
     yield {"type": "synthesis_start"}
@@ -202,7 +210,7 @@ async def stream_team_run(
 
         yield {"type": "synthesis_done", "output": "".join(synthesis_parts)}
     except Exception as exc:
-        yield {"type": "error", "error": f"Synthesis failed: {exc}"}
+        yield {"type": "error", "error": plain_run_error(exc)}
         return
 
     yield {"type": "team_done", "elapsed_s": round(time.monotonic() - started, 2)}

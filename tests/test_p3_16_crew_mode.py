@@ -611,7 +611,7 @@ def test_api_crew_budget_hard_stop_refuses(tmp_path, monkeypatch):
                     json={"task": "Do a thing", "repo": "demo-repo",
                           "subtasks": ["one"], "model": MOCK_MODEL})
     assert r.status_code == 409, r.text
-    assert "Budget hard stop" in r.text
+    assert "did not start" in r.text
 
 
 def test_api_crew_cancel_rules(tmp_path, monkeypatch):

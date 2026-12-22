@@ -20,6 +20,7 @@ from backend.run_history import (
     append_step,
     begin_run,
     close_run,
+    plain_run_error,
     replay_stream_events,
     step_to_dict,
 )
@@ -363,17 +364,24 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                     branch=f"sangam/{_name}")
                 from pathlib import Path as _Path
                 run_root = _Path(_wt.path)
-                isolation_note = (f"Isolated in worktree {_wt.path} "
-                                  f"on branch {_wt.branch}. It is kept "
-                                  "after the run for your review.")
-            except WorktreeError as exc:
-                yield f"data: {json.dumps({'kind': 'error', 'content': f'Worktree isolation failed: {exc}'})}\n\n"
+                isolation_note = ("Working in a separate copy of "
+                                  "the project. It is kept after "
+                                  "the run for your review.")
+            except WorktreeError:
+                # P51B117-A: plain in-stream error, no raw detail.
+                import logging as _logging  # noqa: PLC0415
+                _logging.getLogger("sangam.code_agent_routes").warning(
+                    "separate-copy setup failed", exc_info=True)
+                _plain = ("Sangam could not set up a separate copy "
+                          "of the project, so this run did not "
+                          "start. Try again, or turn that choice off.")
+                yield f"data: {json.dumps({'kind': 'error', 'content': _plain})}\n\n"
                 yield "data: {\"kind\": \"end\"}\n\n"
                 await close_run(run_id, user_id, RunOutcome(
-                    status="error", error=str(exc), steps=[]), {})
+                    status="error", error=_plain, steps=[]), {})
                 await complete_run_idempotency(
                     claim_id, "failed", resource_id=minted_run_id,
-                    outcome="error", detail=str(exc))
+                    outcome="error", detail=_plain)
                 return
         steps: list[dict] = []
         status = "done"
@@ -476,28 +484,32 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                         cost_usd=float(latest_usage.get("cost_usd") or 0.0))
                 if step.kind == "error":
                     status = "error"
-                    error = step.content
+                    error = data["content"]
                 # P3-11: a run denied at an approval gate ends as
                 # "denied"; a run cancelled while waiting at a gate
                 # ends as "cancelled" (not overwritten to "done").
                 elif step.kind == "denied":
                     status = "denied"
-                    error = step.content
+                    error = data["content"]
                 elif step.kind == "cancelled":
                     status = "cancelled"
-                    error = step.content
+                    error = data["content"]
                 yield f"data: {json.dumps(data)}\n\n"
             if latest_usage:
                 yield f"data: {json.dumps({'kind': 'usage', 'content': '', 'usage': latest_usage})}\n\n"
             yield "data: {\"kind\": \"end\"}\n\n"
         except (asyncio.CancelledError, GeneratorExit):
             status = "cancelled"
-            error = "Run stopped (client disconnected)"
+            error = plain_run_error("client disconnected")
             raise
-        except Exception as exc:  # noqa: BLE001 — the loop raising still ends the run
+        except Exception as exc:  # noqa: BLE001 — plain error event, never a truncated stream
             status = "error"
-            error = str(exc)
-            raise
+            error = plain_run_error(exc)
+            import logging as _logging  # noqa: PLC0415
+            _logging.getLogger("sangam.code_agent_routes").warning(
+                "run stream failed", exc_info=True)
+            yield f"data: {json.dumps({'kind': 'error', 'content': error})}\n\n"
+            yield "data: {\"kind\": \"end\"}\n\n"
         finally:
             await close_run(run_id, user_id,
                             RunOutcome(status=status, error=error, steps=steps),
@@ -850,19 +862,23 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
                         cost_usd=float(latest_usage.get("cost_usd") or 0.0))
                 if step.kind == "error":
                     status = "error"
-                    error = step.content
+                    error = data["content"]
                 yield f"data: {json.dumps(data)}\n\n"
             if latest_usage:
                 yield f"data: {json.dumps({'kind': 'usage', 'content': '', 'usage': latest_usage})}\n\n"
             yield "data: {\"kind\": \"end\"}\n\n"
         except (asyncio.CancelledError, GeneratorExit):
             status = "cancelled"
-            error = "Run stopped (client disconnected)"
+            error = plain_run_error("client disconnected")
             raise
-        except Exception as exc:  # noqa: BLE001 — the loop raising still ends the run
+        except Exception as exc:  # noqa: BLE001 — plain error event, never a truncated stream
             status = "error"
-            error = str(exc)
-            raise
+            error = plain_run_error(exc)
+            import logging as _logging  # noqa: PLC0415
+            _logging.getLogger("sangam.code_agent_routes").warning(
+                "run stream failed", exc_info=True)
+            yield f"data: {json.dumps({'kind': 'error', 'content': error})}\n\n"
+            yield "data: {\"kind\": \"end\"}\n\n"
         finally:
             await close_run(run_id, user_id,
                             RunOutcome(status=status, error=error, steps=steps),

@@ -229,14 +229,14 @@ async def test_check_budget_refuses_on_worst_case_crossing(tmp_path, monkeypatch
         verdict = await check_budget(db, "u1", "global", None,
                                      estimated_tokens=200)
         assert not verdict.allowed
-        assert "worst-case" in verdict.reason
-        assert "Refused before the model call" in verdict.reason
+        assert "could use up to" in verdict.reason
+        assert "did not start" in verdict.reason
         assert verdict.estimated_tokens == 200
         # Worst case crosses only the cost cap: also refused.
         verdict = await check_budget(db, "u1", "global", None,
                                      estimated_tokens=10,
                                      estimated_cost_usd=0.10)
-        assert not verdict.allowed and "spend cap" in verdict.reason
+        assert not verdict.allowed and "spending limit" in verdict.reason
         # Estimate that fits: allowed.
         verdict = await check_budget(db, "u1", "global", None,
                                      estimated_tokens=100,
@@ -248,7 +248,7 @@ async def test_check_budget_refuses_on_worst_case_crossing(tmp_path, monkeypatch
         await db.commit()
         verdict = await check_budget(db, "u1", "global", None,
                                      estimated_tokens=5000)
-        assert verdict.allowed and "warn-only" in (verdict.warning or "")
+        assert verdict.allowed and "only warns" in (verdict.warning or "")
 
 
 def test_code_agent_run_refused_before_provider_on_worst_case(
@@ -289,4 +289,4 @@ def test_code_agent_run_refused_before_provider_on_worst_case(
                     json={"task": "do a thing", "model": "mock::smoke-test"},
                     headers=headers)
     assert r.status_code == 429, r.text
-    assert "worst-case" in r.json()["detail"]
+    assert "could use up to" in r.json()["detail"]

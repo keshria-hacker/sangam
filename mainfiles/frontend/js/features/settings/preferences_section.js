@@ -319,7 +319,7 @@ export async function renderRetrievalTuningSection(container) {
     for (const [key, value] of Object.entries(readTuning())) {
       if (!setSetting(key, value)) {
         showToast({ type: 'error', title: 'Tuning not saved',
-          message: 'One value was not accepted. Check the fields and try again.' });
+          message: 'One value was not accepted. Check it and try again.' });
         return;
       }
     }
