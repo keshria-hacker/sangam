@@ -46,7 +46,7 @@ def test_rename_truth_no_visible_old_category_name():
 
 
 def test_full_category_name_search_finds_that_category():
-    assert "const namedCategory = qwords.length >= 2" in PAGE
+    assert "qwords.length >= 2" in PAGE  # P51B125-C adds exact one-word names
     assert "qwords.every((w) => words.includes(w))" in PAGE
     # The named category's own rows and sections join the results,
     # deduped against the ordinary matches (one place per setting).

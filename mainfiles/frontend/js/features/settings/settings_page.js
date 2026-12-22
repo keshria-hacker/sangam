@@ -97,7 +97,7 @@ const CUSTOM_SECTIONS = [
     terms: 'backup restore snapshot retention schedule database chroma folder' },
   { id: 'theme-tokens', category: 'appearance', label: 'Design your Sangam', render: renderThemeTokensSection,
     description: 'The one place for how Sangam looks: ready looks, saved themes, colours, text, spacing, message box, bars and panels.',
-    terms: 'design appearance theme dark mode light paper ink colors colours accent font text size zoom density spacing corners radius buttons motion reduce accessibility saved themes presets look preview reset' },
+    terms: 'design appearance theme dark mode light paper ink colors colours accent font text size zoom density spacing corners radius buttons motion reduce accessibility saved themes presets look preview reset customize customise personalize personalise' },
   { id: 'background-artwork', category: 'appearance', label: 'Background artwork', render: renderArtworkSection,
     description: 'Hand-drawn chalk scenes (the main theme) and devotional images for the chat background.',
     terms: 'background artwork chalk scene lotus diya temple tulsi sandhya devotional hanuman kali saraswati ram krishna vishnu shiv ganesh durga lakshmi wallpaper gradient dots grid image none' },
@@ -128,7 +128,7 @@ const CUSTOM_SECTIONS = [
   { id: 'memory', category: 'knowledge', label: 'Memories', render: renderMemorySection,
     description: 'Browse memories or open their Knowledge workspace.', terms: 'memory browse delete room drawer' },
   { id: 'voice', category: 'voice_output', label: 'Voice', render: renderVoiceSection,
-    description: 'Set how Sangam records your speech and reads replies aloud.', terms: 'voice settings microphone mic dictation dictate audio talk listen recording transcribe speech playback speak aloud autospeak TTS STT engine address browser voice typing read aloud wake word' },
+    description: 'Set how Sangam records your speech and reads replies aloud.', terms: 'voice settings microphone mic dictation dictate audio talk listen recording transcribe speech playback speak aloud autospeak TTS STT engine address browser voice typing read aloud wake word speaker speakers sound volume' },
   { id: 'quality-preview', category: 'writing', label: 'Writing cleanup', render: renderQualityPreview,
     description: 'Check pasted text for repeated phrases and preview edits.', terms: 'AI clichés lint detect edit no-slop quality' },
   { id: 'actions-filters', category: 'agents', label: 'Your actions & filters', render: renderActionsFiltersSection,
@@ -461,7 +461,7 @@ function rejectValue(def, el, message) {
 // succeeds. Checkbox/radio-only sections auto-save, so they count
 // only where the section has its own Save button (telling toggles).
 const hostDrafts = new WeakMap();
-let pendingSaveHost = null;
+let pendingSave = null; // {host, values} captured at the Save press
 
 function draftFields(host) {
   return [...host.querySelectorAll('input, select, textarea')]
@@ -518,7 +518,11 @@ function wireHostDraft(host) {
     const btn = event.target.closest?.('button');
     if (btn && /\bsave\b/i.test(
       `${btn.textContent} ${btn.getAttribute('aria-label') || ''}`)) {
-      pendingSaveHost = host;
+      // P51B125-C: remember exactly what this Save sends. Words
+      // typed while it is in flight were marked saved by its
+      // success toast and then lost on a category switch.
+      pendingSave = { host, values: new Map(
+        draftFields(host).map((el) => [el, fieldValue(el)])) };
     }
   });
   // Inner re-renders (provider rows, avatar) replace fields; prune
@@ -532,19 +536,25 @@ function wireHostDraft(host) {
   }).observe(host, { childList: true, subtree: true });
 }
 document.addEventListener('sangam:toast', (event) => {
-  if (!pendingSaveHost) return;
-  const host = pendingSaveHost;
+  if (!pendingSave) return;
+  const { host, values } = pendingSave;
   if (event.detail?.type === 'success') {
-    pendingSaveHost = null;
+    pendingSave = null;
     const state = hostDrafts.get(host);
     if (state) {
-      state.touched.clear();
-      state.baseline.clear();
+      // Only what was sent is saved: a field edited during the
+      // save stays touched against the sent value, so its draft
+      // marker and retained host survive until its own Save.
+      for (const [el, sent] of values) {
+        state.baseline.set(el, sent);
+        if (fieldValue(el) === sent) state.touched.delete(el);
+        else state.touched.add(el);
+      }
       snapshotHost(host);
     }
     refreshHostDraft(host);
   } else if (event.detail?.type === 'error') {
-    pendingSaveHost = null;
+    pendingSave = null;
   }
 });
 
@@ -1103,13 +1113,17 @@ export function renderSettingsPage(bodyEl) {
       // (104 flood guard) and the category bonus was single-word
       // only. When every typed word is part of one category name,
       // that category's own places are the results.
-      const namedCategory = qwords.length >= 2
-        ? SETTING_CATEGORIES.find((c) => {
-            const words = catLabel(c.id).toLowerCase()
-              .split(/[^a-z0-9]+/).filter(Boolean);
-            return qwords.every((w) => words.includes(w));
-          })
-        : null;
+      // P51B125-C: a one-word category name typed in full is the
+      // same intent ('appearance' found 2 of its places, 'writing'
+      // only cleanup) — exact label only, so 'chat'/'voice' partial
+      // words keep the flood guard.
+      const namedCategory = SETTING_CATEGORIES.find((c) => {
+        const words = catLabel(c.id).toLowerCase()
+          .split(/[^a-z0-9]+/).filter(Boolean);
+        return qwords.length >= 2
+          ? qwords.every((w) => words.includes(w))
+          : words.length === 1 && words[0] === qwords[0];
+      }) || null;
       // REF-4 (D-REF-15): keys with a friendly editor never surface as
       // schema rows — in search results either, or the row would still be
       // editable through search. The friendly sections match the same
@@ -1172,9 +1186,12 @@ export function renderSettingsPage(bodyEl) {
         return qwords.every((w) => ws.some((x) => exact
           ? (x === w || x === stem(w) || stem(x) === w)
           : (x.startsWith(w) || x.startsWith(stem(w))))); };
+      // P51B125-C: an exact word in the terms outranks a mere
+      // prefix of a different label word ('mic' led with
+      // Microsoft 365 ahead of Voice).
       const score = (label, terms, desc, category) =>
-        (hit(label, true) ? 7 : hit(label) ? 6
-        : hit(terms, true) ? 5 : hit(desc, true) ? 4
+        (hit(label, true) ? 7 : hit(terms, true) ? 6
+        : hit(label) ? 5 : hit(desc, true) ? 4
         : hit(terms) ? 3 : hit(desc) ? 1 : 0)
         // The result named with what you typed first: 'chat' led
         // with Recent chats ahead of Chat width.

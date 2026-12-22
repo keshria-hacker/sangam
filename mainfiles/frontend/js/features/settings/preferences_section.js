@@ -97,17 +97,27 @@ export async function renderProfileSection(container, preserved = null) {
       // made every profile save fail with 422 (measured); apiPut
       // sends the header. The button is captured above because
       // ev.currentTarget is null after the first await.
-      const res = await apiPut('/user/profile', {
+      const sent = {
         displayName: container.querySelector('[data-profile-name]').value,
         profileAvatar: container.querySelector('[data-profile-avatar]').value,
         profileBio: container.querySelector('[data-profile-bio]').value,
-      });
+      };
+      const res = await apiPut('/user/profile', sent);
       if (!res.ok) throw new Error(plainApiMessage(res.status));
       const saved = await res.json();
       setSetting('displayName', saved.displayName);
       setSetting('profileAvatar', saved.profileAvatar);
       setSetting('profileBio', saved.profileBio);
       showToast({ type: 'success', title: 'Profile saved' });
+      // P51B125-C: show what was actually saved (the server trims
+      // spaces) — but never overwrite words typed during the save.
+      for (const [key, sel] of [['displayName', '[data-profile-name]'],
+          ['profileAvatar', '[data-profile-avatar]'],
+          ['profileBio', '[data-profile-bio]']]) {
+        const el = container.querySelector(sel);
+        if (el && el.value === sent[key] && saved[key] != null
+            && saved[key] !== 'photo') el.value = saved[key];
+      }
     } catch (err) { showToast({ type: 'error', title: 'Profile not saved', message: err.message }); }
     finally { btn.disabled = false; }
   });
