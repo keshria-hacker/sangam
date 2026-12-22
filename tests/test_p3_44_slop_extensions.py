@@ -76,6 +76,11 @@ def _tree(tmp_path, css="", waivers=None):
     empty html + optional waivers file."""
     (tmp_path / "mainfiles/frontend/css").mkdir(parents=True, exist_ok=True)
     (tmp_path / "mainfiles/frontend/css/style.css").write_text(css, encoding="utf-8")
+    # P51B87-C: surfaces.css is a required scanned sheet too; the
+    # minimal tree must carry it (clean) or run() rightly errors
+    # "unscannable target" before any waiver logic is exercised.
+    (tmp_path / "mainfiles/frontend/css/surfaces.css").write_text(
+        ".b{color:var(--text-primary);}\n", encoding="utf-8")
     (tmp_path / "mainfiles/frontend/js").mkdir(parents=True, exist_ok=True)
     (tmp_path / "mainfiles/frontend/index.html").write_text("<html></html>\n", encoding="utf-8")
     if waivers is not None:
@@ -201,6 +206,17 @@ def test_used_waiver_is_not_stale(tmp_path):
     assert error is None
     assert stale == []
     assert fails == []
+
+
+def test_missing_surfaces_sheet_is_unscannable(tmp_path):
+    # The fixture fix above must not weaken the checker: a tree
+    # missing the required surfaces.css still errors, never passes
+    # by silently scanning only style.css.
+    _tree(tmp_path, ".a{color:var(--text-primary);}\n", waivers=[])
+    (tmp_path / "mainfiles/frontend/css/surfaces.css").unlink()
+    fails, warns, stale, error = CHECK.run(tmp_path)
+    assert error is not None and "surfaces.css" in error
+    assert fails == [] and stale == []
 
 
 # ------------------------------------------------------------- diagram density
