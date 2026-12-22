@@ -129,6 +129,9 @@ function addCodeDocumentActions(response, chatId, messageId) {
       output.hidden = true;
       block.appendChild(output);
       run.addEventListener('click', async () => {
+        // P51B123-C: disabling the focused Run dropped keyboard
+        // focus to <body> for good; restore it when the run ends.
+        const runHadFocus = document.activeElement === run;
         run.disabled = true;
         output.hidden = false;
         output.textContent = 'Running…';
@@ -141,7 +144,11 @@ function addCodeDocumentActions(response, chatId, messageId) {
           output.textContent = parts.join('\n') || '(no output)';
         } catch (error) {
           output.textContent = `Could not run. ${error.message}`;
-        } finally { run.disabled = false; }
+        } finally {
+          run.disabled = false;
+          if (runHadFocus && document.activeElement === document.body
+              && run.isConnected) run.focus({ preventScroll: true });
+        }
       });
       const moreWrap = controls.querySelector('.code-more-wrap');
       if (moreWrap) controls.insertBefore(run, moreWrap);

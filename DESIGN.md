@@ -347,7 +347,10 @@ chat Thinking/streaming (P51B118-C) — collapsed Thinking speaks
 its current real step (not only "Thinking…"), Continue/Regenerate
 stream in place with the old reply and its Continue button truly
 hidden, and phone keyboard focus hands to the message box instead
-of dropping to the page;
+of dropping to the page; chat keyboard focus (P51B123-C) — code
+Run restores focus after disabling itself, and phone keyboard/
+switch activation of a follow-up chip or suggestion card hands
+focus to the message box (a plain tap summons no keyboard);
 verify in a real browser at desktop and mobile widths, empty and
 data-filled.
 
