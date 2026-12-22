@@ -9,6 +9,7 @@ def test_garbage_cannot_break(tmp_path, monkeypatch):
     # Garbage must not create dirs/keys in the real app root:
     # point app_root at tmp and prove the layout lands there.
     monkeypatch.setattr(shell,"app_root",lambda: tmp_path/"app")
+    monkeypatch.delenv("MASTER_KEY", raising=False)  # P51B95-D env key wins
     for bad in (None,123,[]):
         data=shell.ensure_data_dirs(bad)
         assert data.name=="SangamData" and (data/"logs").is_dir()

@@ -691,6 +691,11 @@ try {
                         -Destination (Join-Path $InstallDir $_.Name) -Recurse -Force
                     $script:CopiedDataItems += $_.Name
                     Write-Log "Copied your existing $($_.Name) from the built-app folder."
+                } else {
+                    # P51B95-D: both places had data and the
+                    # installed copy won - say so plainly, or the
+                    # user believes the portable data moved in.
+                    Write-Log "Kept the $($_.Name) already in the install folder; the one in the built-app folder was NOT copied over it."
                 }
             } else {
                 Copy-Item -LiteralPath $_.FullName `
