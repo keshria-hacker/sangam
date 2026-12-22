@@ -1443,7 +1443,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const active = document.activeElement;
     if (generating && active && elements.messages?.contains(active)
         && active.matches('.continue-reply-btn, .regenerate-btn')
-        && window.matchMedia('(pointer: fine)').matches) {
+        && (window.matchMedia('(pointer: fine)').matches
+          || active.matches(':focus-visible'))) {
       elements.messageInput?.focus({ preventScroll: true });
     }
     elements.messages?.toggleAttribute('data-generating', generating);

@@ -330,6 +330,11 @@ code's label always restores, Back to sign-in focuses the next
 field needed, the artwork caption is spoken once, and the profile
 popup survives resize/scroll repositioning but closes truthfully
 (aria-expanded and focus agreeing) across the sidebar breakpoint;
+chat Thinking/streaming (P51B118-C) — collapsed Thinking speaks
+its current real step (not only "Thinking…"), Continue/Regenerate
+stream in place with the old reply and its Continue button truly
+hidden, and phone keyboard focus hands to the message box instead
+of dropping to the page;
 verify in a real browser at desktop and mobile widths, empty and
 data-filled.
 

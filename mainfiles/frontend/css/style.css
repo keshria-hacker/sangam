@@ -1511,6 +1511,7 @@ server auto-selected for the Code path or the artifact workspace. */
    work until scrolled near (weak laptops stay smooth). */
 .msg{display:flex; gap:var(--space-7); animation:fadeUp var(--dur-med) var(--ease);
   content-visibility:auto; contain-intrinsic-size:auto 120px;}
+.messages>.msg[hidden]{display:none;}
 @keyframes fadeUp{from{opacity:0; transform:translateY(8px);} to{opacity:1; transform:translateY(0);}}
 
 /* User messages: right-aligned, compact monochrome surface */
@@ -7108,7 +7109,7 @@ body[data-pref-display-username="true"] .msg.user .msg-meta,
 body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
 /* Continue visible on older truncated replies too. */
 .messages > .msg:not(:last-child) .msg-truncated-notice .continue-reply-btn{display:inline-flex;}
-.messages[data-generating] :is(.msg-truncated-notice,.msg-code-incomplete-notice) .continue-reply-btn{display:none;}
+.messages[data-generating] .msg :is(.msg-truncated-notice,.msg-code-incomplete-notice) .continue-reply-btn{display:none;}
 /* Code status: quiet line under header. */
 .code-document-status{display:block;padding:var(--space-2) var(--space-5);
   font-size:var(--text-meta);}
