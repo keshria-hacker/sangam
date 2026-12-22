@@ -248,11 +248,11 @@ fi
 # PyInstaller saying "done" is not proof (same rule as the Windows
 # build): the app must really be in dist, freshly built, complete.
 if [ ! -f dist/Sangam/Sangam ] || [ ! -x dist/Sangam/Sangam ] || [ ! -s dist/Sangam/Sangam ]; then
-  echo "BUILD FAILED: dist/Sangam/Sangam was not created. The log above shows where packaging stopped."
+  echo "BUILD FAILED: dist/Sangam/Sangam was not created. The log above shows where packaging stopped. Do not use this build. Close Sangam and any program using the dist folder, then run this again."
   exit 1
 fi
 if [ ! -d dist/Sangam/_internal ]; then
-  echo "BUILD FAILED: dist/Sangam is incomplete (no _internal folder)."
+  echo "BUILD FAILED: dist/Sangam is incomplete (no _internal folder). Do not use this build. Close Sangam and any program using the dist folder, then run this again."
   exit 1
 fi
 # The pieces the first open needs: the UI, the current logo the
@@ -302,13 +302,13 @@ for needed in dist/Sangam/_internal/frontend/index.html \
   # (a folder's size is non-zero) - a broken first open that
   # still said Done.
   if [ ! -f "$needed" ] || [ ! -s "$needed" ]; then
-    echo "BUILD FAILED: dist/Sangam is incomplete (missing or empty $needed)."
+    echo "BUILD FAILED: dist/Sangam is incomplete (missing or empty $needed). Do not use this build. Close Sangam and any program using the dist folder, then run this again."
     exit 1
   fi
 done
 EXE_MTIME="$(stat -c %Y dist/Sangam/Sangam 2>/dev/null || stat -f %m dist/Sangam/Sangam)"
 if [ "$EXE_MTIME" -lt "$BUILD_STARTED" ]; then
-  echo "BUILD FAILED: dist/Sangam/Sangam is not from this build."
+  echo "BUILD FAILED: dist/Sangam/Sangam is not from this build. Do not use this build. Close Sangam and any program using the dist folder, then run this again."
   exit 1
 fi
 

@@ -479,7 +479,7 @@ if (-not (Test-Path -LiteralPath $VenvPython)) {
     Invoke-Step "Creating the build environment (first build only)" $PythonFile ($PythonPrefix + @("-m", "venv", "venv-desktop")) -Hint "If a half-made venv-desktop folder was left behind, delete it, then run this again."
 }
 if (-not (Test-Path -LiteralPath $VenvPython)) {
-    Fail "The build environment was not created. The error is in the log above."
+    Fail "The build environment was not created. The error is in the log above. Delete any half-made venv-desktop folder, then run this again."
 }
 
 # An existing venv from an older attempt can carry a Python the
@@ -521,14 +521,14 @@ Invoke-Step "Building Sangam.exe (packaging - this is the slow part, keep the wi
 # dist, freshly built. (An unfinished COLLECT stage is exactly how
 # dist was left empty while build\Sangam looked complete.)
 if (-not (Test-Path -LiteralPath $DistExe)) {
-    Fail "Packaging stopped before dist\Sangam\Sangam.exe was created. The log above shows where."
+    Fail "Packaging stopped before dist\Sangam\Sangam.exe was created. The log above shows where. Do not use this build. Close Sangam and any program using the dist folder, then run this again; if it keeps happening, unzip a fresh copy of Sangam into a new folder and build there."
 }
 $Exe = Get-Item -LiteralPath $DistExe
 if ($Exe.Length -eq 0 -or $Exe.LastWriteTime -lt $BuildStarted) {
-    Fail "dist\Sangam\Sangam.exe is not from this build. The log above shows where packaging stopped."
+    Fail "dist\Sangam\Sangam.exe is not from this build. The log above shows where packaging stopped. Do not use this build. Close Sangam and any program using the dist folder, then run this again; if it keeps happening, unzip a fresh copy of Sangam into a new folder and build there."
 }
 if (-not (Test-Path -LiteralPath (Join-Path $DistDir "_internal"))) {
-    Fail "dist\Sangam is incomplete (no _internal folder). The log above shows where packaging stopped."
+    Fail "dist\Sangam is incomplete (no _internal folder). The log above shows where packaging stopped. Do not use this build. Close Sangam and any program using the dist folder, then run this again; if it keeps happening, unzip a fresh copy of Sangam into a new folder and build there."
 }
 # The pieces the first open needs (P51B107-D): every local file
 # index.html loads (app.js/css/vendor/fonts - missing one is a
@@ -577,14 +577,14 @@ foreach ($Needed in @("_internal\frontend\index.html",
                       "_internal\backend\response_quality\common_words.txt")) {
     $NeededPath = Join-Path $DistDir $Needed
     if (-not (Test-Path -LiteralPath $NeededPath)) {
-        Fail "dist\Sangam is incomplete (missing $Needed). The log above shows where packaging stopped."
+        Fail "dist\Sangam is incomplete (missing $Needed). The log above shows where packaging stopped. Do not use this build. Close Sangam and any program using the dist folder, then run this again; if it keeps happening, unzip a fresh copy of Sangam into a new folder and build there."
     }
     # Present is not enough (the installer already checks
     # this): a zero-byte piece means packaging stopped while
     # writing it, and the start check can still pass.
     $NeededItem = Get-Item -LiteralPath $NeededPath -Force
     if ($NeededItem.PSIsContainer -or $NeededItem.Length -eq 0) {
-        Fail "dist\Sangam is incomplete ($Needed is empty). The log above shows where packaging stopped."
+        Fail "dist\Sangam is incomplete ($Needed is empty). The log above shows where packaging stopped. Do not use this build. Close Sangam and any program using the dist folder, then run this again; if it keeps happening, unzip a fresh copy of Sangam into a new folder and build there."
     }
 }
 
@@ -625,7 +625,7 @@ try {
         $SmokeFailure = "The built Sangam.exe failed its start check (exit code $($Smoke.ExitCode)). Do not use this build."
     }
 } catch {
-    $SmokeFailure = "The built Sangam.exe could not be run for its start check: $($_.Exception.Message)"
+    $SmokeFailure = "The built Sangam.exe could not be run for its start check: $($_.Exception.Message) Do not use this build. Close Sangam and any program using the dist folder, then run this again."
 }
 foreach ($SmokeFile in @($SmokeOut, $SmokeErr)) {
     if (Test-Path -LiteralPath $SmokeFile) {
@@ -641,6 +641,8 @@ Write-Log ""
 Write-Log "Done. Your desktop app is here:"
 Write-Log "  dist\Sangam\Sangam.exe"
 Write-Log "Double-click it - Sangam opens in its own window, no browser."
+Write-Log "To install it so Windows Search finds Sangam, now run:"
+Write-Log "  desktop\install\install-sangam.bat"
 Write-Log "To share it, zip the whole dist\Sangam folder."
 if ($script:LogWriteFailed) {
     Write-Host "Note: the build log could not be kept up to date, so desktop-build.log may be incomplete - the app above was still checked."
