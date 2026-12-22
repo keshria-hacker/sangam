@@ -143,7 +143,7 @@ def test_csrf_403_carries_envelope(tmp_path, monkeypatch):
     assert r.status_code == 403, r.text
     body = r.json()
     _assert_envelope(body, "forbidden")
-    assert "CSRF" in body["detail"]
+    assert "could not confirm this request" in body["detail"]
 
 
 def test_rate_limit_429_carries_envelope(monkeypatch):
@@ -173,7 +173,8 @@ def test_rate_limit_429_carries_envelope(monkeypatch):
     assert last is not None and last.status_code == 429, last.text if last else None
     body = last.json()
     _assert_envelope(body, "rate_limited")
-    assert body["detail"] == "Rate limit exceeded. Please slow down."
+    assert body["detail"] == ("Too many requests just now. "
+                              "Wait a moment, then try again.")
     assert last.headers.get("X-RateLimit-Remaining") == "0"
 
 

@@ -129,7 +129,6 @@ def test_authored_plain_guidance_preserved_exactly():
               "imap.example.com"),
         (503, "MASTER_KEY not set. Generate one with: "
               "python -m backend.keygen"),
-        (401, "Invalid username or password"),
         (422, "Unknown search provider"),
         (422, "Invalid citation: missing title; missing year"),
         (422, "Combo 'mine' does not exist. Create it in "

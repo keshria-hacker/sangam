@@ -358,7 +358,11 @@ async def get_current_user(
             .where(PersonalApiToken.token_hash == token_hash)
         )).first() or (None, None)
         if pat is None:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Your session has expired. Please sign in again.")
+            # P51B123-A: a key-shaped credential is not a session;
+            # naming the key (never echoing it) gives the next
+            # step. Revoked/expired stay explicit below, so this
+            # reveals nothing those states do not already.
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="That Sangam key could not be recognised. Check the key, or create a new one in Settings → Security → Your Sangam key.")
         if pat.revoked_at is not None:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="token_revoked")
         pat_expires = pat.expires_at
@@ -380,12 +384,13 @@ async def get_current_user(
         if not pat_allows(scopes, request.method, request.url.path):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="This API token does not have permission for that action "
-                f"(scope: {', '.join(str(s) for s in scopes)}).",
+                detail="This Sangam key does not have permission for that "
+                "action. Create a key with the permission you need in "
+                "Settings → Security → Your Sangam key.",
             )
         await _touch_last_used(db, pat)
         if pat_user is None:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Your session has expired. Please sign in again.")
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="That Sangam key could not be recognised. Check the key, or create a new one in Settings → Security → Your Sangam key.")
         return pat_user
 
     # Batch 6 LAN pairing: device-token fallback. This deliberately does
@@ -782,7 +787,8 @@ async def reset_password(payload: ResetPasswordIn, db: AsyncSession = Depends(ge
 
     user = await db.get(User, reset_token.user_id)
     if user is None:
-        raise HTTPException(400, "User not found.")
+        # P51B123-A: same words as invalid/expired/used above.
+        raise HTTPException(400, "Invalid or expired reset token.")
 
     # FIX13-SEC: claim the token atomically before doing the work.
     # Read-check-write let two concurrent resets with the same

@@ -253,7 +253,7 @@ def test_customer_journey_deeper_plain_states(tmp_path, monkeypatch):
     bad_code = client.post("/api/devices/pairing/request", json={
         "code": "000000", "device_name": "phone"})
     assert bad_code.status_code == 404
-    assert "invalid or expired code" in bad_code.text
+    assert "pairing code is not right or has expired" in bad_code.text
     missing = client.get("/api/devices/pairing/nope123",
                          headers=headers)
     assert missing.status_code == 404

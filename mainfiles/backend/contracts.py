@@ -1327,6 +1327,114 @@ _PLAIN_AUTH_STATE_MESSAGES: dict[str, str] = {
         "the laptop.",
 }
 
+# P51B123-A: the remaining auth/session/rate-limit states were
+# authored fragments or jargon the person read verbatim in both
+# ``detail`` and ``error.message`` ("Invalid CSRF token", "Sign
+# in is required", "Rate limit exceeded", a scope list echoed
+# back, "try again later" with no wait named). Exact-match plain
+# sentences for those known states, applied to both fields.
+# Word-safe by construction: missing and wrong CSRF proof read
+# identically, unknown and wrong sign-in read identically (the
+# login timing burn already covers the clock), invalid /
+# expired / used reset and pairing codes read identically, and
+# no typed value, scope list, or internal limit shape echoes.
+# Waits name the real window (login/TOTP/pairing-failure
+# lockouts are 900 s sliding windows, so "up to 15 minutes").
+_PLAIN_AUTH_DETAIL_MESSAGES: dict[str, str] = {
+    "CSRF token required. Include X-CSRF-Token header.":
+        "Sangam could not confirm this request came from you. "
+        "Reload the page and try again.",
+    "Invalid CSRF token":
+        "Sangam could not confirm this request came from you. "
+        "Reload the page and try again.",
+    "Sign in is required":
+        "Please sign in to continue.",
+    "Invalid username or password":
+        "That username or password is not right. Check both "
+        "and try again.",
+    "Invalid authentication code":
+        "That code is not right. Check the 6-digit code and "
+        "try again.",
+    "Invalid password":
+        "That password is not right. Check it and try again.",
+    "Invalid or expired reset token.":
+        "That password reset code is not right or has expired. "
+        "Ask for a new one and try again.",
+    "Invalid or expired download link":
+        "That download link is not right or has expired. Open "
+        "the file in Sangam and download it again.",
+    "Invalid or expired state":
+        "That sign-in link is not right or has expired. Start "
+        "connecting again.",
+    "State does not match connector":
+        "That sign-in link is not right or has expired. Start "
+        "connecting again.",
+    "invalid or expired code":
+        "That pairing code is not right or has expired. Show "
+        "a fresh QR code on the laptop and scan that one.",
+    "Raw original not found or expired":
+        "That saved original could not be found. It may have "
+        "expired.",
+    "Too many failed login attempts. Please try again later.":
+        "Too many sign-in tries just now. Wait up to 15 "
+        "minutes, then try again.",
+    "Too many attempts. Please try again later.":
+        "Too many tries just now. Wait up to 15 minutes, then "
+        "try again.",
+    "Too many incorrect pairing codes. Try again later.":
+        "Too many incorrect pairing codes just now. Wait up "
+        "to 15 minutes, then try again.",
+    "Polling too fast. Try again in a minute.":
+        "Checking too often just now. Wait a minute, then "
+        "try again.",
+    "Rate limit exceeded. Please slow down.":
+        "Too many requests just now. Wait a moment, then try "
+        "again.",
+    "This widget was revoked; create a new one.":
+        "That chat box was turned off. Create a new one to "
+        "use it again.",
+    "This widget was revoked or changed while saving — "
+    "reload and try again.":
+        "That chat box was turned off or changed while "
+        "saving. Reload the page and try again.",
+    "Steering queue is full for this turn.":
+        "This reply already has as many follow-up notes as it "
+        "can take. Wait for it to finish, then send another.",
+}
+
+# Shapes carrying an echoed list/limit: the plain sentence
+# drops the echo instead of repeating it.
+_PLAIN_AUTH_DETAIL_PATTERNS: tuple[tuple[re.Pattern, str], ...] = (
+    (re.compile(
+        r"^This API token does not have permission for that "
+        r"action \(scope:.*\)\.$"),
+     "This Sangam key does not have permission for that "
+     "action. Create a key with the permission you need in "
+     "Settings → Security → Your Sangam key."),
+    (re.compile(
+        r"^Too many concurrent \w+ requests \(limit \d+ per "
+        r"user / \d+ total\); retry shortly$"),
+     "Sangam is already busy with other requests. Wait a "
+     "few seconds, then try again."),
+    (re.compile(
+        r"^Too many background turns queued for this chat "
+        r"\(max \d+\)\.$"),
+     "This chat already has as many waiting replies as it "
+     "can take. Wait for one to finish, then try again."),
+)
+
+
+def plain_auth_detail_message(text: str) -> str | None:
+    """Plain sentence for a known auth/session/rate-limit
+    fragment, else None (authored guidance rides unchanged)."""
+    plain = _PLAIN_AUTH_DETAIL_MESSAGES.get(text)
+    if plain is not None:
+        return plain
+    for pattern, sentence in _PLAIN_AUTH_DETAIL_PATTERNS:
+        if pattern.match(text):
+            return sentence
+    return None
+
 
 # P51B4-C: a validation error list is caller-sized — a large
 # list payload with many invalid items amplified into an
@@ -1892,14 +2000,18 @@ def _plain_dict_message(status_code: int, detail: dict,
     leaks what the other rewrote; authored guidance is kept."""
     if not isinstance(message, str):
         return message
+    original = message
     message = plain_not_found_message(message) or message
+    message = plain_auth_detail_message(message) or message
     plain_raw = plain_raw_detail_message(status_code, message)
-    if plain_raw is None:
+    if plain_raw is not None:
+        message = plain_raw
+    if message == original:
         return message
     for key in ("message", "error"):
         if isinstance(detail.get(key), str):
-            detail[key] = plain_raw
-    return plain_raw
+            detail[key] = message
+    return message
 
 
 def http_error_body(status_code: int, detail: Any,
@@ -2002,6 +2114,11 @@ def http_error_body(status_code: int, detail: Any,
         # guidance, fragments included, is preserved exactly.
         bounded = plain_raw_detail_message(status_code, bounded) \
             or bounded
+        # P51B123-A: known auth/session/rate-limit fragments go
+        # plain in both fields (see _PLAIN_AUTH_DETAIL_MESSAGES);
+        # pinned machine codes are not in that map and keep
+        # their exact detail below.
+        bounded = plain_auth_detail_message(bounded) or bounded
         detail = bounded
         # P51B107-A: exact known auth/session code — detail stays
         # the pinned code, envelope gets the specific code + plain

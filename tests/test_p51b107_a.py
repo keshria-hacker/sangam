@@ -55,11 +55,11 @@ def test_plain_auth_messages_and_unknown_codes_unchanged():
     from backend.contracts import http_error_body
 
     # Authored plain messages ride exactly as before.
+    # P51B123-A plain-mapped the fragment/jargon entries that
+    # used to ride here; authored plain sentences still ride.
     for status, detail in [
-            (401, "Invalid username or password"),
             (401, "Your session has expired. Please sign in again."),
-            (403, "Invalid CSRF token"),
-            (429, "Too many failed login attempts. Please try again later.")]:
+            (423, "This chat is locked. Unlock it to make changes.")]:
         body = http_error_body(status, detail, correlation_id="c")
         assert body["detail"] == detail
         assert body["error"]["message"] == detail

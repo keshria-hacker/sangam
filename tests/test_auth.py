@@ -577,7 +577,7 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
             "password": "StrongPass123!",
         })
         self.assertEqual(resp.status_code, 401)
-        self.assertIn("Invalid username or password", resp.json()["detail"])
+        self.assertIn("username or password is not right", resp.json()["detail"])
 
     async def test_login_wrong_password(self):
         """Wrong password should return 401."""
@@ -596,7 +596,7 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
             "password": "WrongPass123!",
         })
         self.assertEqual(resp.status_code, 401)
-        self.assertIn("Invalid username or password", resp.json()["detail"])
+        self.assertIn("username or password is not right", resp.json()["detail"])
 
     # --- /me endpoint tests ---
     async def test_me_endpoint_with_valid_token(self):
@@ -739,7 +739,7 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
             "new_password": "NewStrongPass456!",
         })
         self.assertEqual(resp.status_code, 400)
-        self.assertIn("Invalid or expired", resp.json()["detail"])
+        self.assertIn("reset code is not right or has expired", resp.json()["detail"])
 
     async def test_reset_password_token_single_use(self):
         """Reset token should only work once."""

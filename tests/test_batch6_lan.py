@@ -197,7 +197,7 @@ def test_pairing_lifecycle(client, fresh_client):
     # Second claim with the same code fails (single-use).
     again = _claim(fresh_client, pairing["code"])
     assert again.status_code == 404
-    assert again.json()["detail"] == "invalid or expired code"
+    assert again.json()["detail"] == "That pairing code is not right or has expired. Show a fresh QR code on the laptop and scan that one."
 
     # Device token authenticates a protected route.
     token_headers = {"Authorization": f"Bearer {body['token']}"}
@@ -239,7 +239,7 @@ def test_expired_pairing_claim_fails(client, fresh_client):
     lan_pairing.PAIRINGS[pairing["pairing_id"]].expires_at = datetime.now(UTC) - timedelta(seconds=1)
     claim = _claim(fresh_client, pairing["code"])
     assert claim.status_code == 404
-    assert claim.json()["detail"] == "invalid or expired code"
+    assert claim.json()["detail"] == "That pairing code is not right or has expired. Show a fresh QR code on the laptop and scan that one."
 
 
 def test_wrong_code_is_generic(client, fresh_client):
@@ -247,7 +247,7 @@ def test_wrong_code_is_generic(client, fresh_client):
     _enable_lan(client, headers)
     claim = _claim(fresh_client, "000000")
     assert claim.status_code == 404
-    assert claim.json()["detail"] == "invalid or expired code"
+    assert claim.json()["detail"] == "That pairing code is not right or has expired. Show a fresh QR code on the laptop and scan that one."
 
 
 def test_claim_lockout(client, fresh_client):
@@ -477,7 +477,7 @@ def test_expired_pending_pairing_still_fails_after_restart(client, fresh_client)
     _restarted_client()
     claim = _claim(fresh_client, pairing["code"])
     assert claim.status_code == 404
-    assert claim.json()["detail"] == "invalid or expired code"
+    assert claim.json()["detail"] == "That pairing code is not right or has expired. Show a fresh QR code on the laptop and scan that one."
 
 
 def test_claim_single_use_survives_restart(client, fresh_client):
@@ -494,7 +494,7 @@ def test_claim_single_use_survives_restart(client, fresh_client):
     _restarted_client()
     again = _claim(fresh_client, pairing["code"])
     assert again.status_code == 404
-    assert again.json()["detail"] == "invalid or expired code"
+    assert again.json()["detail"] == "That pairing code is not right or has expired. Show a fresh QR code on the laptop and scan that one."
 
 
 # ------------------------------------------------------- LAN-off enforcement

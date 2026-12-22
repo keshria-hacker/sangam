@@ -223,7 +223,7 @@ async def list_chat_shares(offset: int = Query(default=0, ge=0, le=50000),
 
 
 def _invalid_share() -> PlainTextResponse:
-    return PlainTextResponse("This snapshot link is invalid or has expired.", status_code=404, headers=_PRIVATE_HEADERS)
+    return PlainTextResponse("That shared-chat link is not right or has expired.", status_code=404, headers=_PRIVATE_HEADERS)
 
 
 @public_router.post("/chats/shared")
@@ -287,13 +287,13 @@ _SHARED_PAGE = """<!doctype html>
     const transcript = document.querySelector('#transcript');
     const token = location.hash.slice(1);
     if (!/^[0-9a-f]{32}\\.[0-9a-f]{64}$/.test(token)) {
-      status.textContent = 'This snapshot link is invalid or has expired.';
+      status.textContent = 'That shared-chat link is not right or has expired.';
     } else {
       fetch(location.pathname, { method: 'POST', body: token, credentials: 'omit', cache: 'no-store' })
         .then(async (response) => {
           if (!response.ok) {
             status.textContent = response.status === 404
-              ? 'This snapshot link is invalid or has expired.' : 'Could not load the snapshot. Reload to try again.';
+              ? 'That shared-chat link is not right or has expired.' : 'Could not load the snapshot. Reload to try again.';
             return;
           }
           transcript.textContent = await response.text();

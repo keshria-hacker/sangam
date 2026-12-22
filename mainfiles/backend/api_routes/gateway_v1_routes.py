@@ -205,8 +205,9 @@ async def gateway_user(
         detail = str(exc.detail)
         if exc.status_code == 403:
             raise GatewayError(
-                403, detail + " A Sangam key for external tools needs the "
-                "'chat' scope (Settings → Security → Your Sangam key).",
+                403, "This Sangam key does not have permission for chat. "
+                "Create a key with chat permission in Settings → "
+                "Security → Your Sangam key.",
                 code="insufficient_scope", type_="permission_error") from None
         code = detail if detail in ("token_revoked", "token_expired") \
             else "invalid_api_key"
@@ -215,8 +216,9 @@ async def gateway_user(
                              "one in Settings → Security → Your Sangam key.",
             "token_expired": "This Sangam key has expired. Create a new one "
                              "in Settings → Security → Your Sangam key.",
-        }.get(code, "Incorrect API key provided. Use your Sangam key "
-                    "(Settings → Security → Your Sangam key) as the Bearer token.")
+        }.get(code, "That Sangam key could not be recognised. Check "
+                    "the key, or create a new one in Settings → "
+                    "Security → Your Sangam key.")
         raise GatewayError(401, message, code=code,
                            type_="authentication_error") from None
 
@@ -236,8 +238,8 @@ async def _rate_limit(request: Request, user_id: str, bucket: str) -> dict[str, 
         f"gateway:{bucket}:{user_id}:{key_id}", limit, 60)
     if not allowed:
         raise GatewayError(
-            429, f"Rate limit reached for this Sangam key ({limit} requests/minute). "
-            "Wait a minute, or raise SANGAM_GATEWAY_RATE_PER_MIN on the Sangam host.",
+            429, f"Too many requests with this Sangam key just now "
+            f"({limit} a minute). Wait a minute, then try again.",
             code="rate_limit_exceeded", type_="rate_limit_error")
     return headers
 
@@ -729,16 +731,18 @@ async def anthropic_user(
         detail = str(exc.detail)
         if exc.status_code == 403:
             raise AnthropicError(
-                403, detail + " A Sangam key for external tools needs the "
-                "'chat' scope (Settings → Security → Your Sangam key).",
+                403, "This Sangam key does not have permission for chat. "
+                "Create a key with chat permission in Settings → "
+                "Security → Your Sangam key.",
             ) from None
         message = {
             "token_revoked": "This Sangam key has been revoked. Create a new "
                              "one in Settings → Security → Your Sangam key.",
             "token_expired": "This Sangam key has expired. Create a new one "
                              "in Settings → Security → Your Sangam key.",
-        }.get(detail, "Invalid API key. Use your Sangam key (Settings → "
-                      "Security → Your Sangam key) as x-api-key.")
+        }.get(detail, "That Sangam key could not be recognised. Check "
+                      "the key, or create a new one in Settings → "
+                      "Security → Your Sangam key.")
         raise AnthropicError(401, message) from None
 
 

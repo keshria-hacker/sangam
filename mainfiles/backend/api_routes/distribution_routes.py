@@ -343,7 +343,7 @@ async def revoke_page(page_id: str, db: AsyncSession = Depends(get_db),
 
 def _invalid_page() -> JSONResponse:
     # Invalid, expired and revoked are indistinguishable (D-P714-6).
-    return JSONResponse({"detail": "This page link is invalid or has expired."},
+    return JSONResponse({"detail": "That page link is not right or has expired."},
                         status_code=404, headers=_PRIVATE_HEADERS)
 
 
@@ -368,7 +368,7 @@ class PublicPageIn(BaseModel):
 async def public_page_content(payload: PublicPageIn, request: Request,
                               db: AsyncSession = Depends(get_db)):
     if not _page_limiter.allow(_client_ip(request)):
-        return JSONResponse({"detail": "Too many requests."}, status_code=429,
+        return JSONResponse({"detail": "Too many requests just now. Wait a minute, then try again."}, status_code=429,
                             headers=_PRIVATE_HEADERS)
     if not payload.token.startswith(PAGE_TOKEN_PREFIX):
         return _invalid_page()
@@ -800,7 +800,7 @@ async def embed_chat(widget_id: str, payload: EmbedChatIn, request: Request,  # 
     est_cost = estimate["estimated_cost_usd"]
     if widget.daily_usd_cap > 0 and est_cost is None:
         return JSONResponse(
-            {"detail": "This widget's budget cannot be checked for that model."},
+            {"detail": "This chat cannot be used right now. Try again later."},
             status_code=429, headers={**_PRIVATE_HEADERS, **cors})
     today = _now().date().isoformat()
 
