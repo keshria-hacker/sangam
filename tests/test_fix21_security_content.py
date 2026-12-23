@@ -207,7 +207,10 @@ def test_plain_language_leftovers():
 def test_readme_latest_milestone_is_round_23():
     readme = _read("README.md")
     # After-round-50 README: current state section, no milestone wall.
-    assert "round 50 is complete" in readme
+    # Suite X: the short human README no longer carries
+    # milestone counts/sizes; current truth lives in
+    # CURRENT_STATE, linked from the README.
+    assert "fix-and-perfect round 50 is complete" in readme
     assert "729 Implemented / 4 Partially" in readme
-    assert "11,542 passed-equivalent" in readme
-    assert "453,082 B" in readme
+    assert "docs/planning/CURRENT_STATE.md" in readme
+    assert "Not perfect yet" in readme

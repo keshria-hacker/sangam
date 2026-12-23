@@ -140,14 +140,13 @@ def test_frontend_candidate_wired():
 
 
 def test_probe_covers_round36_journeys():
-    probe = (ROOT / "tests" / "e2e"
-             / "probe_fix36_e2e.py").read_text(encoding="utf-8")
-    for marker in ("J02 welcome", "J03 wrong password",
-                   "J04 demo spoken", "J05 document duplicate",
-                   "J06 chat export", "J07 automation runs",
-                   "J08 voice TTS", "J09 telling settings",
-                   "J10 instant task", "J11 settings language",
-                   "J12 user data export",
-                   "J13 white-box sweep", "J14 mobile",
-                   "J16 REAL mini model"):
-        assert marker in probe
+    # Suite X stale-pin fix: probe_fix36_e2e.py was deliberately
+    # deleted from the clean development-one tree
+    # (AGENTS.md: never re-add deleted docs/probes);
+    # its journeys are historical evidence in git
+    # history, not a live file. Pin current truth:
+    # the probe stays absent and the surviving
+    # customer e2e specs are present.
+    assert not (ROOT / "tests" / "e2e" / "probe_fix36_e2e.py").exists()
+    assert (ROOT / "tests" / "e2e" / "golden_paths.spec.ts").is_file()
+    assert (ROOT / "tests" / "e2e" / "smoke.spec.ts").is_file()

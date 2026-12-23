@@ -32,7 +32,8 @@ def test_theme_presets_tell_the_truth_about_the_default():
     # the paper-default design law on the very screen that sets it.
     tokens = _read("features/settings/theme_tokens.js")
     assert "the everyday default" not in tokens
-    assert "Warm paper — the default, matching the chalk artwork." in tokens
+    assert "Warm paper — the Sangam default, matching the chalk artwork." in tokens
+    assert "Paper (default)" in tokens
     schema = _read("shared/settings_schema.js")
     assert "Paper (light) matches the hand-drawn chalk artwork and is the default" in schema
 
@@ -48,10 +49,15 @@ def test_automation_trigger_error_matches_the_validator():
     assert validate_automation("daily@08:00", "briefing") is None
     err = validate_automation("weekly@09:00", "backup")
     assert err is not None
-    assert "hourly or weekly" in err
-    assert "daily/weekdays/weekends (optionally @HH:MM UTC)" in err
+    # Plain words, never echoing the typed schedule back.
+    assert err == (
+        'That schedule is not understood. Write it plainly, '
+        'like "daily 7am", "every Monday at 9", '
+        '"monthly 1st 9:00" or "every 2 hours".')
+    assert "weekly@09:00" not in err
     err2 = validate_automation(["weekly"], "backup")
-    assert err2 is not None and "hourly/weekly, daily/weekdays/weekends" in err2
+    assert err2 is not None and err2.startswith(
+        "Write the schedule and the action as text.")
 
 
 def test_tab_strip_stays_slim_with_destination_tabs_open():

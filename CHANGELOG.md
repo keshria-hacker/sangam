@@ -1,5 +1,43 @@
 # Sangam changelog
 
+- Suite X failure-fix lane (2026-12-24, `packet0/suitefix-x`
+  from `c159b53b8`; no push, no ZIP): reran the 89 Suite X
+  ledger failures isolated on current HEAD — 85 failed /
+  4 passed (batch4/batch5/fix5-security already fixed by
+  Lane Z; fix38 timing artifact verified passing). Fixed
+  84 of the 85: 28 deleted-probe pins re-pinned to the
+  surviving e2e specs (probes never re-added), 15 record
+  pins (settings counts, first-load 454,969/455,000,
+  README, traceability evidence pointers to surviving
+  docs, restored FEATURE_INVENTORY_FAILURES.txt, SBOM +
+  duplication audit regenerated), behaviour/plain drift
+  pinned to current plain sentences with raw internals
+  asserted absent, 4 safety tests corrected to the
+  never-Always floor (delete/publish ask, never allow),
+  born-off workflow/automation defaults, auth-state
+  fakes, web_search ask-tier fixtures (the max-iterations
+  timeout was 3x120s approval waits, not a loop bug).
+  Three genuine bugs fixed in code: (1) SB-06 taint label
+  broke context-manager essential classification, so the
+  rolling summary was truncated away — prefix match
+  restored; (2) oversized-resume "do not fit" fell
+  through normalize_error to the generic message — now
+  the plain context-too-long sentence; (3) five SAFE-0
+  model columns had startup ALTERs but no Alembic
+  revision — added `sb08share1a2` so upgrade-head matches
+  create_all. Post-fix: the 89 rerun 85 passed / 4 failed
+  (lint + 3 snapshot/stale-pin items fixed immediately
+  after; those 3 plus summary companions re-ran 4/5 with
+  alembic then fixed, neighbours
+  test_alembic_chain+test_context_manager+
+  test_response_events 61 passed). Sole remaining failure
+  is `test_lint_tests_zero`: ruff reports 988 errors over
+  tests/ (112 in a-m scope, 876 outside it) — left red
+  honestly; needs a dedicated lint lane, not weakened
+  pins. No frontend files changed; first-load unchanged
+  454,969 B gz. Gate still not passed; owner Windows
+  proof still owed.
+
 - Docs-perfect lane (2026-12-24, owner order 00:35 IST,
   `docs/model-switch` from `d2ab71ff6`; no push, no ZIP):
   `CURRENT_STATE.md`, `NEXT_AGENT.md` and `AGENTS.md`

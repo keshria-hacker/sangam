@@ -94,6 +94,7 @@ def _db():
 def _request(path="/api/chats", method="GET", pat=False):
     headers = {"authorization": "Bearer sg_pat_test123"} if pat else {}
     return SimpleNamespace(headers=headers, method=method,
+                           state=SimpleNamespace(),
                            url=SimpleNamespace(path=path), cookies={})
 
 

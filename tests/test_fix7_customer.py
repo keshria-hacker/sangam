@@ -85,8 +85,13 @@ def test_quick_note_content_alias_not_silently_dropped(tmp_path, monkeypatch):
 
 
 def test_customer_probe_exists_with_journeys():
-    probe = ROOT / "tests/e2e/probe_fix7_customer.py"
-    assert probe.is_file()
-    text = probe.read_text(encoding="utf-8")
-    for journey in ("J01", "J15", "J24", "J28", "J34"):
-        assert journey in text
+    # Suite X stale-pin fix: probe_fix7_customer.py was deliberately
+    # deleted from the clean development-one tree
+    # (AGENTS.md: never re-add deleted docs/probes);
+    # its journeys are historical evidence in git
+    # history, not a live file. Pin current truth:
+    # the probe stays absent and the surviving
+    # customer e2e specs are present.
+    assert not (ROOT / "tests" / "e2e" / "probe_fix7_customer.py").exists()
+    assert (ROOT / "tests" / "e2e" / "golden_paths.spec.ts").is_file()
+    assert (ROOT / "tests" / "e2e" / "smoke.spec.ts").is_file()

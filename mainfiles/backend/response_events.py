@@ -1987,7 +1987,12 @@ def normalize_error(  # noqa: PLR0912
         msg = ("The provider is having trouble right now. Your "
                "message is kept — wait a moment and try again, or "
                "pick another model.")
-    elif "context" in lower and ("length" in lower or "token" in lower):
+    elif "context" in lower and (
+            "length" in lower or "token" in lower or "fit" in lower):
+        # Suite X: Sangam's own oversized-resume sentence
+        # ("...do not fit this model's context") fell through
+        # to the generic unknown message, hiding the fit
+        # problem and its next step from the person.
         category = Errteamstegory.CONTEXT_LENGTH
         msg = ("This conversation is too long for that model. "
                "Start a new chat, shorten the message, or pick a "

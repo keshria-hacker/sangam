@@ -214,7 +214,7 @@ def test_undo_parse_dt_converts_offset_to_utc():
 def test_telling_prefs_junk_source_keys_refuse_plainly():
     from backend.telling import _prefs_from_blob, validate_prefs
 
-    with pytest.raises(ValueError, match="Unknown telling source"):
+    with pytest.raises(ValueError, match="One of those telling choices is not available here"):
         validate_prefs({"sources": {1: True, "x": True}})
     # Corrupt stored prefs salvage instead of crashing the load.
     prefs = _prefs_from_blob({"telling": {"enabled": False,

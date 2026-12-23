@@ -143,9 +143,15 @@ def test_reconcile_backfills_only_missing_counts_exact():
                 Notification.user_id == "u1"))).scalars().all()
             by_key = {n.dedup_key: n for n in notes}
             assert "workflow:w1:r-miss" in by_key
-            # error truncated to the same 500 chars as before
-            assert "e" * 500 in by_key["workflow:w1:r-miss"].body
-            assert "e" * 501 not in by_key["workflow:w1:r-miss"].body
+            # Plain body; the raw stored error never leaks
+            # into the notification (counts above unchanged).
+            assert by_key["workflow:w1:r-miss"].body == (
+                "The scheduled workflow run failed. Open the run "
+                "to see what happened, then try again. This note "
+                "was added later, because the run finished before "
+                "notifications were kept, or its first "
+                "notification was lost.")
+            assert "eee" not in by_key["workflow:w1:r-miss"].body
             assert any(k.startswith("automation-backfill:a-miss")
                        or "a-miss" in k for k in by_key)
             second = await reconcile_scheduled_notifications(db, "u1")
@@ -348,6 +354,7 @@ def test_auth_session_lookup_hydrates_user_only():
     maker, seen = _db()
     request = SimpleNamespace(
         cookies={}, headers={}, method="GET",
+        state=SimpleNamespace(),
         url=SimpleNamespace(path="/api/chats"))
 
     async def run():
@@ -366,6 +373,7 @@ def test_auth_session_lookup_hydrates_user_only():
         async with maker() as db:
             user = await get_current_user(request, "Bearer tok", db)
         assert user.username == "alice"
+        assert request.state.auth_kind == "session"
         selects = _selects(seen, "auth_sessions")
         assert selects
         for stmt in selects:

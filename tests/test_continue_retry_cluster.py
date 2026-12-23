@@ -256,10 +256,12 @@ async def test_tool_retry_failure_keeps_retryable(auth_client):
     assert resp.status_code == 200, resp.text
     call = resp.json()["tool_call"]
     assert call["status"] == "completed"
-    assert "Division by zero" in (call.get("error") or "")
+    assert call.get("error") == ("You cannot divide by zero. "
+        "Check the calculation and try again.")
     assert call.get("retryable") is True
     stored = await _stored_calls(message_id)
-    assert "Division by zero" in (stored[0].get("error") or "")
+    assert stored[0].get("error") == ("You cannot divide by zero. "
+        "Check the calculation and try again.")
 
 
 # ---------------------------------------------------------------------------
@@ -296,7 +298,10 @@ async def test_media_job_retry_creates_new_job_and_keeps_original(auth_client):
         original_id = r.json()["id"]
         original = await _poll_media_job(auth_client, original_id)
         assert original["status"] == "failed", original
-        assert "stage boom" in (original.get("error") or "")
+        assert original.get("error") == ("That media job could not finish. "
+            "Your files were kept — try again, or choose a "
+            "different file or model.")
+        assert "stage boom" not in (original.get("error") or "")
 
         r = await auth_client.post(f"/api/media-jobs/{original_id}/retry", json={})
         assert r.status_code == 202, r.text
@@ -309,7 +314,7 @@ async def test_media_job_retry_creates_new_job_and_keeps_original(auth_client):
         # The original row stays as the failed record — never mutated.
         again = (await auth_client.get(f"/api/media-jobs/{original_id}")).json()
         assert again["status"] == "failed"
-        assert "stage boom" in (again.get("error") or "")
+        assert again.get("error") == original.get("error")
 
 
 @pytest.mark.asyncio
@@ -323,7 +328,8 @@ async def test_media_job_retry_rejects_non_failed_status(auth_client):
         assert job["status"] == "succeeded", job
         r = await auth_client.post(f"/api/media-jobs/{job_id}/retry", json={})
         assert r.status_code == 409, r.text
-        assert "cannot retry" in r.json()["detail"]
+        assert r.json()["detail"] == ("Only a job that did not finish, or one "
+            "you cancelled, can be tried again. Nothing was started.")
 
 
 @pytest.mark.asyncio
@@ -395,7 +401,10 @@ async def test_research_failed_job_reruns_after_search_recovers(auth_client, mon
     r = await auth_client.post(f"/api/research/jobs/{job_id}/run")
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "failed", r.json()
-    assert "search is down" in (r.json().get("error") or "")
+    assert r.json().get("error") == ("That research could not finish. "
+            "Your question was kept — check your connection and "
+            "try again, or pick another model.")
+    assert "search is down" not in (r.json().get("error") or "")
 
     async def working_search(query, *, provider):
         return [
@@ -489,7 +498,10 @@ async def test_oversized_resume_prefix_streams_error_and_leaves_no_orphan_chat(a
     })
     assert response.status_code == 200, response.text
     frames = dict(_sse_frames(response.text))
-    assert "partial reply do not fit" in response.text
+    # Plain fit explanation with a next step, not generic.
+    assert ("This conversation is too long for that model. "
+            "Start a new chat, shorten the message, or pick a "
+            "model with a larger context.") in response.text
     assert "error" in frames
     chat_id = frames.get("chat_id")
     assert chat_id, response.text

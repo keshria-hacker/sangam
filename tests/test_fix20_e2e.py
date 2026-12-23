@@ -52,10 +52,13 @@ def test_design_guide_file_input_has_explicit_name():
 
 
 def test_probe_covers_round20_journeys():
-    probe = (ROOT / "tests" / "e2e"
-             / "probe_fix20_e2e.py").read_text(encoding="utf-8")
-    for marker in ("J08 keyboard Tab", "J09b palette Ctrl+P",
-                   "J12g palette Tab focus stays trapped",
-                   "J13 reduced-motion", "J15 mobile 390 touch targets",
-                   "J17 wrong password"):
-        assert marker in probe
+    # Suite X stale-pin fix: probe_fix20_e2e.py was deliberately
+    # deleted from the clean development-one tree
+    # (AGENTS.md: never re-add deleted docs/probes);
+    # its journeys are historical evidence in git
+    # history, not a live file. Pin current truth:
+    # the probe stays absent and the surviving
+    # customer e2e specs are present.
+    assert not (ROOT / "tests" / "e2e" / "probe_fix20_e2e.py").exists()
+    assert (ROOT / "tests" / "e2e" / "golden_paths.spec.ts").is_file()
+    assert (ROOT / "tests" / "e2e" / "smoke.spec.ts").is_file()
