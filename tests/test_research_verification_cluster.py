@@ -376,7 +376,7 @@ def _fake_thin_then_rich(monkeypatch):
     """SG-0301: breadth queries return one short result; any follow-up
     query returns two new long results."""
     async def fake_search(query, *, provider):
-        if query in ("What is Sangam?", "What is Sangam? evidence"):
+        if query in ("What is Sangam?", "What is Sangam evidence"):
             return [{"title": "Thin", "url": "https://example.com/thin",
                      "snippet": "alpha beta gamma"}]
         return [
@@ -402,7 +402,7 @@ def test_insufficient_evidence_triggers_followup_then_stops(client, monkeypatch)
     _fake_thin_then_rich(monkeypatch)
     done = _run_job(client, _auth_headers(client), "What is Sangam?")
     assert len(done["queries"]) == 3  # 2 breadth + 1 follow-up
-    assert done["queries"][:2] == ["What is Sangam?", "What is Sangam? evidence"]
+    assert done["queries"][:2] == ["What is Sangam?", "What is Sangam evidence"]
     assert done["evidence"][0]["level"] == 0
     assert done["evidence"][0]["sufficient"] is False
     assert done["evidence"][-1]["sufficient"] is True
@@ -431,7 +431,7 @@ def test_sufficient_breadth_spends_no_followup(client, monkeypatch):
     level is spent — the job runs only its plan queries."""
     _fake_rich(monkeypatch)
     done = _run_job(client, _auth_headers(client), "What is Sangam?")
-    assert done["queries"] == ["What is Sangam?", "What is Sangam? evidence"]
+    assert done["queries"] == ["What is Sangam?", "What is Sangam evidence"]
     assert len(done["evidence"]) == 1
     assert done["evidence"][0]["sufficient"] is True
 

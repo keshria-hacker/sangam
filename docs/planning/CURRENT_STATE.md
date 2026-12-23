@@ -11,13 +11,13 @@ the same commit as any state change. History lives in
 
 - **`development-one` — the working branch.** All new work
   starts and lands here (via short-lived lane branches merged
-  `--no-ff`). Merge lane 16 merged `packet0/suitefix-y3`
-  `23185b83d` into `f333840d3`. Any merge changes the HEAD,
+  `--no-ff`). Merge lane 17 merged `packet0/suitefix-y2`
+  `8f4e5bb27` into `bc849bfa5`. Any merge changes the HEAD,
   so the gate restarts at §1 on the exact merged HEAD.
 - **`development` — full history + clean code, local only.**
-  Before merge lane 16 it was at `8ed8570cb` (4,172 commits,
-  tree `a1fc26ff1`, exactly the then `development-one` tree);
-  merge lane 16 appends one commit whose tree is exactly the
+  Before merge lane 17 it was at `3cffc219a` (4,175 commits,
+  tree `23202c135`, exactly the then `development-one` tree);
+  merge lane 17 appends one commit whose tree is exactly the
   new `development-one` tree. It exists so no history is lost.
   **After every `development-one` merge, update it the same
   way:** create one new commit with
@@ -72,7 +72,7 @@ Done and merged into `development-one` — do not re-fix:
   watchdog (plain error + Reload, never a white hang).
 - **Secret scrub complete:** `scripts/preowner_gate_check.py`
   rescan = **0** secret-shaped matches (2,863 files scanned
-  at merge lane 16; first-load 454,969 / 455,000 B gz).
+  at merge lane 17; first-load 454,969 / 455,000 B gz).
   Scrub again before any ZIP the owner pushes.
 - **Known failures fixed:** the 5 pre-existing failures
   (Lane Z) and the 2 `test_p51b114_f` failures (Lane Z2, from
@@ -93,7 +93,21 @@ suite sections X/Y owed, §4 frozen proof owed at that time
 
 ## Exact next step
 
-1. Suite Y fix lane Y3 done and merged (merge lane 16,
+1. Suite Y fix lane Y2 done and merged (merge lane 17,
+   `packet0/suitefix-y2` `8f4e5bb27` into `bc849bfa5`):
+   the 23 `test_[q-s]*` Suite Y ledger entries fixed
+   truthfully, incl. 1 genuine bug in code (`GET /runs/live`
+   cancel-flag snapshot race in `runs_routes.py`), no test
+   weakened. Merge seam isolated, short scratch: the
+   23 q–s nodeids + doc pins (`test_readme_human_2026_12_22`
+   + `test_swarm_h_docs`) 32 passed; doc pins re-run on the
+   final CURRENT_STATE text (see merge commit); secret
+   rescan 0 in 2,863 files; first-load 454,969 / 455,000 B
+   gz. The sibling `test_p51c_nonchat` automation 409
+   residual below is still red — see Honest residuals.
+   Merge restarts the gate on the exact merged HEAD.
+   Before it, Suite Y fix lane Y3 done and merged
+   (merge lane 16,
    `packet0/suitefix-y3` `23185b83d` into `f333840d3`):
    the 7 `test_[t-z]*` SUITE_LEDGER_B nodeids fixed
    truthfully (1 already passed, 6 fixed), no production
@@ -167,7 +181,7 @@ full backup, automation trust.
   raised to pass.
 - 1,623 tracked test files at the merge-lane-6 measure;
   1,624 `tests/test_*.py` / 3,055 tracked files at merge
-  lane 16. Version 1.0.0.
+  lane 17. Version 1.0.0.
 
 ## Gates that stand until the owner overrides them
 
@@ -214,6 +228,32 @@ full backup, automation trust.
   `test_lint_tests_zero` (ruff 988 over tests/); the lint
   lane (`packet0/lint-zero` `85a6f8793`, merged merge
   lane 14) drives it to 0 — see Exact next step 1.
+- **Suite Y fix lane Y2 merged** (`packet0/suitefix-y2`
+  `8f4e5bb27` from `858e66e79`, merged merge lane 17 into
+  `bc849bfa5`; files `test_[q-s]*` of the Suite Y ledger,
+  23 entries = 16 failed + 7 errors at `bf49e04f2`):
+  rerun isolated on current HEAD was 15 failed / 1 passed /
+  7 errors (skills output-type already green; the 7 ref4
+  Playwright errors were a too-long Chromium socket path
+  from the scratch dir, not the app — short scratch fixes
+  the launch). All 23 now pass: 7 plain-message pins to
+  current plain sentences with raw internals asserted
+  absent, 2 born-off fixtures enabling their own workflow
+  explicitly, stale pins (routes 1284→1287, create-hub
+  heading class, SBOM 30→31 pins = 29 exact + chromadb/
+  tokenizers range, research query stem strips the
+  trailing `?`), and 1 genuine bug fixed in code —
+  `GET /runs/live` snapshotted `browser_running` before
+  its awaited disk reads but read the cancel flag after,
+  so a finishing driver reported running with
+  `browser_cancel_requested=False` after an accepted
+  cancel; both flags are now snapshotted together.
+  Final isolated run: 25 passed (23 q–s + lint-zero +
+  first-load 454,969/455,000 B gz, unchanged; no frontend
+  change). Merge seam (lane 17): 23 q–s nodeids + doc pins
+  32 passed isolated, short scratch; secret rescan 0 in
+  2,863 files. Other Y lanes still owed; Suite Y ledger
+  still owed.
 - **Suite Y fix lane Y3 merged** (`packet0/suitefix-y3`
   `23185b83d` from `858e66e79`, merged merge lane 16 into
   `f333840d3`): the 7 `test_[t-z]*` failures in

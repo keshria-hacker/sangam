@@ -105,7 +105,7 @@ os.environ["SANGAM_LAZY_ROUTES"] = "0"
 sys.path.insert(0, "mainfiles")
 from backend.api import router
 assert "backend.api_routes.notifications_routes" in sys.modules
-assert len(router.routes) == 1284, len(router.routes)
+assert len(router.routes) == 1287, len(router.routes)  # Y2 re-pin: +3 routes since 1284
 print("kill-switch-ok")
 """
     result = subprocess.run(

@@ -1,5 +1,38 @@
 # Sangam changelog
 
+- Suite Y fix lane Y2 (2026-12-24, `packet0/suitefix-y2`
+  from `858e66e79`; no push, no ZIP): the `test_[q-s]*`
+  slice of the Suite Y ledger (23 entries: 16 failed +
+  7 errors at `bf49e04f2`) reran isolated on current HEAD
+  as 15 failed / 1 passed / 7 errors. The 7 ref4 errors
+  were Playwright `TargetClosedError` from a Chromium
+  singleton socket path too long under the scratch dir —
+  a short scratch path launches cleanly, and 6 of 7 then
+  passed unchanged (the seventh pinned the old
+  "Not toggleable" wording; now "Always available").
+  Fixed truthfully, no assertion weakened: plain-message
+  pins (corrupt job/workflow, no-model automation, failed
+  media job, unknown parameter, upload 415 file/media,
+  library capability row) to the exact current plain
+  sentences with raw internals asserted absent; born-off
+  fixtures (`test_sg0009`, scheduler notification) enable
+  their own workflow explicitly instead of expecting a
+  switched-off workflow to run; stale pins to current
+  truth (eager routes 1284→1287, create-hub heading
+  class, SBOM 30→31 direct pins — 29 exact + chromadb and
+  tokenizers range pins, test renamed `counts_31` —
+  research breadth query "What is Sangam evidence", the
+  stem strips the trailing `?`). One genuine bug fixed in
+  code: `GET /runs/live` read `browser_cancel_requested`
+  after its awaited disk reads while `browser_running`
+  was snapshotted before, so a driver finishing during
+  the reads cleared the cancel flag and the response
+  denied an accepted cancel; both flags now snapshot
+  together. Final isolated verification (unique short
+  scratch): 25 passed — all 23 q–s nodeids plus
+  `test_ruff_tests_tree_is_clean` and first-load
+  454,969 / 455,000 B gz (unchanged, no frontend change).
+
 - Suite Y fix lane Y3 (2026-12-24, `packet0/suitefix-y3`
   from `858e66e79`; no push, no ZIP): extracted the 7
   `test_[t-z]*` failures from SUITE_LEDGER_B (Lane Y base
