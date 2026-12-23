@@ -1,5 +1,32 @@
 # Sangam changelog
 
+- Suite Y fix lane Y3 (2026-12-24, `packet0/suitefix-y3`
+  from `858e66e79`; no push, no ZIP): extracted the 7
+  `test_[t-z]*` failures from SUITE_LEDGER_B (Lane Y base
+  `bf49e04f2`, 324 failed / 17 errors of 9,974) and reran
+  those nodeids isolated on current HEAD — 1 passed
+  (`test_workflow_task_controls`), 6 failed. Fixes, none
+  weakening assertions: (1) `test_teams_streaming` pin to
+  the plain message "Team runs are not turned on here.";
+  (2) `test_ui_polish_cluster` accent-on-tint pin to the
+  derived `--accent-text` (30% accent + 70% text-primary;
+  AA asserted and stronger than the old fixed
+  `--accent-soft` in both themes); (3) two briefing tests
+  in `test_workspace_features_cluster` to current truth —
+  the briefings list ships a 201-char preview (FIX38-D),
+  full digest asserted from the delivered chat message;
+  (4) genuine harness bug: `tests/workspace_browser.py`
+  now finds Chromium under the real home when the isolated
+  runner redirects HOME (as `test_ref4_controls` already
+  did), preferring the headless shell because full Chrome
+  aborts on a too-long SingletonSocket path in deep
+  scratch dirs — `test_thinking_visibility` both sizes
+  pass. Verification isolated, unique scratch: the 5
+  touched files whole — 56 passed; ruff clean on touched
+  files. No production code changed; first-load unchanged
+  454,969 / 455,000 B gz. Gate still not passed; other
+  Suite Y lanes and owner Windows proof still owed.
+
 - Lint-zero lane (2026-12-24, `packet0/lint-zero` from
   `36225a78b`; no push, no ZIP): `ruff check tests/` driven
   988 → 0 honestly, `test_lint_tests_zero` green and not

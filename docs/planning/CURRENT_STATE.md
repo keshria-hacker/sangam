@@ -204,6 +204,17 @@ full backup, automation trust.
   `test_lint_tests_zero` (ruff 988 over tests/); the lint
   lane (`packet0/lint-zero` `85a6f8793`, merged merge
   lane 14) drives it to 0 — see Exact next step 1.
+- Suite Y fix lane Y3 (`packet0/suitefix-y3` from
+  `858e66e79`): the 7 `test_[t-z]*` failures in
+  SUITE_LEDGER_B (base `bf49e04f2`) reran isolated on
+  current HEAD — 1 passed, 6 failed; all 6 fixed
+  truthfully (plain-message pin, `--accent-text` contrast
+  pin, briefing 201-char preview vs full chat digest,
+  `workspace_browser` Chromium lookup incl. headless-shell
+  to avoid the deep-scratch SingletonSocket abort). The 5
+  touched files pass whole isolated: 56 passed. No
+  production code changed; first-load unchanged
+  454,969 / 455,000 B gz. Other Y lanes still owed.
 - **Y-scope known failures (recorded merge lane 14, still
   red, not fixed or weakened in this merge; pre-existing
   at `36225a78b`):** (1) 2 stale docs pins —
