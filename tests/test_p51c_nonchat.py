@@ -137,6 +137,24 @@ def test_workflow_template_run_and_ai_plain_state(tmp_path, monkeypatch):
     assert r.status_code == 201, r.text
     assert r.json()["enabled"] is False  # never auto-activated
     wid = r.json()["id"]
+    # SAFE-0 disabled-means-disabled: running a switched-off
+    # workflow refuses plainly and creates no run.
+    refused = client.post(f"/api/workflows/{wid}/run", headers=h,
+                          json={"input": {"name": "Abhishek"}})
+    assert refused.status_code == 409, refused.text
+    detail = refused.json()["detail"]
+    assert "is switched off, so it did not run" in detail
+    assert "Switch it on first" in detail
+    assert client.get(f"/api/workflows/{wid}/runs",
+                      headers=h).json()["runs"] == []
+    # Enable-then-run: switching it on (owner action) lets the
+    # same run succeed.
+    made = r.json()
+    enabled = client.put(f"/api/workflows/{wid}", headers=h, json={
+        "name": made["name"], "definition": made["definition"],
+        "trigger": made["trigger"], "enabled": True})
+    assert enabled.status_code == 200, enabled.text
+    assert enabled.json()["enabled"] is True
     run = client.post(f"/api/workflows/{wid}/run", headers=h,
                       json={"input": {"name": "Abhishek"}})
     assert run.status_code == 202, run.text

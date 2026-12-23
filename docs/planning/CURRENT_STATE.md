@@ -99,8 +99,10 @@ suite sections X/Y owed, §4 frozen proof owed at that time
    passes, test not weakened. Merge seam isolated: lint
    test + doc pins + first-load 18 passed; secret rescan
    0 in 2,863 files; first-load 454,969 / 455,000 B gz.
-   The 3 known failures below are Y-scope, not lint
-   regressions, and were not fixed or weakened here.
+   The 3 known failures below were Y-scope, not lint
+   regressions; the Y-known lane (`packet0/y-known` from
+   `858e66e79`) fixes them — see Honest residuals. Merge
+   restarts the gate on the exact merged HEAD.
    777 errors fixed in code (import order/multiple imports,
    unused imports, explicit `check=False`/`strict=False`,
    percent-format JS harnesses rewritten as concatenation,
@@ -204,21 +206,28 @@ full backup, automation trust.
   `test_lint_tests_zero` (ruff 988 over tests/); the lint
   lane (`packet0/lint-zero` `85a6f8793`, merged merge
   lane 14) drives it to 0 — see Exact next step 1.
-- **Y-scope known failures (recorded merge lane 14, still
-  red, not fixed or weakened in this merge; pre-existing
-  at `36225a78b`):** (1) 2 stale docs pins —
+- **Y-known 3 failures fixed** (`packet0/y-known` from
+  `858e66e79`; no production code changed, no test
+  weakened): (1) 2 stale docs pins —
   `test_p51b104_f.py::test_docs_current_to_batch103`
-  asserts old hash `44af66385` in README/docs/HANDOVER/
-  ARCHITECTURE, and
+  (`44af66385`) and
   `test_p51b105_f.py::test_docs_current_to_batch104`
-  asserts old hash `43819186e` in the same docs; both
-  fail on README.md. (2)
+  (`43819186e`) re-pinned to current truth: seam hashes
+  with commit counts in HANDOVER/ALL_GIVEN_LINKS (dated
+  history), exact 729/4/0 counts and CURRENT_STATE
+  pointers in the short front-door docs. (2)
   `test_p51c_nonchat.py::test_workflow_template_run_and_ai_plain_state`
-  expects 202 running a never-auto-activated (disabled)
-  workflow; the run now returns **409** ("switched off,
-  so it did not run") under SAFE-0 disabled-means-disabled
-  — test drift against current safety truth. Suite Y
-  ledger still owed; these belong to it.
+  now asserts the SAFE-0 truth: running a disabled
+  workflow returns **409** plain ("switched off, so it
+  did not run"), creates no run, and enable-then-run
+  succeeds (202, succeeded). Isolated: the 3 tests
+  passed; the 3 full files 19 passed / 1 failed — the
+  failure is the sibling
+  `test_automation_run_delete_undo_journey` (same
+  disabled-means-disabled drift: expects 200 running a
+  disabled automation, now 409), outside this lane's
+  assigned 3 and still red for the Suite Y ledger.
+  Suite Y ledger still owed.
 
 ## How to test
 

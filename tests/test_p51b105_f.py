@@ -172,30 +172,65 @@ console.log(JSON.stringify(evaluateWorkbook(wb)[0]));
 
 
 def test_docs_current_to_batch104():
+    # Re-pinned to current truth (Y-known lane): the short
+    # front-door docs no longer carry seam hashes or batch
+    # counts (depth via links); dated seam history lives in
+    # HANDOVER/ALL_GIVEN_LINKS and live state in
+    # CURRENT_STATE. Same hashes/counts, fuller context.
     def read(rel):
         return (_ROOT / rel).read_text(encoding="utf-8")
-    for rel in ("README.md", "docs/README.md",
-                "docs/planning/HANDOVER.md", "ARCHITECTURE.md"):
+    for rel in ("docs/planning/HANDOVER.md",
+                "docs/planning/ALL_GIVEN_LINKS.md"):
         text = read(rel)
-        assert "43819186e" in text, rel
-        assert "44af66385" in text, rel  # batch-103 seam
-        assert "5d4e4e79c" in text, rel  # batch-102 seam
-        assert "729" in text and "4 Partial" in text, rel
-    assert "batches 1–104 merged" in read("README.md")
-    assert "1,501" in read("README.md")
-    assert "3,844 commits" in read("ARCHITECTURE.md")
-    assert "450,245" in read("ARCHITECTURE.md")
+        assert "batch 104 seam was `43819186e`, 3,844 commits" \
+            in text, rel
+        assert "batch 103 seam was `44af66385`, 3,834 commits" \
+            in text, rel  # batch-103 seam
+        assert "batch 102 seam was `5d4e4e79c`, 3,826 commits" \
+            in text, rel  # batch-102 seam
+    handover = read("docs/planning/HANDOVER.md")
+    assert "1–104 merged" in handover
+    assert "1–103 merged" in handover
+    assert "1–102 merged" in handover
+    for rel in ("docs/README.md", "ARCHITECTURE.md",
+                "docs/planning/CURRENT_STATE.md"):
+        text = read(rel)
+        assert "729 Implemented / 4 Partially / " \
+            "0 Not implemented of 733" in text, rel
+    readme = read("README.md")
+    assert "729 Implemented / 4 Partially" in readme
+    assert "0 Not implemented of 733" in readme
+    assert "Phase 51 (perfect the existing app first) " \
+        "is in progress" in readme
+    assert "development-one" in readme
+    assert "Not perfect yet" in readme
+    assert "docs/planning/CURRENT_STATE.md" in readme
+    assert "All 122 given projects/links" in readme
+    arch = read("ARCHITECTURE.md")
+    assert "Canonical freeze 2026-12-23" in arch
+    assert "development-one` at `c3ba7a53" in arch
+    assert "122 numbered given entries (116 URL rows, " \
+        "115 unique URLs, 6 name-only)" in arch
     index = read("docs/README.md")
-    assert "1,010 tracked" in index and "1,005 tracked" in index
-    assert "899 → 903" in index  # planning count, batch 106-F
-    assert "894 → 899" in index
-    assert "890 → 894" in index
+    assert "planning/CURRENT_STATE.md" in index
+    assert "planning/ALL_GIVEN_LINKS.md" in index
+    assert "planning/FEATURE_TRACEABILITY.json" in index
+    assert "Historical batch/phase records are history, " \
+        "not current truth" in index
+    assert "CURRENT_STATE wins" in index
+    state = read("docs/planning/CURRENT_STATE.md")
+    assert "development-one` — the working branch" in state
+    assert "122 numbered given entries" in state
+    assert "454,969 / 455,000" in state
+    assert "1,624 `tests/test_*.py` / 3,055 tracked files" \
+        in state
+    assert "No single green full-suite run exists yet" in state
     links = read("docs/planning/ALL_GIVEN_LINKS.md")
     nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|",
                                        links, re.M)]
     assert nums == list(range(1, 123))
     assert "count stays 122" in links
-    assert "43819186e" in links
+    assert "122 given =" in links
     rows = json.loads(read(
         "docs/planning/FEATURE_TRACEABILITY.json"))
     assert Counter(r["observed_status"] for r in rows) == {

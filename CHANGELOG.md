@@ -1,5 +1,30 @@
 # Sangam changelog
 
+- Y-known fix lane (2026-12-24, `packet0/y-known` from
+  `858e66e79`; no push, no ZIP): the 3 verified Y-scope
+  reds fixed, no production code changed, no test
+  weakened. (1) `test_p51b104_f` docs pin `44af66385` and
+  `test_p51b105_f` docs pin `43819186e` re-pinned to
+  current truth — the short front-door docs no longer
+  carry seam hashes/batch counts, so the same hashes are
+  asserted with commit counts in HANDOVER/
+  ALL_GIVEN_LINKS (dated history) plus exact
+  729 Implemented / 4 Partially / 0 Not implemented of
+  733 counts, CURRENT_STATE pointers, freeze and
+  122-entry pins in README/docs/ARCHITECTURE/
+  CURRENT_STATE. (2) `test_p51c_nonchat` disabled-workflow
+  run now asserts SAFE-0 truth: 409 plain ("switched
+  off, so it did not run. Switch it on first"), no run
+  created, then enable-then-run 202/succeeded.
+  Reproduced 3 failed isolated before the fix; after:
+  the 3 tests passed isolated, and the 3 full files
+  19 passed / 1 failed — sibling
+  `test_automation_run_delete_undo_journey` has the same
+  disabled-automation drift (expects 200, now 409),
+  outside this lane's assigned 3, left red honestly for
+  Suite Y. Ruff clean on the 3 changed test files. Gate
+  still not passed; owner Windows proof still owed.
+
 - Lint-zero lane (2026-12-24, `packet0/lint-zero` from
   `36225a78b`; no push, no ZIP): `ruff check tests/` driven
   988 → 0 honestly, `test_lint_tests_zero` green and not
