@@ -126,6 +126,20 @@ def test_embed_texts_matches_stock_and_caches(monkeypatch):
     assert float(np.max(np.abs(v1 - stock))) < 1e-5
 
 
+def test_long_document_tokenization_respects_minilm_limit():
+    """Exercise both tokenizers on text longer than the model input window."""
+    from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
+    from backend import embeddings as emb
+
+    text = "meeting " * 400
+    # Initialize via the public embedding path so a fresh cache is populated.
+    assert len(emb.embed_texts([text])[0]) == 384
+    tuned = emb.get_embedding_function().tokenizer.encode(text)
+    stock = ONNXMiniLM_L6_V2().tokenizer.encode(text)
+    assert len(tuned.ids) == 256
+    assert tuned.ids == stock.ids
+
+
 def test_embed_cache_disabled_by_size_zero(monkeypatch):
     """SANGAM_EMBED_CACHE_SIZE=0 disables the cache (the honest
     cold-query measurement switch): two identical calls both miss."""
