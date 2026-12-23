@@ -119,7 +119,8 @@ defects; owner retest is the real proof.
    development-one (merge lane 7, merge commit `d6e940673`);
    post-merge rescan `scripts/preowner_gate_check.py` = 0
    matches in 2,860 scanned files. Do not re-scrub or re-merge.
-   The merge-lane-7 HEAD is the new candidate: restart the
+   Lane Z is also merged (merge lane 8, below), so the
+   merge-lane-8 HEAD is the new candidate: restart the
    gate at §1 on that exact HEAD with the full suite —
    §8/§4/owner proof still owed, no gate-pass claim yet.
    See CURRENT_STATE.md.
@@ -133,15 +134,24 @@ defects; owner retest is the real proof.
    load on the merge-lane-6 tree 454,969 B gz (31 B headroom).
    Do not re-fix; owner phone
    copy proof + real update-cycle handshake check remain.
-   Lane Z (`packet0/known-failures` from `b9dbb7bba`): the 5
-   known pre-existing failures (batch4 notebook context-mode,
-   fix5 http-error redaction, p1 no-email/payment marker,
-   batch5 tool-budget, skills workflow-node message) are
-   fixed truthfully — stale tests updated to the intentional
-   plain-word/plain-message/defensive-marker behaviour, p1
-   strengthened with an AST integration gate; no production
-   code changed. Do not re-fix; the PRE-OWNER-GATE runs on
-   the exact merged candidate including this fix.
+   Lane Z (`packet0/known-failures` `fcf969c99` from
+   `b9dbb7bba`, merged `--no-ff` into development-one at
+   `085ad2cf5` in merge lane 8, merge commit `38d2582c8`;
+   no push/ZIP): the 5 known pre-existing failures (batch4
+   notebook context-mode, fix5 http-error redaction, p1
+   no-email/payment marker, batch5 tool-budget, skills
+   workflow-node message) are fixed truthfully — stale
+   tests updated to the intentional plain-word/plain-
+   message/defensive-marker behaviour, p1 strengthened
+   with an AST integration gate; no production code
+   changed. Do not re-fix or re-merge. The 2
+   `test_p51b114_f` failures outside that five remain
+   (shared-link plain message, batch-113 docs hash pin;
+   re-verified post-merge 1 passed + 2 failed). Post-merge
+   seam: 5 fixed passed, doc pins 23 passed, secret rescan
+   0 in 2,860 files. The merge-lane-8 HEAD is the new
+   candidate: restart the PRE-OWNER-GATE at §1 on that
+   exact HEAD; no gate-pass claim. See CURRENT_STATE.md.
 2. TRUST-KERNEL-1, beginner joins / Hindi floor, full backup,
    automation trust. (Registry recount done 2026-12-23, see
    State; it blocked only number-quoting.) Requirements first, then reproduce,

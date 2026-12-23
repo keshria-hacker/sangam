@@ -8,10 +8,15 @@ pass (record `aaf36972f` on `packet0/preowner-gate`: §2 secret
 fixtures, §8 full suite and §4 frozen/Windows owed); Lane W2
 secret scrub (`packet0/secret-scrub2` `c95e1cc51`) merged
 `--no-ff` into development-one in merge lane 7 (merge commit
-`d6e940673`), taking the secret-shaped scan 52 → 0 — this
-merge-lane-7 HEAD is the new candidate and the gate restarts
-at §1 on that exact HEAD (not run in merge lane 7; stop for
-re-gate); Lane V honest-riders merged (merge lane 5);
+`d6e940673`), taking the secret-shaped scan 52 → 0; Lane Z
+known-failures fix (`packet0/known-failures` `fcf969c99`)
+merged `--no-ff` in merge lane 8 (merge commit `38d2582c8`)
+— the 5 known pre-existing failures are fixed truthfully,
+the 2 `test_p51b114_f` failures outside that five remain
+recorded; this merge-lane-8 HEAD is the new candidate and
+the gate restarts at §1 on that exact HEAD (not run in
+merge lane 8; stop for re-gate); Lane V honest-riders
+merged (merge lane 5);
 no push/ZIP). Update this file in the
 same commit as any state change; every other document links here
 instead of copying batch history.
@@ -634,9 +639,12 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   SB-07 merged in merge lane 6, below). PRE-OWNER-GATE ran on
   the merge-lane-6 candidate `b9dbb7bba` and did **not** pass
   (§2 secret fixtures, §8 full suite, §4 frozen/Windows owed);
-  Lane W2 secret scrub is merged (merge lane 7, below), so the
-  gate restarts at §1 on the exact merge-lane-7 HEAD with the
-  full suite, then owner Windows proof. No delivery or perfect
+  Lane W2 secret scrub is merged (merge lane 7, below) and
+  Lane Z known-failures fix is merged (merge lane 8, below;
+  5 fixed truthfully, 2 `test_p51b114_f` failures remain
+  recorded), so the gate restarts at §1 on the exact
+  merge-lane-8 HEAD with the full suite, then owner Windows
+  proof. No delivery or perfect
   claim before full testing plus owner Windows/phone retest.
 - **SB-07 slice (2026-12-23, branch `step0/sb07-untrusted-defs`
   from `bd7a10ca5`, owner-approved 20:38 IST, no push/ZIP).**
@@ -826,9 +834,40 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   batch4 13 passed; p51b114-f 1 passed + 2
   pre-existing failures outside this lane's five
   (shared-link plain message, batch-113 docs hash
-  pin), untouched here. PRE-OWNER-GATE
-  still has not run; it runs on the exact merged candidate
-  including this fix, then owner Windows proof.
+  pin), untouched here. Merged into development-one in
+  merge lane 8 (below); the gate restarts at §1 on that
+  exact merged candidate, then owner Windows proof.
+- **Serial merge lane 8 (2026-12-23).** Lane Z
+  (`packet0/known-failures` `fcf969c99`) merged `--no-ff`
+  into `development-one` at `085ad2cf5` (merge commit
+  `38d2582c8`; CHANGELOG/CURRENT_STATE prepend conflicts
+  resolved as a union keeping both sides' entries, no
+  push/ZIP). The 5 known pre-existing failures (batch4
+  notebook context-mode, fix5 http-error redaction, p1
+  no-email/payment marker, batch5 tool-budget, skills
+  workflow-node message) are fixed truthfully — no
+  production code changed; each stale test now asserts the
+  intentional plain-word/plain-message/defensive-marker
+  behaviour, p1 strengthened with an AST integration gate
+  (Lane Z bullet above). The 2 `test_p51b114_f` failures
+  outside that five remain and were re-verified post-merge:
+  1 passed + 2 failed (shared-link plain message,
+  batch-113 docs hash pin) — recorded, not fixed or hidden
+  in this lane. The gate verdict on `b9dbb7bba` stands:
+  **not passed**. This merge-lane-8 HEAD (merge commit plus
+  this docs commit) is the new candidate; the gate restarts
+  at §1 on that exact HEAD — merge lane 8 stops here for
+  re-gate and does not run the gate. Post-merge seam tests
+  (isolated runner, unique workspace scratch): the 5 fixed
+  tests 5 passed; doc-pin neighbours (honest-riders +
+  docs/routes drift + README-human + swarm-h docs)
+  23 passed. Post-merge rescan
+  `scripts/preowner_gate_check.py` on the merged tree:
+  **0 secret-shaped matches** in 2,860 scanned files (all 8
+  patterns 0), first load unchanged 454,969 B gz of 455,000
+  (31 B headroom, 43 files), 3,052 tracked / 1,623 test
+  files, dirty 0. §8 full suite, §4 frozen/Windows and
+  owner proof remain owed. No gate-pass or perfect claim.
 - **Read next:** `AGENTS.md` (flow/rules), `HANDOVER.md`,
   `NEXT_AGENT.md`, `STEP0_TK1_DEFINITIONS.md`,
   `REQUIREMENT_REGISTRY.md`, `ARCHITECTURE.md`, `DESIGN.md`, `requirements/README.md`,
