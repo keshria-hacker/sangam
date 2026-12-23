@@ -1,6 +1,7 @@
 """P51B45-B: plain hunt words in details a user reads."""
 import ast
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 SRC=(ROOT/"mainfiles/backend/api_routes/hunt_campaign_routes.py").read_text(encoding="utf-8")
 def test_plain_hunt_words():

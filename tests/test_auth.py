@@ -1504,7 +1504,7 @@ class GetCurrentUserTests(unittest.TestCase):
         mock_request.cookies.get.return_value = "valid_token"
 
         mock_user = MagicMock(username="testuser")
-        mock_session = MagicMock(user_id=1, token_hash=_hash_token("valid_token"), expires_at=datetime.now(UTC) + timedelta(hours=1))
+        __mock_session = MagicMock(user_id=1, token_hash=_hash_token("valid_token"), expires_at=datetime.now(UTC) + timedelta(hours=1))
 
         mock_db = AsyncMock()
         # FIX29-B: session lookup selects the User only (db.scalar);
@@ -1527,7 +1527,7 @@ class GetCurrentUserTests(unittest.TestCase):
         mock_request.cookies.get.return_value = None
 
         mock_user = MagicMock(username="testuser")
-        mock_session = MagicMock(user_id=1, token_hash=_hash_token("header_token"), expires_at=datetime.now(UTC) + timedelta(hours=1))
+        __mock_session = MagicMock(user_id=1, token_hash=_hash_token("header_token"), expires_at=datetime.now(UTC) + timedelta(hours=1))
 
         mock_db = AsyncMock()
         # FIX29-B: session lookup selects the User only (db.scalar);

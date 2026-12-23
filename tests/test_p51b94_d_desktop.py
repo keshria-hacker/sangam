@@ -87,7 +87,7 @@ def test_real_children_still_run():
     proc = subprocess.run(
         [sys.executable, "-c", "print(6 * 7)"],
         capture_output=True, text=True, timeout=30,
-        **no_window_kwargs())
+        **no_window_kwargs(), check=False)
     assert (proc.returncode, proc.stdout.strip()) == (0, "42")
 
     async def _async_child():
@@ -104,6 +104,6 @@ def test_real_children_still_run():
 def test_check_states_no_console_windows():
     proc = subprocess.run(
         [sys.executable, str(ROOT / "desktop" / "sangam_desktop.py"),
-         "--check"], capture_output=True, text=True, timeout=60)
+         "--check"], capture_output=True, text=True, timeout=60, check=False)
     assert proc.returncode == 0, proc.stderr
     assert "no black console windows" in proc.stdout

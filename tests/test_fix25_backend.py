@@ -146,7 +146,6 @@ def test_embedding_batch_larger_than_cache_no_keyerror():
     pytest.importorskip("chromadb")
     pytest.importorskip("numpy")
     import numpy as np
-
     from backend.embeddings import _ef_class
 
     ef = object.__new__(_ef_class())

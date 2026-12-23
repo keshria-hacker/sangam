@@ -4,7 +4,6 @@ import re
 from pathlib import Path
 
 import pytest
-
 from backend.prediction_report import PredictionError, build_prediction_report
 
 ROOT = Path(__file__).resolve().parents[1]

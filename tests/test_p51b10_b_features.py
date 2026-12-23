@@ -52,9 +52,7 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 def _client(tmp_path, monkeypatch):
     from backend.config import settings
-    from backend.database import (
-        Base, _register_models, get_engine,
-        reset_engine_for_testing)
+    from backend.database import Base, _register_models, get_engine, reset_engine_for_testing
     from backend.main import create_app
     from fastapi.testclient import TestClient
 
@@ -84,8 +82,7 @@ def _auth(client, username="p51b10b_user"):
 
 
 def _sheet(cells, ref):
-    from backend.spreadsheet import (
-        evaluate_workbook, normalize_workbook)
+    from backend.spreadsheet import evaluate_workbook, normalize_workbook
 
     wb = normalize_workbook({"sangam_sheet": 1, "active": 0,
                              "sheets": [{"name": "Sheet1",
@@ -97,8 +94,7 @@ def _sheet(cells, ref):
 
 def test_hindi_fraction_amounts_everywhere():
     from backend.data_analysis import compute_stats, parse_csv
-    from backend.document_capability import (
-        extract_entities, extract_structured)
+    from backend.document_capability import extract_entities, extract_structured
 
     for text, expected in [
             ("बजट डेढ़ लाख रुपये है।", "डेढ़ लाख रुपये"),
@@ -227,8 +223,7 @@ def test_plain_no_engine_states_and_html_lang(tmp_path,
 
 
 def test_instant_twins():
-    from backend.instant_commands import (
-        parse_instant_command as p)
+    from backend.instant_commands import parse_instant_command as p
 
     assert p("paanch jama teen") == {
         "command": "calculate", "expression": "5+3"}

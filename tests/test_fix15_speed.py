@@ -80,12 +80,11 @@ async def _seed_user(db, uid="u1"):
 
 def test_hunt_brain_and_findings_batch_upsert(tmp_path, monkeypatch):
     _setup_db(tmp_path, monkeypatch)
-    from backend.api_routes.hunt_campaign_routes import (
-        _upsert_brain_many, _upsert_findings_many)
+    from backend.api_routes.hunt_campaign_routes import _upsert_brain_many, _upsert_findings_many
     from backend.database import AsyncSessionLocal
+    from backend.hunt_campaign import HuntBrainEndpoint, HuntCampaignFinding
     from backend.hunt_models import HuntCampaign
     from sqlalchemy import func, select
-    from backend.hunt_campaign import HuntBrainEndpoint, HuntCampaignFinding
 
     async def run():
         async with AsyncSessionLocal() as db:

@@ -110,16 +110,14 @@ def test_light_lists_and_detail_whole():
             await db.commit()
             other = SimpleNamespace(id="u2", username="u2")
 
-            from backend.api_routes.email_routes import (
-                get_email_draft, list_email_drafts)
+            from backend.api_routes.email_routes import get_email_draft, list_email_drafts
             from backend.api_routes.memory_research_routes import (
-                get_observation, list_observation_rows)
-            from backend.api_routes.memory_v2_routes import (
-                get_transcript_row, list_transcript_rows)
-            from backend.api_routes.prompts_routes import (
-                get_prompt, list_prompts)
-            from backend.api_routes.workflows_routes import (
-                get_run, list_runs)
+                get_observation,
+                list_observation_rows,
+            )
+            from backend.api_routes.memory_v2_routes import get_transcript_row, list_transcript_rows
+            from backend.api_routes.prompts_routes import get_prompt, list_prompts
+            from backend.api_routes.workflows_routes import get_run, list_runs
             from fastapi import HTTPException
 
             out = await list_prompts(q=None, category=None, db=db,

@@ -18,7 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_secondary_surface_actions_cover_artifact_surfaces():
     from backend.capability_manifest import (
-        SECONDARY_SURFACE_ACTIONS, SURFACES, TOOL_SURFACE,
+        SECONDARY_SURFACE_ACTIONS,
+        SURFACES,
+        TOOL_SURFACE,
         surface_actions,
     )
     for sid in ("create.diagrams", "create.design", "create.poster",

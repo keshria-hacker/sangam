@@ -1,6 +1,7 @@
 """P51B66-C: bare fieldset kept UA groove border/margin/padding;
 theme reset now. B65 comment shortened (reclaim), dialog rule kept."""
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 def test_default_leak_closed():
     css=(ROOT/"mainfiles/frontend/css/style.css").read_text(encoding="utf-8")

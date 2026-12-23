@@ -122,9 +122,8 @@ def _csrf_request(path, cookies=None):
 
 
 def test_csrf_public_prefix_cannot_be_borrowed_by_dot_segments():
-    from fastapi import HTTPException
-
     from backend.auth import verify_csrf
+    from fastapi import HTTPException
 
     cookie = "sangam_session=synthetic-session; sangam_csrf=synthetic"
     # Resolves to a cookie-authenticated state change: CSRF applies.
@@ -212,7 +211,7 @@ def test_pairing_claim_consumes_approved_row_exactly_once(
 
     # The isolated sandbox may have no LAN address; pairing start
     # honestly refuses then, so pin a synthetic one.
-    import backend.api_routes.devices_routes as devices_routes
+    from backend.api_routes import devices_routes
 
     monkeypatch.setattr(devices_routes, "lan_ipv4_addresses",
                         lambda: ["192.168.1.10"])

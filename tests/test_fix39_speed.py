@@ -45,7 +45,6 @@ if str(_ROOT / "tests") not in sys.path:
 
 from test_fix36_perf import _db, _user  # noqa: E402
 
-
 # ---------------------------------------------------------------- G1 PAT
 
 def test_pat_multi_model_spend_doors_session_only():
@@ -109,7 +108,7 @@ def test_light_lists():
 
     async def run():
         async with maker() as db:
-            user = _user(db)
+            _user(db)
             db.add(Goal(id="goal1", user_id="u1", title="G"))
             db.add(Project(id="proj00000001", user_id="u1", name="P",
                            instructions="  First line here  \n"

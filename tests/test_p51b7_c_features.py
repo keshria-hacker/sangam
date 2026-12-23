@@ -30,8 +30,7 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 def _client(tmp_path, monkeypatch):
     from backend.config import settings
-    from backend.database import (Base, _register_models, get_engine,
-                                  reset_engine_for_testing)
+    from backend.database import Base, _register_models, get_engine, reset_engine_for_testing
     from backend.main import create_app
     from fastapi.testclient import TestClient
 
@@ -61,8 +60,7 @@ def _auth(client, username="p51b7c_user"):
 
 
 def test_impossible_dates_are_not_dates():
-    from backend.document_capability import (extract_entities,
-                                             extract_structured)
+    from backend.document_capability import extract_entities, extract_structured
 
     for bad in ("31/02/2026", "2026-13-45", "2026-02-29", "13/13/2026",
                 "00/01/2026", "31 फरवरी 2026", "29 फरवरी 2023",
@@ -79,8 +77,7 @@ def test_impossible_dates_are_not_dates():
 
 
 def test_hindi_synthesis_matches_content_only():
-    from backend.document_capability import (_words,
-                                             synthesize_across_files)
+    from backend.document_capability import _words, synthesize_across_files
 
     assert _words("बिल्ली क्या करती है?") == ["बिल्ली", "क्या",
                                              "करती", "है"]

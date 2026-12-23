@@ -1,5 +1,6 @@
 """P51B57-C: bare canvas/iframe/audio leaked UA size default."""
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 def test_default_leak_closed():
     css=(ROOT/"mainfiles/frontend/css/style.css").read_text(encoding="utf-8")

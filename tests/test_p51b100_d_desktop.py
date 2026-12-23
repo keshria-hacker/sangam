@@ -21,6 +21,7 @@ Probed before fixing:
   created SangamData/logs with a misleading "shell start".
 """
 import re
+from pathlib import Path
 
 import pytest
 
@@ -54,7 +55,7 @@ def test_splash_watchdog_judges_silence_not_total_time():
 
 
 def test_os_maximize_restore_syncs_splash_button_too():
-    src = open(shell.__file__, encoding="utf-8").read()
+    src = Path(shell.__file__).read_text(encoding="utf-8")
     for name in ("def on_maximized", "def on_restored"):
         seg = src.split(name, 1)[1][:900]
         assert "__sangamSetMaximized" in seg

@@ -2,6 +2,7 @@
 "a done campaign takes no new endpoints" beside plain words."""
 import ast
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 SRC=(ROOT/"mainfiles/backend/api_routes/hunt_campaign_routes.py").read_text(encoding="utf-8")
 def test_plain_hunt_words_b37():

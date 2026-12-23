@@ -106,9 +106,8 @@ def test_spill_reference_calculates():
 
 
 def test_excel_anchorarray_xlsx_import_and_export():
-    from backend.spreadsheet import (evaluate_workbook,
-                                     export_xlsx,
-                                     import_sheet_file)
+    from backend.spreadsheet import evaluate_workbook, export_xlsx, import_sheet_file
+
     # An XLSX as Excel writes it: _xlfn.ANCHORARRAY for
     # A1#, including inside a defined name.
     from openpyxl import Workbook
@@ -147,9 +146,7 @@ def test_excel_anchorarray_xlsx_import_and_export():
 
 
 def test_spill_ods_round_trip_and_libreoffice_mangle():
-    from backend.spreadsheet import (evaluate_workbook,
-                                     export_ods,
-                                     import_sheet_file)
+    from backend.spreadsheet import evaluate_workbook, export_ods, import_sheet_file
     data = export_ods(_wb())[0]
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         content = archive.read("content.xml").decode()
@@ -194,19 +191,18 @@ def test_js_grid_matches_spill_forms():
 import { evaluateWorkbook, parseWorkbook }
   from './mainfiles/frontend/js/features/create/spreadsheet_core.js';
 const cells={};
-for (const [ref, form] of Object.entries(%s)) {
+for (const [ref, form] of Object.entries(""" + (json.dumps({**_ANCHORS, **_FORMS})) + """)) {
   cells[ref]={v:String(form)};
 }
 const wb=parseWorkbook(JSON.stringify({sangam_sheet:1,
-names:%s,
+names:""" + (json.dumps(_NAMES)) + """,
 sheets:[{name:'Sheet1',cells},
 {name:'Data',cells:{A1:{v:'=SEQUENCE(2)'}}}]}));
 console.log(JSON.stringify(evaluateWorkbook(wb)[0]));
-""" % (json.dumps({**_ANCHORS, **_FORMS}),
-       json.dumps(_NAMES))
+"""
     out = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        cwd=_ROOT, capture_output=True, text=True, timeout=30)
+        cwd=_ROOT, capture_output=True, text=True, timeout=30, check=False)
     assert out.returncode == 0, out.stderr
     vals = json.loads(out.stdout.strip().splitlines()[0])
     assert vals == _EXPECTED

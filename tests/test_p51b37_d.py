@@ -1,11 +1,16 @@
 """P51B37-D: NaN/inf geometry passed _plausible_geometry (every
 comparison false) and was saved as invalid JSON. Implausible now."""
-import math, os, sys
+import math
+import os
+import sys
 from pathlib import Path
+
 os.environ.setdefault("TEST_MODE","1")
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from desktop.shell import merge_closing_state  # noqa: E402
+
+
 def test_nonfinite_geometry_cannot_break_close():
     prev={"width":1200,"height":800,"x":5,"y":5}
     for geo in ({"width":math.nan,"height":800,"x":0,"y":0},

@@ -108,9 +108,7 @@ def test_union_3d_forms_calculate():
 
 
 def test_union_3d_xlsx_round_trip():
-    from backend.spreadsheet import (evaluate_workbook,
-                                     export_xlsx,
-                                     import_sheet_file)
+    from backend.spreadsheet import evaluate_workbook, export_xlsx, import_sheet_file
     data = export_xlsx(_wb())
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         sheet_xml = archive.read(
@@ -130,9 +128,7 @@ def test_union_3d_xlsx_round_trip():
 
 
 def test_union_3d_ods_round_trip():
-    from backend.spreadsheet import (evaluate_workbook,
-                                     export_ods,
-                                     import_sheet_file)
+    from backend.spreadsheet import evaluate_workbook, export_ods, import_sheet_file
     data = export_ods(_wb())[0]
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         content = archive.read("content.xml").decode()
@@ -163,12 +159,12 @@ def test_js_grid_matches_union_3d_forms():
     script = """
 import { evaluateWorkbook, parseWorkbook }
   from './mainfiles/frontend/js/features/create/spreadsheet_core.js';
-const wb=parseWorkbook(%s);
+const wb=parseWorkbook(""" + (json.dumps(json.dumps(workbook))) + """);
 console.log(JSON.stringify(evaluateWorkbook(wb)[0]));
-""" % json.dumps(json.dumps(workbook))
+"""
     out = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        cwd=_ROOT, capture_output=True, text=True, timeout=30)
+        cwd=_ROOT, capture_output=True, text=True, timeout=30, check=False)
     assert out.returncode == 0, out.stderr
     vals = json.loads(out.stdout.strip().splitlines()[0])
     assert {ref: vals.get(ref) for ref in _EXPECTED} \

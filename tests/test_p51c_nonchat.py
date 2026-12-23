@@ -30,8 +30,7 @@ _WEBM = (b"\x1aE\xdf\xa3\x8fB\x86\x81\x01B\x82\x84webm"
 
 def _client(tmp_path, monkeypatch):
     from backend.config import settings
-    from backend.database import (
-        Base, _register_models, get_engine, reset_engine_for_testing)
+    from backend.database import Base, _register_models, get_engine, reset_engine_for_testing
     from backend.main import create_app
     from fastapi.testclient import TestClient
 
@@ -203,7 +202,7 @@ def test_dictation_hindi_to_clean_english(tmp_path, monkeypatch):
 
     client = _client(tmp_path, monkeypatch)
     h = _auth(client)
-    monkeypatch.setattr(service, "_stt", lambda: _TranslateEngine())
+    monkeypatch.setattr(service, "_stt", _TranslateEngine)
     r = client.post("/api/voice/stt", headers=h,
                     files={"file": ("note.webm", _WEBM, "audio/webm")},
                     data={"cleanup": "true", "language": "hi",
@@ -220,7 +219,7 @@ def test_dictation_engine_without_translation_is_honest(
 
     client = _client(tmp_path, monkeypatch)
     h = _auth(client)
-    monkeypatch.setattr(service, "_stt", lambda: _PlainEngine())
+    monkeypatch.setattr(service, "_stt", _PlainEngine)
     r = client.post("/api/voice/stt", headers=h,
                     files={"file": ("note.webm", _WEBM, "audio/webm")},
                     data={"translate_to_english": "true"})

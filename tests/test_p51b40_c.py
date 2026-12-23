@@ -2,6 +2,7 @@
 --panel-shadow/--shadow-lg are var() aliases resolved at :root.
 Flipped explicitly, both directions."""
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 CSS=(ROOT/"mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
 def test_shadow3_panel_lg_flip():

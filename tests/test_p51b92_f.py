@@ -77,8 +77,7 @@ def test_array_constant_spills_bare():
 
 def test_array_constant_export_spellings():
     from backend.document import odf_formula_to_excel
-    from backend.spreadsheet import (excel_formula_to_odf,
-                                     export_ods, export_xlsx)
+    from backend.spreadsheet import excel_formula_to_odf, export_ods, export_xlsx
     assert excel_formula_to_odf("=SUM({1,2;3,4})") == \
         "of:=SUM({1;2|3;4})"
     assert odf_formula_to_excel("of:=SUM({1;2|3;4})") == \
@@ -105,7 +104,7 @@ console.log(JSON.stringify(evaluateWorkbook(wb)[0]));
 """
     out = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        cwd=_ROOT, capture_output=True, text=True, timeout=30)
+        cwd=_ROOT, capture_output=True, text=True, timeout=30, check=False)
     assert out.returncode == 0, out.stderr
     vals = json.loads(out.stdout.strip().splitlines()[-1])
     assert vals["A1"] == 10 and vals["A2"] == 2

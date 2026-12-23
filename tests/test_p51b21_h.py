@@ -70,8 +70,7 @@ def test_code_run_echoes_trailing_bare_expression():
     os.environ.setdefault("TEST_MODE", "1")
     if str(ROOT / "mainfiles") not in sys.path:
         sys.path.insert(0, str(ROOT / "mainfiles"))
-    from backend.api_routes.chat_perfection_routes import (
-        _repl_echo_transform)
+    from backend.api_routes.chat_perfection_routes import _repl_echo_transform
     assert _repl_echo_transform("6*7") == "result = (6*7)"
     assert _repl_echo_transform("x = 6\nx * 7") == \
         "x = 6\nresult = (x * 7)"

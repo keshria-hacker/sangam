@@ -13,6 +13,7 @@ Covers:
 import asyncio
 import json
 import os
+from contextlib import suppress
 
 os.environ["TEST_MODE"] = "1"
 
@@ -2391,10 +2392,8 @@ async def test_replacement_requires_complete_stream_and_current_reply(auth_clien
             # SB-04 merge seam: per-chat turn claim refuses the
             # concurrent duplicate before provider spend, so only
             # one stream starts; do not wait for a second.
-            try:
+            with suppress(TimeoutError):
                 await asyncio.wait_for(both_streaming.wait(), timeout=2)
-            except asyncio.TimeoutError:
-                pass
         for event in builder.text_delta("Replacement reply"):
             yield event
         if concurrent:

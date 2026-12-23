@@ -128,8 +128,8 @@ def test_embed_texts_matches_stock_and_caches(monkeypatch):
 
 def test_long_document_tokenization_respects_minilm_limit():
     """Exercise both tokenizers on text longer than the model input window."""
-    from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
     from backend import embeddings as emb
+    from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
 
     text = "meeting " * 400
     # Initialize via the public embedding path so a fresh cache is populated.

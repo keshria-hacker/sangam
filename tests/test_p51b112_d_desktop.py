@@ -207,7 +207,7 @@ def probe(tmp_path_factory):
     (tmp / "harness.js").write_text(HARNESS, encoding="utf-8")
     run = subprocess.run([node, str(tmp / "harness.js"),
                           str(tmp / "titlebar.js")],
-                         capture_output=True, text=True, timeout=60)
+                         capture_output=True, text=True, timeout=60, check=False)
     assert run.returncode == 0, run.stderr
     return json.loads(run.stdout.strip().splitlines()[-1])
 

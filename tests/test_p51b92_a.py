@@ -118,7 +118,6 @@ def test_ollama_reachable_normalises_and_never_raises(monkeypatch):
 
 def test_fetch_ollama_models_malformed_base_is_unavailable(monkeypatch):
     import httpx
-
     from backend.providers import model_discovery as md
 
     class _BadClient:

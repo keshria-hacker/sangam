@@ -130,7 +130,7 @@ def test_stale_ack_after_reload_does_not_mask_freeze():
 
 
 def test_garbage_ack_and_params_never_raise():
-    clock, fired, pings = _Clock(), [], []
+    clock, fired, _pings = _Clock(), [], []
     wd = shell._SessionWatchdog(
         lambda: fired.append(1), lambda seq: True,
         freeze_after="junk", ping_interval=float("nan"),
@@ -144,7 +144,8 @@ def test_garbage_ack_and_params_never_raise():
 
 
 def test_session_deadline_env_clamped_and_disableable():
-    env = lambda v: {"SANGAM_SESSION_WATCHDOG_SECONDS": v}
+    def env(v):
+        return {"SANGAM_SESSION_WATCHDOG_SECONDS": v}
     assert shell._session_watchdog_seconds({}) == 90.0
     assert shell._session_watchdog_seconds(env("off")) is None
     assert shell._session_watchdog_seconds(env("0")) is None

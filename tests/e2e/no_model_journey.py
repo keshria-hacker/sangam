@@ -132,7 +132,13 @@ if __name__ == "__main__":
         page.set_default_timeout(20000)
         expect.set_options(timeout=20000)
         errors = []
-        page.on("pageerror", lambda err: errors.append(err))
+
+        # Named handler, not bare errors.append: Playwright sets
+        # attributes on handlers, which builtin bound methods refuse.
+        def _record_error(err):
+            errors.append(err)
+
+        page.on("pageerror", _record_error)
         join(page, args.port)
         for journey in (chat_and_settings, document, workflow):
             journey(page)

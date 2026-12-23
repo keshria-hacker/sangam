@@ -41,8 +41,7 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 
 def _sheet(cells, ref):
-    from backend.spreadsheet import (
-        evaluate_workbook, normalize_workbook)
+    from backend.spreadsheet import evaluate_workbook, normalize_workbook
 
     wb = normalize_workbook({"sangam_sheet": 1, "active": 0,
                              "sheets": [{"name": "Sheet1",
@@ -81,8 +80,7 @@ def test_slash_month_and_sept_dates():
 
 
 def test_instant_percent_change_and_jod_ghata():
-    from backend.instant_commands import (
-        parse_instant_command as p)
+    from backend.instant_commands import parse_instant_command as p
 
     for ask, answer in (
             ("500 se 600 kitne percent badha", "20"),
@@ -105,8 +103,7 @@ def test_instant_percent_change_and_jod_ghata():
 
 
 def test_instant_antar_ghata_chhoot_byaj_darjan():
-    from backend.instant_commands import (
-        parse_instant_command as p)
+    from backend.instant_commands import parse_instant_command as p
 
     for ask, answer in (
             ("500 aur 300 ka antar kitna hai", "200"),

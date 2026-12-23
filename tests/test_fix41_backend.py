@@ -101,11 +101,10 @@ def test_secret_scrub_session_hash_device_labels():
 
 
 def test_media_export_refuses_by_size_before_read(tmp_path, monkeypatch):
-    from fastapi import HTTPException
-
     from backend.api_routes import media_routes
     from backend.config import settings
     from backend.media_store import save_media_file
+    from fastapi import HTTPException
 
     monkeypatch.setattr(settings, "UPLOAD_DIR", tmp_path / "up")
     att = save_media_file(b"x" * 1024, "big.mp4", "video/mp4",
@@ -163,8 +162,7 @@ def test_light_lists_dataset_groups_benchmarks():
             await db.commit()
             user = SimpleNamespace(id="u1")
 
-            from backend.api_routes.polish_routes import (
-                get_group, list_groups)
+            from backend.api_routes.polish_routes import get_group, list_groups
             out = await list_groups(db=db, user=user)
             assert len(json.dumps(out).encode()) < 50_000
             assert all("participants" not in g
@@ -179,8 +177,8 @@ def test_light_lists_dataset_groups_benchmarks():
             assert out["benchmarks"][0]["model_id"] == "m"
 
             from backend.api_routes.prompt_ide_routes import dataset_view
-            kwargs = dict(rating=None, model=None, date_from=None,
-                          date_to=None, db=db, current_user=user)
+            kwargs = {"rating": None, "model": None, "date_from": None,
+                      "date_to": None, "db": db, "current_user": user}
             await dataset_view(**kwargs)  # warm lazy imports
             tracemalloc.start()
             out = await dataset_view(**kwargs)

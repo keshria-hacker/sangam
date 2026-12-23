@@ -44,8 +44,7 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 
 def _sheet(cells, ref):
-    from backend.spreadsheet import (
-        evaluate_workbook, normalize_workbook)
+    from backend.spreadsheet import evaluate_workbook, normalize_workbook
 
     wb = normalize_workbook({"sangam_sheet": 1, "active": 0,
                              "sheets": [{"name": "Sheet1",
@@ -147,8 +146,8 @@ def test_currency_prefix_scale_fraction_only_ordinal_date():
 
 
 def test_instant_twins():
-    from backend.instant_commands import (
-        parse_instant_command as p, run_instant_command)
+    from backend.instant_commands import parse_instant_command as p
+    from backend.instant_commands import run_instant_command
 
     assert p("1180 rupaye me 18 percent GST kitna hai") == {
         "command": "gst_reverse", "rate": 18.0, "amount": 1180.0}

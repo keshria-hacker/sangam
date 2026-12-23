@@ -46,10 +46,22 @@ docstring-code-format = true
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = [
     "PLR0913",  # too-many-arguments
+    "PLR0917",  # too-many-positional-arguments — same test-helper rationale as PLR0913
     "PLR0915",  # too-many-statements
     "S101",     # assert-in-test — required for testing
     "PLC0415",  # function-level imports — established test-suite pattern
     "E402",     # module-level import not at top — same pattern
+    # ARG002/ARG005 (lint-zero lane, 2026-12-24): test doubles and
+    # monkeypatched lambdas must keep the production callable's
+    # parameter names — production code may call them by keyword
+    # (e.g. wait(timeout=...), evaluate_js(script=...),
+    # render(code, scene_class, quality, ...)), so renaming an
+    # unused parameter to _name would break the double's contract.
+    # Same rationale as the global ARG001 ignore above and the
+    # providers ARG002 ignore below. All other codes were fixed
+    # in code, not ignored.
+    "ARG002",   # unused-method-argument — test doubles mirror production signatures
+    "ARG005",   # unused-lambda-argument — monkeypatched lambdas mirror production signatures
 ]
 "mainfiles/backend/llm.py" = [
     "F811",     # redefined-while-unused — intentional re-exports from providers package

@@ -3,6 +3,7 @@ var() aliases resolved at :root, so flipping their targets inside a
 cross-theme code block never flipped them; shadows likewise kept the
 outer theme. Flipped now, both directions."""
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 CSS=(ROOT/"mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
 def test_sunken_panel_quote_shadow_flip():

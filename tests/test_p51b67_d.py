@@ -2,9 +2,12 @@
 startup wait hung forever (probed). Real timeout still works."""
 import sys
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"desktop"))
 import shell  # noqa: E402
+
+
 class _P:
     def poll(self): return None
 def _run(timeout_s):

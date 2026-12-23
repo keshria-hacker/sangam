@@ -35,8 +35,7 @@ CLOSED = [
 
 
 def test_unclosed_info_string_fences_are_open():
-    from backend.continuation import (
-        continuation_instruction, unclosed_fence_language)
+    from backend.continuation import continuation_instruction, unclosed_fence_language
 
     for text in UNCLOSED:
         assert unclosed_fence_language(text) is not None, text

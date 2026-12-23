@@ -91,9 +91,9 @@ def test_js_join_matches_backend_and_expected():
         "console.log(JSON.stringify("
         "cases.map(c => m.joinContinuation(c[0], c[1]))))")
     out = subprocess.run([node, "--input-type=module", "-e", script],
-                         capture_output=True, text=True, timeout=30)
+                         capture_output=True, text=True, timeout=30, check=False)
     assert out.returncode == 0, out.stderr
     js = json.loads(out.stdout)
-    for (prefix, continuation, expected), got in zip(CASES, js):
+    for (prefix, continuation, expected), got in zip(CASES, js, strict=False):
         assert got == expected, (prefix, continuation, got)
         assert got == join_continuation(prefix, continuation)

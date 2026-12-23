@@ -569,8 +569,8 @@ def test_titlebar_is_one_chrome_style_merged_tab_row():
 def test_clamp_to_screens_rescues_offscreen_window():
     state = {"width": 1280, "height": 820, "x": 4000, "y": 200, "maximized": False}
     out = shell.clamp_to_screens(state, [(0, 0, 1920, 1080)])
-    assert 0 <= out["x"] and out["x"] + out["width"] <= 1920
-    assert 0 <= out["y"] and out["y"] + out["height"] <= 1080
+    assert out["x"] >= 0 and out["x"] + out["width"] <= 1920
+    assert out["y"] >= 0 and out["y"] + out["height"] <= 1080
     # Reachable window (second monitor) is left exactly where it was.
     on_second = {"width": 1000, "height": 700, "x": 2000, "y": 100, "maximized": False}
     assert shell.clamp_to_screens(on_second, [(0, 0, 1920, 1080), (1920, 0, 1920, 1080)]) == on_second

@@ -3,9 +3,12 @@ in _is_loopback_host/_is_absolute_store_path/_sqlite_url_is_relative_file
 (probed). Calm False; normal unchanged."""
 import sys
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"desktop"))
 import shell  # noqa: E402
+
+
 def test_garbage_cannot_break():
     for bad in (None,123,b"localhost",[]):
         assert shell._is_loopback_host(bad) is False

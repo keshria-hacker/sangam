@@ -24,7 +24,7 @@ GEN = (ROOT / "desktop" / "make_icon.py").read_text(encoding="utf-8")
 
 def _pillow(code):
     return subprocess.run([sys.executable, "-c", code],
-                          capture_output=True, text=True, timeout=120)
+                          capture_output=True, text=True, timeout=120, check=False)
 
 
 def test_ico_inner_logo_enlarged_solid_ink_floors():
