@@ -183,15 +183,39 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   automations, account security, workflow agent, link device,
   ambient, settings API, crew). Two existing tests updated where
   they encoded the old bypass/default-on.
-- **SAFE-0 remaining (not in SB-01 slice).** Batch 1: workflow
+- **SB-03 slice landed (2026-12-23, branch
+  `step0/sb03-device-settings`, owner-approved; no push/ZIP).**
+  Paired-device full scope reduction: effect-based plain 403s
+  (`paired_device_refusal` in `effect_kernel.py`) for blanket
+  approvals, workflow/automation arming and planting, settings
+  authority (route shape plus changed-key judgement in the
+  settings handler, same sensitive list as PAT), provider
+  keys/budgets, publishing/sharing, host code execution/install,
+  and bulk/secret export including GETs; `/api/v1` mirror
+  normalised so it cannot widen scope (SB-01 patterns were
+  `/api/`-anchored). Ordinary phone use (chat, reads, running
+  armed workflows, one-time approval decisions, ordinary
+  settings) and the owner session are unaffected. Settings PUT
+  explicit stale-value CAS: GET/PUT carry `revision`, a presented
+  stale `base_revision`/`If-Match` conflicts 409 with nothing
+  stored, omission keeps the legacy save plus omission-carry;
+  frontend store sends its base revision and surfaces conflicts
+  plainly. Dangerous-capability default audit:
+  `scripts/audit_settings_defaults.py` lists all 181 settings
+  keys, 59 pinned verdicts, unclassified dangerous-looking keys
+  fail; one flip — `requireApproval` default now includes
+  `mcp_write` (backend + both frontend schema copies). Tests:
+  `tests/test_sb03_device_settings.py` 4 passed; adjacent suites
+  105 passed with 1 pre-existing failure
+  (`test_fix27_security` destructive-bash expects pre-SB-01
+  `allow` where the SB-01 floor now asks — stale test, not
+  SB-03). One existing test updated for the new default.
+- **SAFE-0 remaining.** Batch 1: workflow
   send execution-time approval for already-armed workflows and
   frontend ack UX for the enable toggle; disabled-means-disabled
   for owner-authenticated run/test/playground/replay/bulk/run-now
   paths (currently owner action = approval, public paths refuse);
-  paired-device full scope reduction beyond credential/security
-  mutations; settings PUT explicit stale-value CAS (omission is
-  fixed, explicit stale revert is not); dangerous-capability
-  default audit across the settings schema; data-home split-brain
+  data-home split-brain
   and full restore quarantine (workflow version restore done;
   backup/token/approval restore not); concurrent same-chat
   double-spend; blind-approval surfaces (markdown phishing forms,

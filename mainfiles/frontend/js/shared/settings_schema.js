@@ -323,7 +323,7 @@ export const SETTINGS_SCHEMA = [
   { key: 'requireApproval', label: 'Require approval for', description: 'Code and Design always review file changes and command execution. Select additional actions to review.', type: 'multiselect',
     options: [{ v: 'write_file', l: 'Write files' }, { v: 'run_bash', l: 'Run commands' }, { v: 'read_file', l: 'Read local files' },
               { v: 'mcp_write', l: 'MCP write tools' }],
-    default: ['write_file', 'run_bash'], category: 'agents' },
+    default: ['write_file', 'run_bash', 'mcp_write'], category: 'agents' },
   // P3-68: typed decisions — how sure the agent must be before it acts
   // without asking. At or above the threshold it acts; below it, or when
   // the decision abstains, it routes to you with the probabilities shown.

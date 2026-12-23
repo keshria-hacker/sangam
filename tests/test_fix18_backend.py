@@ -184,7 +184,8 @@ def test_pat_cannot_weaken_approval_gate(client, auth):
     # Unchanged sensitive values still save (full-blob precedent).
     resp = client.put("/api/user/settings", headers=pat,
                       json={"settings": {
-                          "requireApproval": ["write_file", "run_bash"]}})
+                          "requireApproval": ["write_file", "run_bash",
+                                              "mcp_write"]}})
     assert resp.status_code == 200, resp.text[:300]
 
 

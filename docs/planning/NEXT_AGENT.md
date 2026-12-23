@@ -68,8 +68,11 @@ defects; owner retest is the real proof.
    `step0/sb01-kernel`: effect kernel, never-Always floor,
    default-off, send-effect ack, restore quarantine, disabled
    run-trigger webhook, paired-device credential scope, scheduler
-   truth, settings-PUT omission) — remaining Batch 1/2 items are
-   listed in CURRENT_STATE.md; do not re-fix SB-01.
+   truth, settings-PUT omission) and SB-03 landed 2026-12-23
+   (paired-device full scope reduction, settings-PUT stale-value
+   CAS, dangerous-default audit with `mcp_write` approval
+   default) — remaining Batch 1/2 items are listed in
+   CURRENT_STATE.md; do not re-fix SB-01/SB-03.
 2. TRUST-KERNEL-1, beginner joins / Hindi floor, full backup,
    automation trust. (Registry recount done 2026-12-23, see
    State; it blocked only number-quoting.) Requirements first, then reproduce,

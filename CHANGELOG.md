@@ -1,5 +1,15 @@
 # Sangam changelog
 
+- SB-03 (SAFE-0): paired phone is no longer full-account — blanket
+  approvals, workflow/automation arming, settings authority,
+  provider keys/budgets, publishing, host code execution and bulk
+  export are refused with plain 403s (including via `/api/v1`);
+  ordinary phone use and the owner session are unaffected.
+  Settings saves now carry a revision: a stale window conflicts
+  plainly instead of reverting newer settings. Settings defaults
+  audited (`scripts/audit_settings_defaults.py`, 181 keys, 59
+  pinned verdicts); MCP write tools now ask for approval by
+  default. No push, no ZIP.
 - Packet 0 recount: 122 given entries re-audited same-rubric at freeze HEAD `84258f4a9` (`docs/planning/packet0/GIVEN_122_RECOUNT.md`/`.json`, totals by `scripts/count_given_recount.py`, `tests/test_packet0_recount.py` 6 passed): 122 = have 15, partial 84, missing 5, flagged 7, not-required 5, unverified 6; 117 unique projects; nested #97 30 skills / #98 10 repos separate. Retired 93/18 figures stay retired.
 - Packet0 requirement registry: generated
   `docs/planning/REQUIREMENT_REGISTRY.json`/`.md` (1,132 script-counted
