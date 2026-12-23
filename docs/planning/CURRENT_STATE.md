@@ -15,10 +15,19 @@ merged `--no-ff` in merge lane 8 (merge commit `38d2582c8`)
 Lane Z2 known-failures fix (`packet0/known-failures2`
 `2f25fbddd`) merged `--no-ff` in merge lane 9 (merge
 commit `d34860363`) — the 2 `test_p51b114_f` failures
-outside Lane Z's five are now fixed truthfully too; this
-merge-lane-9 HEAD is the new candidate and the gate
+outside Lane Z's five are now fixed truthfully too;
+PRE-OWNER-GATE R2 then ran on the merge-lane-9 HEAD
+`8315e7d83` (record `51854b23f` on
+`packet0/preowner-gate2`) and did **not** pass (§8 full
+suite sections X/Y owed, §4 frozen proof owed at that
+time; §2 secret scan 0, 5+2 known failures
+fixed+re-verified, §11 owner Windows proof not run);
+frozen-proof lane (`packet0/frozen-proof` `067daae93`)
+merged `--no-ff` in merge lane 10 (merge commit
+`ae6d000a4`, frozen evidence incorporated below) — this
+merge-lane-10 HEAD is the new candidate and the gate
 restarts at §1 on that exact HEAD (not run in merge
-lane 9; stop for re-gate); Lane V honest-riders
+lane 10; stop for re-gate); Lane V honest-riders
 merged (merge lane 5);
 no push/ZIP). Update this file in the
 same commit as any state change; every other document links here
@@ -646,9 +655,14 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   Lane Z known-failures fix is merged (merge lane 8, below;
   5 fixed truthfully) and Lane Z2 known-failures fix is
   merged (merge lane 9, below; the 2 `test_p51b114_f`
-  failures fixed truthfully), so the gate restarts at §1
-  on the exact merge-lane-9 HEAD with the full suite, then
-  owner Windows proof. No delivery or perfect
+  failures fixed truthfully). PRE-OWNER-GATE R2 ran on
+  the merge-lane-9 HEAD `8315e7d83` and did **not** pass
+  (§8 full suite X/Y owed, §4 frozen proof owed then;
+  record `51854b23f` on `packet0/preowner-gate2`); the
+  frozen-proof lane is now merged (merge lane 10, below),
+  so the gate restarts at §1 on the exact merge-lane-10
+  HEAD with the full suite, then owner Windows proof.
+  No delivery or perfect
   claim before full testing plus owner Windows/phone retest.
 - **SB-07 slice (2026-12-23, branch `step0/sb07-untrusted-defs`
   from `bd7a10ca5`, owner-approved 20:38 IST, no push/ZIP).**
@@ -935,6 +949,48 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   (31 B headroom, 43 files), 3,052 tracked / 1,623 test
   files, dirty 0. §8 full suite, §4 frozen/Windows and
   owner proof remain owed. No gate-pass or perfect claim.
+- **Serial merge lane 10 (2026-12-23/24).** Frozen-proof
+  lane (`packet0/frozen-proof` `067daae93`, based on
+  `b9dbb7bba`) merged `--no-ff` into `development-one`
+  at `8315e7d83` (merge commit `ae6d000a4`; no conflicts,
+  no push/ZIP). PRE-OWNER-GATE R2 ran on `8315e7d83`
+  (record `51854b23f` on `packet0/preowner-gate2`,
+  `PREOWNER_GATE_RECORD_2026-12-23-R2.md`) and did
+  **not** pass: §8 full suite sections X/Y owed (KF-07)
+  and §4 frozen proof owed at that time (KF-13), while
+  §2 secret scan passed at 0, the 5+2 known failures
+  were fixed+re-verified and 175 targeted tests passed;
+  §11 owner Windows proof was not run and Windows legs
+  remain untested. Frozen evidence now incorporated:
+  frozen Linux first-open with no GTK/Qt reproduced —
+  `webview.start` `WebViewException` was treated as a
+  corrupt profile, permanently marking profile recovery
+  and relaunching (second backend spawn), although a
+  fresh profile cannot install a GUI backend; the shell
+  now shows a plain actionable message, returns rc=1,
+  and neither marks recovery nor relaunches, verified
+  in the rebuilt frozen artifact, with backend
+  cold/warm/old-data and second-launch attach proved
+  from the extracted archive (lane commit `067daae93`).
+  That proof was built from the lane base, not from
+  this merged HEAD, so it does not close §4 on the exact
+  candidate. This merge-lane-10 HEAD (merge commit plus
+  this docs commit) is the new candidate; the gate
+  restarts at §1 on that exact HEAD — merge lane 10
+  stops here for re-gate and does not run the gate.
+  Post-merge seam tests (isolated runner, unique
+  workspace scratch): 77 passed — frozen-proof 4,
+  desktop shell/hang neighbours (`test_desktop_shell`,
+  `test_desktop_hang_fix`, `test_swarm_c_desktop_hang`)
+  50, doc-pin neighbours (honest-riders + docs/routes
+  drift + README-human + swarm-h docs) 23. Post-merge
+  rescan `scripts/preowner_gate_check.py` on the merged
+  tree: **0 secret-shaped matches** in 2,861 scanned
+  files, first load unchanged 454,969 B gz of 455,000
+  (31 B headroom, 43 files), 3,053 tracked / 1,624 test
+  files, dirty 0. §8 full suite, §4 frozen/Windows on
+  the exact candidate and owner proof remain owed.
+  No gate-pass or perfect claim.
 - **Read next:** `AGENTS.md` (flow/rules), `HANDOVER.md`,
   `NEXT_AGENT.md`, `STEP0_TK1_DEFINITIONS.md`,
   `REQUIREMENT_REGISTRY.md`, `ARCHITECTURE.md`, `DESIGN.md`, `requirements/README.md`,

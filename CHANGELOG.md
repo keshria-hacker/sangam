@@ -1,5 +1,37 @@
 # Sangam changelog
 
+- Merge lane 10: frozen-proof lane merged into
+  development-one (`packet0/frozen-proof` `067daae93`
+  `--no-ff` into `8315e7d83`, merge commit `ae6d000a4`;
+  no conflicts, no push, no ZIP). Frozen evidence
+  incorporated: frozen Linux first-open with no GTK/Qt
+  reproduced — `webview.start` `WebViewException` was
+  treated as a corrupt profile, permanently marking
+  profile recovery and relaunching (second backend
+  spawn); now a plain actionable message, rc=1, no
+  recovery mark and no relaunch, verified in the rebuilt
+  frozen artifact, with backend cold/warm/old-data and
+  second-launch attach proved from the extracted archive
+  (lane commit `067daae93`, based on `b9dbb7bba`).
+  PRE-OWNER-GATE R2 ran on `8315e7d83` (record
+  `51854b23f` on `packet0/preowner-gate2`) and did
+  **not** pass: §8 full suite sections X/Y owed and §4
+  frozen proof owed at that time (§2 secret scan 0 and
+  the 5+2 known failures fixed+re-verified, 175 targeted
+  tests passed; §11 owner Windows proof not run).
+  Post-merge seam tests (isolated, unique workspace
+  scratch): 77 passed — frozen-proof 4, desktop
+  shell/hang neighbours 50, doc pins (honest-riders +
+  docs/routes drift + README-human + swarm-h docs) 23.
+  Post-merge rescan `scripts/preowner_gate_check.py`:
+  0 secret-shaped matches in 2,861 scanned files; first
+  load unchanged 454,969 B gz of 455,000 (31 B headroom);
+  3,053 tracked / 1,624 test files. The merge-lane-10
+  HEAD is the new candidate and the gate restarts at §1
+  on that exact HEAD — §8 full suite, §4 frozen/Windows
+  on the exact candidate and owner proof remain owed;
+  merge lane 10 stops for re-gate; no gate-pass claim.
+
 - Merge lane 9: Lane Z2 known-failures fix merged into
   development-one (`packet0/known-failures2` `2f25fbddd`
   `--no-ff` into `f13636ab7`, merge commit `d34860363`;

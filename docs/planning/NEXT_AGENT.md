@@ -120,11 +120,19 @@ defects; owner retest is the real proof.
    post-merge rescan `scripts/preowner_gate_check.py` = 0
    matches in 2,860 scanned files. Do not re-scrub or re-merge.
    Lane Z (merge lane 8, below) and Lane Z2 (merge
-   lane 9, below) are also merged, so the merge-lane-9
-   HEAD is the new candidate: restart the
-   gate at §1 on that exact HEAD with the full suite —
-   §8/§4/owner proof still owed, no gate-pass claim yet.
-   See CURRENT_STATE.md.
+   lane 9, below) are also merged. PRE-OWNER-GATE R2
+   ran on the merge-lane-9 HEAD `8315e7d83` (record
+   `51854b23f` on `packet0/preowner-gate2`) and did
+   **not** pass: §8 full suite sections X/Y owed and
+   §4 frozen proof owed at that time (§2 secret scan 0,
+   5+2 known failures fixed+re-verified, 175 targeted
+   tests passed; §11 owner Windows proof not run).
+   The frozen-proof lane is now merged (merge lane 10,
+   below), so the merge-lane-10 HEAD is the new
+   candidate: restart the gate at §1 on that exact
+   HEAD with the full suite — §8/§4 on the exact
+   candidate and owner proof still owed, no gate-pass
+   claim yet. See CURRENT_STATE.md.
    Lane V honest-riders (`packet0/honest-riders` from
    `b9f070a2d`, merged 2026-12-23 in merge lane 5): council is one model, three lenses
    everywhere (dry-route distribution hypothetical preview
@@ -160,7 +168,28 @@ defects; owner retest is the real proof.
    Do not re-fix or re-merge. Post-merge seam:
    `test_p51b114_f` 3 passed, doc pins 23 passed, secret
    rescan 0 in 2,860 files, first load 454,969 B gz.
-   The merge-lane-9 HEAD is the new candidate: restart
+   Frozen-proof lane (`packet0/frozen-proof`
+   `067daae93` from `b9dbb7bba`, merged `--no-ff` into
+   development-one at `8315e7d83` in merge lane 10,
+   merge commit `ae6d000a4`; no conflicts, no
+   push/ZIP): frozen Linux first-open with no GTK/Qt
+   reproduced — `webview.start` `WebViewException` was
+   treated as a corrupt profile, permanently marking
+   profile recovery and relaunching (second backend
+   spawn); now a plain actionable message, rc=1, no
+   recovery mark and no relaunch, verified in the
+   rebuilt frozen artifact, with backend
+   cold/warm/old-data and second-launch attach proved
+   from the extracted archive. Do not re-fix or
+   re-merge. That proof was built from the lane base,
+   not the merged HEAD, so §4 on the exact candidate
+   is still owed at re-gate. Post-merge seam: 77
+   passed (frozen-proof 4, desktop shell/hang 50, doc
+   pins 23), secret rescan 0 in 2,861 files, first
+   load 454,969 B gz, 3,053 tracked / 1,624 test files.
+   Gate R2 on `8315e7d83` did **not** pass (§8 full
+   suite X/Y owed, §4 frozen proof owed then). The
+   merge-lane-10 HEAD is the new candidate: restart
    the PRE-OWNER-GATE at §1 on that exact HEAD; no
    gate-pass claim. See CURRENT_STATE.md.
 2. TRUST-KERNEL-1, beginner joins / Hindi floor, full backup,
