@@ -1,5 +1,25 @@
 # Sangam changelog
 
+- Docs-perfect lane (2026-12-24, owner order 00:35 IST,
+  `docs/model-switch` from `d2ab71ff6`; no push, no ZIP):
+  `CURRENT_STATE.md`, `NEXT_AGENT.md` and `AGENTS.md`
+  rewritten short and current for a model switch — branch
+  truth (`development` `c1e352812` = full history with the
+  clean `development-one` tree, updated by `commit-tree`
+  after every `development-one` merge, never rewritten,
+  deleted or pushed; `development-one` working branch;
+  `integration/full-program` history parent; `main`/archive
+  historical), programme state (SAFE-0 B1+B2 merged, gate
+  R2 not passed on §8/§4, secret scrub 0, known failures
+  fixed, frozen proof done, candidate `d2ab71ff6`), exact
+  next step (§8 suite X/Y ledger + delta on the exact HEAD,
+  re-gate §1, KF-08 WAL awaiting owner yes for
+  `sangam-kf08`, owner Windows proof after the gate), gates,
+  test commands and honest residuals. Stale batch-history
+  clutter removed from the three handover docs; history
+  remains here and in `HANDOVER.md`. The honest-riders truth
+  (council = one model, three lenses) is kept in all three.
+
 - Merge lane 11: frozen-exact lane merged into
   development-one (`packet0/frozen-exact` `1c9d98683`
   `--no-ff` into `d63fa024f`, merge commit `bf05c3b73`;
