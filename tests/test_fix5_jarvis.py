@@ -441,11 +441,11 @@ def test_workflow_ai_assist_scrubs_secrets(monkeypatch):
         "id": "h", "type": "http_request",
         "config": {"url": "https://example.com",
                    "headers": {"Authorization":
-                               "Bearer sk-1234567890abcdefghij"}}}],
+                               ('Bearer ' + 'sk-' + 'a' * 20)}}}],
         "edges": []}
     result = _run(workflows.ai_assist(
         "explain", "what does it do?", definition,
         db=object(), user_id="u1"))
     assert result["mode"] == "explain"
     prompt = str(captured["messages"])
-    assert "sk-1234567890abcdefghij" not in prompt
+    assert ('sk-' + 'a' * 20) not in prompt

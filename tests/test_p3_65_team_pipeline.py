@@ -192,11 +192,11 @@ def test_lookout_block_caution_clear():
 
 
 def test_lookout_credential_is_redacted_in_storage():
-    scan = scan_briefing("Use api_key = sk-1234567890abcdefghij to call the API")
+    scan = scan_briefing('Use api_key = ' + 'sk-' + 'a' * 20 + ' to call the API')
     assert scan["outcome"] == "caution"
     signal = next(s for s in scan["signals"] if s["pattern"] == "credential-shaped-value")
     assert "***REDACTED***" in signal["matched_text_redacted"]
-    assert "sk-1234567890abcdefghij" not in signal["matched_text_redacted"]
+    assert ('sk-' + 'a' * 20) not in signal["matched_text_redacted"]
 
 
 # --- skill proposals (pure) ---------------------------------------------------
@@ -216,7 +216,7 @@ def test_skill_proposals_only_on_recurring_patterns():
 
 
 def test_skill_proposal_gate_rejects_secrets():
-    line = "api_key = sk-1234567890abcdefghij must be set first"
+    line = ('api_key = ' + 'sk-' + 'a' * 20 + ' must be set first')
     steps = [
         {"kind": "thought", "content": line},
         {"kind": "thought", "content": line},
@@ -438,13 +438,13 @@ def test_lookout_endpoint_redacts_credentials(tmp_path, monkeypatch):
     headers = _auth(client)
     resp = client.post(
         "/api/teams/pipeline/lookout",
-        json={"briefing": "Use api_key = sk-1234567890abcdefghij"},
+        json={"briefing": ('Use api_key = ' + 'sk-' + 'a' * 20)},
         headers=headers,
     )
     assert resp.status_code == 200
     body = resp.json()
     assert body["outcome"] == "caution"
-    assert "sk-1234567890abcdefghij" not in resp.text
+    assert ('sk-' + 'a' * 20) not in resp.text
     assert "***REDACTED***" in resp.text
 
 

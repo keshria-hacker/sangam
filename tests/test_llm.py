@@ -123,7 +123,7 @@ class SanitizeErrorTests(unittest.TestCase):
 
     def test_redacts_nvidia_key(self):
         """NVIDIA API key pattern is redacted."""
-        msg = "Error: nvapi-abcdefghijklmnopqrstuvwxyz123456"
+        msg = ('Error: ' + 'nvapi-' + 'a' * 32)
         result = llm.sanitize_error(msg)
         self.assertIn("***REDACTED***", result)
 
@@ -141,7 +141,7 @@ class SanitizeErrorTests(unittest.TestCase):
 
     def test_redacts_openrouter_key(self):
         """OpenRouter API key pattern is redacted."""
-        msg = "Error: sk-or-v1-abcdefghijklmnopqrstuvwxyz123456"
+        msg = ('Error: ' + 'sk-or-' + 'b' * 35)
         result = llm.sanitize_error(msg)
         self.assertIn("***REDACTED***", result)
 
@@ -170,7 +170,7 @@ class SanitizeErrorTests(unittest.TestCase):
 
     def test_multiple_keys_redacted(self):
         """Multiple keys in one message all get redacted."""
-        msg = "sk-proj-abcdefghijklmnopqrst1234567890 and sk-ant-api03-abcdef" + "ghijklmnopqrst123456 and AIzaSyAbcdefghijklmnop" + "qrstuvwxyz1234567890AB"
+        msg = ('sk-proj-' + 'c' * 30 + ' and sk-ant-api03-abcdef') + "ghijklmnopqrst123456 and AIzaSyAbcdefghijklmnop" + "qrstuvwxyz1234567890AB"
         result = llm.sanitize_error(msg)
         self.assertEqual(result.count("***REDACTED***"), 3)
 

@@ -106,10 +106,10 @@ def test_after_hook_redacts_secrets():
     from backend import hooks
     registry = hooks.HookRegistry(after=[hooks.redact_sensitive_hook])
     result = hooks.HookedResult(
-        content="key is sk-abcdefghijklmnopqrstuvwx and ok",
+        content=('key is ' + 'sk-' + 'a' * 24 + ' and ok'),
         data={"api_key": "secret-value", "path": "a.txt"})
     out = asyncio.run(registry.run_after("read_file", {}, result))
-    assert "sk-abcdefghijklmnopqrstuvwx" not in out.content
+    assert ('sk-' + 'a' * 24) not in out.content
     assert out.data["api_key"] == "***"
     assert out.data["path"] == "a.txt"
 

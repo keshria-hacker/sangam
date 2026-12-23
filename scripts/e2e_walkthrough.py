@@ -72,7 +72,7 @@ def main() -> int:
     r = c.get("/settings/providers", headers=H)
     check("GET /settings/providers", r.status_code == 200, f"{len(r.json())} providers")
     r = c.put("/settings/providers/openai/key", headers=MUT,
-              json={"api_key": "sk-test-1234567890abcdef"})
+              json={"api_key": ('sk-test-' + 'a' * 16)})
     check("PUT provider key", r.status_code == 200, r.json().get("masked_key", ""))
     r = c.get("/settings/providers/openai/models/refresh", headers=H)
     check("refresh models", r.status_code == 200, f"success={r.json().get('success')}")

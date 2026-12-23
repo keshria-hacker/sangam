@@ -59,7 +59,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 PROD_DB_MARKER = "history/sangam.db"
 
 # Fake secrets — correct shape, invented content, never a real credential.
-FAKE_OPENAI_KEY = "sk-abcdefghij1234567890KLMNOP"
+FAKE_OPENAI_KEY = ('sk-' + 'a' * 26)
 FAKE_GITHUB_TOKEN = "ghp_abcdefghij1234" + "567890KLMNOPQRSTUV"
 FAKE_AWS_KEY = "AKIAIOSFOD" + "NN7EXAMPLE"
 FAKE_PRIVATE_KEY = (

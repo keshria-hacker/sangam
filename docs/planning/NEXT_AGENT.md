@@ -108,9 +108,18 @@ defects; owner retest is the real proof.
    checklist
    [packet0/PREOWNER_GATE.md](packet0/PREOWNER_GATE.md) +
    `scripts/preowner_gate_check.py` (numbers only, no verdict).
-   SB-03/SB-07 yes + merges are done (merge lane 6); the gate
-   itself runs next on the exact candidate with the full
-   suite; it has not run yet.
+   SB-03/SB-07 yes + merges are done (merge lane 6). The gate
+   ran on candidate `b9dbb7bba` and did **not** pass (record
+   `aaf36972f` on `packet0/preowner-gate`: §2 secret fixtures,
+   §8 full suite, §4 frozen/Windows owed). Lane W2 secret
+   scrub (`packet0/secret-scrub2` from `b9dbb7bba`, no
+   push/ZIP) rebuilt all 52 fake literals in 19 files
+   dynamically (same shape/length, obvious repeated-character
+   bodies); rescan `scripts/preowner_gate_check.py` = 0
+   matches in 2,860 scanned files. Do not re-scrub; merge this
+   branch, then restart the gate at §1 on the new exact
+   candidate with the full suite — §8/§4/owner proof still
+   owed, no gate-pass claim yet. See CURRENT_STATE.md.
    Lane V honest-riders (`packet0/honest-riders` from
    `b9f070a2d`, merged 2026-12-23 in merge lane 5): council is one model, three lenses
    everywhere (dry-route distribution hypothetical preview
