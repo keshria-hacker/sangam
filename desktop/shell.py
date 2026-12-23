@@ -1385,6 +1385,33 @@ def _is_missing_gui_backend(exc: BaseException) -> bool:
     )
 
 
+def _linux_gui_backend_absent(find_spec=None) -> bool:
+    """True on Linux when neither GTK (gi) nor Qt (qtpy/PyQt6/PySide6)
+    is importable, so pywebview cannot open a window at all.
+
+    Frozen exact-candidate proof 2026-12-24: without this preflight
+    the shell spawned the backend, then webview.start printed two
+    pywebview tracebacks ("GTK cannot be loaded" / "QT cannot be
+    loaded") before the plain message — a healthy plain refusal
+    buried in library spam. Same class as the absent-WebView2
+    preflight: say it plainly first, spawn nothing, touch no data.
+    A present-but-broken backend still falls through to the
+    webview.start handler below."""
+    if not sys.platform.startswith("linux"):
+        return False
+    if find_spec is None:
+        import importlib.util  # noqa: PLC0415 - preflight only
+
+        find_spec = importlib.util.find_spec
+    for name in ("gi", "qtpy", "PyQt6", "PySide6"):
+        try:
+            if find_spec(name) is not None:
+                return False
+        except Exception:
+            continue
+    return True
+
+
 def _missing_gui_backend_message() -> str:
     return (
         "Sangam could not open its window: this computer has no "
@@ -1408,6 +1435,18 @@ def run_backend_mode(argv: list[str]) -> int:
     parser.add_argument("--port", type=_valid_port_arg,
                         default=PREFERRED_PORT)
     args = parser.parse_args(argv)
+    if is_frozen():
+        # Frozen exact-candidate proof 2026-12-24: a backend
+        # re-invoke without the shell's spawn env (orphan restart,
+        # manual recovery) defaulted its database into the bundle
+        # (_internal/history/sangam.db) — lost when the program
+        # folder is replaced, unwritable in a read-only install.
+        # Apply the same SangamData env the shell spawn sets;
+        # shell-spawned children already carry it, so this is
+        # idempotent there (operator overrides still honoured).
+        ensure_data_dirs(app_root())
+        os.environ.update(backend_env(
+            app_root(), host=args.host, port=args.port, frozen=True))
     _apply_backend_mode_env(args.host, args.port)
     import uvicorn  # noqa: PLC0415 - lazy: shell stays light
 
@@ -5021,6 +5060,13 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             "the free \"Microsoft Edge WebView2 Runtime\" from "
             "Microsoft, then open Sangam again. Your Sangam data "
             "is untouched.")
+        return 1
+
+    # No Linux GUI backend at all: plain words now, before the
+    # startup log, lock or backend spawn — webview.start would
+    # print pywebview tracebacks first (see _linux_gui_backend_absent).
+    if _linux_gui_backend_absent():
+        _plain_dialog(_missing_gui_backend_message())
         return 1
 
     # P51B100-D: logged only for a real launch — --check used to
