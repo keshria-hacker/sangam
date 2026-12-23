@@ -15,6 +15,16 @@ name/type/label echoes, section-heading echoes), and the
 note agent tools said bare "Note not found". Docs
 re-based to batches 1-113 / 31bcd7742. Tabs/journeys
 live results are in P51B114-F.md.
+
+Lane Z2 re-pin (2026-12-23, base 085ad2cf5): SB-08 later
+killed path-token share links on purpose (token rides in
+the fragment, POSTed to the shell), so the shared-link
+checks below assert that true contract instead of the old
+path form; the canonical freeze slimmed the front-door
+docs, so the docs check pins batch-113/112 seam history
+where it now lives (HANDOVER + ALL_GIVEN_LINKS) and pins
+the front doors to current truth linking CURRENT_STATE,
+instead of requiring copied batch history everywhere.
 """
 import asyncio
 import json
@@ -169,9 +179,23 @@ def test_notes_documents_api_plain_states(tmp_path, monkeypatch):
                         headers=headers, json={"days": 0}))
     refused(client.post(f"/api/quick-notes/{qid}/share",
                         headers=headers, json={"days": 999}))
+    # SB-08: the token rides in the fragment and is POSTed to
+    # the shell; old path-token links are dead on purpose.
+    # The shell itself carries the plain dead-link sentence,
+    # a bad POSTed token gets the plain shared-link sentence,
+    # and the old path form is a plain not-found sentence —
+    # none of them echo the typed token.
+    shell = client.get("/api/notes/shared")
+    assert shell.status_code == 200, shell.text
+    assert "This link no longer works." in shell.text
+    assert "SECRETXYZ" not in shell.text
+    bad = client.post("/api/notes/shared", content="SECRETXYZ")
+    assert bad.status_code == 404, bad.text
+    _plain(bad.text)
+    assert "SECRETXYZ" not in bad.text
     shared = client.get("/api/notes/shared/SECRETXYZ")
     assert shared.status_code == 404
-    assert "This link no longer works." in shared.text
+    _plain(shared.json()["detail"])
     assert "SECRETXYZ" not in shared.text
 
     # Notebooks and their notes.
@@ -279,30 +303,60 @@ def test_notes_documents_api_plain_states(tmp_path, monkeypatch):
 
 
 def test_docs_current_to_batch113():
+    # Lane Z2 re-pin: the canonical freeze slimmed the
+    # front-door docs and CURRENT_STATE now says every other
+    # document links there instead of copying batch history.
+    # Batch-113/112 seam history is pinned where it lives
+    # (HANDOVER + ALL_GIVEN_LINKS); the front doors are
+    # pinned to current truth and must not copy the seam
+    # hashes back in as if they were current state.
     def read(rel):
         return (_ROOT / rel).read_text(encoding="utf-8")
     for rel in ("README.md", "docs/README.md",
                 "docs/planning/HANDOVER.md", "ARCHITECTURE.md"):
         text = read(rel)
-        assert "31bcd7742" in text, rel
-        assert "d0802e031" in text, rel  # batch-112 seam, history
         assert "729" in text and "4 Partial" in text, rel
-    assert "batches 1–113 merged" in read("README.md")
-    assert "1,540" in read("README.md")
-    assert "3,938 commits" in read("ARCHITECTURE.md")
-    assert "450,245" in read("ARCHITECTURE.md")
-    assert "1,533 B headroom" in read("ARCHITECTURE.md")
+        assert "CURRENT_STATE" in text, rel
+    for rel in ("docs/planning/HANDOVER.md",
+                "docs/planning/ALL_GIVEN_LINKS.md"):
+        text = read(rel)
+        assert "batch 113 seam was `31bcd7742`" in text, rel
+        assert "batch 112 seam was `d0802e031`" in text, rel
+    readme = read("README.md")
+    assert "Version 1.0.0" in readme
+    assert "729 Implemented / 4 Partially" in readme
+    assert "Phases 15–50 complete" in readme
+    assert "Phase 51" in readme and "development-one" in readme
+    assert "Not perfect yet" in readme
+    assert "31bcd7742" not in readme
+    assert "d0802e031" not in readme
     index = read("docs/README.md")
-    assert "1,057 tracked" in index and "1,051 tracked" in index
-    assert "| `docs/planning/` | 1,016 |" in index
-    assert "940 → 946" in index
-    assert "934 → 940" in index
+    assert "version 1.0.0" in index
+    assert "729 Implemented / 4 Partially / 0 Not implemented" in index
+    assert "Not claimed perfect" in index
+    assert "CURRENT_STATE wins" in index
+    assert "122 given" in index
+    assert "31bcd7742" not in index
+    assert "d0802e031" not in index
+    arch = read("ARCHITECTURE.md")
+    assert "Canonical freeze 2026-12-23" in arch
+    assert "`development-one` at `c3ba7a53`" in arch
+    assert "726 / 4 / 3 Not Verified" in arch
+    assert "No push/ZIP without fresh owner instruction" in arch
+    assert "Dated sections below keep their own numbers" in arch
+    state = read("docs/planning/CURRENT_STATE.md")
+    assert "729 Implemented / 4 Partially / 0 Not" in state
+    assert "454,969 B gz" in state
+    assert "1,623 tracked" in state
+    assert "Lane Z2" in state and "085ad2cf5" in state
+    assert "test_p51b114_f" in state
     links = read("docs/planning/ALL_GIVEN_LINKS.md")
     nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|",
                                        links, re.M)]
     assert nums == list(range(1, 123))
     assert "count stays 122" in links
-    assert "31bcd7742" in links
+    assert "116 numbered links" in links
+    assert "#117–#122 name-only" in links
     assert "batches 19–126" in links
     rows = json.loads(read(
         "docs/planning/FEATURE_TRACEABILITY.json"))

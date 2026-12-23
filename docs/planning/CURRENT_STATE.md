@@ -868,6 +868,42 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   (31 B headroom, 43 files), 3,052 tracked / 1,623 test
   files, dirty 0. §8 full suite, §4 frozen/Windows and
   owner proof remain owed. No gate-pass or perfect claim.
+- **Lane Z2 known-failures fix (2026-12-23, branch
+  `packet0/known-failures2` from `085ad2cf5`, no push/ZIP).**
+  The 2 `test_p51b114_f` failures Lane Z left outside its
+  five (shared-link message, batch-113 docs hash pin) are
+  fixed truthfully; no production code was wrong — each test
+  asserted a shape later intentional work had replaced, and
+  each now asserts the true, stronger behaviour. (1)
+  Shared link: SB-08 killed path-token share links on
+  purpose (token rides in the fragment, POSTed to the
+  shell; old path links dead because they leaked into
+  logs), so `GET /api/notes/shared/<token>` returns the
+  plain not-found sentence, not the dead-link wording. The
+  test now pins all three true surfaces: the shell carries
+  "This link no longer works.", a bad POSTed token gets the
+  plain shared-link sentence, and the old path form is a
+  plain not-found sentence — none echo the typed token.
+  (2) Docs hash pin: the canonical freeze slimmed README
+  and the other front-door docs, and this file says every
+  other document links here instead of copying batch
+  history, so `31bcd7742`/`d0802e031` are absent from
+  README by design. The docs check now pins the
+  batch-113/112 seam history where it lives (HANDOVER +
+  ALL_GIVEN_LINKS, exact seam phrases), pins README,
+  docs/README and ARCHITECTURE to current truth (729/4,
+  version/freeze, not-perfect, CURRENT_STATE link), pins
+  the seam hashes absent from the front doors, and keeps
+  the 122 given-entry and 729/4 traceability checks.
+  Tests (isolated runner, unique workspace scratch):
+  reproduced at base `085ad2cf5` as 2 failed + 1 passed;
+  after the fix `test_p51b114_f` 3 passed, and neighbours
+  (SB-08 share + honest-riders/docs-drift/README-human/
+  swarm-h doc pins) 35 passed. PRE-OWNER-GATE still
+  restarts at §1 on the exact merged candidate including
+  this fix; §8 full
+  suite, §4 frozen/Windows and owner proof remain owed.
+  No gate-pass or perfect claim.
 - **Read next:** `AGENTS.md` (flow/rules), `HANDOVER.md`,
   `NEXT_AGENT.md`, `STEP0_TK1_DEFINITIONS.md`,
   `REQUIREMENT_REGISTRY.md`, `ARCHITECTURE.md`, `DESIGN.md`, `requirements/README.md`,
