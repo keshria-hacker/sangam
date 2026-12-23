@@ -112,11 +112,16 @@ def test_destructive_bash_dot_and_flag_order_bypasses():
         decision = policy.evaluate(
             "run_bash", {"command": cmd}, approval_policy="automatic")
         assert decision.decision == "deny", cmd
+    # Scoped deletes/publish: not denied, never-Always ask.
     for cmd in ("rm -rf ./build", "rm -rf build/*", "rm -rf /tmp/x",
                 "rm -rf /home/user/project", "rm file.txt",
-                "chmod -R 755 ./src", "git push -f origin feature",
-                "git push --force-with-lease origin main",
-                "cp a.txt b.txt", "echo x > /dev/null"):
+                "git push -f origin feature",
+                "git push --force-with-lease origin main"):
+        decision = policy.evaluate(
+            "run_bash", {"command": cmd}, approval_policy="automatic")
+        assert decision.decision == "ask", cmd
+    for cmd in ("chmod -R 755 ./src", "cp a.txt b.txt",
+                "echo x > /dev/null"):
         decision = policy.evaluate(
             "run_bash", {"command": cmd}, approval_policy="automatic")
         assert decision.decision == "allow", cmd
@@ -384,7 +389,9 @@ def test_automation_edit_undo_keeps_secret_config(
     config, enabled = _run(_go())
     assert config["task"] == "old"
     assert config["api_key"] == "SECRETVALUE123"
-    assert enabled is True
+    # Restore quarantine: undo restores the config but
+    # never re-arms the automation — owner switches on.
+    assert enabled is False
 
 
 def test_workflow_validated_refuses_all_redacted_markers():

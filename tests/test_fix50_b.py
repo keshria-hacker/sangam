@@ -47,8 +47,13 @@ if str(ROOT / "mainfiles") not in sys.path:
 
 INSTANT_JS = (ROOT / "mainfiles/frontend/js/features/chat"
               / "instant_commands.js").read_text(encoding="utf-8")
-CHAT_JS = (ROOT / "mainfiles/frontend/js/features/chat"
-           / "chat.js").read_text(encoding="utf-8")
+# Suite X: joinContinuation moved to the lazy
+# continuation_join.js chunk (P51B118-A); the mirror pins
+# read both files so they follow the code.
+CHAT_JS = ((ROOT / "mainfiles/frontend/js/features/chat"
+            / "chat.js").read_text(encoding="utf-8")
+           + (ROOT / "mainfiles/frontend/js/features/chat"
+              / "continuation_join.js").read_text(encoding="utf-8"))
 
 
 def _parse(text):

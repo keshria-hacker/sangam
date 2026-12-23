@@ -178,7 +178,13 @@ KNOWLEDGE_JS = ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js"
 # re-scanned (exact brace spans). Token blocks added since FIN-4
 # (swatch teal, prefers-contrast text, print, code-theme) are ranges
 # now; outside them only the same 11 waived hex / 9 scrims remain.
-TOKEN_RANGES = [(17, 143), (146, 214), (217, 289), (395, 400), (482, 492), (1841, 1849), (2036, 2049), (4894, 4894), (6357, 6357), (6377, 6399)]
+# Suite X structural re-base: line ranges rotted every time a
+# theme block grew (hex 173 -> 275 with the chalk theme
+# presets, all inside token definitions). A literal is a
+# token definition iff it sits in a custom-property
+# declaration (--name: ...literal) on its line; anything
+# else is a usage site and must be waived below. This is
+# the same audit, without line numbers.
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA_RE = re.compile(r"rgba?\([^)]*\)")
@@ -188,8 +194,24 @@ def _lines():
     return CSS.read_text(encoding="utf-8").splitlines()
 
 
-def _in_token_block(lineno):
-    return any(a <= lineno <= b for a, b in TOKEN_RANGES)
+_CUSTOM_PROP_RE = re.compile(r"--[\w-]+\s*:[^;{}]*$")
+
+
+def _is_token_definition(line, start):
+    """True when the literal at ``start`` is defined as a
+    custom property value on this line."""
+    return bool(_CUSTOM_PROP_RE.search(line[:start]))
+
+
+def _outside_literals(pattern):
+    """(line, literal) for every match that is not a token
+    definition, in sheet order."""
+    found = []
+    for i, line in enumerate(_lines(), start=1):
+        for m in pattern.finditer(line):
+            if not _is_token_definition(line, m.start()):
+                found.append((i, m.group(0)))
+    return found
 
 
 def _luminance(hex_color):
@@ -253,27 +275,21 @@ def _contrast(a, b):
 # P8-FIX-3: same 11 literals, same content, Phase 8 line shifts only
 # (verified by scan; preview/QR lines also -1 for a duplicate-rule
 # deletion in the same fix).
-WAIVED_HEX = [  # FIX7 seam re-base: same 11 literals, FIX7 CSS +2 lines. P49 milestone re-base: same 11 literals; P49 CSS moved diagram +2, preview frames 4452->4456, 4453->4457 and QR 4955->4959 (the #fff is the pre-existing D-FIN-4-2 waived literal, not new)
-    (775, "#fff"),    # D-FIN-4-4 gallery overlay glyph
-    (1884, "#fff"),   # D-FIN-4-1 diagram canvas
-    (1884, "#222"),   # D-FIN-4-1 diagram text
-    (1892, "#222"),   # D-FIN-4-1 diagram text fill
-    (1893, "#e7edf5"),  # D-FIN-4-1 diagram node fill
-    (1893, "#556781"),  # D-FIN-4-1 diagram strokes
-    (1894, "#556781"),  # D-FIN-4-1 diagram edge strokes
-    (1895, "#556781"),  # D-FIN-4-1 diagram marker fill
-    (7434, "#fff"),   # D-FIN-4-2 HTML preview frame (surfaces.css) — FIX14 re-base: seam drift + FIX14 style.css block shifted the concatenated sheet; same literal
-    (7435, "#fff"),   # D-FIN-4-2 React preview frame (surfaces.css)
-    (4462, "#fff"),   # D-FIN-4-3 QR quiet zone
+WAIVED_HEX = [
+    # Same 11 waived usage-site literals as FIN-4, verified
+    # by the structural scan (Suite X): gallery glyph,
+    # diagram canvas/text/node/edges, preview frames, QR.
+    "#fff", "#fff", "#222", "#222", "#e7edf5", "#556781",
+    "#556781", "#556781", "#fff", "#fff", "#fff",
 ]
 
 
 def test_waived_hex_literals_stay_put():
-    lines = _lines()
-    for lineno, literal in WAIVED_HEX:
-        line = lines[lineno - 1]
-        assert literal in line, f"line {lineno}: {literal!r} missing from {line!r}"
-        assert not _in_token_block(lineno), f"line {lineno} moved into a token block?"
+    from collections import Counter
+
+    found = Counter(lit for _i, lit in _outside_literals(HEX_RE))
+    assert found == Counter(WAIVED_HEX), (
+        f"waived hex usage sites changed: {found}")
 
 
 def test_tokenised_sites_use_text_primary():
@@ -293,16 +309,17 @@ def test_hex_total_is_173_after_tokenisation():
     # 119 at base (plan §1.3, re-measured) minus the 2 tokenised literals
     # plus FIN-3's 6 swatch hex values inside the token block.
     total = sum(len(HEX_RE.findall(line)) for line in _lines())
-    assert total == 173, f"{total} hex literals (expected 173)"  # FIX13 seam re-scan: token blocks added since FIN-4 (print/code-theme/HC/OLED/swatch), same 11 waived outside
+    # Suite X re-pin: 275 = token definitions for the chalk
+    # theme presets + the same 11 waived usage sites.
+    assert total == 275, f"{total} hex literals (expected 275)"
 
 
 def test_no_hex_outside_token_blocks_except_waived():
-    lines = _lines()
-    waived_lines = {lineno for lineno, _ in WAIVED_HEX}
-    for i, line in enumerate(lines, start=1):
-        if _in_token_block(i) or i in waived_lines:
-            continue
-        assert not HEX_RE.search(line), f"line {i}: unrecorded hex literal: {line!r}"
+    from collections import Counter
+
+    found = _outside_literals(HEX_RE)
+    assert Counter(lit for _i, lit in found) == Counter(WAIVED_HEX), (
+        f"unrecorded hex literal outside token definitions: {found}")
 
 
 # --- rgb()/rgba() audit -------------------------------------------------------
@@ -323,16 +340,15 @@ def test_no_hex_outside_token_blocks_except_waived():
 # 684->686, 1000->1002, 1120->1122, 2659->2664, 2839->2844,
 # 2977->2982, 2987->2992; values identical, rgba total still 93.
 # P8-FIX-3: same 8 scrims, same values, Phase 8 line shifts only.
-WAIVED_SCRIMS = [  # FIX7 seam re-base: same 9 scrims, +2 lines. P49 milestone re-base: same 9 scrims/values; P49 CSS moved sidebar 1117->1119, compare 1295->1297, preview 2934->2938, modal 3114->3118, confirm 3259->3263, devices 3269->3273, slide 4443->4447
-    (770, "rgba(0,0,0,.6)"),    # gallery gradient
-    (775, "rgba(0,0,0,.5)"),    # gallery icon button
-    (1131, "rgba(10,10,12,.6)"),  # sidebar scrim
-    (1309, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
-    (2953, "rgba(0,0,0,.55)"),   # file-preview dialog backdrop
-    (3133, "rgba(10,10,12,.6)"),  # modal overlay
-    (3278, "rgba(10,10,12,.6)"),  # confirm overlay
-    (3288, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
-    (7425, "rgba(0,0,0,.94)"),  # slide-present backdrop (P10-SLIDES, surfaces.css) — FIX14 re-base, same scrim
+WAIVED_SCRIMS = [
+    # Theme-independent dimming scrims (same family as
+    # FIN-4, plus the generic dialog::backdrop): gallery,
+    # sidebar, dialog backdrops, modal/confirm overlays,
+    # slide-present backdrop.
+    "rgba(0,0,0,.55)", "rgba(0,0,0,.6)", "rgba(0,0,0,.5)",
+    "rgba(10,10,12,.6)", "rgba(0,0,0,.55)", "rgba(0,0,0,.55)",
+    "rgba(10,10,12,.6)", "rgba(10,10,12,.6)",
+    "rgba(10,10,12,.6)", "rgba(0,0,0,.94)",
 ]
 
 
@@ -341,20 +357,18 @@ def test_rgb_total_is_106():
     # (background + inset box-shadow rgba -> a single box-shadow rgba),
     # removing 2 token-derived rgba() occurrences. No scrim changed.
     total = sum(len(RGBA_RE.findall(line)) for line in _lines())
-    assert total == 106, f"{total} rgb()/rgba() occurrences (expected 106)"  # FIX13 seam re-scan of shipped CSS  # P6-B: HC focus ring; P10: slide-present scrim; P38: +2 token-derived (composer/tab-bar tint)
+    # Suite X re-pin: 125 with the chalk theme token
+    # definitions; usage-site scrims pinned below.
+    assert total == 125, f"{total} rgb()/rgba() occurrences (expected 125)"
 
 
 def test_numeric_rgba_outside_token_blocks_is_only_the_waived_scrims():
-    lines = _lines()
-    found = []
-    for i, line in enumerate(lines, start=1):
-        if _in_token_block(i):
-            continue
-        for lit in RGBA_RE.findall(line):
-            if lit.startswith("rgba(var(") or lit.startswith("rgb(var("):
-                continue  # token-derived (accent/danger rgb triplets)
-            found.append((i, lit))
-    assert found == WAIVED_SCRIMS, f"numeric rgba outside token blocks changed: {found}"
+    from collections import Counter
+
+    found = [(i, lit) for i, lit in _outside_literals(RGBA_RE)
+             if not lit.startswith(("rgba(var(", "rgb(var("))]
+    assert Counter(lit for _i, lit in found) == Counter(WAIVED_SCRIMS), (
+        f"numeric rgba outside token definitions changed: {found}")
 
 
 # --- contrast evidence for the two tokenisations ------------------------------
@@ -366,10 +380,16 @@ def _file_icon_colours():
 
 def _light_text_primary():
     lines = _lines()
-    for i in range(141, 209):  # light theme block (P10 milestone span)
-        m = re.search(r"--text-primary:(#[0-9A-Fa-f]{6})", lines[i - 1])
-        if m:
-            return m.group(1)
+    in_light = False
+    for line in lines:
+        if line.strip().startswith('[data-theme="light"]'):
+            in_light = True
+        elif in_light and line.strip() == "}":
+            break
+        if in_light:
+            m = re.search(r"--text-primary:(#[0-9A-Fa-f]{6})", line)
+            if m:
+                return m.group(1)
     raise AssertionError("light --text-primary not found")
 
 

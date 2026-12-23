@@ -495,9 +495,11 @@ def _make_workflow(client, headers, file_ids):
                               "file_ids": file_ids}}],
         "edges": [],
     }
+    # Born off by default; this journey runs it, so the
+    # owner switches it on explicitly at create.
     r = client.post("/api/workflows",
                     json={"name": "Ptr workflow", "definition": definition,
-                          "trigger": "manual"},
+                          "trigger": "manual", "enabled": True},
                     headers=headers)
     assert r.status_code == 201, r.text
     return r.json()

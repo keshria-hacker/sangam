@@ -306,10 +306,14 @@ def test_destructive_bash_more_variants():
         decision = policy.evaluate(
             "run_bash", {"command": cmd}, approval_policy="automatic")
         assert decision.decision == "deny", cmd
+    # Scoped deletes/publish: not denied, never-Always ask.
     for cmd in ("rm -rf ./build", "rm -rf build/*", "rm -rf /tmp/x",
                 "git push origin main", "git push -f origin feature",
-                "chmod -R 755 ./build", "tee build.log < x",
                 "git push --force-with-lease origin main"):
+        decision = policy.evaluate(
+            "run_bash", {"command": cmd}, approval_policy="automatic")
+        assert decision.decision == "ask", cmd
+    for cmd in ("chmod -R 755 ./build", "tee build.log < x"):
         decision = policy.evaluate(
             "run_bash", {"command": cmd}, approval_policy="automatic")
         assert decision.decision == "allow", cmd

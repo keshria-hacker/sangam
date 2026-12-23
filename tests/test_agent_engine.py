@@ -95,20 +95,25 @@ async def test_run_agent_tool_loop(monkeypatch):
             return _FakeResp(_FakeMsg({
                 "content": "Let me check.",
                 "tool_calls": [{"id": "1", "function": {
-                    "name": "web_search",
-                    "arguments": json.dumps({"query": "test"})}}],
+                    "name": "calculate_arithmetic",
+                    "arguments": json.dumps({"expression": "1+1"})}}],
             }))
         return _FakeResp(_FakeMsg({"content": "Done.", "tool_calls": []}))
     monkeypatch.setattr(ca, "_llm_with_tools", fake_llm)
 
     async def fake_tool(name, args):
-        assert name == "web_search"
+        assert name == "calculate_arithmetic"
         return {"results": ["r1"]}
     monkeypatch.setattr(ca, "_execute_tool", fake_tool)
     monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda _task, _limit=4: [])
 
+    # calculate_arithmetic is allow-tier pure compute;
+    # web_search asks first since SB-08 (egress), so it is
+    # no longer a harmless loop fixture.
     steps = [s async for s in ca.run_agent("hi", "openai::gpt-4o", db=None,
-                                           tool_names=["web_search"], max_iterations=5)]
+                                           tool_names=["calculate_arithmetic"],
+                                           max_iterations=5,
+                                           approval_timeout=5)]
     kinds = [s.kind for s in steps]
     assert "tool_call" in kinds
     assert "tool_result" in kinds
@@ -127,7 +132,11 @@ async def test_run_agent_llm_error(monkeypatch):
 
     steps = [s async for s in ca.run_agent("hi", "openai::gpt-4o", db=None, max_iterations=2)]
     assert steps[-1].kind == "error"
-    assert "no key" in steps[-1].content
+    # Plain sentence; the raw provider error never leaks.
+    assert steps[-1].content == (
+        "This run stopped before it finished because something "
+        "went wrong in Sangam. Try again, or pick another model.")
+    assert "no key" not in steps[-1].content
 
 
 @pytest.mark.asyncio
@@ -137,7 +146,7 @@ async def test_run_agent_max_iterations(monkeypatch):
     async def fake_llm(model_id, messages, tools, db, user_id=None):
         return _FakeResp(_FakeMsg({
             "content": "",
-            "tool_calls": [{"id": "1", "function": {"name": "web_search", "arguments": "{}"}}],
+            "tool_calls": [{"id": "1", "function": {"name": "calculate_arithmetic", "arguments": "{\"expression\": \"1+1\"}"}}],
         }))
     monkeypatch.setattr(ca, "_llm_with_tools", fake_llm)
     async def _ok_tool(n, a):
@@ -145,10 +154,16 @@ async def test_run_agent_max_iterations(monkeypatch):
     monkeypatch.setattr(ca, "_execute_tool", _ok_tool)
     monkeypatch.setattr("backend.instincts.get_relevant_instincts", lambda _task, _limit=4: [])
 
+    # Allow-tier tool: with web_search (SB-08 ask) each
+    # iteration waited out the 120s approval timeout and
+    # the run never reached max steps inside the harness
+    # bound — that was the timeout failure, not a loop bug.
     steps = [s async for s in ca.run_agent("hi", "openai::gpt-4o", db=None,
-                                           tool_names=["web_search"], max_iterations=3)]
+                                           tool_names=["calculate_arithmetic"],
+                                           max_iterations=3,
+                                           approval_timeout=5)]
     assert steps[-1].kind == "done"
-    assert "max steps" in steps[-1].content.lower()
+    assert steps[-1].content == "Reached max steps. Stopping."
 
 
 # --- new endpoints ----------------------------------------------------------

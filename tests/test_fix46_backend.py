@@ -37,8 +37,13 @@ if str(ROOT / "mainfiles") not in sys.path:
 
 INSTANT_JS = (ROOT / "mainfiles/frontend/js/features/chat"
               / "instant_commands.js").read_text(encoding="utf-8")
-CHAT_JS = (ROOT / "mainfiles/frontend/js/features/chat"
-           / "chat.js").read_text(encoding="utf-8")
+# Suite X: joinContinuation moved to the lazy
+# continuation_join.js chunk (P51B118-A); the mirror pins
+# read both files so they follow the code.
+CHAT_JS = ((ROOT / "mainfiles/frontend/js/features/chat"
+            / "chat.js").read_text(encoding="utf-8")
+           + (ROOT / "mainfiles/frontend/js/features/chat"
+              / "continuation_join.js").read_text(encoding="utf-8"))
 
 
 def _parse(text):
@@ -405,4 +410,5 @@ def test_wrong_shape_plain_42246():
             TriggerIn(name='t', kind='cron', enabled=bad)
     assert DryRunExecuteIn(execute=True).execute
     assert not MemoryForgetIn().confirm
-    assert WorkflowIn(name="w", definition={}).enabled
+    # Born off (SB-01): never auto-activated on create.
+    assert not WorkflowIn(name="w", definition={}).enabled

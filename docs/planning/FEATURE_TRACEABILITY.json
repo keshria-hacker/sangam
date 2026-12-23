@@ -5,8 +5,7 @@
   "priority": "P0",
   "observed_status": "Implemented",
   "evidence": [
-   "docs/planning/CODEX_PROGRESS.md: November 1 continuation",
-   "docs/planning/CODEX_PROGRESS.md: Opt-in workspace restoration follow-up"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "Chat opens by default. An opted-in workspace selection takes precedence on authenticated startup.",
@@ -104,7 +103,7 @@
    "mainfiles/frontend/js/features/chat/autoscroll.js",
    "mainfiles/frontend/js/features/chat/chat.js",
    "tests/e2e/verify_workspace_tabs.py",
-   "docs/planning/CODEX_PROGRESS.md: November 1 continuation"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "Mounted tabs retain drafts and tool state. Each Chat workspace restores the reading position and draft of a reopened conversation independently.",
@@ -159,14 +158,7 @@
   "priority": "P0",
   "observed_status": "Implemented",
   "evidence": [
-   "docs/planning/CODEX_PROGRESS.md: Document isolation and close protection follow-up",
-   "docs/planning/CODEX_PROGRESS.md: Create navigation race and document history follow-up",
-   "docs/planning/CODEX_PROGRESS.md: Save ownership across documents follow-up",
-   "docs/planning/CODEX_PROGRESS.md: Continuous pass on graph caching, run outcomes, and conversation drafts",
-   "docs/planning/CODEX_PROGRESS.md: Mixed split view and workspace draft protection",
-   "docs/planning/CODEX_PROGRESS.md: November 16 continuation",
-   "docs/planning/CODEX_PROGRESS.md: December 3 SG-0009/SG-0010 remaining acceptance",
-   "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "Chat, Documents, Notebooks, Knowledge and Projects expose unsaved status. Verified workspaces also include Research, Automations, Workflows, Engineering, Diagrams, Design, Image, Voice, Media jobs, Media Studio, Study, Library, Compare, Files, Dev & QA and Settings editors including device pairing. Security allowlist, run and scope-check inputs now also mark the workspace draft. 2026-12-05 P0 cluster A audit (RESUME.md 'December 5 P0 cluster A acceptance'): every editable surface is now either draft-marked in Chromium or recorded as not-a-draft — the Chat import picker is dialog-scoped (a picked file shows its own dialog status and marks no tab draft; re-picking the on-disk file is cheap), Voice auto-speak and the TTS voice select are immediate-persist settings, the Documents editor uses document_drafts.js, the project plan editor reports through the parent markDraft callback, and search/filter inputs, transient send options, popover-scoped tune inputs, dialog-scoped sidebar forms, the settings import picker and the one-time setup credential entry hold no user-typed draft.",
@@ -199,14 +191,8 @@
   "priority": "P0",
   "observed_status": "Implemented",
   "evidence": [
-   "docs/planning/CODEX_PROGRESS.md: Document isolation and close protection follow-up",
-   "docs/planning/CODEX_PROGRESS.md: Create navigation race and document history follow-up",
-   "docs/planning/CODEX_PROGRESS.md: Save ownership across documents follow-up",
-   "docs/planning/CODEX_PROGRESS.md: Mixed split view and workspace draft protection",
-   "docs/planning/CODEX_PROGRESS.md: November 16 continuation",
+   "docs/planning/HANDOVER.md",
    "mainfiles/frontend/js/features/chat/message_view.js",
-   "docs/planning/CODEX_PROGRESS.md: December 3 SG-0009/SG-0010 remaining acceptance",
-   "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance",
    "tests/test_ui_polish2_cluster.py",
    "mainfiles/frontend/js/features/knowledge/knowledge.js",
    "mainfiles/frontend/js/features/teams/teams.js"
@@ -319,7 +305,7 @@
    "mainfiles/frontend/js/features/tabs/tabs.js",
    "mainfiles/frontend/js/features/tabs/features.js",
    "mainfiles/frontend/js/features/library/library.js",
-   "docs/planning/CODEX_PROGRESS.md: November 1 continuation"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "Tabs use stable workspace identities and accessible names for the workspace, pin, draft and split states. Closing from the strip or toolbar returns focus to the selected tab.",
@@ -357,7 +343,7 @@
    "mainfiles/frontend/js/features/tabs/tabs.js",
    "mainfiles/frontend/js/features/tabs/features.js",
    "mainfiles/frontend/js/features/library/library.js",
-   "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "Library and registered workspace tabs open real sections. Failed workspace loaders can retry within the current tab. 2026-12-05 P0 cluster A: the full FEATURES registry (23 feature tabs across Work/Create/Knowledge/Settings/Library) was swept in Chromium — every tab button is enabled and every body renders functional content (a failed loader renders an in-tab error plus a Retry button, never a dead tab) — alongside the four Library tabs and the main Chat tab.",
@@ -429,8 +415,7 @@
   "priority": "P0",
   "observed_status": "Implemented",
   "evidence": [
-   "docs/planning/CODEX_PROGRESS.md: November 1 continuation",
-   "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "One consistent app shell: the collapsible sidebar (width/collapse persist, keyboard + pointer + mobile behaviour verified by verify_sidebar_layout), the compact top bar (mobile topbar + tab strip) present with the same controls on Chat and on every open tool tab, and tab switching that preserves mounted bodies — proven in Chromium 2026-12-05 (verify_app_shell_tabs_topbar, Chat + Media + Files tabs).",
@@ -448,8 +433,7 @@
   "priority": "P0",
   "observed_status": "Implemented",
   "evidence": [
-   "docs/planning/CODEX_PROGRESS.md: Navigation cleanup follow-up",
-   "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "Removed redundant Home navigation; retain overview via palette. 2026-12-05 P0 cluster A duplicate-destination audit: every destination reachable from more than one place has a distinct purpose (sidebar = primary navigation, command palette = keyboard command access, '+' picker = tab opener; destination pages and feature tabs share one renderer; sidebar, palette and deep links share one tab ownership in tabs.js) or was removed; a single view has exactly one primary action per form (one Send per composer instance, Send/Stop toggle; one Create per Studio/Media form) — proven in Chromium (verify_no_duplicate_nav_destinations).",
@@ -557,7 +541,7 @@
   "evidence": [
    "mainfiles/frontend/css/style.css",
    "tests/e2e/verify_app_smoke.py",
-   "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "Premium ink/paper black, white and gray visual language with restrained accents. 2026-12-05 P0 cluster A: the computed background/text of the page, sidebar, top bar and chat surfaces equal the ink/paper tokens in light AND dark themes; the single accent colours only primary actions and selected states (selected = an accent tint), never body text; no saturated colour outside the accent / semantic status / diagram-content / syntax-highlight allowlist (enforced by tests/test_design_tokens.py).",
@@ -611,7 +595,7 @@
   "evidence": [
    "mainfiles/frontend/css/style.css",
    "tests/e2e/verify_app_smoke.py",
-   "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "Common design tokens and concrete empty or error states exist. 2026-12-05 P0 cluster A: semantic tokens now exist for all six categories in both themes and are enforced by tests/test_design_tokens.py; colour is fully token-derived (ad-hoc UI literals replaced with tokens, the remainder an explicit justified allowlist); font-family is fully token-derived (var(--font-*) or inherit, except the icon font); radius 6px/8px replaced with --radius-xs/--radius-sm. Still open: the de-facto type scale (font-size literals 10-24px) and literal spacing (padding/gap/margin px) are not yet token scales — they need design decisions, not mechanical mapping. 2026-12-06 (P0 leftovers batch, D-P0X-1–D-P0X-4): the type and spacing scales are now defined and migrated. Type: role-named tokens --text-micro 9px, --text-label 10px, --text-xs 11px, --text-meta 12px, --text-sm 13px, --text-body 14px, --text-base 15px, --text-title 17px, --text-heading 20px, --text-display 24px, --text-hero 32px, plus fluid --text-prose / --text-prose-h1…h6 holding the unchanged clamps; half-pixel literals rounded (14.5→14, 13.5→13, 28→32, 25→24, 22→20, 18→17, 16→17, 8→9); em font-sizes stay literal by design (relative-to-parent). Spacing: 2px grid --space-px 1px + --space-N = N×2px (1–16, 18, 20, 24), which redefines --space-1/2/3 from 4/8/12px to 2/4/6px (11 prior usages moved to --space-2/4/6); odd values round half-up (±1px); negatives via calc(var(--space-N) * -1). All font-size literals and literal padding/gap/margin values in style.css and inline JS styles are migrated; guard tests fail on any new literal outside the token definitions. No physical screen-reader pass is claimed.",
@@ -630,8 +614,7 @@
   "priority": "P0",
   "observed_status": "Implemented",
   "evidence": [
-   "docs/planning/CODEX_PROGRESS.md: November 1 continuation",
-   "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "Chat and Projects remain reachable at narrow widths and at 200% zoom. Split view collapses to one active pane while retaining the other draft. Design stacks the editor and preview in narrow panes, with keyboard scrolling at fixed device widths. 2026-12-05 P0 cluster A: at 768px and 390px the shell plus Media, Files, Research and Library tabs show their primary action with no page-level horizontal overflow, primary controls meet the WCAG 2.2 AA 24px target size, and a touch tap switches tabs (verify_responsive_workspace_sweep); 200% zoom already verified for Chat, Projects, Library, Research, Analytics, the Runs centre, Settings and Knowledge.",
@@ -661,11 +644,7 @@
    "mainfiles/frontend/js/features/knowledge/knowledge.js",
    "mainfiles/frontend/js/features/runs/runs.js",
    "mainfiles/frontend/js/features/chat/autoscroll.js",
-   "docs/planning/CODEX_PROGRESS.md: December 3 SG-0033 media-job announcements",
-   "docs/planning/CODEX_PROGRESS.md: December 3 SG-0033 settings dialog, reduced motion and Design Studio announcements",
-   "docs/planning/CODEX_PROGRESS.md: December 3 SG-0086/SG-0033 Knowledge graph keyboard access",
-   "docs/planning/CODEX_PROGRESS.md: December 3 SG-0033 Runs-centre poll announcements",
-   "docs/planning/CODEX_PROGRESS.md: December 3 SG-0033 chat autoscroll reduced motion",
+   "docs/planning/HANDOVER.md",
    "mainfiles/frontend/css/style.css"
   ],
   "dependencies": [],
@@ -694,7 +673,7 @@
   "evidence": [
    "mainfiles/frontend/css/style.css",
    "tests/e2e/verify_app_smoke.py",
-   "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "Common design tokens support visible loading and error states. Projects loads details independently of source options and supports retry. Chat History distinguishes loading, failure and empty results, while keeping confirmed results through refresh failures. Design reports unavailable preview files and keeps the last loaded preview available during retry. 2026-12-05 P0 cluster A: a per-workspace states matrix is recorded (all 23 feature tabs + Chat + Library tabs; empty, loading, failed, no-results, offline/disconnected) with each cell verified, not-applicable, or code-present; the previously unverified cells closed are Library empty + no-results and Files offline/disconnected (verify_library_empty_and_no_results, verify_files_offline_state); the global disconnected state is proven by the model-picker 'Backend connection failed' check. Per-workspace browser verification of every state cell is not exhaustive — states render from shared patterns proven across 10+ workspaces.",
@@ -2172,7 +2151,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "THIRD_PARTY_CREDITS.md",
-   "docs/planning/CODEX_PROGRESS.md",
+   "docs/planning/HANDOVER.md",
    "mainfiles/backend/skills/provenance.py",
    "mainfiles/backend/api_routes/skills_v2_routes.py",
    "mainfiles/frontend/js/features/library/library.js",
@@ -2232,7 +2211,7 @@
   "priority": "P0",
   "observed_status": "Implemented",
   "evidence": [
-   "docs/planning/CODEX_PROGRESS.md",
+   "docs/planning/HANDOVER.md",
    "docs/planning/REFERENCE_INVENTORY.json"
   ],
   "dependencies": [],
@@ -2251,7 +2230,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "docs/planning/REFERENCE_INVENTORY.json",
-   "docs/planning/CODEX_PROGRESS.md",
+   "docs/planning/HANDOVER.md",
    "scripts/check_reference_inventory.py",
    "tests/test_cluster_d_records.py"
   ],
@@ -2270,7 +2249,7 @@
   "priority": "P0",
   "observed_status": "Implemented",
   "evidence": [
-   "integration-program/SANGAM_MASTER_INTEGRATION_REPORT.md",
+   "docs/planning/HANDOVER.md",
    "docs/planning/FEATURE_TRACEABILITY.json",
    "docs/planning/COMPARISON_MATRIX.md"
   ],
@@ -2289,8 +2268,7 @@
   "priority": "P0",
   "observed_status": "Implemented",
   "evidence": [
-   "integration-program/SANGAM_MASTER_INTEGRATION_REPORT.md",
-   "docs/planning/CODEX_PROGRESS.md",
+   "docs/planning/HANDOVER.md",
    "docs/planning/REFERENCE_ASSESSMENT.md"
   ],
   "dependencies": [],
@@ -2388,7 +2366,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "AGENTS.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "The audited continuation preserves Sangam branding and uses inspected local skills and pinned libraries. It added no reference project assets.",
@@ -2405,7 +2383,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "AGENTS.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "The audited continuation preserves Sangam branding and uses inspected local skills and pinned libraries. It added no reference project assets.",
@@ -2443,7 +2421,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "AGENTS.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "The audited continuation preserves Sangam branding and uses inspected local skills and pinned libraries. It added no reference project assets.",
@@ -2460,8 +2438,8 @@
   "priority": "P0",
   "observed_status": "Implemented",
   "evidence": [
-   "docs/planning/RESUME.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/CURRENT_STATE.md",
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "Current work uses the existing integration branch and records upstream divergence in the handoff.",
@@ -2478,7 +2456,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "AGENTS.md",
-   "docs/planning/RESUME.md"
+   "docs/planning/CURRENT_STATE.md"
   ],
   "dependencies": [],
   "decision": "Continuation starts by inspecting tracked changes and preserving both the index and working files.",
@@ -2495,8 +2473,8 @@
   "observed_status": "Implemented",
   "evidence": [
    "AGENTS.md",
-   "docs/planning/RESUME.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/CURRENT_STATE.md",
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "The integration branch records feature and bug-fix commits with scoped diffs and test evidence. The earlier working-history checkpoint and its integration merge remain in Git.",
@@ -2523,8 +2501,8 @@
   "priority": "P0",
   "observed_status": "Implemented",
   "evidence": [
-   "docs/planning/RESUME.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/CURRENT_STATE.md",
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "No force push, reset, history rewrite or branch switch occurred in the audited sessions.",
@@ -2557,9 +2535,7 @@
   "priority": "P0",
   "observed_status": "Implemented",
   "evidence": [
-   "integration-program/SANGAM_MASTER_INTEGRATION_REPORT.md",
-   "docs/planning/CODEX_PROGRESS.md",
-   "integration-program/SANGAM_INTEGRATION_REPORT_2026-12-05.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "A fresh integration report exists (integration-program/SANGAM_INTEGRATION_REPORT_2026-12-05.md, 2026-12-05). The 11 deleted prior report paths + architecture-diagram.html (deleted in 8d2f4ee, 2026-10-24) are recoverable from git history (verified — every path reads at 8d2f4ee^) and are retained as recoverable history, not restored as live files (master report: do not restore without understanding the user's reorganization; content superseded by the analysed research set + master report); retrievability enforced by tests/test_cluster_d_records.py. All surviving historical reports retained and listed in the fresh report.",
@@ -2598,7 +2574,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "ARCHITECTURE.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "The audited changes use existing module boundaries and keep provider changes scoped to tested contracts.",
@@ -2615,7 +2591,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "ARCHITECTURE.md",
-   "docs/planning/CODEX_PROGRESS.md",
+   "docs/planning/HANDOVER.md",
    "docs/planning/DUPLICATION_AUDIT.md",
    "scripts/audit_duplication.py"
   ],
@@ -2635,7 +2611,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "ARCHITECTURE.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "The audited changes use existing module boundaries and keep provider changes scoped to tested contracts.",
@@ -2674,8 +2650,8 @@
   "priority": "P0",
   "observed_status": "Implemented",
   "evidence": [
-   "docs/planning/CODEX_PROGRESS.md",
-   "docs/planning/RESUME.md"
+   "docs/planning/HANDOVER.md",
+   "docs/planning/CURRENT_STATE.md"
   ],
   "dependencies": [],
   "decision": "The checkpoint records passed, skipped and limited-snapshot coverage. Focused browser and backend runs follow code changes.",
@@ -2693,7 +2669,7 @@
   "evidence": [
    "CHANGELOG.md",
    "README.md",
-   "docs/planning/CODEX_PROGRESS.md",
+   "docs/planning/HANDOVER.md",
    "ARCHITECTURE.md"
   ],
   "dependencies": [],
@@ -2710,7 +2686,7 @@
   "priority": "P0",
   "observed_status": "Implemented",
   "evidence": [
-   "docs/planning/CODEX_PROGRESS.md",
+   "docs/planning/HANDOVER.md",
    "ARCHITECTURE.md",
    "docs/planning/ROLLBACK_PLAN.md",
    "scripts/rehearse_provider_keys_rollback.py"
@@ -2731,7 +2707,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "ARCHITECTURE.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "The audited changes use existing module boundaries and keep provider changes scoped to tested contracts.",
@@ -3191,7 +3167,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "scripts/benchmark_chat_history.py",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "The benchmark exercises the registered API routes with generated conversations and source evidence. The 25,000-message streaming case passed under an isolated Ubuntu 512 MiB process address-space limit with two allocator arenas. Buffered client parsing, physical lower-memory hardware and larger browser cases remain open. [2026-12-06 programme close-out re-audit, D-CLOSE-3] The benchmark was re-run at HEAD under the documented 512 MiB address-space cap (MALLOC_ARENA_MAX=2, single-thread BLAS/OpenMP, proxy env stripped): streaming 25,000 messages with sources passed (p50 1,185.3 ms, p95 1,413.8 ms, 26.9 MB, max ASGI chunk 66,760 bytes, peak RSS 320.2 MiB, test-results/close-159-streaming-25k.log); buffered 10,000 messages with sources + 200 conversations passed on re-run (p50 466.9 ms, p95 473.2 ms, 10.7 MB, peak RSS 362.8 MiB, test-results/close-159-buffered-10k-r2.log) after a first attempt failed with a server-side MemoryError in stream_history — non-deterministic address-space pressure at the cap, no code changed between attempts, so buffered-path headroom is thin and run-to-run variable. Buffered 25,000 with sources FAILS with MemoryError in client-side JSON parsing of the buffered response (peak RSS 370.3 MiB, test-results/close-159-buffered-25k.log): the buffered path fits at 10k/512 MiB and 25k/768 MiB, not 25k/512 MiB; the production route streams in 64 KiB chunks server-side, which is the mitigation the streaming result measures. BLOCKED: (a) an actual physical low-memory computer — none in this environment; (b) larger browser cases — rendering a 25,000-message transcript in a browser on a low-memory machine. The 512 MiB process cap is the controlled stand-in for a lower-memory computer for the API-route benchmark: it directly constrains the process's memory budget and peak RSS was measured, not assumed.",
@@ -3285,8 +3261,8 @@
   "priority": "P1",
   "observed_status": "Implemented",
   "evidence": [
-   "docs/planning/CODEX_PROGRESS.md",
-   "docs/planning/RESUME.md"
+   "docs/planning/HANDOVER.md",
+   "docs/planning/CURRENT_STATE.md"
   ],
   "dependencies": [],
   "decision": "The handoff and persistent checkpoint record verified changes and unresolved gaps.",
@@ -10886,8 +10862,8 @@
   "priority": "P1",
   "observed_status": "Implemented",
   "evidence": [
-   "docs/planning/CODEX_PROGRESS.md",
-   "docs/planning/RESUME.md"
+   "docs/planning/HANDOVER.md",
+   "docs/planning/CURRENT_STATE.md"
   ],
   "dependencies": [],
   "decision": "Persistent notes record verified checks, skips and scope limitations.",
@@ -10921,7 +10897,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "ARCHITECTURE.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "Architecture documentation and filenames identify application responsibilities and major flows.",
@@ -11090,8 +11066,8 @@
   "priority": "P1",
   "observed_status": "Implemented",
   "evidence": [
-   "docs/planning/CODEX_PROGRESS.md",
-   "docs/planning/RESUME.md"
+   "docs/planning/HANDOVER.md",
+   "docs/planning/CURRENT_STATE.md"
   ],
   "dependencies": [],
   "decision": "Persistent notes record verified checks, skips and scope limitations.",
@@ -11108,7 +11084,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "ARCHITECTURE.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "Architecture documentation and filenames identify application responsibilities and major flows.",
@@ -11176,7 +11152,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "AGENTS.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "The audited continuation uses existing dependencies, staged feature changes, preserved provider contracts and recorded local checks.",
@@ -11193,7 +11169,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "AGENTS.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "The audited continuation uses existing dependencies, staged feature changes, preserved provider contracts and recorded local checks.",
@@ -11238,7 +11214,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "AGENTS.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "The audited continuation uses existing dependencies, staged feature changes, preserved provider contracts and recorded local checks.",
@@ -11255,7 +11231,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "AGENTS.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "The audited continuation uses existing dependencies, staged feature changes, preserved provider contracts and recorded local checks.",
@@ -11272,7 +11248,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "docs/planning/FEATURE_TRACEABILITY.json",
-   "docs/planning/RESUME.md",
+   "docs/planning/CURRENT_STATE.md",
    "docs/planning/FEATURE_INVENTORY.md",
    "docs/planning/ACCEPTANCE_TEST_COVERAGE.md",
    "docs/planning/FINAL_IMPLEMENTATION_REPORT.md"
@@ -11293,7 +11269,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "docs/planning/FEATURE_TRACEABILITY.json",
-   "docs/planning/RESUME.md",
+   "docs/planning/CURRENT_STATE.md",
    "docs/planning/FEATURE_INVENTORY.md",
    "docs/planning/ACCEPTANCE_TEST_COVERAGE.md"
   ],
@@ -11313,7 +11289,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "AGENTS.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "The audited continuation uses existing dependencies, staged feature changes, preserved provider contracts and recorded local checks.",
@@ -11330,7 +11306,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "AGENTS.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "The audited continuation uses existing dependencies, staged feature changes, preserved provider contracts and recorded local checks.",
@@ -11347,7 +11323,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "AGENTS.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "The audited continuation uses existing dependencies, staged feature changes, preserved provider contracts and recorded local checks.",
@@ -11364,7 +11340,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "AGENTS.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "The audited continuation uses existing dependencies, staged feature changes, preserved provider contracts and recorded local checks.",
@@ -11381,7 +11357,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "AGENTS.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "The audited continuation uses existing dependencies, staged feature changes, preserved provider contracts and recorded local checks.",
@@ -11398,7 +11374,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "AGENTS.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "The audited continuation uses existing dependencies, staged feature changes, preserved provider contracts and recorded local checks.",
@@ -11415,7 +11391,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "AGENTS.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "The audited continuation uses existing dependencies, staged feature changes, preserved provider contracts and recorded local checks.",
@@ -11432,7 +11408,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "AGENTS.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "The audited continuation uses existing dependencies, staged feature changes, preserved provider contracts and recorded local checks.",
@@ -11449,7 +11425,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "AGENTS.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "The audited continuation uses existing dependencies, staged feature changes, preserved provider contracts and recorded local checks.",
@@ -11466,7 +11442,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "AGENTS.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "The audited continuation uses existing dependencies, staged feature changes, preserved provider contracts and recorded local checks.",
@@ -11483,7 +11459,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "AGENTS.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "The audited continuation uses existing dependencies, staged feature changes, preserved provider contracts and recorded local checks.",
@@ -11500,7 +11476,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "AGENTS.md",
-   "docs/planning/CODEX_PROGRESS.md"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "The audited continuation uses existing dependencies, staged feature changes, preserved provider contracts and recorded local checks.",
@@ -11517,7 +11493,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "docs/planning/FEATURE_TRACEABILITY.json",
-   "docs/planning/RESUME.md",
+   "docs/planning/CURRENT_STATE.md",
    "docs/planning/FINAL_IMPLEMENTATION_REPORT.md"
   ],
   "dependencies": [],
@@ -11804,7 +11780,7 @@
    "mainfiles/frontend/js/features/workflows/workflows.js",
    "tests/test_workflow_task_controls.py",
    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
-   "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "D-WF-1/D-WF-3: a run executes in the background (202) and persists node results + output after every node, so live status is readable from any surface via GET /workflows/{id}/runs/{run_id} and GET /api/workflow-runs; the Workflows tab polls a running run every 2 s and auto-refreshes the runs list.",
@@ -11828,7 +11804,7 @@
    "mainfiles/frontend/js/features/workflows/workflows.js",
    "tests/test_workflow_task_controls.py",
    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
-   "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "D-WF-4: pause/cancel take effect at the next node boundary via in-process flags and keep completed outputs; resume reuses the checkpoint's succeeded nodes; redirect is resume with an input_patch for the remaining nodes. Endpoints POST .../runs/{run_id}/pause, .../cancel, .../resume, .../redirect (202).",
@@ -11852,7 +11828,7 @@
    "mainfiles/frontend/js/features/workflows/workflows.js",
    "tests/test_workflow_task_controls.py",
    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
-   "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "D-WF-3/D-WF-5: node results + outputs persist incrementally in the DB after every node, so state survives a restart; on startup, runs left running are marked interrupted with the checkpoint preserved, and interrupted runs resume via the same resume endpoint.",
@@ -11875,7 +11851,7 @@
    "mainfiles/frontend/js/features/workflows/workflows.js",
    "tests/test_workflow_task_controls.py",
    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
-   "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "D-WF-2: POST /workflows/{id}/run, replay and resume return 202 and execute via Starlette BackgroundTasks (the media-job pattern); webhook runs stay synchronous because external callers need the result.",
@@ -11901,7 +11877,7 @@
    "tests/test_permission_matrix.py",
    "tests/test_workflow_task_controls.py",
    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
-   "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "D-WF-9: PERMISSION_MATRIX tiers every registered built-in tool — ask for mutating/irreversible tools (write_file, edit_file, run_bash, execute_code, generate_image), allow for read-only/pure-compute tools, deny reserved to the blacklist — and RiskPolicy.evaluate enforces it; the matrix is pinned by a drift test against the tool registry.",
@@ -11928,7 +11904,7 @@
    "tests/test_permission_matrix.py",
    "tests/test_workflow_task_controls.py",
    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
-   "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "D-WF-9: stored per-tool choices (ask / allow_always / deny_always) in tool_permissions with GET/PUT /api/permissions/tools; allow once is the per-call approval decision, not a stored choice. Precedence: blacklist deny > deny_always > allow_always > ask > whitelist > policy default; a stored allow never skips a blacklist denial.",
@@ -11952,7 +11928,7 @@
    "mainfiles/frontend/js/features/workflows/workflows.js",
    "tests/test_workflow_task_controls.py",
    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
-   "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "D-WF-6: WorkflowRunEvent records every lifecycle transition and human decision (started, paused, resumed, cancelled, redirected, awaiting_input, interrupted, succeeded, failed) with actor + timestamp, readable via GET .../runs/{run_id}/events; per-node outcomes live in node_results_json.",
@@ -11975,7 +11951,7 @@
    "mainfiles/frontend/js/features/workflows/workflows.js",
    "tests/test_workflow_task_controls.py",
    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
-   "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "D-WF-7: the human_input node already produced awaiting_input; it is now visible via ?status=awaiting_input on GET /api/workflow-runs and run detail blocked {node_id, prompt}, and resume accepts only the needed human_input values.",
@@ -12016,7 +11992,7 @@
    "mainfiles/frontend/js/features/workflows/workflows.js",
    "tests/test_workflow_task_controls.py",
    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
-   "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "D-WF-4: resume reuses the checkpoint's succeeded nodes (call-count proof: a 4 s slow node executes exactly once across pause/resume), so a failed, paused or interrupted run recovers without re-executing completed steps.",
@@ -12056,7 +12032,7 @@
    "mainfiles/frontend/js/features/workflows/workflows.js",
    "tests/test_workflow_task_controls.py",
    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
-   "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
+   "docs/planning/HANDOVER.md"
   ],
   "dependencies": [],
   "decision": "D-WF-8: run detail carries a derived summary (total/completed/failed/skipped/awaiting_input/pending + blocked), computed from node results + definition and never stored separately; the Workflows tab renders it per run.",

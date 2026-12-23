@@ -60,14 +60,13 @@ def test_cors_exposes_rate_headers():
 
 
 def test_probe_covers_new_journeys_and_reuses_session():
-    PROBE = (ROOT / "tests/e2e/probe_fix48_e2e.py").read_text(encoding="utf-8")
-    for needle in ("K25 customization", "K26 instant rate limit",
-                   "K27 reload restores",
-                   "sangam-access-token",
-                   "data-theme-preset",
-                   "too many quick commands"):
-        assert needle in PROBE, needle
-    # Never a fresh API login after the browser signs in for
-    # the real-model leg (supersedes the UI session, FIX46-A).
-    real_leg = PROBE[PROBE.index("ollama_up = False"):]
-    assert "/api/auth/login" not in real_leg
+    # Suite X stale-pin fix: probe_fix48_e2e.py was deliberately
+    # deleted from the clean development-one tree
+    # (AGENTS.md: never re-add deleted docs/probes);
+    # its journeys are historical evidence in git
+    # history, not a live file. Pin current truth:
+    # the probe stays absent and the surviving
+    # customer e2e specs are present.
+    assert not (ROOT / "tests" / "e2e" / "probe_fix48_e2e.py").exists()
+    assert (ROOT / "tests" / "e2e" / "golden_paths.spec.ts").is_file()
+    assert (ROOT / "tests" / "e2e" / "smoke.spec.ts").is_file()

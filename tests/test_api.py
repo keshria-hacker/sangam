@@ -449,15 +449,22 @@ class WebSearchEndpointTests(unittest.IsolatedAsyncioTestCase):
             MagicMock(title="Test", url="http://test.com", snippet="Test snippet")
         ]
 
+        from types import SimpleNamespace
+
         from backend.api import get_websearch
         from fastapi import HTTPException
 
+        # SB-08: the route checks the account opt-out, so a
+        # direct call must pass db + user like FastAPI does.
+        user = SimpleNamespace(id="websearch-test-user")
         with self.assertRaises(HTTPException) as stale:
-            await get_websearch("fixture query", 5, expected_search_provider="duckduckgo")
+            await get_websearch("fixture query", 5, expected_search_provider="duckduckgo",
+                                db=self.session, current_user=user)
         self.assertEqual(stale.exception.status_code, 409)
         mock_web_search.assert_not_awaited()
 
-        result = await get_websearch("fixture query", 5, expected_search_provider="brave")
+        result = await get_websearch("fixture query", 5, expected_search_provider="brave",
+                                     db=self.session, current_user=user)
         self.assertEqual(result["provider"], "brave")
         self.assertEqual(result["results"], [{"title": "Test", "url": "http://test.com", "snippet": "Test snippet"}])
         mock_web_search.assert_awaited_once_with("fixture query", max_results=5, provider="brave")

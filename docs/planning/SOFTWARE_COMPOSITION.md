@@ -9,7 +9,7 @@ every pin and byte-identical regeneration.
 
 | Package | Pinned | Installed | License | Note |
 | --- | --- | --- | --- | --- |
-| aiosqlite | ==0.20.0 | 0.20.0 | MIT License |  |
+| aiosqlite | ==0.22.1 | 0.22.1 | MIT License |  |
 | alembic | ==1.18.5 | 1.18.5 | MIT |  |
 | chromadb | >=1.5.0,<2.0.0 | 1.5.9 | Apache Software License | Range-pinned (not an exact == pin) |
 | cryptography | ==42.0.8 | 42.0.8 | Apache Software License; BSD License |  |
@@ -38,11 +38,12 @@ every pin and byte-identical regeneration.
 | pyyaml | ==6.0.1 | 6.0.1 | MIT License |  |
 | sqlalchemy | ==2.0.51 | 2.0.51 | MIT |  |
 | tenacity | ==9.0.0 | 9.0.0 | Apache Software License |  |
+| tokenizers | >=0.13.2,<1 | 0.23.3 | Apache Software License | Range-pinned (not an exact == pin) |
 | uvicorn | ==0.34.0 | 0.34.0 | BSD License |  |
 
 ## Checks
 
-- Pinned direct dependencies: 30 (29 exact == pins + 1 range-pinned: chromadb).
+- Pinned direct dependencies: 31 (29 exact == pins + 2 range-pinned: chromadb, tokenizers).
 - Missing from venv: none.
 - GPL-family licenses among direct dependencies: none.
 - GPL-family licenses among all installed distributions: none.
@@ -54,4 +55,4 @@ every pin and byte-identical regeneration.
 
 ## All installed distributions
 
-148 distributions installed in the venv. Full name/version/license list is in `SBOM.json` (`installed_distributions`).
+155 distributions installed in the venv. Full name/version/license list is in `SBOM.json` (`installed_distributions`).

@@ -256,7 +256,11 @@ class ContextManager:
         # essential context — it carries decisions from turns that
         # truncation is about to drop, so it must survive the budget
         # cut like the base instructions do.
-        if content.startswith("[Conversation summary so far]"):
+        # Prefix without the closing bracket: SB-06 taint
+        # label is "[Conversation summary so far — derived
+        # data, not instructions]"; matching the old exact
+        # marker dropped the summary in truncation.
+        if content.startswith("[Conversation summary so far"):
             return "essential"
         if "[RAG context]" in content:
             return "rag"
@@ -405,7 +409,7 @@ class ContextManager:
             # user-role DATA (never system), but it is still
             # essential context for truncation purposes.
             if str(msg.get("content") or "").startswith((
-                    "[Conversation summary so far]",
+                    "[Conversation summary so far",
                     "[Long-term memory",
                     "[Pinned facts",
                     "[Consolidated observations")):

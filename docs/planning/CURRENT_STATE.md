@@ -11,14 +11,14 @@ the same commit as any state change. History lives in
 
 - **`development-one` — the working branch.** All new work
   starts and lands here (via short-lived lane branches merged
-  `--no-ff`). Candidate HEAD before this docs change:
-  `d2ab71ff6` (tree `08a96d439`). Any merge changes the HEAD,
+  `--no-ff`). Merge lane 13 merged `packet0/suitefix-x`
+  `eb8f4f8b9` into `c159b53b8`. Any merge changes the HEAD,
   so the gate restarts at §1 on the exact merged HEAD.
 - **`development` — full history + clean code, local only.**
-  At `c1e352812`: 4,160 commits, parents
-  `integration/full-program` `a8b734eb6` + `development-one`
-  `d2ab71ff6`, and its tree is exactly the `development-one`
-  tree (`08a96d439`). It exists so no history is ever lost.
+  Before merge lane 13 it was at `2fdc18f1c` (4,163 commits,
+  tree `dc436a87c`, exactly the then `development-one` tree);
+  merge lane 13 appends one commit whose tree is exactly the
+  new `development-one` tree. It exists so no history is lost.
   **After every `development-one` merge, update it the same
   way:** create one new commit with
   `git commit-tree <new development-one tree> -p <previous development> -p <new development-one>`,
@@ -71,8 +71,9 @@ Done and merged into `development-one` — do not re-fix:
   service-worker version handshake + reload banner; boot
   watchdog (plain error + Reload, never a white hang).
 - **Secret scrub complete:** `scripts/preowner_gate_check.py`
-  rescan = **0** secret-shaped matches (2,861 files at
-  `d2ab71ff6`). Scrub again before any ZIP the owner pushes.
+  rescan = **0** secret-shaped matches (2,863 files scanned
+  at merge lane 13). Scrub again before any ZIP the owner
+  pushes.
 - **Known failures fixed:** the 5 pre-existing failures
   (Lane Z) and the 2 `test_p51b114_f` failures (Lane Z2, from
   `085ad2cf5`) are fixed truthfully and re-verified. No
@@ -92,7 +93,10 @@ suite sections X/Y owed, §4 frozen proof owed at that time
 
 ## Exact next step
 
-1. On the exact current `development-one` HEAD, run the §8
+1. Dedicated lint lane next: `test_lint_tests_zero` remains
+   red honestly — ruff 988 errors over `tests/` (112 in
+   a-m scope, 876 outside). Fix for real; do not weaken it.
+2. On the exact current `development-one` HEAD, run the §8
    full suite (unit + white-box + black-box + usability +
    cosmetic + end-to-end; checklist
    [packet0/PREOWNER_GATE.md](packet0/PREOWNER_GATE.md)).
@@ -100,12 +104,12 @@ suite sections X/Y owed, §4 frozen proof owed at that time
    runner output only, keep the X/Y known-failure ledger with
    a delta against the R2 ledger, and label any stitched run
    "reconciled" — never as one green full run.
-2. Re-gate from §1 on that exact HEAD (identity stamp first;
+3. Re-gate from §1 on that exact HEAD (identity stamp first;
    evidence from an older HEAD does not carry over).
-3. **KF-08 (WAL backup) is blocked awaiting the owner's yes**
+4. **KF-08 (WAL backup) is blocked awaiting the owner's yes**
    for the `sangam-kf08` worktree (`packet0/wal-backup`).
    Tell him plainly, once; keep unblocked work running.
-4. Owner Windows proof (§11) only after the gate passes on
+5. Owner Windows proof (§11) only after the gate passes on
    the exact candidate — one simple line at a time.
 
 Then, in order: TRUST-KERNEL-1, beginner joins / Hindi floor,
@@ -129,8 +133,8 @@ full backup, automation trust.
   measured 2026-12-23, repo gzip-walk). The budget is never
   raised to pass.
 - 1,623 tracked test files at the merge-lane-6 measure;
-  1,624 `tests/test_*.py` / 3,053 tracked files at
-  `d2ab71ff6`. Version 1.0.0.
+  1,624 `tests/test_*.py` / 3,055 tracked files at merge
+  lane 13. Version 1.0.0.
 
 ## Gates that stand until the owner overrides them
 
@@ -167,6 +171,16 @@ full backup, automation trust.
   real service-worker update cycle, mobile quality/latency.
 - No single green full-suite run exists yet — that is the
   exact next step above. Never claim perfect/zero defects.
+- Suite X ledger (89 failures at `bf49e04f2`): rerun on
+  `c159b53b8` was 85 failed / 4 passed; suitefix-x
+  (`eb8f4f8b9`, merged merge lane 13) fixed 84 (stale pins
+  to current truth, safety floor/born-off/plain-message
+  drift, 3 genuine bugs:
+  summary truncation, resume-fit message, missing
+  Alembic revision `sb08share1a2`). Sole remaining, still
+  red: `test_lint_tests_zero` — ruff 988 errors over
+  tests/ (112 a-m, 876 outside); dedicated lint lane next.
+  Suite Y ledger still owed.
 
 ## How to test
 

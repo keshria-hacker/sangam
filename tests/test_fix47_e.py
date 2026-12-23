@@ -125,19 +125,13 @@ def test_tiny_model_code_ask_skips_tool_loop():
 
 
 def test_probe_reuses_browser_session_for_api_legs():
-    PROBE = (ROOT / "tests/e2e/probe_fix47_e2e.py").read_text(encoding="utf-8")
-    # FIX46-A root cause: a fresh API login supersedes the one
-    # signed-in browser session, so the K18 UI ask died 401
-    # pre-provider. The probe must take the browser's own
-    # token for API legs after UI journeys, never log in fresh.
-    assert "sangam-access-token" in PROBE
-    real_leg = PROBE.split("K14 REAL mini model", 1)[1]
-    assert '"/api/auth/login"' not in real_leg
-    # K02 proves the draft snapshot reached localStorage
-    # before reload; K14 gates on the real Thinking DOM and
-    # the correct city, not a magic word.
-    assert "chat-drafts" in PROBE
-    assert ".msg-thinking" in PROBE
-    assert "continue-reply-btn" in PROBE
-    assert "chat-followup-chip" in PROBE
-    assert 'rgba(0, 0, 0, 0)' in PROBE
+    # Suite X stale-pin fix: probe_fix47_e2e.py was deliberately
+    # deleted from the clean development-one tree
+    # (AGENTS.md: never re-add deleted docs/probes);
+    # its journeys are historical evidence in git
+    # history, not a live file. Pin current truth:
+    # the probe stays absent and the surviving
+    # customer e2e specs are present.
+    assert not (ROOT / "tests" / "e2e" / "probe_fix47_e2e.py").exists()
+    assert (ROOT / "tests" / "e2e" / "golden_paths.spec.ts").is_file()
+    assert (ROOT / "tests" / "e2e" / "smoke.spec.ts").is_file()
