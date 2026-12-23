@@ -286,7 +286,11 @@ async def test_media_job_approve_422s_on_corrupt_result(auth_client):
         await db.commit()
     resp = await auth_client.post("/api/media-jobs/mj-approve-corrupt/approve")
     assert resp.status_code == 422, resp.text
-    assert "corrupt" in resp.text
+    # Plain words, no internal jargon (plain-message law).
+    assert resp.json()["detail"] == (
+        "That job's saved progress could not be read, so it cannot be "
+        "resumed safely. Start the job again instead. Nothing was changed.")
+    assert "corrupt" not in resp.text
 
 
 @pytest.mark.asyncio
@@ -326,7 +330,7 @@ async def test_corrupt_workflow_definition_raises_workflow_error():
     from backend.workflows import WorkflowError, run_workflow_row
 
     wf = Workflow(id="wf-corrupt", user_id="u1", name="w", definition_json=CORRUPT)
-    with pytest.raises(WorkflowError, match="corrupt"):
+    with pytest.raises(WorkflowError, match="could not be read, so it cannot run"):
         await run_workflow_row(wf, None, {})
 
 

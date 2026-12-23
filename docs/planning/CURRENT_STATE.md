@@ -204,6 +204,28 @@ full backup, automation trust.
   `test_lint_tests_zero` (ruff 988 over tests/); the lint
   lane (`packet0/lint-zero` `85a6f8793`, merged merge
   lane 14) drives it to 0 — see Exact next step 1.
+- Suite Y fix lane Y2 (`packet0/suitefix-y2` from
+  `858e66e79`; files `test_[q-s]*` of the Suite Y ledger,
+  23 entries = 16 failed + 7 errors at `bf49e04f2`):
+  rerun isolated on current HEAD was 15 failed / 1 passed /
+  7 errors (skills output-type already green; the 7 ref4
+  Playwright errors were a too-long Chromium socket path
+  from the scratch dir, not the app — short scratch fixes
+  the launch). All 23 now pass: 7 plain-message pins to
+  current plain sentences with raw internals asserted
+  absent, 2 born-off fixtures enabling their own workflow
+  explicitly, stale pins (routes 1284→1287, create-hub
+  heading class, SBOM 30→31 pins = 29 exact + chromadb/
+  tokenizers range, research query stem strips the
+  trailing `?`), and 1 genuine bug fixed in code —
+  `GET /runs/live` snapshotted `browser_running` before
+  its awaited disk reads but read the cancel flag after,
+  so a finishing driver reported running with
+  `browser_cancel_requested=False` after an accepted
+  cancel; both flags are now snapshotted together.
+  Final isolated run: 25 passed (23 q–s + lint-zero +
+  first-load 454,969/455,000 B gz, unchanged; no frontend
+  change). Other Y lanes (n–p, t–z) still owed.
 - **Y-scope known failures (recorded merge lane 14, still
   red, not fixed or weakened in this merge; pre-existing
   at `36225a78b`):** (1) 2 stale docs pins —

@@ -447,7 +447,9 @@ def test_library_capability_rows_are_read_only(page):
         "Settings → Features"
     memory = page.locator(".sg-card", has_text="capability:memory")
     assert "Always on" in memory.text_content()
-    assert "Not toggleable" in memory.text_content()
+    # Plain words now: "Always available", not "Not toggleable".
+    assert "Always available" in memory.text_content()
+    assert "Not toggleable" not in memory.text_content()
     assert memory.locator("[data-lib-features-link]").count() == 0
     # The link opens Settings at the Features section.
     voice.locator("[data-lib-features-link]").click()
