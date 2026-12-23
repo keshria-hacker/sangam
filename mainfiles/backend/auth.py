@@ -337,6 +337,7 @@ async def get_current_user(
             .where(AuthSession.token_hash == token_hash, AuthSession.expires_at > datetime.now(UTC))
         )
         if user is not None:
+            request.state.auth_kind = "session"
             return user
 
     # P7-2 personal API token: Authorization header only (never the
@@ -391,6 +392,7 @@ async def get_current_user(
         await _touch_last_used(db, pat)
         if pat_user is None:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="That Sangam key could not be recognised. Check the key, or create a new one in Settings → Security → Your Sangam key.")
+        request.state.auth_kind = "pat"
         return pat_user
 
     # Batch 6 LAN pairing: device-token fallback. This deliberately does
@@ -442,9 +444,23 @@ async def get_current_user(
             lan_on = False
     if not lan_on:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="lan_disabled")
+    # SB-01 paired-device scope: a paired phone is not the owner
+    # session. It must not mint credentials (a paired token minting
+    # a non-expiring PAT would survive device revocation), change
+    # account security, administer devices, or plant blanket
+    # approvals. Ordinary use and one-time approval decisions stay.
+    from .effect_kernel import paired_device_allows
+
+    if not paired_device_allows(request.method, request.url.path):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="A paired phone cannot change security settings "
+                   "or create access keys. Do that on your signed-in "
+                   "computer.")
     await _touch_last_used(db, device)
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Your session has expired. Please sign in again.")
+    request.state.auth_kind = "paired_device"
     return user
 
 

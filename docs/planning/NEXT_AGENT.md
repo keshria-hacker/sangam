@@ -56,10 +56,16 @@ proof is the owner's laptop only. Never claim perfect/zero
 defects; owner retest is the real proof.
 
 ## Future work (in order)
-1. SAFE-0 Batch 1, then Batch 2 (registry rows PROG-SAFE0-B1-01…09,
-   B2-01…05 in REQUIREMENT_REGISTRY.json) (effect-based safety kill
-   list in STEP0_TK1_DEFINITIONS.md), PRE-OWNER-GATE on the
-   exact candidate, then owner Windows proof.
+1. SAFE-0 Batch 1 remainder, then Batch 2 (registry rows
+   PROG-SAFE0-B1-01…09, B2-01…05 in REQUIREMENT_REGISTRY.json;
+   effect-based safety kill list in STEP0_TK1_DEFINITIONS.md),
+   PRE-OWNER-GATE on the exact candidate, then owner Windows
+   proof. SB-01 slice landed 2026-12-23 (merged from
+   `step0/sb01-kernel`: effect kernel, never-Always floor,
+   default-off, send-effect ack, restore quarantine, disabled
+   run-trigger webhook, paired-device credential scope, scheduler
+   truth, settings-PUT omission) — remaining Batch 1/2 items are
+   listed in CURRENT_STATE.md; do not re-fix SB-01.
 2. TRUST-KERNEL-1, beginner joins / Hindi floor, full backup,
    automation trust. (Registry recount done 2026-12-23, see
    State; it blocked only number-quoting.) Requirements first, then reproduce,

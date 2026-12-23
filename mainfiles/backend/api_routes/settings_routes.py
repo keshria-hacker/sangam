@@ -250,6 +250,13 @@ async def put_user_settings(payload: SettingsIn, request: Request,
                 for key in INTERNAL_SETTINGS_KEYS:
                     if key in stored and key not in merged:
                         merged[key] = stored[key]
+                # SB-01 stale-window law: omitting a safety key in
+                # a full-blob save must not silently reset/reactivate
+                # it, whoever the caller is. An explicit value is
+                # still the owner's choice; absence carries stored.
+                for key in _PAT_SENSITIVE_SETTINGS:
+                    if key in stored and key not in merged:
+                        merged[key] = stored[key]
         from ..account_security import request_is_pat
 
         if request_is_pat(request):

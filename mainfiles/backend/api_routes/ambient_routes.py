@@ -232,6 +232,16 @@ async def approve_always(approval_id: str,
             status_code=422,
             detail=f"Always-allow is not available for {row.tool!r}; "
                    "decide this one on its own.")
+    # SB-01 never-Always floor: a delete/publish/spend/send call
+    # can be approved once, never blanket-approved.
+    from ..effect_kernel import classify_tool_effect
+
+    if classify_tool_effect(row.tool) is not None:
+        raise HTTPException(
+            status_code=422,
+            detail="This tool can delete, publish, spend or send, "
+                   "so it always asks. Approve this one call "
+                   "instead of always allowing it.")
     # P21-AUTO-AGENT: claim the durable row before waking the run
     # (exactly-once); a lost race is a 409, not a silent overwrite.
     if not await transition_approval_row(

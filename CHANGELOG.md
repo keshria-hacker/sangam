@@ -15,6 +15,20 @@
   20 feasible-with-work, 3 blocked-flagged, 4 not-feasible),
   script-counted with integrity tests; 122-entry recount
   `678308502` independently verified (15/84/5/7/5/6, 117 unique).
+- SB-01 (SAFE-0 Batch 1 slice): effect/approval kernel
+  (`backend/effect_kernel.py`). Delete/publish/spend/send always
+  ask — blanket allow_always/automatic no longer cover them in the
+  agent policy or chat gate, and cannot be stored for floor tools.
+  Workflows/automations are born switched off; arming a workflow
+  with send steps needs an acknowledgement bound to the exact
+  server-computed send effects; version restore quarantines
+  (switched off). Disabled run-trigger public webhook no longer
+  fires (owner fire stays explicit) and honours Idempotency-Key
+  claim-before-effect. Paired devices cannot mint PATs or change
+  security/device/blanket-approval settings. Workflow/automation
+  payloads carry scheduler truth (`scheduler_enabled`,
+  `effectively_enabled`). Settings PUT omission no longer resets
+  safety keys. Remaining SAFE-0 items: see CURRENT_STATE.md.
 - Corrected model attribution for instant commands and the no-model setup
   message. The workflow canvas now shows the saved version immediately.
   Constrained the tokenizer dependency to restore local memory indexing.

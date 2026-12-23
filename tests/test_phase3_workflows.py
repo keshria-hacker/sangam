@@ -158,7 +158,8 @@ def test_workflows_api_end_to_end(tmp_path, monkeypatch):
     for node in ({"id": [], "type": "text"}, {"id": "x", "type": ["text"]}, {"id": "x", "type": "text", "config": []}):
         invalid = client.post("/api/workflows/preview", json={"definition": {"nodes": [node]}}, headers=h)
         assert invalid.status_code == 422
-    r = client.post("/api/workflows", json=_WORKFLOW, headers=h)
+    # SB-01: workflows are born off; enable explicitly for webhook.
+    r = client.post("/api/workflows", json={**_WORKFLOW, "enabled": True}, headers=h)
     assert r.status_code == 201, r.text
     wf = r.json()
     assert wf["webhook_token"] and wf["webhook_url"]

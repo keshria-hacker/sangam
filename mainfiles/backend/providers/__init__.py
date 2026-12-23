@@ -821,9 +821,14 @@ async def _chat_approval(tool_call, *, db, user_id) -> bool:
         # anyway let one Allow click override the user's stored
         # "never" for a delete/publish/spend tool.
         return False
-    if choice == "allow_always" and not sensitive_setting:
+    # SB-01 never-Always floor: delete/publish/spend/send ask for
+    # this exact call even with a stored allow_always.
+    from backend.effect_kernel import is_never_always
+
+    floor = is_never_always(tool_call.name, tool_call.arguments)
+    if choice == "allow_always" and not sensitive_setting and not floor:
         return True
-    if not gated and choice != "ask":
+    if not gated and not floor and choice != "ask":
         return True
     import os
 
