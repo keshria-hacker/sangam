@@ -133,6 +133,15 @@ defects; owner retest is the real proof.
    load on the merge-lane-6 tree 454,969 B gz (31 B headroom).
    Do not re-fix; owner phone
    copy proof + real update-cycle handshake check remain.
+   Lane Z (`packet0/known-failures` from `b9dbb7bba`): the 5
+   known pre-existing failures (batch4 notebook context-mode,
+   fix5 http-error redaction, p1 no-email/payment marker,
+   batch5 tool-budget, skills workflow-node message) are
+   fixed truthfully — stale tests updated to the intentional
+   plain-word/plain-message/defensive-marker behaviour, p1
+   strengthened with an AST integration gate; no production
+   code changed. Do not re-fix; the PRE-OWNER-GATE runs on
+   the exact merged candidate including this fix.
 2. TRUST-KERNEL-1, beginner joins / Hindi floor, full backup,
    automation trust. (Registry recount done 2026-12-23, see
    State; it blocked only number-quoting.) Requirements first, then reproduce,

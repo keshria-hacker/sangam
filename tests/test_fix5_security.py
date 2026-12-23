@@ -418,13 +418,21 @@ def test_scrub_cli_and_query_shapes():
 
 
 def test_http_error_body_detail_is_redacted():
-    from backend.contracts import http_error_body
+    from backend.contracts import http_error_body, plain_http_message
 
     body = http_error_body(
         502, "provider said sg_pat_SyntheticToken123456 failed",
         correlation_id="c1")
     assert "SyntheticToken" not in json.dumps(body)
-    assert "[REDACTED]" in body["detail"]
+    # Stronger than the old "[REDACTED] rides in the sentence"
+    # shape: P51B122-A treats a redaction marker in a raw detail
+    # as jargon and replaces the whole provider text with the
+    # plain status sentence (pinned in test_p51b122_a), so
+    # neither the secret nor the provider's wording survives.
+    assert "sg_pat_" not in json.dumps(body)
+    assert "provider said" not in body["detail"]
+    assert "[REDACTED]" not in body["detail"]
+    assert body["detail"] == plain_http_message(502)
     assert body["detail"] == body["error"]["message"]
 
     body = http_error_body(503, {
@@ -435,3 +443,6 @@ def test_http_error_body_detail_is_redacted():
     assert "Synthetic" not in json.dumps(body)
     assert body["detail"]["code"] == "file_cleanup_pending"
     assert body["detail"]["unvalidated"][0]["id"] == "f1"
+    # Structured dict details keep the redaction marker (the
+    # reader needs the shape); only the human message goes plain.
+    assert "[REDACTED]" in body["detail"]["unvalidated"][0]["why"]

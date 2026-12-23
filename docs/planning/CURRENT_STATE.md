@@ -795,6 +795,40 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   README-human + swarm-h docs): 23 passed. §8 full suite, §4
   frozen/Windows and owner proof remain owed. No gate-pass or
   perfect claim.
+- **Lane Z known-failures fix (2026-12-23, branch
+  `packet0/known-failures` from `b9dbb7bba`, no push/ZIP).**
+  The 5 known pre-existing failures above are fixed truthfully;
+  no production code was wrong — each test asserted a shape
+  later intentional work had replaced, and each now asserts
+  the true, stronger behaviour. (1) batch4 notebook
+  `context_mode`: "everything" is the P51B114-F plain word for
+  "full" (create path pinned in `test_p51b114_f`), so the test
+  pins alias→full, unknown "sometimes"→422, restore summary.
+  (2) fix5 http-error redaction: P51B122-A replaces a raw
+  detail containing a redaction marker with the plain status
+  sentence, so neither secret nor provider wording survives;
+  structured dict details still keep `[REDACTED]`. (3) p1
+  no-email/payment marker: the 7 extra markers are defensive
+  secret-scrub/name patterns and shell-guardrail detection,
+  classified in the test, plus a new AST gate pinning every
+  real mail/payment import/def/call to the sanctioned three
+  (notify_channels, email_inbox, email draft send) so a real
+  integration in a defensive file still fails. (4) batch5
+  tool-budget: the tool still never executes; the stop step
+  is the exact plain limit sentence, not "budget" jargon.
+  (5) skills workflow-node: exact plain "whole number"
+  error, node failed, downstream skipped. Tests (isolated
+  runner, unique workspace scratch): the 5 fixed tests
+  5 passed; neighbours accounted in split runs (540 s runner cap
+  under parallel load; no failure dots in timed-out
+  runs, tails rerun): fix5+p1+p51b122+docs-drift
+  29 passed; batch5+skills-cluster 49 passed;
+  batch4 13 passed; p51b114-f 1 passed + 2
+  pre-existing failures outside this lane's five
+  (shared-link plain message, batch-113 docs hash
+  pin), untouched here. PRE-OWNER-GATE
+  still has not run; it runs on the exact merged candidate
+  including this fix, then owner Windows proof.
 - **Read next:** `AGENTS.md` (flow/rules), `HANDOVER.md`,
   `NEXT_AGENT.md`, `STEP0_TK1_DEFINITIONS.md`,
   `REQUIREMENT_REGISTRY.md`, `ARCHITECTURE.md`, `DESIGN.md`, `requirements/README.md`,
