@@ -4355,3 +4355,11 @@ cache check, so showing unchanged content works. Activity rows remain visible
 when expanded. A cancelled or failed recording releases its one-shot response
 handler to keep later dictation in the composer. WebView2 discovery escapes
 installation roots before applying a wildcard only to the version directory.
+
+## Local processing
+
+Instant replies carry an explicit marker because the selected model can
+change and never handles these commands. Workflow version labels use the
+successful save response after the canvas ownership check. Both Chroma
+and the local MiniLM path depend on the truncation API missing in
+tokenizers 1.0.0. The long-document regression compares both token streams.

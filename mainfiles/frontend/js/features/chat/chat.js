@@ -3527,7 +3527,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             clearSentDraft();
             const userMsg = { role: 'user', content: text,
               created_at: new Date().toISOString() };
-            const replyMsg = { role: 'assistant',
+            const replyMsg = { role: 'assistant', instant: true,
               content: `${done.message}\n\n— Instant command, `
                 + 'no model used.',
               created_at: new Date().toISOString() };

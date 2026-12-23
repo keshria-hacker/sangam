@@ -507,7 +507,7 @@ export async function renderDoctor(bodyEl, { focusRecheck = false, embedded = fa
         detail: `${online.length} online${local.length ? `, ${local.length} local` : ''}: ${[...online, ...local].slice(0, 8).map((p) => p.label || p.id).join(', ')}${online.length + local.length > 8 ? `, and ${online.length + local.length - 8} more` : ''}` });
     } else {
       checks.push({ name: 'AI models', status: 'warn',
-        detail: 'No model connected yet. Chat needs a key or a local model; everything else still works.',
+        detail: 'No model connected yet. Quick commands work in chat. For AI replies, connect a provider or start a local model.',
         fix: { label: 'Open Settings', settings: true } });
     }
   } catch {

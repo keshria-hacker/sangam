@@ -1,6 +1,6 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-22. Update this file in the same commit as any
+Updated 2026-12-23. Update this file in the same commit as any
 state change; every other document links here instead of copying
 batch history.
 
@@ -15,7 +15,7 @@ batch history.
   733 (`FEATURE_TRACEABILITY.json`). Partials: SG-0095 (by
   re-decision), SG-0184 + SG-0189 (live-provider runs owed),
   SG-0676 (live real-time voice engine owed). Wake word not shipped.
-- **Version:** 1.0.0. First-load pin 452,953 / 455,000 B gz.
+- **Version:** 1.0.0. First-load pin 453,013 / 455,000 B gz.
 - **Shape:** 1,354 `/api` routes, 111 route modules, 199 frontend
   JS, 1,608 tracked `tests/test_*.py` files, 122 given projects/links recorded
   in `ALL_GIVEN_LINKS.md` (93/122 partially or fully inside Sangam,
@@ -62,6 +62,20 @@ batch history.
   tests. Full execution and real Windows proof remain outstanding.
   Chromium measured 154.5 ms before and 48.9 ms after for the same
   420 schema searches, excluding page rendering.
+- **Customer retest.** Chromium at 1366 × 860, real isolated backend,
+  fresh account, no model and cached MiniLM. The combined journey passed
+  welcome and password correction (E1/E2), instant calculation and Calendar
+  (E6-S1), failed-send draft recovery and Settings search (SG-0035),
+  document history, Word export and reopening (E8-S1), and the manual
+  workflow template (E12-S1). Two steps completed. Save advanced the
+  version immediately. A rejected cycle left version 2 intact. No page
+  errors or horizontal overflow at the tested checkpoints. Cold startup
+  included a MiniLM download and a template test timeout. The cached
+  retest does not settle cold-start speed.
+  Separately, at 390 × 844 with touch emulation, an instant sum credited
+  Sangam while a real SmolLM2 reply showed model activity (same temporary
+  adapter as above). 76 focused tests passed including MiniLM retrieval.
+  These are selected criteria, not complete story or release sign-off.
 - **Next step.** Reconcile archive-dependent tests against live behavior. Run
   remaining sections and verify the frozen Windows build, installer, real
   microphone and phone pairing on hardware before any delivery claim.

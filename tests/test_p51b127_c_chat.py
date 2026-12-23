@@ -116,3 +116,19 @@ def test_chat_recovery_queue_and_keyboard(width, height):
         assert page.evaluate("!!document.activeElement.closest('.msg-actions')")
         assert not action.evaluate('(btn) => btn === document.activeElement')
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+
+
+def test_instant_answer_never_credits_selected_model():
+    with shell(390, 844) as page:
+        mount(page)
+        page.route('**/voice/instant-command', lambda route: route.fulfill(
+            json={'handled': True, 'command': 'calculate', 'message': '220'}))
+        page.locator('#messageInput').fill('increase 200 by 10 percent')
+        page.locator('#sendBtn').click()
+        answer = page.locator('#messages .msg.assistant').last
+        answer.wait_for()
+        assert '220' in answer.inner_text()
+        assert 'no model used' in answer.inner_text()
+        assert answer.locator('.msg-author').inner_text() == 'Sangam'
+        assert 'Message from Sangam' in answer.get_attribute('aria-label')
+        assert answer.locator('.msg-provider-tag').count() == 0

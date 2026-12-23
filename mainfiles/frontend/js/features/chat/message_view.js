@@ -2325,7 +2325,8 @@ function buildMessageNode(msg, {
   }
 
   // Assistant message
-  const model = msg.model
+  // Local commands bypass the selected model, even when one is available.
+  const model = msg.instant ? { name: 'Sangam' } : msg.model
     ? resolveMessageModel?.(msg.model) || { name: msg.model, provider: msg.model.split('::')[0] }
     : getSelectedModel();
   const info = getProviderInfo(model);
@@ -2416,7 +2417,7 @@ function buildMessageNode(msg, {
   const metaHtml = repeatMeta && getSetting('showMessageTimes') !== true ? ''
     : `<div class="msg-meta">${repeatMeta ? '' : `
         <span class="msg-author" data-test-id="msg-author">${escapeHtml(model?.name || msg.model || "Assistant")}</span>
-        ${(model?.name || msg.model || '').toLowerCase().includes(info.label.toLowerCase()) ? '' : `<span class="msg-provider-tag" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))">${escapeHtml(info.label)}</span>`}`}
+        ${msg.instant || (model?.name || msg.model || '').toLowerCase().includes(info.label.toLowerCase()) ? '' : `<span class="msg-provider-tag" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))">${escapeHtml(info.label)}</span>`}`}
         <span class="msg-time">${formatTime(msg.created_at)}</span>
         ${Number.isFinite(msg.response_time) ? `<span class="msg-response-time">${msg.response_time.toFixed(1)}s</span>` : ""}
       </div>`;

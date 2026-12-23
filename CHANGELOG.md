@@ -1,5 +1,9 @@
 # Sangam changelog
 
+- Corrected model attribution for instant commands and the no-model setup
+  message. The workflow canvas now shows the saved version immediately.
+  Constrained the tokenizer dependency to restore local memory indexing.
+
 - Made Windows test fixtures and file reads portable across path separators and default text encodings.
 - Reduced repeated work in Settings search and separated simultaneous test logs. Replaced archived report checks with current documentation and behavior tests.
 

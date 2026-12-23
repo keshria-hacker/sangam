@@ -43,6 +43,8 @@ Full capability map: [docs/ALL_IN_ONE_COVERAGE.md](docs/ALL_IN_ONE_COVERAGE.md)
 
 You need **Python 3.11–3.14** and a modern browser.
 No API key is needed to open Sangam or use the no-AI tools.
+Try `10 + 5` or `open calendar` in chat. Sangam handles these commands
+itself even when you have a model selected.
 When the source launcher detects Sangam already running, opening it again
 does not restart it or end a chat.
 

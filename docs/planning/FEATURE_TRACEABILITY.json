@@ -10788,6 +10788,7 @@
   "priority": "P1",
   "observed_status": "Implemented",
   "evidence": [
+   "tests/e2e/no_model_journey.py",
    "mainfiles/frontend/js/features/chat/chat.js",
    "tests/e2e/verify_app_smoke.py"
   ],
@@ -13771,6 +13772,7 @@
   "priority": "P1",
   "observed_status": "Implemented",
   "evidence": [
+   "tests/test_opt4_recall_rag.py",
    "mainfiles/backend/providers/ollama.py",
    "tests/test_providers.py"
   ],

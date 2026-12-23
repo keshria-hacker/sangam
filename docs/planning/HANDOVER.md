@@ -1,5 +1,9 @@
 # Sangam — complete handover
 
+Run `.venv-linux/bin/python tests/e2e/no_model_journey.py --port PORT`
+against a fresh disposable backend with no models. It creates a local
+account and saves test data. Keep real accounts and personal data separate.
+
 For the latest Linux checks and open failures see [CURRENT_STATE.md](CURRENT_STATE.md).
 Refinement only. Improve existing speed, reliability and usability without adding features.
 Do not reinitialize Git or push without a fresh instruction.

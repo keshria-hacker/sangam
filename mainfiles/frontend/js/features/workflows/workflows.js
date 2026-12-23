@@ -1556,7 +1556,7 @@ async function openCanvas(bodyEl, workflowId) {
       <div class="wf-canvas-head">
         <div class="wf-canvas-title">
           <strong>${escapeHtml(wf.name)}</strong>
-          <span class="settings-hint">Version ${wf.version || 1} · drag steps to move them; drag from a step's right dot onto another step to connect them. Arrow keys move a focused step.</span>
+          <span class="settings-hint"><span data-wf-version>Version ${escapeHtml(String(wf.version || 1))}</span> · drag steps to move them; drag from a step's right dot onto another step to connect them. Arrow keys move a focused step.</span>
         </div>
         <div class="wf-canvas-starts">
           <label>Starts <select id="wfCanvasTrigger" class="provider-key-input" aria-label="How this automation starts">
@@ -2275,6 +2275,7 @@ async function openCanvas(bodyEl, workflowId) {
         if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
         if (!ownsCanvas()) return;
         wf.version = data.version;
+        box.querySelector('[data-wf-version]').textContent = `Version ${wf.version}`;
         saved = submitted;
         syncDraft();
         showStatus(`Saved (v${data.version}).`);
