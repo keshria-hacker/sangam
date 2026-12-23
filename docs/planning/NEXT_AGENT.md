@@ -82,7 +82,15 @@ defects; owner retest is the real proof.
    SB-03 lane only — paired-device scope beyond credential
    mutations, settings stale-value CAS, dangerous defaults —
    blocked awaiting owner yes; do not merge/touch it without
-   that yes. Batch 2 untouched.
+   that yes. SB-07 slice (`step0/sb07-untrusted-defs`, owner-
+   approved 2026-12-23 20:38 IST): Batch 2 MCP/OpenAPI/skill
+   untrusted definitions — per-agent MCP policy gate, consent-KV
+   self-binding kill, MCP enable approval covering code/env/
+   download pinning + subprocess env scrub, OpenAPI default-off/
+   preview/effect-tier/chat gate/host confirmation, skill
+   import/install session-only/signed preview/exact-set/id-dest/
+   no-traversal — see CURRENT_STATE.md; do not re-fix SB-07.
+   Batch 2 remainder: memory, egress, share, sandbox honesty.
 2. TRUST-KERNEL-1, beginner joins / Hindi floor, full backup,
    automation trust. (Registry recount done 2026-12-23, see
    State; it blocked only number-quoting.) Requirements first, then reproduce,

@@ -78,6 +78,17 @@ def _patch_skill_roots(monkeypatch, tmp_path):
     return root
 
 
+
+def _install_skill(client, headers, src):
+    """SB-07 install flow: dry-run preview, then signed-token install."""
+    preview = client.post("/api/skills/install/dry-run",
+                          json={"source": str(src)}, headers=headers)
+    assert preview.status_code == 200, preview.text
+    return client.post("/api/skills/install", headers=headers, json={
+        "source": str(src),
+        "preview_token": preview.json()["preview_token"]})
+
+
 def _skill_source(tmp_path, name="sk-skill", script_body="print('hello-skill')\n",
                   dependencies=None):
     src = tmp_path / f"src-{name}"
@@ -159,7 +170,7 @@ def test_update_remove_round_trip(client, tmp_path, monkeypatch):
     root = _patch_skill_roots(monkeypatch, tmp_path)
     h = _auth_headers(client)
     src = _skill_source(tmp_path, "sk-roundtrip")
-    r = client.post("/api/skills/install", json={"source": str(src)}, headers=h)
+    r = _install_skill(client, h, src)
     assert r.status_code == 200, r.text
     assert r.json()["version"] == "1.0.0"
     (src / "scripts" / "run.py").write_text("print('v2')\n", encoding="utf-8")
@@ -198,7 +209,7 @@ def test_update_blocked_on_tampered_install(client, tmp_path, monkeypatch):
     root = _patch_skill_roots(monkeypatch, tmp_path)
     h = _auth_headers(client)
     src = _skill_source(tmp_path, "sk-tampered")
-    assert client.post("/api/skills/install", json={"source": str(src)}, headers=h).status_code == 200
+    assert _install_skill(client, h, src).status_code == 200
     (root / "sk-tampered" / "scripts" / "run.py").write_text(
         "print('tampered')\n", encoding="utf-8")
     r = client.post("/api/skills/sk-tampered/update",
@@ -213,7 +224,7 @@ def test_update_name_mismatch_is_409(client, tmp_path, monkeypatch):
     h = _auth_headers(client)
     src_a = _skill_source(tmp_path, "sk-a")
     src_b = _skill_source(tmp_path, "sk-b")
-    assert client.post("/api/skills/install", json={"source": str(src_a)}, headers=h).status_code == 200
+    assert _install_skill(client, h, src_a).status_code == 200
     r = client.post("/api/skills/sk-a/update",
                     json={"source": str(src_b), "version": "2.0.0"}, headers=h)
     assert r.status_code == 409, r.text
@@ -226,8 +237,8 @@ def test_remove_blocked_by_dependents_then_allowed(client, tmp_path, monkeypatch
     h = _auth_headers(client)
     src_base = _skill_source(tmp_path, "sk-base")
     src_dep = _skill_source(tmp_path, "sk-dep", dependencies=["sk-base"])
-    assert client.post("/api/skills/install", json={"source": str(src_base)}, headers=h).status_code == 200
-    assert client.post("/api/skills/install", json={"source": str(src_dep)}, headers=h).status_code == 200
+    assert _install_skill(client, h, src_base).status_code == 200
+    assert _install_skill(client, h, src_dep).status_code == 200
     r = client.delete("/api/skills/sk-base", headers=h)
     assert r.status_code == 409, r.text
     assert "sk-dep" in r.text
@@ -249,7 +260,7 @@ def test_update_invalidates_pending_run(client, tmp_path, monkeypatch):
     _patch_skill_roots(monkeypatch, tmp_path)
     h = _auth_headers(client)
     src = _skill_source(tmp_path, "sk-pending")
-    assert client.post("/api/skills/install", json={"source": str(src)}, headers=h).status_code == 200
+    assert _install_skill(client, h, src).status_code == 200
     r = client.post("/api/skills/sk-pending/run", json={"script": "run.py"}, headers=h)
     assert r.status_code == 202, r.text
     approval_id = r.json()["approval_id"]
@@ -721,7 +732,7 @@ def test_failed_script_run_leaves_state_intact_and_retry_succeeds(
     h = _auth_headers(client)
     src = _skill_source(tmp_path, "sk-recover",
                         script_body="import sys\nprint('boom-fail', file=sys.stderr)\nsys.exit(1)\n")
-    assert client.post("/api/skills/install", json={"source": str(src)}, headers=h).status_code == 200
+    assert _install_skill(client, h, src).status_code == 200
     import backend.skills.verify as verify_mod
     installed = verify_mod.USER_SKILLS_ROOT / "sk-recover"
     hash_before = compute_skill_hash(installed)
@@ -752,7 +763,7 @@ def test_failing_script_stderr_is_redacted(client, tmp_path, monkeypatch):
     h = _auth_headers(client)
     src = _skill_source(tmp_path, "sk-redact",
                         script_body="import sys\nprint('api_key=supersecretvalue123', file=sys.stderr)\nsys.exit(1)\n")
-    assert client.post("/api/skills/install", json={"source": str(src)}, headers=h).status_code == 200
+    assert _install_skill(client, h, src).status_code == 200
     r = _run_with_approval(client, h, "sk-redact")
     assert r.status_code == 200, r.text
     assert "supersecretvalue123" not in r.json()["stderr"]

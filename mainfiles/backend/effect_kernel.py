@@ -382,6 +382,18 @@ _PAIRED_DENIED_MUTATIONS = (
                r"reset-password|register)(/|$)"),
     re.compile(r"^/api/permissions/tools(/|$)"),
     re.compile(r"^/api/approvals/[^/]+/always$"),
+    # SB-07 untrusted definitions: a paired phone must not import,
+    # install or enable external tool definitions (skills, MCP
+    # servers, OpenAPI tool servers), bind MCP tools to an artifact
+    # (the binding is the consent record), or expose an agent as an
+    # MCP server. Those are owner-session decisions; the route-level
+    # session gate (preview_tokens.require_session) is the second
+    # lock on the same doors.
+    re.compile(r"^/api/skills/(install|import)(/|$)"),
+    re.compile(r"^/api/skills/[^/]+/update$"),
+    re.compile(r"^/api/mcp-servers(/|$)"),
+    re.compile(r"^/api/tools/openapi(/|$)"),
+    re.compile(r"^/api/artifacts/[^/]+/mcp/bindings$"),
 )
 
 

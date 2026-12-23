@@ -157,7 +157,10 @@ def test_mcp_initialize_negotiates_unknown_version(tmp_path, monkeypatch):
 def test_mcp_tools_call_executes_and_journals(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     h = _auth_headers(client)
-    agent = _make_agent(client, h)
+    # SB-07: execute_code is ask-tier under the default policy and
+    # an MCP tools/call now waits for owner approval; automatic
+    # (non-destructive tool) executes directly.
+    agent = _make_agent(client, h, approval_policy="automatic")
     aid = agent["id"]
 
     r = _mcp(client, aid, {"jsonrpc": "2.0", "id": 7, "method": "tools/call",

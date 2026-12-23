@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import Depends, HTTPException, Query
+from fastapi import Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import case, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -363,12 +363,19 @@ class BindingIn(BaseModel):
 
 @router.post("/artifacts/{artifact_id}/mcp/bindings", status_code=201)
 async def bind_artifact_mcp(artifact_id: str, payload: BindingIn,
+                            request: Request,
                             db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
     """Owner explicitly binds one MCP server tool to this artifact.
 
     Only bound tools can be called from the sandboxed artifact; the
-    binding is the consent record."""
+    binding is the consent record. SB-07: creating that consent is
+    session-only (a PAT / paired phone cannot self-bind), and the
+    generic artifact-KV surface cannot write the reserved
+    ``mcp:bindings`` key at all."""
+    from ..preview_tokens import require_session
+
+    require_session(request)
     artifact = await _owned_artifact(artifact_id, user.id, db)
     if payload.server not in _mcp_clients():
         raise HTTPException(

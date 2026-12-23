@@ -1196,28 +1196,60 @@ class ImportPreviewIn(BaseModel):
     ref: str = "main"
 
 
+def _curated_preview_digest(preview: dict) -> str:
+    from ..preview_tokens import digest_of
+
+    return digest_of({
+        k: preview.get(k) for k in
+        ("owner", "repo", "skill", "ref", "commit", "files",
+         "destination")})
+
+
 @router.post("/skills/import/preview")
-async def import_preview(payload: ImportPreviewIn, user: Any = Depends(get_current_user)):
+async def import_preview(payload: ImportPreviewIn, request: Request,
+                         user: Any = Depends(get_current_user)):
+    # SB-07 session-only + signed preview (see import_install).
+    from ..preview_tokens import mint_preview_token, require_session
     from ..skills.importer import preview_curated_import
 
+    require_session(request)
     try:
-        return await asyncio.to_thread(
+        preview = await asyncio.to_thread(
             preview_curated_import, payload.owner, payload.repo,
             payload.skill, payload.ref)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     except Exception as exc:
         raise HTTPException(502, f"Upstream fetch failed: {exc}") from exc
+    preview["preview_token"] = mint_preview_token(
+        kind="skill-import", user_id=user.id,
+        digest=_curated_preview_digest(preview))
+    return preview
 
 
 class ImportInstallIn(BaseModel):
     preview: dict[str, Any]
+    preview_token: str = Field(default="", max_length=4000)
 
 
 @router.post("/skills/import/install")
-async def import_install(payload: ImportInstallIn, user: Any = Depends(get_current_user)):
+async def import_install(payload: ImportInstallIn, request: Request,
+                         user: Any = Depends(get_current_user)):
+    # SB-07: the submitted preview is client-echoed and therefore
+    # untrusted on its own — install only under the signed,
+    # single-use token minted when this account previewed exactly
+    # this manifest, from a signed-in session.
+    from ..preview_tokens import redeem_preview_token, require_session
     from ..skills.importer import install_curated
 
+    require_session(request)
+    if not redeem_preview_token(
+            payload.preview_token, kind="skill-import",
+            user_id=user.id,
+            digest=_curated_preview_digest(payload.preview)):
+        raise HTTPException(
+            422, "Preview this skill first — the preview expired or "
+                 "does not match what would be installed.")
     try:
         return await asyncio.to_thread(install_curated, payload.preview)
     except ValueError as exc:

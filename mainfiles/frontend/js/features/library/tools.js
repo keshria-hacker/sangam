@@ -293,7 +293,28 @@ function wire(host, body) {
     submitBtn.disabled = true;
     let imported = false;
     try {
-      await apiPost('/tools/openapi/servers', payload);
+      // SB-07 preview + host confirmation: the spec is untrusted and
+      // can declare a different host than it was fetched from. Show
+      // the exact host, operations and effect tiers first; import
+      // only under the signed preview token, starting disabled.
+      const preview = await (await apiPost('/tools/openapi/preview', payload)).json();
+      const ops = preview.operations.slice(0, 20)
+        .map((op) => `${op.method} ${op.path} (${op.effect})`).join('\n');
+      const more = preview.operations.length > 20
+        ? `\n…and ${preview.operations.length - 20} more` : '';
+      const warn = preview.host_differs_from_spec
+        ? `\n\nWarning: the spec came from ${preview.spec_host} but calls will go to ${preview.host}.` : '';
+      const ok = await showConfirmDialog({
+        title: `Import tools from ${preview.host}?`,
+        message: `Calls${payload.auth_type && payload.auth_type !== 'none' ? ' and your auth secret' : ''} will go to ${preview.base_url}.\n\n${ops}${more}${warn}\n\nThe server and every operation start turned off — turn on only what you trust.`,
+        confirmLabel: 'Import (starts off)',
+      });
+      if (!ok) return;
+      await apiPost('/tools/openapi/servers', {
+        ...payload,
+        preview_token: preview.preview_token,
+        confirm_host: preview.host,
+      });
       imported = true;
       // The import form's job is done; do not restore its secret.
       formEl.dataset.edited = '';

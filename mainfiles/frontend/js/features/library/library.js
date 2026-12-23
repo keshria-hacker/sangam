@@ -1177,7 +1177,7 @@ function renderMcp(wrap, state) {
             <option value="stdio">Local command on this machine</option>
             <option value="http">Web address (https)</option>
           </select></label>
-        <label data-mcp-command-row>Command <input name="command" placeholder="npx -y @modelcontextprotocol/server-memory"></label>
+        <label data-mcp-command-row>Command <input name="command" placeholder="npx -y @modelcontextprotocol/server-memory@2.2.4"></label>
         <label data-mcp-url-row hidden>Address <input name="url" placeholder="https://example.com/mcp"></label>
         <p class="settings-hint">Local commands may only start with npx, uvx, python, python3 or node.
         Keys or tokens the server needs can be added after — they are stored encrypted and never shown back.</p>

@@ -26,6 +26,15 @@ What it is
   there is no new credential type and no anonymous access. A
   disabled agent (``mcp_enabled`` off) is indistinguishable from a
   missing one: 404, no run started.
+* SB-07 policy gate: ``tools/call`` evaluates the agent's own
+  ``approval_policy`` per call through ``RiskPolicy.evaluate``
+  (stored per-tool choice included) — the same gate the agent loop
+  uses, never a bypass around it. A deny refuses before any run; an
+  ask (ask-tier, always_ask, the never-Always floor, and any
+  destructive/confirm-tier tool, which asks per call even under
+  ``automatic``) waits on the owner's approval gate with a durable
+  approval row, and a timeout/denial executes nothing. A
+  ``read_only`` agent refuses every non-read-only tool outright.
 
 No model call happens here: ``tools/call`` invokes the named tool
 directly with the client's arguments. The agent's system prompt is
@@ -135,15 +144,91 @@ def _result_response(msg_id: Any, result: Any) -> dict:
     return {"jsonrpc": "2.0", "id": msg_id, "result": result}
 
 
+async def _policy_gate(db: Any, agent: Any, user_id: str,
+                       tool_name: str,
+                       arguments: dict) -> tuple[str | None, bool]:
+    """(refusal, needs_approval) for one MCP tools/call (SB-07).
+
+    Same evaluation the agent loop performs, plus two MCP-surface
+    laws: a read_only agent never runs a non-read-only tool, and a
+    destructive/confirm-tier tool asks per call even when the
+    policy (automatic / stored allow_always) would otherwise allow.
+    """
+    from .agent_runtime.tool_registry import default_registry  # noqa: PLC0415
+    from .permission_policy import DEFAULT_POLICY  # noqa: PLC0415
+
+    policy = str(getattr(agent, "approval_policy", None)
+                 or "default").strip().lower()
+    definition = default_registry.definition(tool_name)
+    if policy == "read_only":
+        if definition is None or not getattr(definition, "read_only", False):
+            return (f"Agent {agent.name!r} is read-only, so MCP tool "
+                    f"{tool_name!r} cannot run through it.", False)
+        policy = "default"
+    stored_choice = None
+    if db is not None and user_id:
+        try:
+            from .permission_policy import load_tool_choice  # noqa: PLC0415
+
+            stored_choice = await load_tool_choice(db, user_id, tool_name)
+        except Exception:  # noqa: BLE001 — degrade to matrix default
+            stored_choice = None
+    decision = DEFAULT_POLICY.evaluate(
+        tool_name, arguments, approval_policy=policy,
+        stored_choice=stored_choice)
+    if decision.decision == "deny":
+        return (decision.reason or
+                f"Tool {tool_name!r} is denied by policy.", False)
+    destructive = definition is not None and (
+        getattr(definition, "safety_level", "") == "destructive"
+        or getattr(definition, "requires_confirmation", False))
+    return None, decision.decision == "ask" or destructive
+
+
+async def _await_owner_approval(db: Any, user_id: str, tool_name: str,
+                                arguments: dict, *, run_id: Any,
+                                timeout: float) -> tuple[bool, str]:
+    """Wait on the owner's approval gate for one MCP tool call."""
+    from .code_agent import (  # noqa: PLC0415 — lazy: loop machinery
+        await_approval_gate,
+        create_approval_gate,
+    )
+    from .hooks import record_approval_row, transition_approval_row  # noqa: PLC0415
+
+    approval_id = f"appr-{uuid.uuid4().hex[:12]}"
+    gate = create_approval_gate(approval_id, owner_id=user_id)
+    if db is not None:
+        await record_approval_row(db, approval_id, tool_name, arguments,
+                                  run_id=run_id)
+    outcome = await await_approval_gate(
+        gate, approval_id, db=db, timeout=timeout,
+        timeout_reason="Approval timed out (not a refusal)")
+    if outcome["timed_out"]:
+        return False, (f"Approval needed: {tool_name} was not approved "
+                       "in time, so nothing ran. Approve it in Sangam "
+                       "and call again.")
+    if not outcome["decision"]:
+        reason = outcome.get("reason") or "denied by user"
+        if db is not None:
+            await transition_approval_row(db, approval_id, "denied", reason)
+        return False, f"Denied by user: {reason}"
+    if db is not None:
+        await transition_approval_row(db, approval_id, "approved")
+    return True, ""
+
+
 async def execute_mcp_tool(db: Any, agent: Any, user_id: str,  # noqa: PLR0913,PLR0917 — db + agent + user + tool + args + caller is the call's full identity; a params object would hide it
                            tool_name: str, arguments: dict,
-                           client_name: str = "mcp-client") -> dict:
+                           client_name: str = "mcp-client",
+                           approval_timeout: float = 120.0) -> dict:
     """Run one MCP tool call through the agent-run machinery.
 
     Returns ``{"ok": True, "result": <tool dict>, "run_id": ...}`` or
     ``{"ok": False, "error": <message>}``. A refused call (tool
-    outside the frozen contract) returns before any run starts — no
-    run record, no journal entry, no execution.
+    outside the frozen contract, policy deny, read-only agent)
+    returns before any run starts — no run record, no journal
+    entry, no execution. An ask-tier call waits for the owner's
+    approval; denial/timeout executes nothing.
     """
     from .agent_runtime.loop_core import LoopCore  # noqa: PLC0415 — lazy: keeps this module importable without the loop core
     from .agent_runtime.tool_registry import default_registry  # noqa: PLC0415 — lazy: same reason
@@ -162,11 +247,30 @@ async def execute_mcp_tool(db: Any, agent: Any, user_id: str,  # noqa: PLR0913,P
         # substitution, never an execution.
         return {"ok": False, "error": detail or
                 f"Tool {tool_name!r} is not offered by this agent."}
+    # SB-07 policy gate — evaluate this exact call under the agent's
+    # approval policy before anything runs. The MCP client is an
+    # external caller; mcp_enabled + the tool list are not a blanket
+    # approval for destructive or ask-tier effects.
+    refusal, needs_approval = await _policy_gate(
+        db, agent, user_id, tool_name, arguments)
+    if refusal is not None:
+        return {"ok": False, "error": refusal}
     tool_call_id = f"mcp-{uuid.uuid4().hex[:12]}"
     run_id = await begin_run(
         user_id=user_id, kind="agent-mcp",
         title=f"MCP ({client_name}) · {agent.name} · {tool_name}",
         model=getattr(agent, "model_id", None))
+    if needs_approval:
+        approved, why = await _await_owner_approval(
+            db, user_id, tool_name, arguments, run_id=run_id,
+            timeout=approval_timeout)
+        if not approved:
+            await close_run(run_id, user_id, RunOutcome(
+                status="error", error=why[:500],
+                steps=[{"kind": "tool_call", "content": tool_name,
+                        "tool_name": tool_name,
+                        "tool_args": dict(arguments)}]))
+            return {"ok": False, "error": why, "run_id": run_id}
     # P3-3 journal (exactly-once): claim before executing. A journal
     # failure degrades to unjournaled execution, never to a blocked
     # run — the journal is a safety net, not a gate (same rule as the
