@@ -1,5 +1,6 @@
 # Sangam changelog
 
+- Packet 0 recount: 122 given entries re-audited same-rubric at freeze HEAD `84258f4a9` (`docs/planning/packet0/GIVEN_122_RECOUNT.md`/`.json`, totals by `scripts/count_given_recount.py`, `tests/test_packet0_recount.py` 6 passed): 122 = have 15, partial 84, missing 5, flagged 7, not-required 5, unverified 6; 117 unique projects; nested #97 30 skills / #98 10 repos separate. Retired 93/18 figures stay retired.
 - Corrected model attribution for instant commands and the no-model setup
   message. The workflow canvas now shows the saved version immediately.
   Constrained the tokenizer dependency to restore local memory indexing.

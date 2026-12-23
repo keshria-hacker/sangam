@@ -36,8 +36,12 @@ and phone retest.
 ## State
 729 Implemented / 4 Partially / 0 Not implemented of 733;
 companion inventory 726 / 4 / 3 Not Verified. Same-rubric
-recount pending — earlier given-entry coverage figures are
-retired, do not quote them or a percent-complete.
+recount of the 122 given entries landed 2026-12-23 at freeze
+HEAD `84258f4a9` (`docs/planning/packet0/GIVEN_122_RECOUNT.md`):
+122 entries = have 15, partial 84, missing 5, flagged 7,
+not-required 5, unverified 6; 117 unique projects; nested
+#97/#98 separate. Earlier 93/18 figures stay retired; do not
+quote them or a percent-complete.
 Owner-confirmed:
 desktop app + chat working 2026-12-20, browser via `start.bat`
 runs perfectly 2026-12-21. Windows GUI/installer/Search/taskbar
@@ -49,8 +53,8 @@ defects; owner retest is the real proof.
    list in STEP0_TK1_DEFINITIONS.md), PRE-OWNER-GATE on the
    exact candidate, then owner Windows proof.
 2. TRUST-KERNEL-1, beginner joins / Hindi floor, full backup,
-   automation trust; registry recount in parallel (blocks
-   only number-quoting). Requirements first, then reproduce,
+   automation trust. (Registry recount done 2026-12-23, see
+   State; it blocked only number-quoting.) Requirements first, then reproduce,
    implement, unit + white-box + black-box + usability +
    cosmetic + end-to-end testing; frozen first-open before
    any ZIP claim.
