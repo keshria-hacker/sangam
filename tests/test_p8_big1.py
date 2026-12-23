@@ -79,7 +79,9 @@ def test_mcp_catalogue_add_approve_connect(tmp_path, monkeypatch):
     assert resp.status_code == 201, resp.text
     srv = resp.json()
     assert srv["enabled"] is False and srv["connected"] is False
-    assert srv["approval_target"].endswith("/tmp/docs")
+    assert "/tmp/docs" in srv["approval_target"]
+    assert "download:" in srv["approval_target"]
+    assert "(pinned)" in srv["approval_target"]
     assert connected == {}
 
     # Wrong approval text is refused; still nothing runs.
@@ -97,7 +99,7 @@ def test_mcp_catalogue_add_approve_connect(tmp_path, monkeypatch):
 
     # Editing what runs disables + disconnects until re-approved.
     upd = client.put(f"/api/mcp-servers/{srv['id']}", headers=h, json={
-        "command": ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/tmp/other"]})
+        "command": ["npx", "-y", "@modelcontextprotocol/server-filesystem@2.5.0", "/tmp/other"]})
     assert upd.status_code == 200, upd.text
     assert upd.json()["enabled"] is False and upd.json()["approved"] is False
     assert connected == {}

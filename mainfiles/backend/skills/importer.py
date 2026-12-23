@@ -36,6 +36,7 @@ from urllib.parse import quote
 from .scan import scan_skill_dir
 from .verify import (
     _write_lock,
+    dry_run_install,
     install_skill,
     read_lock,
     run_skill_checks,
@@ -151,6 +152,25 @@ def _materialize(files: dict[str, bytes], skill: str) -> Path:
     # on EVERY file (Windows-only bug).
     root = (tmp / skill).resolve()
     root.mkdir(parents=True, exist_ok=True)
+    # SB-07: validate every relative path up front — no absolute
+    # paths, no dot-segments, no backslash separators — before a
+    # single byte is written, and enforce the fetch caps here too
+    # (a fetcher must not be able to bypass them).
+    if len(files) > MAX_SKILL_FILES:
+        raise ValueError(f"Upstream skill has over {MAX_SKILL_FILES} files")
+    total = 0
+    for rel, data in files.items():
+        if not isinstance(rel, str) or not rel or rel.startswith(("/", "\\")) \
+                or "\\" in rel or any(part in ("", ".", "..")
+                                       for part in rel.split("/")):
+            raise ValueError(f"Upstream file path is not allowed: {rel!r}")
+        if not isinstance(data, (bytes, bytearray)):
+            raise ValueError(f"Upstream file is not bytes: {rel!r}")
+        if len(data) > MAX_SKILL_FILE_BYTES:
+            raise ValueError(f"Upstream file too large: {rel!r}")
+        total += len(data)
+        if total > MAX_SKILL_TOTAL_BYTES:
+            raise ValueError("Upstream skill is too large in total")
     for rel, data in files.items():
         target = root / rel
         resolved = target.resolve()
@@ -177,6 +197,12 @@ def preview_curated_import(owner: str, repo: str, skill: str, ref: str = "main",
                 for rel, data in sorted(files.items())]
     tmp = _materialize(files, skill)
     try:
+        # SB-07 id/destination: dry_run_install validates the
+        # frontmatter id as a plain slug (no traversal) and names
+        # the real destination — the preview must show where the
+        # skill will actually land, not assume it equals the
+        # upstream directory name.
+        dest_name = dry_run_install(tmp)["name"]
         scan = scan_skill_dir(tmp)
         checks = run_skill_checks(tmp)
     finally:
@@ -186,7 +212,8 @@ def preview_curated_import(owner: str, repo: str, skill: str, ref: str = "main",
         "owner": owner, "repo": repo, "skill": skill, "ref": ref,
         "commit": commit, "files": manifest, "file_count": len(manifest),
         "scan": scan, "checks": checks,
-        "destination": f"config/skills/{skill}",
+        "destination": f"config/skills/{dest_name}",
+        "dest_name": dest_name,
     }
 
 
@@ -210,14 +237,21 @@ def install_curated(preview: dict, fetcher: Fetcher | None = None) -> dict:
                          f"({commit} -> {fetched['commit']}); re-preview first")
     files = fetched.get("files") or {}
     expected = {f["path"]: f["sha256"] for f in preview.get("files", [])}
+    # SB-07 exact-set verification: the fetched set must be exactly
+    # the previewed set — an extra file added upstream after the
+    # preview must not install unpreviewed.
+    if set(files) != set(expected):
+        raise ValueError(
+            "Upstream file set changed since preview "
+            f"(previewed {sorted(expected)}, now {sorted(files)}); "
+            "re-preview first")
     for rel, sha in expected.items():
-        if rel not in files:
-            raise ValueError(f"Upstream file missing since preview: {rel}")
         if hashlib.sha256(files[rel]).hexdigest() != sha:
             raise ValueError(f"Upstream file changed since preview: {rel}")
     tmp = _materialize(files, skill)
     try:
-        result = install_skill(tmp, version=commit[:12] if len(commit) >= 12 else commit)
+        result = install_skill(tmp, version=commit[:12] if len(commit) >= 12 else commit,
+                               expected_files=preview.get("files", []))
     finally:
         import shutil
         shutil.rmtree(tmp.parent, ignore_errors=True)

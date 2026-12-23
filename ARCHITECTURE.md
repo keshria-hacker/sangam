@@ -2865,7 +2865,8 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | PATCH | `/api/settings/providers/{provider_id}/keys/{key_id}` | Yes | Edit one pool key: label/priority/enabled, replace its secret (Phase 7 P7-5) |
 | POST | `/api/settings/providers/{provider_id}/keys/{key_id}/reenable` | Yes | Manually re-enable a terminal/cooled/model-locked key (P7-5). |
 | GET | `/api/tools/openapi/servers` | Yes | List servers (Phase 7 P7-12) |
-| POST | `/api/tools/openapi/servers` | Yes | Import server (Phase 7 P7-12) |
+| POST | `/api/tools/openapi/preview` | Yes | Preview OpenAPI import: host, operations, effect tiers, signed token (SB-07) |
+| POST | `/api/tools/openapi/servers` | Yes | Import server, default-off, host-confirmed (Phase 7 P7-12, SB-07) |
 | DELETE | `/api/tools/openapi/servers/{server_id}` | Yes | Delete server (Phase 7 P7-12) |
 | PATCH | `/api/tools/openapi/servers/{server_id}` | Yes | Patch server (Phase 7 P7-12) |
 | POST | `/api/tools/openapi/servers/{server_id}/call` | Yes | Call server operation (Phase 7 P7-12) |

@@ -33,12 +33,32 @@ MAX_NODES = 1000
 
 _KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
 
+# SB-07 consent keys: server-owned records that live in the same KV
+# table but are NOT artifact state. ``mcp:bindings`` is the owner's
+# MCP-tool consent record for an artifact — artifact code (or any
+# generic KV caller) writing it directly would be self-supplied
+# consent, bypassing the session-only bind endpoint. The whole
+# ``mcp:`` prefix is reserved so future consent records inherit the
+# law. Generic KV routes must refuse to read/write/delete these
+# keys and must preserve them across a clear-all; only the bind
+# endpoint (conn2_routes) touches them, directly in the database.
+RESERVED_KEY_PREFIXES = ("mcp:",)
+
+
+def is_reserved_key(key: object) -> bool:
+    return isinstance(key, str) and key.lower().startswith(
+        RESERVED_KEY_PREFIXES)
+
 
 class KVValidationError(ValueError):
     """A key/value/cap violation, safe to show the caller verbatim."""
 
 
 def validate_key(key: object) -> str:
+    if is_reserved_key(key):
+        raise KVValidationError(
+            "that key is reserved for Sangam's own records and "
+            "cannot be used by an artifact")
     if not isinstance(key, str) or not _KEY.match(key):
         raise KVValidationError(
             "key must be 1-128 characters: letters, digits and . _ : / - , "

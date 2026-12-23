@@ -459,8 +459,20 @@ _PAIRED_REFUSALS = (
      "share agents"),
     (_MUT, re.compile(r"^/artifacts/[^/]+/signed-url$"),
      "create public artifact links"),
-    (_MUT, re.compile(r"^/skills/(creator/publish|import/install)$"),
-     "publish or install skills"),
+    # SB-07 untrusted definitions: importing/installing/enabling
+    # external tool definitions and binding MCP tools to an
+    # artifact (the binding is the consent record) are
+    # owner-session decisions; preview_tokens.require_session is
+    # the second lock on the same doors.
+    (_MUT, re.compile(r"^/skills/(creator/publish|install|import)"
+                      r"(/|$)"),
+     "publish, import or install skills"),
+    (_MUT, re.compile(r"^/skills/[^/]+/update$"),
+     "update skills"),
+    (_MUT, re.compile(r"^/tools/openapi(/|$)"),
+     "import or change OpenAPI tool servers"),
+    (_MUT, re.compile(r"^/artifacts/[^/]+/mcp/bindings$"),
+     "bind MCP tools to artifacts"),
     # Host code execution / installation / self-modification.
     (_MUT, re.compile(r"^/chat/code-(run|execution/admin)$"),
      "run code on the computer"),

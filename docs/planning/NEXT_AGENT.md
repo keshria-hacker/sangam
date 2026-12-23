@@ -93,16 +93,24 @@ defects; owner retest is the real proof.
    honesty, env scrub, group kill, git/LSP containment. All
    three merged serially 2026-12-23 (merge lane 3); see
    CURRENT_STATE.md for evidence and per-slice residuals.
-   Remaining Batch 2 is the SB-07 lane only —
-   MCP/OpenAPI/skill untrusted definitions — blocked awaiting
-   owner yes; do not merge/touch it without that yes.
+   SB-07 slice (`step0/sb07-untrusted-defs`, owner-approved
+   2026-12-23 20:38 IST): MCP/OpenAPI/skill untrusted
+   definitions — per-agent MCP policy gate, consent-KV
+   self-binding kill, MCP enable approval covering code/env/
+   download pinning + subprocess env scrub, OpenAPI
+   default-off/preview/effect-tier/chat gate/host
+   confirmation, skill import/install session-only/signed
+   preview/exact-set/id-dest/no-traversal — merged 2026-12-23
+   (merge lane 6); SAFE-0 Batches 1+2 complete; do not re-fix
+   SB-07.
    PRE-OWNER-GATE preparation is done and landed (Lane U,
    `packet0/preowner-prep`, merged 2026-12-23 in merge lane 4):
    checklist
    [packet0/PREOWNER_GATE.md](packet0/PREOWNER_GATE.md) +
    `scripts/preowner_gate_check.py` (numbers only, no verdict).
-   The gate itself runs only after SB-03/SB-07 yes + merges +
-   full suite on the exact candidate; it has not run.
+   SB-03/SB-07 yes + merges are done (merge lane 6); the gate
+   itself runs next on the exact candidate with the full
+   suite; it has not run yet.
    Lane V honest-riders (`packet0/honest-riders` from
    `b9f070a2d`, merged 2026-12-23 in merge lane 5): council is one model, three lenses
    everywhere (dry-route distribution hypothetical preview

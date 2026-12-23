@@ -70,7 +70,7 @@ from backend.skills.recommend import (
     suggest_for_project,
 )
 from backend.skills.registry import get_registry, reload_registry
-from fastapi import Depends, HTTPException, Query
+from fastapi import Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, StrictBool
 
@@ -157,6 +157,19 @@ def _get_pending(store: dict, approval_id: str) -> dict | None:
 class InstallIn(BaseModel):
     source: str
     version: str = "1.0.0"
+    # SB-07: signed preview token from /install/dry-run.
+    preview_token: str = Field(default="", max_length=4000)
+
+
+def _install_preview_digest(source: str, preview: dict) -> str:
+    from ..preview_tokens import digest_of
+
+    return digest_of({
+        "source": str(Path(source).resolve()),
+        "name": preview["name"],
+        "files": preview["files"],
+        "will_replace": preview["will_replace"],
+    })
 
 
 class RunIn(BaseModel):
@@ -287,7 +300,11 @@ def _update_skill_sync(name: str, payload: InstallIn) -> dict:
 
 
 @router.post("/{name}/update")
-async def update_skill_endpoint(name: str, payload: InstallIn):
+async def update_skill_endpoint(name: str, payload: InstallIn,
+                                request: Request):
+    from ..preview_tokens import require_session
+
+    require_session(request)  # SB-07 session-only
     out = await asyncio.to_thread(_update_skill_sync, name, payload)
     out["invalidated_approvals"] = _invalidate_pending_skill_runs(name)
     return out
@@ -328,13 +345,15 @@ async def remove_skill_endpoint(name: str):
     return out
 
 
-def _install_skill_sync(payload: InstallIn) -> dict:
+def _install_skill_sync(payload: InstallIn,
+                        expected_files: list[dict] | None = None) -> dict:
     """Sync half of install (FIX12-PERF, see _update_skill_sync)."""
     source = Path(payload.source)
     if not source.is_dir():
         raise HTTPException(404, f"Install source not found: {payload.source}")
     try:
-        result = install_skill(source, version=payload.version)
+        result = install_skill(source, version=payload.version,
+                               expected_files=expected_files)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     # P3-52: the registry is a process singleton — without a reload the
@@ -347,16 +366,46 @@ def _install_skill_sync(payload: InstallIn) -> dict:
 
 
 @router.post("/install")
-async def install_skill_endpoint(payload: InstallIn):
-    return await asyncio.to_thread(_install_skill_sync, payload)
+async def install_skill_endpoint(payload: InstallIn, request: Request,
+                                 user=Depends(get_current_user)):
+    # SB-07 session-only + signed preview: install exactly the
+    # manifest the owner previewed in dry-run, nothing else.
+    from ..preview_tokens import redeem_preview_token, require_session
+
+    require_session(request)
+    source = Path(payload.source)
+    if not source.is_dir():
+        raise HTTPException(404, f"Install source not found: {payload.source}")
+    try:
+        preview = await asyncio.to_thread(dry_run_install, source)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if not redeem_preview_token(
+            payload.preview_token, kind="skill-install",
+            user_id=user.id,
+            digest=_install_preview_digest(payload.source, preview)):
+        raise HTTPException(
+            422, "Preview this install first (dry-run) — the preview "
+                 "expired or the skill changed since you saw it.")
+    return await asyncio.to_thread(
+        _install_skill_sync, payload, preview["files"])
 
 
 @router.post("/install/dry-run")
-async def install_dry_run(payload: InstallIn):
+async def install_dry_run(payload: InstallIn, request: Request,
+                          user=Depends(get_current_user)):
+    from ..preview_tokens import mint_preview_token, require_session
+
+    require_session(request)
     try:
-        return await asyncio.to_thread(dry_run_install, Path(payload.source))
+        preview = await asyncio.to_thread(
+            dry_run_install, Path(payload.source))
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+    preview["preview_token"] = mint_preview_token(
+        kind="skill-install", user_id=user.id,
+        digest=_install_preview_digest(payload.source, preview))
+    return preview
 
 
 @router.post("/verify")

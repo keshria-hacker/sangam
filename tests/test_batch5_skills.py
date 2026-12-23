@@ -91,6 +91,19 @@ def _patch_skill_roots(monkeypatch, tmp_path):
     return root
 
 
+
+def _install_skill(client, headers, src, version=None):
+    """SB-07 install flow: dry-run preview, then signed-token install."""
+    preview = client.post("/api/skills/install/dry-run",
+                          json={"source": str(src)}, headers=headers)
+    assert preview.status_code == 200, preview.text
+    payload = {"source": str(src),
+               "preview_token": preview.json()["preview_token"]}
+    if version:
+        payload["version"] = version
+    return client.post("/api/skills/install", headers=headers, json=payload)
+
+
 def _skill_source(tmp_path, name="b5-test-skill", script_body="print('hello-skill')\n"):
     src = tmp_path / f"src-{name}"
     (src / "scripts").mkdir(parents=True)
@@ -287,7 +300,7 @@ def test_skill_run_approval_flow_and_escape_rejected(client, tmp_path, monkeypat
     _patch_skill_roots(monkeypatch, tmp_path)
     h = _auth_headers(client)
     src = _skill_source(tmp_path, "b5-run-skill", script_body="import sys\nprint('hello-skill', *sys.argv[1:])\n")
-    r = client.post("/api/skills/install", json={"source": str(src)}, headers=h)
+    r = _install_skill(client, h, src)
     assert r.status_code == 200, r.text
     # Escape rejected before any approval is created.
     r = client.post("/api/skills/b5-run-skill/run",
@@ -345,7 +358,7 @@ def test_skill_run_blocked_on_hash_mismatch(client, tmp_path, monkeypatch):
     root = _patch_skill_roots(monkeypatch, tmp_path)
     h = _auth_headers(client)
     src = _skill_source(tmp_path, "b5-mismatch-skill")
-    r = client.post("/api/skills/install", json={"source": str(src)}, headers=h)
+    r = _install_skill(client, h, src)
     assert r.status_code == 200, r.text
     (root / "b5-mismatch-skill" / "scripts" / "run.py").write_text(
         "print('tampered')\n", encoding="utf-8")
@@ -359,14 +372,14 @@ def test_skill_run_requires_another_review_after_reinstall(client, tmp_path, mon
     source = _skill_source(tmp_path, "changing-review-fixture")
     install = "/api/skills/install"
     path = "/api/skills/changing-review-fixture/run"
-    assert client.post(install, json={"source": str(source)}, headers=headers).status_code == 200
+    assert _install_skill(client, headers, source).status_code == 200
     pending = client.post(path, json={}, headers=headers)
     assert pending.status_code == 202
     approval_id = pending.json()["approval_id"]
     approval = f"/api/agent/approve/{approval_id}"
     assert client.post(approval, json={"approved": True}, headers=headers).status_code == 200
     (source / "scripts" / "run.py").write_text("print('updated fixture')\n", encoding="utf-8")
-    assert client.post(install, json={"source": str(source), "version": "1.0.1"}, headers=headers).status_code == 200
+    assert _install_skill(client, headers, source, version="1.0.1").status_code == 200
     resume = {"approval_id": approval_id}
     denied = client.post(path, json=resume, headers=headers)
     assert denied.status_code == 409 and "script changed after review" in denied.json()["detail"]

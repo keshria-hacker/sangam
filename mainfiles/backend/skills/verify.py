@@ -42,6 +42,7 @@ import subprocess
 import tempfile
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -258,16 +259,48 @@ def assert_hash_ok(name: str) -> tuple[bool, str]:
 
 
 # ------------------------------------------------------------------ install
+def validate_skill_id(name: Any) -> str:
+    """SB-07 id/destination validation.
+
+    The install destination is ``USER_SKILLS_ROOT / name`` and an
+    existing destination is replaced — so ``name`` (which comes
+    from untrusted SKILL.md frontmatter) must be a plain spec slug.
+    Anything with a separator, dot-segment or other shape is
+    refused before any path is built from it.
+    """
+    if not isinstance(name, str) or len(name) > MAX_NAME_LEN \
+            or not _SPEC_NAME_RE.match(name):
+        raise ValueError(
+            f"Skill id {name!r} is not a valid skill name "
+            "(lowercase letters, numbers and single hyphens, "
+            f"max {MAX_NAME_LEN} chars); refusing to install.")
+    return name
+
+
+def _reject_symlinks(source: Path) -> None:
+    """SB-07 no traversal by symlink: a skill bundle containing a
+    symlink could copy files from outside the bundle into the
+    installed skill (or point a script outside it). Refuse any
+    symlink in the source tree."""
+    for p in source.rglob("*"):
+        if p.is_symlink():
+            raise ValueError(
+                f"Skill bundle contains a symlink "
+                f"({p.relative_to(source).as_posix()}); refusing to "
+                "install — bundles must contain real files only.")
+
+
 def dry_run_install(source: Path) -> dict:
     """Files + hashes that WOULD be installed, without writing anything."""
     source = Path(source)
-    if not source.is_dir():
+    if not source.is_dir() or source.is_symlink():
         raise ValueError(f"Install source not found: {source}")
     md = source / "SKILL.md"
-    if not md.exists():
+    if not md.exists() or md.is_symlink():
         raise ValueError(f"Install source has no SKILL.md: {source}")
+    _reject_symlinks(source)
     sid, sname = _frontmatter_id_name(md)
-    name = sid or _slug(sname) or source.name
+    name = validate_skill_id(sid or _slug(sname) or source.name)
     files = [
         {"path": p.relative_to(source).as_posix(),
          "sha256": file_hash(p), "size": p.stat().st_size}
@@ -354,7 +387,8 @@ def remove_skill(name: str) -> dict:
     return {"name": name, "removed": True, "previous_version": previous_version}
 
 
-def install_skill(source: Path, version: str = "1.0.0") -> dict:
+def install_skill(source: Path, version: str = "1.0.0",
+                  expected_files: list[dict] | None = None) -> dict:
     """Copy a local skill dir into the user skills root + lock its hash.
 
     P3-57: the install is an ingest — the copied skill gets a
@@ -363,8 +397,21 @@ def install_skill(source: Path, version: str = "1.0.0") -> dict:
     (source + bundle hash, the autoskills skills-lock model).
     """
     preview = dry_run_install(source)
+    # SB-07 exact-set verification: when the owner previewed a
+    # manifest, the source must still be exactly that set — no
+    # added, removed or changed file rides along unpreviewed.
+    if expected_files is not None:
+        expected = {f["path"]: f["sha256"] for f in expected_files}
+        actual = {f["path"]: f["sha256"] for f in preview["files"]}
+        if actual != expected:
+            raise ValueError(
+                "Skill files changed since preview; preview again "
+                "before installing.")
     name = preview["name"]
     dest = USER_SKILLS_ROOT / name
+    if dest.resolve().parent != USER_SKILLS_ROOT.resolve():
+        raise ValueError("Skill destination escapes the skills root; "
+                         "refusing to install.")
     USER_SKILLS_ROOT.mkdir(parents=True, exist_ok=True)
     # P3-71 versioned save: an install over an existing skill is an
     # edit, not a silent overwrite — carry the save history across the

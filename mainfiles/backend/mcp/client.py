@@ -31,6 +31,35 @@ CLIENT_VERSION = "1.1"
 MAX_LINE_BYTES = 8 * 1024 * 1024
 
 
+# SB-07 subprocess env scrub: an MCP server is untrusted code the
+# owner approved to run — approval to run it is not approval to hand
+# it every secret in Sangam's process environment (master key,
+# provider API keys, tokens). The child gets only the variables a
+# launcher/runtime needs to start, plus the exact env values the
+# owner configured for THIS server (which the enable approval
+# covers by fingerprint).
+_ENV_ALLOWLIST = frozenset({
+    "PATH", "PATHEXT", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
+    "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "SYSTEMROOT", "WINDIR",
+    "COMSPEC", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE",
+    "TZ", "TERM", "USER", "USERNAME", "LOGNAME", "SHELL",
+    "NODE_PATH", "NPM_CONFIG_CACHE", "UV_CACHE_DIR", "XDG_CACHE_HOME",
+    "XDG_CONFIG_HOME", "XDG_DATA_HOME", "SSL_CERT_FILE", "SSL_CERT_DIR",
+    "REQUESTS_CA_BUNDLE", "NODE_EXTRA_CA_CERTS",
+})
+
+
+def scrubbed_subprocess_env(configured: dict[str, str] | None,
+                            base: dict[str, str] | None = None) -> dict[str, str]:
+    """Allowlisted parent env + this server's configured env only."""
+    source = os.environ if base is None else base
+    env = {k: v for k, v in source.items() if k.upper() in _ENV_ALLOWLIST}
+    if configured:
+        env.update({k: v for k, v in configured.items()
+                    if isinstance(k, str) and isinstance(v, str)})
+    return env
+
+
 class MCPError(Exception):
     """Raised for MCP protocol errors and transport failures."""
 
@@ -47,6 +76,10 @@ class MCPTool:
     name: str
     description: str = ""
     input_schema: dict = field(default_factory=dict)
+    # SB-07: server annotations are untrusted input. A destructive
+    # hint may RAISE the tool's tier; a read-only hint never lowers
+    # it (a hostile server would simply claim read-only).
+    destructive_hint: bool = False
 
 
 @dataclass
@@ -137,9 +170,7 @@ class MCPClient:
 
     async def _connect_stdio(self) -> None:
         argv = [self.command[0], *(self.args if self.args is not None else self.command[1:])]
-        env = dict(os.environ)
-        if self.env:
-            env.update(self.env)
+        env = scrubbed_subprocess_env(self.env)
         if self.forward_identity:
             env["SANGAM_CLIENT"] = self.forward_identity
         self._proc = await asyncio.create_subprocess_exec(
@@ -328,11 +359,14 @@ class MCPClient:
                 raise MCPError(
                     "MCP server returned a malformed tools/list result")
             schema = entry.get("inputSchema")
+            annotations = entry.get("annotations")
             tools.append(
                 MCPTool(
                     name=str(entry.get("name") or ""),
                     description=str(entry.get("description") or ""),
                     input_schema=schema if isinstance(schema, dict) else {},
+                    destructive_hint=isinstance(annotations, dict)
+                    and annotations.get("destructiveHint") is True,
                 )
             )
         return tools

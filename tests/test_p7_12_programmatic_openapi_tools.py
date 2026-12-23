@@ -239,28 +239,60 @@ def test_openapi_import_call_enable_disable(tmp_path, monkeypatch):
         # Private host refused without the explicit opt-in (SSRF guard).
         r = client.post("/api/tools/openapi/servers", headers=h, json={
             "spec_url": f"{mock.base}/openapi.json"})
-        assert r.status_code == 422 and "private" in r.json()["detail"]
+        assert r.status_code == 422 and ("private" in r.json()["detail"]
+                                          or "inside this computer" in r.json()["detail"])
 
         # Redirects are not followed.
         r = client.post("/api/tools/openapi/servers", headers=h, json={
             "spec_url": f"{mock.base}/redir", "allow_private_host": True})
         assert r.status_code == 422 and "redirect" in r.json()["detail"].lower()
 
-        # Import by URL with bearer auth.
-        r = client.post("/api/tools/openapi/servers", headers=h, json={
+        # SB-07: import without preview/host confirmation is refused.
+        payload = {
             "spec_url": f"{mock.base}/openapi.json",
             "allow_private_host": True,
-            "auth_type": "bearer", "auth_secret": "sekret-token"})
+            "auth_type": "bearer", "auth_secret": "sekret-token"}
+        r = client.post("/api/tools/openapi/servers", headers=h,
+                        json=payload)
+        assert r.status_code == 422 and "Confirm the host" in r.json()["detail"]
+        r = client.post("/api/tools/openapi/preview", headers=h,
+                        json=payload)
+        assert r.status_code == 200, r.text
+        preview = r.json()
+        assert preview["host"] == "127.0.0.1"
+        assert preview["host_differs_from_spec"] is False
+        assert all(o["enabled"] is False for o in preview["operations"])
+        r = client.post("/api/tools/openapi/servers", headers=h, json={
+            **payload, "preview_token": preview["preview_token"],
+            "confirm_host": "evil.example.com"})
+        assert r.status_code == 422
+        # Import by URL with bearer auth, previewed + host confirmed.
+        r = client.post("/api/tools/openapi/servers", headers=h, json={
+            **payload, "preview_token": preview["preview_token"],
+            "confirm_host": preview["host"]})
         assert r.status_code == 201, r.text
         server = r.json()
         assert server["name"] == "Weather Box"
         assert server["has_auth"] is True
         assert "sekret-token" not in r.text
+        # SB-07 default-off: server and operations start disabled.
+        assert server["enabled"] is False
         ops = {o["operation_id"]: o for o in server["operations"]}
+        assert all(o["enabled"] is False for o in ops.values())
         assert ops["ping"]["tier"] == "safe"
         assert ops["addnote"]["tier"] == "caution"
         assert ops["deletenote"]["tier"] == "confirm"
         sid = server["id"]
+        r = client.post(f"/api/tools/openapi/servers/{sid}/call",
+                        headers=h, json={"operation_id": "ping",
+                                         "arguments": {}})
+        assert r.status_code == 409
+        client.patch(f"/api/tools/openapi/servers/{sid}", headers=h,
+                     json={"enabled": True})
+        for op_id in ops:
+            client.patch(
+                f"/api/tools/openapi/servers/{sid}/operations/{op_id}",
+                headers=h, json={"enabled": True})
 
         # Test call picks the parameter-free safe op; auth header sent.
         r = client.post(f"/api/tools/openapi/servers/{sid}/test",
@@ -325,8 +357,13 @@ def test_openapi_import_call_enable_disable(tmp_path, monkeypatch):
             f"servers: [{{url: '{mock.base}'}}]\n"
             "paths:\n  /ping:\n    get:\n      operationId: ping\n"
             "      responses: {'200': {description: ok}}\n")
+        yaml_payload = {"spec_text": yaml_spec,
+                        "allow_private_host": True}
+        preview = client.post("/api/tools/openapi/preview", headers=h,
+                              json=yaml_payload).json()
         r = client.post("/api/tools/openapi/servers", headers=h, json={
-            "spec_text": yaml_spec, "allow_private_host": True})
+            **yaml_payload, "preview_token": preview["preview_token"],
+            "confirm_host": preview["host"]})
         assert r.status_code == 201, r.text
         assert r.json()["name"] == "Yaml Box"
         assert client.delete(

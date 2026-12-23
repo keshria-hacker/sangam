@@ -2311,6 +2311,36 @@ def _default_blacklist() -> list[RiskRule]:
     return rules
 
 
+def _dynamic_tool_tier(tool_name: Any) -> str | None:
+    """Effect tier of an untrusted dynamic tool, or None.
+
+    Only ``api_*`` (imported OpenAPI) and ``mcp_*`` (external MCP
+    server) names are dynamic. The tier comes from the registered
+    definition Sangam built at import/connect time — never from the
+    call arguments — and an unregistered dynamic name fails closed
+    as ``caution`` (ask), because a definition Sangam cannot see
+    cannot be read-only by assertion.
+    """
+    if not isinstance(tool_name, str) \
+            or not tool_name.startswith(("api_", "mcp_")):
+        return None
+    try:
+        from .tools.registry import registry
+
+        definition = registry.get(tool_name)
+    except Exception:  # noqa: BLE001 — a gate must decide, not crash
+        return "caution"
+    if definition is None:
+        return "caution"
+    if getattr(definition, "safety_level", "") == "destructive" \
+            or getattr(definition, "requires_confirmation", False):
+        return "confirm"
+    if getattr(definition, "read_only", False) \
+            and getattr(definition, "safety_level", "") == "safe":
+        return "safe"
+    return "caution"
+
+
 @dataclass
 class RiskPolicy:
     """Blacklist > whitelist > tool default, plus the approval policy.
@@ -2381,6 +2411,21 @@ class RiskPolicy:
                 decision="ask", rule_id=f"never-always/{floor_kind}",
                 reason=f"Tool {tool_name!r} would {floor_kind}, so it "
                        "always needs your approval for this exact call.")
+        # SB-07 effect tier for untrusted dynamic tools (imported
+        # OpenAPI ``api_*`` / external MCP ``mcp_*``): the definition
+        # is untrusted input, so its declared tier can only raise the
+        # gate, never lower it below this law — destructive/confirm
+        # and any non-read-only (caution) call asks per call, and
+        # blanket allow_always / automatic / whitelist cannot cover
+        # it. A safe read-only dynamic tool falls through to the
+        # normal policy (the owner enabled that exact operation).
+        dynamic_tier = _dynamic_tool_tier(tool_name)
+        if dynamic_tier in ("confirm", "caution"):
+            return PolicyDecision(
+                decision="ask", rule_id=f"untrusted-tool/{dynamic_tier}",
+                reason=f"Tool {tool_name!r} comes from an imported "
+                       "tool definition and is not read-only, so it "
+                       "needs your approval for this exact call.")
         if stored_choice == "allow_always":
             return PolicyDecision(
                 decision="allow", rule_id="stored-choice/allow_always",
@@ -2410,7 +2455,12 @@ class RiskPolicy:
             # FIX5-JARVIS: a tool absent from the matrix (dynamic
             # MCP/connector/OpenAPI tools) was allowed as
             # "read-only by default" — fail closed and ask.
-            needs_ask = PERMISSION_MATRIX.get(tool_name, "ask") == "ask"
+            # SB-07: the one exception is a dynamic tool whose
+            # registered definition is safe + read-only (an imported
+            # GET the owner explicitly enabled) — that is allow-tier;
+            # every non-read-only dynamic tool already asked above.
+            needs_ask = PERMISSION_MATRIX.get(tool_name, "ask") == "ask" \
+                and dynamic_tier != "safe"
         else:
             # FIX9-JARVIS: a bare string matched by substring
             # ("write" in "write_file" asked; worse, the reverse

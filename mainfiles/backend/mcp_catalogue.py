@@ -62,7 +62,7 @@ CATALOGUE: tuple[dict[str, Any], ...] = (
         "id": "filesystem", "name": "Files in a folder",
         "description": "Lets agents read and write files inside one folder you choose — nothing outside it.",
         "transport": "stdio",
-        "command": ["npx", "-y", "@modelcontextprotocol/server-filesystem", "{folder}"],
+        "command": ["npx", "-y", "@modelcontextprotocol/server-filesystem@2.5.0", "{folder}"],
         "placeholders": [{"key": "folder", "label": "Folder agents may use", "placeholder": "/home/you/Documents"}],
         "env_keys": [],
     },
@@ -70,14 +70,14 @@ CATALOGUE: tuple[dict[str, Any], ...] = (
         "id": "fetch", "name": "Fetch web pages",
         "description": "Lets agents download a web page you or they name and read it as text.",
         "transport": "stdio",
-        "command": ["uvx", "mcp-server-fetch"],
+        "command": ["uvx", "mcp-server-fetch==2026.12.18"],
         "placeholders": [], "env_keys": [],
     },
     {
         "id": "git", "name": "Git repository",
         "description": "Lets agents inspect and commit to one local git repository you choose.",
         "transport": "stdio",
-        "command": ["uvx", "mcp-server-git", "--repository", "{folder}"],
+        "command": ["uvx", "mcp-server-git==2026.12.18", "--repository", "{folder}"],
         "placeholders": [{"key": "folder", "label": "Repository folder", "placeholder": "/home/you/project"}],
         "env_keys": [],
     },
@@ -85,35 +85,35 @@ CATALOGUE: tuple[dict[str, Any], ...] = (
         "id": "memory", "name": "Shared memory graph",
         "description": "A small knowledge graph agents can read and update across conversations.",
         "transport": "stdio",
-        "command": ["npx", "-y", "@modelcontextprotocol/server-memory"],
+        "command": ["npx", "-y", "@modelcontextprotocol/server-memory@2.2.4"],
         "placeholders": [], "env_keys": [],
     },
     {
         "id": "time", "name": "Time and time zones",
         "description": "Current time and time-zone conversion for agents.",
         "transport": "stdio",
-        "command": ["uvx", "mcp-server-time"],
+        "command": ["uvx", "mcp-server-time==2026.12.18"],
         "placeholders": [], "env_keys": [],
     },
     {
         "id": "sequential-thinking", "name": "Step-by-step thinking",
         "description": "A scratchpad tool that helps agents break hard problems into steps.",
         "transport": "stdio",
-        "command": ["npx", "-y", "@modelcontextprotocol/server-sequential-thinking"],
+        "command": ["npx", "-y", "@modelcontextprotocol/server-sequential-thinking@2.2.2"],
         "placeholders": [], "env_keys": [],
     },
     {
         "id": "brave-search", "name": "Web search (Brave)",
         "description": "Web search through Brave. Needs your own Brave Search key (API key — a secret code from Brave); searches leave this machine.",
         "transport": "stdio",
-        "command": ["npx", "-y", "@modelcontextprotocol/server-brave-search"],
+        "command": ["npx", "-y", "@modelcontextprotocol/server-brave-search@0.6.2"],
         "placeholders": [], "env_keys": ["BRAVE_API_KEY"],
     },
     {
         "id": "github", "name": "GitHub",
         "description": "Read and write GitHub issues, pull requests and files with your token. The token's permissions are the limit — use a narrowly scoped one.",
         "transport": "stdio",
-        "command": ["npx", "-y", "@modelcontextprotocol/server-github"],
+        "command": ["npx", "-y", "@modelcontextprotocol/server-github@2025.4.8"],
         "placeholders": [], "env_keys": ["GITHUB_PERSONAL_ACCESS_TOKEN"],
     },
 )
@@ -146,11 +146,99 @@ def _safe_command(row: McpServerRow) -> list[str]:
     return value
 
 
+def _download_spec(command: list[str]) -> str | None:
+    """The package spec a download launcher would fetch, or None.
+
+    ``npx``/``uvx`` download code at connect time; the spec is the
+    first non-flag argument (or the ``--package``/``--from`` value).
+    Local launchers (python/node script) return None — their code
+    is fingerprinted by file hash instead.
+    """
+    if not command or command[0] not in ("npx", "uvx"):
+        return None
+    args = command[1:]
+    for i, arg in enumerate(args):
+        if arg in ("--package", "-p", "--from") and i + 1 < len(args):
+            return args[i + 1]
+        if arg.startswith(("--package=", "--from=")):
+            return arg.split("=", 1)[1]
+    for arg in args:
+        if arg == "--":
+            continue
+        if not arg.startswith("-"):
+            return arg
+    return ""
+
+
+_PINNED_SPEC_RE = re.compile(
+    r"^(?:@[\w.-]+/)?[\w.-]+@\d[\w.+-]*$"          # npm pkg@1.2.3 / uvx pkg@1.2.3
+    r"|^[A-Za-z0-9_.-]+==\d[\w.+-]*$"              # uvx pkg==1.2.3
+    r"|^(?:git\+)?https?://\S+#[0-9a-f]{40}$")    # git URL at a full commit
+
+
+def _is_pinned_spec(spec: str) -> bool:
+    return bool(_PINNED_SPEC_RE.match(spec or "")) \
+        and not spec.endswith(("@latest", "==latest"))
+
+
+def _code_fingerprints(command: list[str]) -> list[str]:
+    """SHA-256 of local code files named in the command (SB-07).
+
+    Approving ``python server.py`` must approve that file's content,
+    not whatever the path contains next week. Existing regular
+    files among the arguments are hashed; a changed file changes
+    the approval target and the server will not reconnect until
+    re-approved. Directories (a folder the server may use) are not
+    code and are covered by the command line itself.
+    """
+    from pathlib import Path
+
+    out = []
+    for arg in command[1:]:
+        try:
+            path = Path(arg)
+            if path.is_file():
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                out.append(f"code: {arg} sha256:{digest[:16]}")
+        except OSError:
+            continue
+    return out
+
+
 def approval_target(row: McpServerRow) -> str:
-    """The exact string the user approves: command line or URL."""
+    """The exact string the user approves (SB-07: everything that runs).
+
+    Covers the command line / URL, the environment key names plus a
+    fingerprint of their values (values themselves never shown), the
+    download spec with its pin, and hashes of local code files.
+    Changing any of them changes this string, so the stored
+    approval hash no longer matches and the server stays off until
+    the owner approves the new target. An empty/corrupt target
+    stays empty and can never match an approval.
+    """
     if row.transport == "http":
-        return row.url or ""
-    return render_command(_safe_command(row))
+        base = row.url or ""
+        if not base:
+            return ""
+        lines = [base]
+    else:
+        command = _safe_command(row)
+        if not command:
+            return ""
+        lines = [render_command(command)]
+        spec = _download_spec(command)
+        if spec is not None:
+            lines.append(
+                f"download: {spec} "
+                f"({'pinned' if _is_pinned_spec(spec) else 'UNPINNED'})")
+        lines.extend(_code_fingerprints(command))
+    env = env_of(row)
+    if env:
+        fingerprint = hashlib.sha256(json.dumps(
+            env, sort_keys=True).encode()).hexdigest()[:16]
+        lines.append(
+            f"env: {', '.join(sorted(env))} (values sha256:{fingerprint})")
+    return "\n".join(lines)
 
 
 def _hash_target(target: str) -> str:
@@ -181,6 +269,17 @@ def validate_command(command: Any) -> list[str]:
         raise ValueError(
             "Only these launchers are allowed: " + ", ".join(ALLOWED_LAUNCHERS) + ".")
     parts[0] = launcher
+    # SB-07 download pinning: npx/uvx fetch code at connect time, so
+    # an unpinned spec would run whatever is latest that day — code
+    # the owner never approved. Exact pins only (pkg@1.2.3,
+    # pkg==1.2.3, or a git URL at a full commit hash).
+    spec = _download_spec(parts)
+    if spec is not None and not _is_pinned_spec(spec):
+        raise ValueError(
+            f"Pin the exact version to download, like "
+            f"{spec or 'package'}@1.2.3 (npx) or "
+            f"{spec or 'package'}==1.2.3 (uvx). Unpinned downloads "
+            "can change code without your approval.")
     return parts
 
 
@@ -368,8 +467,16 @@ async def disconnect_row(db, row: McpServerRow) -> None:
 
 
 async def approve_and_enable(db, row: McpServerRow, confirm: str) -> int:
+    # SB-07: a legacy row created before pinning (or restored) must
+    # not enable with an unpinned download, even with exact confirm.
+    if row.transport == "stdio":
+        spec = _download_spec(_safe_command(row))
+        if spec is not None and not _is_pinned_spec(spec):
+            raise ValueError(
+                "Pin the exact version to download first (edit the "
+                "command to pkg@1.2.3 / pkg==1.2.3), then approve.")
     target = approval_target(row)
-    if (confirm or "").strip() != target:
+    if not target or (confirm or "").strip() != target:
         raise ValueError(
             "Approval must match exactly what will run. Review it and try again.")
     row.approved_hash = _hash_target(target)

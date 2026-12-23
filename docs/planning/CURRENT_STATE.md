@@ -630,6 +630,59 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   itself has **not** run and runs only after SB-03/SB-07
   yes + merges + full suite on the exact candidate, then
   owner Windows proof. No delivery or
+- **SB-07 slice (2026-12-23, branch `step0/sb07-untrusted-defs`
+  from `bd7a10ca5`, owner-approved 20:38 IST, no push/ZIP).**
+  SAFE-0 Batch 2 MCP/OpenAPI/skill untrusted definitions.
+  Anchors verified and fixed: per-agent MCP `tools/call` executed
+  with no policy evaluation (now `RiskPolicy.evaluate` per call
+  under the agent's `approval_policy` + stored choice; deny and
+  read-only refusals execute nothing, ask-tier and destructive/
+  confirm-tier wait on the owner approval gate per call even
+  under `automatic`); the artifact MCP consent record
+  (`mcp:bindings` KV) could be written via generic artifact KV
+  (now the `mcp:` prefix is reserved — generic KV cannot read/
+  write/delete it and clear-all preserves it; binding is
+  session-only); MCP enable approval hashed only the command
+  string (now the approval target covers command/URL, env key
+  names + value fingerprint, download spec + pin, and local code
+  file hashes; unpinned `npx`/`uvx` downloads are refused at
+  create/update/enable and catalogue commands are exact-pinned;
+  the MCP subprocess env is scrubbed to a launcher allowlist plus
+  the server's configured env, so Sangam's secrets no longer leak
+  to it; a server `destructiveHint` raises tier, read-only hints
+  never lower it); imported OpenAPI servers/operations started
+  enabled with no preview/host confirmation (now default-off,
+  `POST /tools/openapi/preview` shows host/operations/effect
+  tiers and mints a signed single-use preview token, import
+  requires that token plus exact host confirmation, mutations
+  are session-only, and dynamic `api_*`/`mcp_*` tool tiers gate
+  the chat policy per call — caution/destructive ask even under
+  automatic/allow_always, safe read-only is allow-tier); skill
+  import/install accepted a client-echoed preview (now
+  session-only with signed single-use preview tokens for curated
+  import and local install, exact-set manifest verification, no
+  extra unpreviewed files, frontmatter id validated as a plain
+  slug before any destination path is built, symlink bundles
+  refused, curated preview names the real destination). Paired
+  devices are refused skill import/install/update, MCP server
+  mutations, OpenAPI mutations and artifact MCP binding
+  (SB-03 `paired_device_refusal` table, `/api/v1` normalised,
+  + route session gate).
+  Legacy MCP approvals whose target changed (env/download/code
+  lines) no longer match and must be re-approved — fail-closed by
+  design. Tests: `tests/test_sb07_untrusted_defs.py` 17 passed;
+  SB-07 + p3-33 + p8-big1 + p7-12 + deep-skills + p7-11 KV
+  64 passed; batch5/cluster skills + docs-drift 49 passed with
+  2 pre-existing failures reproduced at base `bd7a10ca5`
+  (`test_tool_budget_stops_firing`,
+  `test_workflow_skill_node_output_type_mismatch_fails_node`);
+  SB-01/permission/approval-law/conn2/fix23 neighbours 34 passed
+  with 2 pre-existing conn2 failures reproduced at base
+  (url-seeder message, connectors message). Route pin on the
+  lane 1356 → 1357 (OpenAPI preview); merged pin 1359 with
+  SB-08's share shells (1358). With SB-03 also merged (merge
+  lane 6), SAFE-0 Batches 1+2 are complete; per-slice
+  residuals stay listed in each SB bullet.
   perfect claim before full testing plus owner Windows/phone
   retest.
 - **Read next:** `AGENTS.md` (flow/rules), `HANDOVER.md`,

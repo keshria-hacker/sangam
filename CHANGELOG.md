@@ -1,5 +1,20 @@
 # Sangam changelog
 
+- SB-07 (SAFE-0 Batch 2, MCP/OpenAPI/skill untrusted definitions):
+  per-agent MCP tools/call now evaluates the agent's approval
+  policy per call (destructive tools ask every time, read-only
+  agents refuse writes); artifact MCP consent can no longer be
+  self-bound through generic artifact storage; MCP server
+  approval covers the exact command, environment fingerprint,
+  pinned download version and local code hash, unpinned downloads
+  are refused, and MCP subprocesses no longer inherit Sangam's
+  secrets; imported OpenAPI tools start turned off behind a
+  preview that shows the exact host and effect tiers and needs
+  host confirmation, and imported write/destructive tools ask in
+  chat per call; skill import/install is session-only behind a
+  signed preview with exact file-set verification, validated
+  skill ids and no symlink/traversal bundles. No push, no ZIP.
+
 - SB-03 (SAFE-0): paired phone is no longer full-account — blanket
   approvals, workflow/automation arming, settings authority,
   provider keys/budgets, publishing, host code execution and bulk

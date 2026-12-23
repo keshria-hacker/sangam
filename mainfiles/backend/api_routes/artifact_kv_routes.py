@@ -135,8 +135,11 @@ async def list_artifact_kv(
     current_user=Depends(get_current_user),
 ):
     artifact = await _owned_artifact(artifact_id, current_user.id, db)
+    # SB-07: reserved consent keys (mcp:*) are never listed through
+    # the generic KV surface — they are not artifact state.
     stmt = select(ArtifactKVEntry).where(
-        ArtifactKVEntry.artifact_id == artifact.id)
+        ArtifactKVEntry.artifact_id == artifact.id,
+        ~ArtifactKVEntry.key.like("mcp:%"))
     if prefix:
         # Escape LIKE wildcards in the caller's prefix.
         escaped = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -220,8 +223,12 @@ async def clear_artifact_kv(
 ):
     artifact = await _owned_artifact(artifact_id, current_user.id, db)
     async with artifact_kv_write_lock(artifact.id):
+        # SB-07: clear-all clears artifact state only; reserved
+        # consent keys (mcp:bindings) survive — artifact code must
+        # not be able to wipe (or plant) the owner's consent record.
         result = await db.execute(sa_delete(ArtifactKVEntry).where(
-            ArtifactKVEntry.artifact_id == artifact.id))
+            ArtifactKVEntry.artifact_id == artifact.id,
+            ~ArtifactKVEntry.key.like("mcp:%")))
         await db.commit()
         return {"ok": True, "deleted": int(result.rowcount or 0)}
 

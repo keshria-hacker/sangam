@@ -478,8 +478,10 @@ def test_docs_table_matches_live_routes():
     # P51B18 seam: +2 routes documented (GET email draft, GET transcript) — 1352 -> 1354.
     # SB-02 merge seam: +2 routes (POST /api/workflows/effect-preview,
     # SB-08 share POST shells — 1356 -> 1358, rows added too.
-    assert len(live) == 1358, f"expected 1358 live routes, found {len(live)}"
-    assert len(table) == 1358, f"expected 1358 §13.2 rows, found {len(table)}"
+    # SB-07: +1 route (POST /api/tools/openapi/preview) — merged
+    # pin 1358 -> 1359, row added too.
+    assert len(live) == 1359, f"expected 1359 live routes, found {len(live)}"
+    assert len(table) == 1359, f"expected 1359 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
