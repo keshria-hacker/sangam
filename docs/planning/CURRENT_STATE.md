@@ -50,8 +50,18 @@ blocks only number-quoting.
   percent-complete until it lands.
 - **Given entries:** 122 numbered entries in
   `ALL_GIVEN_LINKS.md` — 116 URL rows, 115 unique URLs,
-  6 name-only. Earlier coverage figures for these entries are
-  retired until the recount; do not quote them.
+  6 name-only. Same-rubric recount verified 2026-12-23
+  (commit `678308502`, branch `packet0/recount122`, not yet
+  merged here): have 15 / partial 84 / missing 5 / flagged 7 /
+  not-required 5 / unverified 6 of 122; 117 unique projects.
+  Earlier 93/18 figures stay retired.
+- **Feasibility (Packet 0 Lane K, 2026-12-23):**
+  `docs/planning/packet0/FEASIBILITY.md` +
+  `FEASIBILITY_MATRIX.json`, script-counted by
+  `scripts/count_feasibility.py`: 30 clusters — feasible-now 3,
+  feasible-with-work 20, blocked-flagged 3, not-feasible 4.
+  Flagged cloning/FaceSwap/analytics/OS/computer-control stay
+  parked; no harm/evasion/safety-stripping; weights not bundled.
 - **Version:** 1.0.0.
 - **First load (measured 2026-12-23 on this tree):**
   453,013 B gz against the 455,000 B gz budget, by the repo

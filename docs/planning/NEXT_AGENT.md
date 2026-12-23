@@ -35,9 +35,13 @@ and phone retest.
 
 ## State
 729 Implemented / 4 Partially / 0 Not implemented of 733;
-companion inventory 726 / 4 / 3 Not Verified. Same-rubric
-recount pending — earlier given-entry coverage figures are
-retired, do not quote them or a percent-complete.
+companion inventory 726 / 4 / 3 Not Verified. Given-entry
+recount verified at `678308502` (`packet0/recount122`, merge
+pending): 15/84/5/7/5/6 of 122, 117 unique; 93/18 retired,
+no percent-complete. Feasibility matrix:
+`docs/planning/packet0/FEASIBILITY.md` (30 clusters:
+3 feasible-now, 20 with-work, 3 blocked-flagged,
+4 not-feasible; counter `scripts/count_feasibility.py`).
 Owner-confirmed:
 desktop app + chat working 2026-12-20, browser via `start.bat`
 runs perfectly 2026-12-21. Windows GUI/installer/Search/taskbar
