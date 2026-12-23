@@ -23,7 +23,10 @@ and phone retest.
    SAFE-0, PRE-OWNER-GATE, TRUST-KERNEL-1 definitions.
 4. `README.md`, `ARCHITECTURE.md`, `DESIGN.md`, `docs/DESIGN.md`.
 5. `docs/planning/requirements/` REQ-A to REQ-L + README.
-6. `docs/planning/EPICS.md`, `FEATURE_TRACEABILITY.json`.
+6. `docs/planning/EPICS.md`, `FEATURE_TRACEABILITY.json`,
+   `REQUIREMENT_REGISTRY.md` + `.json` (Packet0 registry, generated
+   by `scripts/build_requirement_registry.py`; regenerate, never
+   hand-edit or hand-count).
 7. `docs/planning/ALL_GIVEN_LINKS.md` — all 122 numbered
    given entries (116 URL rows, 115 unique URLs, 6 name-only),
    numbered #1-#122, duplicates counted once,
@@ -49,7 +52,8 @@ proof is the owner's laptop only. Never claim perfect/zero
 defects; owner retest is the real proof.
 
 ## Future work (in order)
-1. SAFE-0 Batch 1, then Batch 2 (effect-based safety kill
+1. SAFE-0 Batch 1, then Batch 2 (registry rows PROG-SAFE0-B1-01…09,
+   B2-01…05 in REQUIREMENT_REGISTRY.json) (effect-based safety kill
    list in STEP0_TK1_DEFINITIONS.md), PRE-OWNER-GATE on the
    exact candidate, then owner Windows proof.
 2. TRUST-KERNEL-1, beginner joins / Hindi floor, full backup,
