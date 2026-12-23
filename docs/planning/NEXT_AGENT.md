@@ -127,12 +127,13 @@ defects; owner retest is the real proof.
    §4 frozen proof owed at that time (§2 secret scan 0,
    5+2 known failures fixed+re-verified, 175 targeted
    tests passed; §11 owner Windows proof not run).
-   The frozen-proof lane is now merged (merge lane 10,
-   below), so the merge-lane-10 HEAD is the new
-   candidate: restart the gate at §1 on that exact
-   HEAD with the full suite — §8/§4 on the exact
-   candidate and owner proof still owed, no gate-pass
-   claim yet. See CURRENT_STATE.md.
+   The frozen-proof lane is merged (merge lane 10,
+   below) and the frozen-exact lane is merged (merge
+   lane 11, below), so the merge-lane-11 HEAD is the
+   new candidate: restart the gate at §1 on that exact
+   HEAD — §8 full suite owed, §4 frozen/Windows on the
+   exact new candidate and owner proof still owed, no
+   gate-pass claim yet. See CURRENT_STATE.md.
    Lane V honest-riders (`packet0/honest-riders` from
    `b9f070a2d`, merged 2026-12-23 in merge lane 5): council is one model, three lenses
    everywhere (dry-route distribution hypothetical preview
@@ -188,10 +189,35 @@ defects; owner retest is the real proof.
    pins 23), secret rescan 0 in 2,861 files, first
    load 454,969 B gz, 3,053 tracked / 1,624 test files.
    Gate R2 on `8315e7d83` did **not** pass (§8 full
-   suite X/Y owed, §4 frozen proof owed then). The
-   merge-lane-10 HEAD is the new candidate: restart
-   the PRE-OWNER-GATE at §1 on that exact HEAD; no
-   gate-pass claim. See CURRENT_STATE.md.
+   suite X/Y owed, §4 frozen proof owed then).
+   Frozen-exact lane (`packet0/frozen-exact`
+   `1c9d98683` from `d63fa024f`, merged `--no-ff` into
+   development-one at `d63fa024f` in merge lane 11,
+   merge commit `bf05c3b73`; no conflicts, no
+   push/ZIP): exact candidate `d63fa024f` frozen Linux
+   proof via the user route `desktop/build-desktop.sh`,
+   extracted archive, clean env, source off path —
+   backend cold/warm/old-data and second-launch attach
+   proved, browser never invoked. Two packaging
+   defects fixed: (1) `webview.start` printed two
+   pywebview tracebacks before the plain no-GUI message
+   and spawned the backend first — now a Linux no-GUI
+   preflight says it plainly before log/lock/spawn;
+   (2) a frozen backend re-invoke without shell env
+   wrote its DB into the bundle (`_internal/history`) —
+   now `run_backend_mode` applies the SangamData
+   `backend_env` itself when frozen. Rebuilt artifact
+   re-proved: plain single line, rc=1, no data touched;
+   direct backend cold/warm DB in SangamData. Windows
+   legs untested. Do not re-fix or re-merge.
+   Post-merge seam: 80 passed (frozen-proof 7, desktop
+   shell/hang 50, doc pins 23), before and after the
+   docs edit; secret rescan 0 in 2,861 files, first
+   load 454,969 B gz, 3,053 tracked / 1,624 test files.
+   The merge-lane-11 HEAD is the new candidate: restart
+   the PRE-OWNER-GATE at §1 on that exact HEAD — §8
+   full suite owed; no gate-pass claim. See
+   CURRENT_STATE.md.
 2. TRUST-KERNEL-1, beginner joins / Hindi floor, full backup,
    automation trust. (Registry recount done 2026-12-23, see
    State; it blocked only number-quoting.) Requirements first, then reproduce,

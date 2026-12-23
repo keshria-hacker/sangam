@@ -1,5 +1,39 @@
 # Sangam changelog
 
+- Merge lane 11: frozen-exact lane merged into
+  development-one (`packet0/frozen-exact` `1c9d98683`
+  `--no-ff` into `d63fa024f`, merge commit `bf05c3b73`;
+  no conflicts, no push, no ZIP). Frozen exact proof:
+  exact candidate `d63fa024f` built via the user route
+  `desktop/build-desktop.sh`, extracted archive, clean
+  env, source off path — backend cold/warm/old-data and
+  second-launch attach proved, browser never invoked.
+  Two small packaging defects found and fixed: (1)
+  `webview.start` printed two pywebview tracebacks
+  before the plain no-GUI message and spawned the
+  backend first — now a Linux no-GUI preflight says it
+  plainly before log/lock/spawn; (2) a frozen backend
+  re-invoke without shell env wrote its DB into the
+  bundle (`_internal/history`) — now `run_backend_mode`
+  applies the SangamData `backend_env` itself when
+  frozen. Rebuilt artifact re-proved: plain single
+  line, rc=1, no data touched; direct backend
+  cold/warm DB in SangamData. Windows legs untested.
+  Post-merge seam tests (isolated, unique workspace
+  scratch): 80 passed — frozen-proof 7, desktop
+  shell/hang neighbours 50, doc pins (honest-riders +
+  docs/routes drift + README-human + swarm-h docs) 23,
+  before and after this docs edit. Post-merge rescan
+  `scripts/preowner_gate_check.py`: 0 secret-shaped
+  matches in 2,861 scanned files; first load unchanged
+  454,969 B gz of 455,000 (31 B headroom); 3,053
+  tracked / 1,624 test files. The merge-lane-11 HEAD
+  is the new candidate and the gate restarts at §1 on
+  that exact HEAD — §8 full suite owed, §4
+  frozen/Windows on the exact new candidate and owner
+  proof remain owed; merge lane 11 stops for re-gate;
+  no gate-pass claim.
+
 - Merge lane 10: frozen-proof lane merged into
   development-one (`packet0/frozen-proof` `067daae93`
   `--no-ff` into `8315e7d83`, merge commit `ae6d000a4`;

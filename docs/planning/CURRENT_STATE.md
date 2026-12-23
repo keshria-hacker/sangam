@@ -24,10 +24,20 @@ time; §2 secret scan 0, 5+2 known failures
 fixed+re-verified, §11 owner Windows proof not run);
 frozen-proof lane (`packet0/frozen-proof` `067daae93`)
 merged `--no-ff` in merge lane 10 (merge commit
-`ae6d000a4`, frozen evidence incorporated below) — this
-merge-lane-10 HEAD is the new candidate and the gate
-restarts at §1 on that exact HEAD (not run in merge
-lane 10; stop for re-gate); Lane V honest-riders
+`ae6d000a4`, frozen evidence incorporated below);
+frozen-exact lane (`packet0/frozen-exact` `1c9d98683`)
+merged `--no-ff` in merge lane 11 (merge commit
+`bf05c3b73`) — exact candidate `d63fa024f` frozen
+Linux proof done (backend cold/warm/old-data +
+second-launch attach, browser never invoked) and its
+2 packaging defects fixed (plain no-GUI preflight
+before log/lock/spawn; frozen backend re-invoke keeps
+its DB in SangamData, not the bundle), rebuilt
+artifact re-proved, Windows legs untested — this
+merge-lane-11 HEAD is the new candidate and the gate
+restarts at §1 on that exact HEAD (§8 full suite
+owed; not run in merge lane 11; stop for re-gate);
+Lane V honest-riders
 merged (merge lane 5);
 no push/ZIP). Update this file in the
 same commit as any state change; every other document links here
@@ -659,9 +669,13 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   the merge-lane-9 HEAD `8315e7d83` and did **not** pass
   (§8 full suite X/Y owed, §4 frozen proof owed then;
   record `51854b23f` on `packet0/preowner-gate2`); the
-  frozen-proof lane is now merged (merge lane 10, below),
-  so the gate restarts at §1 on the exact merge-lane-10
-  HEAD with the full suite, then owner Windows proof.
+  frozen-proof lane is merged (merge lane 10, below)
+  and the frozen-exact lane is merged (merge lane 11,
+  below; exact-candidate frozen proof on `d63fa024f`
+  plus its 2 packaging defects fixed and re-proved in
+  the rebuilt artifact, Windows legs untested), so the
+  gate restarts at §1 on the exact merge-lane-11 HEAD
+  with the §8 full suite owed, then owner Windows proof.
   No delivery or perfect
   claim before full testing plus owner Windows/phone retest.
 - **SB-07 slice (2026-12-23, branch `step0/sb07-untrusted-defs`
@@ -991,6 +1005,49 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   files, dirty 0. §8 full suite, §4 frozen/Windows on
   the exact candidate and owner proof remain owed.
   No gate-pass or perfect claim.
+- **Serial merge lane 11 (2026-12-24).** Frozen-exact
+  lane (`packet0/frozen-exact` `1c9d98683`, based on
+  `d63fa024f`) merged `--no-ff` into `development-one`
+  at `d63fa024f` (merge commit `bf05c3b73`; no
+  conflicts, no push/ZIP). Frozen exact proof now
+  incorporated: exact candidate `d63fa024f` frozen
+  Linux proof via the user route
+  `desktop/build-desktop.sh`, extracted archive, clean
+  env, source off path — backend cold/warm/old-data
+  and second-launch attach proved, browser never
+  invoked. Two small packaging defects found and
+  fixed: (1) `webview.start` printed two pywebview
+  tracebacks ("GTK cannot be loaded" / "QT cannot be
+  loaded") before the plain no-GUI message and spawned
+  the backend first — now a Linux no-GUI preflight
+  (`_linux_gui_backend_absent`) says it plainly before
+  the startup log, lock or backend spawn; (2) a frozen
+  backend re-invoke without the shell's spawn env
+  wrote its DB into the bundle
+  (`_internal/history/sangam.db`) — now
+  `run_backend_mode` applies the SangamData
+  `backend_env` itself when frozen (idempotent for
+  shell-spawned children). Rebuilt artifact re-proved:
+  plain single line, rc=1, no data touched; direct
+  backend cold/warm DB in SangamData. Windows legs
+  remain untested. This merge-lane-11 HEAD (merge
+  commit plus this docs commit) is the new candidate;
+  the gate restarts at §1 on that exact HEAD — merge
+  lane 11 stops here for re-gate and does not run the
+  gate. Post-merge seam tests (isolated, unique
+  workspace scratch): 80 passed — frozen-proof 7,
+  desktop shell/hang neighbours (`test_desktop_shell`,
+  `test_desktop_hang_fix`, `test_swarm_c_desktop_hang`)
+  50, doc-pin neighbours (honest-riders + docs/routes
+  drift + README-human + swarm-h docs) 23, before and
+  after this docs edit. Post-merge rescan
+  `scripts/preowner_gate_check.py` on the merged
+  tree: **0 secret-shaped matches** in 2,861 scanned
+  files, first load unchanged 454,969 B gz of 455,000
+  (31 B headroom, 43 files), 3,053 tracked / 1,624 test
+  files, dirty 0. §8 full suite owed; §4
+  frozen/Windows on the exact new candidate and owner
+  proof remain owed. No gate-pass or perfect claim.
 - **Read next:** `AGENTS.md` (flow/rules), `HANDOVER.md`,
   `NEXT_AGENT.md`, `STEP0_TK1_DEFINITIONS.md`,
   `REQUIREMENT_REGISTRY.md`, `ARCHITECTURE.md`, `DESIGN.md`, `requirements/README.md`,
