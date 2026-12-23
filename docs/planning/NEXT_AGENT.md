@@ -86,9 +86,15 @@ defects; owner retest is the real proof.
    `bd7a10ca5`): Batch 2 memory scope — recall as taint-labelled
    data (never system), review-by-default, imported system/
    project-instruction demotion, memory delete/edit undo with
-   provenance, PAT bulk-export closed; see CURRENT_STATE.md.
-   Batch 2 remainder: MCP/OpenAPI/skill, egress, share,
-   sandbox honesty.
+   provenance, PAT bulk-export closed. SB-08 slice
+   (`step0/sb08-egress-share`): egress inventory/truth + share
+   widening. SB-09 slice (`step0/sb09-sandbox`): sandbox
+   honesty, env scrub, group kill, git/LSP containment. All
+   three merged serially 2026-12-23 (merge lane 3); see
+   CURRENT_STATE.md for evidence and per-slice residuals.
+   Remaining Batch 2 is the SB-07 lane only —
+   MCP/OpenAPI/skill untrusted definitions — blocked awaiting
+   owner yes; do not merge/touch it without that yes.
 2. TRUST-KERNEL-1, beginner joins / Hindi floor, full backup,
    automation trust. (Registry recount done 2026-12-23, see
    State; it blocked only number-quoting.) Requirements first, then reproduce,

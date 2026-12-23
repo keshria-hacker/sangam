@@ -1,5 +1,13 @@
 # Sangam changelog
 
+- Merge lane 3 (SAFE-0 Batch 2): SB-06, SB-08 and SB-09
+  merged serially into development-one (SB-03/SB-07 still
+  blocked awaiting owner yes). Seam fixes: the project list
+  now shows whether project instructions are trusted
+  (`instructions_trusted`, previously detail-only), and
+  first-load pins re-measured at 454,823 B gz of 455,000.
+  No push, no ZIP.
+
 - SB-09 (SAFE-0 Batch 2, sandbox honesty 14a): code tools that
   were labelled "sandboxed" now tell the truth — `execute_code`
   and `run_bash` run with your account's permissions and say so;

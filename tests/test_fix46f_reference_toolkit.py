@@ -78,5 +78,5 @@ def test_first_load_budget_unchanged():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 454_871, source_gz  # merge-lane-2 re-pin: measured merged SB-02+SB-04+SB-05 (base 9934ccceb already 453,258, pin was stale), budget 455,000, headroom 129 B
+    assert source_gz == 454_823, source_gz  # merge-lane-3 re-pin: measured merged SB-06+SB-08+SB-09 on bd7a10ca5 (454,871), budget 455,000, headroom 177 B
     # in FIX46-K: later FIX46 merges shrank first load; budget 455k

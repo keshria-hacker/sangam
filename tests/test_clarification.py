@@ -1668,7 +1668,10 @@ async def test_claude_adaptive_catalog_and_real_adapter_stream(auth_client, monk
         assert payload["thinking"] == {"type": "adaptive", "display": "summarized"}
         assert payload["max_tokens"] == 2048
         assert all(message["role"] != "system" for message in payload["messages"])
-        assert "Use plain language." in payload["system"]
+        # SB-06: a client-sent "system" message is untrusted data,
+        # never system policy — it rides in messages, not system.
+        assert "Use plain language." not in payload["system"]
+        assert "Use plain language." in json.dumps(payload["messages"])
         assert "temperature" not in payload
         assert "tools" not in payload
 
@@ -3337,7 +3340,10 @@ async def test_project_instructions_and_membership_are_scoped(auth_client, monke
     assert (await auth_client.get("/api/projects")).json()["projects"] == [light(project)]
     invalid = await auth_client.post("/api/projects/import", json={**snapshot, "version": 99})
     assert invalid.status_code == 422
-    bad_messages = [{"title": "Conversation", "messages": [{"role": "system", "content": "Invalid role"}]}]
+    # SB-06: an imported "system" message is demoted to user data
+    # (covered in test_sb06_memory_scope), not rejected; a role
+    # outside user/assistant/system is still invalid.
+    bad_messages = [{"title": "Conversation", "messages": [{"role": "tool", "content": "Invalid role"}]}]
     invalid = await auth_client.post("/api/projects/import", json={**snapshot, "conversations": bad_messages})
     assert invalid.status_code == 422
     excessive = [{"title": "Conversation", "messages": [{"role": "user", "content": "test"}] * 1001}] * 2

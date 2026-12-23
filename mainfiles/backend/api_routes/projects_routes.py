@@ -553,6 +553,7 @@ async def list_projects(archived: bool = False, shared: bool = False, q: str = "
         func.instr(Project.instructions + "\n", "\n") - 1)
     light = (Project.id, Project.name,
              first_line.label("instructions"),
+             Project.instructions_trusted,
              Project.default_model, Project.allow_model_tools,
              Project.use_conversation_memory,
              Project.archive_retention_days, Project.archived_at)
@@ -562,6 +563,10 @@ async def list_projects(archived: bool = False, shared: bool = False, q: str = "
         return {
             "id": row.id, "name": row.name,
             "instructions": line or None,
+            # SB-06 seam: the light list carries the trust flag the
+            # detail summary returns, so untrusted imported/editor
+            # instructions are visible without opening the project.
+            "instructions_trusted": bool(row.instructions_trusted),
             "default_model": row.default_model,
             "allow_model_tools": row.allow_model_tools,
             "use_conversation_memory": row.use_conversation_memory,

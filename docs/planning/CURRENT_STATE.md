@@ -1,7 +1,9 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-23 (canonical freeze + Packet0 lanes + SB-01 slice,
-serially merged into development-one; no push/ZIP). Update this file in the
+Updated 2026-12-23 (canonical freeze + Packet0 lanes + SAFE-0
+SB-01/02/04/05/06/08/09 slices serially merged into
+development-one; SB-03 and SB-07 blocked awaiting owner yes;
+no push/ZIP). Update this file in the
 same commit as any state change; every other document links here
 instead of copying batch history.
 
@@ -92,13 +94,14 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   Flagged cloning/FaceSwap/analytics/OS/computer-control stay
   parked; no harm/evasion/safety-stripping; weights not bundled.
 - **Version:** 1.0.0.
-- **First load (measured 2026-12-23 on this tree):**
-  454,781 B gz against the 455,000 B gz budget, by the repo
+- **First load (measured 2026-12-23 on this tree, merge
+  lane 3):** 454,823 B gz against the 455,000 B gz budget
+  (177 B headroom), by the repo
   gzip-walk method (`_first_load()` in
   `tests/test_fix43_speed.py`: eager import graph from
   `js/app.js` plus index/CSS/font/vendor/manifest, each file
   gzip-9, mtime 0; 43 files).
-- **Test files (measured 2026-12-23):** 1,614 tracked
+- **Test files (measured 2026-12-23):** 1,619 tracked
   `tests/test_*.py` files (`git ls-files 'tests/test_*.py'`).
 
 - **Owner-confirmed:** desktop app + chat working 2026-12-20;
@@ -486,6 +489,37 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   (`test_no_email_send_or_payment_integration` marker list —
   every marker file is untouched by this lane and present at
   base `bd7a10ca5`).
+- **Serial merge lane 3 (2026-12-23).** SB-06 → SB-08 → SB-09
+  merged `--no-ff` into `development-one` from base
+  `bd7a10ca5` (merge commits `d85216a2e`, `fbb012fab`,
+  `b46434e77`; SB-03 and SB-07 not merged/touched — both
+  blocked awaiting owner yes; no push/ZIP). Doc conflicts
+  (CHANGELOG/CURRENT_STATE) resolved keeping every lane's
+  evidence and residuals; SAFE-0 remaining above is the
+  truthful remainder. Seam fixes only: project light list now
+  carries `instructions_trusted` (SB-06 flag was detail-only);
+  clarification tests updated to SB-06 semantics (client
+  "system" demoted to data, imported system demoted not
+  rejected — invalid-role case now uses a truly invalid role);
+  first-load exact pins re-pinned to measured merged
+  454,823 B gz of 455,000 (177 B headroom; base pin 454,871).
+  Post-merge tests (isolated runner, unique workspace
+  scratch): SB-06+SB-08+SB-09+SB-01+SB-02+SB-04+SB-05
+  81 passed; Packet0 recount/feasibility/first-open +
+  registry + doc pins 28 passed; first-load pins 6 passed;
+  permission/workflow subsets 167 passed + 1 load flake
+  (`test_live_status_then_pause_resume_reuses_checkpoint`,
+  rerun alone passed); memory/share/security neighbours
+  (memory, batch4, chat export, p7-13, fix27, fix5, p1
+  injection/enforcement, auto-search, current-info)
+  89 passed + 3 pre-existing failures (below); clarification
+  95/95 after the two seam fixes (runs split by the 1800 s
+  runner cap and a runtime restart; every test accounted).
+  Pre-existing failures verified at base `bd7a10ca5` in a
+  clean worktree, not fixed here: batch4 notebook
+  `context_mode`, fix5 http-error redaction, p1
+  no-email/payment marker — all 3 failed at base exactly as
+  on the merged tree.
 - **Next step.** SAFE-0 remainder is SB-03 (Batch 1) and
   SB-07 (Batch 2), both blocked awaiting owner yes; then
   PRE-OWNER-GATE, and owner Windows proof. No delivery or
