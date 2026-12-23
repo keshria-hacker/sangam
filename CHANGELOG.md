@@ -1,5 +1,18 @@
 # Sangam changelog
 
+- PRE-OWNER-GATE preparation (Lane U): added
+  `docs/planning/packet0/PREOWNER_GATE.md` — the exact-candidate
+  gate checklist (identity stamp, secret scan, fresh extraction,
+  frozen first-open fresh + old data, second launch,
+  browser-not-open, PowerShell 5.1 audit, full/reconciled test
+  counting rules, known-failure ledger, rollback, backup/restore
+  proof, owner Windows proof one step at a time) — and
+  `scripts/preowner_gate_check.py`, which reports candidate
+  HEAD/tree/file count/first-load/secret-shaped count/test-file
+  count without claiming a pass, plus integrity tests (6 passed
+  isolated). Preparation only: the gate has not run, and no build
+  is claimed ready. No push, no ZIP.
+
 - SB-02 (SAFE-0 Batch 1 remainder): workflow send execution-time
   approval + disabled-means-disabled. The owner's arming
   acknowledgement is persisted (`workflows.effect_ack_hash`) and

@@ -352,9 +352,29 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   warns and merges nothing; (2) if the whole data folder is
   moved/copied (identity marker travels with it), should that
   be quarantined like a restored database — today it is not.
+- **PRE-OWNER-GATE preparation (Lane U, 2026-12-23, branch
+  `packet0/preowner-prep` from `bd7a10ca5`, no push/ZIP).**
+  Checklist + harness only, **not a gate verdict**:
+  [packet0/PREOWNER_GATE.md](packet0/PREOWNER_GATE.md) (exact-
+  candidate identity stamp, secret scan, fresh extraction, frozen
+  first-open fresh + old data, second launch, browser-not-open,
+  PowerShell 5.1 audit, full/reconciled counting rules, known-
+  failure ledger format, rollback, backup/restore proof, owner
+  Windows proof one step at a time ~10 min, dated build-specific
+  claim only) and `scripts/preowner_gate_check.py` (reports
+  HEAD/tree/file count/first-load/secret-shaped count/test-file
+  count, counts only, never a pass). Measured on the prep tree:
+  first load 454,871 B gz of 455,000 (129 B headroom, 43 files),
+  1,617 test files staged, secret-shaped scan 52 matches in 19
+  files (mostly test-like fixtures; every hit still needs human
+  classification and scrubbing before any archive/push — see
+  PREOWNER_GATE §2). Integrity tests
+  `tests/test_preowner_gate_check.py` 6 passed isolated.
+  The gate itself has **not** run.
 - **Next step.** SAFE-0 Batch 1 remainder (SB-03 items above,
-  awaiting owner yes), then Batch 2,
-  PRE-OWNER-GATE, and owner Windows proof. No delivery or
+  awaiting owner yes) and SB-07 (also awaiting owner yes), then
+  Batch 2, serial merges, full suite on the exact candidate,
+  PRE-OWNER-GATE (checklist above), and owner Windows proof. No delivery or
   perfect claim before full testing plus owner Windows/phone
   retest.
 - **Read next:** `AGENTS.md` (flow/rules), `HANDOVER.md`,

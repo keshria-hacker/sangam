@@ -82,7 +82,13 @@ defects; owner retest is the real proof.
    SB-03 lane only — paired-device scope beyond credential
    mutations, settings stale-value CAS, dangerous defaults —
    blocked awaiting owner yes; do not merge/touch it without
-   that yes. Batch 2 untouched.
+   that yes. SB-07 likewise needs the owner's yes. Batch 2
+   untouched. PRE-OWNER-GATE preparation is done (Lane U,
+   `packet0/preowner-prep`): checklist
+   [packet0/PREOWNER_GATE.md](packet0/PREOWNER_GATE.md) +
+   `scripts/preowner_gate_check.py` (numbers only, no verdict).
+   The gate itself runs only after SB-03/SB-07 yes + merges +
+   full suite on the exact candidate; it has not run.
 2. TRUST-KERNEL-1, beginner joins / Hindi floor, full backup,
    automation trust. (Registry recount done 2026-12-23, see
    State; it blocked only number-quoting.) Requirements first, then reproduce,
