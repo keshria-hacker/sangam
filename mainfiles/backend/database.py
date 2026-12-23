@@ -529,6 +529,13 @@ async def _add_missing_columns(conn: Any) -> None:
         "published_pages": {
             "description": "ALTER TABLE published_pages ADD COLUMN description VARCHAR(300) NOT NULL DEFAULT ''",
         },
+        # SB-02: persisted arming acknowledgement for workflow
+        # send effects; NULL on legacy rows fails closed at
+        # execution time until the owner re-arms with the ack.
+        "workflows": {
+            "effect_ack_hash":
+                "ALTER TABLE workflows ADD COLUMN effect_ack_hash VARCHAR(64)",
+        },
         "memory_relations": {
             "confidence":
                 "ALTER TABLE memory_relations ADD COLUMN confidence FLOAT DEFAULT 1.0",

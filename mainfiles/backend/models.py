@@ -1151,6 +1151,12 @@ class Workflow(Base):
     webhook_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
     webhook_secret: Mapped[str | None] = mapped_column(String(255), nullable=True)  # FIX5-SEC: enc:v1:<fernet>
     enabled: Mapped[bool] = mapped_column(default=True)
+    # SB-02: the owner's arming acknowledgement, bound to the exact
+    # send effects (effect_kernel.workflow_effect_binding). Execution
+    # re-verifies it before any send step fires; NULL (legacy armed
+    # rows, agent-armed, restored/imported) fails closed for sends.
+    effect_ack_hash: Mapped[str | None] = mapped_column(
+        String(64), nullable=True)
     next_run: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))

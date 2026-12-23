@@ -189,17 +189,30 @@ def _scheduler_enabled() -> bool:
     return os.environ.get("SANGAM_WORKFLOW_SCHEDULER") == "1"
 
 
-def _require_send_ack(definition: dict, ack: str | None) -> None:
-    """SB-01 enable-arming law: switching on a workflow with send
-    steps needs the owner's acknowledgement bound to the exact
-    server-computed send effects. A planted confirm_send flag in
-    the definition is not approval — the ack hash is."""
+def _expanded_or_422(definition: dict) -> dict:
+    try:
+        return _expanded(definition)
+    except WorkflowError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=redact_error_message(str(exc))) from exc
+
+
+def _require_send_ack(definition: dict, ack: str | None) -> str | None:
+    """SB-01 enable-arming law, SB-02 persisted: switching on a
+    workflow with send steps needs the owner's acknowledgement
+    bound to the exact server-computed send effects (subgraphs
+    expanded, so nested sends cannot hide). A planted
+    confirm_send flag in the definition is not approval — the ack
+    hash is. Returns the ack to persist on the workflow row (None
+    when there are no send steps); execution re-verifies it."""
     from ..effect_kernel import workflow_effect_binding, \
         workflow_send_effects
 
-    if not workflow_send_effects(definition):
-        return
-    binding = workflow_effect_binding(definition)
+    expanded = _expanded_or_422(definition)
+    if not workflow_send_effects(expanded):
+        return None
+    binding = workflow_effect_binding(expanded)
     if ack != binding.binding_hash:
         raise HTTPException(
             status_code=422,
@@ -208,6 +221,21 @@ def _require_send_ack(definition: dict, ack: str | None) -> None:
                    "switch it on again confirming exactly that "
                    f"(effect_ack_hash: {binding.binding_hash}). "
                    "Nothing was switched on.")
+    return binding.binding_hash
+
+
+def _require_enabled(wf: Workflow) -> None:
+    """SB-02 disabled-means-disabled for owner-authenticated run
+    paths: an explicit Run/Replay/Bulk click on a switched-off
+    workflow refuses plainly instead of silently executing its
+    send/spend steps. Switch it on first (send steps then need
+    the effect ack)."""
+    if not wf.enabled:
+        raise HTTPException(
+            status_code=409,
+            detail=f"'{wf.name}' is switched off, so it did not "
+                   "run. Switch it on first — you will be shown "
+                   "any send steps to confirm — then run it.")
 
 
 def _wf_out(wf: Workflow) -> dict:
@@ -228,7 +256,25 @@ def _wf_out(wf: Workflow) -> dict:
         "webhook_token_set": bool(wf.webhook_token),
         "next_run": wf.next_run.isoformat() if wf.next_run else None,
         "created_at": wf.created_at.isoformat() if wf.created_at else None,
+        # SB-02: whether the stored arming ack still matches the
+        # exact current send effects (False = sends will refuse
+        # until the owner re-arms confirming them).
+        "effect_ack_current": _ack_current(wf),
     }
+
+
+def _ack_current(wf: Workflow) -> bool:
+    from ..effect_kernel import workflow_send_authorized
+
+    definition = loads_or(wf.definition_json, None)
+    if not isinstance(definition, dict):
+        return False
+    try:
+        expanded = _expanded(definition)
+    except WorkflowError:
+        return False
+    return workflow_send_authorized(
+        expanded, getattr(wf, "effect_ack_hash", None))
 
 
 def _run_out(run: WorkflowRun, definition: dict | None = None,
@@ -515,6 +561,9 @@ class PlaygroundIn(KeyedIn):
     outputs: dict = Field(default_factory=dict)
     node_results: dict = Field(default_factory=dict)
     steps: int = Field(default=1, ge=1, le=50)
+    # SB-02: stepping a send step for real needs the ack bound to
+    # the exact send effects (see _require_send_ack refusal text).
+    effect_ack_hash: str | None = Field(default=None, max_length=64)
 
 
 # P50-AUTO: the canvas playground/test-node routes executed spend
@@ -590,7 +639,8 @@ async def playground(payload: PlaygroundIn, db: AsyncSession = Depends(get_db),
             out = await playground_step(
                 payload.definition, payload.input, payload.outputs,
                 payload.node_results, steps=payload.steps, db=db,
-                user_id=user.id)
+                user_id=user.id,
+                effect_ack_hash=payload.effect_ack_hash)
         except WorkflowError as exc:
             raise HTTPException(
                 status_code=422,
@@ -609,6 +659,7 @@ class TestNodeIn(KeyedIn):
     node: dict
     input: dict = Field(default_factory=dict)
     node_outputs: dict = Field(default_factory=dict)
+    effect_ack_hash: str | None = Field(default=None, max_length=64)
 
 
 @router.post("/workflows/test-node")
@@ -631,7 +682,8 @@ async def test_node(payload: TestNodeIn, db: AsyncSession = Depends(get_db),
         try:
             out = await test_single_node(
                 payload.node, payload.input, payload.node_outputs,
-                db=db, user_id=user.id)
+                db=db, user_id=user.id,
+                effect_ack_hash=payload.effect_ack_hash)
         except WorkflowError as exc:
             raise HTTPException(
                 status_code=422,
@@ -896,8 +948,9 @@ async def create_workflow(payload: WorkflowCreateIn, request: Request,
         raise HTTPException(status_code=422, detail=err)
     via_pat = _pat_workflow_guard(
         request, payload.definition, payload.trigger, payload.enabled)
-    if payload.enabled:
-        _require_send_ack(payload.definition, payload.effect_ack_hash)
+    stored_ack = _require_send_ack(
+        payload.definition, payload.effect_ack_hash) \
+        if payload.enabled else None
     shown_once: dict = {}
 
     async def _produce():
@@ -917,6 +970,7 @@ async def create_workflow(payload: WorkflowCreateIn, request: Request,
             webhook_token=token_hash,
             webhook_secret=stored_secret,
             enabled=payload.enabled,
+            effect_ack_hash=stored_ack,
             next_run=(parse_schedule(payload.trigger)
                       if payload.trigger != "manual"
                       and not payload.trigger.startswith("event:") else None),
@@ -979,6 +1033,55 @@ async def get_workflow(workflow_id: str, db: AsyncSession = Depends(get_db),
     return _wf_out(wf)
 
 
+class EffectPreviewIn(BaseModel):
+    definition: dict
+
+
+@router.post("/workflows/effect-preview")
+async def workflow_definition_effect_preview(
+        payload: EffectPreviewIn, user=Depends(get_current_user)):
+    """SB-02: same preview for an unsaved canvas/playground
+    definition, so the confirm dialog shows the exact recipient/
+    destination before the owner acknowledges send steps."""
+    from ..effect_kernel import (workflow_effect_binding,
+                                workflow_send_effects)
+
+    expanded = _expanded_or_422(payload.definition)
+    effects = workflow_send_effects(expanded)
+    binding = workflow_effect_binding(expanded)
+    return {
+        "send_effects": effects,
+        "summary": binding.summary if effects else "no send steps",
+        "effect_ack_hash": binding.binding_hash if effects else None,
+    }
+
+
+@router.get("/workflows/{workflow_id}/effect-preview")
+async def workflow_effect_preview(
+        workflow_id: str, db: AsyncSession = Depends(get_db),
+        user=Depends(get_current_user)):
+    """SB-02 enable-toggle UX: the exact send effects the owner
+    would be approving, server-computed and plainly worded
+    (recipient/destination), plus the ack hash to present when
+    switching on. Owner-authenticated; the hash is not a secret —
+    presenting it back is the acknowledgement."""
+    from ..effect_kernel import (workflow_effect_binding,
+                                workflow_send_effects)
+
+    wf = await _get_owned_workflow(db, user, workflow_id)
+    definition = _definition_of(wf)
+    expanded = _expanded_or_422(definition)
+    effects = workflow_send_effects(expanded)
+    binding = workflow_effect_binding(expanded)
+    return {
+        "workflow_id": wf.id, "enabled": bool(wf.enabled),
+        "send_effects": effects,
+        "summary": binding.summary if effects else "no send steps",
+        "effect_ack_hash": binding.binding_hash if effects else None,
+        "effect_ack_current": _ack_current(wf),
+    }
+
+
 @router.put("/workflows/{workflow_id}")
 async def update_workflow(workflow_id: str, payload: WorkflowIn, request: Request,
                           db: AsyncSession = Depends(get_db),
@@ -1009,10 +1112,18 @@ async def update_workflow(workflow_id: str, payload: WorkflowIn, request: Reques
     _pat_workflow_guard(
         request, payload.definition, payload.trigger, payload.enabled)
     changed = loads_or(seen[1], {}) != payload.definition
-    # SB-01: arming, or editing the definition of an armed
-    # workflow, re-acknowledges the exact send effects.
-    if payload.enabled and (not seen[4] or changed):
-        _require_send_ack(payload.definition, payload.effect_ack_hash)
+    # SB-01/SB-02: arming, or editing the definition of an armed
+    # workflow, re-acknowledges the exact send effects; staying
+    # armed unchanged keeps the stored ack only if it still
+    # matches (a legacy armed row must re-acknowledge here too).
+    # Switching off clears the ack: re-enabling confirms afresh.
+    if payload.enabled:
+        stored_ack = _require_send_ack(
+            payload.definition,
+            payload.effect_ack_hash
+            or getattr(wf, "effect_ack_hash", None))
+    else:
+        stored_ack = None
     if changed:
         await _snapshot_version(db, wf)
     result = await db.execute(
@@ -1028,6 +1139,7 @@ async def update_workflow(workflow_id: str, payload: WorkflowIn, request: Reques
             definition_json=json.dumps(payload.definition),
             version=(seen[2] or 1) + 1 if changed else seen[2],
             trigger=payload.trigger, enabled=payload.enabled,
+            effect_ack_hash=stored_ack,
             next_run=(parse_schedule(payload.trigger)
                       if payload.trigger != "manual"
                       and not payload.trigger.startswith("event:")
@@ -1094,6 +1206,7 @@ async def run_workflow(workflow_id: str, payload: RunIn,
             db, wf.id, payload.idempotency_key)
         if existing:
             return _run_out(existing, definition)
+    _require_enabled(wf)
     # P28-AUTO-AGENT: the cap claim is atomic with run creation in
     # _queue_background_run; this route's old count-then-create
     # copy also failed open on a stored invalid cap ("5", 0, true)
@@ -1370,6 +1483,7 @@ async def workflow_app_run(workflow_id: str, payload: AppRunIn,
     """Run the App Mode form: unknown inputs and missing required
     inputs are 422; the run itself is the normal background run."""
     wf = await _get_owned_workflow(db, user, workflow_id)
+    _require_enabled(wf)
     schema = app_form_schema(_definition_of(wf), wf.name)
     known = {item["name"]: item for item in schema["inputs"]}
     unknown = sorted(set(payload.inputs) - set(known))
@@ -1487,6 +1601,7 @@ async def rerun_changed(workflow_id: str, run_id: str, payload: RerunChangedIn, 
     current definition; unchanged succeeded steps are reused from
     the checkpoint. The plan is returned with the new run."""
     wf, old = await _get_owned_run(db, user, workflow_id, run_id)
+    _require_enabled(wf)
     definition = _definition_of(wf)
     try:
         plan = plan_partial_rerun(definition, loads_or(old.node_results_json, {}))
@@ -1535,6 +1650,7 @@ async def rerun_from_step(workflow_id: str, run_id: str,  # noqa: PLR0913,PLR091
     succeeded before and are not downstream are reused from the
     checkpoint. Owner-scoped; the plan is returned with the new run."""
     wf, old = await _get_owned_run(db, user, workflow_id, run_id)
+    _require_enabled(wf)
     definition = _definition_of(wf)
     try:
         plan = plan_rerun_from_step(
@@ -1699,6 +1815,7 @@ async def resume_run(workflow_id: str, run_id: str, payload: ResumeIn,
     background; returns 202 with the new run row.
     """
     wf, run = await _get_owned_run(db, user, workflow_id, run_id)
+    _require_enabled(wf)
     try:
         new_run = await create_resumed_run_row(
             wf, db, run,
@@ -1723,6 +1840,7 @@ async def redirect_run(workflow_id: str, run_id: str, payload: RedirectIn,
     change the input of a node already executing.
     """
     wf, run = await _get_owned_run(db, user, workflow_id, run_id)
+    _require_enabled(wf)
     if run.status not in ("paused", "awaiting_input"):
         raise HTTPException(
             status_code=409,
@@ -1762,6 +1880,7 @@ async def replay_run(workflow_id: str, run_id: str,
     or retried request return the first replay instead of running
     the whole flow again; no body at all still works as before."""
     wf, old = await _get_owned_run(db, user, workflow_id, run_id)
+    _require_enabled(wf)
     run = await _queue_background_run(
         db, wf, loads_or(old.input_json, {}), background_tasks, user,
         replay_of=old.id,
@@ -1964,6 +2083,7 @@ async def restore_workflow_version(workflow_id: str, version_id: str,
     # authority — it comes back switched off until the owner
     # re-arms it (send steps then need the effect ack).
     wf.enabled = False
+    wf.effect_ack_hash = None
     wf.version = (wf.version or 1) + 1
     wf.updated_at = datetime.now(UTC)
     await db.commit()
@@ -2033,6 +2153,7 @@ async def bulk_run_workflow(workflow_id: str, payload: BulkRunIn,
     fake-success count, never a silent partial.
     """
     wf = await _get_owned_workflow(db, user, workflow_id)
+    _require_enabled(wf)
     wf_id = wf.id  # scalar: a lost idempotency race rolls back
     definition = _definition_of(wf)
     runs = []

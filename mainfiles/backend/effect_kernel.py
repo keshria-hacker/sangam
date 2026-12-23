@@ -297,23 +297,32 @@ def workflow_send_effects(definition: Any) -> list[dict]:
             node.get("config"), dict) else {}
         node_id = str(node.get("id") or ntype or "<step>")
         if ntype == "email" and config.get("mode") == "send":
+            dest = str(config.get('to', '?'))
             effects.append({
                 "node": node_id, "kind": SEND,
-                "detail": f"send email to {config.get('to', '?')}"})
+                "detail": f"send email to {dest}" + (
+                    " (address filled in from run input at run time)"
+                    if "{{" in dest else "")})
         elif ntype == "notify" and \
                 config.get("channel", "inbox") != "inbox":
+            dest = str(config.get('url', '?'))
             effects.append({
                 "node": node_id, "kind": SEND,
                 "detail": f"notify via {config.get('channel')} "
-                          f"to {config.get('url', '?')}"})
+                          f"to {dest}" + (
+                    " (address filled in from run input at run time)"
+                    if "{{" in dest else "")})
         elif ntype == "http_request" and (
                 str(config.get("method", "GET")).upper() != "GET"
                 or config.get("integration_id")
                 or config.get("secret_ref")):
+            dest = str(config.get('url', '?'))
             effects.append({
                 "node": node_id, "kind": SEND,
                 "detail": f"{str(config.get('method', 'GET')).upper()} "
-                          f"{config.get('url', '?')}"})
+                          f"{dest}" + (
+                    " (address filled in from run input at run time)"
+                    if "{{" in dest else "")})
         elif ntype == "workflow":
             effects.append({
                 "node": node_id, "kind": SEND,
@@ -323,10 +332,29 @@ def workflow_send_effects(definition: Any) -> list[dict]:
 
 
 def workflow_effect_binding(definition: Any) -> EffectSummary:
-    """Summary+hash the owner acknowledges when arming a workflow."""
+    """Summary+hash the owner acknowledges when arming a workflow.
+
+    SB-02: the hash binds the send effects and the graph shape
+    (nodes minus canvas x/y, edges, subgraphs) — not runtime
+    bookkeeping such as ``settings._trigger_state``, which the
+    event-trigger poller rewrites in the stored definition and
+    would otherwise silently invalidate a valid acknowledgement.
+    Editing a recipient/destination/method still changes the hash.
+    """
     effects = workflow_send_effects(definition)
+    shape: Any = definition
+    if isinstance(definition, dict):
+        nodes = definition.get("nodes")
+        shape = {
+            "nodes": [
+                {k: v for k, v in node.items() if k not in ("x", "y")}
+                if isinstance(node, dict) else node
+                for node in nodes] if isinstance(nodes, list) else nodes,
+            "edges": definition.get("edges"),
+            "subgraphs": definition.get("subgraphs"),
+        }
     canonical = json.dumps(
-        {"effects": effects, "definition": definition},
+        {"effects": effects, "definition": shape},
         sort_keys=True, default=str)
     binding = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     if effects:
@@ -364,3 +392,30 @@ def paired_device_allows(method: Any, path: Any) -> bool:
     if method.upper() in ("GET", "HEAD", "OPTIONS"):
         return True
     return not any(p.search(path) for p in _PAIRED_DENIED_MUTATIONS)
+
+
+def workflow_send_authorized(definition: Any, ack: Any) -> bool:
+    """SB-02 execution-time law: send steps may fire only under an
+    acknowledgement bound to the exact current send effects.
+
+    No send effects -> nothing to authorize. Missing/wrong/stale
+    ack (definition edited since arming, legacy armed row with no
+    stored ack, agent-armed without the owner's effect ack) fails
+    closed. ``definition`` must already be subgraph-expanded by the
+    caller so nested send steps are visible."""
+    if not workflow_send_effects(definition):
+        return True
+    if not isinstance(ack, str) or len(ack) != 64:
+        return False
+    return ack == workflow_effect_binding(definition).binding_hash
+
+
+def workflow_send_refusal(definition: Any) -> str:
+    """Plain-language refusal naming the exact send effects."""
+    binding = workflow_effect_binding(definition)
+    return (
+        "This workflow can send things by itself: "
+        f"{binding.summary}. It has no owner approval for exactly "
+        "those steps, so nothing was sent. Open the workflow, "
+        "switch it on, and confirm those exact steps first "
+        f"(effect_ack_hash: {binding.binding_hash}).")

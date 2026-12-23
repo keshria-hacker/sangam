@@ -69,7 +69,11 @@ defects; owner retest is the real proof.
    default-off, send-effect ack, restore quarantine, disabled
    run-trigger webhook, paired-device credential scope, scheduler
    truth, settings-PUT omission) — remaining Batch 1/2 items are
-   listed in CURRENT_STATE.md; do not re-fix SB-01.
+   listed in CURRENT_STATE.md; do not re-fix SB-01. SB-02 slice
+   (branch `step0/sb02-workflow-exec`): persisted arming ack
+   re-verified at execution time, disabled-means-disabled on
+   owner/agent run paths, frontend enable-toggle ack UX — see
+   CURRENT_STATE.md; do not re-fix SB-02 either.
 2. TRUST-KERNEL-1, beginner joins / Hindi floor, full backup,
    automation trust. (Registry recount done 2026-12-23, see
    State; it blocked only number-quoting.) Requirements first, then reproduce,

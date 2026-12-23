@@ -83,7 +83,8 @@ def _auth_other(client, username="wf_other"):
 
 
 def _make_workflow(client, h, definition, name="controlled"):
-    r = client.post("/api/workflows", json={"name": name, "definition": definition}, headers=h)
+    # SB-02: disabled means disabled — runs need the workflow on.
+    r = client.post("/api/workflows", json={"name": name, "definition": definition, "enabled": True}, headers=h)
     assert r.status_code == 201, r.text
     return r.json()["id"]
 
@@ -363,7 +364,7 @@ async def _start_slow_run(aclient, h, monkeypatch):
     _SlowClient.calls = 0
     _patch_fetch(monkeypatch, _SlowClient)
     r = await aclient.post("/api/workflows",
-                           json={"name": "controlled", "definition": _SLOW_DEF}, headers=h)
+                           json={"name": "controlled", "definition": _SLOW_DEF, "enabled": True}, headers=h)
     assert r.status_code == 201, r.text
     wid = r.json()["id"]
     user_id = await _auser_id("wf_async_user")

@@ -183,12 +183,40 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   automations, account security, workflow agent, link device,
   ambient, settings API, crew). Two existing tests updated where
   they encoded the old bypass/default-on.
-- **SAFE-0 remaining (not in SB-01 slice).** Batch 1: workflow
-  send execution-time approval for already-armed workflows and
-  frontend ack UX for the enable toggle; disabled-means-disabled
-  for owner-authenticated run/test/playground/replay/bulk/run-now
-  paths (currently owner action = approval, public paths refuse);
-  paired-device full scope reduction beyond credential/security
+- **SB-02 slice (2026-12-23, branch `step0/sb02-workflow-exec`
+  from `9934ccceb`, no push/ZIP).** Workflow execution approval +
+  disabled-means-disabled. The arming ack is now persisted
+  (`workflows.effect_ack_hash`, cleared on disable/restore) and
+  re-verified at execution time in `execute_definition` — the
+  choke point for scheduler/event/webhook/background/sub-workflow
+  runs — so an already-armed (incl. legacy armed-with-no-ack or
+  agent-armed) workflow's email-send/external-notify/mutating-or-
+  secret-HTTP/sub-workflow steps refuse fail-closed, naming the
+  exact recipient/destination, unless the ack matches the exact
+  current effects (subgraphs expanded; canvas x/y and trigger
+  bookkeeping do not invalidate; templated destinations are
+  labelled as filled from run input). Playground/test-node send
+  steps need the same exact ack. Disabled-means-disabled:
+  owner run/app/bulk/replay/rerun-changed/rerun-from-step/
+  resume/redirect, agent `run_workflow`, automation run-now
+  (route + agent tool) and trigger-target automations refuse
+  409/plainly when switched off (idempotent replays still return
+  the original run without executing); background executor and
+  `run_workflow_row` re-check enabled at execution time; agent
+  `set_workflow_enabled` cannot arm send workflows (owner UI ack
+  only); undo cannot revive send authority. Frontend: workflow
+  list on/off toggle with plain recipient/destination confirm
+  (`GET/POST /workflows/effect-preview`), canvas-save/playground/
+  test-node confirm flows. Tests:
+  `tests/test_sb02_workflow_exec.py` 10 passed; SB-01 13 +
+  phase-3/p47/p7-10/task-controls subset 73 passed total;
+  permission/approval/guardrails/security/ambient/settings/crew/
+  undo/integrations subset 168 passed with 5 trigger tests then
+  fixed to enable their automation (rerun 112 passed + 1
+  disk-full flake re-passed alone). Existing tests updated where
+  they encoded run-while-off.
+- **SAFE-0 remaining.** Batch 1: paired-device full scope
+  reduction beyond credential/security
   mutations; settings PUT explicit stale-value CAS (omission is
   fixed, explicit stale revert is not); dangerous-capability
   default audit across the settings schema; data-home split-brain

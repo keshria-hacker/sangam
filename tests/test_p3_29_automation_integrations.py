@@ -98,7 +98,7 @@ def _user_id(client, headers):
 def _make_briefing_automation(client, headers):
     r = client.post("/api/automations", json={
         "name": "P3-29 briefing", "trigger": "daily", "action": "briefing",
-        "config": {"include": ["tasks"]}}, headers=headers)
+        "config": {"include": ["tasks"]}, "enabled": True}, headers=headers)
     assert r.status_code == 201, r.text
     return r.json()["id"]
 
