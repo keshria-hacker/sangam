@@ -155,7 +155,11 @@ class KokoroTTSEngine:
                     "engine cannot speak. Use another speech "
                     "engine, or finish the local speech setup, "
                     "then try again.")
-                logger.warning("kokoro not installed: %s", exc)
+                # Packet0 first-open (FO-2): a missing optional
+                # component is an expected state the UI already
+                # explains in plain words; it must not print a raw
+                # module warning into the startup window.
+                logger.info("kokoro not installed: %s", exc)
                 type(self)._load_failed_at = time.monotonic()
                 return False
             try:
@@ -247,7 +251,7 @@ class FasterWhisperSTTEngine:
                     "engine cannot hear dictation. Use another "
                     "speech engine, or finish the local speech "
                     "setup, then try again.")
-                logger.warning("faster-whisper not installed: %s", exc)
+                logger.info("faster-whisper not installed: %s", exc)
                 type(self)._load_failed_at = time.monotonic()
                 return False
             try:

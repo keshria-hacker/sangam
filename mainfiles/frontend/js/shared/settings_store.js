@@ -358,6 +358,11 @@ export async function loadSettings() {
   // values once, then delete the legacy key.
   if (serverRead && revision === loadRevision && Object.keys(serverSettings).length === 0) {
     await migrateLegacyBlob(signal, loadRevision);
+  } else if (serverRead && Object.keys(serverSettings).length > 0) {
+    // Packet0 first-open (FO-3): server settings are the truth, so a
+    // leftover legacy blob must never be applied — but it also must
+    // not sit in localStorage forever being re-read on every load.
+    try { localStorage.removeItem('sangam-settings'); } catch {}
   }
   if (!signal.aborted) {
     loaded = true;
