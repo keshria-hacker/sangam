@@ -37,7 +37,7 @@ def test_matrix_covers_every_registered_tool():
     assert PERMISSION_MATRIX["execute_code"] == "ask"
     assert PERMISSION_MATRIX["generate_image"] == "ask"
     assert PERMISSION_MATRIX["read_file"] == "allow"
-    assert PERMISSION_MATRIX["web_search"] == "allow"
+    assert PERMISSION_MATRIX["web_search"] == "ask"  # SB-08 confirmed egress
 
 
 def test_matrix_tiers_ask_and_allow_under_default_policy():
@@ -45,7 +45,7 @@ def test_matrix_tiers_ask_and_allow_under_default_policy():
     default policy; a blacklisted call is denied even under automatic."""
     for tool in ("write_file", "edit_file", "run_bash", "execute_code", "generate_image"):
         assert DEFAULT_POLICY.evaluate(tool, {}).decision == "ask", tool
-    for tool in ("web_search", "read_file", "list_files", "code_map",
+    for tool in ("read_file", "list_files", "code_map",
                  "calculate_arithmetic", "create_bar_chart", "create_line_chart"):
         assert DEFAULT_POLICY.evaluate(tool, {}).decision == "allow", tool
     denied = DEFAULT_POLICY.evaluate(
@@ -69,8 +69,9 @@ def test_stored_choice_precedence():
     assert DEFAULT_POLICY.evaluate(
         "web_search", {}, approval_policy="automatic",
         stored_choice="ask").decision == "ask"
+    # SB-08: confirmed egress asks even under automatic.
     assert DEFAULT_POLICY.evaluate(
-        "web_search", {}, approval_policy="automatic").decision == "allow"
+        "web_search", {}, approval_policy="automatic").decision == "ask"
 
 
 def _api_client(tmp_path, monkeypatch, db_name="perm-matrix.db"):

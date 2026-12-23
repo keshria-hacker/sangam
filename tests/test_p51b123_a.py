@@ -173,7 +173,7 @@ def test_key_permission_never_echoes_scopes():
 
 
 def test_bypass_shapes_are_plain_at_source():
-    auth = (_ROOT / "mainfiles/backend/auth.py").read_text()
+    auth = (_ROOT / "mainfiles/backend/auth.py").read_text(encoding="utf-8")
     # Unknown/deleted-owner key: named as a key, not a session;
     # scope list no longer built into the detail; a reset for
     # a deleted account reads like invalid/expired/used.
@@ -182,7 +182,7 @@ def test_bypass_shapes_are_plain_at_source():
     assert "(scope:" not in auth
     assert '"User not found."' not in auth
     gateway = (_ROOT / "mainfiles/backend/api_routes/"
-               "gateway_v1_routes.py").read_text()
+               "gateway_v1_routes.py").read_text(encoding="utf-8")
     assert "SANGAM_GATEWAY_RATE_PER_MIN on the Sangam host" \
         not in gateway
     assert "'chat' scope" not in gateway
@@ -190,17 +190,21 @@ def test_bypass_shapes_are_plain_at_source():
     assert gateway.count("does not have permission for "
                          "chat") == 2
     distribution = (_ROOT / "mainfiles/backend/api_routes/"
-                    "distribution_routes.py").read_text()
+                    "distribution_routes.py").read_text(encoding="utf-8")
     assert '"Too many requests."' not in distribution
     assert "budget cannot be checked" not in distribution
     share = (_ROOT / "mainfiles/backend/api_routes/"
-             "chat_share_routes.py").read_text()
+             "chat_share_routes.py").read_text(encoding="utf-8")
     assert "snapshot link is invalid" not in share
     assert share.count("shared-chat link is not right") == 3
 
 
-def test_record_pin():
-    record = (_ROOT / "docs/planning/phase51/"
-              "P51B123-A.md").read_text()
-    assert "plain_auth_detail_message" in record
-    assert "729/4/0" in record
+def test_pairing_lockout_wait_preserved_in_structured_error():
+    raw = "Too many incorrect pairing codes. Try again later."
+    expected = _plain(429, raw)
+    body = _body(429, {"code": "pairing_limit", "message": raw})
+    assert "15 minutes" in expected
+    assert body["detail"]["code"] == "pairing_limit"
+    assert body["detail"]["message"] == expected
+    assert body["error"]["message"] == expected
+    assert body["error"]["details"]["message"] == expected

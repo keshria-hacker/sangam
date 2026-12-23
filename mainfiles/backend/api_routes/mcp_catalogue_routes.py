@@ -29,11 +29,12 @@ from backend.mcp_catalogue import (
     validate_name,
     validate_url,
 )
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..preview_tokens import require_session
 from .common import router
 
 
@@ -85,9 +86,10 @@ async def list_servers(db: AsyncSession = Depends(get_db),
 
 
 @router.post("/mcp-servers/from-catalogue", status_code=201)
-async def add_from_catalogue(payload: AddFromCatalogueIn,
+async def add_from_catalogue(payload: AddFromCatalogueIn, request: Request,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
+    require_session(request)  # SB-07 session-only
     entry = catalogue_entry(payload.catalogue_id)
     if entry is None:
         raise HTTPException(status_code=404, detail="Not in the catalogue")
@@ -103,8 +105,9 @@ async def add_from_catalogue(payload: AddFromCatalogueIn,
 
 
 @router.post("/mcp-servers", status_code=201)
-async def add_custom(payload: AddCustomIn, db: AsyncSession = Depends(get_db),
+async def add_custom(payload: AddCustomIn, request: Request, db: AsyncSession = Depends(get_db),
                      user=Depends(get_current_user)):
+    require_session(request)  # SB-07 session-only
     try:
         row = await create_server(
             db, user_id=user.id, name=payload.name,
@@ -116,9 +119,10 @@ async def add_custom(payload: AddCustomIn, db: AsyncSession = Depends(get_db),
 
 
 @router.put("/mcp-servers/{server_id}")
-async def update_server(server_id: str, payload: UpdateServerIn,
+async def update_server(server_id: str, payload: UpdateServerIn, request: Request,
                         db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
+    require_session(request)  # SB-07 session-only
     row = await _own(db, user.id, server_id)
     try:
         changed_run_target = False
@@ -157,9 +161,10 @@ async def update_server(server_id: str, payload: UpdateServerIn,
 
 
 @router.post("/mcp-servers/{server_id}/enable")
-async def enable_server(server_id: str, payload: EnableIn,
+async def enable_server(server_id: str, payload: EnableIn, request: Request,
                         db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
+    require_session(request)  # SB-07 session-only
     row = await _own(db, user.id, server_id)
     try:
         count = await approve_and_enable(db, row, payload.confirm)

@@ -364,6 +364,42 @@ function preprocessMermaid(markdown) {
  * gateMarkdownImages below before it is returned, so the same
  * classification applies to the final and the streaming render.
  */
+// SAFE-0 blind-approval: DOMPurify defaults allow form/input/button
+// + action/method — raw HTML in a reply (untrusted author) rendered
+// as a working credential form inside Sangam's chrome. Forbid the
+// form family, auto-loading media/embeds, style (fake overlays) and
+// form/ping attrs; neutralise surviving inputs (task-list checkbox
+// stays disabled, other fields become a plain marker). Both renders.
+const MD_SANITIZE = {
+  ADD_TAGS: ['math-display', 'math-inline', 'mermaid-diagram'],
+  ADD_ATTR: ['class'], KEEP_CONTENT: true,
+  FORBID_TAGS: ('form button select textarea label fieldset legend '
+    + 'datalist output keygen object embed iframe video audio source '
+    + 'track base meta link title style').split(' '),
+  FORBID_ATTR: ('style action formaction ping background poster '
+    + 'formmethod formenctype formtarget formnovalidate').split(' '),
+};
+function neutralizeMarkdownForms(root) {
+  for (const el of root.querySelectorAll(
+    'form,button,select,textarea,label,fieldset,legend,datalist,output')) {
+    el.replaceWith(...el.childNodes);
+  }
+  for (const input of root.querySelectorAll('input')) {
+    const type = (input.getAttribute('type') || 'text').toLowerCase();
+    if (type === 'checkbox') {
+      input.setAttribute('disabled', '');
+      for (const a of ['name', 'value', 'form', 'formaction']) input.removeAttribute(a);
+      continue;
+    }
+    const marker = document.createElement('span');
+    marker.className = 'md-form-removed';
+    marker.textContent = type === 'password'
+      ? '[Password field removed — a reply can never ask for your password]'
+      : '[Form field removed — replies cannot collect what you type]';
+    input.replaceWith(marker);
+  }
+}
+
 export function parseMarkdown(markdown) {
   // Graceful degradation: the markdown libs come from a CDN. If it failed
   // (offline/blocked), render escaped plaintext instead of throwing — a
@@ -382,10 +418,8 @@ export function parseMarkdown(markdown) {
   // (auto-load, click-to-load, or text marker — see gateMarkdownImages),
   // then link known workspace file paths (SG-0249), then retarget
   // third-party links to a new tab (SG-0094, D-OWN2-2).
-  const rendered = openExternalMarkdownLinks(linkFilePaths(gateMarkdownImages(DOMPurify.sanitize(html, {
-    ADD_TAGS: ['math-display', 'math-inline', 'mermaid-diagram'],
-    ADD_ATTR: ['class'],
-  }))));
+  const rendered = linkFilePaths(gateMarkdownImages(
+    DOMPurify.sanitize(html, MD_SANITIZE)));
   ensureFullFontAwesome(rendered);
   return rendered;
 }
@@ -412,56 +446,23 @@ export function renderMarkdownStream(markdown) {
   // link known workspace file paths (SG-0249), then retarget third-party
   // links to a new tab (SG-0094, D-OWN2-2) — the same chain, so the
   // streaming renderer cannot drift from the final renderer.
-  const rendered = openExternalMarkdownLinks(linkFilePaths(gateMarkdownImages(DOMPurify.sanitize(html, {
-    ADD_TAGS: ['math-display', 'math-inline', 'mermaid-diagram'],
-    ADD_ATTR: ['class'],
-    KEEP_CONTENT: true,
-  }))));
+  const rendered = linkFilePaths(gateMarkdownImages(
+    DOMPurify.sanitize(html, MD_SANITIZE)));
   ensureFullFontAwesome(rendered);
   return rendered;
 }
 
 // ---------------------------------------------------------------------------
-// SG-0086 Markdown images.
-//
-// Threat model (decided 2026-12-04 by delegation; full record in RESUME.md
-// and CODEX_PROGRESS.md): the Markdown author can be anyone but the viewer
-// — model output (a prompt-injection via tool outputs, retrieved documents
-// or a crawled web page can plant an image URL the model reproduces), a
-// shared chat from another account, or an imported artifact — and a rendered
-// <img src="https://tracker…"> is a GET the viewer's browser makes
-// automatically (IP, user-agent, timing, Referer, a per-message unique URL:
-// the classic tracking pixel). DOMPurify 3.2.4 with the default URI policy
-// keeps remote srcs, protocol-relative srcs, raw-HTML <img> srcs, srcset and
-// data: URIs, and the page CSP has no img-src directive, so the renderer
-// itself must classify every image by src — uniformly, with no per-caller
-// trust flag (the renderer cannot know the author).
-//
-//   auto   — same-origin URLs under the two known image-serving prefixes
-//            (GET /media/{id} is owner-required, private/no-store; the chat
-//            attachment route is chat-scoped) and small raster data: URIs.
-//            No third party learns anything; these load directly.
-//   gated  — everything else with a usable src: remote http(s), any other
-//            same-origin URL, non-raster data: URIs, oversized raster data:
-//            URIs. Rendered as a native button naming the image and its
-//            host; nothing is fetched until the user clicks it.
-//   blocked — no usable src after sanitisation (javascript:/file: stripped
-//            by DOMPurify). Rendered as plain text; there is nothing to load.
-//
-// srcset is stripped from every image: DOMPurify keeps it on raw-HTML <img>
-// and a srcset URL would otherwise bypass the classification.
-//
-// Alt text is non-negotiable: an auto-loaded image gets a native
-// "Image description" disclosure beside it (the citation-preview /
-// Read-diagram precedent); a gated button carries the alt text in its
-// accessible name and gains the same disclosure once loaded; the blocked
-// marker's text IS the alt text. A failed load becomes plain error text.
-//
-// No server-side image proxy (a new SSRF surface for a problem click-to-load
-// solves client-side) and no CSP img-src tightening (a meta CSP cannot
-// express per-image user consent, and blob: URLs from the existing stored
-// image path need img-src blob:). DOMPurify stays the XSS layer.
-
+// SG-0086 Markdown images (decided 2026-12-04 by delegation).
+// The author can be anyone but the viewer (model output, shared
+// chat, imported artifact), so a remote <img> is a tracking-pixel
+// GET. The renderer classifies every image by src, no per-caller
+// trust flag: auto = own media/attachment prefixes + small raster
+// data: URIs; gated = everything else usable (click-to-load button
+// naming image + host, nothing fetched first); blocked = no usable
+// src (plain text). srcset is stripped (it would bypass this).
+// Alt text always survives (disclosure / button name / marker).
+// No image proxy (SSRF surface), no CSP img-src tightening.
 const MD_IMAGE_DATA_RASTER = /^data:image\/(png|jpeg|gif|webp);base64,/i;
 const MD_IMAGE_DATA_CAP = 2_000_000;
 const MD_IMAGE_OWN_MEDIA = /^(?:\/api)?\/media\/[a-f0-9]{12}$/;
@@ -605,6 +606,8 @@ export function gateMarkdownImages(html) {
   if (typeof document === 'undefined') return html;
   const template = document.createElement('template');
   template.innerHTML = html;
+  neutralizeMarkdownForms(template.content);
+  annotateMarkdownLinks(template.content);
   for (const img of template.content.querySelectorAll('img')) {
     // A srcset URL must never bypass the classification (DOMPurify keeps
     // srcset on raw-HTML <img>); rendered images load from src only.
@@ -659,60 +662,74 @@ export function gateMarkdownImages(html) {
 }
 
 // ---------------------------------------------------------------------------
-// SG-0094 Third-party links (D-OWN2-2, decided 2026-12-06 by delegation).
-//
-// Marked's default link renderer emits <a href="..."> with no target, so
-// clicking a third-party link in a rendered reply navigates the whole app
-// tab away to that site — replacing Chat, exactly what SG-0094 forbids.
-// (The citation links in message_view.js already carry target="_blank";
-// the Markdown body links did not, and no global click handler intercepts
-// them.) This post-sanitise DOM pass — the same pattern as
-// gateMarkdownImages, applied identically in parseMarkdown and
-// renderMarkdownStream so final and streaming renders cannot drift —
-// retargets only external links: an <a> whose href is http(s) and whose
-// origin differs from location.origin always gets target="_blank" plus
-// rel="noopener noreferrer" (rel tokens merged when already present).
-// The target is forced, not honoured when the author set one: the
-// renderer is the enforcement point and model output / imported
-// artifacts are untrusted authors, so an author-set target="_self" on
-// an external link would still replace Chat. Same-origin links,
-// #fragment links (including footnotes) and non-http(s) schemes
-// (mailto:, and javascript:/file: which DOMPurify already strips) are
-// untouched: they are Sangam's own URL space, in-page anchors, or
-// non-navigations — not third-party URLs. Client-side only: no fetch,
-// no leak (noopener + noreferrer), no per-caller trust flag — the
-// renderer cannot know the author (the SG-0086 reasoning). Research
-// (plain <pre>) and Notebook notes (escaped text) have no Markdown
-// link path and are untouched.
-export function openExternalMarkdownLinks(html) {
-  if (typeof document === 'undefined') return html;
-  const template = document.createElement('template');
-  template.innerHTML = html;
-  for (const link of template.content.querySelectorAll('a[href]')) {
-    const href = link.getAttribute('href');
-    if (!href) continue;
-    let url;
-    try {
-      url = new URL(href, location.href);
-    } catch {
-      continue;
-    }
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') continue;
-    if (url.origin === location.origin) continue;
-    link.setAttribute('target', '_blank');
-    const rel = new Set((link.getAttribute('rel') || '').split(/\s+/).filter(Boolean));
-    rel.add('noopener');
-    rel.add('noreferrer');
-    link.setAttribute('rel', [...rel].join(' '));
-    // FIX9-UI: a new tab must not surprise screen-reader users.
-    if (!/new tab|new window/i.test(link.textContent || '')) {
-      const note = document.createElement('span');
-      note.className = 'sr-only';
-      note.textContent = ' (opens in new tab)';
-      link.appendChild(note);
-    }
+// SG-0094 + SAFE-0 links: external http(s) links are forced to a
+// new tab (author target never honoured — untrusted authors) with
+// noopener/noreferrer, and every link's destination is plainly
+// shown (visible host + title; userinfo/punycode/http/numeric
+// warned). Runs inside gateMarkdownImages' pass, identically for
+// final and streaming renders. #fragment/file links are skipped.
+export function linkWarnings(url) {
+  const warn = [];
+  if (url.username || url.password) warn.push(
+    `check the address: the real site is ${url.host}, the part before @ is not the site`);
+  if (url.hostname.includes('xn--')) warn.push('look-alike name possible (punycode)');
+  if (/^[\d.]+$/.test(url.hostname) || url.hostname.includes(':')) {
+    warn.push('a numeric address, not a named site');
   }
-  return template.innerHTML;
+  if (url.protocol === 'http:'
+      && !['localhost', '127.0.0.1', '::1'].includes(url.hostname)) {
+    warn.push('not secure (http)');
+  }
+  return warn;
+}
+function annotateMarkdownLinks(root) {
+  const show = (link, label) => {
+    const span = document.createElement('span');
+    span.className = 'md-link-host'; span.textContent = ` (${label})`;
+    link.appendChild(span);
+  };
+  for (const link of root.querySelectorAll('a[href]')) {
+    const href = link.getAttribute('href');
+    if (!href || href.startsWith('#')) continue;
+    let url;
+    try { url = new URL(href, location.href); } catch { continue; }
+    // SAFE-0: destination never hidden — plain title (hover/
+    // long-press) plus visible host when the text does not name it
+    // (tap has no hover); userinfo/punycode/http/numeric warned.
+    const text = link.textContent || '', warn = [];
+    let destination;
+    if (url.protocol === 'mailto:' || url.protocol === 'tel:') {
+      const who = decodeURIComponent(url.pathname);
+      destination = url.protocol === 'mailto:'
+        ? `Opens your mail app for ${who}` : `Calls ${who}`;
+      if (who && !text.includes(who)) show(link, who);
+    } else if (url.protocol === 'http:' || url.protocol === 'https:') {
+      const external = url.origin !== location.origin;
+      warn.push(...linkWarnings(url));
+      destination = external ? `Goes to ${url.host} (opens in new tab)`
+        : `Goes to ${url.pathname} in Sangam`;
+      if (external && !text.toLowerCase().includes(url.host.toLowerCase())) {
+        show(link, url.host + (warn.length ? ' — check address' : ''));
+      }
+      link.removeAttribute('ping');
+      if (external) {
+        link.setAttribute('target', '_blank');
+        const rel = new Set((link.getAttribute('rel') || '').split(/\s+/).filter(Boolean));
+        rel.add('noopener'); rel.add('noreferrer');
+        link.setAttribute('rel', [...rel].join(' '));
+        if (!/new tab|new window/i.test(text)) {
+          const note = document.createElement('span');
+          note.className = 'sr-only'; note.textContent = ' (opens in new tab)';
+          link.appendChild(note);
+        }
+      }
+    } else continue;
+    if (warn.length) link.classList.add('md-link-warn');
+    const plain = destination + (warn.length ? ` — warning: ${warn.join('; ')}` : '');
+    const author = link.getAttribute('title');
+    link.setAttribute('title',
+      author && !author.includes(destination) ? `${author} — ${plain}` : plain);
+  }
 }
 
 // ---------------------------------------------------------------------------

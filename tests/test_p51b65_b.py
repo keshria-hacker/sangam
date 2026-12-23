@@ -2,9 +2,9 @@
 import ast
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-S=(ROOT/"mainfiles/backend/api_routes/security_routes.py").read_text()
-E=(ROOT/"mainfiles/backend/api_routes/eval_suites_routes.py").read_text()
-L=(ROOT/"mainfiles/backend/api_routes/life_routes.py").read_text()
+S=(ROOT/"mainfiles/backend/api_routes/security_routes.py").read_text(encoding="utf-8")
+E=(ROOT/"mainfiles/backend/api_routes/eval_suites_routes.py").read_text(encoding="utf-8")
+L=(ROOT/"mainfiles/backend/api_routes/life_routes.py").read_text(encoding="utf-8")
 def test_plain_words():
     ast.parse(S); ast.parse(E); ast.parse(L)
     assert "Verdict must be one of {" not in S

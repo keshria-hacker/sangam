@@ -34,7 +34,7 @@ def test_sw_no_tautology_no_api_intercept():
     # Pinned behaviour kept: conditional revalidation, cache name.
     assert "X-Sangam-If-None-Match" in sw
     assert "resp.status === 304" in sw
-    assert "const CACHE = 'sangam-v5';" in sw
+    assert "const CACHE = 'sangam-shell-' + SHELL_VERSION;" in sw
     assert "headers.has('range')" in sw
 
 

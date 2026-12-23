@@ -63,7 +63,7 @@ import {
   themeExportObject,
   validateSavedThemes,
 } from '../../shared/saved_themes.js';
-import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
+import { copyTextToClipboard, escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 import { disclosureHtml } from '../../shared/disclosure.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
@@ -1292,7 +1292,7 @@ export function renderThemeTokensSection(container) {
       look: Object.fromEntries(LOOK_KEYS.map((k) => [k, getSetting(k)])),
     });
     try {
-      await navigator.clipboard.writeText(JSON.stringify(exported, null, 2));
+      await copyTextToClipboard(JSON.stringify(exported, null, 2));
       showToast({ type: 'success', title: 'Current theme copied' });
     } catch {
       showImportStatus('Could not copy — your browser blocked clipboard access.', true);

@@ -10,6 +10,8 @@ and the 70%-panel code toolbar were clean.
 """
 from pathlib import Path
 
+from tests.workspace_browser import shell, mount
+
 ROOT = Path(__file__).resolve().parents[1]
 TABS = (ROOT / "mainfiles/frontend/js/features/tabs/tabs.js").read_text(
     encoding="utf-8")
@@ -18,8 +20,6 @@ MD = (ROOT / "mainfiles/frontend/js/shared/markdown.js").read_text(
 MV = (ROOT / "mainfiles/frontend/js/features/chat/message_view.js").read_text(
     encoding="utf-8")
 DESIGN = (ROOT / "DESIGN.md").read_text(encoding="utf-8")
-PROBE = (ROOT / "tests/e2e/probe_p51b126_c_artifacts.py").read_text(
-    encoding="utf-8")
 
 
 def test_pointercancel_reverts_to_drag_start_never_saves():
@@ -57,7 +57,32 @@ def test_analyze_plain_words_stay():
     assert "evidence" not in slash.split("analyze")[1].split("\n")[0]
 
 
-def test_design_and_probe_record_lane():
+def test_pointercancel_reverts_and_sheet_recovers_focus():
     assert "P51B126-C" in DESIGN
-    assert "pointercancel reverts" in PROBE
-    assert "390" in PROBE and "1280" in PROBE
+    with shell(1280, 900) as page:
+        mount(page)
+        page.evaluate("""async () => {
+            const tabs = await import('/js/features/tabs/tabs.js');
+            tabs.openArtifactBesideChat('art-123456789abc');
+        }""")
+        divider = page.locator('#panelDivider')
+        assert divider.is_visible()
+        divider.press('Enter')
+        divider.press('PageUp')
+        assert divider.get_attribute('aria-valuenow') == '60'
+        divider.dispatch_event('pointerdown', {'pointerId': 1})
+        divider.dispatch_event('pointermove', {'clientX': 0})
+        assert divider.get_attribute('aria-valuenow') != '60'
+        divider.dispatch_event('pointercancel')
+        assert divider.get_attribute('aria-valuenow') == '60'
+        divider.press('PageDown')
+        assert divider.get_attribute('aria-valuenow') == '50'
+        # CSS can run before the matchMedia listener. Repeated crossings
+        # exercise both orderings while the keyboard is on the divider.
+        for _ in range(5):
+            divider.focus()
+            page.set_viewport_size({'width': 390, 'height': 844})
+            divider.wait_for(state='hidden')
+            page.wait_for_function("document.activeElement.closest('.tool-tab-body')")
+            page.set_viewport_size({'width': 1280, 'height': 900})
+            divider.wait_for(state='visible')

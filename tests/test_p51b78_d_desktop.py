@@ -11,6 +11,7 @@ Remaining from P51B77-D, probed then fixed:
   installer warns plainly; profile recovery no longer relaunches
   pointlessly into a missing runtime.
 """
+import inspect
 import time
 from pathlib import Path
 
@@ -141,7 +142,7 @@ def test_hang_on_primary_recovers_once_then_hard_exits(tmp_path):
     assert lock.released
     assert events == [("stop",), ("relaunch", ["--lan"]),
                       ("exit", 0)]  # no dialog: seamless reopen
-    log = (tmp_path / "logs" / "desktop-startup.log").read_text()
+    log = (tmp_path / "logs" / "desktop-startup.log").read_text(encoding="utf-8")
     assert "webview start hung stage=splash" in log
 
 
@@ -190,6 +191,24 @@ def test_runtime_probe_registry_hit_and_path_hit():
         glob_fn=lambda p: ["msedgewebview2.exe"]) is True
 
 
+def test_runtime_probe_treats_profile_name_literally(tmp_path):
+    # When registry access fails, only the literal user's runtime counts.
+    profile = tmp_path / "User[1]"
+    env = {"LOCALAPPDATA": str(profile)}
+    runtime = Path("Microsoft/EdgeWebView/Application/120/msedgewebview2.exe")
+    other = tmp_path / "User1" / runtime
+    other.parent.mkdir(parents=True)
+    other.touch()
+    assert shell._webview2_runtime_present(
+        env, platform="win32", registry_fn=lambda: None) is False
+    other.unlink()
+    own = profile / runtime
+    own.parent.mkdir(parents=True)
+    own.touch()
+    assert shell._webview2_runtime_present(
+        env, platform="win32", registry_fn=lambda: None) is True
+
+
 def test_runtime_probe_positively_absent_vs_unknown():
     env = {"ProgramFiles(x86)": r"C:\Program Files (x86)",
            "LOCALAPPDATA": r"C:\Users\x\AppData\Local"}
@@ -224,9 +243,10 @@ def test_main_wiring_pins():
     assert 'note_loading_app' in src
     assert 'note_titlebar_ready' in src
     assert "_webview2_runtime_present() is False" in src
-    # Runtime gate before backend spawn / lock claim.
-    assert src.index("_webview2_runtime_present() is False") \
-        < src.index("lock = InstanceLock(state_dir)")
+    # Check the launch path, excluding the read-only --check helper.
+    main = inspect.getsource(shell.main)
+    assert main.index("_webview2_runtime_present() is False") \
+        < main.index("lock = InstanceLock(state_dir)")
     # Browser never opens as a hang fallback.
     hang = src.split("def _handle_start_hang")[1].split(
         "# ------------------------------------------")[0]

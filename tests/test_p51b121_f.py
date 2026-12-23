@@ -18,9 +18,7 @@ P51B121-F.md.
 import asyncio
 import json
 import os
-import re
 import sys
-from collections import Counter
 from pathlib import Path
 
 os.environ["TEST_MODE"] = "1"
@@ -184,34 +182,14 @@ def test_document_export_api_plain_states(tmp_path, monkeypatch):
     assert kept.status_code == 200 and kept.content == b"One\na"
 
 
-def test_docs_current_to_batch120():
-    def read(rel):
-        return (_ROOT / rel).read_text(encoding="utf-8")
-    for rel in ("README.md", "docs/README.md",
-                "docs/planning/HANDOVER.md", "ARCHITECTURE.md"):
-        text = read(rel)
-        assert "4faeaf439" in text, rel
-        assert "d797f086e" in text, rel  # batch-119 seam, history
-        assert "c5b8ae14f" in text, rel  # batch-118 seam, history
-        assert "729" in text and "4 Partial" in text, rel
-        assert "450,547" in text, rel
-    assert "batches 1–120 merged" in read("README.md")
-    assert "1,572" in read("README.md")
-    assert "4,012 commits" in read("ARCHITECTURE.md")
-    assert "4,453 B headroom" in read("ARCHITECTURE.md")
-    index = read("docs/README.md")
-    assert "1,094 tracked" in index and "1,083 tracked" in index
-    assert "| `docs/planning/` | 1,016 |" in index
-    assert "972 → 983" in index
-    assert "966 → 972" in index
-    links = read("docs/planning/ALL_GIVEN_LINKS.md")
-    nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|",
-                                       links, re.M)]
-    assert nums == list(range(1, 123))
-    assert "count stays 122" in links
-    assert "4faeaf439" in links
-    assert "batches 19–126" in links
-    rows = json.loads(read(
-        "docs/planning/FEATURE_TRACEABILITY.json"))
-    assert Counter(r["observed_status"] for r in rows) == {
-        "Implemented": 729, "Partially implemented": 4}
+def test_docs_current_state_links():
+    planning = _ROOT / "docs/planning"
+    assert (planning / "CURRENT_STATE.md").is_file()
+    for rel, target in (
+        ("README.md", "docs/planning/CURRENT_STATE.md"),
+        ("ARCHITECTURE.md", "docs/planning/CURRENT_STATE.md"),
+        ("docs/README.md", "planning/CURRENT_STATE.md"),
+        ("docs/planning/HANDOVER.md", "CURRENT_STATE.md"),
+    ):
+        text = (_ROOT / rel).read_text(encoding="utf-8")
+        assert f"]({target})" in text, rel

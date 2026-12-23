@@ -192,13 +192,22 @@ def test_main_chat_error_event_plain(monkeypatch):
         _plain(errors[0].error.message)
 
 
-def test_frontend_fallback_plain_and_record():
+def test_frontend_fallback_plain():
     for rel in ("mainfiles/frontend/js/features/chat/chat.js",
                 "mainfiles/frontend/js/features/chat/"
                 "response_controller.js"):
-        text = (_ROOT / rel).read_text()
+        text = (_ROOT / rel).read_text(encoding="utf-8")
         assert "Provider request failed" not in text, rel
         assert "The model could not answer. Try again." in text, rel
-    record = (_ROOT / "docs/planning/phase51/P51B120-A.md").read_text()
-    assert "normalize_error" in record
-    assert "729/4/0" in record
+
+
+def test_provider_rate_limit_keeps_retry_delay_without_echo():
+    from backend.response_events import Errteamstegory, normalize_error
+
+    exc = _http(429, "SECRETXYZ internal.example req_9f8e7d")
+    exc.response.headers["Retry-After"] = "27"
+    err = normalize_error(exc)
+    assert err.category == Errteamstegory.RATE_LIMIT
+    assert err.retryable is True
+    assert err.retry_after_seconds == 27
+    assert "27 seconds" in _plain(err.message)

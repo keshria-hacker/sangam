@@ -10,7 +10,7 @@ import { apiFetch } from '../../shared/http.js';
 import { getFeatures } from '../../shared/features.js';
 import { downloadText } from '../../shared/downloads.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { copyTextToClipboard, escapeHtml } from '../../shared/utils.js';
 import { getJobs } from '../../core/jobs.js';
 import { showTool, showToolSection, showToolSub } from '../tabs/tabs.js';
 import { getSetting } from '../../shared/settings_store.js';
@@ -438,11 +438,7 @@ function pill(status) {
 }
 
 function copyText(text, label) {
-  if (!navigator.clipboard) {
-    showToast({ type: 'warning', message: 'Copy failed — select the text manually.' });
-    return;
-  }
-  navigator.clipboard.writeText(text)
+  copyTextToClipboard(text)
     .then(() => showToast({ type: 'success', message: `${label} copied to clipboard.` }))
     .catch(() => showToast({ type: 'warning', message: 'Copy failed — select the text manually.' }));
 }
@@ -507,7 +503,7 @@ export async function renderDoctor(bodyEl, { focusRecheck = false, embedded = fa
         detail: `${online.length} online${local.length ? `, ${local.length} local` : ''}: ${[...online, ...local].slice(0, 8).map((p) => p.label || p.id).join(', ')}${online.length + local.length > 8 ? `, and ${online.length + local.length - 8} more` : ''}` });
     } else {
       checks.push({ name: 'AI models', status: 'warn',
-        detail: 'No model connected yet. Chat needs a key or a local model; everything else still works.',
+        detail: 'No model connected yet. Quick commands work in chat. For AI replies, connect a provider or start a local model.',
         fix: { label: 'Open Settings', settings: true } });
     }
   } catch {
@@ -623,8 +619,7 @@ function showDiagnostics(trigger, report) {
   dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
   dialog.querySelector('[data-copy]').addEventListener('click', async () => {
     try {
-      if (!navigator.clipboard) throw new Error('Clipboard unavailable');
-      await navigator.clipboard.writeText(text);
+      await copyTextToClipboard(text);
       if (dialog.open) status.textContent = 'Diagnostics copied.';
     } catch {
       if (dialog.open) status.textContent = 'Could not copy. Select the report text or download the JSON.';

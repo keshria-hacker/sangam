@@ -8,10 +8,10 @@ the next field, no duplicate artwork/avatar names.
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-AUTH = (ROOT / "mainfiles/frontend/js/features/auth/auth.js").read_text()
-WELCOME = (ROOT / "mainfiles/frontend/js/features/auth/welcome.js").read_text()
-SIDEBAR = (ROOT / "mainfiles/frontend/js/features/sidebar/sidebar.js").read_text()
-INDEX = (ROOT / "mainfiles/frontend/index.html").read_text()
+AUTH = (ROOT / "mainfiles/frontend/js/features/auth/auth.js").read_text(encoding="utf-8")
+WELCOME = (ROOT / "mainfiles/frontend/js/features/auth/welcome.js").read_text(encoding="utf-8")
+SIDEBAR = (ROOT / "mainfiles/frontend/js/features/sidebar/sidebar.js").read_text(encoding="utf-8")
+INDEX = (ROOT / "mainfiles/frontend/index.html").read_text(encoding="utf-8")
 
 
 def test_second_reset_rearmed():

@@ -71,6 +71,17 @@ async def set_tool_permission(tool: str, payload: ToolChoiceIn,
             status_code=422,
             detail="That permission choice is not supported. "
             "Choose how this tool may run.")  # P51B63-B plain words
+    # SB-01 never-Always floor: delete/publish/spend/send tools
+    # cannot be blanket-allowed; each call asks on its own.
+    from ..effect_kernel import classify_tool_effect
+
+    if payload.choice == "allow_always" and \
+            classify_tool_effect(tool) is not None:
+        raise HTTPException(
+            status_code=422,
+            detail="This tool can delete, publish, spend or send, "
+                   "so it always asks for approval. It cannot be "
+                   "set to always allow.")
     # FIX5-REL: reserve before upsert so concurrent writes cannot
     # both insert; collapse any duplicates already stored so the
     # one-row-per-(user, tool) contract heals on the next write.

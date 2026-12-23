@@ -443,14 +443,33 @@ async def update_memory_endpoint(
                 "patterns": [f["pattern"] for f in scan["findings"]],
             })
         content = scan["redacted_text"]
+    # SAFE-0 Batch 2 provenance refresh: an owner content edit
+    # becomes owner-stated text — the old extraction quote must
+    # not vouch for words it never contained.
+    provenance = {}
+    if content is not None and content.strip() != current.content:
+        provenance = {"origin": "manual", "source_quote": content.strip(),
+                      "source_message_id": "", "confidence": 1.0}
     updated = await update_memory(
         memory_id, content=content, importance=payload.importance,
         room=payload.room, drawer=payload.drawer, kind=payload.kind,
         scope=payload.scope, project_id=payload.project_id,
-        chat_id=payload.chat_id)
+        chat_id=payload.chat_id, **provenance)
     if updated is None:
         raise HTTPException(status_code=500, detail="Could not update memory")
+    from ..undo_journal import journal_add, memory_snapshot
+
+    entry = await journal_add(
+        db, user.id, action="memory_edit", surface="memory",
+        label=f"Edited memory: {current.content[:80]}",
+        inverse_kind="memory_restore",
+        payload={"memory": memory_snapshot(current),
+                 "expected_content": updated.content},
+        actor="user")
+    await db.commit()
     return {
+        "undo_entry_id": entry.id if entry is not None else None,
+        "origin": updated.origin, "status": updated.status,
         "id": updated.id, "content": updated.content,
         "kind": updated.kind.value, "importance": round(updated.importance, 3),
         "chat_id": updated.chat_id, "access_count": updated.access_count,
@@ -499,9 +518,10 @@ async def reflect_memories(
 
     scope = await visible_memory_filters(db, user.id, include_installation=False)
     records = await recall(payload.query, top_k=payload.top_k, touch=False, **scope)
-    memory_lines = [
-        f"- [{r.id}] ({r.kind.value}) {r.content}" for r in records
-    ]
+    from ..memory.trust import memory_data_block
+
+    memory_lines = [memory_data_block(records, label="Recalled memories")] \
+        if records else []
     # Entity timeline context for entities named in the query.
     timeline_lines: list[str] = []
     for entity in await list_entities(db, user.id):

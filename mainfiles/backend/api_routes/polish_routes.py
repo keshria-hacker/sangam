@@ -61,7 +61,7 @@ from sqlalchemy import delete, desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..jsonutil import loads_or  # P30-PERF: corrupt-blob-safe stored JSON
-from .common import public_router, router
+from .common import account_allows_web_search, public_router, router
 
 # P40-STRESS: one render per episode at a time — two concurrent
 # renders both synthesised the whole script, and an edit landing
@@ -219,11 +219,18 @@ async def search_focus_presets(user=Depends(get_current_user)):
 @router.get("/search")
 async def focused_search_route(q: str, focus: str = "all",
                                max_results: int = 8,
+                               db: AsyncSession = Depends(get_db),
                                user=Depends(get_current_user)):
     """Focused web search: preset-transformed query (disclosed) plus a
     media lane when the provider supplies one."""
     if not q.strip():
         raise HTTPException(status_code=422, detail="Write what to search for first.")
+    # SB-08: the account opt-out wins even on this explicit route.
+    if not await account_allows_web_search(db, user.id):
+        raise HTTPException(
+            status_code=403,
+            detail="Web search is turned off in Settings "
+                   "(Research → Web search), so nothing was sent out.")
     if len(q) > 1000:
         # P40-NIGHT: an unbounded q reached the search provider and
         # surfaced as a 502; cap it plainly like other query inputs.

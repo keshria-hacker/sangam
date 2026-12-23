@@ -257,20 +257,20 @@ def test_backup_verify_no_echo_and_record_damage(client, tmp_path):
         "verify": True})
     assert r.json()["ok"] is True, r.text
     folder = Path(r.json()["path"])
-    manifest = json.loads((folder / "manifest.json").read_text())
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     poisoned = dict(manifest)
     poisoned["files"] = manifest["files"] + [
         {"path": f"missing-{MARKER}.bin", "sha256": "0" * 64}]
-    (folder / "manifest.json").write_text(json.dumps(poisoned))
+    (folder / "manifest.json").write_text(json.dumps(poisoned), encoding="utf-8")
     ok, detail = verify_backup_folder(folder)
     assert ok is False and MARKER not in detail
     assert "a saved file is missing" in detail
     dup = dict(manifest)
     dup["files"] = manifest["files"] + manifest["files"][:1]
-    (folder / "manifest.json").write_text(json.dumps(dup))
+    (folder / "manifest.json").write_text(json.dumps(dup), encoding="utf-8")
     ok, detail = verify_backup_folder(folder)
     assert ok is False and "record is damaged" in detail
-    (folder / "manifest.json").write_text(json.dumps(manifest))
+    (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     # Destination inside the existing backup is refused first.
     error = validate_backup_destination(str(folder / "inner"))
     assert error is not None and "inside an existing backup" in error
@@ -285,9 +285,9 @@ def test_backup_create_validate_first(tmp_path):
     db.write_bytes(b"not a database")
     chroma = tmp_path / "chromadb"
     chroma.mkdir()
-    (chroma / "real.txt").write_text("r")
+    (chroma / "real.txt").write_text("r", encoding="utf-8")
     outside = tmp_path / "outside.txt"
-    outside.write_text(MARKER)
+    outside.write_text(MARKER, encoding="utf-8")
     (chroma / "link.txt").symlink_to(outside)
     dest = tmp_path / "bk"
     with pytest.raises(ValueError, match="link or special file"):
@@ -398,8 +398,17 @@ def test_central_import_shapes_plain():
     assert http_error_body(422, authored)["detail"] == authored
 
 
-def test_record_pin():
-    record = (_ROOT / "docs/planning/phase51/P51B124-A.md").read_text(
-        encoding="utf-8")
-    assert "729/4/0" in record
-    assert "55aff7c1b" in record
+def test_duplicate_pinned_models_reject_entire_settings_import(client):
+    headers = _headers(client)
+    original = {"displayName": "Before", "pinnedModels": ["one", "two"]}
+    saved = client.post("/api/user/data-import", headers=headers,
+                        json={"settings": original})
+    assert saved.status_code == 200, saved.text
+    rejected = client.post("/api/user/data-import", headers=headers, json={
+        "settings": {"displayName": "After", "pinnedModels": [MARKER, MARKER]}})
+    _plain_refusal(rejected, "Nothing was changed")
+    exported = client.get("/api/user/data-export", headers=headers)
+    assert exported.status_code == 200
+    settings = exported.json()["settings"]
+    assert settings["displayName"] == original["displayName"]
+    assert json.loads(settings["pinnedModels"]) == original["pinnedModels"]

@@ -9,7 +9,7 @@ os.environ["TEST_MODE"] = "1"
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "mainfiles"))
 CTRL = (ROOT / "mainfiles/frontend/js/features/voice/"
-        "controller.js").read_text()
+        "controller.js").read_text(encoding="utf-8")
 
 
 def test_karod_karor_dictation():

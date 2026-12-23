@@ -3,13 +3,13 @@ prompt, code/analyze defects. Owner orders 2026-12-20 11:40/11:41."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-VIEW = (ROOT / "mainfiles/frontend/js/features/chat/message_view.js").read_text()
-CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text()
-CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text()
-INDEX = (ROOT / "mainfiles/frontend/index.html").read_text()
-VOICE = (ROOT / "mainfiles/frontend/js/features/voice/voice.js").read_text()
-CTRL = (ROOT / "mainfiles/frontend/js/features/voice/controller.js").read_text()
-STREAM = (ROOT / "mainfiles/backend/api_routes/chat_stream_routes.py").read_text()
+VIEW = (ROOT / "mainfiles/frontend/js/features/chat/message_view.js").read_text(encoding="utf-8")
+CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text(encoding="utf-8")
+CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+INDEX = (ROOT / "mainfiles/frontend/index.html").read_text(encoding="utf-8")
+VOICE = (ROOT / "mainfiles/frontend/js/features/voice/voice.js").read_text(encoding="utf-8")
+CTRL = (ROOT / "mainfiles/frontend/js/features/voice/controller.js").read_text(encoding="utf-8")
+STREAM = (ROOT / "mainfiles/backend/api_routes/chat_stream_routes.py").read_text(encoding="utf-8")
 
 
 def test_thinking_one_headline_real_steps():
@@ -64,10 +64,10 @@ def test_dictation_english_prompt_editable_never_autosent():
 
 
 def test_whisper_translate_task_and_openai_translations():
-    engines = (ROOT / "mainfiles/backend/voice/engines.py").read_text()
+    engines = (ROOT / "mainfiles/backend/voice/engines.py").read_text(encoding="utf-8")
     assert 'task="translate" if translate_to_english' in engines
     assert 'endpoint = "translations" if translate else "transcriptions"' in engines  # P51 seam: B+C union
-    route = (ROOT / "mainfiles/backend/api_routes/voice_routes.py").read_text()
+    route = (ROOT / "mainfiles/backend/api_routes/voice_routes.py").read_text(encoding="utf-8")
     assert "translate_to_english: bool = Form(default=False)" in route
     assert 'out["english_prompt"] = bool(' in route  # P51B2-A honest claim
 

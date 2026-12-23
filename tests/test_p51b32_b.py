@@ -9,10 +9,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_plain_confirm_words():
     fit = (ROOT / "mainfiles/backend/api_routes/"
-           "fit_routes.py").read_text()
+           "fit_routes.py").read_text(encoding="utf-8")
     assert "Tick confirm first — this spends your subscription" in fit
     code = (ROOT / "mainfiles/backend/api_routes/"
-            "code_agent_routes.py").read_text()
+            "code_agent_routes.py").read_text(encoding="utf-8")
     assert "Tick confirm first — committing" in code
     assert "Tick confirm first — creating a PR" in code
     assert "confirm=true is required" not in fit + code

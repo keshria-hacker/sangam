@@ -1261,7 +1261,8 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
   .workspace-views[data-panel-side="left"][data-main-split="secondary"] > .chat-view{
     inset-inline-end:auto; inset-inline-start:0;
     border-inline-start:none; border-inline-end:1px solid var(--border);}
-  .panel-divider{display:none;}
+  /* Keep focus until the breakpoint handler moves it into the sheet. */
+  .panel-divider:not(:focus){display:none;}
 }
 .tool-tab-body[data-tool="chat-workspace"]{display:flex; min-width:0; min-height:0;}
 .chat-workspace{position:relative; min-width:0;}
@@ -2691,6 +2692,12 @@ body[data-pref-code-lines-wrap="true"] .code-block pre code{width:auto;}
    taller, so the row height does not change. */
 .citation-item a{display:inline-flex; align-items:center; min-height:24px;}
 
+/* SAFE-0 blind-approval: link destinations are plainly visible. */
+.md-link-host,.citation-host{font-size:.85em;opacity:.75;white-space:nowrap}
+.md-link-warn{text-decoration:underline wavy}
+.md-form-removed{font-size:.9em;opacity:.8;border:1px dashed currentColor;border-radius:var(--radius-sm);padding:0 var(--space-2)}
+.artifact-nav-blocked{border:1px dashed currentColor;border-radius:var(--radius-sm);padding:var(--space-4);display:grid;gap:var(--space-3);justify-items:start}
+
 /* Citation hover preview - show data-content as tooltip */
 .citation-item::after {
   content: attr(data-content);
@@ -3337,6 +3344,11 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .setup-personal{display:flex;flex-wrap:wrap;gap:var(--space-6);align-items:end;margin:var(--space-6) 0}
 .setup-personal label{display:flex;flex-direction:column;gap:var(--space-2);font-size:var(--text-meta);font-weight:600;color:var(--text-secondary)}
 .setup-personal input,.setup-personal select{min-height:44px}
+/* Packet0 first-open (FO-1): the suggested first prompt is a long
+   sentence; as a flex:0 0 auto button it measured 509px wide on a
+   390px phone and was clipped by the setup panel. Give it its own
+   full-width row and let the words wrap. */
+.setup-personal #setupFirstPrompt{flex:1 1 100%;min-width:0;white-space:normal;text-align:left}
 @media (max-width:720px){
 
 

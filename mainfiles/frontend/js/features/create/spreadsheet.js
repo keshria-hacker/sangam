@@ -10,7 +10,7 @@
  * Every change serializes the workbook and hands it to onChange, so
  * the existing artifact save/version/draft flow owns persistence.
  */
-import { escapeHtml, plural } from '../../shared/utils.js';
+import { copyTextToClipboard, escapeHtml, plural } from '../../shared/utils.js';
 import {
   buildConditionalRule, buildDefinedName, buildValidationRule,
   chartData, chartSvg,
@@ -1773,13 +1773,9 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     // Internal paste always works; say so when the system clipboard
     // is unavailable (plain-HTTP LAN) or refuses, instead of leaving
     // the user to paste stale text into another app.
-    if (!navigator.clipboard) {
-      statusEl.textContent = 'Copied inside Sangam — this browser cannot reach the system clipboard here, but paste inside Sangam still works.';
-    } else {
-      navigator.clipboard.writeText(internalClip.text).catch(() => {
-        statusEl.textContent = 'Copied inside Sangam — the system clipboard refused, but paste inside Sangam still works.';
-      });
-    }
+    copyTextToClipboard(internalClip.text).catch(() => {
+      statusEl.textContent = 'Copied inside Sangam — the system clipboard refused, but paste inside Sangam still works.';
+    });
   }
 
   grid.addEventListener('paste', (event) => {

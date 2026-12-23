@@ -68,10 +68,10 @@ def test_double_cancel_long_query_no_pool_traceback(tmp_path):
 
 
 def test_aiosqlite_pin_and_heartbeat_shielded():
-    req = (ROOT / "requirements.txt").read_text()
+    req = (ROOT / "requirements.txt").read_text(encoding="utf-8")
     assert "aiosqlite==0.22.1" in req
-    auto = (ROOT / "mainfiles/backend/automations.py").read_text()
+    auto = (ROOT / "mainfiles/backend/automations.py").read_text(encoding="utf-8")
     assert "_ShieldedAsyncSession(" in auto
     assert "AsyncSession(bind=bind" not in auto
-    db = (ROOT / "mainfiles/backend/database.py").read_text()
+    db = (ROOT / "mainfiles/backend/database.py").read_text(encoding="utf-8")
     assert "_install_terminate_guard(_engine)" in db

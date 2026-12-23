@@ -536,7 +536,7 @@ def test_budget_hard_stop_refuses_code_agent_run(tmp_path, monkeypatch):
 def _make_briefing_automation(client, headers):
     r = client.post("/api/automations", json={
         "name": "P3-3 briefing", "trigger": "daily", "action": "briefing",
-        "config": {"include": ["tasks"]}}, headers=headers)
+        "config": {"include": ["tasks"]}, "enabled": True}, headers=headers)
     assert r.status_code == 201, r.text
     return r.json()["id"]
 
@@ -619,6 +619,15 @@ def test_trigger_manual_and_webhook_fire(tmp_path, monkeypatch):
         f"/api/run-triggers/{hook['id']}/webhook?token=wrong").status_code == 404
     assert webhook_client.post(
         f"/api/run-triggers/{hook['id']}/webhook").status_code == 404
+    # SB-01: disabled means disabled for the public webhook too
+    # (owner-authenticated fire above stays an explicit action).
+    assert webhook_client.post(
+        f"/api/run-triggers/{hook['id']}/webhook?token={raw}").status_code == 409
+    r = client.put(f"/api/run-triggers/{hook['id']}", json={
+        "name": "hook", "kind": "webhook",
+        "target_kind": "automation", "target_id": auto_id,
+        "enabled": True}, headers=headers)
+    assert r.status_code == 200, r.text
     r = webhook_client.post(f"/api/run-triggers/{hook['id']}/webhook?token={raw}")
     assert r.status_code == 201, r.text
     assert r.json()["fired"] is True

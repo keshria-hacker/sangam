@@ -30,7 +30,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from .python_child import no_window_kwargs
+from .child_process import run_capped_sync, scrubbed_child_env
 
 DIFF_HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 DIFF_FILE_RE = re.compile(r"^\+\+\+ b/(.+)$")
@@ -54,11 +54,24 @@ class Worktree:
 
 
 def _run_git(repo: str | Path, args: list[str], timeout: float = 60.0) -> subprocess.CompletedProcess:
+    # SAFE-0 14a: same read-git neutralisation basics as
+    # code_workspace._git (fsmonitor/pager must not turn a worktree
+    # listing into code execution), scrubbed env, capped output,
+    # process-group kill on timeout.
+    argv = ["git", "--no-pager", "-c", "core.fsmonitor=",
+            "-c", "core.pager=cat", "-C", str(repo), *args]
     try:
-        return subprocess.run(["git", "-C", str(repo)] + args,
-                              capture_output=True, text=True, timeout=timeout, **no_window_kwargs())
-    except (subprocess.TimeoutExpired, OSError) as exc:
+        result = run_capped_sync(
+            argv, timeout=timeout, cap_bytes=4 * 1024 * 1024,
+            env=scrubbed_child_env({"GIT_TERMINAL_PROMPT": "0",
+                                    "GIT_PAGER": "cat"}))
+    except OSError as exc:
         raise WorktreeError(f"git {' '.join(args)} failed: {exc}") from exc
+    if result.timed_out:
+        raise WorktreeError(f"git {' '.join(args)} failed: timed out")
+    return subprocess.CompletedProcess(
+        argv, result.returncode or 0,
+        stdout=result.stdout_text(), stderr=result.stderr_text())
 
 
 def list_worktrees(repo: str | Path) -> list[Worktree]:
@@ -160,15 +173,25 @@ def run_in_worktree(worktree_path: str | Path, command: list[str],
         raise WorktreeError(f"not a worktree directory: {ws}")
     if not command:
         raise WorktreeError("empty command")
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(ws)}
+    # SAFE-0 14a: a worktree pins the working folder; it is NOT a
+    # sandbox (the command runs as the user). Scrubbed allowlist
+    # env, capped output, process-group kill on timeout.
     try:
-        proc = subprocess.run(list(command), capture_output=True, text=True,
-                              timeout=timeout, cwd=str(ws), env=env, **no_window_kwargs())
-    except (subprocess.TimeoutExpired, OSError) as exc:
+        result = run_capped_sync(
+            list(command), timeout=timeout, cwd=str(ws),
+            cap_bytes=64 * 1024,
+            env=scrubbed_child_env({"HOME": str(ws)}))
+    except OSError as exc:
         raise WorktreeError(f"worktree command failed: {exc}") from exc
+    if result.timed_out:
+        raise WorktreeError(
+            f"worktree command timed out after {timeout:g}s and "
+            "the whole process group was stopped")
     return {"worktree": str(ws), "command": list(command),
-            "stdout": proc.stdout[-4000:], "stderr": proc.stderr[-2000:],
-            "returncode": proc.returncode}
+            "stdout": result.stdout_text()[-4000:],
+            "stderr": result.stderr_text()[-2000:],
+            "truncated": result.truncated, "sandboxed": False,
+            "returncode": result.returncode}
 
 
 # ------------------------------------------------------- diff-line annotation

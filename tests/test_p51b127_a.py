@@ -244,6 +244,6 @@ def test_record_pin():
     record = (_ROOT / "docs" / "planning" / "phase51"
               / "P51B127-A.md")
     if record.exists():
-        text = record.read_text()
+        text = record.read_text(encoding="utf-8")
         assert "729/4/0" in text
         assert "16f541900" in text

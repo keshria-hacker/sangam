@@ -58,7 +58,7 @@ def test_engines_plain_no_echo(tmp_path, monkeypatch):
     from backend.config import settings
 
     monkeypatch.setattr(settings, "WORKSPACE_ROOT", tmp_path)
-    (tmp_path / "hello.txt").write_text("hi\n")
+    (tmp_path / "hello.txt").write_text("hi\n", encoding="utf-8")
 
     # Integration validation: plain, no echo; plain words work.
     for args in (

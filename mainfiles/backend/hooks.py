@@ -142,8 +142,18 @@ def config_protection_hook(tool_name: str, args: dict[str, Any],
     """
     if tool_name not in ("write_file", "edit_file"):
         return None
-    from .permission_policy import CONFIG_DENYLIST_PATTERNS
+    from .permission_policy import (
+        CONFIG_DENYLIST_PATTERNS, is_git_config_path)
     path = str(args.get("path") or "")
+    # SAFE-0 14a: .git/config is denied outright (planted
+    # fsmonitor/hooksPath turns read-only git into code execution).
+    if is_git_config_path(path):
+        return HookDecision(
+            block=True,
+            reason="Blocked by config-deny/git-config: Sangam will "
+                   "not edit .git/config — change git settings by "
+                   "hand outside Sangam.")
+
     basename = path.replace("\\", "/").rsplit("/", 1)[-1]
     for rule_id, pattern in CONFIG_DENYLIST_PATTERNS:
         # FIX27-SEC: the policy twin learned case variants in

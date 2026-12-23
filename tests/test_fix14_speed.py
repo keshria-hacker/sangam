@@ -264,13 +264,13 @@ def test_graph_voice_and_heal_sync_work_off_event_loop_source_pin():
     was called inline in async endpoints; the browser heal merge
     copied screenshots + rmtree'd a Chromium profile inline."""
     backend = _ROOT / "mainfiles" / "backend"
-    graph = (backend / "api_routes" / "media_pipeline_routes.py").read_text()
+    graph = (backend / "api_routes" / "media_pipeline_routes.py").read_text(encoding="utf-8")
     assert "asyncio.to_thread(\n                execute_graph" in graph
     assert "out = execute_graph(" not in graph
-    voice = (backend / "api_routes" / "voice_routes.py").read_text()
+    voice = (backend / "api_routes" / "voice_routes.py").read_text(encoding="utf-8")
     assert "audio, mime = synthesize(answer)" not in voice
     assert "run_in_threadpool(\n                    synthesize, answer)" in voice
-    security = (backend / "api_routes" / "security_routes.py").read_text()
+    security = (backend / "api_routes" / "security_routes.py").read_text(encoding="utf-8")
     assert "await asyncio.to_thread(\n                            _merge_heal_screenshots" in security \
         or "_merge_heal_screenshots," in security
 

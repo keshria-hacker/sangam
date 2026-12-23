@@ -32,6 +32,6 @@ def test_uncancelled_trailing_still_runs():
     t.call()
     time.sleep(0.3)
     assert calls == [1, 1]
-    src = (ROOT / "desktop/shell.py").read_text()
+    src = (ROOT / "desktop/shell.py").read_text(encoding="utf-8")
     assert "_trail_icon.cancel()" in src
     assert "_trail_geometry.cancel()" in src

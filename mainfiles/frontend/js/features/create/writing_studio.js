@@ -20,7 +20,7 @@
  * Plain writing-tool language throughout: this is an ordinary writing aid.
  */
 import { apiPost } from '../../shared/http.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { copyTextToClipboard, escapeHtml } from '../../shared/utils.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking clears it.
@@ -77,17 +77,7 @@ const CITATION_TYPES = [
 
 async function copyText(text, button) {
   let copied = false;
-  try {
-    await navigator.clipboard.writeText(text);
-    copied = true;
-  } catch {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    document.body.appendChild(ta);
-    ta.select();
-    copied = document.execCommand('copy');
-    ta.remove();
-  }
+  try { await copyTextToClipboard(text); copied = true; } catch { /* label below */ }
   if (button) {
     const label = button.textContent;
     button.textContent = copied ? 'Copied' : 'Copy failed — select the text';

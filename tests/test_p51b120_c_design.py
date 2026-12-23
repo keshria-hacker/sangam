@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKENS = (ROOT / "mainfiles/frontend/js/features/settings"
-          / "theme_tokens.js").read_text()
+          / "theme_tokens.js").read_text(encoding="utf-8")
 
 
 def test_image_look_never_claims_current():

@@ -23,6 +23,6 @@ def test_blank_plain_words():
             ("mainfiles/backend/api_routes/memory_v2_routes.py",
              "Write some text or pick a recording first.",
              "text or transcript_id is required")):
-        src = (ROOT / rel).read_text()
+        src = (ROOT / rel).read_text(encoding="utf-8")
         assert plain in src, rel
         assert jargon not in src, rel

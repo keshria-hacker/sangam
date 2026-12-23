@@ -20,8 +20,9 @@ import asyncio
 import json
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlparse
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -41,6 +42,12 @@ from ..openapi_tools import (
     tool_name,
     unregister_server_tools,
     validate_tool_url,
+)
+from ..preview_tokens import (
+    digest_of,
+    mint_preview_token,
+    redeem_preview_token,
+    require_session,
 )
 from ..programmatic_tools import ProgrammaticError, catalog, run_programmatic
 from ..security import EncryptionError, encrypt_field
@@ -63,6 +70,9 @@ class OpenAPIImportIn(BaseModel):
     auth_name: str = Field(default="", max_length=100)
     auth_secret: str = Field(default="", max_length=4000)
     allow_private_host: StrictBool = False
+    # SB-07: import only what was previewed, to the host confirmed.
+    preview_token: str = Field(default="", max_length=4000)
+    confirm_host: str = Field(default="", max_length=500)
 
 
 class OpenAPIServerPatch(BaseModel):
@@ -115,7 +125,8 @@ def _server_out(server: OpenAPIToolServer) -> dict:
             "operation_id": op["operation_id"], "method": op["method"],
             "path": op["path"], "summary": op.get("summary", ""),
             "tier": op.get("tier", "caution"),
-            "enabled": bool(op.get("enabled", True)),
+            "effect": op.get("effect", "write"),
+            "enabled": bool(op.get("enabled", False)),
             "tool_name": tool_name(server.id, op["operation_id"]),
             "parameters_schema": op.get("parameters_schema") or {},
         } for op in ops],
@@ -185,19 +196,15 @@ async def list_servers(db: AsyncSession = Depends(get_db),
     return {"servers": [_server_out(s) for s in servers]}
 
 
-@router.post("/tools/openapi/servers", status_code=201)
-async def import_server(payload: OpenAPIImportIn,
-                        db: AsyncSession = Depends(get_db),
-                        current_user=Depends(get_current_user)) -> dict:
+
+async def _parse_import(payload: OpenAPIImportIn) -> dict:
+    """Fetch/parse + validate an import payload (no writes)."""
     if bool(payload.spec_url.strip()) == bool(payload.spec_text.strip()):
         raise HTTPException(
             status_code=422,
             detail="Provide exactly one of spec_url or spec_text")
     if payload.auth_type not in AUTH_TYPES:
         raise HTTPException(status_code=422, detail="Unknown auth_type")
-    if payload.auth_type != "none" and not payload.auth_secret:
-        raise HTTPException(status_code=422,
-                            detail="auth_secret is required for this auth_type")
     try:
         if payload.spec_url.strip():
             spec = await fetch_spec(
@@ -213,6 +220,88 @@ async def import_server(payload: OpenAPIImportIn,
             allow_private=payload.allow_private_host)
     except OpenAPIError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
+    return parsed
+
+
+def _preview_digest(payload: OpenAPIImportIn, parsed: dict) -> str:
+    """Digest binding a preview to exactly what import would create.
+
+    The auth secret itself is never digested into a client-visible
+    token; its presence/type/name are, so swapping where the secret
+    goes (host, auth shape) invalidates the preview.
+    """
+    return digest_of({
+        "spec_url": payload.spec_url.strip(),
+        "base_url": parsed["base_url"],
+        "title": parsed["title"],
+        "operations": [
+            {k: op.get(k) for k in
+             ("operation_id", "method", "path", "tier", "effect")}
+            for op in parsed["operations"]],
+        "auth_type": payload.auth_type,
+        "auth_name": payload.auth_name.strip(),
+        "has_auth_secret": bool(payload.auth_secret),
+        "allow_private_host": payload.allow_private_host,
+    })
+
+
+@router.post("/tools/openapi/preview")
+async def preview_server(payload: OpenAPIImportIn, request: Request,
+                         current_user=Depends(get_current_user)) -> dict:
+    """SB-07 preview: show host + operations + effect tiers, write
+    nothing, mint the signed token import must present. The spec is
+    untrusted — it can declare a base host different from where it
+    was fetched, which is exactly what the owner must see and
+    confirm before any auth secret is stored for that host."""
+    require_session(request)
+    parsed = await _parse_import(payload)
+    host = urlparse(parsed["base_url"]).hostname or ""
+    spec_host = urlparse(payload.spec_url.strip()).hostname or ""
+    return {
+        "title": parsed["title"], "version": parsed["version"],
+        "base_url": parsed["base_url"], "host": host,
+        "spec_host": spec_host,
+        "host_differs_from_spec": bool(spec_host and spec_host != host),
+        "allow_private_host": payload.allow_private_host,
+        "auth_type": payload.auth_type,
+        "operations": [{
+            "operation_id": op["operation_id"], "method": op["method"],
+            "path": op["path"], "summary": op.get("summary", ""),
+            "tier": op["tier"], "effect": op["effect"],
+            "enabled": False,
+        } for op in parsed["operations"]],
+        "preview_token": mint_preview_token(
+            kind="openapi-import", user_id=current_user.id,
+            digest=_preview_digest(payload, parsed)),
+    }
+
+@router.post("/tools/openapi/servers", status_code=201)
+async def import_server(payload: OpenAPIImportIn, request: Request,
+                        db: AsyncSession = Depends(get_db),
+                        current_user=Depends(get_current_user)) -> dict:
+    require_session(request)
+    if payload.auth_type != "none" and not payload.auth_secret:
+        raise HTTPException(status_code=422,
+                            detail="auth_secret is required for this auth_type")
+    parsed = await _parse_import(payload)
+    # SB-07 host confirmation + signed preview: the owner confirms
+    # the exact host calls (and the auth secret) will go to, and the
+    # preview token proves this spec/operation set is the one they
+    # saw. Either mismatch imports nothing.
+    host = urlparse(parsed["base_url"]).hostname or ""
+    if payload.confirm_host.strip().lower() != host.lower():
+        raise HTTPException(
+            status_code=422,
+            detail=f"Confirm the host first: calls will go to {host}. "
+                   "Preview the import and confirm that exact host.")
+    if not redeem_preview_token(
+            payload.preview_token, kind="openapi-import",
+            user_id=current_user.id,
+            digest=_preview_digest(payload, parsed)):
+        raise HTTPException(
+            status_code=422,
+            detail="Preview this import first — the preview expired "
+                   "or the spec changed since you saw it.")
     server = OpenAPIToolServer(
         user_id=current_user.id,
         name=(payload.name.strip() or parsed["title"])[:120],
@@ -222,7 +311,8 @@ async def import_server(payload: OpenAPIImportIn,
         auth_name=payload.auth_name.strip(),
         auth_encrypted=_encrypt_secret(payload.auth_type, payload.auth_secret),
         allow_private_host=payload.allow_private_host,
-        enabled=True,
+        # SB-07 default-off: server and operations start disabled.
+        enabled=False,
         operations_json=json.dumps(parsed["operations"]),
     )
     db.add(server)
@@ -233,9 +323,10 @@ async def import_server(payload: OpenAPIImportIn,
 
 
 @router.patch("/tools/openapi/servers/{server_id}")
-async def patch_server(server_id: str, payload: OpenAPIServerPatch,
+async def patch_server(server_id: str, payload: OpenAPIServerPatch, request: Request,
                        db: AsyncSession = Depends(get_db),
                        current_user=Depends(get_current_user)) -> dict:
+    require_session(request)  # SB-07 session-only
     server = await _owned_server(server_id, current_user.id, db)
     if payload.enabled is not None:
         server.enabled = payload.enabled
@@ -257,8 +348,9 @@ async def patch_server(server_id: str, payload: OpenAPIServerPatch,
 
 
 @router.delete("/tools/openapi/servers/{server_id}")
-async def delete_server(server_id: str, db: AsyncSession = Depends(get_db),
+async def delete_server(server_id: str, request: Request, db: AsyncSession = Depends(get_db),
                         current_user=Depends(get_current_user)) -> dict:
+    require_session(request)  # SB-07 session-only
     server = await _owned_server(server_id, current_user.id, db)
     unregister_server_tools(server.id)
     await db.delete(server)
@@ -267,10 +359,11 @@ async def delete_server(server_id: str, db: AsyncSession = Depends(get_db),
 
 
 @router.patch("/tools/openapi/servers/{server_id}/operations/{operation_id}")
-async def patch_operation(server_id: str, operation_id: str,
+async def patch_operation(server_id: str, operation_id: str, request: Request,
                           payload: OperationPatch,
                           db: AsyncSession = Depends(get_db),
                           current_user=Depends(get_current_user)) -> dict:
+    require_session(request)  # SB-07 session-only
     server = await _owned_server(server_id, current_user.id, db)
     ops = _operations(server)
     op = next((o for o in ops if o["operation_id"] == operation_id), None)
@@ -292,28 +385,30 @@ async def _call(server: OpenAPIToolServer, operation_id: str,
                if o["operation_id"] == operation_id), None)
     if op is None:
         raise HTTPException(status_code=404, detail="Operation not found")
-    if not op.get("enabled", True):
+    if not op.get("enabled", False):
         raise HTTPException(status_code=409, detail="Operation is disabled")
     return await call_operation(server, op, arguments)
 
 
 @router.post("/tools/openapi/servers/{server_id}/call")
-async def call_server_operation(server_id: str, payload: CallIn,
+async def call_server_operation(server_id: str, payload: CallIn, request: Request,
                                 db: AsyncSession = Depends(get_db),
                                 current_user=Depends(get_current_user)) -> dict:
+    require_session(request)  # SB-07 session-only
     server = await _owned_server(server_id, current_user.id, db)
     return await _call(server, payload.operation_id, payload.arguments)
 
 
 @router.post("/tools/openapi/servers/{server_id}/test")
-async def test_server(server_id: str, payload: TestIn,
+async def test_server(server_id: str, payload: TestIn, request: Request,
                       db: AsyncSession = Depends(get_db),
                       current_user=Depends(get_current_user)) -> dict:
+    require_session(request)  # SB-07 session-only
     server = await _owned_server(server_id, current_user.id, db)
     operation_id = payload.operation_id
     if not operation_id:
         safe = [o for o in _operations(server)
-                if o.get("tier") == "safe" and o.get("enabled", True)
+                if o.get("tier") == "safe" and o.get("enabled", False)
                 and not any(p.get("required") for p in o.get("params") or [])]
         if not safe:
             raise HTTPException(

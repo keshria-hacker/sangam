@@ -19,6 +19,6 @@ def test_blank_plain_words():
              "Write some text first.", "text is required"),
             ("mainfiles/backend/api_routes/writing_routes.py",
              "Paste some code first.", "code is required")):
-        src = (ROOT / rel).read_text()
+        src = (ROOT / rel).read_text(encoding="utf-8")
         assert plain in src, rel
         assert jargon not in src, rel

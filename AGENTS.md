@@ -9,11 +9,15 @@ local model, and non-AI features stay useful with no model at all.
 
 ## Branch purpose
 
-`development-one` is the clean main development branch: only what is
-needed to develop, run, test and understand Sangam, plus the
-requirements another AI agent (e.g. Codex) needs to continue the
-flow. Historical batch-by-batch records are archive, not the
-working surface — start from the documents below.
+`development-one` is the canonical branch (freeze 2026-12-23:
+base `c3ba7a53` plus the freeze commit). Only what is needed to
+develop, run, test and understand Sangam, plus the requirements
+another AI agent needs to continue the flow. Local
+`integration/full-program` at `a8b734eb6`, the archive branch
+and `main` are historical records only — never transplant
+their trees or re-add deleted docs/probes. No push and no ZIP
+without a fresh explicit owner instruction; 2026-12-22
+delivery/push orders have expired.
 
 ## Read in this order
 
@@ -23,15 +27,18 @@ working surface — start from the documents below.
 3. [README.md](README.md) — what Sangam is and how to run it.
 4. [docs/planning/HANDOVER.md](docs/planning/HANDOVER.md) — complete
    handover: vision, requirements, status, honest remaining.
-5. [docs/planning/RESUME.md](docs/planning/RESUME.md) — head 60 lines
+5. [docs/planning/NEXT_AGENT.md](docs/planning/NEXT_AGENT.md) — links, future work, git flow
    only (latest verified state); the rest is dated history.
 6. [ARCHITECTURE.md](ARCHITECTURE.md) — system design and layout.
 7. [DESIGN.md](DESIGN.md) — visual language; read before any UI
    change. (`docs/DESIGN.md` is an older token record.)
 8. Requirements: [docs/planning/requirements/](docs/planning/requirements/README.md)
    (REQ-A…REQ-L), [EPICS.md](docs/planning/EPICS.md),
-   [ALL_GIVEN_LINKS.md](docs/planning/ALL_GIVEN_LINKS.md) (all 122
-   given projects/links), 733-row truth in
+   [ALL_GIVEN_LINKS.md](docs/planning/ALL_GIVEN_LINKS.md) (122
+   numbered given entries: 116 URL rows, 115 unique URLs,
+   6 name-only), definitions in
+   [STEP0_TK1_DEFINITIONS.md](docs/planning/STEP0_TK1_DEFINITIONS.md),
+   733-row truth in
    [FEATURE_TRACEABILITY.json](docs/planning/FEATURE_TRACEABILITY.json).
 9. [docs/README.md](docs/README.md) — map of every document.
 
@@ -42,9 +49,17 @@ working surface — start from the documents below.
   re-decision), SG-0184 + SG-0189 (need live-provider runs),
   SG-0676 (needs a live real-time voice engine). Wake word is not
   shipped. Never claim perfect or zero defects.
-- Phases 15–50 and fix rounds 1–50 complete; Phase 51 (perfect
-  existing features first, then customization) batches 1–127 merged
-  at `8ad1cb6d` (4,094 commits) on `integration/full-program`.
+- Companion inventory 726 / 4 / 3 Not Verified; same-rubric
+  recount pending (earlier given-entry coverage figures are
+  retired — do not quote them or a percent-complete).
+- Owner order 2026-12-23 14:46 IST: test the report,
+  feasibility study and requirement collection perfectly,
+  test the requirements, then do everything. Order: GOV-FREEZE
+  → SAFE-0 → PRE-OWNER-GATE → owner Windows proof →
+  TRUST-KERNEL-1 → beginner/Hindi floor → full backup →
+  automation trust; recount in parallel. Perfect is the
+  target, never claimed before full testing + owner
+  Windows/phone retest.
 - Owner's laptop/phone retest is the real proof for Windows
   GUI/installer/taskbar and live mic/providers. Browser via
   `start.bat` confirmed working by the owner (2026-12-21).
@@ -64,17 +79,20 @@ working surface — start from the documents below.
 
 1. Extract/confirm the requirement first (REQ docs + traceability).
 2. Reproduce the defect before fixing; never fix on assumption.
-3. Implement in the existing identity — no full redesign, no
-   hardcore new features unless the owner orders them.
+3. Follow the programme order above. Preserve Sangam's
+   identity and measure performance before and after optimizations.
 4. Test: unit tests written alongside the program, plus white-box,
    black-box, usability, cosmetic and customer end-to-end journeys.
    Backend tests via
    `.venv-linux/bin/python scripts/run_isolated_tests.py
    --cached-embeddings --scratch-dir /dev/shm/sangam-suite -- <pytest args>`.
    Test the built/frozen app first-open and main journeys before
-   any ZIP or ready claim. First-load budget 455,000 B gz.
+   any ZIP or ready claim. First-load budget 455,000 B gz
+   (measured 454,969 B gz on 2026-12-23 merged merge-lane-6
+   tree, repo gzip-walk, 31 B headroom; 1,623 tracked
+   `tests/test_*.py` files).
 5. Update CURRENT_STATE / README / ARCHITECTURE / DESIGN /
-   HANDOVER / RESUME head / CHANGELOG when behaviour or evidence
+   HANDOVER / CURRENT_STATE / CHANGELOG when behaviour or evidence
    changes; scoped commit after verification.
 6. Report honest numbers first, in simple plain English.
 

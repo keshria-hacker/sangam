@@ -26,11 +26,17 @@
  *   bytes and the fetch finishes in the background to refresh
  *   the cache. With no cached copy there is nothing to fall back
  *   to, so the fetch is awaited unbounded (first load).
- * - Versioned cache; old caches purged on activate.
+ * - Versioned cache (SHELL_VERSION, handshaken with the page —
+ *   see js/shared/service_worker.js); old caches purged on
+ *   activate. The cache name carries the shell version so a
+ *   cached fallback can never mix an old shell with new modules:
+ *   bump SHELL_VERSION with any shell change, in step with
+ *   window.__sangamShell in index.html (a test pins the pair).
  * - Desktop (pywebview) never registers this worker and removes
  *   any existing registration — see js/shared/service_worker.js.
  */
-const CACHE = 'sangam-v5';
+const SHELL_VERSION = '20261223a';
+const CACHE = 'sangam-shell-' + SHELL_VERSION;
 const STATIC_PATTERNS = [
   /\/css\//, /\/js\//, /\/assets\//,
 ];
@@ -117,6 +123,29 @@ async function freshFirst(request, keepAlive) {
   return resp;
 }
 
+// Version handshake: the page asks its controlling worker which
+// shell it serves; a mismatch (old worker, new page — or the
+// reverse after an update claims an open page) makes the page
+// offer a reload instead of quietly mixing old/new frontend.
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'sangam-shell-version'
+      && event.ports && event.ports[0]) {
+    event.ports[0].postMessage(
+      { type: 'sangam-shell-version', version: SHELL_VERSION });
+  }
+});
+
+function stampShellVersion(resp) {
+  if (!resp || resp.status === 304 || resp.type === 'opaque') return resp;
+  try {
+    const headers = new Headers(resp.headers);
+    headers.set('X-Sangam-Shell-Version', SHELL_VERSION);
+    return new Response(resp.body, {
+      status: resp.status, statusText: resp.statusText, headers,
+    });
+  } catch { return resp; }  // stamping must never break serving
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET' || request.headers.has('range')) return;
@@ -143,7 +172,7 @@ self.addEventListener('fetch', (event) => {
     promise.then(settleBackground, settleBackground);
   };
   event.respondWith(
-    freshFirst(request, keepAlive)
+    freshFirst(request, keepAlive).then(stampShellVersion)
       .catch(() => caches.match(request)
         .then((cached) => cached || Response.error()))
       .finally(() => { if (!backgroundKept) settleBackground(); })

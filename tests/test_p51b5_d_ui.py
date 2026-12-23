@@ -16,8 +16,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "mainfiles"))
-STUDIO = (ROOT / "mainfiles/frontend/js/features/settings/theme_tokens.js").read_text()
-SAVED = (ROOT / "mainfiles/frontend/js/shared/saved_themes.js").read_text()
+STUDIO = (ROOT / "mainfiles/frontend/js/features/settings/theme_tokens.js").read_text(encoding="utf-8")
+SAVED = (ROOT / "mainfiles/frontend/js/shared/saved_themes.js").read_text(encoding="utf-8")
 NEW_LOOK = {"fadeStreamingText": True, "homeRecentChats": "8",
             "chatHoverPreviews": False, "floatingQuickActions": False,
             "showInputSelections": False}

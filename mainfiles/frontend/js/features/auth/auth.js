@@ -9,6 +9,7 @@ import { trapFocus } from '../../shared/focus_trap.js';
 import { STORAGE_KEYS } from '../../shared/constants.js';
 import { initSettingsAccount, setSetting } from '../../shared/settings_store.js';
 import { t } from '../../shared/i18n.js';
+import { copyTextToClipboard } from '../../shared/utils.js';
 // FIX18-SPEED: the welcome panel lazy-loads (see initializeAuth);
 // only its tiny storage helpers are eager, via welcome_store.js.
 import { isReturningUser, markKnownUser, storedWelcomeLang } from './welcome_store.js';
@@ -907,7 +908,7 @@ export function initAuth() {
   };
   elements.authCopyToken?.addEventListener('click', async () => {
     try {
-      await navigator.clipboard.writeText(elements.authTokenText.textContent);
+      await copyTextToClipboard(elements.authTokenText.textContent);
       flashCopy('<i class="fa-solid fa-check" aria-hidden="true"></i> Copied!', 2000);
     } catch {
       // Fallback: select the text

@@ -161,11 +161,11 @@ def test_scrub_never_journals_secrets():
 
     payload = scrub_payload({
         "key": "theme", "previous": "light",
-        "api_key": "sk-live-1234567890abcdef",
+        "api_key": ('sk-live-' + 'a' * 16),
         "nested": {"webhook_secret": "whsec_x", "Authorization": "Bearer abc",
                    "name": "Flow"},
         "note": {"body": "my password is in this note text"},
-        "bare": "sk-1234567890abcdefghij",
+        "bare": ('sk-1234' + 'b' * 16),
     })
     encoded = json.dumps(payload)
     assert "sk-live" not in encoded

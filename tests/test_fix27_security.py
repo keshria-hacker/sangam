@@ -227,12 +227,22 @@ def test_destructive_bash_new_spellings_denied():
             "run_bash", {"command": command},
             approval_policy="automatic")
         assert decision.decision == "deny", command
-    # Scoped work stays allowed under automatic.
+    # Scoped work is not denied — but since SB-01 the never-Always
+    # floor makes every delete/publish ask for this exact call,
+    # even under automatic (the old "allow" expectation predates
+    # the floor and was the recorded pre-existing failure; SAFE-0
+    # 14a also puts `find … -delete` on the same floor as `rm`).
     for command in ("rm -rf ./build", "rm -rf .cache",
                     "find ./build -delete",
                     "git push --force origin feature",
                     "git push --force origin refs/heads/main-feature",
                     "git push --force-with-lease origin main"):
+        decision = DEFAULT_POLICY.evaluate(
+            "run_bash", {"command": command},
+            approval_policy="automatic")
+        assert decision.decision == "ask", command
+    # Ordinary scoped reads still run under automatic.
+    for command in ("ls -la", "git status", "cat .env.example"):
         decision = DEFAULT_POLICY.evaluate(
             "run_bash", {"command": command},
             approval_policy="automatic")

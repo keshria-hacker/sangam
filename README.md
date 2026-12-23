@@ -17,11 +17,14 @@ your own provider keys, or no model at all.
 
 ---
 
+Current development focuses on speed, reliability and polish across existing tools.
+See [verification and outstanding checks](docs/planning/CURRENT_STATE.md).
+
 ## What you get
 
 | Area | In plain words |
 |---|---|
-| **Chat** | Streaming replies directly on the background — no white or black box. Expandable Thinking shows real steps. Your typed prompt is never lost. |
+| **Chat** | Streaming replies directly on the background — no white or black box. Expandable Thinking shows real steps. Hide removes provider text from view while keeping activity available. Failed sends keep your draft. |
 | **Agents** | Tell Sangam anything and it does it inside Sangam — visibly, with undo and approval before delete, publish or spend. |
 | **Code** | Write, edit and run code, with AI help or fully by hand. |
 | **Create** | Documents, spreadsheets, slides, posters, diagrams, images, voice — most work with no AI at all. |
@@ -40,6 +43,10 @@ Full capability map: [docs/ALL_IN_ONE_COVERAGE.md](docs/ALL_IN_ONE_COVERAGE.md)
 
 You need **Python 3.11–3.14** and a modern browser.
 No API key is needed to open Sangam or use the no-AI tools.
+Try `10 + 5` or `open calendar` in chat. Sangam handles these commands
+itself even when you have a model selected.
+When the source launcher detects Sangam already running, opening it again
+does not restart it or end a chat.
 
 ```bash
 git clone https://github.com/keshria-hacker/sangam.git

@@ -77,7 +77,7 @@ def _entry(*argv):
 def test_run_script_child_real(tmp_path):
     script = tmp_path / "x.py"
     script.write_text(
-        "import sys\nprint('hi', sys.argv[1:])\nraise SystemExit(3)\n")
+        "import sys\nprint('hi', sys.argv[1:])\nraise SystemExit(3)\n", encoding="utf-8")
     proc = _entry("--sangam-run-script", str(script), "--",
                   "--lan", "-m")
     assert proc.returncode == 3
@@ -88,7 +88,7 @@ def test_run_code_and_module_children_real(tmp_path):
     proc = _entry("--sangam-run-code", "print(6 * 7)")
     assert (proc.returncode, proc.stdout.strip()) == (0, "42")
     script = tmp_path / "y.py"
-    script.write_text("print('y')\n")
+    script.write_text("print('y')\n", encoding="utf-8")
     proc = _entry("--sangam-run-module", "py_compile", "--",
                   str(script))
     assert proc.returncode == 0, proc.stderr
@@ -97,7 +97,7 @@ def test_run_code_and_module_children_real(tmp_path):
 
 def test_child_error_is_traceback_exit_1(tmp_path):
     script = tmp_path / "boom.py"
-    script.write_text("raise ValueError('boom92')\n")
+    script.write_text("raise ValueError('boom92')\n", encoding="utf-8")
     proc = _entry("--sangam-run-script", str(script))
     assert proc.returncode == 1
     assert "ValueError: boom92" in proc.stderr

@@ -301,6 +301,7 @@ def test_slop_checker_crlf_tree_still_clean(tmp_path):
     (css / "style.css").write_bytes(
         b":root{--radius-10:10px;--radius-12:12px;}\r\n"
         b".card{border-radius:var(--radius-10);}\r\n")
+    (css / "surfaces.css").write_bytes(b".sheet{display:flex;}\r\n")
     (js / "app.js").write_bytes(b"const x = 1;\r\n")
     (tmp_path / "mainfiles" / "frontend" / "index.html").write_bytes(
         b"<html>\r\n<body></body>\r\n</html>\r\n")
@@ -330,3 +331,26 @@ def test_review_graph_orphans_correct_and_not_quadratic():
     # Old quadratic shape: 4000 symbols x 5000 edges rescans; the real
     # graph (7.4k x 28k) took ~19 s. Single pass is milliseconds.
     assert elapsed < 2.0, elapsed
+
+
+def test_parallel_runner_logs_do_not_collide(tmp_path, monkeypatch):
+    runner = _load_runner()
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    monkeypatch.setattr(runner, "copy_sources", lambda snapshot: None)
+    monkeypatch.setattr(runner, "test_environment", lambda *args: {})
+    logs = []
+
+    def record(snapshot, env, log, args, timeout):
+        logs.append(log)
+        log.write_text(str(len(logs)), encoding="utf-8")
+        return 0
+
+    monkeypatch.setattr(runner, "run_suite", record)
+    instant = runner.datetime.now(runner.UTC)
+    monkeypatch.setattr(runner, "datetime", type("Clock", (), {"now": lambda zone: instant}))
+    monkeypatch.setattr(sys, "argv", ["run_isolated_tests.py"])
+    assert runner.main() == runner.main() == 0
+    assert [path.read_text(encoding="utf-8") for path in logs] == ["1", "2"]
+    monkeypatch.setattr(sys, "argv", ["run_isolated_tests.py", "--tag", "desktop"])
+    assert runner.main() == 0
+    assert logs[-1].name == "isolated-pytest-desktop.log"

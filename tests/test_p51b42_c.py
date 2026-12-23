@@ -2,7 +2,7 @@
 --logo-filter, so a logo inside it inverted the wrong way."""
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-CSS=(ROOT/"mainfiles/frontend/css/style.css").read_text()
+CSS=(ROOT/"mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
 def test_logo_filter_flip():
     i=CSS.index("P51B42-C")
     assert "--logo-filter:brightness(0);" in CSS[i-120:i+200]

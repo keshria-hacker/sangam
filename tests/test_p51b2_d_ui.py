@@ -11,10 +11,10 @@ and saved themes left those behind on apply.
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SAVED = (ROOT / "mainfiles/frontend/js/shared/saved_themes.js").read_text()
-SERVER = (ROOT / "mainfiles/backend/schema_migration.py").read_text()
-STUDIO = (ROOT / "mainfiles/frontend/js/features/settings/theme_tokens.js").read_text()
-PAGE = (ROOT / "mainfiles/frontend/js/features/settings/settings_page.js").read_text()
+SAVED = (ROOT / "mainfiles/frontend/js/shared/saved_themes.js").read_text(encoding="utf-8")
+SERVER = (ROOT / "mainfiles/backend/schema_migration.py").read_text(encoding="utf-8")
+STUDIO = (ROOT / "mainfiles/frontend/js/features/settings/theme_tokens.js").read_text(encoding="utf-8")
+PAGE = (ROOT / "mainfiles/frontend/js/features/settings/settings_page.js").read_text(encoding="utf-8")
 
 COMPOSER_TOGGLES = (
     "composerShowAttach", "composerShowSources", "composerShowMode",

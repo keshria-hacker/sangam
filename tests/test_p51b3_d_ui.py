@@ -13,16 +13,16 @@ buttons were 36px on desktop against the 40px control law.
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-STUDIO = (ROOT / "mainfiles/frontend/js/features/settings/theme_tokens.js").read_text()
-CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text()
-APPEARANCE = (ROOT / "mainfiles/frontend/js/features/settings/appearance.js").read_text()
+STUDIO = (ROOT / "mainfiles/frontend/js/features/settings/theme_tokens.js").read_text(encoding="utf-8")
+CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+APPEARANCE = (ROOT / "mainfiles/frontend/js/features/settings/appearance.js").read_text(encoding="utf-8")
 
 
 def test_reset_design_covers_every_saved_look_key():
     # P51B5-D: reset derives from LOOK_KEYS; the keys live there.
     seg = STUDIO.rsplit("data-appearance-reset-all", 1)[1]
     assert "[...new Set([...LOOK_KEYS," in seg
-    saved = (ROOT / "mainfiles/frontend/js/shared/saved_themes.js").read_text()
+    saved = (ROOT / "mainfiles/frontend/js/shared/saved_themes.js").read_text(encoding="utf-8")
     for key in ("messageActionsVisibility", "messageActionLabels",
                 "codeLinesWrap", "assistantBubble", "showMessageAvatars",
                 "showMessageTimes"):

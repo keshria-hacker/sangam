@@ -25,7 +25,7 @@ class MemoryKind(StrEnum):
 # personal/active, which is exactly how they behaved before.
 MEMORY_SCOPES = ("personal", "project", "chat")
 MEMORY_STATUSES = ("active", "pending", "rejected")
-MEMORY_ORIGINS = ("manual", "auto", "llm", "import", "sweep", "summary", "legacy")
+MEMORY_ORIGINS = ("manual", "auto", "llm", "import", "sweep", "summary", "agent", "legacy")
 
 
 def clean_scope(value: object) -> str:
@@ -61,7 +61,7 @@ class MemoryRecord:
     status: str = "active"          # active | pending (quarantine) | rejected
     source_quote: str = ""          # verbatim words this came from (capped)
     source_message_id: str = ""
-    origin: str = "legacy"          # manual | auto | llm | import | sweep | summary | legacy
+    origin: str = "legacy"          # manual | auto | llm | import | sweep | summary | agent | legacy
     confidence: float = 0.0         # extractor confidence 0..1 (0 = unstated)
     valid_from: str = ""            # ISO date/datetime, "" = always
     valid_until: str = ""           # ISO date/datetime, "" = no expiry

@@ -38,6 +38,29 @@ from .common import router
 
 class SettingsIn(BaseModel):
     settings: dict
+    # SB-03 stale-window CAS: the revision the client based this
+    # save on (from GET/PUT ``revision`` or the ETag). Optional for
+    # older clients — omission keeps the legacy save, with the
+    # omission-carry law below still protecting safety keys. When
+    # presented and stale, the save conflicts (409) and nothing is
+    # stored, instead of a stale window silently reverting newer
+    # settings. ``If-Match`` carries the same value as a header.
+    base_revision: str | None = None
+
+
+def settings_revision(raw: str | None) -> str:
+    """Revision of the stored blob: hash of its exact bytes."""
+    return hashlib.sha256((raw or "").encode()).hexdigest()[:32]
+
+
+def _presented_revision(request, payload) -> str | None:
+    presented = getattr(payload, "base_revision", None)
+    if not presented and request is not None:
+        presented = (request.headers.get("if-match")
+                     or request.headers.get("x-sangam-if-match"))
+    if not isinstance(presented, str) or not presented.strip():
+        return None
+    return presented.strip().removeprefix("W/").strip('"')
 
 
 @router.get("/user/settings")
@@ -62,21 +85,24 @@ async def get_user_settings(db: AsyncSession = Depends(get_db),  # noqa: PLR0911
     # migrated=False before settling into 304s.
     raw = await db.scalar(select(UserPreference.settings_json).where(
         UserPreference.user_id == user.id))
-    etag = '"' + hashlib.sha256(
-        (raw or "").encode()).hexdigest()[:32] + '"'
+    revision = settings_revision(raw)
+    etag = '"' + revision + '"'
     if request is not None and etag in presented_etags(request):
         return conditional_body(request, b"", etag=etag)
     if not raw:
         return conditional_json(request, {"settings": {}, "migrated": False,
-                                     "migration": None}, etag=etag)
+                                     "migration": None,
+                                     "revision": revision}, etag=etag)
     try:
         stored = json.loads(raw)
     except (ValueError, TypeError, RecursionError):
         return conditional_json(request, {"settings": {}, "migrated": False,
-                                     "migration": None}, etag=etag)
+                                     "migration": None,
+                                     "revision": revision}, etag=etag)
     if not isinstance(stored, dict):
         return conditional_json(request, {"settings": {}, "migrated": False,
-                                     "migration": None}, etag=etag)
+                                     "migration": None,
+                                     "revision": revision}, etag=etag)
     try:
         migrated, report = migrate_settings(stored)
     except ValueError as exc:
@@ -84,7 +110,8 @@ async def get_user_settings(db: AsyncSession = Depends(get_db),  # noqa: PLR0911
         # the stored blob untouched — never guess, never destroy.
         return conditional_json(
             request, {"settings": {}, "migrated": False,
-                      "migration": {"error": str(exc)}}, etag=etag)
+                      "migration": {"error": str(exc)},
+                      "revision": revision}, etag=etag)
     if report["changed"]:
         # P32-PERF/STRESS: this GET is a writer (one-time migration),
         # so it takes the same per-user write lock as PUT and every
@@ -101,7 +128,8 @@ async def get_user_settings(db: AsyncSession = Depends(get_db),  # noqa: PLR0911
                 return conditional_json(
                     request, {"settings": migrated,
                               "migrated": report["changed"],
-                              "migration": report}, etag=etag)
+                              "migration": report,
+                              "revision": revision}, etag=etag)
             await db.refresh(pref)
             try:
                 fresh = json.loads(pref.settings_json or "{}")
@@ -113,17 +141,21 @@ async def get_user_settings(db: AsyncSession = Depends(get_db),  # noqa: PLR0911
                 except ValueError as exc:
                     return conditional_json(
                     request, {"settings": {}, "migrated": False,
-                              "migration": {"error": str(exc)}},
+                              "migration": {"error": str(exc)},
+                              "revision": settings_revision(
+                                  pref.settings_json)},
                     etag=etag)
                 if report["changed"]:
                     pref.settings_json = json.dumps(migrated)
                     await db.commit()
+                    revision = settings_revision(pref.settings_json)
     # P40-PERF: the 30 s settings sync poll revalidates by ETag —
     # an unchanged blob answers 304 instead of the whole settings
     # body on the phone's LAN link.
     return conditional_json(
         request, {"settings": migrated, "migrated": report["changed"],
-                  "migration": report}, etag=etag)
+                  "migration": report, "revision": revision},
+        etag=etag)
 
 
 #: FIX13-SEC: settings a PAT may not change. LAN flags expose the
@@ -235,6 +267,20 @@ async def put_user_settings(payload: SettingsIn, request: Request,
                         "Pick a value from the list in Settings and try again."),
             )
         pref = await db.get(UserPreference, user.id)
+        # SB-03 CAS: an explicitly presented stale revision means
+        # this save was based on settings that have since changed.
+        # Refuse plainly and store nothing; the client reloads and
+        # re-applies. No presented revision = legacy save (below).
+        presented = _presented_revision(request, payload)
+        current_revision = settings_revision(
+            pref.settings_json if pref is not None else None)
+        if presented is not None and presented != current_revision:
+            raise HTTPException(
+                status_code=409,
+                detail="Your settings changed in another window, "
+                       "so this save was not applied. Reload "
+                       "Settings to see the newest values, then "
+                       "make your change again.")
         # P9-STRESS: the frontend sends schema keys only; backend-owned
         # internal keys already stored must survive a settings save.
         merged = dict(payload.settings)
@@ -250,9 +296,22 @@ async def put_user_settings(payload: SettingsIn, request: Request,
                 for key in INTERNAL_SETTINGS_KEYS:
                     if key in stored and key not in merged:
                         merged[key] = stored[key]
+                # SB-01 stale-window law: omitting a safety key in
+                # a full-blob save must not silently reset/reactivate
+                # it, whoever the caller is. An explicit value is
+                # still the owner's choice; absence carries stored.
+                for key in _PAT_SENSITIVE_SETTINGS:
+                    if key in stored and key not in merged:
+                        merged[key] = stored[key]
         from ..account_security import request_is_pat
 
-        if request_is_pat(request):
+        # SB-03: a paired phone may change ordinary settings
+        # (theme, language) but not settings authority — the same
+        # sensitive keys a PAT may not change, judged by which
+        # values actually change. The owner session is unaffected.
+        is_paired = getattr(request.state, "auth_kind", None) \
+            == "paired_device"
+        if is_paired or request_is_pat(request):
             from ..schema_migration import SETTINGS_TABLE
 
             def _current(key):
@@ -264,9 +323,10 @@ async def put_user_settings(payload: SettingsIn, request: Request,
                 key for key in _PAT_SENSITIVE_SETTINGS
                 if key in merged and merged[key] != _current(key))
             if changed:
+                who = "A paired phone" if is_paired else "An API token"
                 raise HTTPException(
                     status_code=403,
-                    detail="An API token cannot change these "
+                    detail=f"{who} cannot change these "
                            f"settings: {', '.join(changed)}. The "
                            "owner must change them in a signed-in "
                            "session.")
@@ -289,4 +349,5 @@ async def put_user_settings(payload: SettingsIn, request: Request,
         fast_search = await apply_settings_side_effects(
             migrated, set(payload.settings))
         return {"ok": True, "migrated": report["changed"],
-                "migration": report, "fast_search": fast_search}
+                "migration": report, "fast_search": fast_search,
+                "revision": settings_revision(pref.settings_json)}

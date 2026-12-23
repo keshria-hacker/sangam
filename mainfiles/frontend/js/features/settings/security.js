@@ -15,7 +15,7 @@
  */
 import { apiDelete, apiGet, apiPost, apiPut } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, plural } from '../../shared/utils.js';
+import { copyTextToClipboard, escapeHtml, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
 
@@ -58,7 +58,7 @@ function fmtDate(iso) {
 
 async function copyText(text, statusEl, label) {
   try {
-    await navigator.clipboard.writeText(text);
+    await copyTextToClipboard(text);
     statusEl.textContent = `${label} copied.`;
   } catch {
     statusEl.textContent = `Copy failed — select the ${label.toLowerCase()} and copy it manually.`;

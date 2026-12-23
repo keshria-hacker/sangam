@@ -4757,6 +4757,11 @@ async def _execute_trigger_target(db: Any, trigger: RunTrigger,
             auto = await db.get(Automation, trigger.target_id)
         if auto is None or auto.user_id != trigger_user_id:
             raise RuntimeError("Trigger target automation not found.")
+        # SB-02: a trigger must not fire a switched-off automation.
+        if not auto.enabled:
+            raise RuntimeError(
+                f"'{auto.name}' is switched off, so the trigger "
+                "did not run it. Switch the automation on first.")
         # P3-29: a finished trigger run posts its result back to the
         # account's matching integrations (D-P329-6). Automation runs
         # have no AgentRun row, so tokens/cost are honestly 0 here.

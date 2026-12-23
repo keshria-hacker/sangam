@@ -73,8 +73,8 @@ def test_no_real_broken_relative_links():
             stderr=subprocess.DEVNULL).splitlines()
     except (subprocess.CalledProcessError, OSError):
         skip = {".git", ".venv-linux", "node_modules", "test-results"}
-        files = [str(p.relative_to(ROOT)) for p in ROOT.rglob("*.md")
-                 if not skip.intersection(p.relative_to(ROOT).parts)]
+        files = [rel for p in ROOT.rglob("*.md")
+                 if not skip.intersection((rel := p.relative_to(ROOT).as_posix()).split("/"))]
     # Untracked batch record counts too once written.
     record = "docs/planning/phase51/P51B78-F.md"
     if record not in files and (ROOT / record).exists():

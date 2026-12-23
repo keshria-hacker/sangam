@@ -122,15 +122,16 @@ SETTINGS_TABLE: dict[str, dict] = {
     "showThinking": {"type": "select", "default": "collapse",
                      "options": ["expand", "collapse", "hide"]},
     "agentMaxSteps": {"type": "number", "default": 8, "min": 1, "max": 15},
-    "requireApproval": {"type": "multiselect", "default": ["write_file", "run_bash"],
+    "requireApproval": {"type": "multiselect", "default": ["write_file", "run_bash", "mcp_write"],
                         "options": ["write_file", "run_bash", "read_file", "mcp_write"]},
     # P3-68: typed-decision confidence threshold (default 0.90, 0.50–0.99).
     "decisionConfidenceThreshold": {"type": "number", "default": 0.9,
                                     "min": 0.5, "max": 0.99},
     "notifyOnDone": {"type": "boolean", "default": True},
     "memoryAutoExtract": {"type": "boolean", "default": True},
-    "memoryReviewBeforeUse": {"type": "boolean", "default": False},
+    "memoryReviewBeforeUse": {"type": "boolean", "default": True},
     "webSearchEnabled": {"type": "boolean", "default": True},
+    "autoWebSearchEnabled": {"type": "boolean", "default": False},
     "webSearchMaxResults": {"type": "number", "default": 5, "min": 1, "max": 10},
     # P3-27: pixel RAG — read thin pages as screenshot tiles (off by default).
     "pixelRagEnabled": {"type": "boolean", "default": False},

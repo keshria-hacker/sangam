@@ -157,6 +157,27 @@ async def account_allows_web_search(db: AsyncSession, user_id: str, request=None
     return True
 
 
+async def account_allows_auto_web_search(db: AsyncSession, user_id: str, request=None) -> bool:
+    """SB-08: recency-triggered auto-search is opt-in consent.
+
+    Only an explicit ``autoWebSearchEnabled: true`` lets a message
+    that merely mentions "today"/"latest"/weather send a query out
+    without the owner asking to search. An explicit "search for…"
+    in the message is its own consent (see decide_auto_search);
+    the manual per-turn toggle is consent too. Missing/corrupt
+    settings mean no auto consent — fail closed.
+    """
+    preference = await get_user_preference(db, user_id, request)
+    if preference and preference.settings_json:
+        try:
+            values = json.loads(preference.settings_json)
+        except (TypeError, ValueError, RecursionError):
+            return False
+        return isinstance(values, dict) and \
+            values.get("autoWebSearchEnabled") is True
+    return False
+
+
 async def account_allows_pixel_rag(db: AsyncSession, user_id: str, request=None) -> bool:
     """P3-27: Pixel RAG is opt-in and OFF by default — the opposite
     polarity from web search. Only an explicit ``pixelRagEnabled:

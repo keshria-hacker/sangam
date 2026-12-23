@@ -569,7 +569,7 @@ def test_media_sidecar_read_capped_and_orphan_cleaned(
     media_dir = tmp_path / "media"
     media_dir.mkdir()
     (media_dir / "aaaaaaaaaaaa.json").write_text(
-        json.dumps({"id": "aaaaaaaaaaaa", "pad": "x" * 2_000_000}))
+        json.dumps({"id": "aaaaaaaaaaaa", "pad": "x" * 2_000_000}), encoding="utf-8")
     assert media_store.load_media_attachment(
         "aaaaaaaaaaaa", user_id="u1") is None
 
@@ -600,7 +600,7 @@ def test_claim_lock_registry_forgets_idle(tmp_path, monkeypatch):
     for i in range(5):
         mid = f"{i:012x}"
         (media_dir / f"{mid}.json").write_text(json.dumps(
-            {"id": mid, "filename": "x.png"}))
+            {"id": mid, "filename": "x.png"}), encoding="utf-8")
 
     async def run():
         async with AsyncSessionLocal() as db:
@@ -621,7 +621,7 @@ def test_undo_restore_hashes_streaming_off_loop(tmp_path, monkeypatch):
     root = tmp_path / "ws"
     root.mkdir()
     target = root / "big.txt"
-    target.write_text("newer work " * 1000)
+    target.write_text("newer work " * 1000, encoding="utf-8")
     import hashlib
     payload = {
         "path": str(target), "root": str(root), "existed": True,
@@ -631,9 +631,9 @@ def test_undo_restore_hashes_streaming_off_loop(tmp_path, monkeypatch):
     }
     out = asyncio.run(_restore_file(None, "u1", payload))
     assert "back to its previous text" in out
-    assert target.read_text() == "old"
+    assert target.read_text(encoding="utf-8") == "old"
     # Source pin: no whole-file read_text on the restore path.
-    src = (_ROOT / "mainfiles/backend/undo_journal.py").read_text()
+    src = (_ROOT / "mainfiles/backend/undo_journal.py").read_text(encoding="utf-8")
     restore_src = src[src.index("def _restore_file_sync"):]
     restore_src = restore_src[:restore_src.index(
         "\nasync def _restore_telling", 10)]
@@ -645,7 +645,7 @@ def test_list_files_runs_off_loop(tmp_path, monkeypatch):
     from backend.tools import builtin
 
     for i in range(5):
-        (tmp_path / f"f{i}.txt").write_text("x")
+        (tmp_path / f"f{i}.txt").write_text("x", encoding="utf-8")
     monkeypatch.setattr(builtin, "_get_workspace_root", lambda: tmp_path)
     main_ident = threading.get_ident()
     seen = {}
@@ -675,7 +675,7 @@ def test_code_graph_registries_are_bounded(tmp_path):
         for i in range(80):
             root = tmp_path / f"r{i}"
             root.mkdir()
-            (root / "a.py").write_text("x = 1\n")
+            (root / "a.py").write_text("x = 1\n", encoding="utf-8")
             cg.request_background_build(root, max_files=10)
         # Finished builds' state/threads are pruned to a bound.
         import time
@@ -689,7 +689,7 @@ def test_code_graph_registries_are_bounded(tmp_path):
         async def cold():
             root = tmp_path / "cold"
             root.mkdir(exist_ok=True)
-            (root / "b.py").write_text("y = 2\n")
+            (root / "b.py").write_text("y = 2\n", encoding="utf-8")
             graph, _warn = await cg.ensure_fresh_graph_async(root)
             return graph
 

@@ -48,6 +48,7 @@ async function renderCodeAgentView(bodyEl) {
       <section class="ca-human" aria-label="Write code yourself">
         <h3>Write code yourself</h3>
         <p class="settings-hint">No AI needed. Write a file, save it in your workspace, and run it here. Python (.py) and JavaScript (.js) can run; other files can be edited and saved. Click a file in Workspace below to open it here. Shortcuts: Ctrl+S saves, Ctrl+Enter runs, Tab indents.</p>
+        <p class="settings-hint"><strong>Run file is not sandboxed:</strong> the code runs on your computer with your account's permissions and can read and change your files and use the network. Only run code you trust.</p>
         <div class="ca-files-controls">
           <input type="text" id="caHumanPath" class="provider-key-input" value="hello.py" aria-label="File name" placeholder="hello.py">
           <button class="btn-secondary btn-sm" id="caHumanOpen" type="button">Open file</button>

@@ -3,9 +3,9 @@ profile save actually saves."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGE = (ROOT / "mainfiles/frontend/js/features/settings/settings_page.js").read_text()
-PREF = (ROOT / "mainfiles/frontend/js/features/settings/preferences_section.js").read_text()
-TOAST = (ROOT / "mainfiles/frontend/js/shared/toast.js").read_text()
+PAGE = (ROOT / "mainfiles/frontend/js/features/settings/settings_page.js").read_text(encoding="utf-8")
+PREF = (ROOT / "mainfiles/frontend/js/features/settings/preferences_section.js").read_text(encoding="utf-8")
+TOAST = (ROOT / "mainfiles/frontend/js/shared/toast.js").read_text(encoding="utf-8")
 
 
 def test_custom_section_typed_words_retained():

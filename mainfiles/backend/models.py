@@ -28,6 +28,12 @@ class Project(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(80))
     instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # SAFE-0 Batch 2: False when instructions arrived by import (or
+    # an editor member) — they ride as untrusted data, not system
+    # instructions, until the owner re-saves them. Existing rows
+    # default True (owner-authored under the old behaviour).
+    instructions_trusted: Mapped[bool] = mapped_column(
+        default=True, server_default="1")
     archive_retention_days: Mapped[int | None] = mapped_column(nullable=True)
     default_model: Mapped[str | None] = mapped_column(String(200), nullable=True)
     allow_model_tools: Mapped[bool] = mapped_column(default=True)
@@ -829,6 +835,11 @@ class CustomAgent(Base):
     share_visibility: Mapped[str] = mapped_column(String(16), default="private")
     share_token: Mapped[str | None] = mapped_column(
         String(80), nullable=True, unique=True, index=True)  # FIX5-SEC: sha256:<hex> at rest
+    # SB-08: agent share links expire like note/chat links. A link
+    # with no expiry (minted before SB-08) is dead, not eternal —
+    # the owner shares again for a fresh dated link.
+    share_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now(UTC), onupdate=datetime.now(UTC)
@@ -1151,6 +1162,12 @@ class Workflow(Base):
     webhook_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
     webhook_secret: Mapped[str | None] = mapped_column(String(255), nullable=True)  # FIX5-SEC: enc:v1:<fernet>
     enabled: Mapped[bool] = mapped_column(default=True)
+    # SB-02: the owner's arming acknowledgement, bound to the exact
+    # send effects (effect_kernel.workflow_effect_binding). Execution
+    # re-verifies it before any send step fires; NULL (legacy armed
+    # rows, agent-armed, restored/imported) fails closed for sends.
+    effect_ack_hash: Mapped[str | None] = mapped_column(
+        String(64), nullable=True)
     next_run: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))

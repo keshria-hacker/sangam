@@ -140,7 +140,7 @@ def test_stop_backend_takes_its_children_with_it(tmp_path):
             if marker.exists():
                 break
             time.sleep(0.05)
-        grandchild = int(marker.read_text())
+        grandchild = int(marker.read_text(encoding="utf-8"))
         shell.stop_backend(proc, timeout=5)
         assert proc.poll() is not None
         for _ in range(100):
@@ -151,7 +151,7 @@ def test_stop_backend_takes_its_children_with_it(tmp_path):
             # A zombie reparented to init still answers kill(,0)
             # briefly; check /proc state when available.
             stat = Path(f"/proc/{grandchild}/stat")
-            if stat.exists() and stat.read_text().split()[2] == "Z":
+            if stat.exists() and stat.read_text(encoding="utf-8").split()[2] == "Z":
                 break
             time.sleep(0.05)
         else:

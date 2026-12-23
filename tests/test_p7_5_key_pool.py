@@ -66,7 +66,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 KEY_ONE = "sk-poolkey-one-1111"
 KEY_TWO = "sk-poolkey-two-2222"
 KEY_THREE = "sk-poolkey-three-3333"
-ENV_KEY = "sk-envkey-operator-9999"
+ENV_KEY = ('sk-envkey-' + 'a' * 13)
 MODEL = "openai::gpt-test"
 
 

@@ -97,7 +97,7 @@ def test_speed_indexes_registered_and_mirrored(tmp_path, monkeypatch):
         name: {index.name for index in table.indexes}
         for name, table in Base.metadata.tables.items()}
     migration = (_ROOT / "mainfiles/backend/migrations/versions"
-                 / "f17spd1a2b3c4_speed_indexes.py").read_text()
+                 / "f17spd1a2b3c4_speed_indexes.py").read_text(encoding="utf-8")
     assert 'down_revision: str | Sequence[str] | None = "f16spd1a2b3c4"' \
         in migration
     for table, names in _EXPECTED_INDEXES.items():
@@ -370,5 +370,5 @@ def test_first_load_unchanged_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 452_667, source_gz  # p51b118-a lazy continuation_join repin, within 455000
+    assert source_gz == 454_969, source_gz  # Merge lane 6 (SB-03+SB-07) re-pin: settings CAS store + tools preview wiring, budget 455,000, headroom 31 B
     assert source_gz <= 455_000

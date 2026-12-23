@@ -311,7 +311,11 @@ def test_run_cap_disables(tmp_path, monkeypatch):
     assert _run(client, h, auto_id).json()["status"] == "completed"
     auto = client.get(f"/api/automations/{auto_id}", headers=h).json()
     assert auto["enabled"] is False and auto["total_runs"] == 1
-    assert _run(client, h, auto_id).json()["status"] == "capped"
+    # SB-02: the cap switched it off, and disabled means disabled —
+    # run-now refuses instead of reporting a capped run.
+    refused = _run(client, h, auto_id)
+    assert refused.status_code == 409
+    assert "switched off" in refused.json()["detail"]
 
 
 def test_budget_gate_blocks_model_before_spend(tmp_path, monkeypatch):

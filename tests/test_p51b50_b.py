@@ -3,7 +3,7 @@
 import ast
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-SRC=(ROOT/"mainfiles/backend/api_routes/routing_routes.py").read_text()
+SRC=(ROOT/"mainfiles/backend/api_routes/routing_routes.py").read_text(encoding="utf-8")
 def test_plain_routing_words():
     ast.parse(SRC)
     assert "!r}" not in SRC

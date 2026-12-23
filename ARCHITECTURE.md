@@ -1,6 +1,6 @@
 # Sangam — Architecture & Implementation Guide
 
-**Current state:** 729 Implemented / 4 Partially / 0 Not implemented of 733. Phase 51 is perfecting the existing app on the clean `development-one` branch. Live state, gates and next steps: [`docs/planning/CURRENT_STATE.md`](docs/planning/CURRENT_STATE.md) · handover: [`docs/planning/HANDOVER.md`](docs/planning/HANDOVER.md) · all 122 given links: [`docs/planning/ALL_GIVEN_LINKS.md`](docs/planning/ALL_GIVEN_LINKS.md). Windows GUI/installer proof is the owner's laptop retest; not claimed perfect. Dated sections below keep their own numbers as history.
+**Canonical freeze 2026-12-23:** `development-one` at `c3ba7a53` plus the freeze commit is the only base for new work (`integration/full-program@a8b734eb6`, archive and `main` are historical). Registry 729 Implemented / 4 Partially / 0 Not implemented of 733; companion inventory 726 / 4 / 3 Not Verified; recount pending. Owner order 2026-12-23 14:46 IST: test the report, feasibility/requirements perfectly, test the requirements, then do everything; never claim perfect before full testing plus owner Windows/phone retest. Live state: [`docs/planning/CURRENT_STATE.md`](docs/planning/CURRENT_STATE.md) · definitions: [`docs/planning/STEP0_TK1_DEFINITIONS.md`](docs/planning/STEP0_TK1_DEFINITIONS.md) · handover: [`docs/planning/HANDOVER.md`](docs/planning/HANDOVER.md) · 122 numbered given entries (116 URL rows, 115 unique URLs, 6 name-only): [`docs/planning/ALL_GIVEN_LINKS.md`](docs/planning/ALL_GIVEN_LINKS.md). No push/ZIP without fresh owner instruction. Dated sections below keep their own numbers as history.
 
 ## Table of Contents
 
@@ -385,7 +385,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `ledger_routes.py` | New-idea ledgers (Phase 7 P7-18): proof ledger + audit export, egress catalogue/events/preflight, calibrated abstention, self-improvement proposals (`/ledgers/*`) |
 | `conn2_routes.py` | Connector remainder (Phase 8 P8-CONN-2): local dictionary/thesaurus/tag/entity (`/writing/dictionary`, `/writing/wordlist`, `/writing/tag`, `/knowledge/entities/classify`), prediction-report scaffold (`/research/prediction-report`), URL seeder (`/knowledge/seed`), unified media history (`/media-history`), artifact → MCP live-data bindings (`/artifacts/{id}/mcp*`, owner-bound tools only) |
 | `declarative_ext_routes.py` | Declarative actions & filters (Phase 8 P8-EXT-1): owner message actions + inlet redact filters + valves (`GET/PUT /ext/actions-filters`, session-only writes), filter preview (`POST /ext/filters/preview`) |
-| `deferred_routes.py` | Deferred gaps (Phase 8 P8-GAP-2): quick notes + share-note + activity feed (`/quick-notes*`, `/activity`, public `/notes/shared/{token}`), CalDAV accounts/sync (`/caldav/accounts*`), opt-in telemetry export (`/telemetry/*`); external sends recorded in the egress ledger, secrets write-only |
+| `deferred_routes.py` | Deferred gaps (Phase 8 P8-GAP-2): quick notes + share-note + activity feed (`/quick-notes*`, `/activity`, public `/notes/shared` fragment+POST (SB-08)), CalDAV accounts/sync (`/caldav/accounts*`), opt-in telemetry export (`/telemetry/*`); external sends recorded in the egress ledger, secrets write-only |
 | `eval_depth_routes.py` | Eval/model depth (Phase 8 P8-EVAL-2): temperature fitting (`/eval-suites/{id}/temperature-fit`), per-skill CI gate, corpus import, visual-vs-text fixture benchmark, preview-template gallery, trained-model/LoRA registry (`/eval-depth/*`); no training or live benchmark claims |
 | `eval_suites_routes.py` | Eval suites (Phase 8 P8-EVAL-1): suites/cases/runs/judges/gates/calibration/proposals (`/eval-suites/*`), owner-scoped; model calls only on an approved suite with an explicit run request; P36 run/evaluate/draft exactly-once intent claim + global budget reservation (judge calls count toward the run cap), per-proposal evaluate mutex, conditional proposal transitions, stored replies secret-scrubbed |
 | `life_routes.py` | Private life data (Phase 8 P8-LIFE-1): owner-scoped manual records — reminders/money/shopping/places/health (`/life/entries*`), deterministic summary + JSON export (`/life/summary`, `/life/export`), due-reminder notifications, safe calculator + unit converter (`/life/calculate`, `/life/convert`); no connected accounts or purchases |
@@ -527,7 +527,7 @@ Settings categories/sections — the same pinning as the feature-tab count).
 | **Library** | `library.*` | 5 tabs: Skills, Tool servers, Extensions, Prompts, Reference. |
 | **Chat** (pinned tab, not a destination) | `main` | Streaming chat with the composer, every provider, RAG, web search, voice, images, multi-model compare, Council mode, agent and team runs. |
 
-Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 34 custom sections (Provider API keys, Model catalog, Doctor, Usage, Budgets (P7-3), Security — tokens/2FA/Sangam key (P7-2/P7-4), Distribution (P7-14), Model Fit, Evaluation tasks, Telling you things (P47-TELLING), Push notifications, Backups, Privacy/Egress + Inspector ledgers (P7-18), …; P7-UI-2 decomposed Settings into grouped sections).
+Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 35 custom sections (Provider API keys, Model catalog, Doctor, Usage, Budgets (P7-3), Security — tokens/2FA/Sangam key (P7-2/P7-4), Distribution (P7-14), Model Fit, Evaluation tasks, Telling you things (P47-TELLING), Push notifications, Backups, Privacy/Egress + Inspector ledgers (P7-18), …; P7-UI-2 decomposed Settings into grouped sections).
 
 One-router tab model (polish round, D-POL-6): every *feature* entry routes through `openToolTab` — palette, slash `/runs` `/agents` `/workflows`, home "Open Runs", inspector "Open Runs", palette "Open Runs". `showToolSection` is only for destination-*internal* sections (Settings categories, Knowledge Learn `study`, Usage). In-hub cross-links (e.g. Runs home "See X in Y", agents hub → Runs) stay `showToolSection` — destination-internal navigation.
 
@@ -553,7 +553,7 @@ heading.
 ### 4.3 Module Organization
 
 The frontend uses a **feature-based module structure** under `frontend/js/` — each
-feature owns its own DOM, state, and logic. 197 modules total (verified by
+feature owns its own DOM, state, and logic. 199 modules total (verified by
 `scripts/check_frontend_modules.mjs` — every file parses + links; the table
 below names the feature areas, not every file). (History: FIN-2 added the
 112th, `shared/saved_themes.js`; Phase 3 P3-6 added the 113th,
@@ -1075,7 +1075,7 @@ async with client.stream("POST", endpoint, json=payload) as response:
 
 **Mock provider through the agent loop (OPT-2, Phase 2B, 2026-12-07, F-OPT2).** The mock provider (`providers/mock_provider.py`, enabled only by `TEST_MODE=1` + `SANGAM_MOCK_PROVIDER=1`) used to be wired only into the chat-stream path; the agent loop (`code_agent.run_agent` → `_llm_with_tools`) went straight to litellm and failed every mock run with `No API key configured for provider 'mock'`. `_llm_with_tools` now branches first: when the resolved provider is `mock` and the test flags are on, it delegates to `MockProvider.complete_with_tools` and returns a duck-typed litellm `ModelResponse` (`.choices[0].message.{content, tool_calls}`, `.finish_reason`, `.usage=None` — usage unknown, never estimated); `_resolve_model` still raises for the mock when the flags are off, so the mock is unreachable in production, and the live-provider path (key resolution order, litellm call) is untouched. The mock's tool behaviour is scripted and deterministic, in priority order: after a tool observation it returns a final answer (runs terminate in at most 2 model calls); an explicit JSON directive `{"tool": ..., "arguments": {...}}` in the task is emitted verbatim; the Design Studio task shape `Save the entry page at <path>` emits `write_file` with a canned responsive HTML page embedding the brief; verb heuristics cover `list_files` / `read_file` / `write_file` / `code_map` (arguments parsed from the task); otherwise a final text answer echoing the task. `web_search` is deliberately not a heuristic (the live search path is dead in this environment — F-OPT7); a chosen tool is emitted only if the run offers it. This unlocks local agent runs, Code Agent file writes (which park on the existing durable approval gate — `write_file` is approval-gated by default — and resume via `POST /agent/approve/{id}`), and Design Studio generation without a live key. There is no server-side pause endpoint for agent runs: Cancel is the client-side SSE abort (the UI Stop button), Pause is the approval park, Resume is approving or re-running; an abandoned parked run resolves as `timeout` after the 120 s approval window, never hangs, and the server stays healthy. Measured live (fresh server, mock on): agent `list_files` run 0.03 s, code-agent write with approval 0.47 s, design generate 0.54 s, live-provider model with no key still fails with the exact old error in 0.01 s (before: all three mock surfaces failed in ~0.02 s with the key error).
 
-**Per-integration fallbacks (SG-0284).** `tools/fallbacks.py` maps a tool to the markers of its integration being unavailable and a tailored message (what is unavailable + the alternative); the executor appends the message to the result content when a handler error dict or handler exception matches, so the model can relay it and the turn continues as ordinary chat (never crash/hang). Matrix: web_search (DuckDuckGo via httpx/bs4 — deps missing / network failure / non-200), generate_image (image-gen engine — flag off / no account / engine failure), code_map (code graph — build failure), provider-level unsupported model tool use → ordinary chat (existing, fixture-tested), Ollama without tools → `allow_tools=False` (existing). File tools and calculator/charts have no external integration — errors already specific, no fallback entry. `execute_code` has no entry: its schema enum (`language: ["python"]`) rejects other languages in argument validation before the handler runs, so its "Unsupported language" branch is unreachable through the executor (pinned by test). `run_bash` has no entry (local sandbox; a timeout is a failure, not an unavailable integration).
+**Per-integration fallbacks (SG-0284).** `tools/fallbacks.py` maps a tool to the markers of its integration being unavailable and a tailored message (what is unavailable + the alternative); the executor appends the message to the result content when a handler error dict or handler exception matches, so the model can relay it and the turn continues as ordinary chat (never crash/hang). Matrix: web_search (DuckDuckGo via httpx/bs4 — deps missing / network failure / non-200), generate_image (image-gen engine — flag off / no account / engine failure), code_map (code graph — build failure), provider-level unsupported model tool use → ordinary chat (existing, fixture-tested), Ollama without tools → `allow_tools=False` (existing). File tools and calculator/charts have no external integration — errors already specific, no fallback entry. `execute_code` has no entry: its schema enum (`language: ["python"]`) rejects other languages in argument validation before the handler runs, so its "Unsupported language" branch is unreachable through the executor (pinned by test). `run_bash` has no entry (local shell as the user, NOT sandboxed — SAFE-0 14a; a timeout is a failure, not an unavailable integration).
 
 ### 8.4 Automatic web search + research ranking and synthesis (2026-12-05, SG-0286/0287/0291/0292/0293/0294/0295)
 
@@ -1435,7 +1435,7 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 198 frontend JS files (1 `app.js` + 3 `core/` + 120 `features/` + 67 `shared/` + 7
+all 199 frontend JS files (1 `app.js` + 3 `core/` + 121 `features/` + 67 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
@@ -1600,7 +1600,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | DELETE | `/api/quick-notes/{note_id}` | Yes | Delete own quick note (Phase 8 P8-GAP-2) |
 | POST | `/api/quick-notes/{note_id}/share` | Yes | Create hashed-token read-only share link, 1–90d expiry (Phase 8 P8-GAP-2) |
 | DELETE | `/api/quick-notes/{note_id}/share` | Yes | Revoke quick-note share link (Phase 8 P8-GAP-2) |
-| GET | `/api/notes/shared/{token}` | No | Public escaped read-only shared quick-note page, hashed token, expiry/revoke (Phase 8 P8-GAP-2) |
+| GET | `/api/notes/shared` | No | Shared-note shell; token in fragment, never URL path (SB-08) |
+| POST | `/api/notes/shared` | No | Snapshot note for fragment token in body, expiry/revoke (SB-08) |
 | GET | `/api/activity` | Yes | Own activity feed: chats/notes/calendar/egress metadata only (Phase 8 P8-GAP-2) |
 | GET | `/api/caldav/accounts` | Yes | CalDAV accounts (password write-only, never returned) (Phase 8 P8-GAP-2) |
 | POST | `/api/caldav/accounts` | Yes | Add CalDAV collection, Fernet-encrypted password, SSRF guard (Phase 8 P8-GAP-2) |
@@ -1766,7 +1767,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/artifacts/import-sheet` | Yes | Import a CSV/Excel file as an owner-scoped spreadsheet — formulas, formats, widths, all sheets (Phase 10 P10-SHEET) |
 | POST | `/api/artifacts/{artifact_id}/export` | Yes | Export document/sheet/slides locally (PDF/Word/Excel/PowerPoint/HTML/MD/TXT/CSV), unsaved draft too; drag-editor decks export positioned PowerPoint/PDF with speaker notes (Phase 9 P9-EXIST, Phase 10 P10-SLIDES); Word export can mark tracked changes (real w:ins/w:del) against a saved revision (P15-OFFICE) |
 | POST | `/api/connectors/{name}/import` | Yes | Cloud-picker import to Knowledge (Phase 8 P8-CONN-2) |
-| GET | `/api/agents/shared/{token}` | Yes | Shared agent card (sanitised) (Phase 8 P8-AGENT-2) |
+| GET | `/api/agents/shared` | No | Shared-agent shell; token in fragment (SB-08) |
+| POST | `/api/agents/shared` | No | Sanitised agent card for token in body, expiry/revoke (SB-08) |
 | GET | `/api/agents/skill-graph` | Yes | Skill graph (Phase 8 P8-AGENT-2) |
 | GET | `/api/agents/registry-freshness` | Yes | Local registry freshness (Phase 8 P8-AGENT-2) |
 | POST | `/api/agents/registry-freshness/refresh` | Yes | Reload local registry (Phase 8 P8-AGENT-2) |
@@ -1780,7 +1782,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/agents/{agent_id}/diary` | Yes | Add diary entry (Phase 8 P8-AGENT-2) |
 | DELETE | `/api/agents/{agent_id}/diary/{entry_id}` | Yes | Delete diary entry (Phase 8 P8-AGENT-2) |
 | GET | `/api/teams/council/lenses` | Yes | Council lens library (Phase 8 P8-AGENT-2) |
-| POST | `/api/teams/council/dry-route` | Yes | Council dry-route preview (Phase 8 P8-AGENT-2) |
+| POST | `/api/teams/council/dry-route` | Yes | Council dry-route preview (Phase 8 P8-AGENT-2); seat distribution across supplied models is hypothetical preview only — a real run is one model, three lenses, never multi-model routing (PROG-PREOWNER-02) |
 | GET | `/api/chats` | Yes | Search visible titles and messages with `q` and filter by archive, model, group, project, date, tag or cited source URL or ID. Pass `X-Sangam-History-Cursor` as the `before` parameter with the same filters to continue beyond the first 100 chats. |
 | POST | `/api/chats` | Yes | Create a chat owned by the signed-in account |
 | POST | `/api/chats/import` | Yes | Restore up to 50,000 messages from a version 1 Sangam JSON transcript up to 32 MiB into a new private chat with fresh IDs. A transcript whose export provenance says legacy imports ownerless (claimable via the chat claim endpoint); an owned-provenance transcript imports importer-owned and is audited (`chat.import`); an old transcript without provenance imports importer-owned, as before |
@@ -1930,6 +1932,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/knowledge/extract` | Yes | Read one public page or document as clean structured content (title, Markdown, headings with anchors, classified links, images, spreadsheet-ready tables with CSV/records, structured lists, code blocks, JSON-LD/OpenGraph metadata, discovered feeds; feed/PDF/CSV/JSON URLs return entries/page text/tables/data); `save:true` stores it owner-scoped in Knowledge (P17-EXTRACT, deepened P18-EXTRACT) |
 | POST | `/api/workflows` | Yes | Create a DAG workflow (Phase 3) |
 | POST | `/api/workflows/preview` | Yes | Validate a draft workflow and list nodes in execution order |
+| POST | `/api/workflows/effect-preview` | Yes | SB-02: exact send effects (recipient/destination) + ack hash for an unsaved definition, for the plain confirm before arming |
+| GET | `/api/workflows/{workflow_id}/effect-preview` | Yes | SB-02: exact send effects + ack hash/current for a saved workflow (enable-toggle confirm) |
 | GET | `/api/workflows` | Yes | List workflows (Phase 3) |
 | GET | `/api/workflows/{id}` | Yes | Get workflow (Phase 3) |
 | PUT | `/api/workflows/{id}` | Yes | Update workflow, version bumps on definition change (Phase 3) |
@@ -2487,7 +2491,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/skills/personas` | Yes | File-based persona registry listing (Deep-read Wave-2) |
 | GET | `/api/skills/personas/suggest` | Yes | Task-based persona suggestions (Deep-read Wave-2) |
 | GET | `/api/skills/personas/validate` | Yes | Roster validation report (Deep-read Wave-2) |
-| POST | `/api/teams/council/deliberate` | Yes | Council Deliberate mode; splits returned, never manufactured consensus (Deep-read Wave-2); Batch 13 adds panel/profile/manual members, domain-seat locking, Chairman synthesis, enforcement re-prompts, session metadata, verdict-specific kill criteria; the response names the provider recipient (SG-0139). Stabilisation batch 12 (2026-12-07, D-STAB12-7) adds modes: `full` (default, unchanged), `duo` (exactly 2 lenses; a 1–1 tie is broken only by a pre-locked domain seat, otherwise the tie stands — never by mining chairman prose), `triad` (exactly 3 lenses; verdict carries "Strongest argument per option" extracted deterministically from Round-2 "strengthen" sentences); unknown mode or a panel size mismatching the mode → 422; P34-AUTO-AGENT adds an optional client `idempotency_key` + budget gate — outcome ledger appended exactly once, a still-running replay is a plain 409 |
+| POST | `/api/teams/council/deliberate` | Yes | Council Deliberate mode — one model, three lenses (Skeptic/Builder/Pragmatist viewpoints on the same model, not a multi-model discussion; verdict and `panel_truth` say so, PROG-PREOWNER-02); splits returned, never manufactured consensus (Deep-read Wave-2); Batch 13 adds panel/profile/manual members, domain-seat locking, Chairman synthesis, enforcement re-prompts, session metadata, verdict-specific kill criteria; the response names the provider recipient (SG-0139). Stabilisation batch 12 (2026-12-07, D-STAB12-7) adds modes: `full` (default, unchanged), `duo` (exactly 2 lenses; a 1–1 tie is broken only by a pre-locked domain seat, otherwise the tie stands — never by mining chairman prose), `triad` (exactly 3 lenses; verdict carries "Strongest argument per option" extracted deterministically from Round-2 "strengthen" sentences); unknown mode or a panel size mismatching the mode → 422; P34-AUTO-AGENT adds an optional client `idempotency_key` + budget gate — outcome ledger appended exactly once, a still-running replay is a plain 409 |
 | POST | `/api/teams/debate/scenarios` | Yes | Scenario branches: same debate under 1-3 injected variables, stated as assumptions (Batch 13) |
 | GET | `/api/teams/debate/jobs/{job_id}/report` | Yes | Closing report for a finished debate: position ledger, quoted disagreements, what would change it (Batch 13); owner-scoped — 404 for other accounts (2026-12-05) |
 | POST | `/api/teams/debate/estimate` | Yes | Debate cost estimate before start (Deep-read Wave-2) |
@@ -2861,7 +2865,8 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | PATCH | `/api/settings/providers/{provider_id}/keys/{key_id}` | Yes | Edit one pool key: label/priority/enabled, replace its secret (Phase 7 P7-5) |
 | POST | `/api/settings/providers/{provider_id}/keys/{key_id}/reenable` | Yes | Manually re-enable a terminal/cooled/model-locked key (P7-5). |
 | GET | `/api/tools/openapi/servers` | Yes | List servers (Phase 7 P7-12) |
-| POST | `/api/tools/openapi/servers` | Yes | Import server (Phase 7 P7-12) |
+| POST | `/api/tools/openapi/preview` | Yes | Preview OpenAPI import: host, operations, effect tiers, signed token (SB-07) |
+| POST | `/api/tools/openapi/servers` | Yes | Import server, default-off, host-confirmed (Phase 7 P7-12, SB-07) |
 | DELETE | `/api/tools/openapi/servers/{server_id}` | Yes | Delete server (Phase 7 P7-12) |
 | PATCH | `/api/tools/openapi/servers/{server_id}` | Yes | Patch server (Phase 7 P7-12) |
 | POST | `/api/tools/openapi/servers/{server_id}/call` | Yes | Call server operation (Phase 7 P7-12) |
@@ -4340,3 +4345,26 @@ skills / lazy 102/1,303 / first-load 454,510 B gz. Counts
 45–50 local only, push offer pending his answer. Owner retest
 pending; wake word honestly not shipped. See RESUME Phase 50
 COMPLETE section.
+
+## Settings search
+
+The lazy Settings schema compiles prefix and exact synonym patterns once
+per query and reuses them across rows. Ranking shares the expanded terms.
+Keeping that work local to each query avoids a persistent cache of user input.
+
+## Chat and desktop reliability
+
+The shared thinking-display event updates mounted panels, including finished
+messages that receive no more tokens. Visibility is applied before the text
+cache check, so showing unchanged content works. Activity rows remain visible
+when expanded. A cancelled or failed recording releases its one-shot response
+handler to keep later dictation in the composer. WebView2 discovery escapes
+installation roots before applying a wildcard only to the version directory.
+
+## Local processing
+
+Instant replies carry an explicit marker because the selected model can
+change and never handles these commands. Workflow version labels use the
+successful save response after the canvas ownership check. Both Chroma
+and the local MiniLM path depend on the truncation API missing in
+tokenizers 1.0.0. The long-document regression compares both token streams.

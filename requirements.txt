@@ -41,6 +41,8 @@ python-magic-bin==0.4.14; sys_platform == "win32"
 # --- Document RAG (embedded vector search) ---
 chromadb>=1.5.0,<2.0.0               # embedded vector DB, no external service needed;
                                 # default embedding: all-MiniLM-L6-v2 (ONNX)
+# MiniLM in Chroma and backend/embeddings.py needs the pre-1.0 truncation API.
+tokenizers>=0.13.2,<1
 
 # --- Database (SQLite for MVP; swap engine string for Postgres later) ---
 sqlalchemy[asyncio]==2.0.51    # [asyncio] extra guarantees greenlet is installed —

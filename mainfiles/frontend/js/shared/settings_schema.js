@@ -323,7 +323,7 @@ export const SETTINGS_SCHEMA = [
   { key: 'requireApproval', label: 'Require approval for', description: 'Code and Design always review file changes and command execution. Select additional actions to review.', type: 'multiselect',
     options: [{ v: 'write_file', l: 'Write files' }, { v: 'run_bash', l: 'Run commands' }, { v: 'read_file', l: 'Read local files' },
               { v: 'mcp_write', l: 'MCP write tools' }],
-    default: ['write_file', 'run_bash'], category: 'agents' },
+    default: ['write_file', 'run_bash', 'mcp_write'], category: 'agents' },
   // P3-68: typed decisions — how sure the agent must be before it acts
   // without asking. At or above the threshold it acts; below it, or when
   // the decision abstains, it routes to you with the probabilities shown.
@@ -336,7 +336,7 @@ export const SETTINGS_SCHEMA = [
   { key: 'memoryAutoExtract', label: 'Auto-extract memories', description: 'Save important facts from conversations.', type: 'boolean',
     default: true, category: 'knowledge' },
   { key: 'memoryReviewBeforeUse', label: 'Review new memories before use', description: 'Auto-saved memories wait for your approval before Sangam uses them. Memories you save yourself are used right away.', type: 'boolean',
-    default: false, category: 'knowledge' },
+    default: true, category: 'knowledge' },
   { key: 'newChatUsesSavedMemory', label: 'Use saved memory in new chats',
     description: 'Set the starting preference for new Chat conversations, including in projects. Change an existing conversation in Chat instructions.',
     type: 'boolean', default: true, category: 'knowledge' },
@@ -344,6 +344,8 @@ export const SETTINGS_SCHEMA = [
   // ---- Research ----
   { key: 'webSearchEnabled', label: 'Web search', description: 'Allow current web results to be added to research and chat responses.', type: 'boolean',
     default: true, category: 'research' },
+  { key: 'autoWebSearchEnabled', label: 'Automatic web search', description: 'When a message mentions today, latest or weather, Sangam may search the web on its own with a shortened query. Off by default: asking to search, or turning search on for a reply, always works when Web search is on.', type: 'boolean',
+    default: false, category: 'research' },
   { key: 'webSearchProvider', label: "Web search provider", description: "Which service answers web searches. Automatic uses the configured provider, else DuckDuckGo (no key needed).", type: 'select', options: [{ v: 'auto', l: "Automatic" }, { v: 'duckduckgo', l: "DuckDuckGo (no key)" }, { v: 'tavily', l: "Tavily" }, { v: 'brave', l: "Brave" }, { v: 'searxng', l: "SearXNG (self-hosted)" }], default: 'auto', category: 'research' },
   { key: 'webSearchMaxResults', label: 'Results per search', description: 'Maximum number of sources to use for a web search.', type: 'number',
     default: 5, min: 1, max: 10, category: 'research' },
@@ -602,14 +604,16 @@ export function matchesSettingsQuery(query, fields) {
   // every "preset" (p-reset) and led search with six presets.
   // Prefix still works ("notif" finds notifications).
   const words = fields.join(' ').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  return query.trim().toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
-    .every((word) => words.some((w) => w.startsWith(word)
+  const terms = query.trim().toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  // An empty token list must not match every control via [].every().
+  return terms.length > 0 && terms.every((word) => words.some((w) => w.startsWith(word)
       || w === settingsWordStem(word)));
 }
 
 // FIX13-UISET: plain words people actually type, mapped to the words
 // the schema uses — "dark mode" must find Theme, "wifi" the LAN rows.
 const SEARCH_SYNONYMS = {
+  __proto__: null, // Typed words like "constructor" are not inherited synonyms.
   dark: ['theme', 'ink'], light: ['theme', 'paper'], night: ['theme', 'ink'],
   bigger: ['font', 'size', 'scale'], smaller: ['font', 'size', 'scale'],
   wifi: ['lan', 'wi-fi'], phone: ['pairing', 'lan'],
@@ -664,7 +668,8 @@ export function searchSettings(query) {
   // "font-size"/"dark-mode"/"api-key" are two words here too, and
   // a plural typed word also tries its singular stem and that
   // stem's synonyms ("sounds" -> sound -> notification).
-  const words = query.trim().toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+  const q = query.trim().toLowerCase();
+  const words = q.split(/[^a-z0-9]+/).filter(Boolean)
     .filter((w) => !SEARCH_FILLER.has(w));
   if (!words.length) return [];
   const expanded = words.map((w) => {
@@ -672,6 +677,10 @@ export function searchSettings(query) {
     return [w, ...(stem === w ? [] : [stem]),
       ...(SEARCH_SYNONYMS[w] || []), ...(SEARCH_SYNONYMS[stem] || [])];
   });
+  // Compile once per query. Only the typed word can match a prefix.
+  // Exact synonyms keep "wifi" → "lan" from matching "language".
+  const patterns = expanded.map((alts) => [...new Set(alts)].map((a, i) =>
+    new RegExp(`(^|[^a-z0-9])${a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${i ? '([^a-z0-9]|$)' : ''}`)));
   const hits = SETTINGS_SCHEMA.filter((s) => {
     // P51B104-C: the category label and the camelCase key are not
     // search words — every Chat row matched 'composer', every
@@ -680,28 +689,22 @@ export function searchSettings(query) {
     // Sections still match their category, so category words land
     // on the category's sections; an exact key name still finds
     // its row for developer depth.
-    if (query.trim().toLowerCase() === s.key.toLowerCase()) return true;
+    if (q === s.key.toLowerCase()) return true;
     const hay = [s.label, s.description,
       ...(s.options || []).map((option) => option.l)].join(' ').toLowerCase();
-    // Word-boundary match: substring made "wifi"->"lan" hit
-    // "language". Boundaries keep synonyms honest.
-    // P51B86-C: the typed word may be a prefix ("notif" finds
-    // Notification sound); synonyms stay exact so "wifi"->"lan"
-    // still cannot hit "language".
-    return expanded.every((alts) => alts.some((a, i) =>
-      new RegExp(`(^|[^a-z0-9])${a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${i ? '([^a-z0-9]|$)' : ''}`).test(hay)));
+    return patterns.every((group) => group.some((pattern) => pattern.test(hay)));
   });
   // Ranked, not schema order: exact label, then label start, then
   // label contains, then everything else — the setting named what
   // you typed is first, never buried under description matches.
-  const q = query.trim().toLowerCase();
+  const terms = expanded.flat();
   const score = (s) => {
     const label = s.label.toLowerCase();
     if (label === q) return 0;
     if (label.startsWith(q)) return 1;
     if (label.includes(q)) return 2;
     if (words.every((w) => label.includes(w))) return 3;
-    if (expanded.flat().some((a) => label.includes(a))) return 4;
+    if (terms.some((a) => label.includes(a))) return 4;
     return 5;
   };
   return hits.sort((a, b) => score(a) - score(b));

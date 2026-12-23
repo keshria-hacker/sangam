@@ -90,7 +90,7 @@ def test_missing_start_files_named_before_venv():
     assert launcher.missing_start_files(ROOT) == []
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
-        (root / "requirements.txt").write_text("x")
+        (root / "requirements.txt").write_text("x", encoding="utf-8")
         missing = launcher.missing_start_files(root)
         assert "requirements.txt" not in missing
         assert "mainfiles/frontend/index.html" in missing
@@ -138,7 +138,7 @@ def test_env_and_example_both_missing_creates_basic_env():
                 os.environ["MASTER_KEY"] = old_key
         assert code is None
         assert "basic .env" in text
-        lines = env.read_text().splitlines()
+        lines = env.read_text(encoding="utf-8").splitlines()
         keys = [line for line in lines
                 if line.startswith("MASTER_KEY=")]
         assert len(keys) == 1 and len(keys[0]) > len("MASTER_KEY=") + 20

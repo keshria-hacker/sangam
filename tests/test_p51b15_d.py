@@ -110,10 +110,10 @@ def test_spec_never_bundles_case_variants_or_secret_files(tmp_path):
         p = config / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text("x", encoding="utf-8")
-    got = {str(Path(s).relative_to(config))
+    got = {Path(s).relative_to(config).as_posix()
            for s, _ in ns["_tree_datas"](config, "config")}
     assert got == {"providers.yaml",
-                   str(Path("skills/api-design/SKILL.md"))}
+                   "skills/api-design/SKILL.md"}
 
     frontend = tmp_path / "frontend"
     for rel in ("index.html", "test_probe.HTML", "js/test_probe.JS",
@@ -121,10 +121,10 @@ def test_spec_never_bundles_case_variants_or_secret_files(tmp_path):
         p = frontend / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text("x", encoding="utf-8")
-    got = {str(Path(s).relative_to(frontend))
+    got = {Path(s).relative_to(frontend).as_posix()
            for s, _ in ns["_tree_datas"](frontend, "frontend")}
-    assert got == {"index.html", str(Path("assets/logo.png")),
-                   str(Path("js/app.js"))}
+    assert got == {"index.html", "assets/logo.png",
+                   "js/app.js"}
 
 
 def test_top_row_icon_and_no_browser_rules_held():

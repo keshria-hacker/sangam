@@ -39,7 +39,7 @@ from backend.automation_integrations import (  # noqa: E402
 # line, or API response. It looks like a real Slack webhook URL (the
 # URL itself is the credential for Slack).
 FAKE_SLACK_URL = "https://hooks.slack.com" + "/services/T00000000/FAKE-SECRET-XYZ/abc123"
-FAKE_GITHUB_PAT = "ghp_FAKESECRET1234567890abcdef"
+FAKE_GITHUB_PAT = ('ghp_' + 'a' * 26)
 FAKE_HMAC_KEY = "hmac-fake-secret-key"
 
 
@@ -98,7 +98,7 @@ def _user_id(client, headers):
 def _make_briefing_automation(client, headers):
     r = client.post("/api/automations", json={
         "name": "P3-29 briefing", "trigger": "daily", "action": "briefing",
-        "config": {"include": ["tasks"]}}, headers=headers)
+        "config": {"include": ["tasks"]}, "enabled": True}, headers=headers)
     assert r.status_code == 201, r.text
     return r.json()["id"]
 

@@ -13024,7 +13024,7 @@ def verify_ui_polish_contrast_keyboard(page, url):
           const a = lum(parse(cs(item.querySelector('.citation-title'), 'color')));
           // FIX42-A: citation row is transparent; blend its alpha
           // over the body background before measuring.
-          const bgParts = cs(item, 'backgroundColor').match(/[\d.]+/g).map(Number);
+          const bgParts = cs(item, 'backgroundColor').match(/[\\d.]+/g).map(Number);
           const bodyParts = parse(cs(document.body, 'backgroundColor'));
           const alpha = bgParts.length > 3 ? bgParts[3] : 1;
           const b = lum(bgParts.slice(0, 3).map((v, i) => v * alpha + bodyParts[i] * (1 - alpha)));

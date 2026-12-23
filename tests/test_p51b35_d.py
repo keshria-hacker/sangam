@@ -17,5 +17,5 @@ def test_save_window_state_bad_value_suppressed(tmp_path):
     save_window_state(tmp_path, {"width": object()})  # no raise
     save_window_state(tmp_path, {"width": 1200, "x": 5})
     saved = json.loads(
-        (tmp_path / "desktop-window.json").read_text())
+        (tmp_path / "desktop-window.json").read_text(encoding="utf-8"))
     assert saved == {"width": 1200, "x": 5}

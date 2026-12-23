@@ -302,7 +302,7 @@ def test_damaged_database_startup_plain_no_path(client, tmp_path,
 def test_uploads_folder_startup_plain_no_path(client, tmp_path,
                                               monkeypatch):
     blocker = tmp_path / MARKER
-    blocker.write_text("a file where the folder should be")
+    blocker.write_text("a file where the folder should be", encoding="utf-8")
     monkeypatch.setattr(settings, "UPLOAD_DIR", blocker / "uploads")
     app = create_app()
     with pytest.raises(RuntimeError) as caught:
@@ -315,9 +315,12 @@ def test_uploads_folder_startup_plain_no_path(client, tmp_path,
     assert str(tmp_path) not in message
 
 
-def test_record_pin():
-    record = (_ROOT / "docs" / "planning" / "phase51"
-              / "P51B125-A.md").read_text(encoding="utf-8")
-    assert "68c250f0c" in record
-    assert "729/4/0" in record
-    assert "452,342" in record
+def test_machine_probe_aliases_refuse_wrong_methods_as_json(client):
+    c, _app = client
+    for path in ("/ready", "/readyz", "/healthz"):
+        response = c.post(path)
+        assert response.status_code == 405, (path, response.text)
+        assert "application/json" in response.headers["content-type"]
+        body = response.json()
+        assert body["detail"] == "That action is not available here."
+        assert body["error"]["message"] == body["detail"]

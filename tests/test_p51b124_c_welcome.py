@@ -9,9 +9,9 @@ on <body> (a plain tap summons no keyboard).
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-WELCOME = (ROOT / "mainfiles/frontend/js/features/auth/welcome.js").read_text()
-AUTH = (ROOT / "mainfiles/frontend/js/features/auth/auth.js").read_text()
-SIDEBAR = (ROOT / "mainfiles/frontend/js/features/sidebar/sidebar.js").read_text()
+WELCOME = (ROOT / "mainfiles/frontend/js/features/auth/welcome.js").read_text(encoding="utf-8")
+AUTH = (ROOT / "mainfiles/frontend/js/features/auth/auth.js").read_text(encoding="utf-8")
+SIDEBAR = (ROOT / "mainfiles/frontend/js/features/sidebar/sidebar.js").read_text(encoding="utf-8")
 
 
 def test_welcome_anywhere_click_includes_outside_card():

@@ -61,9 +61,13 @@ def test_quick_notes_share_activity_owner_scope(tmp_path, monkeypatch):
     assert [n["id"] for n in listed] == [note["id"]]
     share = client.post(f"/api/quick-notes/{note['id']}/share",
                         headers=h, json={"days": 7}).json()
-    page = client.get(share["url"])
+    # SB-08: fragment+POST snapshot; body is JSON text, rendered
+    # by the shell with textContent (never as HTML).
+    assert share["url"].startswith("/api/notes/shared#")
+    page = client.post("/api/notes/shared",
+                       content=share["url"].split("#")[1])
     assert page.status_code == 200
-    assert "&lt;script&gt;" in page.text and "<script>bad" not in page.text
+    assert "<script>bad</script>" in page.json()["body"]
     # Other account: 404, no leak.
     # Second account seeded directly (single-user register 403s).
     import secrets as _secrets
@@ -91,7 +95,8 @@ def test_quick_notes_share_activity_owner_scope(tmp_path, monkeypatch):
     assert other.get("/api/quick-notes", headers=h2).json()["notes"] == []
     # Revoke kills the link.
     client.delete(f"/api/quick-notes/{note['id']}/share", headers=h)
-    assert client.get(share["url"]).status_code == 404
+    assert client.post("/api/notes/shared",
+                       content=share["url"].split("#")[1]).status_code == 404
     activity = client.get("/api/activity", headers=h).json()["items"]
     assert any(i["kind"] == "note" for i in activity)
 

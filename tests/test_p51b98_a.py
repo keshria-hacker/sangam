@@ -61,9 +61,9 @@ def test_notes_list_after_plan_still_ignored():
 
 
 def test_all_30_names_audited_in_record_and_req_row():
-    record = (ROOT / "docs/planning/phase51/P51B98-A.md").read_text()
+    record = (ROOT / "docs/planning/phase51/P51B98-A.md").read_text(encoding="utf-8")
     req = (ROOT / "docs/planning/requirements/"
-           "REQ-A-GIVEN-PROJECTS.md").read_text()
+           "REQ-A-GIVEN-PROJECTS.md").read_text(encoding="utf-8")
     assert len(NAMES_30) == 30
     for name in NAMES_30:
         assert name in record, name

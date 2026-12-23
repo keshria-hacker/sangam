@@ -36,12 +36,12 @@ export function escapeHtml(str) {
 }
 
 /**
- * Copy text, including on a phone paired over plain-HTTP LAN where
- * navigator.clipboard does not exist (insecure context) — every
- * Copy button in chat used to fail there. Falls back to a hidden
- * textarea + execCommand, restoring focus and any selection.
- * Throws only when both routes fail, so callers keep their honest
- * "could not copy" message.
+ * THE clipboard route (PROG-PREOWNER-03): every Copy button goes
+ * through here, incl. shown-once secrets (PAT/TOTP/recovery).
+ * On a phone paired over plain-HTTP LAN navigator.clipboard does
+ * not exist (insecure context), so fall back to a hidden textarea
+ * + execCommand (iOS needs contentEditable + range select),
+ * restoring focus/selection. Throws only when both routes fail.
  */
 export async function copyTextToClipboard(text) {
   const value = String(text ?? '');
@@ -54,8 +54,8 @@ export async function copyTextToClipboard(text) {
   const area = document.createElement('textarea');
   area.value = value;
   area.setAttribute('readonly', '');
-  area.style.position = 'fixed';
-  area.style.opacity = '0';
+  area.contentEditable = 'true';
+  area.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
   const selection = document.getSelection();
   const ranges = selection
     ? Array.from({ length: selection.rangeCount }, (_, i) => selection.getRangeAt(i))
@@ -66,7 +66,14 @@ export async function copyTextToClipboard(text) {
     area.focus({ preventScroll: true });
     area.select();
     area.setSelectionRange(0, value.length);
-    if (!document.execCommand('copy')) throw new Error('Clipboard unavailable');
+    if (!document.execCommand('copy')) {
+      // iOS Safari LAN: select via Range, then retry once.
+      const range = document.createRange();
+      range.selectNodeContents(area);
+      const sel = document.getSelection();
+      sel?.removeAllRanges(); sel?.addRange(range);
+      if (!document.execCommand('copy')) throw new Error('Clipboard unavailable');
+    }
   } finally {
     area.remove();
     if (selection && ranges.length) {

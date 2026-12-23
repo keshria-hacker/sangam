@@ -2,8 +2,8 @@
 import ast
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-A=(ROOT/"mainfiles/backend/api_routes/agents_routes.py").read_text()
-C=(ROOT/"mainfiles/backend/api_routes/code_agent_routes.py").read_text()
+A=(ROOT/"mainfiles/backend/api_routes/agents_routes.py").read_text(encoding="utf-8")
+C=(ROOT/"mainfiles/backend/api_routes/code_agent_routes.py").read_text(encoding="utf-8")
 def test_plain_words():
     ast.parse(A); ast.parse(C)
     assert "visibility must be one of {" not in A

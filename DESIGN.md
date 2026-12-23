@@ -400,3 +400,21 @@ exact chat width joined it in P39-UI32-CUSTOM. Some editor toolbars keep many
 distinct Tab stops by decision. Live legs (real phone, real provider,
 physical screen reader) remain unproven until exercised on real
 devices — say so rather than claiming perfection from local probes.
+
+## Thinking and Settings feedback
+
+Hide applies to provider text immediately, including finished replies. Real
+activity remains available inside Thinking. Show restores the same text when
+the panel is open. Settings search with no usable words should never surface
+unrelated actions such as Reset. At 390 × 844 the mic measured 44 × 44 CSS
+pixels with touch input and 36 × 36 with a fine pointer.
+
+When a split view becomes a sheet, keep the focused divider available until
+the layout handler can transfer keyboard focus into the panel. Hiding it in
+CSS first lost focus in 4 of 25 Chromium resizes. All 25 retests kept focus.
+
+## Local answers and version feedback
+
+Show Sangam as the author of an instant answer and omit the provider tag.
+The setup banner gives two runnable examples. Keep the workflow version
+visible after a successful save and leave it unchanged when a save fails.

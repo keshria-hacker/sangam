@@ -24,8 +24,6 @@ FE = ROOT / "mainfiles/frontend"
 CHAT = (FE / "js/features/chat/chat.js").read_text(encoding="utf-8")
 HTTP = (FE / "js/shared/http.js").read_text(encoding="utf-8")
 CSS = (FE / "css/style.css").read_text(encoding="utf-8")
-PROBE = (ROOT / "tests/e2e/probe_fix45_e2e.py").read_text(
-    encoding="utf-8")
 
 
 def test_second_login_supersedes_first_chat_stream_401_plain(
@@ -104,6 +102,8 @@ def test_http_401_plain_and_stream_parity():
 
 
 def test_probe_reuses_browser_token_not_killing_session():
+    PROBE = (ROOT / "tests/e2e/probe_fix45_e2e.py").read_text(
+        encoding="utf-8")
     assert "localStorage.getItem('sangam-access-token')" in PROBE
     assert "FIX46-A (K18 root cause)" in PROBE
 

@@ -17,9 +17,9 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
-CHAT = (_ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text()
-VIEW = (_ROOT / "mainfiles/frontend/js/features/chat/message_view.js").read_text()
-STREAM = (_ROOT / "mainfiles/backend/api_routes/chat_stream_routes.py").read_text()
+CHAT = (_ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text(encoding="utf-8")
+VIEW = (_ROOT / "mainfiles/frontend/js/features/chat/message_view.js").read_text(encoding="utf-8")
+STREAM = (_ROOT / "mainfiles/backend/api_routes/chat_stream_routes.py").read_text(encoding="utf-8")
 
 
 def _msgs(user, assistant=None):

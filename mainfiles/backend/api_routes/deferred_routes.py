@@ -8,7 +8,6 @@ egress ledger. Secrets are write-only.
 from __future__ import annotations
 
 import asyncio
-import html as html_lib
 from datetime import UTC, datetime
 
 from fastapi import Depends, HTTPException, Request
@@ -334,10 +333,13 @@ async def share_note(note_id: str, payload: ShareIn, request: Request,
                    "Choose how many days the link should work.")
     token = make_share(note, payload.days)
     await db.commit()
-    return {"url": f"/api/notes/shared/{token}",
+    # SB-08: token in the fragment, never the URL path; the link
+    # shows the snapshot taken now, not later edits.
+    return {"url": f"/api/notes/shared#{token}",
             "expires_at": note_out(note)["share_expires_at"],
-            "note": "Anyone with this link can read this note until it "
-                    "expires or you revoke it."}
+            "note": "Anyone with this link can read a snapshot of "
+                    "this note as it is now, until it expires or "
+                    "you revoke it. Later edits stay private."}
 
 
 @router.delete("/quick-notes/{note_id}/share")
@@ -346,37 +348,34 @@ async def revoke_share(note_id: str, db: AsyncSession = Depends(get_db),
     note = await _own_note(db, user, note_id)
     note.share_token_hash = None
     note.share_expires_at = None
+    note.share_snapshot_title = None
+    note.share_snapshot_body = None
     await db.commit()
     return {"ok": True}
 
 
-@public_router.get("/notes/shared/{token}", response_class=HTMLResponse)
-async def shared_note_page(token: str, db: AsyncSession = Depends(get_db)):
-    note = await note_for_share_token(db, token)
-    # FIX5-SEC: private/no-store/no-referrer/noindex headers,
-    # like the shared-chat and published-page siblings — this
-    # page's URL carries a live bearer token, so it must not be
-    # cached, indexed, or leaked as a Referer.
-    headers = {
-        "Cache-Control": "private, no-store",
-        "Referrer-Policy": "no-referrer",
-        "X-Robots-Tag": "noindex, nofollow, noarchive",
-    }
+@public_router.get("/notes/shared", response_class=HTMLResponse)
+async def shared_note_shell():
+    """SB-08 shell: token rides in the fragment, POSTed below."""
+    from ..share_pages import share_shell
+
+    return share_shell("note")
+
+
+@public_router.post("/notes/shared")
+async def shared_note_page(request: Request,
+                           db: AsyncSession = Depends(get_db)):
+    from ..share_pages import invalid_share, read_share_token, share_json
+
+    token = await read_share_token(request)
+    note = await note_for_share_token(db, token) if token else None
     if note is None:
-        return HTMLResponse(
-            "<h1>This link no longer works.</h1>"
-            "<p>It may have expired or been turned off. "
-            "Ask the person who shared it for a new link.</p>",  # P51B114-F
-                            status_code=404, headers=headers)
-    title = html_lib.escape(note.title)
-    body = html_lib.escape(note.body).replace("\n", "<br>")
-    return HTMLResponse(
-        "<!doctype html><html><head><meta charset='utf-8'>"
-        f"<title>{title}</title></head><body style='font-family:system-ui;"
-        "max-width:42rem;margin:2rem auto;padding:0 1rem;line-height:1.6'>"
-        f"<h1>{title}</h1><p>{body}</p>"
-        "<p style='color:#666'>Shared from Sangam. Read-only.</p>"
-        "</body></html>", headers=headers)
+        return invalid_share("note")
+    return share_json({
+        "title": note.share_snapshot_title or "",
+        "body": note.share_snapshot_body or "",
+        "expires_at": note_out(note)["share_expires_at"],
+    })
 
 
 @router.get("/activity")

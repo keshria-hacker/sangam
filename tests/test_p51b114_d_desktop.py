@@ -130,14 +130,14 @@ def _skeleton(tmp_path, stub=None, source_files=True):
     shutil.copy(ROOT / "desktop/build-desktop.sh",
                 base / "desktop/build-desktop.sh")
     if source_files:
-        (base / "requirements.txt").write_text("x\n")
-        (base / "desktop/requirements-desktop.txt").write_text("x\n")
-        (base / "desktop/Sangam.spec").write_text("x\n")
+        (base / "requirements.txt").write_text("x\n", encoding="utf-8")
+        (base / "desktop/requirements-desktop.txt").write_text("x\n", encoding="utf-8")
+        (base / "desktop/Sangam.spec").write_text("x\n", encoding="utf-8")
     if stub is not None:
         bindir = base / "venv-desktop/bin"
         bindir.mkdir(parents=True)
         py = bindir / "python"
-        py.write_text(stub)
+        py.write_text(stub, encoding="utf-8")
         py.chmod(0o755)
     return base
 
@@ -149,8 +149,13 @@ def _run(base, *args):
     shim.mkdir(exist_ok=True)
     df = shim / "df"
     df.write_text("#!/bin/sh\necho 'Filesystem 1024-blocks Used Available Capacity Mounted'\n"
-                  "echo '/dev/x 999999999 1 99999999 1% /'\n")
+                  "echo '/dev/x 999999999 1 99999999 1% /'\n", encoding="utf-8")
     df.chmod(0o755)
+    # The build checks python3 before the venv. Use the same 3.12 fixture
+    # for both so a different system Python cannot mask the tested failure.
+    stub = base / "venv-desktop/bin/python"
+    if stub.is_file():
+        (shim / "python3").symlink_to(stub)
     env = dict(os.environ, PATH=f"{shim}:/usr/bin:/bin")
     return subprocess.run(
         ["bash", "desktop/build-desktop.sh", *args],
@@ -171,17 +176,17 @@ def test_live_sh_missing_source_named_data_untouched(tmp_path):
     base = _skeleton(tmp_path, source_files=False)
     data = base / "dist/Sangam/SangamData"
     data.mkdir(parents=True)
-    (data / "keep.txt").write_text("mine")
+    (data / "keep.txt").write_text("mine", encoding="utf-8")
     p = _run(base)
     assert p.returncode == 1
     assert "requirements.txt is missing from this Sangam folder" in p.stdout
-    assert (data / "keep.txt").read_text() == "mine"
+    assert (data / "keep.txt").read_text(encoding="utf-8") == "mine"
     assert not (base / "dist/.sangam-preserved").exists()
 
 
 def test_live_sh_dist_is_a_file_plain(tmp_path):
     base = _skeleton(tmp_path)
-    (base / "dist").write_text("not a folder")
+    (base / "dist").write_text("not a folder", encoding="utf-8")
     p = _run(base)
     assert p.returncode == 1
     assert "dist is a file, not the folder" in p.stdout
@@ -230,12 +235,12 @@ exit 0
     base = _skeleton(tmp_path, stub=stub)
     data = base / "dist/Sangam/SangamData"
     data.mkdir(parents=True)
-    (data / "keep.txt").write_text("mine")
-    (base / "dist/Sangam/.env").write_text("MASTER_KEY=x")
+    (data / "keep.txt").write_text("mine", encoding="utf-8")
+    (base / "dist/Sangam/.env").write_text("MASTER_KEY=x", encoding="utf-8")
     p = _run(base)
     assert p.returncode == 1
     assert "BUILD FAILED: packaging did not finish" in p.stdout
     # set-aside data put back even though packaging died
-    assert (data / "keep.txt").read_text() == "mine"
-    assert (base / "dist/Sangam/.env").read_text() == "MASTER_KEY=x"
+    assert (data / "keep.txt").read_text(encoding="utf-8") == "mine"
+    assert (base / "dist/Sangam/.env").read_text(encoding="utf-8") == "MASTER_KEY=x"
     assert not (base / "dist/.sangam-preserved").exists()

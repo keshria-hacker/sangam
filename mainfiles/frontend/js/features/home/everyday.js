@@ -6,7 +6,7 @@
 import { apiFetch, apiPatch, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
+import { copyTextToClipboard, escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 import { rememberedCount, rememberCount, skeletonRows } from '../../shared/surface.js';
 
 
@@ -189,9 +189,9 @@ export async function renderEverydaySection(container) {
                 const res = await (await apiPost(`/quick-notes/${id}/share`, { days: 7 })).json();
                 const link = new URL(res.url, location.origin).href;
                 try {
-                  await navigator.clipboard.writeText(link);
+                  await copyTextToClipboard(link);
                   showToast({ type: 'success', title: 'Share link copied',
-                    message: 'Anyone with the link can read this note for 7 days.' });
+                    message: 'Anyone with the link can read a snapshot of this note as it is now, for 7 days. Later edits stay private.' });
                 } catch {
                   showToast({ type: 'error', title: 'Sharing is on, but the link could not be copied',
                     message: link });

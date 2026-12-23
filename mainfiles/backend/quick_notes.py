@@ -2,7 +2,9 @@
 
 Plain owner-scoped notes (pin/search). Sharing is opt-in per note: a
 random token is shown once, only its SHA-256 hash is stored, it expires
-and can be revoked; the public page is read-only escaped text.
+and can be revoked; the public page serves the snapshot taken at
+share time (SB-08), never the live note, and the token rides in the
+link fragment, POSTed by the shell page — never in the URL path.
 Activity feed aggregates the owner's own recent items (chats, notes,
 calendar events, egress records) — metadata/titles only, no bodies.
 """
@@ -60,6 +62,9 @@ def make_share(note: QuickNote, days: int) -> str:
     token = secrets.token_urlsafe(32)
     note.share_token_hash = hashlib.sha256(token.encode()).hexdigest()
     note.share_expires_at = _now() + timedelta(days=days)
+    # SB-08 snapshot: later edits do not widen what the link shows.
+    note.share_snapshot_title = note.title
+    note.share_snapshot_body = note.body
     return token
 
 
@@ -70,6 +75,10 @@ async def note_for_share_token(db, token: str) -> QuickNote | None:
     note = await db.scalar(select(QuickNote).where(
         QuickNote.share_token_hash == digest))
     if note is None or not note.share_expires_at or note.share_expires_at <= _now():
+        return None
+    if note.share_snapshot_title is None and \
+            note.share_snapshot_body is None:
+        # Pre-SB-08 live link with no snapshot: dead, not live.
         return None
     return note
 

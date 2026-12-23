@@ -15,10 +15,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text()
-HTML = (ROOT / "mainfiles/frontend/index.html").read_text()
-CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text()
-FMT = (ROOT / "mainfiles/frontend/js/features/composer/format_toolbar.js").read_text()
+CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+HTML = (ROOT / "mainfiles/frontend/index.html").read_text(encoding="utf-8")
+CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text(encoding="utf-8")
+FMT = (ROOT / "mainfiles/frontend/js/features/composer/format_toolbar.js").read_text(encoding="utf-8")
 sys.path.insert(0, str(ROOT / "mainfiles"))
 from backend.api_routes.chat_stream_routes import plain_chat_title  # noqa: E402
 

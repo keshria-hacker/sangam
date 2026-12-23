@@ -12,14 +12,14 @@
 # is reachable with attacker-controlled input in production, or that
 # unchanged files are clean. The JSON report is kept as an artifact.
 #
-# Triggers: push to main and pull requests, like the main CI workflow.
+# Triggers: push to main/development-one and pull requests, like main CI.
 # Note the main CI's `security` job (bandit/safety, non-blocking) is
 # untouched — this gate is additive, not a replacement.
 name: Security PoC gate
 
 on:
   push:
-    branches: [main]
+    branches: [main, development-one]
   pull_request:
 
 jobs:

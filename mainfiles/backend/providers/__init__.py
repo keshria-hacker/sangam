@@ -821,9 +821,14 @@ async def _chat_approval(tool_call, *, db, user_id) -> bool:
         # anyway let one Allow click override the user's stored
         # "never" for a delete/publish/spend tool.
         return False
-    if choice == "allow_always" and not sensitive_setting:
+    # SB-01 never-Always floor: delete/publish/spend/send ask for
+    # this exact call even with a stored allow_always.
+    from backend.effect_kernel import is_never_always
+
+    floor = is_never_always(tool_call.name, tool_call.arguments)
+    if choice == "allow_always" and not sensitive_setting and not floor:
         return True
-    if not gated and choice != "ask":
+    if not gated and not floor and choice != "ask":
         return True
     import os
 
@@ -1337,16 +1342,23 @@ async def stream_response_events(
                                   "title": tool_result.data["title"]},
                     )
                     yield builder.event(ResponseEventType.ARTIFACT_END, metadata={"id": chart_id})
+                # SB-08: model-bound tool results are fenced
+                # untrusted data (the TOOL_RESULT event above keeps
+                # the raw copy for the owner).
+                from backend.prompt_injection import wrap_tool_result
+
+                _fenced = wrap_tool_result(
+                    tool_result.content or "", tool_result.name)
                 if fallback_tools:
                     tool_results_for_model.append({
                         "role": "user",
                         "content": (f"[Sangam ran {tool_result.name} for you. "
-                                    f"Result: {tool_result.content}] "
+                                    f"Result: {_fenced}] "
                                     "Now answer the user in plain language."),
                     })
                 else:
                     tool_results_for_model.append({
-                        "role": "tool", "tool_call_id": tool_result.tool_call_id, "content": tool_result.content,
+                        "role": "tool", "tool_call_id": tool_result.tool_call_id, "content": _fenced,
                         **({"tool_name": tool_result.name} if provider_id == "ollama" else {}),
                         **({"is_error": tool_result.is_error} if claude_native else {}),
                     })

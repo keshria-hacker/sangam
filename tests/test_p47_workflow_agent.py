@@ -431,6 +431,11 @@ def test_run_workflow_outcome_and_exactly_once(tmp_path, monkeypatch):
     created = _run_as(owner, create_workflow_handler(
         name="Run me", definition=DEFN))
     wf_id = created["workflow"]["id"]
+    # SB-02: disabled means disabled — switch it on to run it.
+    from backend.tools.feature_tools import (
+        set_workflow_enabled_handler)
+
+    _run_as(owner, set_workflow_enabled_handler(wf_id, True))
 
     out = _run_as(owner, run_workflow_handler(
         workflow_id=wf_id, input={"name": "Abhi"},
@@ -438,9 +443,9 @@ def test_run_workflow_outcome_and_exactly_once(tmp_path, monkeypatch):
     assert out["ok"] is True, out
     assert out["run"]["status"] == "succeeded", out
     assert out["run"]["output"]["shout"] == "HELLO ABHI"
-    # Running once does not turn the draft on.
+    # Running once does not change the on/off state.
     state = _run_as(owner, get_workflow_handler(wf_id))
-    assert state["workflow"]["enabled"] is False
+    assert state["workflow"]["enabled"] is True
 
     again = _run_as(owner, run_workflow_handler(
         workflow_id=wf_id, input={"name": "Abhi"},
@@ -467,6 +472,10 @@ def test_run_budget_refusal_spends_nothing(tmp_path, monkeypatch):
     created = _run_as(owner, create_workflow_handler(
         name="Spendy", definition=spend_defn))
     wf_id = created["workflow"]["id"]
+    from backend.tools.feature_tools import (
+        set_workflow_enabled_handler)
+
+    _run_as(owner, set_workflow_enabled_handler(wf_id, True))
 
     async def refuse(*args, **kwargs):
         return SimpleNamespace(

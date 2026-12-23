@@ -23,6 +23,7 @@ let saving = false;
 let saveState = 'idle';
 let removeLegacyAfterSave = false;
 let settingsEtag = null; // P40-PERF: conditional sync poll
+let settingsRevision = null; // SB-03: CAS base for the next save
 // FIX10-E2E: edits made before the first loadSettings() completes
 // (login carries the welcome language via setSetting before
 // startApplication loads). They must not make loadSettings skip the
@@ -47,6 +48,7 @@ export function initSettingsAccount(username) {
   saving = false;
   removeLegacyAfterSave = false;
   settingsEtag = null;
+  settingsRevision = null;
   preLoadEdits = new Map();
   loaded = false;
   settings = { ...getAllDefaults() };
@@ -200,13 +202,18 @@ async function saveNow() {
   saving = true;
   let failure = null;
   try {
-    await apiFetch('/user/settings', {
+    const res = await apiFetch('/user/settings', {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ settings }), signal,
+      // SB-03: name the revision this save is based on; a stale
+      // window conflicts (409) instead of reverting newer settings.
+      body: JSON.stringify({ settings, base_revision: settingsRevision }),
+      signal,
     });
     if (signal.aborted) return;
     savedRevision = submitted;
     settingsEtag = null;
+    try { settingsRevision = (await res.json())?.revision ?? null; }
+    catch { settingsRevision = null; }
     saveRetries = 0;
     if (removeLegacyAfterSave) {
       try { localStorage.removeItem('sangam-settings'); } catch {}
@@ -227,6 +234,15 @@ async function saveNow() {
     return;
   }
   const status = failure.status;
+  if (status === 409) {
+    // SB-03 stale-window conflict: nothing was overwritten. Drop
+    // the stale base; pressing retry then saves deliberately.
+    settingsRevision = null;
+    setSaveState('failed');
+    showToast({ type: 'error', title: 'Settings changed elsewhere',
+      message: 'Another window saved newer settings, so this save was not applied. Reload to see them, or retry to keep yours.' });
+    return;
+  }
   if ((!status || status >= 500 || status === 408 || status === 429) && saveRetries < MAX_SAVE_RETRIES) {
     saveRetries++;
     setSaveState('retrying');
@@ -274,6 +290,7 @@ export async function refreshSettingsFromServer() {
     if (res.status === 304) return false; // unchanged: no body shipped
     settingsEtag = res.headers.get('etag') || settingsEtag;
     const data = await res.json();
+    if (data.revision) settingsRevision = data.revision;
     if (accountController.signal.aborted || revision !== savedRevision) return false;
     const changed = mergeServerSettings(data.settings || {});
     if (!changed.length) return false;
@@ -343,6 +360,7 @@ export async function loadSettings() {
     }
     settingsEtag = res.headers.get('etag') || settingsEtag;
     const data = await res.json();
+    if (data.revision) settingsRevision = data.revision;
     if (signal.aborted) return getAllSettings();
     serverSettings = data.settings || {};
     serverRead = true;
@@ -358,6 +376,11 @@ export async function loadSettings() {
   // values once, then delete the legacy key.
   if (serverRead && revision === loadRevision && Object.keys(serverSettings).length === 0) {
     await migrateLegacyBlob(signal, loadRevision);
+  } else if (serverRead && Object.keys(serverSettings).length > 0) {
+    // Packet0 first-open (FO-3): server settings are the truth, so a
+    // leftover legacy blob must never be applied — but it also must
+    // not sit in localStorage forever being re-read on every load.
+    try { localStorage.removeItem('sangam-settings'); } catch {}
   }
   if (!signal.aborted) {
     loaded = true;

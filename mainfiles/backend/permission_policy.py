@@ -1894,6 +1894,32 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "agent. Scope the change to a workspace path, or do "
         "it by hand outside Sangam.",
     ),
+    (
+        # SAFE-0 14a: planting .git/config (directly, or via
+        # `git config` execution keys) turns Sangam's own later
+        # read-only git status/diff into code execution
+        # (core.fsmonitor, core.hooksPath, credential.helper,
+        # core.sshCommand, core.pager, diff external/textconv
+        # drivers, include.path). Reading config and setting
+        # ordinary identity keys stay allowed/ask-tier.
+        "destructive-bash/git-config-plant",
+        re.compile(
+            r"(?i)(?:>>?\s*['\"]?(?:\S*/)?\.git/config\b"
+            r"|\b(?:cp|mv|install|tee|dd)\b[^;&|]*\s['\"]?"
+            r"(?:\S*/)?\.git/config(?:\s|;|$|'|\")"
+            r"|\bgit\b[^;&|]*\bconfig\b[^;&|]*\b(?:"
+            r"core\.(?:fsmonitor|hookspath|sshcommand|pager|"
+            r"gitproxy|attributesfile|excludesfile)|"
+            r"credential\.helper|protocol(?:\.\w+)?\.allow|"
+            r"include(?:if\.\S+)?\.path|diff(?:\.\S+)?\."
+            r"(?:command|textconv|driver)|merge(?:\.\S+)?\.driver|"
+            r"filter(?:\.\S+)?\.(?:clean|smudge|process)|"
+            r"pager\.\w+|alias\.\w+|url\.\S+\.insteadof"
+            r")\b)"),
+        "Changing .git/config can make later read-only git "
+        "commands run planted code. The agent never edits it; "
+        "change git settings by hand outside Sangam.",
+    ),
 ]
 
 
@@ -1931,6 +1957,13 @@ def is_secret_file_path(path: str) -> bool:
         return False
     if ".git" in lowered[:-1] and "hooks" in lowered:
         return True
+    # SAFE-0 14a: .git/config is a persistence hook by another name
+    # (core.fsmonitor / core.hooksPath / credential.helper /
+    # core.sshCommand / include.path run on the next git command,
+    # including Sangam's own read-only status/diff) and its remote
+    # URL may embed a token. Same refusal as .git/hooks/*.
+    if len(lowered) >= 2 and lowered[-2] == ".git" and name == "config":
+        return True
     if any(part in _SECRET_DIR_PARTS for part in lowered[:-1]):
         return True
     if len(lowered) >= 2 and (
@@ -1949,7 +1982,25 @@ def is_secret_file_path(path: str) -> bool:
         return True
     if name.endswith(_SECRET_FILE_SUFFIXES):
         return True
+    # SAFE-0 14a .env parity: the bash blacklist already refused
+    # terraform state/vars (they hold secrets in plain text) while
+    # read_file/preview/LSP read them whole. One predicate, one list.
+    if name == "terraform.tfstate" or name.startswith(
+            "terraform.tfstate.") or name.endswith(".tfvars"):
+        return True
     return "secret" in name or "credential" in name
+
+
+def is_git_config_path(path: str) -> bool:
+    """True for a ``.git/config`` path in any spelling (SAFE-0 14a).
+
+    Writing it is denied outright for agent tools — not merely
+    ask-gated — because one planted ``core.fsmonitor`` line turns
+    every later read-only git call into code execution.
+    """
+    parts = [p.lower() for p in str(path or "").replace("\\", "/")
+             .strip().strip("'\"").split("/") if p not in ("", ".")]
+    return len(parts) >= 2 and parts[-2] == ".git" and parts[-1] == "config"
 
 # Config files the agent may not edit (matched against the basename of
 # the `path` argument of write_file / edit_file). See module docstring
@@ -1967,6 +2018,7 @@ CONFIG_DENYLIST_PATTERNS: list[tuple[str, re.Pattern]] = [
 # Tools that ask for approval under the default policy.
 DEFAULT_APPROVAL_TOOLS = frozenset(
     {"write_file", "edit_file", "run_bash", "execute_code", "git_commit",
+     "web_search", "extract_web_page",  # SB-08 confirmed egress
      "calendar_create_event", "calendar_update_event",
      "calendar_delete_event",  # P7-8: calendar writes ask
      "email_list_messages", "email_read_message",
@@ -2021,8 +2073,8 @@ DEFAULT_APPROVAL_TOOLS = frozenset(
 # ---------------------------------------------------------------------------
 
 PERMISSION_MATRIX: dict[str, str] = {
-    # Read-only / pure compute — allow.
-    "web_search": "allow",
+    # Read-only / pure compute — allow (web egress asks, SB-08).
+    "web_search": "ask",  # SB-08: model-chosen query leaves the machine
     "read_file": "allow",
     "list_files": "allow",
     "code_map": "allow",
@@ -2108,7 +2160,7 @@ PERMISSION_MATRIX: dict[str, str] = {
     "delete_workflow": "ask",
     "run_workflow": "ask",
     "test_workflow_node": "ask",
-    "extract_web_page": "allow",  # P17-EXTRACT: read-only page read
+    "extract_web_page": "ask",  # SB-08: model-chosen URL leaves the machine
     "everyday_tool": "allow",  # P17: pure compute, stores nothing
     # P47-SURFACE-SETTINGS: opening a surface changes no server
     # state; reading a setting / the manifest is owner-scoped read.
@@ -2259,6 +2311,36 @@ def _default_blacklist() -> list[RiskRule]:
     return rules
 
 
+def _dynamic_tool_tier(tool_name: Any) -> str | None:
+    """Effect tier of an untrusted dynamic tool, or None.
+
+    Only ``api_*`` (imported OpenAPI) and ``mcp_*`` (external MCP
+    server) names are dynamic. The tier comes from the registered
+    definition Sangam built at import/connect time — never from the
+    call arguments — and an unregistered dynamic name fails closed
+    as ``caution`` (ask), because a definition Sangam cannot see
+    cannot be read-only by assertion.
+    """
+    if not isinstance(tool_name, str) \
+            or not tool_name.startswith(("api_", "mcp_")):
+        return None
+    try:
+        from .tools.registry import registry
+
+        definition = registry.get(tool_name)
+    except Exception:  # noqa: BLE001 — a gate must decide, not crash
+        return "caution"
+    if definition is None:
+        return "caution"
+    if getattr(definition, "safety_level", "") == "destructive" \
+            or getattr(definition, "requires_confirmation", False):
+        return "confirm"
+    if getattr(definition, "read_only", False) \
+            and getattr(definition, "safety_level", "") == "safe":
+        return "safe"
+    return "caution"
+
+
 @dataclass
 class RiskPolicy:
     """Blacklist > whitelist > tool default, plus the approval policy.
@@ -2318,6 +2400,32 @@ class RiskPolicy:
             return PolicyDecision(
                 decision="deny", rule_id="stored-choice/deny_always",
                 reason=f"Tool {tool_name!r} is denied by your saved permission choice.")
+        # SB-01 never-Always floor: delete/publish/spend/send always
+        # ask. Blanket allow_always, whitelist, automatic and a
+        # narrowed require_approval list must never cover them.
+        from .effect_kernel import classify_tool_effect
+
+        floor_kind = classify_tool_effect(tool_name, args)
+        if floor_kind is not None:
+            return PolicyDecision(
+                decision="ask", rule_id=f"never-always/{floor_kind}",
+                reason=f"Tool {tool_name!r} would {floor_kind}, so it "
+                       "always needs your approval for this exact call.")
+        # SB-07 effect tier for untrusted dynamic tools (imported
+        # OpenAPI ``api_*`` / external MCP ``mcp_*``): the definition
+        # is untrusted input, so its declared tier can only raise the
+        # gate, never lower it below this law — destructive/confirm
+        # and any non-read-only (caution) call asks per call, and
+        # blanket allow_always / automatic / whitelist cannot cover
+        # it. A safe read-only dynamic tool falls through to the
+        # normal policy (the owner enabled that exact operation).
+        dynamic_tier = _dynamic_tool_tier(tool_name)
+        if dynamic_tier in ("confirm", "caution"):
+            return PolicyDecision(
+                decision="ask", rule_id=f"untrusted-tool/{dynamic_tier}",
+                reason=f"Tool {tool_name!r} comes from an imported "
+                       "tool definition and is not read-only, so it "
+                       "needs your approval for this exact call.")
         if stored_choice == "allow_always":
             return PolicyDecision(
                 decision="allow", rule_id="stored-choice/allow_always",
@@ -2347,7 +2455,12 @@ class RiskPolicy:
             # FIX5-JARVIS: a tool absent from the matrix (dynamic
             # MCP/connector/OpenAPI tools) was allowed as
             # "read-only by default" — fail closed and ask.
-            needs_ask = PERMISSION_MATRIX.get(tool_name, "ask") == "ask"
+            # SB-07: the one exception is a dynamic tool whose
+            # registered definition is safe + read-only (an imported
+            # GET the owner explicitly enabled) — that is allow-tier;
+            # every non-read-only dynamic tool already asked above.
+            needs_ask = PERMISSION_MATRIX.get(tool_name, "ask") == "ask" \
+                and dynamic_tier != "safe"
         else:
             # FIX9-JARVIS: a bare string matched by substring
             # ("write" in "write_file" asked; worse, the reverse

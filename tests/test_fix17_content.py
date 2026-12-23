@@ -74,7 +74,7 @@ def test_label_in_name_everywhere():
             norm = lambda s: re.sub(r"[^a-z0-9 ]", "", s.lower()).strip()
             if norm(visible) and norm(visible) not in norm(
                     html.unescape(aria.group(1))):
-                bad.append(f"{path.relative_to(FE)}: visible={visible!r} "
+                bad.append(f"{path.relative_to(FE).as_posix()}: visible={visible!r} "
                            f"aria={aria.group(1)!r}")
     assert bad == [], "\n".join(bad)
 

@@ -99,7 +99,7 @@ async function openSearchOverlay(query, focus) {
         ${FOCI.map((f) => `<button type="button" class="btn-secondary btn-sm"
           data-focus="${f}" aria-pressed="${f === focus}">${FOCUS_LABELS[f]}</button>`).join(' ')}
       </div>
-      <p role="status" id="searchOverlayStatus" data-search-status>Searching…</p>
+      <p role="status" id="searchOverlayStatus" data-search-status></p>
       <button class="btn-secondary btn-sm" type="button" data-search-retry hidden>Try again</button>
       <section aria-label="Media results" data-search-media></section>
       <section aria-label="Web results" data-search-results></section>
@@ -233,8 +233,11 @@ async function openSearchOverlay(query, focus) {
       void run();
     });
   }
+  // SB-08: a ?q= link only fills the box. Nothing is searched
+  // (nothing leaves this computer) until the person presses
+  // Search or Enter themselves.
+  status.textContent = 'A link filled this in. Nothing was searched yet — press Search to send this query to the web.';
   input.focus();
-  await run();
 }
 
 // -------------------------------------------------------------- group chat

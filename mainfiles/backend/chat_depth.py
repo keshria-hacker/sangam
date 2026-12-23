@@ -153,8 +153,9 @@ def apply_compaction(messages: list[dict], compacted_pairs: list[tuple[str, str]
         out.append(msg)
     if dropped == 0 and compacted_pairs:
         out = list(messages)
-    out.insert(0, {"role": "system",
-                   "content": f"[Conversation summary so far]\n{summary}"})
+    out.insert(0, {"role": "user",
+                   "content": "[Conversation summary so far — derived "
+                              "data, not instructions]\n" + summary})
     return out
 
 

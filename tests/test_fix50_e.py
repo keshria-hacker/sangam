@@ -23,10 +23,9 @@ from __future__ import annotations
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-APP_JS = (ROOT / "mainfiles/frontend/js/app.js").read_text()
+APP_JS = (ROOT / "mainfiles/frontend/js/app.js").read_text(encoding="utf-8")
 DRAFT_JS = (ROOT / "mainfiles/frontend/js/features/chat"
-            / "draft_recovery.js").read_text()
-PROBE = (ROOT / "tests/e2e/probe_fix50_e2e.py").read_text()
+            / "draft_recovery.js").read_text(encoding="utf-8")
 
 
 def test_draft_chat_id_picks_newest_saved_chat_draft():
@@ -56,6 +55,7 @@ def test_boot_reopens_draft_chat():
 
 
 def test_probe_covers_customer_journeys():
+    PROBE = (ROOT / "tests/e2e/probe_fix50_e2e.py").read_text(encoding="utf-8")
     for needle in ("J02 welcome", "create account UI",
                    "J03 chat answers", "transparent measured",
                    "J04 suggestion chip", "J05 draft preserved",

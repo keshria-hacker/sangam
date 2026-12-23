@@ -19,14 +19,13 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from .child_process import run_capped_sync, scrubbed_child_env
+from .permission_policy import is_secret_file_path
 from .python_child import no_window_kwargs, script_argv
 
 IGNORE_DIRS = {".git", ".venv", ".venv-linux", "node_modules", "__pycache__",
                ".chromadb", ".pytest_cache", ".mypy_cache", ".ruff_cache",
                "dist", "build", ".next", ".turbo", ".tmp_code_exec"}
-SECRET_NAME_RE = re.compile(
-    r"(^\.env($|\.)|\.(pem|key|p12|pfx)$|^id_(rsa|ed25519|ecdsa)($|\.)"
-    r"|credentials|secret|\.keystore$)", re.IGNORECASE)
 MAX_TREE_ENTRIES = 600
 MAX_PREVIEW_CHARS = 60000
 MAX_DIFF_CHARS = 60000
@@ -60,7 +59,18 @@ def rel_of(root: Path, target: Path) -> str:
 
 
 def is_secret_name(name: str) -> bool:
-    return bool(SECRET_NAME_RE.search(name))
+    """SAFE-0 14a .env parity: one predicate everywhere.
+
+    The old local regex refused ``.env``/``.env.example`` in the
+    workspace preview while ``read_file`` allowed the example, and
+    it read ``.envrc``/``.npmrc``/``.git-credentials``/``auth.json``
+    whole while ``read_file`` refused them. Delegating to
+    :func:`is_secret_file_path` makes preview, write, Run, LSP,
+    diff and commit agree with ``read_file``; pass a relative path
+    (not just a basename) where one is known so location-based
+    secrets (``.kube/config``, ``.git/config``) are caught too.
+    """
+    return is_secret_file_path(str(name or ""))
 
 
 # FIX14-BACKEND: git pathspec magic/globs bypassed the secret-file
@@ -72,21 +82,75 @@ def is_secret_name(name: str) -> bool:
 # in a whole-repo diff. Names still list in status/tree.
 SECRET_PATHSPEC_EXCLUDES = tuple(
     f":(exclude,glob,icase)**/{pattern}" for pattern in (
-        ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx",
+        ".env", ".env.*", ".envrc", ".npmrc", ".netrc", ".pypirc",
+        ".git-credentials", ".vault-token", "auth.json",
+        "service-account.json", "service_account.json",
+        "*.pem", "*.key", "*.p12", "*.pfx", "*.kdbx", "*.jks",
         "*.keystore", "id_rsa*", "id_ed25519*", "id_ecdsa*",
-        "*credentials*", "*secret*"))
+        "id_dsa*", "terraform.tfstate", "terraform.tfstate.*",
+        "*.tfvars", "*credentials*", "*secret*"))
 
 
 def literal_pathspec(path: str) -> str:
     return f":(literal){path}"
 
 
-def _git(root: Path, args: list[str], timeout: float = 60.0) -> subprocess.CompletedProcess:
+# SAFE-0 14a read-git neutralisation: a cloned/planted repo's
+# .git/config must not turn Sangam's allow-tier status/diff/log
+# into code execution. `-c` overrides beat local/system config for
+# every execution vector git consults on read paths: fsmonitor
+# (status), pager, external diff + textconv drivers, hooks,
+# credential helpers, ssh/proxy commands, protocol helpers and
+# include files. Identity (user.name/email) is untouched so commit
+# still works; hooks still run for an explicit commit (mode="write",
+# ask-tier, documented on the tool) and credential/ssh helpers
+# still work for an explicit owner push (mode="push").
+_GIT_NEUTRALISE_ALWAYS = (
+    "core.fsmonitor=", "core.pager=cat", "pager.log=cat",
+    "pager.diff=cat", "pager.status=cat", "diff.external=",
+    "core.gitProxy=", "protocol.ext.allow=never",
+    "core.attributesFile=", "core.excludesFile=",
+)
+_GIT_NEUTRALISE_READ = (
+    # hooksPath must name a non-directory: empty resets to the
+    # default .git/hooks. include.path is deliberately NOT
+    # overridden (empty breaks git: "relative config includes must
+    # come from files"); an included file can only set config
+    # values, and every execution key above is -c-overridden anyway.
+    f"core.hooksPath={os.devnull}", "credential.helper=",
+    "core.sshCommand=", "merge.default=",
+)
+_GIT_OUTPUT_CAP_BYTES = 4 * 1024 * 1024
+
+
+def _git(root: Path, args: list[str], timeout: float = 60.0,
+         mode: str = "read") -> subprocess.CompletedProcess:
+    overrides = list(_GIT_NEUTRALISE_ALWAYS)
+    if mode == "read":
+        overrides += _GIT_NEUTRALISE_READ
+    argv = ["git", "--no-pager"]
+    if mode == "read":
+        # A read must not even refresh/write the index.
+        argv.append("--no-optional-locks")
+    for override in overrides:
+        argv += ["-c", override]
+    argv += ["-C", str(root), *args]
+    env = scrubbed_child_env({
+        "GIT_TERMINAL_PROMPT": "0", "GIT_PAGER": "cat",
+        "PAGER": "cat", "GIT_EXTERNAL_DIFF": "",
+        "GIT_CONFIG_NOSYSTEM": "0",
+    })
     try:
-        return subprocess.run(["git", "-C", str(root), *args],
-                              capture_output=True, text=True, timeout=timeout, **no_window_kwargs())
-    except (subprocess.TimeoutExpired, OSError) as exc:
+        result = run_capped_sync(
+            argv, env=env, timeout=timeout,
+            cap_bytes=_GIT_OUTPUT_CAP_BYTES)
+    except OSError as exc:
         raise WorkspaceError("Sangam could not read this workspace just now. Try again in a moment.") from exc
+    if result.timed_out:
+        raise WorkspaceError("Sangam could not read this workspace just now. Try again in a moment.")
+    return subprocess.CompletedProcess(
+        argv, result.returncode or 0,
+        stdout=result.stdout_text(), stderr=result.stderr_text())
 
 
 def is_git_repo(root: Path) -> bool:
@@ -158,7 +222,7 @@ def workspace_tree(root: Path, scope: str = "", max_depth: int = 4) -> dict[str,
                 "type": "directory" if is_dir else "file",
                 "size": child.stat().st_size if child.is_file() else None,
                 "git": status.get(rel, ""),
-                "secret": is_secret_name(child.name),
+                "secret": is_secret_name(rel),
             })
             if is_dir:
                 walk(Path(child.path), depth + 1, rel)
@@ -170,7 +234,7 @@ def workspace_tree(root: Path, scope: str = "", max_depth: int = 4) -> dict[str,
 
 def file_preview(root: Path, rel: str) -> dict[str, Any]:
     target = resolve_contained(root, rel)
-    if is_secret_name(target.name):
+    if is_secret_name(rel):
         raise WorkspaceError("Files that may hold passwords or keys are never shown here.")
     if not target.is_file():
         raise WorkspaceError("That file could not be found in the workspace. Choose a file that exists.")
@@ -253,9 +317,9 @@ def git_diff(root: Path, scope: str = "", staged: bool = False,
     pathspec = path or scope
     if pathspec:
         resolve_contained(root, pathspec)
-        if path and is_secret_name(Path(path).name):
+        if path and is_secret_name(path):
             raise WorkspaceError("Files that may hold passwords or keys are never shown here.")
-    args = ["diff", "--stat=200", "--patch"]
+    args = ["diff", "--no-ext-diff", "--no-textconv", "--stat=200", "--patch"]
     if staged:
         args.append("--cached")
     args += ["--", literal_pathspec(pathspec) if pathspec else ".",
@@ -738,7 +802,7 @@ def review_gate(root: Path, scope: str = "") -> dict[str, Any]:
         if _PROTECTED_CONFIG.search(path):
             findings.append({"kind": "protected-config", "path": path,
                              "detail": "The checking rules were changed instead of the code. Put the rules back and fix the code."})
-        if is_secret_name(Path(path).name) and entry["state"] != "untracked":
+        if is_secret_name(path) and entry["state"] != "untracked":
             findings.append({"kind": "secret-file", "path": path,
                              "detail": "A file that may hold passwords or keys was changed."})
     try:
@@ -760,7 +824,7 @@ def review_gate(root: Path, scope: str = "") -> dict[str, Any]:
                                  "detail": "A possible password or key was found in the new lines."})
     # Untracked new files are not in git diff; scan their content too.
     for entry in status["files"]:
-        if entry["state"] != "untracked" or is_secret_name(Path(entry["path"]).name):
+        if entry["state"] != "untracked" or is_secret_name(entry["path"]):
             continue
         try:
             preview = file_preview(root, entry["path"])
@@ -818,7 +882,7 @@ def commit_paths(root: Path, message: str, paths: list[str]) -> dict[str, Any]:
     clean: list[str] = []
     for path in paths or []:
         resolve_contained(root, path)
-        if is_secret_name(Path(path).name):
+        if is_secret_name(path):
             raise WorkspaceError("A file that may hold passwords or keys cannot be saved into version history here.")
         clean.append(path)
     if not clean:
@@ -846,16 +910,16 @@ def commit_paths(root: Path, message: str, paths: list[str]) -> dict[str, Any]:
     if staged.returncode == 0:
         candidates.update(p for p in staged.stdout.split("\0") if p)
     for candidate in sorted(candidates):
-        if is_secret_name(Path(candidate).name):
+        if is_secret_name(candidate):
             raise WorkspaceError(
                 "A file that may hold passwords or keys cannot "
                 "be saved into version history here. Choose "
                 "the other files one by one.")
-    add = _git(root, ["add", "--", *literal])
+    add = _git(root, ["add", "--", *literal], mode="write")
     if add.returncode != 0:
         raise WorkspaceError("Sangam could not prepare those files for saving just now. Nothing was saved. Try again in a moment.")
     proc = _git(root, ["commit", "-m", message, "--", *literal],
-                timeout=120)
+                timeout=120, mode="write")
     if proc.returncode != 0:
         raise WorkspaceError(
             "Sangam could not save this version just now. "
@@ -911,7 +975,7 @@ def pr_create(root: Path, title: str, body: str, base: str = "main") -> dict[str
             "so Sangam cannot send this for review. Use the "
             "draft above and open the review in your browser. "
             "Nothing was sent.")
-    push = _git(root, ["push", "-u", "origin", branch], timeout=180)
+    push = _git(root, ["push", "-u", "origin", branch], timeout=180, mode="push")
     if push.returncode != 0:
         raise WorkspaceError(
             "Sangam could not send this branch for review just "
@@ -957,7 +1021,7 @@ def write_workspace_file(root: Path, rel: str, content: str,
     target = resolve_contained(root, rel)
     if target == Path(root).resolve():
         raise WorkspaceError("Give the file a name first, for example hello.py.")
-    if is_secret_name(target.name):
+    if is_secret_name(rel):
         raise WorkspaceError("Files that may hold passwords or keys cannot be edited here.")
     if any(part in IGNORE_DIRS for part in target.relative_to(Path(root).resolve()).parts):
         raise WorkspaceError("Files in that folder cannot be edited here. Choose another folder in the workspace.")
@@ -998,10 +1062,24 @@ def write_workspace_file(root: Path, rel: str, content: str,
                 (content or "").encode("utf-8")).hexdigest()}
 
 
+RUN_FILE_WARNING = (
+    "This runs on your computer with your account's permissions — "
+    "it is not sandboxed. Only run code you trust. Sangam removes "
+    "secret environment variables, caps the output and stops the "
+    "whole program if it runs too long, but the code can still "
+    "read and change your files and use the network."
+)
+
+
 def run_workspace_file(root: Path, rel: str, timeout: float = 15.0) -> dict[str, Any]:
-    """Run the owner's own .py/.js file; bounded time and output."""
+    """Run the owner's own .py/.js file; bounded time and output.
+
+    SAFE-0 14a honesty: this is the owner's code running as the
+    owner — NOT a sandbox. The warning rides every result and the
+    UI shows it beside the Run button before anything runs.
+    """
     target = resolve_contained(root, rel)
-    if is_secret_name(target.name):
+    if is_secret_name(rel):
         raise WorkspaceError("Files that may hold passwords or keys cannot be run here.")
     if not target.is_file():
         raise WorkspaceError("That file could not be found in the workspace. Save it first, then run it.")
@@ -1018,21 +1096,23 @@ def run_workspace_file(root: Path, rel: str, timeout: float = 15.0) -> dict[str,
         if not node:
             raise WorkspaceError("Node.js is not installed, so JavaScript files cannot run here yet.")
         argv = [node, str(target)]
-    env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TMPDIR")
-           if k in os.environ}
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
     timeout = max(1.0, min(float(timeout or 15.0), 60.0))
     try:
-        proc = subprocess.run(argv, cwd=str(target.parent), env=env,
-                              capture_output=True, text=True, timeout=timeout, **no_window_kwargs())
-        stdout, stderr, code, timed_out = proc.stdout, proc.stderr, proc.returncode, False
-    except subprocess.TimeoutExpired as exc:
-        stdout = (exc.stdout or b"").decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
-        stderr = (exc.stderr or b"").decode("utf-8", "replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
-        code, timed_out = None, True
-    truncated = len(stdout) > MAX_RUN_OUTPUT_CHARS or len(stderr) > MAX_RUN_OUTPUT_CHARS
+        result = run_capped_sync(
+            argv, cwd=str(target.parent), timeout=timeout,
+            cap_bytes=MAX_RUN_OUTPUT_CHARS)
+    except OSError as exc:
+        raise WorkspaceError(
+            "That file could not be run just now. Try again in a "
+            "moment.") from exc
+    stdout, stderr = result.stdout_text(), result.stderr_text()
+    truncated = (result.truncated
+                 or len(stdout) > MAX_RUN_OUTPUT_CHARS
+                 or len(stderr) > MAX_RUN_OUTPUT_CHARS)
     return {"path": rel_of(root, target), "language": kind,
-            "returncode": code, "timed_out": timed_out,
+            "returncode": result.returncode,
+            "timed_out": result.timed_out,
             "stdout": stdout[:MAX_RUN_OUTPUT_CHARS],
             "stderr": stderr[:MAX_RUN_OUTPUT_CHARS],
-            "truncated": truncated}
+            "truncated": truncated,
+            "sandboxed": False, "warning": RUN_FILE_WARNING}

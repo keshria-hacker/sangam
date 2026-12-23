@@ -18,13 +18,13 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(ROOT / "mainfiles"))
 
-CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text()
+CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text(encoding="utf-8")
 JOIN_JS = (ROOT / "mainfiles/frontend/js/features/chat"
-           / "continuation_join.js").read_text()  # P51B119-A: join split out in P51B118-A
-CTRL = (ROOT / "mainfiles/frontend/js/features/voice/controller.js").read_text()
-VIEW = (ROOT / "mainfiles/frontend/js/features/chat/message_view.js").read_text()
-CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text()
-HTML = (ROOT / "mainfiles/frontend/index.html").read_text()
+           / "continuation_join.js").read_text(encoding="utf-8")  # P51B119-A: join split out in P51B118-A
+CTRL = (ROOT / "mainfiles/frontend/js/features/voice/controller.js").read_text(encoding="utf-8")
+VIEW = (ROOT / "mainfiles/frontend/js/features/chat/message_view.js").read_text(encoding="utf-8")
+CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+HTML = (ROOT / "mainfiles/frontend/index.html").read_text(encoding="utf-8")
 
 
 def test_dictation_spellings_months():

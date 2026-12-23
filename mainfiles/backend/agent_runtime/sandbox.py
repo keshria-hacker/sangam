@@ -55,8 +55,12 @@ def _is_git_repo(path: Path) -> bool:
 def _git_ok(path: Path) -> bool:
     import subprocess
     try:
-        proc = subprocess.run(["git", "-C", str(path), "rev-parse", "--git-dir"],
-                              capture_output=True, text=True, timeout=15, **no_window_kwargs())
+        proc = subprocess.run(
+            ["git", "--no-pager", "--no-optional-locks",
+             "-c", "core.fsmonitor=", "-c", "core.pager=cat",
+             "-C", str(path), "rev-parse", "--git-dir"],
+            capture_output=True, text=True, timeout=15,
+            **no_window_kwargs())
         return proc.returncode == 0
     except (subprocess.TimeoutExpired, OSError):
         return False
@@ -80,8 +84,15 @@ def default_execution_context(workspace: str | Path, run_id: str,
             from ..worktrees import create_worktree
             name = f"run-{run_id}"[:64]
             wt = create_worktree(ws, parent, name)
-            return SandboxContext(mode="worktree", path=str(wt.path),
-                                  worktree_name=name, repo=str(ws))
+            return SandboxContext(
+                mode="worktree", path=str(wt.path),
+                worktree_name=name, repo=str(ws),
+                # SAFE-0 14a: a worktree separates edits, it does
+                # not isolate execution — say so every time.
+                warning="Running in a separate worktree folder, "
+                        "not a sandbox: code still runs with your "
+                        "account's permissions and can reach your "
+                        "files and the network.")
         except Exception as exc:  # noqa: BLE001 — fallback is the designed path
             return SandboxContext(
                 mode="workspace-fallback", path=str(ws), repo=str(ws),

@@ -24,7 +24,7 @@ see docs/planning/fix50/FIX50-A.md.
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text()
+CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
 BLOCK = CSS.split("/* FIX50-A:", 1)[1].split("/* P51B6-C", 1)[0]  # own section only (P51B90-C)
 
 

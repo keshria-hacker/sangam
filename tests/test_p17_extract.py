@@ -300,16 +300,16 @@ def test_extract_route_rejects_private_and_bad_url(tmp_path, monkeypatch):
 
 # ------------------------------------------------------- tool + automation
 
-def test_agent_tool_registered_allow_tier(monkeypatch):
+def test_agent_tool_registered_ask_tier(monkeypatch):  # SB-08 egress
     from backend.code_agent import CHAT_AGENT_TOOLS
     from backend.permission_policy import PERMISSION_MATRIX
     from backend.tools.feature_tools import FEATURE_TOOLS
 
     assert "extract_web_page" in CHAT_AGENT_TOOLS
-    assert PERMISSION_MATRIX["extract_web_page"] == "allow"
+    assert PERMISSION_MATRIX["extract_web_page"] == "ask"
     tool = next(t for t in FEATURE_TOOLS if t.name == "extract_web_page")
     assert tool.read_only is True
-    assert tool.requires_confirmation is False
+    assert tool.requires_confirmation is True
 
 
 def test_agent_tool_handler_extracts(monkeypatch):

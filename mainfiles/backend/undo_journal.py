@@ -85,6 +85,11 @@ INVERSE_KINDS = frozenset({
     # even where the agent-tool delete already was — undo then
     # undid an older action and the thing stayed gone.
     "notebook_restore", "prompt_restore", "project_restore",
+    # SAFE-0 Batch 2: memory delete/edit undo — the snapshot
+    # carries status/origin/provenance, so undo restores the
+    # record exactly (a pending memory comes back pending, never
+    # silently approved).
+    "memory_restore",
 })
 
 #: Plain-words retention, surfaced in the API/tool/UI so pruning is
@@ -605,6 +610,29 @@ def project_snapshot(project: Any) -> dict[str, Any]:
             "archived_at": _iso(project.archived_at)}
 
 
+def memory_snapshot(record: Any) -> dict[str, Any]:
+    """SAFE-0 Batch 2: full memory record for delete/edit undo,
+    including status, origin and provenance."""
+    return {
+        "id": record.id, "content": record.content,
+        "kind": str(getattr(record.kind, "value", record.kind)),
+        "chat_id": record.chat_id, "user_id": record.user_id,
+        "importance": record.importance,
+        "created_at": _iso(record.created_at),
+        "last_accessed": _iso(record.last_accessed),
+        "access_count": record.access_count,
+        "room": record.room, "drawer": record.drawer,
+        "linked_memory_ids": list(record.linked_memory_ids or []),
+        "scope": record.scope, "project_id": record.project_id,
+        "status": record.status,
+        "source_quote": record.source_quote,
+        "source_message_id": record.source_message_id,
+        "origin": record.origin, "confidence": record.confidence,
+        "valid_from": record.valid_from,
+        "valid_until": record.valid_until,
+    }
+
+
 async def journal_add(db: AsyncSession, user_id: str, *, action: str,
                       surface: str, label: str, inverse_kind: str,
                       payload: dict[str, Any],
@@ -1039,7 +1067,50 @@ async def _restore_workflow(db: AsyncSession, user_id: str,
                 f"{'on' if wf.enabled else 'off'} again since, so "
                 "undo would fight that newer change. Nothing was "
                 "changed.")
+        # SAFE-0 restore quarantine: undo must not re-arm send
+        # steps without the effect acknowledgement the enable
+        # toggle requires (the definition may have changed while
+        # it was off). It comes back off, plainly.
+        from .effect_kernel import workflow_send_effects
+        try:
+            _definition = json.loads(wf.definition_json or "{}")
+        except (ValueError, RecursionError):
+            _definition = {}
+        if bool(snap.get("enabled")) and workflow_send_effects(_definition):
+            wf.enabled = False
+            wf.next_run = None
+            wf.updated_at = _now()
+            await db.flush()
+            return (f"Workflow '{wf.name}' is back, turned off: it "
+                    "has send steps, so review it and turn it on "
+                    "in Work > Workflows to approve them again.")
         wf.enabled = bool(snap.get("enabled"))
+        # SB-02: undo must not revive send authority. Restoring
+        # "on" for a workflow whose send steps have no current
+        # owner ack comes back off instead.
+        if wf.enabled:
+            from .effect_kernel import workflow_send_authorized
+            from .jsonutil import loads_or
+            from .workflows import _expanded, WorkflowError
+
+            _def = loads_or(wf.definition_json, None)
+            try:
+                _expanded_def = _expanded(_def) \
+                    if isinstance(_def, dict) else _def
+            except WorkflowError:
+                _expanded_def = None
+            if not workflow_send_authorized(
+                    _expanded_def,
+                    getattr(wf, "effect_ack_hash", None)):
+                wf.enabled = False
+                wf.effect_ack_hash = None
+                wf.next_run = None
+                wf.updated_at = _now()
+                await db.flush()
+                return (f"Workflow '{wf.name}' is back, turned "
+                        "off: it can send things by itself, so "
+                        "switch it on in Work > Workflows and "
+                        "confirm the exact send steps first.")
         wf.next_run = (parse_schedule(wf.trigger)
                        if wf.enabled and wf.trigger != "manual"
                        and not wf.trigger.startswith("event:")
@@ -1079,6 +1150,17 @@ async def _restore_workflow(db: AsyncSession, user_id: str,
     wf.definition_json = previous_definition
     wf.trigger = str(snap.get("trigger") or wf.trigger)[:64]
     wf.version = int(wf.version or 1) + 1
+    # SAFE-0 restore quarantine: a restored definition with send
+    # steps never stays armed on the old acknowledgement.
+    from .effect_kernel import workflow_send_effects
+    try:
+        _restored_def = json.loads(previous_definition or "{}")
+    except (ValueError, RecursionError):
+        _restored_def = {}
+    _quarantined = bool(wf.enabled
+                        and workflow_send_effects(_restored_def))
+    if _quarantined:
+        wf.enabled = False
     # FIX4-JARVIS: a manual/event trigger has no next run — keeping
     # the stale scheduled instant could fire it on the old schedule.
     wf.next_run = (parse_schedule(wf.trigger)
@@ -1087,6 +1169,10 @@ async def _restore_workflow(db: AsyncSession, user_id: str,
                    else None)
     wf.updated_at = _now()
     await db.flush()
+    if _quarantined:
+        return (f"Workflow '{wf.name}' is back to its previous "
+                "steps, turned off: it has send steps, so review "
+                "it and turn it on to approve them again.")
     return f"Workflow '{wf.name}' is back to its previous steps."
 
 
@@ -1197,13 +1283,21 @@ async def _restore_automation(db: AsyncSession, user_id: str,
         auto.action = str(snap.get("action") or auto.action)[:32]
         auto.config_json = json.dumps(_drop_redacted(config))
         auto.expires_at = _parse_dt(snap.get("expires_at"))
-        auto.next_run = compute_next_run(
+        # SAFE-0 restore quarantine: a restored config never stays
+        # live on the old approval; it comes back off for review.
+        _was_on = bool(auto.enabled)
+        if _was_on:
+            auto.enabled = False
+        auto.next_run = (compute_next_run(
             auto.trigger, auto.expires_at,
-            tz_name=config_timezone(config))
+            tz_name=config_timezone(config)) if auto.enabled else None)
         await db.flush()
-        state = "on" if auto.enabled else "off"
+        if _was_on:
+            return (f"Automation '{auto.name}' is back to how it "
+                    "was before that edit, turned off for review. "
+                    "Turn it on again when ready.")
         return (f"Automation '{auto.name}' is back to how it was "
-                f"before that edit, still {state}.")
+                "before that edit, still off.")
     if "after_enabled" in payload and \
             bool(auto.enabled) != bool(payload.get("after_enabled")):
         raise UndoError(
@@ -1211,6 +1305,15 @@ async def _restore_automation(db: AsyncSession, user_id: str,
             f"{'on' if auto.enabled else 'off'} again since, so "
             "undo would fight that newer change. Nothing was "
             "changed.")
+    # SAFE-0 restore quarantine: undo must not revive a spending/
+    # sending automation (its config may have changed while off).
+    if bool(payload.get("previous_enabled")) and auto.action in (
+            "agent", "chat", "briefing"):
+        auto.enabled = False
+        auto.next_run = None
+        await db.flush()
+        return (f"Automation '{auto.name}' is back, turned off "
+                "for review. Turn it on again when ready.")
     auto.enabled = bool(payload.get("previous_enabled"))
     if auto.enabled:
         try:
@@ -1872,8 +1975,10 @@ async def _restore_agent(db: AsyncSession, user_id: str,
         model_id=snap.get("model_id"),
         tool_names=snap.get("tool_names"),
         max_steps=max(1, min(25, int(snap.get("max_steps") or 8))),
-        approval_policy=str(snap.get("approval_policy")
-                            or "default")[:20],
+        # SAFE-0: restored agent never revives automatic approval.
+        approval_policy=("default" if str(
+            snap.get("approval_policy") or "default") == "automatic"
+            else str(snap.get("approval_policy") or "default")[:20]),
         cost_budget=float(snap.get("cost_budget") or 0.0),
         mcp_enabled=False,
         skill_names=snap.get("skill_names"),
@@ -2041,6 +2146,7 @@ async def _restore_project(db: AsyncSession, user_id: str,
         id=project_id, user_id=user_id,
         name=str(snap.get("name") or "Untitled project")[:80],
         instructions=snap.get("instructions"),
+        instructions_trusted=bool(snap.get("instructions_trusted", True)),
         archive_retention_days=snap.get("archive_retention_days"),
         default_model=snap.get("default_model"),
         allow_model_tools=bool(snap.get("allow_model_tools", True)),
@@ -2052,6 +2158,84 @@ async def _restore_project(db: AsyncSession, user_id: str,
     await db.flush()
     return (f"Project '{row.name}' is back. Its chats and tasks "
             "were kept unscoped at delete and are not re-linked.")
+
+
+async def _restore_memory(db: AsyncSession, user_id: str,
+                          payload: dict[str, Any]) -> str:
+    """Undo a memory delete (record absent) or edit (record
+    present with the edited content). Conflict-guarded: a record
+    changed again since is never overwritten. Status/origin/
+    provenance restore exactly — undo cannot approve a pending
+    memory or launder its origin."""
+    from .memory.store import get_memory, save_memory, update_memory
+
+    snap = payload.get("memory") or {}
+    memory_id = str(snap.get("id") or "")
+    if not memory_id:
+        raise UndoError("That journal entry has no memory to restore.")
+    if str(snap.get("user_id") or "") not in ("", user_id):
+        raise UndoError("That memory belongs to another account.")
+    current = await get_memory(memory_id)
+    expected = payload.get("expected_content")
+    if expected is None:
+        # Delete undo: the record must still be gone.
+        if current is not None:
+            raise UndoError(
+                "A memory with that identity exists again, so undo "
+                "will not overwrite it. Nothing was changed.")
+        restored = await save_memory(
+            str(snap.get("content") or ""),
+            kind=str(snap.get("kind") or "semantic"),
+            chat_id=str(snap.get("chat_id") or ""),
+            user_id=str(snap.get("user_id") or ""),
+            importance=snap.get("importance"),
+            room=str(snap.get("room") or "default"),
+            drawer=str(snap.get("drawer") or "general"),
+            linked_memory_ids=list(snap.get("linked_memory_ids") or []),
+            created_at=_parse_dt(snap.get("created_at")),
+            last_accessed=_parse_dt(snap.get("last_accessed")),
+            access_count=snap.get("access_count"),
+            scope=str(snap.get("scope") or "personal"),
+            project_id=str(snap.get("project_id") or ""),
+            status=str(snap.get("status") or "active"),
+            source_quote=str(snap.get("source_quote") or ""),
+            source_message_id=str(snap.get("source_message_id") or ""),
+            origin=str(snap.get("origin") or "legacy"),
+            confidence=float(snap.get("confidence") or 0.0),
+            valid_from=str(snap.get("valid_from") or ""),
+            valid_until=str(snap.get("valid_until") or ""),
+            record_id=memory_id)
+        if restored is None:
+            raise UndoError("That memory could not be restored.")
+        return "The memory is back, exactly as it was."
+    # Edit undo: only over the exact edited state.
+    if current is None:
+        raise UndoError(
+            "That memory no longer exists, so the edit cannot be "
+            "undone. Nothing was changed.")
+    if current.content != expected:
+        raise UndoError(
+            "That memory changed again after the edit, so undo "
+            "will not overwrite the newer text. Nothing was changed.")
+    restored = await update_memory(
+        memory_id, content=str(snap.get("content") or ""),
+        importance=snap.get("importance"),
+        room=str(snap.get("room") or "default"),
+        drawer=str(snap.get("drawer") or "general"),
+        scope=str(snap.get("scope") or "personal"),
+        project_id=str(snap.get("project_id") or ""),
+        kind=str(snap.get("kind") or "semantic"),
+        chat_id=str(snap.get("chat_id") or ""),
+        status=str(snap.get("status") or "active"),
+        valid_from=str(snap.get("valid_from") or ""),
+        valid_until=str(snap.get("valid_until") or ""),
+        origin=str(snap.get("origin") or "legacy"),
+        source_quote=str(snap.get("source_quote") or ""),
+        source_message_id=str(snap.get("source_message_id") or ""),
+        confidence=float(snap.get("confidence") or 0.0))
+    if restored is None:
+        raise UndoError("That memory could not be restored.")
+    return "The memory is back to how it was before the edit."
 
 
 _RESTORERS = {
@@ -2081,6 +2265,7 @@ _RESTORERS = {
     "notebook_restore": _restore_notebook,  # FIX24-E2E
     "prompt_restore": _restore_prompt,  # FIX24-E2E
     "project_restore": _restore_project,  # FIX24-E2E
+    "memory_restore": _restore_memory,  # SAFE-0 Batch 2
 }
 
 

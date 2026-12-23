@@ -535,6 +535,14 @@ def backend_env(
     env["SANGAM_TLS"] = "0"
     env["SANGAM_DESKTOP"] = "1"
     env["SANGAM_OPEN_URL"] = f"http://127.0.0.1:{port}"
+    # SAFE-0 data-home: name the ONE home for the backend resolver
+    # (frozen: SangamData; source checkout: mainfiles, matching
+    # start.py/LAN). An explicit operator value is honoured.
+    if frozen:
+        env.setdefault("SANGAM_DATA_HOME",
+                       str(data_home(root, frozen=True)))
+    else:
+        env.setdefault("SANGAM_DATA_HOME", str(root / "mainfiles"))
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     if frozen:
@@ -1357,6 +1365,64 @@ def _missing_webview_message(exc: BaseException) -> str:
         "desktop app only runs in its own window.")
 
 
+def _is_missing_gui_backend(exc: BaseException) -> bool:
+    """True when pywebview has no GUI backend at all (Linux GTK/Qt).
+
+    Frozen-proof 2026-12-23 (Linux, no GTK/Qt): webview.start
+    raised WebViewException, the early-failure path treated it as
+    a corrupt profile, permanently marked profile recovery and
+    relaunched — spawning the backend a second time — although a
+    fresh profile cannot install a GUI backend. Same class as the
+    absent-WebView2 preflight: plain words, no recovery mark.
+    """
+    text = f"{type(exc).__name__}: {exc}".lower()
+    return (
+        "must have either qt or gtk" in text
+        or "no module named 'gi'" in text
+        or 'no module named "gi"' in text
+        or "no module named 'qtpy'" in text
+        or 'no module named "qtpy"' in text
+    )
+
+
+def _linux_gui_backend_absent(find_spec=None) -> bool:
+    """True on Linux when neither GTK (gi) nor Qt (qtpy/PyQt6/PySide6)
+    is importable, so pywebview cannot open a window at all.
+
+    Frozen exact-candidate proof 2026-12-24: without this preflight
+    the shell spawned the backend, then webview.start printed two
+    pywebview tracebacks ("GTK cannot be loaded" / "QT cannot be
+    loaded") before the plain message — a healthy plain refusal
+    buried in library spam. Same class as the absent-WebView2
+    preflight: say it plainly first, spawn nothing, touch no data.
+    A present-but-broken backend still falls through to the
+    webview.start handler below."""
+    if not sys.platform.startswith("linux"):
+        return False
+    if find_spec is None:
+        import importlib.util  # noqa: PLC0415 - preflight only
+
+        find_spec = importlib.util.find_spec
+    for name in ("gi", "qtpy", "PyQt6", "PySide6"):
+        try:
+            if find_spec(name) is not None:
+                return False
+        except Exception:
+            continue
+    return True
+
+
+def _missing_gui_backend_message() -> str:
+    return (
+        "Sangam could not open its window: this computer has no "
+        "window backend for Sangam (GTK/WebKit or Qt). On "
+        "Debian/Ubuntu install python3-gi and "
+        "gir1.2-webkit2-4.1, or install PyQt6 with "
+        "PyQt6-WebEngine, then open Sangam again. Your chats "
+        "and settings were not changed, and Sangam has NOT "
+        "opened in a browser instead.")
+
+
 def run_backend_mode(argv: list[str]) -> int:
     """--sangam-backend: this same program acting as the backend.
 
@@ -1369,6 +1435,18 @@ def run_backend_mode(argv: list[str]) -> int:
     parser.add_argument("--port", type=_valid_port_arg,
                         default=PREFERRED_PORT)
     args = parser.parse_args(argv)
+    if is_frozen():
+        # Frozen exact-candidate proof 2026-12-24: a backend
+        # re-invoke without the shell's spawn env (orphan restart,
+        # manual recovery) defaulted its database into the bundle
+        # (_internal/history/sangam.db) — lost when the program
+        # folder is replaced, unwritable in a read-only install.
+        # Apply the same SangamData env the shell spawn sets;
+        # shell-spawned children already carry it, so this is
+        # idempotent there (operator overrides still honoured).
+        ensure_data_dirs(app_root())
+        os.environ.update(backend_env(
+            app_root(), host=args.host, port=args.port, frozen=True))
     _apply_backend_mode_env(args.host, args.port)
     import uvicorn  # noqa: PLC0415 - lazy: shell stays light
 
@@ -4755,14 +4833,15 @@ def _webview2_runtime_present(env=None, *, platform: str | None = None,
     roots = [r for r in roots if r]
     if not roots:
         return None  # stripped env: cannot judge, proceed
-    if glob_fn is None:
-        import glob as _glob  # noqa: PLC0415 - probe-only
+    import glob as _glob  # noqa: PLC0415 - probe-only
 
+    if glob_fn is None:
         glob_fn = _glob.glob
     probed = False
     for root in roots:
-        pattern = str(Path(root) / "Microsoft" / "EdgeWebView"
-                      / "Application" / "*" / "msedgewebview2.exe")
+        # Match only the version wildcard. Profile names can contain brackets.
+        base = Path(root) / "Microsoft" / "EdgeWebView" / "Application"
+        pattern = os.path.join(_glob.escape(str(base)), "*", "msedgewebview2.exe")
         try:
             if glob_fn(pattern):
                 return True
@@ -4981,6 +5060,13 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             "the free \"Microsoft Edge WebView2 Runtime\" from "
             "Microsoft, then open Sangam again. Your Sangam data "
             "is untouched.")
+        return 1
+
+    # No Linux GUI backend at all: plain words now, before the
+    # startup log, lock or backend spawn — webview.start would
+    # print pywebview tracebacks first (see _linux_gui_backend_absent).
+    if _linux_gui_backend_absent():
+        _plain_dialog(_missing_gui_backend_message())
         return 1
 
     # P51B100-D: logged only for a real launch — --check used to
@@ -5654,6 +5740,13 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         # with a fresh profile instead of failing every launch
         # forever. Bounded: recovery launches (env flag) and
         # mid-session failures (title bar had acked) never relaunch.
+        if _is_missing_gui_backend(exc):
+            # Not a profile problem: never mark recovery or
+            # relaunch (see _is_missing_gui_backend).
+            _startup_log(state_dir, "webview start failed: no GUI "
+                         "backend (GTK/Qt) on this computer")
+            _plain_dialog(_missing_gui_backend_message())
+            return 1
         early = time.monotonic() - start_began < 90.0
         if early and profile_dir.name == "webview" \
                 and bridge.titlebar_generation == 0 \

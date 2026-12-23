@@ -1668,7 +1668,10 @@ async def test_claude_adaptive_catalog_and_real_adapter_stream(auth_client, monk
         assert payload["thinking"] == {"type": "adaptive", "display": "summarized"}
         assert payload["max_tokens"] == 2048
         assert all(message["role"] != "system" for message in payload["messages"])
-        assert "Use plain language." in payload["system"]
+        # SB-06: a client-sent "system" message is untrusted data,
+        # never system policy — it rides in messages, not system.
+        assert "Use plain language." not in payload["system"]
+        assert "Use plain language." in json.dumps(payload["messages"])
         assert "temperature" not in payload
         assert "tools" not in payload
 
@@ -2385,7 +2388,13 @@ async def test_replacement_requires_complete_stream_and_current_reply(auth_clien
             started += 1
             if started == 2:
                 both_streaming.set()
-            await asyncio.wait_for(both_streaming.wait(), timeout=10)
+            # SB-04 merge seam: per-chat turn claim refuses the
+            # concurrent duplicate before provider spend, so only
+            # one stream starts; do not wait for a second.
+            try:
+                await asyncio.wait_for(both_streaming.wait(), timeout=2)
+            except asyncio.TimeoutError:
+                pass
         for event in builder.text_delta("Replacement reply"):
             yield event
         if concurrent:
@@ -2440,9 +2449,10 @@ async def test_replacement_requires_complete_stream_and_current_reply(auth_clien
     attempts = await asyncio.gather(*[
         auth_client.post("/api/chat/stream", json=body) for _ in range(2)
     ])
-    assert started == 2
+    # SB-04: duplicate refused by the turn claim (409) before spend.
+    assert started == 1
     assert sum((None, "[DONE]") in _sse_frames(reply.text) for reply in attempts) == 1
-    assert sum(any(event == "error" for event, _ in _sse_frames(reply.text)) for reply in attempts) == 1
+    assert sum(reply.status_code == 409 for reply in attempts) == 1
     saved = await auth_client.get(f"/api/chats/{chat_id}")
     messages = saved.json()["messages"]
     assert [(message["role"], message["content"]) for message in messages] == [
@@ -2474,9 +2484,10 @@ async def test_replacement_requires_complete_stream_and_current_reply(auth_clien
     attempts = await asyncio.gather(*[
         auth_client.post("/api/chat/stream", json=follow_up) for _ in range(2)
     ])
-    assert started == 2
+    # SB-04: claim refusal (409) now precedes the history conflict.
+    assert started == 1
     assert sum((None, "[DONE]") in _sse_frames(reply.text) for reply in attempts) == 1
-    assert sum(any(event == "chat_history_conflict" for event, _ in _sse_frames(reply.text)) for reply in attempts) == 1
+    assert sum(reply.status_code == 409 for reply in attempts) == 1
     stale = await auth_client.post("/api/chat/stream", json=follow_up)
     assert stale.status_code == 409
     stale_append = await auth_client.post(f"/api/chats/{chat_id}/messages", json={
@@ -3080,7 +3091,17 @@ async def test_project_instructions_and_membership_are_scoped(auth_client, monke
     assert created.status_code == 201, created.text
     project = created.json()
     path = f"/api/projects/{project['id']}"
-    assert (await auth_client.get("/api/projects")).json()["projects"] == [project]
+    # FIX39-D light list (recorded pre-existing failure, SAFE-0
+    # 14a): create/detail return memory + settings_revision whole;
+    # the list deliberately omits both (and trims instructions to
+    # its first line). Pin the exact light projection — including
+    # the omission — instead of whole-dict equality with create.
+    def light(row):
+        return {k: v for k, v in row.items()
+                if k not in ("memory", "settings_revision")}
+
+    assert "memory" in project and "settings_revision" in project
+    assert (await auth_client.get("/api/projects")).json()["projects"] == [light(project)]
     assert (await auth_client.put(f"{path}/chats/{chat['id']}", json={"include": True})).status_code == 200
     matches = await auth_client.get("/api/chats", params={"project_id": project["id"]})
     assert [row["id"] for row in matches.json()] == [chat["id"]]
@@ -3102,7 +3123,7 @@ async def test_project_instructions_and_membership_are_scoped(auth_client, monke
         db.add(NotebookSource(id="src-000000000097", notebook_id="nb-000000000097", user_id="000000000094",
                               kind="url", ref="https://foreign.example/page", file_id="000000000098"))
         await db.commit()
-    assert (await auth_client.get("/api/projects")).json()["projects"] == [project]
+    assert (await auth_client.get("/api/projects")).json()["projects"] == [light(project)]
     assert (await auth_client.get("/api/projects/000000000095/export")).status_code == 404
     assert (await auth_client.get("/api/projects/000000000095/search", params={"q": "fixture"})).status_code == 404
     assert (await auth_client.put(f"/api/projects/000000000095/chats/{chat['id']}",
@@ -3312,20 +3333,23 @@ async def test_project_instructions_and_membership_are_scoped(auth_client, monke
     assert archived["archived_at"]
     assert (await auth_client.put(archive_path, json={"archived": True})).json() == archived
     assert (await auth_client.get("/api/projects")).json()["projects"] == []
-    assert (await auth_client.get("/api/projects", params={"archived": True})).json()["projects"] == [archived]
+    assert (await auth_client.get("/api/projects", params={"archived": True})).json()["projects"] == [light(archived)]
     assert [row["id"] for row in (await auth_client.get(f"{path}/export")).json()["conversations"]] == [chat["id"]]
     assert (await auth_client.put("/api/projects/000000000095/archive", json={"archived": True})).status_code == 404
     assert (await auth_client.put(archive_path, json={"archived": False})).json() == project
-    assert (await auth_client.get("/api/projects")).json()["projects"] == [project]
+    assert (await auth_client.get("/api/projects")).json()["projects"] == [light(project)]
     invalid = await auth_client.post("/api/projects/import", json={**snapshot, "version": 99})
     assert invalid.status_code == 422
-    bad_messages = [{"title": "Conversation", "messages": [{"role": "system", "content": "Invalid role"}]}]
+    # SB-06: an imported "system" message is demoted to user data
+    # (covered in test_sb06_memory_scope), not rejected; a role
+    # outside user/assistant/system is still invalid.
+    bad_messages = [{"title": "Conversation", "messages": [{"role": "tool", "content": "Invalid role"}]}]
     invalid = await auth_client.post("/api/projects/import", json={**snapshot, "conversations": bad_messages})
     assert invalid.status_code == 422
     excessive = [{"title": "Conversation", "messages": [{"role": "user", "content": "test"}] * 1001}] * 2
     invalid = await auth_client.post("/api/projects/import", json={**snapshot, "conversations": excessive})
     assert invalid.status_code == 413
-    assert (await auth_client.get("/api/projects")).json()["projects"] == [project]
+    assert (await auth_client.get("/api/projects")).json()["projects"] == [light(project)]
     restored = await auth_client.post("/api/projects/import", content=exported.content)
     assert restored.status_code == 201, restored.text
     imported = restored.json()["project"]

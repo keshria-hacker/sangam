@@ -18,7 +18,7 @@ if str(ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(ROOT / "mainfiles"))
 
 CTRL = (ROOT / "mainfiles/frontend/js/features/voice/"
-        "controller.js").read_text()
+        "controller.js").read_text(encoding="utf-8")
 
 
 def test_saadhe_sawa_quantities():

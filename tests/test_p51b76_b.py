@@ -66,6 +66,6 @@ def test_mujhe_title_final_reminder():
 
 def test_email_plain_no_setup_words():
     src = (Path(__file__).resolve().parents[1]
-           / "mainfiles/backend/email_inbox.py").read_text()
+           / "mainfiles/backend/email_inbox.py").read_text(encoding="utf-8")
     assert "SMTP is not configured" not in src
     assert "Sending is not set up for this account" in src

@@ -282,8 +282,8 @@ def test_workflow_file_steps_refuse_secret_and_git(tmp_path, monkeypatch):
     from backend.workflows import WorkflowError, _workspace_path
 
     monkeypatch.setattr(settings, "WORKSPACE_ROOT", tmp_path)
-    (tmp_path / ".env").write_text("SECRET=1")
-    (tmp_path / "notes.txt").write_text("hi")
+    (tmp_path / ".env").write_text("SECRET=1", encoding="utf-8")
+    (tmp_path / "notes.txt").write_text("hi", encoding="utf-8")
     assert _workspace_path("notes.txt").name == "notes.txt"
     for raw in (".env", ".env.local", "keys/id_rsa", "cert.pem",
                 ".git/hooks/pre-commit", "sub/credentials.json"):
@@ -300,7 +300,7 @@ def test_workflow_file_steps_refuse_secret_and_git(tmp_path, monkeypatch):
         else:
             raise AssertionError(f"{raw} write must be refused")
     # Examples stay readable; a symlink to a secret is refused.
-    (tmp_path / ".env.example").write_text("SECRET=")
+    (tmp_path / ".env.example").write_text("SECRET=", encoding="utf-8")
     assert _workspace_path(".env.example").name == ".env.example"
     link = tmp_path / "innocent.txt"
     try:

@@ -336,6 +336,26 @@ def _expanded(definition: dict) -> dict:
         raise WorkflowError(str(exc)) from exc
 
 
+def send_gate_refusal(definition: Any, ack: Any) -> str | None:
+    """SB-02 execution-time send gate, or None when authorized.
+
+    Expands subgraphs first so a send step nested in a subgraph
+    cannot hide from the gate; an unexpandable definition fails
+    closed with the expansion error."""
+    from .effect_kernel import (workflow_send_authorized,
+                                workflow_send_refusal)
+
+    if not isinstance(definition, dict):
+        return workflow_send_refusal(definition)
+    try:
+        expanded = _expanded(definition)
+    except WorkflowError as exc:
+        return str(exc)
+    if workflow_send_authorized(expanded, ack):
+        return None
+    return workflow_send_refusal(expanded)
+
+
 def pat_dangerous_nodes(definition: dict) -> list[str]:
     """Node ids a PAT may not plant in a workflow draft (FIX13-SEC).
 
@@ -1892,7 +1912,10 @@ async def _run_node(
                 child_definition, child_input, db=db, user_id=user_id,
                 intent_scope=(f"{_scope}:{node['id']}"
                               if _scope else None),
-                _subworkflow_chain=(*subworkflow_chain, child_id))
+                _subworkflow_chain=(*subworkflow_chain, child_id),
+                # SB-02: the child's own persisted arming ack
+                # authorizes its send steps, never the parent's.
+                effect_ack_hash=getattr(child, "effect_ack_hash", None))
         except Exception as exc:
             _finalize_run(child_run, {}, {}, str(exc))
             await _record_workflow_event(
@@ -2004,8 +2027,12 @@ async def _run_node(
                 "list in the step.")
         key = _intent_key(node, {"user_id": user_id or "",
                                  "content": content, "kind": kind})
+        # SAFE-0 Batch 2: a workflow-saved memory is derived
+        # data — pending owner review, never "manual"/live, so an
+        # AI-planted flow cannot steer future chats silently.
         record = await save_memory(
             content, kind=MemoryKind(kind), user_id=user_id or "",
+            origin="auto", status="pending", defense_scan=True,
             record_id=key[:12] if key else None)
         if record is None:
             raise WorkflowError(
@@ -2845,7 +2872,10 @@ async def _run_node(
 
         hits = await recall(query, user_id=user_id or "",
                             top_k=int(config.get("top_k", 5)))
-        return [{"content": getattr(h, "content", str(h))} for h in hits]
+        from .memory.trust import memory_provenance
+
+        return [{"content": getattr(h, "content", str(h)),
+                 **memory_provenance(h)} for h in hits]
     if ntype == "image_generate":
         prompt = render_template(config["prompt"], run_input, node_outputs)
         if not prompt.strip():
@@ -3435,8 +3465,18 @@ async def execute_definition(  # noqa: PLR0913 — engine options, keyword-only
     stop_probe=None,
     intent_scope: str | None = None,
     _subworkflow_chain: tuple = (),
+    effect_ack_hash: str | None = None,
 ) -> tuple[dict, dict, str | None]:
     """Execute a definition under one logical-run intent scope.
+
+    SB-02: send steps (email-send, external notify, mutating or
+    secret-bearing HTTP, sub-workflow) fire only under
+    ``effect_ack_hash`` bound to the exact current send effects —
+    the persisted arming ack for saved workflows, or the owner's
+    explicit ack for an attended playground/test run. Missing or
+    stale ack refuses the whole run before any node executes, so
+    an unattended (scheduled/event/webhook) send can never fire
+    without valid approval. Fail closed for direct callers too.
 
     ``intent_scope`` (P15-AUTO-AGENT) identifies the logical run for
     step intent keys: retries inside this execution and a later
@@ -3445,6 +3485,31 @@ async def execute_definition(  # noqa: PLR0913 — engine options, keyword-only
     not name a scope get a fresh ephemeral one per execution, so
     retries still dedupe and separate executions never merge.
     """
+    # SB-02 gate, before any node runs. Checkpoint-reused and
+    # pinned send steps do not fire in this execution, so they do
+    # not block a resume; every send step that would actually run
+    # needs the ack bound to the exact current effects.
+    from .effect_kernel import workflow_send_effects as _send_effects
+
+    _expanded_def = _expanded(definition) \
+        if isinstance(definition, dict) else definition
+    _effects = _send_effects(_expanded_def)
+    if _effects:
+        _done = {nid for nid, r in (resume_results or {}).items()
+                 if isinstance(r, dict)
+                 and r.get("status") in ("succeeded",
+                                         "failed_branched",
+                                         "failed_continued")}
+        _pinned = {n.get("id") for n in
+                   (_expanded_def.get("nodes") or [])
+                   if isinstance(n, dict) and "pinned_output" in n} \
+            if isinstance(_expanded_def, dict) else set()
+        _live = [e for e in _effects
+                 if e["node"] not in _done and e["node"] not in _pinned]
+        if _live:
+            _refusal = send_gate_refusal(definition, effect_ack_hash)
+            if _refusal is not None:
+                raise WorkflowError(_refusal)
     token = _INTENT_SCOPE.set(intent_scope or f"run-{uuid.uuid4().hex}")
     try:
         return await _execute_definition(
@@ -3869,7 +3934,8 @@ async def playground_step(definition: dict, run_input: dict,
                           outputs: dict | None = None,
                           results: dict | None = None,
                           *, steps: int = 1, db: Any = None,
-                          user_id: str | None = None) -> dict:
+                          user_id: str | None = None,
+                          effect_ack_hash: str | None = None) -> dict:
     """Playground step control (P7-15): advance a graph by ``steps``
     nodes from a client-held checkpoint, persisting nothing.
 
@@ -3895,7 +3961,7 @@ async def playground_step(definition: dict, run_input: dict,
     new_outputs, new_results, error = await execute_definition(
         expanded, run_input or {}, db=db, user_id=user_id,
         resume_outputs=outputs or {}, resume_results=results or {},
-        should_stop=should_stop)
+        should_stop=should_stop, effect_ack_hash=effect_ack_hash)
     # A pause at the step boundary is the control working, not an
     # error. P26-AUTO-AGENT: only a real boundary pause (checkpoint
     # evidence) is cleared — a node error that merely starts with
@@ -3914,7 +3980,8 @@ async def playground_step(definition: dict, run_input: dict,
 
 async def test_single_node(node: dict, run_input: dict,
                            node_outputs: dict | None = None, *,
-                           db: Any = None, user_id: str | None = None) -> dict:
+                           db: Any = None, user_id: str | None = None,
+                           effect_ack_hash: str | None = None) -> dict:
     """Run ONE step with sample input (the canvas 'Test this step').
 
     Persists nothing. A pinned step returns its pinned value. Errors
@@ -3929,6 +3996,13 @@ async def test_single_node(node: dict, run_input: dict,
     if "pinned_output" in node:
         return {"status": "succeeded", "output": node["pinned_output"],
                 "pinned": True, "error": None}
+    # SB-02: testing one send step for real needs the owner's ack
+    # bound to that exact step — a test click is not approval to
+    # email/notify/POST to the shown destination.
+    _refusal = send_gate_refusal(
+        {"nodes": [node], "edges": []}, effect_ack_hash)
+    if _refusal is not None:
+        raise WorkflowError(_refusal)
     unresolved = _unresolved_template_refs(node, run_input or {},
                                            node_outputs or {})
     unresolved_field = ({"unresolved_refs": unresolved}
@@ -4973,6 +5047,14 @@ async def run_workflow_row(wf: Any, db: Any, run_input: dict,
         raise WorkflowError(
             f"'{wf.name}' could not be read, so it cannot "
             "run. Open it in the builder and save it again.")
+    # SB-02 disabled-means-disabled at the shared synchronous choke
+    # point (scheduler, event trigger, webhook, devqa resume): a
+    # workflow switched off after queueing/selection does not run.
+    if not getattr(wf, "enabled", False):
+        raise WorkflowError(
+            f"'{wf.name}' is switched off, so it did not run. "
+            "Switch it on first (confirming any send steps) if it "
+            "should run.")
     # P27-AUTO-AGENT: the daily run cap was enforced only on the
     # manual run route — scheduler, event-trigger and webhook runs
     # bypassed it and kept spending. Enforce it here, the one path
@@ -5081,7 +5163,8 @@ async def run_workflow_row(wf: Any, db: Any, run_input: dict,
             on_node_done=_persist, should_stop=_boundary_stop,
             stop_probe=workflow_run_stop_probe(run.id),
             intent_scope=run.id,
-            _subworkflow_chain=(wf_id,))
+            _subworkflow_chain=(wf_id,),
+            effect_ack_hash=getattr(wf, "effect_ack_hash", None))
     except WorkflowError as exc:
         outputs, results, error = {}, {}, str(exc)
     finally:
@@ -5283,6 +5366,29 @@ async def execute_workflow_run_background(run_id: str, user_id: str) -> None:
                     "cannot run. Open it in the builder and "
                     "save it again.")
                 return
+            # SB-02: re-check at execution time, not only at queue
+            # time — a workflow switched off (or whose send ack no
+            # longer matches its edited definition) after this run
+            # was queued must not fire send/spend steps.
+            if not getattr(wf, "enabled", False):
+                await _fail_honestly(
+                    f"'{wf.name}' is switched off, so this run did "
+                    "not run. Switch it on first (confirming any "
+                    "send steps), then run it again.")
+                return
+            _refusal = send_gate_refusal(
+                definition, getattr(wf, "effect_ack_hash", None))
+            if _refusal is not None:
+                # Checkpoint-reused send steps already fired under
+                # the ack that was valid then; only refuse when a
+                # send step would still run. execute_definition
+                # applies that finer rule — here refuse only when
+                # there is no checkpoint at all.
+                _checkpoint = loads_or(
+                    run.node_results_json or "{}", None)
+                if not (isinstance(_checkpoint, dict) and _checkpoint):
+                    await _fail_honestly(_refusal)
+                    return
             run_input = loads_or(run.input_json or "{}", None)
             # Resume-from-checkpoint runs carry their checkpoint in the
             # new row's node_results/output (written by the route when
@@ -5344,7 +5450,9 @@ async def execute_workflow_run_background(run_id: str, user_id: str) -> None:
                     resume_outputs=resume_outputs or None,
                     resume_results=resume_results or None,
                     intent_scope=intent_scope_for_run(run),
-                    _subworkflow_chain=(wf.id,))
+                    _subworkflow_chain=(wf.id,),
+                    effect_ack_hash=getattr(
+                        wf, "effect_ack_hash", None))
             except WorkflowError as exc:
                 outputs, results, error = {}, {}, str(exc)
             except Exception as exc:  # noqa: BLE001 — executor crash is a run failure, never a lost run

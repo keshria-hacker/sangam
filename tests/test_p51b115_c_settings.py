@@ -7,7 +7,7 @@ back-to-search-results way home.
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGE = (ROOT / "mainfiles/frontend/js/features/settings/settings_page.js").read_text()
+PAGE = (ROOT / "mainfiles/frontend/js/features/settings/settings_page.js").read_text(encoding="utf-8")
 
 
 def test_every_row_block_has_a_plain_heading():

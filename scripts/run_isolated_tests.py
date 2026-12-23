@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory, gettempdir
+from uuid import uuid4
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -203,7 +204,9 @@ def run_suite(snapshot: Path, env: dict[str, str], log: Path, arguments: list[st
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tag", default=datetime.now(UTC).strftime("%Y%m%d-%H%M%S"))
+    # Parallel sections can start in the same second and overwrite each other's logs.
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    parser.add_argument("--tag", default=f"{stamp}-{uuid4().hex[:12]}")
     parser.add_argument("--cached-embeddings", action="store_true", help="Copy the existing local MiniLM archive.")
     parser.add_argument("--timeout", type=int, help="Maximum run time in seconds.")
     parser.add_argument("--scratch-dir", type=Path, help="Parent directory for the temporary test snapshot.")

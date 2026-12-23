@@ -331,10 +331,10 @@ def test_redaction_long_runs_do_not_hang_and_still_redact():
         assert time.process_time() - t0 < 0.5, payload[:10]
     out = redact_secrets_and_pii(
         "mail jane.doe@example.com or +1 415-555-0132, "
-        "key sk-abcdefghijklmnop" + "qrstuvwxyz0123456789")
+        "key " + "sk-" + "a" * 26)
     assert "jane.doe@example.com" not in out
     assert "415-555-0132" not in out
-    assert "sk-abcdefghijklmnopqrstuvwxyz" not in out
+    assert ('sk-' + 'a' * 26) not in out
 
 
 def test_memory_defense_scan_long_run_does_not_hang():

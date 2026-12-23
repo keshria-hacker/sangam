@@ -76,7 +76,7 @@ voice cloning, FaceSwap, own-app analytics, OS tweaking.
 | 39 | symbol-search | shipped | `code_graph_queries.py` BM25 + IDF + test de-rank + extends edges; concept layer not built |
 | 40 | quality-checklists | native-equivalent | `/quality/check` findings + code-graph orphans + layering check; not separate engines |
 | 41 | ranked-findings | shipped | Ranked must-fix report contract in `/quality/check` + original `smallest-change-review` skill |
-| 42 | council-mode | shipped | `council_mode.py` panel selection, seat locking, restate gate, Chairman synthesis, enforcement re-prompts; duo/triad modes (batch 12: duo tie broken only by a pre-locked domain seat, triad "Strongest argument per option") |
+| 42 | council-mode | shipped | `council_mode.py` panel selection, seat locking, restate gate, Chairman synthesis, enforcement re-prompts — one model with three lenses, not multi-model (dry-route distribution is hypothetical preview only); duo/triad modes (batch 12: duo tie broken only by a pre-locked domain seat, triad "Strongest argument per option") |
 | 43 | sandbox-preflight | native-equivalent | Failing-closed pre-flight gates + documented VM profiles; VM launch, hypervisor claims, OS images excluded |
 | 44 | runs-mirror | shipped | Research jobs mirrored into Runs; no task-board shape |
 | 45 | observation-ledger | shipped | Claim + verbatim quote evidence + proof count + refinement history + expiry; standing pages not built |

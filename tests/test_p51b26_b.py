@@ -31,6 +31,6 @@ def test_blank_task_message_plain():
              "Write the task first."),
             ("mainfiles/backend/api_routes/code_agent_routes.py",
              "Write a message first.")):
-        src = (ROOT / rel).read_text()
+        src = (ROOT / rel).read_text(encoding="utf-8")
         assert plain in src, rel
         assert "is required" not in src.split(plain)[0][-80:], rel

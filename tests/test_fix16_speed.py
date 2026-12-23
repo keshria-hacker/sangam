@@ -318,7 +318,7 @@ def test_speed_indexes_registered(tmp_path, monkeypatch):
             in by_table["project_documents"])
     # The Alembic revision mirrors the same four indexes.
     migration = (_ROOT / "mainfiles/backend/migrations/versions"
-                 / "f16spd1a2b3c4_speed_indexes.py").read_text()
+                 / "f16spd1a2b3c4_speed_indexes.py").read_text(encoding="utf-8")
     for name in ("ix_agent_approvals_status_run",
                  "ix_uploaded_files_owner_created",
                  "ix_project_files_file_id",

@@ -369,6 +369,7 @@ async def _add_missing_columns(conn: Any) -> None:
             "allow_model_tools": "ALTER TABLE projects ADD COLUMN allow_model_tools BOOLEAN NOT NULL DEFAULT 1",
             "memory": "ALTER TABLE projects ADD COLUMN memory TEXT",
             "use_conversation_memory": "ALTER TABLE projects ADD COLUMN use_conversation_memory BOOLEAN NOT NULL DEFAULT 0",
+            "instructions_trusted": "ALTER TABLE projects ADD COLUMN instructions_trusted BOOLEAN NOT NULL DEFAULT 1",
         },
         "chats": {
             "instructions": "ALTER TABLE chats ADD COLUMN instructions TEXT",
@@ -414,6 +415,9 @@ async def _add_missing_columns(conn: Any) -> None:
                 "ALTER TABLE custom_agents ADD COLUMN share_visibility VARCHAR(16) NOT NULL DEFAULT 'private'",
             "share_token":
                 "ALTER TABLE custom_agents ADD COLUMN share_token VARCHAR(80)",
+            # SB-08: share expiry; NULL legacy links are dead.
+            "share_expires_at":
+                "ALTER TABLE custom_agents ADD COLUMN share_expires_at DATETIME",
         },
         "undo_journal": {
             "updated_at": "ALTER TABLE undo_journal ADD COLUMN updated_at DATETIME",
@@ -528,6 +532,20 @@ async def _add_missing_columns(conn: Any) -> None:
         # P8-LIFE-1: published page description.
         "published_pages": {
             "description": "ALTER TABLE published_pages ADD COLUMN description VARCHAR(300) NOT NULL DEFAULT ''",
+        },
+        # SB-02: persisted arming acknowledgement for workflow
+        # send effects; NULL on legacy rows fails closed at
+        # execution time until the owner re-arms with the ack.
+        "workflows": {
+            "effect_ack_hash":
+                "ALTER TABLE workflows ADD COLUMN effect_ack_hash VARCHAR(64)",
+        },
+        # SB-08: shared-note snapshot columns.
+        "quick_notes": {
+            "share_snapshot_title":
+                "ALTER TABLE quick_notes ADD COLUMN share_snapshot_title VARCHAR(200)",
+            "share_snapshot_body":
+                "ALTER TABLE quick_notes ADD COLUMN share_snapshot_body TEXT",
         },
         "memory_relations": {
             "confidence":
@@ -1463,6 +1481,23 @@ async def init_db() -> None:
     database needs its column here AND a new Alembic revision.
     """
     _register_models()
+    # SAFE-0 Batch 1: one data home + restore quarantine, before the
+    # engine opens the file. A mode switch (source/LAN vs frozen
+    # desktop) must not open a silent empty Sangam, and a swapped/
+    # restored database must not revive authority. Failure here is
+    # plain and stops startup rather than going live unquarantined.
+    try:
+        from .data_home import reconcile_data_home, sqlite_path_from_url
+        _db_path = sqlite_path_from_url(str(settings.DATABASE_URL))
+        if _db_path is not None:
+            reconcile_data_home(_db_path)
+    except Exception as exc:
+        raise RuntimeError(
+            "Sangam found data from the other way of opening it, or "
+            "a restored database, and could not safely reconcile "
+            "it, so it did not start. Nothing was merged or "
+            "deleted. Check the DATA_HOME_NOTICE.txt file next to "
+            "the database, or restore from a backup.") from None
     try:
         _ensure_sqlite_parent_dir()
         async with engine.begin() as conn:

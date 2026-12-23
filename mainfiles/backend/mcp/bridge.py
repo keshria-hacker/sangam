@@ -73,14 +73,21 @@ def mcp_tool_to_definition(server_name: str, tool: MCPTool, client: MCPClient) -
             return {"error": result.text or "MCP tool reported an error"}
         return result.text
 
+    # SB-07: external MCP tools are untrusted definitions — never
+    # read-only by assertion. A destructiveHint raises the tier to
+    # destructive/confirm (per-call approval in the chat gate); the
+    # absence of a hint keeps caution (also per-call approval for
+    # dynamic tools — see permission_policy._dynamic_tool_tier).
+    destructive = bool(getattr(tool, "destructive_hint", False))
     return ToolDefinition(
         name=name,
         description=tool.description or f"MCP tool '{tool.name}' from server '{server_name}'",
         parameters=parameters,
         handler=_handler,
         capabilities=["mcp"],
-        safety_level="caution",
+        safety_level="destructive" if destructive else "caution",
         read_only=False,
+        requires_confirmation=destructive,
         category="general",
     )
 

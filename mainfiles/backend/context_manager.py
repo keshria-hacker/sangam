@@ -401,7 +401,16 @@ class ContextManager:
 
         for i, msg in enumerate(non_tool_messages):
             role = msg.get("role", "")
-            if role == "system":
+            # SAFE-0 Batch 2: memory/summary context rides as
+            # user-role DATA (never system), but it is still
+            # essential context for truncation purposes.
+            if str(msg.get("content") or "").startswith((
+                    "[Conversation summary so far]",
+                    "[Long-term memory",
+                    "[Pinned facts",
+                    "[Consolidated observations")):
+                essential_system.append(msg)
+            elif role == "system":
                 sys_type = self._classify_system_message(msg)
                 if sys_type == "essential":
                     essential_system.append(msg)

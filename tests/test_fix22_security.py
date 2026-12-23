@@ -68,7 +68,7 @@ def test_restore_refuses_unexpected_members_and_changes_nothing(tmp_path):
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     (data_dir / "sangam.db").write_bytes(b"old-db")
-    (data_dir / "keep.txt").write_text("keep")
+    (data_dir / "keep.txt").write_text("keep", encoding="utf-8")
     for bad in ("config.json", ".env", "../evil.txt", "/abs.txt",
                 "uploads/../../evil.txt", "uploads\\evil.txt",
                 "sangam.db.bak", "history/sangam.db"):
@@ -78,7 +78,7 @@ def test_restore_refuses_unexpected_members_and_changes_nothing(tmp_path):
             cli.restore_zip(backup, data_dir)
         # Nothing moved, nothing written.
         assert (data_dir / "sangam.db").read_bytes() == b"old-db"
-        assert (data_dir / "keep.txt").read_text() == "keep"
+        assert (data_dir / "keep.txt").read_text(encoding="utf-8") == "keep"
         assert not (data_dir / "sangam.db.bak").exists()
         assert not (tmp_path / "evil.txt").exists()
 
@@ -110,7 +110,7 @@ def test_restore_round_trip_still_works(tmp_path):
     data_dir = tmp_path / "data"
     (data_dir / "uploads").mkdir(parents=True)
     (data_dir / "sangam.db").write_bytes(b"old-db")
-    (data_dir / "uploads" / "old.txt").write_text("old")
+    (data_dir / "uploads" / "old.txt").write_text("old", encoding="utf-8")
     backup = _make_zip(tmp_path / "b.zip", {
         "sangam.db": b"new-db",
         "uploads/": "",
@@ -120,9 +120,9 @@ def test_restore_round_trip_still_works(tmp_path):
     cli.restore_zip(backup, data_dir)
     assert (data_dir / "sangam.db").read_bytes() == b"new-db"
     assert (data_dir / "sangam.db.bak").read_bytes() == b"old-db"
-    assert (data_dir / "uploads" / "pic.txt").read_text() == "pic"
-    assert (data_dir / "uploads" / "sub" / "deep.txt").read_text() == "deep"
-    assert (data_dir / "uploads.bak" / "old.txt").read_text() == "old"
+    assert (data_dir / "uploads" / "pic.txt").read_text(encoding="utf-8") == "pic"
+    assert (data_dir / "uploads" / "sub" / "deep.txt").read_text(encoding="utf-8") == "deep"
+    assert (data_dir / "uploads.bak" / "old.txt").read_text(encoding="utf-8") == "old"
     assert not list(data_dir.glob(".restore-staging-*"))
 
 

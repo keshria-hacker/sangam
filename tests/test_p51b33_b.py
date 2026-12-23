@@ -7,7 +7,7 @@ import ast
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = {n: (ROOT / "mainfiles/backend/api_routes" / n).read_text()
+SRC = {n: (ROOT / "mainfiles/backend/api_routes" / n).read_text(encoding="utf-8")
        for n in ("email_routes.py", "agent_runtime_routes.py",
                  "fit_routes.py")}
 

@@ -20,6 +20,9 @@
  * inside the frame.
  */
 import { apiDelete, apiGet, apiPost, apiPut } from './http.js';
+import { ARTIFACT_FRAME_CSP, artifactGuardScript } from './artifact_ids.js';
+
+export { ARTIFACT_FRAME_CSP, artifactGuardScript } from './artifact_ids.js';
 
 const KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 const MAX_VALUE_BYTES = 16 * 1024;
@@ -75,9 +78,12 @@ function bridgeScript(nonce) {
 })();<\/script>`;
 }
 
-/** Insert the bridge as early as possible without breaking doctype. */
+/** Insert the guard (and bridge, when nonce given) as early as
+ * possible without breaking doctype. */
 export function buildArtifactSrcdoc(content, nonce) {
-  const script = bridgeScript(nonce);
+  const script = `<meta http-equiv="Content-Security-Policy" `
+    + `content="${ARTIFACT_FRAME_CSP}">` + artifactGuardScript()
+    + (nonce ? bridgeScript(nonce) : '');
   const html = String(content || '');
   const head = html.match(/<head[^>]*>/i);
   if (head) {
@@ -179,4 +185,31 @@ export function attachArtifactKV(frame, artifactId, nonce) {
   };
   window.addEventListener('message', onMessage);
   return () => window.removeEventListener('message', onMessage);
+}
+
+export function guardArtifactFrame(frame, { onBlocked } = {}) {
+  let loads = 0, done = false;
+  const dispose = () => { frame.removeEventListener('load', onLoad);
+    window.removeEventListener('message', onMessage); };
+  const block = () => {
+    if (done) return; done = true; dispose();
+    const restore = frame.cloneNode(), notice = document.createElement('div');
+    notice.className = 'artifact-nav-blocked'; notice.setAttribute('role', 'status');
+    const text = document.createElement('p');
+    text.textContent = 'This preview tried to open another page, so Sangam '
+      + 'stopped it. A preview can never take you to a sign-in page or '
+      + 'collect what you type.';
+    const button = document.createElement('button');
+    button.type = 'button'; button.className = 'btn-secondary btn-sm';
+    button.textContent = 'Show the preview again';
+    button.addEventListener('click', () => { notice.replaceWith(restore);
+      guardArtifactFrame(restore, { onBlocked }); });
+    notice.append(text, button); frame.replaceWith(notice); onBlocked?.();
+  };
+  const onLoad = () => { if (++loads > 1) block(); };
+  const onMessage = (e) => { if (e.source === frame.contentWindow
+    && e.data?.__sangam_artifact_nav_blocked) block(); };
+  frame.addEventListener('load', onLoad);
+  window.addEventListener('message', onMessage);
+  return dispose;
 }

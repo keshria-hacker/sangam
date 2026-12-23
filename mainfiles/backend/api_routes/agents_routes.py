@@ -844,40 +844,48 @@ async def _record_run_diary(agent_id: str, user_id: str, task: str,
         pass
 
 
-@public_router.get("/agents/shared/{token}")
-async def shared_agent_card(token: str, db: AsyncSession = Depends(get_db)):
+@public_router.get("/agents/shared")
+async def shared_agent_shell():
+    """SB-08 shell: token rides in the fragment, POSTed below."""
+    from ..share_pages import share_shell
+
+    return share_shell("agent")
+
+
+@public_router.post("/agents/shared")
+async def shared_agent_card(request: Request,
+                            db: AsyncSession = Depends(get_db)):
     """Public read-only card for a link-shared agent (no sign-in).
 
-    Only when the owner turned link sharing on; the card excludes the
-    system prompt, tools, skills and knowledge (see share_card).
-    Turning sharing off clears the token, so old links die at once.
+    SB-08: the token arrives in the POST body (fragment link),
+    never the URL path, and the link must carry a live expiry —
+    pre-SB-08 eternal/path links are dead. Only when the owner
+    turned link sharing on; the card excludes the system prompt,
+    tools, skills and knowledge (see share_card). Turning sharing
+    off clears the token, so old links die at once.
     """
-    # FIX5-SEC: this route sat on the protected router, whose
-    # bind_tool_owner dependency requires sign-in — the "anyone
-    # with the link" card was unreachable for its recipient (the
-    # test passed only via the client's cookie jar). It now sits
-    # on public_router like the shared-note/chat siblings. The
-    # stored value is sha256:<hex>; a legacy plaintext row still
-    # resolves and is upgraded on first use. Uniform 404 either
-    # way, private no-store headers like the sibling share pages.
+    from datetime import UTC, datetime
+
+    from ..share_pages import invalid_share, read_share_token, share_json
+
+    token = await read_share_token(request)
+    if not token or len(token) > 200:
+        return invalid_share("agent")
     agent = await db.scalar(select(CustomAgent).where(
         CustomAgent.share_token == hash_share_token(token),
         CustomAgent.share_visibility == "link"))
     if agent is None:
-        agent = await db.scalar(select(CustomAgent).where(
-            CustomAgent.share_token == token,
-            CustomAgent.share_visibility == "link"))
-        if agent is not None and not is_hashed_share_token(
-                agent.share_token):
-            agent.share_token = hash_share_token(token)
-            await db.commit()
-    if agent is None:
-        raise HTTPException(status_code=404, detail="Shared agent not found")
-    return JSONResponse(share_card(agent), headers={
-        "Cache-Control": "private, no-store",
-        "Referrer-Policy": "no-referrer",
-        "X-Robots-Tag": "noindex, nofollow, noarchive",
-    })
+        return invalid_share("agent")
+    expires = agent.share_expires_at
+    if expires is None:
+        return invalid_share("agent")
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=UTC)
+    if expires <= datetime.now(UTC):
+        return invalid_share("agent")
+    card = share_card(agent)
+    card["expires_at"] = expires.isoformat()
+    return share_json(card)
 
 
 @router.get("/agents/skill-graph")
@@ -1141,6 +1149,7 @@ async def code_review_two_axis(payload: TwoAxisIn,
 class ShareIn(KeyedIn):
     visibility: str = Field(max_length=16)
     rotate: StrictBool = False  # FIX48-B
+    days: int = 30  # SB-08 link lifetime, 1-90 (checked plainly)
 
 
 @router.post("/agents/{agent_id}/share")
@@ -1158,7 +1167,11 @@ async def set_agent_share(agent_id: str, payload: ShareIn,
     FIX5-SEC: the token is hashed at rest and shown once; turning
     sharing on again without rotate returns share_path=None (the
     existing link still works, it just cannot be re-shown — turn
-    sharing off and on, or rotate, for a fresh link)."""
+    sharing off and on, or rotate, for a fresh link).
+    SB-08: the link carries the token in its fragment (never the
+    URL path) and expires after ``days`` (default 30); an expired
+    or pre-SB-08 no-expiry link is replaced on the next share-on,
+    never revived."""
     agent = await _get_owned(agent_id, current_user.id, db)
     visibility = (payload.visibility or "").strip().lower()
     if visibility not in SHARE_VISIBILITIES:
@@ -1166,30 +1179,45 @@ async def set_agent_share(agent_id: str, payload: ShareIn,
             status_code=422,
             detail="That sharing choice is not supported. "
             "Choose who can see this agent.")  # P51B62-B plain words
+    if visibility == "link" and not 1 <= payload.days <= 90:
+        raise HTTPException(
+            status_code=422,
+            detail="Share links last between 1 and 90 days. "
+                   "Choose how many days the link should work.")
     shown_once: dict = {}
 
     async def _produce():
+        from datetime import UTC, datetime, timedelta
+
         async with _AGENT_MUTATION_LOCK:
             fresh = await _get_owned(agent_id, current_user.id, db)
             fresh.share_visibility = visibility
             raw_token = None
+            now = datetime.now(UTC)
+            expires = fresh.share_expires_at
+            if expires is not None and expires.tzinfo is None:
+                expires = expires.replace(tzinfo=UTC)
+            live = bool(fresh.share_token and expires and expires > now
+                        and is_hashed_share_token(fresh.share_token))
             if visibility == "private":
                 fresh.share_token = None
-            elif payload.rotate or not fresh.share_token:
+                fresh.share_expires_at = None
+            elif payload.rotate or not live:
                 # FIX5-SEC: only the hash is stored; the raw link
                 # is shown once in this response, like every other
                 # share token. It cannot be re-shown later.
                 raw_token = new_share_token()
                 fresh.share_token = hash_share_token(raw_token)
-            elif not is_hashed_share_token(fresh.share_token):
-                # Legacy plaintext row, sharing already on: show
-                # the existing link this once, then hash it.
-                raw_token = fresh.share_token
-                fresh.share_token = hash_share_token(raw_token)
+                fresh.share_expires_at = (
+                    now + timedelta(days=payload.days)).replace(
+                        tzinfo=None)
             await db.commit()
             await db.refresh(fresh)
             shown_once["share_path"] = (
-                f"/api/agents/shared/{raw_token}" if raw_token else None)
+                f"/api/agents/shared#{raw_token}" if raw_token else None)
+            shown_once["share_expires_at"] = (
+                fresh.share_expires_at.isoformat() + "Z"
+                if fresh.share_expires_at else None)
             return {"agent_id": fresh.id,
                     "visibility": fresh.share_visibility}
 
@@ -1400,7 +1428,11 @@ async def import_agent(payload: ImportIn, request: Request,
                 tags=json.dumps(clean["tags"]),
                 suggested_prompts=json.dumps(clean["suggested_prompts"]),
                 max_steps=clean["max_steps"],
-                approval_policy=clean["approval_policy"],
+                # SAFE-0: an imported agent never revives
+                # automatic approval; owner re-chooses it here.
+                approval_policy=("default" if clean["approval_policy"]
+                                 == "automatic"
+                                 else clean["approval_policy"]),
                 cost_budget=clean["cost_budget"], mcp_enabled=False,
                 avatar_initials=clean.get("avatar_initials"),
                 avatar_color=clean.get("avatar_color"),
@@ -1594,7 +1626,10 @@ async def _restore_agent_version_locked(agent_id, version, db, current_user,
     agent.tags = json.dumps(clean["tags"])
     agent.suggested_prompts = json.dumps(clean["suggested_prompts"])
     agent.max_steps = clean["max_steps"]
-    agent.approval_policy = clean["approval_policy"]
+    # SAFE-0 restore quarantine: automatic approval does not
+    # come back with a restored version.
+    agent.approval_policy = ("default" if clean["approval_policy"]
+                             == "automatic" else clean["approval_policy"])
     agent.cost_budget = clean["cost_budget"]
     agent.avatar_initials = clean.get("avatar_initials")
     agent.avatar_color = clean.get("avatar_color")

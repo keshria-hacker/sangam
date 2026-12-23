@@ -325,7 +325,7 @@ LAZY_ROUTE_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     # helpers; those now live in light modules
     # (backend.notebook_sources / backend.agent_access), so nothing
     # eager imports either route module. agents owns one public
-    # route (/agents/shared/{token}, link-shared card, no auth by
+    # routes (/agents/shared shell+POST, link-shared card, no auth by
     # design) — the lazy middleware loads the module before routing
     # regardless of auth, so the public card is served identically;
     # pinned in tests/test_q3_quality.py. notebooks also owns the
@@ -339,7 +339,7 @@ LAZY_ROUTE_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     # lifespan preload makes even that a background cost. Every
     # public path is prefix-covered below (distribution
     # /public/page + /public/embed*, polish /opensearch*, deferred
-    # /notes/shared/{token}, run-guardrails trigger webhook,
+    # /notes/shared, run-guardrails trigger webhook,
     # workflows webhook) and pinned by prefix-coverage tests on both
     # mounts, including a public-router no-shadow proof. Kept eager
     # still: chat_share (its literal /chats/shared would be shadowed

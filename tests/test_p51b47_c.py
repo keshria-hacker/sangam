@@ -4,7 +4,7 @@ Fallbacks = manifest defaults (1 / 1200px / 1)."""
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 def test_fallbacks():
-    css=(ROOT/"mainfiles/frontend/css/surfaces.css").read_text()
+    css=(ROOT/"mainfiles/frontend/css/surfaces.css").read_text(encoding="utf-8")
     for kept in ("var(--tweak-font-scale,1)","var(--tweak-line-width,1200px)",
                  "var(--tweak-contrast,1)"):
         assert kept in css,kept

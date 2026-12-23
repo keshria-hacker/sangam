@@ -73,7 +73,7 @@ def test_engines_plain_no_echo(tmp_path):
     from backend.plan_annotation import apply_annotations
     from backend.run_guardrails import clean_client_idempotency_key
 
-    (tmp_path / "hello.py").write_text("def greet():\n    return 1\n")
+    (tmp_path / "hello.py").write_text("def greet():\n    return 1\n", encoding="utf-8")
     steps = [{"id": "step-1", "text": "Do it"}]
     graph = {"symbols": {}, "edges": []}
     for call in (
@@ -164,10 +164,10 @@ def test_design_and_code_agent_api_plain_states(tmp_path,
     ws = tmp_path / "ws"
     design = ws / "designs" / "proj1"
     design.mkdir(parents=True)
-    (ws / "hello.py").write_text("def greet():\n    return 1\n")
-    (design / "index.html").write_text("<html><body>hi</body></html>")
-    (design / "style.css").write_text("body{}")
-    (design / "notes.txt").write_text("nope")
+    (ws / "hello.py").write_text("def greet():\n    return 1\n", encoding="utf-8")
+    (design / "index.html").write_text("<html><body>hi</body></html>", encoding="utf-8")
+    (design / "style.css").write_text("body{}", encoding="utf-8")
+    (design / "notes.txt").write_text("nope", encoding="utf-8")
     monkeypatch.setattr(settings, "DATABASE_URL",
                         f"sqlite+aiosqlite:///{tmp_path}/p51b116f.db")
     monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path / "up"))

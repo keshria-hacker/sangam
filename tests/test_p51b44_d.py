@@ -12,7 +12,7 @@ def test_garbage_cannot_break(tmp_path):
     assert shell.port_free("abc") is False
     assert shell.port_free(0) is True
     assert shell._backend_log_tail(str(tmp_path/"missing.log"))==""
-    log=tmp_path/"b.log"; log.write_text("hello\nworld\n")
+    log=tmp_path/"b.log"; log.write_text("hello\nworld\n", encoding="utf-8")
     assert shell._backend_log_tail(str(log))=="hello\nworld"
     assert shell._ico_is_valid(str(tmp_path/"missing.ico")) is False
     assert shell._ico_is_valid(123) is False

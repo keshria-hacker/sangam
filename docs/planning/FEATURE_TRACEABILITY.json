@@ -714,6 +714,8 @@
   "priority": "P0",
   "observed_status": "Implemented",
   "evidence": [
+   "tests/test_p51b94_c_settings.py",
+   "mainfiles/frontend/js/shared/settings_schema.js",
    "mainfiles/frontend/js/features/settings/settings_page.js",
    "mainfiles/frontend/js/features/settings/sections.js",
    "mainfiles/frontend/js/features/presets/presets.js",
@@ -4579,6 +4581,7 @@
   "priority": "P1",
   "observed_status": "Implemented",
   "evidence": [
+   "tests/test_thinking_visibility.py",
    "mainfiles/frontend/js/features/composer/popovers.js",
    "tests/e2e/verify_app_smoke.py"
   ],
@@ -10785,6 +10788,7 @@
   "priority": "P1",
   "observed_status": "Implemented",
   "evidence": [
+   "tests/e2e/no_model_journey.py",
    "mainfiles/frontend/js/features/chat/chat.js",
    "tests/e2e/verify_app_smoke.py"
   ],
@@ -12666,6 +12670,7 @@
   "priority": "P1",
   "observed_status": "Implemented",
   "evidence": [
+   "tests/test_dictation_start_failure.py",
    "mainfiles/frontend/js/features/voice/voice.js",
    "tests/test_voice.py"
   ],
@@ -13767,6 +13772,7 @@
   "priority": "P1",
   "observed_status": "Implemented",
   "evidence": [
+   "tests/test_opt4_recall_rag.py",
    "mainfiles/backend/providers/ollama.py",
    "tests/test_providers.py"
   ],

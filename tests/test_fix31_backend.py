@@ -48,7 +48,7 @@ def test_skill_approval_resume_runs_exactly_once(monkeypatch, tmp_path):
     from backend.api_routes import skills_v2_routes as routes
 
     script = tmp_path / "run.py"
-    script.write_text("print('hi')\n")
+    script.write_text("print('hi')\n", encoding="utf-8")
     runs = []
 
     def fake_run(cmd, **kwargs):
@@ -331,7 +331,7 @@ def test_night_detail_scrubbed_on_return_and_store(monkeypatch):
     from sqlalchemy.ext.asyncio import (
         async_sessionmaker, create_async_engine)
 
-    secret = "sk-live-abc123def456ghi789"
+    secret = ('sk-live-' + 'a' * 18)
 
     async def fake_execute(auto, db):
         return {"ok": False, "status": "failed",

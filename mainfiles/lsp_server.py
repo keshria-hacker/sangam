@@ -24,7 +24,11 @@ from backend.code_workspace import WorkspaceError  # noqa: E402
 
 
 def _rel(root: Path, uri: str) -> str:
-    path = Path(unquote(urlparse(uri).path))
+    parsed = urlparse(uri)
+    if parsed.scheme not in ("", "file") or parsed.netloc not in (
+            "", "localhost"):
+        raise WorkspaceError("Only files inside the workspace can be opened here.")
+    path = Path(unquote(parsed.path))
     try:
         return str(path.resolve().relative_to(root.resolve()))
     except ValueError:
@@ -37,7 +41,7 @@ def _uri(root: Path, rel: str) -> str:
 
 class LspServer:
     def __init__(self, root: Path):
-        self.root = Path(root)
+        self.root = Path(root).resolve()
         self.shutdown = False
 
     def handle(self, message: dict) -> dict | None:
@@ -143,9 +147,16 @@ def serve(root: Path, stdin=None, stdout=None) -> None:
                 break
             key, _, value = line.partition(b":")
             headers[key.strip().lower()] = value.strip()
-        length = int(headers.get(b"content-length") or 0)
+        try:
+            length = int(headers.get(b"content-length") or 0)
+        except ValueError:
+            return
         if not length:
             continue
+        # SAFE-0 14a: an unbounded Content-Length made the server
+        # buffer whatever a client claimed to send.
+        if length > 1024 * 1024:
+            return
         message = json.loads(stdin.read(length).decode("utf-8"))
         response = server.handle(message)
         if response is not None:

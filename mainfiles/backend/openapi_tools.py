@@ -284,8 +284,20 @@ def parse_spec(spec: Any, *, spec_url: str = "",  # noqa: PLR0912, PLR0915 — o
             if any(p["in"] == "body" for p in params):
                 has_body = True
 
-            tier = "safe" if method in ("get", "head", "options") else \
-                "confirm" if method == "delete" else "caution"
+            # SB-07 effect tier: method first, then the effect the
+            # operation name/path declares — a GET named delete_*
+            # is not a safe read, and send/pay/publish operations
+            # are confirm-tier whatever the method. The spec is
+            # untrusted, so naming can only raise the tier.
+            declared = f"{op_id} {path}".lower()
+            if method == "delete" or re.search(
+                    r"delete|remove|destroy|purge|send|email|notify|"
+                    r"publish|pay|charge|purchase", declared):
+                tier = "confirm"
+            elif method in ("get", "head", "options"):
+                tier = "safe"
+            else:
+                tier = "caution"
             operations.append({
                 "operation_id": op_id,
                 "method": method.upper(),
@@ -294,7 +306,11 @@ def parse_spec(spec: Any, *, spec_url: str = "",  # noqa: PLR0912, PLR0915 — o
                 "params": params,
                 "has_body": has_body,
                 "tier": tier,
-                "enabled": True,
+                "effect": {"safe": "read", "caution": "write",
+                           "confirm": "destructive"}[tier],
+                # SB-07 default-off: imported operations start
+                # disabled; the owner enables each one after preview.
+                "enabled": False,
                 "parameters_schema": {
                     "type": "object", "properties": properties,
                     "required": required, "additionalProperties": False,
@@ -491,7 +507,7 @@ def sync_server_tools(server: Any) -> list[str]:
         # missing operation_id) 500'd the whole tools catalogue.
         if not isinstance(operation, dict) or not operation.get("operation_id"):
             continue
-        if not operation.get("enabled", True):
+        if not operation.get("enabled", False):
             continue
         name = tool_name(server.id, operation["operation_id"])
         server_id, op_id = server.id, operation["operation_id"]
@@ -510,7 +526,7 @@ def sync_server_tools(server: Any) -> list[str]:
             ops = loads_or(row.operations_json, [])
             op = next((o for o in ops if isinstance(o, dict)
                        and o.get("operation_id") == _op_id), None)
-            if op is None or not op.get("enabled", True):
+            if op is None or not op.get("enabled", False):
                 return {"error": "Operation is disabled."}
             return await call_operation(row, op, kwargs)
 

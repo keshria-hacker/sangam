@@ -1,7 +1,7 @@
 """FIX28-E pins: customer E2E round 28 (worker E).
 
-Evidence: tests/e2e/probe_fix28_e2e.py (real backend + Chromium +
-real qwen2.5:0.5b mini model) and docs/planning/fix28/FIX28-E.md.
+These checks cover the local command service and frontend wiring.
+The archived browser and live-model journeys are outside this suite.
 
 Defects fixed:
 1. Everyday spoken sums fell through to the model — verb-first
@@ -21,11 +21,15 @@ Defects fixed:
 """
 from __future__ import annotations
 
+import asyncio
 import gzip
 import os
 import re
 import sys
+from datetime import datetime
 from pathlib import Path
+
+import pytest
 
 os.environ["TEST_MODE"] = "1"
 ROOT = Path(__file__).resolve().parents[1]
@@ -165,11 +169,41 @@ def test_lazy_split_wiring():
     assert "i18n_pack_meta.js" in generator
 
 
-def test_probe_covers_round28_journeys():
-    probe = (ROOT / "tests" / "e2e"
-             / "probe_fix28_e2e.py").read_text(encoding="utf-8")
-    for marker in ("J02 welcome", "J03 office", "J04 chat export",
-                   "J05 notebook", "J06 agent", "J07 delete notebook",
-                   "J08 telling", "J09 spoken", "J10 instant",
-                   "J11 mobile", "J13 REAL mini model"):
-        assert marker in probe
+@pytest.mark.parametrize(("prompt", "answer"), [
+    ("increase 200 by 10 percent", "= 220."),
+    ("decrease 200 by 10 percent", "= 180."),
+    ("10 percent more than 200", "= 220."),
+    ("10 percent less than 200", "= 180."),
+    ("discount 20 percent on 500", "= 400."),
+    ("tip 10 percent on 800", "= 80."),
+    ("factorial of 5", "= 120."),
+    ("5 factorial", "= 120."),
+    ("gcd of 12 and 18", "The GCD of 12 and 18 is 6."),
+    ("lcm of 4 and 6", "The LCM of 4 and 6 is 12."),
+    ("is 17 prime", "Yes, 17 is a prime number."),
+    ("is 21 prime", "No, 21 is not a prime number."),
+    ("is 2028 a leap year", "Yes, 2028 is a leap year."),
+    ("days until 2027-01-01", f"There are 10 days until {datetime(2027, 1, 1):%d %B %Y}."),
+    ("42 in roman numerals", "42 in Roman numerals is XLII."),
+    ("10 in binary", "10 in binary is 1010."),
+    ("255 in hex", "255 in hexadecimal is FF."),
+])
+def test_spoken_sums_answer_without_model(prompt, answer):
+    from backend.instant_commands import run_instant_command
+
+    result = asyncio.run(run_instant_command(
+        None, user_id="u1", text=prompt, now_local=datetime(2026, 12, 22),
+    ))
+    assert result["handled"] is True
+    assert result["model_used"] is False
+    assert result["message"].endswith(answer)
+
+
+def test_non_numeric_tip_leaves_the_request_to_chat():
+    from backend.instant_commands import run_instant_command
+
+    result = asyncio.run(run_instant_command(
+        None, user_id="u1", text="tip the waiter well",
+    ))
+    assert result["handled"] is False
+    assert result["model_used"] is False

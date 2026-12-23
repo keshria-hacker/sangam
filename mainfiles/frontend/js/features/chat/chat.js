@@ -3090,10 +3090,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (getSetting('copyFormattedText') === true && window.ClipboardItem
         && navigator.clipboard?.write) {
       const html = renderMarkdown(text);
-      await navigator.clipboard.write([new ClipboardItem({
-        'text/html': new Blob([html], { type: 'text/html' }),
-        'text/plain': new Blob([text], { type: 'text/plain' }),
-      })]);
+      try {
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/html': new Blob([html], { type: 'text/html' }),
+          'text/plain': new Blob([text], { type: 'text/plain' }),
+        })]);
+      } catch { await copyTextToClipboard(text); }
     } else {
       await copyTextToClipboard(text);
     }
@@ -3489,10 +3491,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // P48-WAKE
     // what needs me, note/reminder, calculate, spoken replies,
     // stop/undo — no model, no key, no net. Typed and spoken
-    // turns share this send, so both get them. The exchange is
-    // shown in the transcript (local only, not saved to chat
-    // history; a saved note/reminder itself persists) and spoken
-    // when a voice session or spoken-by-default is on.
+    // turns share this send, so both get them. FO-4: the exchange
+    // is saved as a real conversation (sidebar/reload truth),
+    // except in a temporary chat, where it is labelled not saved.
+    // Spoken when a voice session or spoken-by-default is on.
     // FIX4-CHAT-VOICE: while a reply is streaming, an instant
     // command queues like any follow-up — running it now appended
     // its exchange after the streaming node, out of order, and its
@@ -3503,7 +3505,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         const instant = await import('./instant_commands.js');
         if (instant.isInstantCandidate(text)
             && elements.messageInput?.value === draft) {
-          const done = await instant.tryInstantCommand(text);
+          const done = await instant.tryInstantCommand(text, {
+            chatId: getActiveChatId(), persist: !temporaryMode });
           if (done?.rateLimited) {
             // FIX48-E: rate-limited — plain wait, draft kept.
             const wait = done.retryAfterSeconds
@@ -3527,13 +3530,36 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             clearSentDraft();
             const userMsg = { role: 'user', content: text,
               created_at: new Date().toISOString() };
-            const replyMsg = { role: 'assistant',
+            const replyMsg = { role: 'assistant', instant: true,
               content: `${done.message}\n\n— Instant command, `
                 + 'no model used.',
               created_at: new Date().toISOString() };
+            // FO-4: adopt the saved exchange (active chat, sidebar,
+            // revision); anything unsaved is labelled plainly.
+            const settled = await instant.settleInstantExchange(done, {
+              text, replyContent: replyMsg.content, temporary: temporaryMode,
+              activeChatId: getActiveChatId(), title: plainChatTitle(text) });
+            const saved = settled.saved;
+            if (saved && settled.chatId) {
+              if (!getActiveChatId()) setActiveChatId(settled.chatId);
+              if (settled.revision) knownHistoryRevision = {
+                chatId: settled.chatId, revision: settled.revision };
+              done.messageIds = settled.messageIds;
+              import('../sidebar/sidebar.js').then((m) => m.loadChatList()).catch(() => {});
+            } else if (!saved) {
+              replyMsg.content += settled.note || '';
+              if (settled.toast) showToast({ type: 'info',
+                title: 'Not saved', message: settled.toast });
+            }
             setMessages([...getMessages(), userMsg, replyMsg]);
-            elements.messages?.appendChild(buildMessageNode(userMsg));
-            elements.messages?.appendChild(buildMessageNode(replyMsg));
+            const userNode = buildMessageNode(userMsg);
+            const replyNode = buildMessageNode(replyMsg);
+            elements.messages?.appendChild(userNode);
+            elements.messages?.appendChild(replyNode);
+            if (saved && done.messageIds?.length === 2) {
+              setSavedMessageId(userMsg, userNode, done.messageIds[0]);
+              setSavedMessageId(replyMsg, replyNode, done.messageIds[1]);
+            }
             scrollToBottom(true);
             import('../voice/voice.js')
               .then((m) => m.maybeAutoSpeak(done.message))
@@ -4617,6 +4643,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       ...(resumeResponse ? { resume_prefix: resumeResponse.content } : {}),
       ...(replaceResponse ? { replace_response_id: replaceResponse.id } : {}),
       ...(retryAttemptId ? { retry_attempt_id: retryAttemptId } : {}),
+      // SAFE-0: one id per send intent; a duplicate/concurrent
+      // send in this chat is refused before model spend and the
+      // pending draft above returns the words to the box.
+      ...(pendingDraftId ? { client_turn_id: pendingDraftId } : {}),
       file_ids: fileIds,
       // P3-28 (#31 open-notebook, ADAPT): notebook source picker —
       // scope this turn's RAG to the picked notebook, minus unchecked
