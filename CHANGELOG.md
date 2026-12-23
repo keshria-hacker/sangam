@@ -1,5 +1,14 @@
 # Sangam changelog
 
+- Merge lane 4: PRE-OWNER-GATE preparation
+  (`packet0/preowner-prep`) merged into development-one.
+  Preparation only — the gate itself has not run and no build
+  is claimed ready. SAFE-0 remaining is SB-03 and SB-07, both
+  still blocked awaiting owner yes (untouched by this merge).
+  Post-merge tests (isolated, unique workspace scratch):
+  preowner 6 passed; Packet0/registry/docs-drift 25 passed;
+  doc pins 9 passed. No push, no ZIP.
+
 - Merge lane 3 (SAFE-0 Batch 2): SB-06, SB-08 and SB-09
   merged serially into development-one (SB-03/SB-07 still
   blocked awaiting owner yes). Seam fixes: the project list
@@ -66,6 +75,19 @@
   session-only — a read/chat/admin-lite PAT cannot exfiltrate
   the whole store. First load 454,870 B gz of 455,000.
   No push, no ZIP.
+
+- PRE-OWNER-GATE preparation (Lane U): added
+  `docs/planning/packet0/PREOWNER_GATE.md` — the exact-candidate
+  gate checklist (identity stamp, secret scan, fresh extraction,
+  frozen first-open fresh + old data, second launch,
+  browser-not-open, PowerShell 5.1 audit, full/reconciled test
+  counting rules, known-failure ledger, rollback, backup/restore
+  proof, owner Windows proof one step at a time) — and
+  `scripts/preowner_gate_check.py`, which reports candidate
+  HEAD/tree/file count/first-load/secret-shaped count/test-file
+  count without claiming a pass, plus integrity tests (6 passed
+  isolated). Preparation only: the gate has not run, and no build
+  is claimed ready. No push, no ZIP.
 
 - SB-02 (SAFE-0 Batch 1 remainder): workflow send execution-time
   approval + disabled-means-disabled. The owner's arming

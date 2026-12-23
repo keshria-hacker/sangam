@@ -2,7 +2,8 @@
 
 Updated 2026-12-23 (canonical freeze + Packet0 lanes + SAFE-0
 SB-01/02/04/05/06/08/09 slices serially merged into
-development-one; SB-03 and SB-07 blocked awaiting owner yes;
+development-one; PRE-OWNER-GATE preparation landed (gate
+not run); SB-03 and SB-07 blocked awaiting owner yes;
 no push/ZIP). Update this file in the
 same commit as any state change; every other document links here
 instead of copying batch history.
@@ -520,9 +521,37 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   `context_mode`, fix5 http-error redaction, p1
   no-email/payment marker — all 3 failed at base exactly as
   on the merged tree.
+- **PRE-OWNER-GATE preparation landed (Lane U, 2026-12-23,
+  branch `packet0/preowner-prep` from `bd7a10ca5`, merged
+  into `development-one` in merge lane 4; no push/ZIP).**
+  Checklist + harness only, **not a gate verdict**:
+  [packet0/PREOWNER_GATE.md](packet0/PREOWNER_GATE.md) (exact-
+  candidate identity stamp, secret scan, fresh extraction, frozen
+  first-open fresh + old data, second launch, browser-not-open,
+  PowerShell 5.1 audit, full/reconciled counting rules, known-
+  failure ledger format, rollback, backup/restore proof, owner
+  Windows proof one step at a time ~10 min, dated build-specific
+  claim only) and `scripts/preowner_gate_check.py` (reports
+  HEAD/tree/file count/first-load/secret-shaped count/test-file
+  count, counts only, never a pass). Measured on the prep tree:
+  first load 454,871 B gz of 455,000 (129 B headroom, 43 files),
+  1,617 test files staged, secret-shaped scan 52 matches in 19
+  files (mostly test-like fixtures; every hit still needs human
+  classification and scrubbing before any archive/push — see
+  PREOWNER_GATE §2). Integrity tests
+  `tests/test_preowner_gate_check.py` 6 passed isolated.
+  Post-merge tests (merge lane 4, isolated runner, unique
+  workspace scratch): preowner 6 passed; Packet0
+  recount/feasibility/first-open + registry + docs-drift
+  25 passed; swarm-h docs + README-human doc pins 9 passed.
+  The gate itself has **not** run.
 - **Next step.** SAFE-0 remainder is SB-03 (Batch 1) and
-  SB-07 (Batch 2), both blocked awaiting owner yes; then
-  PRE-OWNER-GATE, and owner Windows proof. No delivery or
+  SB-07 (Batch 2), both blocked awaiting owner yes and
+  untouched by merge lane 4. PRE-OWNER-GATE preparation has
+  landed (checklist + numbers-only harness above); the gate
+  itself has **not** run and runs only after SB-03/SB-07
+  yes + merges + full suite on the exact candidate, then
+  owner Windows proof. No delivery or
   perfect claim before full testing plus owner Windows/phone
   retest.
 - **Read next:** `AGENTS.md` (flow/rules), `HANDOVER.md`,
