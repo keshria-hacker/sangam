@@ -92,7 +92,7 @@ def test_pure_helpers():
     assert not pat_allows(["read"], "POST", "/api/notify")
     assert not pat_allows(["chat"], "POST", "/api/notify")
     assert not pat_allows(["notify"], "POST", "/api/chats")
-    assert pat_allows(["notify"], "GET", "/api/notify")
+    assert not pat_allows(["notify"], "GET", "/api/notify")  # FIX25-SEC: notify is post-only, no read grant
 
     # ntfy validation: own server + topic required, token optional.
     assert validate_channel("ntfy", "alerts", None,

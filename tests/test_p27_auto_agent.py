@@ -72,7 +72,7 @@ def test_file_list_empty_rendered_path_fails_not_lists_workspace(
         {"id": "a", "type": "file_list",
          "config": {"path": "{{input.dir}}"}})
     assert results["a"]["status"] == "failed"
-    assert error and "empty" in error
+    assert error and ("has no folder" in error or "nothing to remember" in error)
 
 
 def test_file_write_empty_rendered_path_fails_plainly(
@@ -92,7 +92,7 @@ def test_memory_save_empty_content_fails():
         {"id": "a", "type": "memory_save",
          "config": {"content": "{{input.x}}"}})
     assert results["a"]["status"] == "failed"
-    assert error and "empty" in error
+    assert error and ("has no folder" in error or "nothing to remember" in error)
 
 
 def test_crawl_all_pages_failed_fails_the_step(monkeypatch):

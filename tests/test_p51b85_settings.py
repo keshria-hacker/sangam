@@ -41,7 +41,7 @@ def test_counts_and_nav_order():
         "from './mainfiles/frontend/js/shared/settings_schema.js';"
         "console.log(S.length, F.size, S.filter(s=>!F.has(s.key)).length,"
         "C.map(c=>c.id).join(','))"
-    ) == ("181 105 76 general,appearance,chat,writing,voice_output,"
+    ) == ("182 105 77 general,appearance,chat,writing,voice_output,"
           "knowledge,research,models,agents,usage,privacy,devices")
 
 

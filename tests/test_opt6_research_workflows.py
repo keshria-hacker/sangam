@@ -4,7 +4,7 @@ Websearch: DuckDuckGo HTML fallback when Lite is unreachable or
 returns no parseable results, per-attempt causes chained into the
 error (never the raw exception/URL — the query must not leak), and
 the explicit-proxy client. Workflows: a pause/cancel that arrives
-after the run finished returns 409 "run already finished" instead of
+after the run finished returns 409 "run not running any more" instead of
 a silent 202; two pause POSTs on a running run are idempotent; a
 minimal JSON run export exists; the intro copy lists the real 16 node
 types and the canvas palette covers them.
@@ -351,7 +351,7 @@ def _auth(client, username="wf_opt6_user"):
 
 
 def _make_workflow(client, h, definition, name="opt6"):
-    r = client.post("/api/workflows", json={"name": name, "definition": definition}, headers=h)
+    r = client.post("/api/workflows", json={"name": name, "definition": definition, "enabled": True}, headers=h)
     assert r.status_code == 201, r.text
     return r.json()["id"]
 
@@ -586,7 +586,7 @@ async def _start_slow_run(aclient, h, monkeypatch):
     _SlowClient.calls = 0
     _patch_fetch(monkeypatch, _SlowClient)
     r = await aclient.post("/api/workflows",
-                           json={"name": "opt6-slow", "definition": _SLOW_DEF}, headers=h)
+                           json={"name": "opt6-slow", "definition": _SLOW_DEF, "enabled": True}, headers=h)
     assert r.status_code == 201, r.text
     wid = r.json()["id"]
     user_id = await _auser_id("wf_opt6_async")
@@ -643,7 +643,7 @@ async def test_pause_arriving_after_last_node_returns_409_already_finished(aclie
     assert r.status_code == 409, r.text
     detail = r.json()["detail"]
     assert "already finished" in detail
-    assert "succeeded" in detail
+    assert "pause arrived too late" in detail
     # The audit trail is truthful about WHAT happened (a pause was
     # requested; the run succeeded) — but the order reflects commit
     # order in this gated repro: the endpoint is held until the run
@@ -657,7 +657,7 @@ async def test_cancel_arriving_after_last_node_returns_409_already_finished(acli
     h = await _aauth(aclient)
     r, events = await _late_control(aclient, h, monkeypatch, "cancel")
     assert r.status_code == 409, r.text
-    assert "already finished" in r.json()["detail"]
+    assert "already finished" in r.json()["detail"] and "cancel arrived too late" in r.json()["detail"]
     # Same commit-order note as the pause test above.
     assert set(events) == {"run.started", "run.cancel_requested", "run.succeeded"}
 
@@ -720,7 +720,7 @@ async def test_pause_lands_mid_loop(aclient, monkeypatch):
     }
     h = await _aauth(aclient)
     r = await aclient.post("/api/workflows",
-                           json={"name": "opt6-loop", "definition": loop_def}, headers=h)
+                           json={"name": "opt6-loop", "definition": loop_def, "enabled": True}, headers=h)
     assert r.status_code == 201, r.text
     wid = r.json()["id"]
     user_id = await _auser_id("wf_opt6_async")

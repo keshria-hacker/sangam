@@ -59,7 +59,7 @@ def test_custom_css_never_overrides_whole_look_claim():
     assert "&& !getSetting('customCssEnabled')" in STUDIO
     assert STUDIO.count("setSetting('customCssEnabled', false)") == 2
     assert "setSetting('customCss'," not in STUDIO
-    assert "'customCssEnabled'].includes(key)" in STUDIO  # sync re-render
+    assert "'customCssEnabled'" in STUDIO.split("LOOK_KEYS.includes(key)")[1][:300]  # sync re-render
 
 
 def test_reset_derives_from_look_keys_and_groups_cover_new_keys():

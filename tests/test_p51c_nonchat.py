@@ -113,7 +113,7 @@ def test_automation_run_delete_undo_journey(tmp_path, monkeypatch):
     h = _auth(client)
     r = client.post("/api/automations", headers=h, json={
         "name": "Daily hello", "trigger": "daily", "action": "chat",
-        "config": {"task": "Say hello"}, "enabled": False})
+        "config": {"task": "Say hello"}, "enabled": True})
     assert r.status_code == 201, r.text
     aid = r.json()["id"]
     run = client.post(f"/api/automations/{aid}/run", headers=h, json={})
@@ -150,9 +150,12 @@ def test_workflow_template_run_and_ai_plain_state(tmp_path, monkeypatch):
     # Enable-then-run: switching it on (owner action) lets the
     # same run succeed.
     made = r.json()
+    preview = client.get(f"/api/workflows/{wid}/effect-preview",
+                         headers=h).json()
     enabled = client.put(f"/api/workflows/{wid}", headers=h, json={
         "name": made["name"], "definition": made["definition"],
-        "trigger": made["trigger"], "enabled": True})
+        "trigger": made["trigger"], "enabled": True,
+        "effect_ack_hash": preview.get("effect_ack_hash")})
     assert enabled.status_code == 200, enabled.text
     assert enabled.json()["enabled"] is True
     run = client.post(f"/api/workflows/{wid}/run", headers=h,

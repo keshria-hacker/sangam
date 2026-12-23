@@ -190,6 +190,9 @@ def test_url_seeder_sitemap(monkeypatch):
     from backend.url_seeder import discover_sitemap_urls, parse_sitemap
 
     monkeypatch.setattr(ingest, "validate_url", lambda _url: "example.com")
+    async def _validate_async(_url):
+        return "example.com"
+    monkeypatch.setattr(ingest, "validate_url_async", _validate_async)
     pages, children = parse_sitemap(
         b'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
         b"<url><loc>https://example.com/a</loc></url></urlset>")
@@ -245,7 +248,7 @@ def test_connectors_api_unconfigured_and_import(tmp_path, monkeypatch):
     monkeypatch.delenv("OAUTH_SLACK_CLIENT_ID", raising=False)
     monkeypatch.delenv("OAUTH_SLACK_CLIENT_SECRET", raising=False)
     r = client.get("/api/connectors/slack/authorize", headers=h)
-    assert r.status_code == 422 and "OAUTH_SLACK_CLIENT_ID" in r.text
+    assert r.status_code == 422 and "slack connection is not set up" in r.text
 
     # Insert an owned token row (as OAuth callback would), fake Drive.
     user_id = _user_id()

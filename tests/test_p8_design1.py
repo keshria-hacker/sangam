@@ -84,7 +84,7 @@ def test_preset_gallery_preview_descriptions_and_dtcg_export():
     assert src.index("data-preset-gallery") < src.index("data-token-editor")
     assert "sg-preset-preview" in src and "sg-preset-desc" in src
     assert src.count("description: '") >= 6
-    assert "Download design tokens (DTCG)" in src
+    assert "Download colours for design tools" in src and "data-export-dtcg" in src
     assert "$value" in src and "$type" in src and "'color'" in src \
         and "'dimension'" in src and "sangam-design-tokens.json" in src
 

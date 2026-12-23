@@ -1327,9 +1327,55 @@ def _plain_ident_needs_no_scrub(text: str) -> bool:
         _PLAIN_SCRUB_TRIGGER_RE.search(text) and not \
         re.search(r"[a-z0-9]{24,}", text)
 
+_SCRUB_TRIGGERS = tuple(
+    "secret password passwd passphrase token credential auth cookie "
+    "session bearer basic private seed mnemonic otp pin cvv cvc card "
+    "iban ssn passport aadha maiden signature webhook key code licen "
+    "activation serial certificate ssh pgp gpg jwt salt hash digest "
+    "api access master encrypt signing recovery backup verification "
+    "magic link url uri dsn connection account bank routing social "
+    "security credit debit gift voter national driving hint answer "
+    "question safe combination material paper authenticator factor "
+    "birth conn mpin puk totp mfa csrf xsrf pem keystore pepper "
+    "passkey kubeconfig xprv pat oauth grant biometric fingerprint "
+    "kerberos keytab voice retina template imei imsi mac vin plate "
+    "chassis entry atm tpin epin kms uid health insurance ifsc "
+    "provisioning assertion scratch verifier saml iccid esim claim "
+    "patient medical face touch screen lock member policy ration "
+    "bitcoin presigned bluetooth driver pran abha tin".split())
+_CARD_SHAPE_RE = re.compile(
+    r"(?<!\d)(?:\d{4}[ -]){3}\d{4}(?!\d)"
+    r"|(?<!\d)\d{4}[ -]\d{6}[ -]\d{5}(?!\d)"
+    r"|(?<!\d)\d{15,16}(?!\d)"
+    r"|(?<!\d)[2-9]\d{3}[ -]\d{4}[ -]\d{4}(?!\d)")
+_PLAIN_CHARS_RE = re.compile(r"[a-z0-9 .\n\t\r]*\Z")
+
+
+def _no_secret_shape(text: str) -> bool:
+    """Suite Y1 perf: text of only lowercase/digits/spaces/dots, with
+    no secret label, no card/aadhaar shape and no long mixed
+    letter+digit run cannot match any labelled or bare-shape secret
+    pattern (those need a label, a separator/prefix character, an
+    uppercase shape, or a mixed token). Anything else takes the
+    full scrub exactly as before."""
+    if not _PLAIN_CHARS_RE.match(text):
+        return False
+    lowered = text.lower()
+    if any(word in lowered for word in _SCRUB_TRIGGERS):
+        return False
+    if _CARD_SHAPE_RE.search(text):
+        return False
+    for match in re.finditer(r"[a-z0-9]{20,}", text):
+        run = match.group(0)
+        if any(ch.isdigit() for ch in run) and \
+                any(ch.isalpha() for ch in run):
+            return False
+    return True
+
+
 def redact_secrets(text: str) -> str:
     out = text or ""
-    if _plain_text_needs_no_scrub(out):
+    if _plain_text_needs_no_scrub(out) or _no_secret_shape(out):
         return out
     for pattern in _SECRET_PATTERNS:
         out = pattern.sub(

@@ -201,12 +201,12 @@ def test_api_life_workflow_publish(tmp_path, monkeypatch):
                           json={"definition": definition}).json()
     assert preview["warnings"] == []
     wf = client.post("/api/workflows", headers=a, json={
-        "name": "Digest", "definition": definition}).json()
+        "name": "Digest", "definition": definition, "enabled": True}).json()
     changed = {"nodes": [
         {"id": "out", "type": "text", "config": {"template": "hello {{input.name}}"}},
     ], "edges": []}
     client.put(f"/api/workflows/{wf['id']}", headers=a,
-               json={"name": "Digest", "definition": changed})
+               json={"name": "Digest", "definition": changed, "enabled": True})
     versions = client.get(f"/api/workflows/{wf['id']}/versions", headers=a).json()
     assert len(versions["versions"]) == 1
     assert versions["versions"][0]["diff_from_current"]["removed_nodes"] == ["why"]
@@ -216,6 +216,13 @@ def test_api_life_workflow_publish(tmp_path, monkeypatch):
         f"/api/workflows/{wf['id']}/versions/{versions['versions'][0]['id']}/restore",
         headers=a, json={}).json()
     assert {n["id"] for n in restored["definition"]["nodes"]} == {"why", "out"}
+    # Restore quarantines the workflow born-off; switch it back on
+    # explicitly (with effect acknowledgement) before bulk-running.
+    _prev = client.get(f"/api/workflows/{wf['id']}/effect-preview", headers=a).json()
+    _cur = client.get(f"/api/workflows/{wf['id']}", headers=a).json()
+    client.put(f"/api/workflows/{wf['id']}", headers=a, json={
+        "name": _cur["name"], "definition": _cur["definition"],
+        "enabled": True, "effect_ack_hash": _prev["effect_ack_hash"]})
     bundle = client.get(f"/api/workflows/{wf['id']}/bundle", headers=a).json()
     assert "webhook" not in str(bundle).lower()
     imported = client_b.post("/api/workflows/import-bundle", headers=b,

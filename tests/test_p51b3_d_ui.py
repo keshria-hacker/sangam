@@ -59,8 +59,8 @@ def test_duplicate_long_name_fits_name_limit():
 def test_studio_rerender_keeps_focus():
     design = STUDIO.split("[data-design-key]")[1][:700]
     assert ".focus()" in design
-    preset = STUDIO.split("[data-theme-preset]")[1]
-    assert "data-theme-preset=\"${preset.id}\"" in preset and ".focus()" in preset[:2500]
+    assert 'data-theme-preset="${preset.id}"' in STUDIO
+    assert '[data-theme-preset="${preset.id}"]' in STUDIO and ".focus()" in STUDIO
 
 
 def test_design_controls_meet_desktop_control_height():

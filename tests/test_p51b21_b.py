@@ -138,7 +138,7 @@ def test_customer_journey_learn_notebook_goals_prompts(
     junk = client.patch(f"/api/goals/{goal_id}", headers=headers,
                         json={"status": "banana"})
     assert junk.status_code == 422
-    assert "planned, active, done, cancelled" in junk.text
+    assert "planned, being worked on, done, cancelled" in junk.text
     task = client.post(f"/api/goals/{goal_id}/tasks",
                        headers=headers,
                        json={"title": "Read docs",

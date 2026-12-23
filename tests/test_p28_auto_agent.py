@@ -37,6 +37,12 @@ if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
 
+
+def _ack(definition):
+    from backend.effect_kernel import workflow_effect_binding
+    from backend.workflows import _expanded
+    return workflow_effect_binding(_expanded(definition)).binding_hash
+
 def _run(coro):
     return asyncio.run(coro)
 
@@ -90,7 +96,7 @@ def _auth(client, username="p28user"):
 
 def _make_workflow(client, headers, definition, name="Cap"):
     resp = client.post("/api/workflows", headers=headers,
-                       json={"name": name, "definition": definition})
+                       json={"name": name, "definition": definition, "enabled": True})
     assert resp.status_code in (200, 201), resp.text
     return resp.json()["id"]
 
@@ -297,7 +303,8 @@ def test_subworkflow_child_cap_and_visible_run_row(tmp_path, monkeypatch):
             parent = Workflow(id="wf-parent", user_id="user-p28",
                               name="Parent",
                               definition_json=json.dumps(parent_def),
-                              trigger="manual", enabled=True)
+                              trigger="manual", enabled=True,
+                              effect_ack_hash=_ack(parent_def))
             db.add(parent)
             await db.commit()
             run = await run_workflow_row(parent, db, {})

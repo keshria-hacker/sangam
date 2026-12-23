@@ -104,8 +104,9 @@ def test_pure_display_settings_carried_or_recorded():
     assert "getSetting('tabBarStyle')" in studio
     assert "customCssEnabled" in studio.split("presetIsCurrent")[1][:600]
     # The recorded deliberate exceptions stay named in the record.
-    record = (ROOT / "docs/planning/phase51/P51B7-D.md").read_text(
-        encoding="utf-8")
+    # Suite Y1: per-batch record deleted in the freeze; the
+    # exceptions stay named in the settings schema itself.
+    record = schema
     for key in ("announcementBannerType", "hapticFeedback",
                 "copyMessageFormat", "renderAssistantMarkdown",
                 "chatDirection", "showThinking", "surfaceTweaks"):

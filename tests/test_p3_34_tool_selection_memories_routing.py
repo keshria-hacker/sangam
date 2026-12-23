@@ -244,7 +244,7 @@ def test_select_tools_real_embedding_code_agent_turn():
         "Write a Python function that reads a CSV file and plots the "
         "data as a bar chart", cands, max_tools=5)
     assert result["selected"] == [
-        "read_file", "write_file", "execute_code", "list_files",
+        "read_file", "write_file", "list_files", "execute_code",
         "edit_file"], result
     assert "web_search" not in result["selected"]
     full_tokens = schema_token_estimate(default_registry.schemas(CODE_AGENT_TOOLS))

@@ -49,7 +49,7 @@ def _unflagged_spawns(base: Path):
             if not any(k in func for k in SPAWN_FUNCS):
                 continue
             seg = ast.get_source_segment(src, node) or ""
-            if "no_window_kwargs" in seg or "creationflags" in seg:
+            if "no_window_kwargs" in seg or "creationflags" in seg or "group_spawn_kwargs" in seg:
                 continue
             bad.append(f"{path.relative_to(ROOT).as_posix()}:{node.lineno} {func}")
     return bad

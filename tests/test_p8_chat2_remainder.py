@@ -328,7 +328,7 @@ def test_daily_brief_and_briefing_sections(tmp_path, monkeypatch):
                       headers=headers).status_code == 422
 
     created = client.post("/api/automations", json={
-        "name": "Morning brief", "trigger": "daily@09:00",
+        "name": "Morning brief", "trigger": "daily@09:00", "enabled": True,
         "action": "briefing",
         "config": {"include": ["calendar", "email", "tasks"],
                    "timezone": "Asia/Kolkata"}}, headers=headers)
@@ -346,7 +346,7 @@ def test_per_automation_budget_daily_cap(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     headers = _auth(client, "p8c2_budget")
     created = client.post("/api/automations", json={
-        "name": "Capped", "trigger": "daily", "action": "agent",
+        "name": "Capped", "trigger": "daily", "action": "agent", "enabled": True,
         "config": {"task": "Say hi", "model": MOCK,
                    "max_model_runs_per_day": 1}}, headers=headers)
     assert created.status_code == 201, created.text

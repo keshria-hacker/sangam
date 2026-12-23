@@ -17,7 +17,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8") + (ROOT / "mainfiles/frontend/css/surfaces.css").read_text(encoding="utf-8")  # Suite Y1: rules moved to deferred sheet
 SURFACES = (ROOT / "mainfiles/frontend/css/surfaces.css").read_text(
     encoding="utf-8")
 TOKENS_URL = (ROOT / "mainfiles/frontend/js/shared/theme_tokens.js").as_uri()

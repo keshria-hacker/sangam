@@ -322,8 +322,11 @@ def test_http_request_retry_sends_stable_idempotency_key(monkeypatch):
                     "url": "https://api.example.com/hook",
                     "body": '{"a": 1}'}},
     ], "edges": []}
+    from backend.effect_kernel import workflow_effect_binding
+    from backend.workflows import _expanded
     outputs, results, error = _run(wf.execute_definition(
-        definition, {}, intent_scope="run-aaa"))
+        definition, {}, intent_scope="run-aaa",
+        effect_ack_hash=workflow_effect_binding(_expanded(definition)).binding_hash))
     assert error is None, results
     assert len(seen) == 2
     key1 = seen[0].get("idempotency-key")
@@ -339,7 +342,9 @@ def test_http_request_retry_sends_stable_idempotency_key(monkeypatch):
         "Idempotency-Key": "author-chosen"}
     definition["nodes"][0]["retries"] = 0
     _o, _r, error = _run(wf.execute_definition(
-        definition, {}, intent_scope="run-aaa"))
+        definition, {}, intent_scope="run-aaa",
+        effect_ack_hash=workflow_effect_binding(
+            _expanded(definition)).binding_hash))
     assert error is None
     assert seen[0].get("idempotency-key") == "author-chosen"
 

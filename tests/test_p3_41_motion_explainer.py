@@ -355,7 +355,7 @@ def test_motion_job_engine_unavailable_fails_honestly(tmp_path, monkeypatch):
     assert r.status_code == 202, r.text
     job = _poll(client, r.json()["id"], h, timeout=60.0)
     assert job["status"] == "failed"
-    assert "manim" in (job["error"] or "").lower()
+    assert "that media job could not finish" in (job["error"] or "").lower()
     assert not (job["result"] or {}).get("video")
 
 
@@ -442,7 +442,7 @@ def test_render_motion_scene_tool(tmp_path, monkeypatch):
                 assert job is not None and job.kind == "motion"
                 if job.status in ("failed", "succeeded", "cancelled"):
                     assert job.status == "failed"
-                    assert "manim" in (job.error or "").lower()
+                    assert "that media job could not finish" in (job.error or "").lower()
                     return
             await asyncio.sleep(0.5)
         raise AssertionError("tool-created motion job never finished")

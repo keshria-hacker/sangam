@@ -261,7 +261,7 @@ def test_catalog_templates_playground_api(client):
 def test_rerun_plan_preview_api(client):
     test_client, h = client
     r = test_client.post("/api/workflows", headers=h,
-                         json={"name": "Greeter", "definition": GREET})
+                         json={"name": "Greeter", "definition": GREET, "enabled": True})
     wf_id = r.json()["id"]
     r = test_client.post(f"/api/workflows/{wf_id}/run", headers=h,
                          json={"input": {"name": "Ada"}})

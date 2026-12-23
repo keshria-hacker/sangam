@@ -313,6 +313,17 @@ def test_connector_callback_tools_failure_surfaces(tmp_path, monkeypatch):
     monkeypatch.setenv("OAUTH_GITHUB_CLIENT_ID", "fake-client-id")
     monkeypatch.setenv("OAUTH_GITHUB_CLIENT_SECRET", "fake-client-secret")
     monkeypatch.setattr(httpx, "AsyncClient", _FakeAsyncClient)
+    # Token exchange now goes through the SSRF-pinned fetcher.
+    import backend.ingest_url as ingest
+
+    async def _resolve(_url):
+        return object()
+
+    async def _pinned(_target, _method, **_kwargs):
+        return _FakeTokenResponse()
+
+    monkeypatch.setattr(ingest, "resolve_configured_url_async", _resolve)
+    monkeypatch.setattr(ingest, "pinned_request", _pinned)
     monkeypatch.setattr(connectors_routes, "register_connector_tools", _tools_boom)
     client = _api_client(tmp_path, monkeypatch)
     h = _auth_headers(client)

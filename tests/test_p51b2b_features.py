@@ -139,9 +139,9 @@ def test_automation_cron_refusal_shows_example(tmp_path, monkeypatch):
         "name": "x", "trigger": "cron", "action": "chat",
         "config": {"task": "hi", "message": "hi"}})
     assert r.status_code == 422, r.text
-    assert '"0 9 * * *"' in r.json()["detail"]
+    assert '"daily 7am"' in r.json()["detail"]
     ok = client.post("/api/automations", headers=h, json={
-        "name": "nine", "trigger": "0 9 * * *", "action": "chat",
+        "name": "nine", "trigger": "daily 7am", "action": "chat",
         "config": {"task": "hi", "message": "hi"}, "enabled": False})
     assert ok.status_code == 201, ok.text
 
@@ -157,7 +157,8 @@ def test_settings_operable_and_pairing_plain(tmp_path, monkeypatch):
     bad = client.put("/api/user/settings", headers=h,
                      json={"settings": {"theme": 12345}})
     assert bad.status_code == 422
-    assert "theme" in bad.json()["detail"]
+    assert "Some settings could not be accepted" in bad.json()["detail"]
+    assert "theme" not in bad.json()["detail"]
     # Data export -> import round-trip actually applies settings.
     exported = client.get("/api/user/data-export", headers=h).json()
     assert exported["settings"]["theme"] == "dark"

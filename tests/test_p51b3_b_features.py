@@ -221,7 +221,7 @@ def test_calendar_email_research_automation_plain_states(tmp_path,
     assert "बैठक" in ics
     r = client.post("/api/calendar/import", headers=h,
                     json={"ics_text": "not a calendar"})
-    assert r.status_code == 422 and "iCalendar" in r.text
+    assert r.status_code == 422 and "calendar (.ics)" in r.text
     # Email: Hindi draft kept, never auto-sent, bad Cc plain.
     r = client.post("/api/email/drafts", headers=h, json={
         "to": ["a@b.com"], "cc": ["bad"], "subject": "x", "body": "y"})
@@ -249,7 +249,7 @@ def test_calendar_email_research_automation_plain_states(tmp_path,
     r = client.post("/api/automations", headers=h, json={
         "name": "x", "trigger": "manual", "action": "chat",
         "config": {"message": "hi"}})
-    assert r.status_code == 422 and "0 9 * * *" in r.text
+    assert r.status_code == 422 and "daily 7am" in r.text
     # Import guards: garbage refused plainly, nothing half-imported.
     for path, payload in [
             ("/api/chats/import", {"chats": "nope"}),

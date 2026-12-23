@@ -938,7 +938,7 @@ export function normalizeWorkbook(data) {
   while (stack.length) {
     const item = stack.pop();
     if (typeof item === 'string') {
-      if (/[\ud800-\udfff]/.test(item)) {
+      if (/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(item)) {  // lone surrogate only; valid pairs (emoji) are fine
         throw new Error('This spreadsheet holds damaged '
           + 'characters and could not be read.');
       }

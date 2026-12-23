@@ -69,7 +69,7 @@ def test_shortcut_matcher_and_offline_banner_are_lazy():
     # ...but both load right after boot, pre-auth.
     assert "import('./shared/shortcuts.js')" in APP
     assert "import('./shared/offline.js')" in APP
-    assert "loadShortcuts();" in APP
+    assert "loadShortcuts().then" in APP
 
 
 def test_shortcuts_still_work_while_matcher_loads():

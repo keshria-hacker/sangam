@@ -346,7 +346,7 @@ def test_docs_current_to_batch113():
     assert "Dated sections below keep their own numbers" in arch
     state = read("docs/planning/CURRENT_STATE.md")
     assert "729 Implemented / 4 Partially / 0 Not" in state
-    assert "454,969 B gz" in state
+    assert "454,508 B gz" in state
     assert "1,623 tracked" in state
     assert "Lane Z2" in state and "085ad2cf5" in state
     assert "test_p51b114_f" in state

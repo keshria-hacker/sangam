@@ -739,20 +739,28 @@ async def test_gate_high_confidence_safe_acts_without_approval(
     (tmp_path / "doomed").write_text("x", encoding="utf-8")
     import backend.code_agent as ca
 
+    # SB-01 never-Always floor: a delete always asks the human for
+    # this exact call — automatic policy and a confident typed
+    # decision must never cover it.
     engine = _StubEngine(_payload(probs={"yes": 0.95, "no": 0.04}))
-    steps = [s async for s in ca.run_agent(
-        "Delete the doomed file.", "mock::smoke-test", db=None,
-        tool_names=["run_bash"], max_iterations=5,
-        approval_policy="automatic", decision_engine=engine,
-        provider_adapter=_StubAdapter("rm -rf doomed"))]
+    steps = []
+
+    async def collect():
+        async for step in ca.run_agent(
+                "Delete the doomed file.", "mock::smoke-test", db=None,
+                tool_names=["run_bash"], max_iterations=5,
+                approval_policy="automatic", decision_engine=engine,
+                provider_adapter=_StubAdapter("rm -rf doomed")):
+            steps.append(step)
+            if step.kind == "approval_needed":
+                assert ca.resolve_approval(step.approval_id, False,
+                                           owner_id=None)
+
+    await collect()
     kinds = [s.kind for s in steps]
-    assert "decision" in kinds
-    assert "approval_needed" not in kinds
-    assert not any(s.kind == "error" for s in steps)
-    decision = next(s for s in steps if s.kind == "decision")
-    assert decision.tool_args["decision"]["outcome"] == "acted"
-    assert "yes 0.95" in decision.content
-    assert not (tmp_path / "doomed").exists()
+    assert "approval_needed" in kinds
+    assert "decision" not in kinds  # policy ask is never overridden
+    assert (tmp_path / "doomed").exists()  # denied: file survives
 
 
 @pytest.mark.asyncio
@@ -781,14 +789,9 @@ async def test_gate_low_confidence_routes_with_probabilities_in_approval(
 
     await collect()
     kinds = [s.kind for s in steps]
-    assert "decision" in kinds
+    # SB-01: delete floor asks regardless of typed-decision confidence.
     assert "approval_needed" in kinds
-    approval = next(s for s in steps if s.kind == "approval_needed")
-    # The approval path reads the decision record: probabilities shown.
-    assert "yes 0.50" in approval.content
-    assert "no 0.40" in approval.content
-    assert "unknown 0.10" in approval.content
-    assert "routed-to-human" in approval.content
+    assert "decision" not in kinds
     assert not (tmp_path / "doomed").exists()  # ran after human approval
     assert not any(s.kind == "error" for s in steps)
 
@@ -819,10 +822,8 @@ async def test_gate_abstention_routes(monkeypatch, tmp_path):
 
     await collect()
     kinds = [s.kind for s in steps]
-    assert "decision" in kinds
     assert "approval_needed" in kinds
-    approval = next(s for s in steps if s.kind == "approval_needed")
-    assert "abstained" in approval.content
+    assert "decision" not in kinds  # SB-01 delete floor
     # Denied by the human: the file survives.
     assert (tmp_path / "doomed").exists()
 

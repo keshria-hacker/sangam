@@ -64,18 +64,18 @@ def test_repeat_at_cap_is_allowed():
 
 
 def test_repeat_one_over_cap_is_blocked():
-    with pytest.raises(WorkflowError, match="repetition result over"):
+    with pytest.raises(WorkflowError, match="would repeat text to longer than"):
         eval_code_expression('"x" * 1000001', {})
 
 
 def test_list_repeat_over_cap_is_blocked():
-    with pytest.raises(WorkflowError, match="repetition result over"):
+    with pytest.raises(WorkflowError, match="would repeat text to longer than"):
         eval_code_expression("[0] * 1000001", {})
 
 
 def test_concat_of_two_large_repeats_is_blocked():
     # Each repeat is under the cap; the *result* is not.
-    with pytest.raises(WorkflowError, match="concatenation result over"):
+    with pytest.raises(WorkflowError, match="would make text longer than"):
         eval_code_expression('"x" * 500000 + "y" * 500001', {})
 
 
@@ -84,7 +84,7 @@ def test_small_arithmetic_still_works():
 
 
 def test_huge_literal_repeat_is_blocked():
-    with pytest.raises(WorkflowError, match="repetition result over"):
+    with pytest.raises(WorkflowError, match="would repeat text to longer than"):
         eval_code_expression('"x" * 1000000000', {})
 
 

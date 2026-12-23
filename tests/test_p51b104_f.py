@@ -249,7 +249,7 @@ def test_docs_current_to_batch103():
     state = read("docs/planning/CURRENT_STATE.md")
     assert "development-one` — the working branch" in state
     assert "122 numbered given entries" in state
-    assert "454,969 / 455,000" in state
+    assert "454,508 / 455,000" in state
     assert "1,624 `tests/test_*.py` / 3,055 tracked files" \
         in state
     assert "No single green full-suite run exists yet" in state

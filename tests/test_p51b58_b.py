@@ -8,4 +8,4 @@ def test_plain_words():
     ast.parse(SRC)
     assert "Unknown mode:" not in SRC and "Unknown helper:" not in SRC
     assert "That run kind is not supported." in SRC
-    assert "That helper is not supported." in SRC
+    assert "Choose a helper:" in SRC

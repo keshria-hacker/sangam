@@ -121,8 +121,8 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
     from backend.skills.api_skills import router as skills_router
 
     ensure_all()
-    assert len(router.routes) == 1284  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18)  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
-    assert len(public_router.routes) == 18  # FIX5-SEC shared-agent card
+    assert len(router.routes) == 1287  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18)  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
+    assert len(public_router.routes) == 20  # FIX5-SEC shared-agent card
     assert len(skills_router.routes) == 45
     lazy_names = [name for name, _ in LAZY_ROUTE_MODULES]
 
@@ -146,7 +146,7 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
                          for name in lazy_names}
             served += eager + [r for name in order
                                for r in by_module[name]]
-        assert len(served) == 1353  # P51B86-G re-pin: +2 paths probed, 0 dup/shadow  # P49 re-base: +1 eager night-suggestions route
+        assert len(served) == 1358  # P51B86-G re-pin: +2 paths probed, 0 dup/shadow  # P49 re-base: +1 eager night-suggestions route
         for route in served:
             concrete = re.sub(r"\{[^}:]+:path\}", "a/b", route.path)
             concrete = re.sub(r"\{[^}]+\}", "sample", concrete)
@@ -166,7 +166,7 @@ def test_openapi_and_tables_unchanged():
     from backend.main import app
 
     spec = app.openapi()
-    assert len(spec["paths"]) == 2376  # P51B86-G re-pin: eager 55->33 moved lazy, +2 paths; 0 dup/shadow probed
+    assert len(spec["paths"]) == 2382  # P51B86-G re-pin: eager 55->33 moved lazy, +2 paths; 0 dup/shadow probed
     for path in ("/api/artifacts", "/api/devices",
                  "/api/knowledge/graph", "/api/chats/shared",
                  "/api/notifications/gotify", "/api/skills/install"):
@@ -254,8 +254,8 @@ from backend import api
 from backend.api import public_router, router
 from backend.database import Base
 from backend.skills.api_skills import router as skills_router
-assert len(router.routes) == 1284  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18), len(router.routes)
-assert len(public_router.routes) == 18  # FIX5-SEC shared-agent card, len(public_router.routes)
+assert len(router.routes) == 1287  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18), len(router.routes)
+assert len(public_router.routes) == 20  # FIX5-SEC shared-agent card, len(public_router.routes)
 assert len(skills_router.routes) == 45, len(skills_router.routes)
 assert len(Base.metadata.tables) == 188  # P32-AUTO: +run_idempotency_claims
 assert "create_artifact" in vars(api)

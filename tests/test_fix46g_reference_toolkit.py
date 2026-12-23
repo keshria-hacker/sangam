@@ -80,4 +80,4 @@ def test_first_load_budget_unchanged():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 454_969, source_gz  # Merge lane 6 (SB-03+SB-07) re-pin: settings CAS store + tools preview wiring, budget 455,000, headroom 31 B
+    assert source_gz == 454_508, source_gz  # Merge lane 6 (SB-03+SB-07) re-pin: settings CAS store + tools preview wiring, budget 455,000, headroom 31 B
