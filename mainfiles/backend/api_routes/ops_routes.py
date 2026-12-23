@@ -248,4 +248,8 @@ async def ops_resources(db: AsyncSession = Depends(get_db), user=Depends(get_cur
     # over 100 ms and disk/memory stats can stall on a busy Windows
     # disk; neither may freeze every other request (phone polls too).
     resources = await asyncio.to_thread(host_resources)
-    return {**resources, "health": {"status": health, "database": health}}
+    # SAFE-0 data-home: plain warning when the other folder holds
+    # data / a restore was quarantined, so it is never silent.
+    from backend.data_home import data_home_status
+    return {**resources, "health": {"status": health, "database": health},
+            "data_home": data_home_status()}

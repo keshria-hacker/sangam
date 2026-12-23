@@ -182,6 +182,13 @@ class ChatStreamRequest(BaseModel):
     regenerate: StrictBool = False  # FIX48-B                   # True => resend without re-persisting the user turn
     replace_response_id: str | None = Field(default=None, min_length=1, max_length=12)
     retry_attempt_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{12}$")
+    # SAFE-0: one id per send intent (the frontend pending-draft
+    # id). A concurrent duplicate of the same intent, or any second
+    # turn in the same chat while one is answering, is refused
+    # before model/tool spend; the draft stays in the box.
+    client_turn_id: str | None = Field(
+        default=None, min_length=8, max_length=80,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
     expected_history_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     expected_project_context: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     resume_prefix: str = Field(default="", max_length=100_000)

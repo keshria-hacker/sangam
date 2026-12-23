@@ -535,6 +535,14 @@ def backend_env(
     env["SANGAM_TLS"] = "0"
     env["SANGAM_DESKTOP"] = "1"
     env["SANGAM_OPEN_URL"] = f"http://127.0.0.1:{port}"
+    # SAFE-0 data-home: name the ONE home for the backend resolver
+    # (frozen: SangamData; source checkout: mainfiles, matching
+    # start.py/LAN). An explicit operator value is honoured.
+    if frozen:
+        env.setdefault("SANGAM_DATA_HOME",
+                       str(data_home(root, frozen=True)))
+    else:
+        env.setdefault("SANGAM_DATA_HOME", str(root / "mainfiles"))
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     if frozen:

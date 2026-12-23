@@ -1039,6 +1039,23 @@ async def _restore_workflow(db: AsyncSession, user_id: str,
                 f"{'on' if wf.enabled else 'off'} again since, so "
                 "undo would fight that newer change. Nothing was "
                 "changed.")
+        # SAFE-0 restore quarantine: undo must not re-arm send
+        # steps without the effect acknowledgement the enable
+        # toggle requires (the definition may have changed while
+        # it was off). It comes back off, plainly.
+        from .effect_kernel import workflow_send_effects
+        try:
+            _definition = json.loads(wf.definition_json or "{}")
+        except (ValueError, RecursionError):
+            _definition = {}
+        if bool(snap.get("enabled")) and workflow_send_effects(_definition):
+            wf.enabled = False
+            wf.next_run = None
+            wf.updated_at = _now()
+            await db.flush()
+            return (f"Workflow '{wf.name}' is back, turned off: it "
+                    "has send steps, so review it and turn it on "
+                    "in Work > Workflows to approve them again.")
         wf.enabled = bool(snap.get("enabled"))
         # SB-02: undo must not revive send authority. Restoring
         # "on" for a workflow whose send steps have no current
@@ -1105,6 +1122,17 @@ async def _restore_workflow(db: AsyncSession, user_id: str,
     wf.definition_json = previous_definition
     wf.trigger = str(snap.get("trigger") or wf.trigger)[:64]
     wf.version = int(wf.version or 1) + 1
+    # SAFE-0 restore quarantine: a restored definition with send
+    # steps never stays armed on the old acknowledgement.
+    from .effect_kernel import workflow_send_effects
+    try:
+        _restored_def = json.loads(previous_definition or "{}")
+    except (ValueError, RecursionError):
+        _restored_def = {}
+    _quarantined = bool(wf.enabled
+                        and workflow_send_effects(_restored_def))
+    if _quarantined:
+        wf.enabled = False
     # FIX4-JARVIS: a manual/event trigger has no next run — keeping
     # the stale scheduled instant could fire it on the old schedule.
     wf.next_run = (parse_schedule(wf.trigger)
@@ -1113,6 +1141,10 @@ async def _restore_workflow(db: AsyncSession, user_id: str,
                    else None)
     wf.updated_at = _now()
     await db.flush()
+    if _quarantined:
+        return (f"Workflow '{wf.name}' is back to its previous "
+                "steps, turned off: it has send steps, so review "
+                "it and turn it on to approve them again.")
     return f"Workflow '{wf.name}' is back to its previous steps."
 
 
@@ -1223,13 +1255,21 @@ async def _restore_automation(db: AsyncSession, user_id: str,
         auto.action = str(snap.get("action") or auto.action)[:32]
         auto.config_json = json.dumps(_drop_redacted(config))
         auto.expires_at = _parse_dt(snap.get("expires_at"))
-        auto.next_run = compute_next_run(
+        # SAFE-0 restore quarantine: a restored config never stays
+        # live on the old approval; it comes back off for review.
+        _was_on = bool(auto.enabled)
+        if _was_on:
+            auto.enabled = False
+        auto.next_run = (compute_next_run(
             auto.trigger, auto.expires_at,
-            tz_name=config_timezone(config))
+            tz_name=config_timezone(config)) if auto.enabled else None)
         await db.flush()
-        state = "on" if auto.enabled else "off"
+        if _was_on:
+            return (f"Automation '{auto.name}' is back to how it "
+                    "was before that edit, turned off for review. "
+                    "Turn it on again when ready.")
         return (f"Automation '{auto.name}' is back to how it was "
-                f"before that edit, still {state}.")
+                "before that edit, still off.")
     if "after_enabled" in payload and \
             bool(auto.enabled) != bool(payload.get("after_enabled")):
         raise UndoError(
@@ -1237,6 +1277,15 @@ async def _restore_automation(db: AsyncSession, user_id: str,
             f"{'on' if auto.enabled else 'off'} again since, so "
             "undo would fight that newer change. Nothing was "
             "changed.")
+    # SAFE-0 restore quarantine: undo must not revive a spending/
+    # sending automation (its config may have changed while off).
+    if bool(payload.get("previous_enabled")) and auto.action in (
+            "agent", "chat", "briefing"):
+        auto.enabled = False
+        auto.next_run = None
+        await db.flush()
+        return (f"Automation '{auto.name}' is back, turned off "
+                "for review. Turn it on again when ready.")
     auto.enabled = bool(payload.get("previous_enabled"))
     if auto.enabled:
         try:
@@ -1898,8 +1947,10 @@ async def _restore_agent(db: AsyncSession, user_id: str,
         model_id=snap.get("model_id"),
         tool_names=snap.get("tool_names"),
         max_steps=max(1, min(25, int(snap.get("max_steps") or 8))),
-        approval_policy=str(snap.get("approval_policy")
-                            or "default")[:20],
+        # SAFE-0: restored agent never revives automatic approval.
+        approval_policy=("default" if str(
+            snap.get("approval_policy") or "default") == "automatic"
+            else str(snap.get("approval_policy") or "default")[:20]),
         cost_budget=float(snap.get("cost_budget") or 0.0),
         mcp_enabled=False,
         skill_names=snap.get("skill_names"),

@@ -1470,6 +1470,23 @@ async def init_db() -> None:
     database needs its column here AND a new Alembic revision.
     """
     _register_models()
+    # SAFE-0 Batch 1: one data home + restore quarantine, before the
+    # engine opens the file. A mode switch (source/LAN vs frozen
+    # desktop) must not open a silent empty Sangam, and a swapped/
+    # restored database must not revive authority. Failure here is
+    # plain and stops startup rather than going live unquarantined.
+    try:
+        from .data_home import reconcile_data_home, sqlite_path_from_url
+        _db_path = sqlite_path_from_url(str(settings.DATABASE_URL))
+        if _db_path is not None:
+            reconcile_data_home(_db_path)
+    except Exception as exc:
+        raise RuntimeError(
+            "Sangam found data from the other way of opening it, or "
+            "a restored database, and could not safely reconcile "
+            "it, so it did not start. Nothing was merged or "
+            "deleted. Check the DATA_HOME_NOTICE.txt file next to "
+            "the database, or restore from a backup.") from None
     try:
         _ensure_sqlite_parent_dir()
         async with engine.begin() as conn:

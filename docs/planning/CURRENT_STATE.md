@@ -215,15 +215,54 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   fixed to enable their automation (rerun 112 passed + 1
   disk-full flake re-passed alone). Existing tests updated where
   they encoded run-while-off.
+- **SB-04 slice landed (2026-12-23, branch
+  `step0/sb04-datahome-restore` from `9934ccceb`, no push/ZIP).**
+  Data-home: launchers name one home via `SANGAM_DATA_HOME`
+  (source/LAN `mainfiles/history/sangam.db`, frozen
+  `SangamData/history/sangam.db` — verified layouts; LAN changes
+  bind only); `backend/data_home.py` reconciles before the engine
+  opens: empty chosen + populated sibling = copy-in adoption
+  (original untouched, empty file preserved aside), both populated
+  = plain split-brain warning, nothing merged (merge = owner
+  decision), custom `DATABASE_URL` left alone. Restore quarantine
+  (`backend/restore_quarantine.py`): adopted and identity-mismatch
+  (swapped/restored) databases are snapshotted
+  (`pre-restore-snapshot-*.db`) and quarantined before serving —
+  workflows/automations off + webhook secrets cleared, PATs and
+  paired devices revoked, sessions/pairings/phone tokens deleted,
+  pending agent/hook approvals expired, `allow_always`→ask,
+  automatic agents→default + MCP/share off, MCP/OpenAPI servers
+  off; plain `DATA_HOME_NOTICE.txt` + `data_home` in
+  `/ops/resources`. Undo re-enable/edit-restore (send workflows,
+  spending automations) and agent import/version-restore/undo no
+  longer revive send/automatic authority. Same-chat double-spend:
+  atomic per-chat turn claim + `client_turn_id` send-intent
+  (frontend pending-draft id) before model/tool spend and before
+  the clarification persist; concurrent duplicate = plain 409,
+  draft kept; completed intent replay refused 10 min, failed turn
+  frees retry. Tests (isolated runner, unique scratch):
+  SB-04 11 + SB-01 13 + desktop backend_env 2 = 26 passed;
+  undo journal/coverage 12 passed; combined clarification/undo/
+  p51-jarvis/ops run 113 passed with 7 failures + 5 errors all
+  `database or disk is full` on the 800 MB /dev/shm scratch, and
+  clarification reruns timed out under parallel-lane CPU
+  contention with 36 passing dots and no failures shown — full
+  clarification suite completion still owed at merge gate. Remaining in these three areas: no
+  in-app full-backup restore endpoint exists yet (manual DB swap
+  is quarantined at startup; a guided restore UI is Full-backup
+  programme work); uploads/other stores are not copied on adoption
+  (database only); whole-folder migration carrying the identity
+  marker is not quarantined; turn claim is process-local (second
+  backend process on one DB backstopped only by history-revision
+  conflict) and web-search egress precedes the claim; agent-mode
+  and temporary-chat lanes have no per-chat claim.
 - **SAFE-0 remaining.** Batch 1: paired-device full scope
   reduction beyond credential/security
   mutations; settings PUT explicit stale-value CAS (omission is
   fixed, explicit stale revert is not); dangerous-capability
-  default audit across the settings schema; data-home split-brain
-  and full restore quarantine (workflow version restore done;
-  backup/token/approval restore not); concurrent same-chat
-  double-spend; blind-approval surfaces (markdown phishing forms,
-  hidden link destinations). Batch 2 untouched: memory scope,
+  default audit across the settings schema; blind-approval
+  surfaces (markdown phishing forms, hidden link destinations).
+  Batch 2 untouched: memory scope,
   MCP/OpenAPI/skill untrusted definitions, egress inventory,
   share widening, sandbox honesty.
 - **Packet0 first-open verification (Lane L, 2026-12-23).** Fresh
