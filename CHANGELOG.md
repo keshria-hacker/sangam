@@ -1,5 +1,25 @@
 # Sangam changelog
 
+- Lane W2 secret scrub (`packet0/secret-scrub2` from candidate
+  `b9dbb7bba`; no push, no ZIP): the PRE-OWNER-GATE run on
+  `b9dbb7bba` failed §2 with 52 secret-shaped matches in 19
+  files (openai-style 45, github-token 4, nvidia-key 3),
+  classified counts-only as 52 fake fixtures, 0 real-looking.
+  Every literal is now built dynamically as an obvious fake of
+  the same shape and length (repeated-character body, provider
+  sub-prefix and distinctness preserved), including the
+  split-built counterpart input in `test_p17_perf_stress.py`.
+  Rescan `scripts/preowner_gate_check.py`: 0 matches in 2,860
+  scanned files; first load unchanged 454,969 B gz. Affected
+  tests (isolated, unique workspace scratch): 55 targeted
+  accounted, 54 passed; one p17 timing-leg failure under
+  parallel-suite load on an unchanged payload, verified
+  failing the same way at base `b9dbb7bba` (redaction
+  assertions pass in a direct probe); doc-pin neighbours
+  15 passed. Gate restarts at §1 on
+  the new candidate; full suite, frozen/Windows and owner
+  proof still owed — no gate-pass claim.
+
 - Merge lane 6: SB-03 + SB-07 merged into development-one
   (owner approved finishing both; SAFE-0 Batches 1+2 now
   complete). Paired-phone refusals are one effect-based table

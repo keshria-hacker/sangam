@@ -52,13 +52,13 @@ def test_event_arguments_scrub_secrets():
     args = _event_arguments({
         "command": "curl -H 'Authorization: Bearer abcdefgh12345678' "
                    "--token=supersecretvalue https://x.test",
-        "api_key": "sk-live-1234567890abcdef",
+        "api_key": ('sk-live-' + 'a' * 16),
         "path": "notes.txt",
     })
     text = json.dumps(args)
     assert "supersecretvalue" not in text
     assert "abcdefgh12345678" not in text
-    assert "sk-live-1234567890abcdef" not in text
+    assert ('sk-live-' + 'a' * 16) not in text
     assert args["path"] == "notes.txt"
 
 
@@ -68,8 +68,8 @@ def test_event_arguments_bounded():
 
 
 def test_event_text_scrubs_secret_shapes_keeps_prose():
-    out = _event_text("key is nvapi-abcdefghijklmnopqrstuvwxyz0123456789 done")
-    assert "nvapi-abcdefghijklmnopqrstuvwxyz" not in out
+    out = _event_text('key is ' + 'nvapi-' + 'b' * 36 + ' done')
+    assert ('nvapi-' + 'b' * 26) not in out
     assert _event_text("hello world, 2 + 2 = 4") == "hello world, 2 + 2 = 4"
     assert _event_text(None) is None
     assert _event_text("") == ""

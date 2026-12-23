@@ -239,9 +239,9 @@ async def test_consolidate_mints_then_strengthens_not_duplicates(db):
 
 async def test_consolidate_blocks_secret_bearing_claim(db):
     memories = [
-        MemoryRecord(id="s1", content="My api key is sk-abcdefghij1234567890.",
+        MemoryRecord(id="s1", content=('My api key is ' + 'sk-' + 'a' * 20 + '.'),
                      created_at=datetime.fromisoformat("2026-12-01T10:00:00+00:00")),
-        MemoryRecord(id="s2", content="My api key is sk-abcdefghij1234567890.",
+        MemoryRecord(id="s2", content=('My api key is ' + 'sk-' + 'a' * 20 + '.'),
                      created_at=datetime.fromisoformat("2026-12-02T10:00:00+00:00")),
     ]
     result = await consolidate_observations(db, USER, memories)
@@ -253,7 +253,7 @@ async def test_consolidate_blocks_secret_bearing_claim(db):
 
 async def test_append_memory_defense_blocks_and_redacts(db):
     blocked, scan = await memory_log.append_memory(
-        db, "My token is ghp_abcdefghij1234567890.", user_id=USER)
+        db, ('My token is ' + 'ghp_' + 'b' * 20 + '.'), user_id=USER)
     assert blocked is None and scan["action"] == "block"
     assert await memory_log.list_log(db, USER) == []  # nothing stored
     record, scan = await memory_log.append_memory(
@@ -265,7 +265,7 @@ async def test_append_memory_defense_blocks_and_redacts(db):
 
 
 async def test_save_memory_opt_in_defense_scan(db):
-    assert await save_memory("sk-abcdefghij1234567890", user_id=USER,
+    assert await save_memory(('sk-' + 'a' * 20), user_id=USER,
                              defense_scan=True) is None
     record = await save_memory("Reach me at ada@example.com.", user_id=USER,
                                defense_scan=True)

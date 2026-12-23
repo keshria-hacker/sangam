@@ -39,8 +39,8 @@ USER = "p337_user"
 # A planted secret for the pre-flight tests. It matches the defense
 # patterns (api_key assignment + OpenAI key shape) and must NEVER
 # appear in a scan report.
-PLANTED_SECRET = 'api_key = "sk-proj-abcdefghij1234567890abcd"'
-PLANTED_SECRET_VALUE = "sk-proj-abcdefghij1234567890abcd"
+PLANTED_SECRET = ('api_key = "' + 'sk-proj-' + 'a' * 24 + '"')
+PLANTED_SECRET_VALUE = ('sk-proj-' + 'a' * 24)
 
 
 # ---------------------------------------------------------------------------

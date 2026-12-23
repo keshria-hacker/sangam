@@ -3,9 +3,13 @@
 Updated 2026-12-23 (canonical freeze + Packet0 lanes + SAFE-0
 SB-01…SB-09 slices serially merged into development-one —
 Batches 1+2 complete with SB-03/SB-07 in merge lane 6;
-PRE-OWNER-GATE preparation landed (gate not run, runs next
-on the exact candidate) and Lane V honest-riders merged
-(merge lane 5); no push/ZIP). Update this file in the
+PRE-OWNER-GATE ran on candidate `b9dbb7bba` and did **not**
+pass (record `aaf36972f` on `packet0/preowner-gate`: §2 secret
+fixtures, §8 full suite and §4 frozen/Windows owed); Lane W2
+secret scrub (`packet0/secret-scrub2` from `b9dbb7bba`) takes
+the secret-shaped scan 52 → 0, so the gate restarts at §1 on
+the new candidate; Lane V honest-riders merged (merge lane 5);
+no push/ZIP). Update this file in the
 same commit as any state change; every other document links here
 instead of copying batch history.
 
@@ -728,6 +732,39 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   real SW update-cycle check. PRE-OWNER-GATE has not run;
   it runs next on this exact candidate, then owner Windows
   proof. No perfect claim.
+- **Lane W2 secret scrub (2026-12-23, branch
+  `packet0/secret-scrub2` from candidate `b9dbb7bba`; no
+  push/ZIP).** The gate run on `b9dbb7bba` (record `aaf36972f`
+  on `packet0/preowner-gate`, kept separate from this branch)
+  failed §2: 52 secret-shaped matches in 19 files (openai-style
+  45, github-token 4, nvidia-key 3; 2,860 files scanned),
+  classified counts-only as 52 fake fixtures, 0 real-looking —
+  no values printed or recorded, no rotation needed. All 52
+  literals (26 distinct values; 18 test files +
+  `scripts/e2e_walkthrough.py`) are now built dynamically as
+  obvious fakes of the same shape and length (provider
+  sub-prefix kept, repeated-character body, distinct values
+  kept distinct, asserted prefix fragments and the one
+  prefix-of relation preserved; the split-built input in
+  `test_p17_perf_stress.py` now builds the same fake its
+  assertion checks). Rescan with
+  `scripts/preowner_gate_check.py`: **0 matches** in 2,860
+  scanned files, first load unchanged 454,969 B gz (31 B
+  headroom), 3,052 tracked / 1,623 test files. Affected tests
+  (isolated runner, unique workspace scratch): 55 targeted
+  tests across the 18 files + `test_preowner_gate_check.py`
+  accounted — 54 passed; the one failure is the p17 redaction
+  timing leg (`process_time` 0.91 s vs 0.5 s bound on an
+  unchanged payload under parallel-suite load, verified
+  failing the same way at base `b9dbb7bba` in a clean
+  worktree; its redaction assertions pass in a direct probe).
+  Doc-pin neighbours after the docs edit: 15 passed. The first targeted run
+  was OOM-killed after 43 tests under that load; the tail and
+  one helper-indirect test were rerun to complete the count.
+  This closes only the §2 scrub item: the gate restarts at §1
+  on this new candidate, and §8 full suite, §4 frozen/Windows
+  and owner proof are still owed. No gate-pass or perfect
+  claim.
 - **Read next:** `AGENTS.md` (flow/rules), `HANDOVER.md`,
   `NEXT_AGENT.md`, `STEP0_TK1_DEFINITIONS.md`,
   `REQUIREMENT_REGISTRY.md`, `ARCHITECTURE.md`, `DESIGN.md`, `requirements/README.md`,

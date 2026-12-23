@@ -67,10 +67,10 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 PROD_DB_MARKER = "history/sangam.db"
 
-ALICE_KEY = "sk-fake-alice-openai-0001"
-BOB_KEY = "sk-fake-bob-openai-0002"
-LEGACY_KEY = "sk-fake-legacy-openai-0003"
-ENV_KEY = "sk-fake-env-openai-0004"
+ALICE_KEY = ('sk-fake-' + 'a' * 17)
+BOB_KEY = ('sk-fake-' + 'b' * 15)
+LEGACY_KEY = ('sk-fake-' + 'c' * 18)
+ENV_KEY = ('sk-fake-' + 'd' * 15)
 
 
 def _api_client(tmp_path, monkeypatch):
@@ -297,9 +297,9 @@ def test_put_replaces_own_key_only(client):
     bob_client.put("/api/settings/providers/openai/key", headers=bob,
                    json={"api_key": BOB_KEY})
     r = client.put("/api/settings/providers/openai/key", headers=alice,
-                   json={"api_key": "sk-fake-alice-openai-0009"})
+                   json={"api_key": ('sk-fake-' + 'e' * 17)})
     assert r.status_code == 200, r.text
-    assert _resolve("openai", _user_id("alice")) == "sk-fake-alice-openai-0009"
+    assert _resolve("openai", _user_id("alice")) == ('sk-fake-' + 'e' * 17)
     assert _resolve("openai", _user_id("bob")) == BOB_KEY
 
 
@@ -384,7 +384,7 @@ def test_gateway_status_is_user_scoped(client):
     alice = _auth_headers(client, "alice")
     bob_client, bob = _second_client(client, "bob")
     r = client.post("/api/gateway/config", headers=alice,
-                    json={"api_key": "sk-fake-gateway-alice-0001"})
+                    json={"api_key": ('sk-fake-' + 'f' * 18)})
     assert r.status_code == 200, r.text
     assert r.json()["has_key"] is True
     r = bob_client.get("/api/gateway/status", headers=bob)
@@ -397,13 +397,13 @@ def test_gateway_status_is_user_scoped(client):
 def test_gateway_config_stores_owned_row(client):
     alice = _auth_headers(client, "alice")
     bob_client, bob = _second_client(client, "bob")
-    _seed_key("gateway", None, "sk-fake-gateway-legacy-0001")
+    _seed_key("gateway", None, ('sk-fake-' + 'g' * 19))
     client.post("/api/gateway/config", headers=alice,
-                json={"api_key": "sk-fake-gateway-alice-0001"})
+                json={"api_key": ('sk-fake-' + 'f' * 18)})
     assert sorted(_key_rows("gateway"), key=lambda r: (r[0], r[1] or "")) == sorted(
         [("gateway", None), ("gateway", _user_id("alice"))],
         key=lambda r: (r[0], r[1] or ""))
-    assert _resolve("gateway", _user_id("alice")) == "sk-fake-gateway-alice-0001"
+    assert _resolve("gateway", _user_id("alice")) == ('sk-fake-' + 'f' * 18)
     assert _resolve("gateway", _user_id("bob")) is None
 
 

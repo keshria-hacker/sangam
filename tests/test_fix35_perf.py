@@ -224,11 +224,11 @@ def test_pack_capped_read_scan_and_truncation(tmp_path):
     (tmp_path / "big.txt").write_text("a" * (MAX_FILE_CHARS + 5000), encoding="utf-8")
     # A secret inside the included text still blocks the file.
     (tmp_path / "notes.txt").write_text(
-        "api_key = 'sk-live-1234567890abcdef' " + "b" * 100, encoding="utf-8")
+        ("api_key = '" + 'sk-live-' + 'a' * 16 + "' ") + "b" * 100, encoding="utf-8")
     # A secret straddling the truncation boundary still blocks.
     (tmp_path / "edge.txt").write_text(
         "c" * (MAX_FILE_CHARS - 10)
-        + " api_key = 'sk-live-1234567890abcdef'", encoding="utf-8")
+        + (" api_key = '" + 'sk-live-' + 'a' * 16 + "'"), encoding="utf-8")
     # Binary / non-utf8 keep their filtered reasons.
     (tmp_path / "bin.dat").write_bytes(b"\x00\x01" + b"d" * 100)
     (tmp_path / "bad.txt").write_bytes(b"\xff\xfe" + b"e" * 100)

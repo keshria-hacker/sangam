@@ -95,7 +95,7 @@ class NormalizationHelpersTests(unittest.TestCase):
 
     def test_error_categories_and_redaction(self):
         cases = [
-            (RuntimeError("Invalid API key sk-testabcdefghijklmnopqrstuvwxyz"), Errteamstegory.AUTHENTICATION_ERROR),
+            (RuntimeError('Invalid API key ' + 'sk-test' + 'a' * 26), Errteamstegory.AUTHENTICATION_ERROR),
             (RuntimeError("rate limit exceeded"), Errteamstegory.RATE_LIMIT),
             (RuntimeError("provider timeout"), Errteamstegory.TIMEOUT),
             (RuntimeError("model not found"), Errteamstegory.MODEL_NOT_FOUND),

@@ -220,7 +220,7 @@ def test_multi_ask_legs_own_sessions_and_scrubbed_errors(
         await asyncio.sleep(0.01)
         if model_id.endswith("bad"):
             raise RuntimeError(
-                "provider said no for sk-1234567890abcdefghijklmnop")
+                'provider said no for ' + 'sk-1234567890' + 'a' * 16)
         return f"answer from {model_id}"
 
     monkeypatch.setattr(routes, "_collect_completion", fake_collect)
@@ -379,8 +379,7 @@ def test_voice_engine_error_scrubbed():
 
         def synthesize(self, _text, _voice_id=None, _speed=None):
             raise RuntimeError(
-                "POST https://user:hunter2pass@engine.test/v1 failed "
-                "for sk-1234567890abcdefghijklmnop")
+                'POST https://user:hunter2pass@engine.test/v1 failed for ' + 'sk-1234567890' + 'a' * 16)
 
     svc.reset_voice_for_testing()
     svc._tts_engine, svc._tts_resolved = BoomTTS(), True
