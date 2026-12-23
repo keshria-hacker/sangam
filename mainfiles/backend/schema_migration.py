@@ -129,7 +129,7 @@ SETTINGS_TABLE: dict[str, dict] = {
                                     "min": 0.5, "max": 0.99},
     "notifyOnDone": {"type": "boolean", "default": True},
     "memoryAutoExtract": {"type": "boolean", "default": True},
-    "memoryReviewBeforeUse": {"type": "boolean", "default": False},
+    "memoryReviewBeforeUse": {"type": "boolean", "default": True},
     "webSearchEnabled": {"type": "boolean", "default": True},
     "webSearchMaxResults": {"type": "number", "default": 5, "min": 1, "max": 10},
     # P3-27: pixel RAG — read thin pages as screenshot tiles (off by default).

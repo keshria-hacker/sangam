@@ -369,6 +369,7 @@ async def _add_missing_columns(conn: Any) -> None:
             "allow_model_tools": "ALTER TABLE projects ADD COLUMN allow_model_tools BOOLEAN NOT NULL DEFAULT 1",
             "memory": "ALTER TABLE projects ADD COLUMN memory TEXT",
             "use_conversation_memory": "ALTER TABLE projects ADD COLUMN use_conversation_memory BOOLEAN NOT NULL DEFAULT 0",
+            "instructions_trusted": "ALTER TABLE projects ADD COLUMN instructions_trusted BOOLEAN NOT NULL DEFAULT 1",
         },
         "chats": {
             "instructions": "ALTER TABLE chats ADD COLUMN instructions TEXT",

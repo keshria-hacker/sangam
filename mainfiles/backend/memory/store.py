@@ -596,6 +596,10 @@ async def update_memory(
     status: str | None = None,
     valid_from: str | None = None,
     valid_until: str | None = None,
+    origin: str | None = None,
+    source_quote: str | None = None,
+    source_message_id: str | None = None,
+    confidence: float | None = None,
 ) -> MemoryRecord | None:
     """Batch 4: PATCH-style update of a Chroma record.
 
@@ -603,6 +607,13 @@ async def update_memory(
     or None when the memory does not exist or the update fails.
     (ChromaDB update replaces the document + metadata wholesale, so
     the old record's untouched metadata is carried over explicitly.)
+
+    SAFE-0 Batch 2 provenance refresh: a content edit must not keep
+    the old source quote/message as if the new text came from there.
+    When content changes and the caller supplies no fresh provenance,
+    the stale quote/message link is cleared; callers that know the
+    new provenance (owner edit, confirmed correction, undo restore)
+    pass it explicitly.
     """
     try:
         record = await get_memory(memory_id)
@@ -638,6 +649,18 @@ async def update_memory(
             record.valid_from = valid_from
         if valid_until is not None:
             record.valid_until = valid_until
+        if origin is not None:
+            record.origin = origin
+        if source_quote is not None:
+            record.source_quote = source_quote[:500]
+        elif record.content != original:
+            record.source_quote = ""
+        if source_message_id is not None:
+            record.source_message_id = source_message_id
+        elif record.content != original:
+            record.source_message_id = ""
+        if confidence is not None:
+            record.confidence = max(0.0, min(1.0, confidence))
         content_update = {"documents": [record.content]} if record.content != original else {}
         _get_collection().update(
             ids=[record.id],

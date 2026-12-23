@@ -492,6 +492,10 @@ async def import_memories(payload: list[MemoryImportRow],
             project_id=restore_project,
             source_quote=row.source_quote,
             origin="import",
+            # SAFE-0 Batch 2: imported memories are untrusted
+            # until the owner reviews them — never live on import,
+            # whatever status the file claimed.
+            status="pending",
             valid_from=row.valid_from,
             valid_until=row.valid_until,
             defense_scan=True,
@@ -508,7 +512,8 @@ async def import_memories(payload: list[MemoryImportRow],
     ))
     await db.commit()
     return {"imported": len(imported), "legacy": legacy_count,
-            "owned": len(imported) - legacy_count, "ids": imported}
+            "owned": len(imported) - legacy_count, "ids": imported,
+            "pending_review": len(imported)}
 
 
 @router.post("/memory/{memory_id}/claim")
@@ -584,7 +589,10 @@ async def forget_memories(payload: MemoryForgetIn, db: AsyncSession = Depends(ge
         cutoff = datetime.now(timezone.utc) - timedelta(days=payload.older_than_days)
     scope = await visible_memory_filters(db, user.id)
     records = await list_memories(kind=MemoryKind(payload.kind) if payload.kind else None, limit=200, **scope)
+    from ..undo_journal import journal_add, memory_snapshot
+
     deleted: list[str] = []
+    undo_ids: list[str] = []
     for r in records:
         if payload.room is not None and (r.room or "default") != payload.room:
             continue
@@ -596,12 +604,22 @@ async def forget_memories(payload: MemoryForgetIn, db: AsyncSession = Depends(ge
                 continue
         if await delete_memory(r.id):
             deleted.append(r.id)
+            entry = await journal_add(
+                db, user.id, action="memory_forget", surface="memory",
+                label=f"Forgot memory: {r.content[:80]}",
+                inverse_kind="memory_restore",
+                payload={"memory": memory_snapshot(r),
+                         "expected_content": None},
+                actor="user")
+            if entry is not None:
+                undo_ids.append(entry.id)
             # P4-B2 (P2-9): drop the dead memory's entity links too;
             # commit once after the loop, not per row.
             await prune_entity_links_for_memory(db, r.id)
     if deleted:
         await db.commit()
-    return {"deleted": len(deleted), "ids": deleted}
+    return {"deleted": len(deleted), "ids": deleted,
+            "undo_entry_ids": undo_ids}
 
 
 @router.get("/memory/stats")
@@ -612,14 +630,25 @@ async def get_memory_stats(db: AsyncSession = Depends(get_db), user=Depends(get_
 
 @router.delete("/memory/{memory_id}")
 async def remove_memory(memory_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
-    """Forget one memory by id."""
-    await require_visible_memory(db, user.id, memory_id)
+    """Forget one memory by id. Journaled (SAFE-0 Batch 2): undo
+    restores the exact record, status/provenance included."""
+    record = await require_visible_memory(db, user.id, memory_id)
     if not await delete_memory(memory_id):
         raise HTTPException(status_code=500, detail="Could not delete memory")
     # P4-B2 (P2-9): the memory is gone — drop its entity links too.
     await prune_entity_links_for_memory(db, memory_id)
+    from ..undo_journal import journal_add, memory_snapshot
+
+    entry = await journal_add(
+        db, user.id, action="memory_delete", surface="memory",
+        label=f"Forgot memory: {record.content[:80]}",
+        inverse_kind="memory_restore",
+        payload={"memory": memory_snapshot(record),
+                 "expected_content": None},
+        actor="user")
     await db.commit()
-    return {"deleted": memory_id}
+    return {"deleted": memory_id,
+            "undo_entry_id": entry.id if entry is not None else None}
 
 
 @router.post("/memory/consolidate")
@@ -678,10 +707,20 @@ async def move_memory(memory_id: str, payload: MemoryMoveIn,
     """Move a memory to a different room/drawer."""
     room, drawer = _validate_memory_write(
         "x", payload.room, payload.drawer, "", "")
-    await require_visible_memory(db, user.id, memory_id)
+    current = await require_visible_memory(db, user.id, memory_id)
     updated = await update_memory(memory_id, room=room, drawer=drawer)
     if not updated:
         raise HTTPException(status_code=500, detail="Could not move memory")
+    from ..undo_journal import journal_add, memory_snapshot
+
+    await journal_add(
+        db, user.id, action="memory_move", surface="memory",
+        label=f"Moved memory: {current.content[:80]}",
+        inverse_kind="memory_restore",
+        payload={"memory": memory_snapshot(current),
+                 "expected_content": updated.content},
+        actor="user")
+    await db.commit()
     return MemoryOut.from_record(updated)
 
 
@@ -856,6 +895,8 @@ async def sweep_past_chats(payload: MemorySweepIn,
             source_quote=cand["content"],
             source_message_id=cand["source_message_id"],
             origin="sweep", confidence=cand["importance"],
+            # Swept memories are auto-extracted: review first.
+            status="pending",
             defense_scan=True)
         if record is not None:
             saved += 1

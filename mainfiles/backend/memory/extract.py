@@ -31,7 +31,7 @@ async def extract_from_turn(
     exclude_chat_ids: set[str] | None = None,
     scope: str = "personal",
     project_id: str = "",
-    status: str = "active",
+    status: str = "pending",
     source_message_id: str = "",
 ) -> list[MemoryRecord]:
     """Extract and store candidate memories from one user turn."""
@@ -106,7 +106,7 @@ async def extract_from_turn(
 
 def extract_from_turn_background(
     user_text: str, chat_id: str = "", user_id: str = "", *, exclude_chat_ids: set[str] | None = None,
-    scope: str = "personal", project_id: str = "", status: str = "active",
+    scope: str = "personal", project_id: str = "", status: str = "pending",
 ) -> None:
     """Fire-and-forget wrapper for the chat pipeline (never blocks streaming)."""
     try:
@@ -119,7 +119,7 @@ def extract_from_turn_background(
 def extract_from_turn_llm_background(
     messages: list, assistant_text: str = "", chat_id: str = "", user_id: str = "",
     *, exclude_chat_ids: set[str] | None = None,
-    scope: str = "personal", project_id: str = "", status: str = "active",
+    scope: str = "personal", project_id: str = "", status: str = "pending",
 ) -> None:
     """Fire-and-forget LLM extraction for the chat pipeline.
 

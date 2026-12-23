@@ -96,15 +96,50 @@ async def apply_ops(decisions: list[dict], known_ids: set[str],
         op = decision.get("op")
         target = decision.get("target_id")
         if op == "ADD":
-            record = await save_memory(decision.get("new_content") or "", user_id=user_id)
+            # Owner confirmed the preview, so it may go live — but
+            # its origin is the extractor, never laundered "manual".
+            record = await save_memory(
+                decision.get("new_content") or "", user_id=user_id,
+                origin="auto", defense_scan=True,
+                source_quote=decision.get("new_content") or "")
             if record is not None:
                 result["added"].append(record.id)
-        elif op == "UPDATE":
-            record = await update_memory(target, content=decision.get("new_content"))
-            if record is not None:
-                result["updated"].append(target)
-        elif op == "DELETE":
+        elif op in ("UPDATE", "DELETE"):
+            from .store import get_memory
+
+            before = await get_memory(target)
+            if op == "UPDATE":
+                record = await update_memory(
+                    target, content=decision.get("new_content"),
+                    origin="auto",
+                    source_quote=decision.get("new_content") or "",
+                    source_message_id="")
+                if record is not None:
+                    result["updated"].append(target)
+                    if db is not None and before is not None:
+                        from ..undo_journal import journal_add, memory_snapshot
+
+                        await journal_add(
+                            db, user_id, action="memory_edit",
+                            surface="memory",
+                            label=f"Edited memory: {before.content[:80]}",
+                            inverse_kind="memory_restore",
+                            payload={"memory": memory_snapshot(before),
+                                     "expected_content": record.content},
+                            actor="user")
+                continue
             if await delete_memory(target):
+                if db is not None and before is not None:
+                    from ..undo_journal import journal_add, memory_snapshot
+
+                    await journal_add(
+                        db, user_id, action="memory_delete",
+                        surface="memory",
+                        label=f"Forgot memory: {before.content[:80]}",
+                        inverse_kind="memory_restore",
+                        payload={"memory": memory_snapshot(before),
+                                 "expected_content": None},
+                        actor="user")
                 result["deleted"].append(target)
                 if db is not None:
                     from .entities import prune_entity_links_for_memory
@@ -112,6 +147,6 @@ async def apply_ops(decisions: list[dict], known_ids: set[str],
                     await prune_entity_links_for_memory(db, target)
         else:  # NONE or unknown op: never write
             result["skipped"].append(target)
-    if db is not None and result["deleted"]:
+    if db is not None and (result["deleted"] or result["updated"]):
         await db.commit()
     return result

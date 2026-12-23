@@ -82,7 +82,13 @@ defects; owner retest is the real proof.
    SB-03 lane only — paired-device scope beyond credential
    mutations, settings stale-value CAS, dangerous defaults —
    blocked awaiting owner yes; do not merge/touch it without
-   that yes. Batch 2 untouched.
+   that yes. SB-06 slice (`step0/sb06-memory-scope`, from
+   `bd7a10ca5`): Batch 2 memory scope — recall as taint-labelled
+   data (never system), review-by-default, imported system/
+   project-instruction demotion, memory delete/edit undo with
+   provenance, PAT bulk-export closed; see CURRENT_STATE.md.
+   Batch 2 remainder: MCP/OpenAPI/skill, egress, share,
+   sandbox honesty.
 2. TRUST-KERNEL-1, beginner joins / Hindi floor, full backup,
    automation trust. (Registry recount done 2026-12-23, see
    State; it blocked only number-quoting.) Requirements first, then reproduce,

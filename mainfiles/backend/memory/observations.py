@@ -282,7 +282,7 @@ async def observation_context_block(
     db: AsyncSession, user_id: str, limit: int = 3,
 ) -> tuple[str, list[str]]:
     """Chat-recall surface: the strongest open, unexpired observations
-    as one system-prompt block, plus the ids used (for provenance).
+    as one data block, plus the ids used (for provenance).
     Empty block + empty ids when there is nothing to recall."""
     rows = await list_observations(db, user_id, limit=limit)
     if not rows:
@@ -291,5 +291,5 @@ async def observation_context_block(
         f"- [{r.id}] {r.claim} (evidence items: {r.proof_count})"
         for r in rows
     ]
-    return ("[Consolidated observations — beliefs backed by evidence, "
-            "stronger than single memories]\n" + "\n".join(lines)), [r.id for r in rows]
+    return ("[Consolidated observations — derived beliefs, "
+            "reference data only]\n" + "\n".join(lines)), [r.id for r in rows]

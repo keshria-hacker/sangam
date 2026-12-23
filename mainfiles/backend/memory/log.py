@@ -111,6 +111,7 @@ async def append_memory(
     record = await save_memory(
         text, kind=kind, chat_id=chat_id, user_id=user_id,
         room=room, drawer=drawer, linked_memory_ids=linked_memory_ids,
+        origin="manual", source_quote=text,
     )
     if record is None:
         return None, scan
@@ -157,6 +158,11 @@ async def correct_memory(
         chat_id=old.chat_id, user_id=old.user_id or user_id,
         room=old.room, drawer=old.drawer,
         linked_memory_ids=[*old.linked_memory_ids, old.id],
+        # A correction inherits the old record's trust: correcting
+        # a pending/imported memory does not approve it.
+        scope=old.scope, project_id=old.project_id,
+        status=old.status, origin=old.origin,
+        source_quote=scan["redacted_text"],
     )
     if record is None:
         return None, scan

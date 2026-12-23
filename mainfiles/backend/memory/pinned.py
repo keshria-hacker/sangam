@@ -23,7 +23,7 @@ revision:
   content words overlap the query — deterministic word overlap, no
   embedding, so a pinned fact surfaces even when the vector recall
   ranks it out of its top-3. The chat route injects the matches as
-  a ``[Pinned facts — always apply]`` system message. A pinned
+  a ``[Pinned facts]`` data message. A pinned
   fact for one account is never visible to another: the load is
   scoped by the same ``visible_memory_filters`` the recall path
   uses, and the per-account test pins this.
@@ -100,7 +100,8 @@ def matching_pinned_facts(records: list[Any], query: str) -> list[Any]:
 
 
 def pinned_context_block(records: list[Any]) -> str:
-    """The system-message block for matched pinned facts."""
+    """Data block for matched pinned facts (SAFE-0 Batch 2: sent
+    as user-role data, never a system message)."""
     lines = []
     for record in records:
         content = getattr(record, "content", None)
@@ -110,7 +111,7 @@ def pinned_context_block(records: list[Any]) -> str:
             lines.append(f"- {content}")
     if not lines:
         return ""
-    return "[Pinned facts — always apply]\n" + "\n".join(lines)
+    return "[Pinned facts — owner-pinned reference data]\n" + "\n".join(lines)
 
 
 async def pinned_facts_for_query(
