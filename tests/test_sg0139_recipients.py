@@ -161,10 +161,12 @@ def test_automation_agent_run_without_model_fails_honestly(tmp_path, monkeypatch
     # plain reason (ok/error/detail), not a generic 500.
     assert r.status_code == 200, r.text
     assert r.json()["ok"] is False
-    assert "No model available" in r.json()["detail"]
+    assert r.json()["detail"] == (
+        "No model is connected yet, so this automation could not run. "
+        "Connect a model (or a free local one) in Settings, then try again.")
     rows = asyncio.run(_audit_rows("automation.run"))
     assert len(rows) == 1
-    assert "No model available" in rows[0].summary
+    assert "No model is connected yet" in rows[0].summary
     assert "no provider call" in rows[0].summary
 
 
@@ -365,7 +367,12 @@ def test_media_failed_job_still_records_recipient(tmp_path, monkeypatch):
         r = client.post("/api/media-jobs", json={"kind": "dub", "text": "Hi"}, headers=h)
         assert r.status_code == 202, r.text
         job = _poll_media(client, r.json()["id"], h)
-    assert job["status"] == "failed" and "no engine" in (job["error"] or "")
+    assert job["status"] == "failed"
+    # Plain words; the raw engine error never reaches the person.
+    assert job["error"] == (
+        "That media job could not finish. Your files were kept — try "
+        "again, or choose a different file or model.")
+    assert "no engine" not in job["error"]
     assert job["result"]["recipient"] == {"provider": "local", "engine": "kokoro", "endpoint": "local"}
 
 

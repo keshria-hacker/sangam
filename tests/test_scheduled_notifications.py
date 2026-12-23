@@ -374,7 +374,9 @@ async def test_scheduler_exception_records_slot_notification(tmp_path, monkeypat
             if csrf:
                 client.headers["X-CSRF-Token"] = csrf
             r = await client.post("/api/workflows", json={
-                "name": "Ticking", "trigger": "daily",
+                # Born-off (SAFE-0): the scheduler only runs workflows
+                # the owner has switched on, so enable explicitly.
+                "name": "Ticking", "trigger": "daily", "enabled": True,
                 "definition": {"nodes": [{"id": "n1", "type": "text", "config": {"text": "hi"}}],
                                "edges": []},
             })

@@ -127,7 +127,13 @@ def test_wrong_typed_requests_fail_fast_422(tmp_path, monkeypatch):
     # Unknown reindex parameter: plain 422, no work done.
     resp = client.post("/api/knowledge/reindex?limt=5", headers=headers)
     assert resp.status_code == 422, resp.text
-    assert "limt" in resp.text
+    # Plain words: the unknown name is not echoed back; the allowed
+    # names are listed so the caller can correct it.
+    assert resp.json()["detail"] == (
+        "That parameter could not be recognised. Choose it again, then "
+        "try once more. Allowed: after, file_id, limit, mode, "
+        "only_outdated, separator.")
+    assert "limt" not in resp.text
     # Wrong-typed known parameter stays a 422.
     resp = client.post("/api/knowledge/reindex?limit=abc", headers=headers)
     assert resp.status_code == 422, resp.text

@@ -156,6 +156,9 @@ _WORKFLOW = {
         "edges": [{"from": "greet", "to": "shout"}],
     },
     "trigger": "manual",
+    # Born-off (SAFE-0): a workflow does not run until switched on;
+    # the owner creating it here switches it on explicitly.
+    "enabled": True,
 }
 
 

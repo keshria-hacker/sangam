@@ -221,6 +221,13 @@ async def list_live_runs(request: Request = None, user=Depends(get_current_user)
     )
     page = records[:params.limit]
     live_by_id = {r.run_id: get_browser_live(r.run_id) for r in page}
+    # Snapshot the cancel flag with the live flag, before the awaited
+    # disk reads below: a driver that finishes during those reads
+    # clears both flags, and reading cancel afterwards reported
+    # browser_running=True with browser_cancel_requested=False for a
+    # run whose cancel had already been accepted (suitefix-y2).
+    cancel_by_id = {r.run_id: is_browser_cancel_requested(r.run_id)
+                    for r in page}
     disk_states = await asyncio.gather(*(
         asyncio.to_thread(
             _live_browser_disk_state, _browser_profile_dir(r.run_id))
@@ -253,7 +260,7 @@ async def list_live_runs(request: Request = None, user=Depends(get_current_user)
             # SG-0655: True once a cancel has been requested for this
             # in-flight run (in-process flag or on-disk marker).
             item["browser_cancel_requested"] = (
-                is_browser_cancel_requested(record.run_id) or marker)
+                cancel_by_id[record.run_id] or marker)
         items.append(item)
     # P41-PERF: 5 s Runs-tab poll revalidates by ETag (P40 pattern);
     # an unchanged live list answers 304/0 B on the phone.

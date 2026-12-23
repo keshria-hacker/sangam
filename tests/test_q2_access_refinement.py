@@ -84,7 +84,7 @@ def test_heading_order_no_h2_to_h4_skip():
     assert '<h3 class="sg-panel-title">My agents</h3>' in agents
     assert '<h4 class="sg-panel-title">' not in agents
     create = _read("features/create/hub.js")
-    assert '<h3 class="hub-section-title">Start from a template</h3>' in create
+    assert '<h3 class="hub-section-title create-hub-title">Start from a template</h3>' in create
     voice = _read("features/voice/studio.js")
     assert "<h3>Read text aloud</h3>" in voice
     poster = _read("features/design/poster-canvas.js")
