@@ -122,12 +122,14 @@ def test_start_scripts_find_a_real_python():
 def test_readme_quick_start_is_evaluator_honest():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "Python 3.11–3.14" in readme
-    assert "docs/planning/fix7/FIX7-SUBMIT.md" in readme
+    # Suite X: FIX7-SUBMIT.md was deleted from the clean
+    # tree; the honest pointer is CURRENT_STATE.
+    assert "docs/planning/CURRENT_STATE.md" in readme
     assert "Phase 45–51" not in readme  # stale push state
     # .venv-linux is a path an evaluator does not have: it must not
     # appear in the run-from-code steps (a later git-ignored-runtime
     # mention in "How it is built" is not an instruction to use it).
-    run_section = readme[readme.index("## Run Sangam from code"):
+    run_section = readme[readme.index("## Run it"):
                          readme.index("## Desktop app")]
     assert ".venv-linux" not in run_section
 

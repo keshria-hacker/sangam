@@ -487,7 +487,9 @@ class RequestLoggingMiddlewareTests(unittest.TestCase):
             result = await middleware.dispatch(mock_request, call_next)
             self.assertIsInstance(result, JSONResponse)
             self.assertEqual(result.status_code, 500)
-            self.assertIn("Internal server error", result.body.decode())
+            self.assertIn("Something went wrong in Sangam. Try again.",
+                              result.body.decode())
+            self.assertNotIn("Test error", result.body.decode())
 
         asyncio.run(test())
 

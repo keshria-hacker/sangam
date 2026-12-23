@@ -111,11 +111,13 @@ def test_frontend_candidate_matches_backend_shapes():
 
 
 def test_probe_covers_round27_journeys():
-    probe = (ROOT / "tests" / "e2e"
-             / "probe_fix27_e2e.py").read_text(encoding="utf-8")
-    for marker in ("J02 welcome", "J03 chat fork", "J04 knowledge",
-                   "J05 poster", "J06 code sandbox",
-                   "J07 automation", "J08 media/voice",
-                   "J09 everyday", "J10 spoken", "J11 settings",
-                   "J12 telling", "J14 REAL mini model"):
-        assert marker in probe
+    # Suite X stale-pin fix: probe_fix27_e2e.py was deliberately
+    # deleted from the clean development-one tree
+    # (AGENTS.md: never re-add deleted docs/probes);
+    # its journeys are historical evidence in git
+    # history, not a live file. Pin current truth:
+    # the probe stays absent and the surviving
+    # customer e2e specs are present.
+    assert not (ROOT / "tests" / "e2e" / "probe_fix27_e2e.py").exists()
+    assert (ROOT / "tests" / "e2e" / "golden_paths.spec.ts").is_file()
+    assert (ROOT / "tests" / "e2e" / "smoke.spec.ts").is_file()

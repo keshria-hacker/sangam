@@ -63,12 +63,18 @@ def test_destructive_bash_variants_and_false_positives():
         decision = policy.evaluate(
             "run_bash", {"command": cmd}, approval_policy="automatic")
         assert decision.decision == "deny", cmd
+    # Scoped deletes/publish are not denied, but the
+    # never-Always floor means "automatic" still asks.
     for cmd in ("rm -rf ./build", "rm -rf /tmp/build",
-                "rm -rf /home/user/project", "echo x > /dev/null",
+                "rm -rf /home/user/project",
                 "git push --force-with-lease origin main"):
         decision = policy.evaluate(
             "run_bash", {"command": cmd}, approval_policy="automatic")
-        assert decision.decision == "allow", cmd
+        assert decision.decision == "ask", cmd
+    decision = policy.evaluate(
+        "run_bash", {"command": "echo x > /dev/null"},
+        approval_policy="automatic")
+    assert decision.decision == "allow"
     for path in ("src\\.eslintrc.json", ".ESLintrc.json"):
         assert policy.evaluate(
             "write_file", {"path": path},

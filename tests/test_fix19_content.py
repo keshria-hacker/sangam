@@ -117,9 +117,13 @@ def test_manual_api_errors_speak_plainly():
                      text):
             offenders.append(path.name)
         if "plainApiMessage(" in text and path.name != "http.js":
+            # downloads.js lives in shared/ itself, so its
+            # honest import is './http.js'; elsewhere the
+            # shared/http.js path is required.
             assert re.search(
                 r"import \{[^}]*plainApiMessage[^}]*\} "
-                r"from '[^']*shared/http\.js'", text), path
+                r"from '(?:[^']*shared/http\.js|\./http\.js)'",
+                text), path
     assert offenders == []
     out = subprocess.run(
         ["node", "-e",

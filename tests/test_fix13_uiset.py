@@ -71,7 +71,7 @@ def test_one_control_per_setting_no_duplicate_rows():
         "import {SETTINGS_SCHEMA as S,FRIENDLY_EDITOR_ONLY_KEYS as F} "
         "from './mainfiles/frontend/js/shared/settings_schema.js';"
         "console.log(S.length, F.size, S.filter(s=>!F.has(s.key)).length)"
-    ) == "181 105 76"  # P51B85-C: +7 friendly (artwork address/blur, context efficiency)
+    ) == "182 105 77"  # Suite X re-pin: one setting added since  # P51B85-C: +7 friendly (artwork address/blur, context efficiency)
 
 
 def test_every_visible_setting_has_a_browse_home():

@@ -399,6 +399,18 @@ def test_workflow_pause_and_resume_endpoints(tmp_path, monkeypatch):
     wf = client.post("/api/workflows", json={"name": "pausable", "definition": definition}, headers=h)
     assert wf.status_code == 201, wf.text
     wid = wf.json()["id"]
+    # Born off (SB-01/SB-02): disabled means disabled, plainly.
+    assert wf.json()["enabled"] is False
+    refused = client.post(f"/api/workflows/{wid}/run",
+                          json={"input": {}}, headers=h)
+    assert refused.status_code == 409, refused.text
+    assert "switched off" in refused.text
+    # Owner switches it on explicitly, then it runs.
+    on = client.put(f"/api/workflows/{wid}",
+                    json={"name": "pausable", "definition": definition,
+                          "enabled": True}, headers=h)
+    assert on.status_code == 200, on.text
+    assert on.json()["enabled"] is True
     run = client.post(f"/api/workflows/{wid}/run", json={"input": {}}, headers=h)
     assert run.status_code == 202, run.text
     assert run.json()["status"] == "running"

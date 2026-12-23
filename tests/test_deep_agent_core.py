@@ -55,10 +55,13 @@ def test_blacklist_denies_even_under_automatic():
 
 def test_blacklist_scoped_rm_allowed_and_config_denied():
     from backend.permission_policy import DEFAULT_POLICY
+    # Never-Always floor: a scoped delete is not denied, but
+    # "automatic" can never pre-approve it — it asks.
     ok = DEFAULT_POLICY.evaluate("run_bash", {"command": "rm -rf ./build"},
                                  approval_policy="automatic",
                                  require_approval=[])
-    assert ok.decision == "allow"
+    assert ok.decision == "ask"
+    assert ok.rule_id == "never-always/delete"
     denied = DEFAULT_POLICY.evaluate(
         "edit_file", {"path": "proj/.eslintrc.json", "old_text": "a",
                       "new_text": "b"})
@@ -368,7 +371,8 @@ async def test_run_agent_unparseable_args_never_execute(monkeypatch):
     steps = [s async for s in ca.run_agent(
         "hi", "m", db=None, tool_names=["read_file"], max_iterations=3)]
     assert executed == []
-    assert any("NOT executed" in s.content for s in steps)
+    assert any("was not carried out because it was not in a form "
+               "Sangam could use" in s.content for s in steps)
     assert not any(s.kind == "tool_call" for s in steps)
 
 
@@ -394,7 +398,8 @@ async def test_run_agent_truncated_output_fails_all_calls(monkeypatch):
     steps = [s async for s in ca.run_agent(
         "hi", "m", db=None, tool_names=["read_file"], max_iterations=3)]
     assert executed == []
-    assert any("truncated" in s.content.lower() for s in steps)
+    assert any("answer was cut off, so the steps in it were not "
+               "carried out" in s.content for s in steps)
 
 
 @pytest.mark.asyncio
@@ -444,7 +449,8 @@ async def test_run_agent_loop_detection_stops_and_asks(monkeypatch):
     steps = [s async for s in ca.run_agent(
         "hi", "m", db=None, tool_names=["list_files"], max_iterations=10)]
     assert len(executed) == 4  # 5th identical call is stopped, not run
-    assert any("Loop detected" in s.content for s in steps)
+    assert any("same step" in s.content and "times" in s.content
+               for s in steps), [s.content for s in steps]
 
 
 @pytest.mark.asyncio

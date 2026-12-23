@@ -4,8 +4,8 @@
  "direct_dependencies": [
   {
    "name": "aiosqlite",
-   "pinned_version": "==0.20.0",
-   "installed_version": "0.20.0",
+   "pinned_version": "==0.22.1",
+   "installed_version": "0.22.1",
    "license": "MIT License",
    "homepage": "",
    "note": ""
@@ -235,6 +235,14 @@
    "note": ""
   },
   {
+   "name": "tokenizers",
+   "pinned_version": ">=0.13.2,<1",
+   "installed_version": "0.23.3",
+   "license": "Apache Software License",
+   "homepage": "",
+   "note": "Range-pinned (not an exact == pin)"
+  },
+  {
    "name": "uvicorn",
    "pinned_version": "==0.34.0",
    "installed_version": "0.34.0",
@@ -261,13 +269,18 @@
   },
   {
    "name": "aiosqlite",
-   "version": "0.20.0",
+   "version": "0.22.1",
    "license": "MIT License"
   },
   {
    "name": "alembic",
    "version": "1.18.5",
    "license": "MIT"
+  },
+  {
+   "name": "altgraph",
+   "version": "0.17.5",
+   "license": "MIT License"
   },
   {
    "name": "annotated-doc",
@@ -303,6 +316,11 @@
    "name": "bcrypt",
    "version": "5.1.0",
    "license": "Apache-2.0"
+  },
+  {
+   "name": "bottle",
+   "version": "0.13.5",
+   "license": "MIT License"
   },
   {
    "name": "build",
@@ -705,6 +723,11 @@
    "license": "3-Clause BSD License"
   },
   {
+   "name": "proxy_tools",
+   "version": "0.1.0",
+   "license": "MIT License"
+  },
+  {
    "name": "psutil",
    "version": "6.1.1",
    "license": "BSD License"
@@ -743,6 +766,16 @@
    "name": "pygments",
    "version": "2.21.0",
    "license": "BSD-2-Clause"
+  },
+  {
+   "name": "pyinstaller",
+   "version": "6.22.3",
+   "license": "GNU General Public License v2 (GPLv2)"
+  },
+  {
+   "name": "pyinstaller-hooks-contrib",
+   "version": "2026.11",
+   "license": "Apache Software License; GNU General Public License v2 (GPLv2)"
   },
   {
    "name": "pypdf",
@@ -820,6 +853,11 @@
    "license": "MIT License"
   },
   {
+   "name": "pywebview",
+   "version": "6.2.1",
+   "license": "BSD License"
+  },
+  {
    "name": "pyyaml",
    "version": "6.0.1",
    "license": "MIT License"
@@ -857,6 +895,11 @@
   {
    "name": "ruff",
    "version": "0.17.6",
+   "license": "MIT"
+  },
+  {
+   "name": "setuptools",
+   "version": "84.2.1",
    "license": "MIT"
   },
   {
@@ -986,10 +1029,11 @@
   }
  ],
  "checks": {
-  "pinned_count": 30,
+  "pinned_count": 31,
   "exact_pinned_count": 29,
   "range_pinned": [
-   "chromadb"
+   "chromadb",
+   "tokenizers"
   ],
   "missing_from_venv": [],
   "gpl_family_among_direct": [],

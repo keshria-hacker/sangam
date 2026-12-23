@@ -167,6 +167,15 @@ full backup, automation trust.
   real service-worker update cycle, mobile quality/latency.
 - No single green full-suite run exists yet — that is the
   exact next step above. Never claim perfect/zero defects.
+- Suite X ledger (89 failures at `bf49e04f2`): rerun on
+  `c159b53b8` was 85 failed / 4 passed; the suitefix-x
+  lane fixed 84 (stale pins to current truth, safety
+  floor/born-off/plain-message drift, 3 genuine bugs:
+  summary truncation, resume-fit message, missing
+  Alembic revision `sb08share1a2`). Sole remaining:
+  `test_lint_tests_zero` — ruff 988 errors over tests/
+  (112 a-m, 876 outside), needs a dedicated lint lane.
+  Suite Y ledger still owed.
 
 ## How to test
 

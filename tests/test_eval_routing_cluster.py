@@ -386,10 +386,14 @@ async def test_synthesize_failure_is_502_envelope(auth_client, monkeypatch):
     })
     assert resp.status_code == 502, resp.text
     body = resp.json()
-    assert body["detail"] == "Fixture provider failure"
+    # Plain sentence; raw provider failure never leaks.
+    assert body["detail"] == (
+        "The model could not answer. Your message is kept — "
+        "try again, or pick another model.")
+    assert "Fixture provider failure" not in resp.text
     assert body["request_id"] == body["correlation_id"]
     assert body["error"]["code"] == "bad_gateway"
-    assert body["error"]["message"] == "Fixture provider failure"
+    assert body["error"]["message"] == body["detail"]
     assert "synthesis" not in body
 
 

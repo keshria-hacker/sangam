@@ -83,8 +83,8 @@ def test_limits_plain_words_not_caps():
     assert "'Daily stopping limit (USD)'" in budgets
     assert "soft cap" not in budgets and "hard cap" not in budgets
     page = _read("js/features/settings/settings_page.js")
-    assert "'Daily stopping limit'" in page
-    assert "'budget cap spend limit hard'" in page  # search keywords kept
+    assert "Daily stopping limit:" in page
+    assert "budget cap spend spending cost limit hard stopping daily" in page  # search keywords kept
     wf = _read("js/features/workflows/workflows.js")
     assert ">Send to my server</button>" in wf
 

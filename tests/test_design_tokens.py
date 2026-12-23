@@ -343,7 +343,10 @@ SPACE_STEPS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 24
 
 # font-size `em` values are relative-to-parent by design (heading `#`
 # anchors, inline code, external-link indicator) — never absolute literals.
-EM_FONT_SIZE_ALLOWLIST = {"0.85em", "0.87em", "0.7em"}
+# Suite X: .85em link-host and .9em removed-form note are
+# the same relative-to-parent family (blind-approval
+# surfaces); the capture below must see the leading dot.
+EM_FONT_SIZE_ALLOWLIST = {"0.85em", "0.87em", "0.7em", "0.9em"}
 
 # `em` spacing is allowed only for padding-inline-start (proportional list
 # indents: .chat-find-dialog ol, .msg-prompt-sources ul, .chat-budget-dialog
@@ -390,8 +393,11 @@ def test_font_size_outside_token_blocks_is_token_or_relative_em():
                 violations.append(
                     f"line {i + 1}: font-size literal in: {line.strip()[:120]}"
                 )
-            elif re.search(r"\d+(?:\.\d+)?em", value):
-                em = re.search(r"\d+(?:\.\d+)?em", value).group(0)
+            elif re.search(r"(?:\d+(?:\.\d+)?|\.\d+)em", value):
+                em = re.search(
+                    r"(?:\d+(?:\.\d+)?|\.\d+)em", value).group(0)
+                if em.startswith("."):
+                    em = "0" + em
                 if em not in EM_FONT_SIZE_ALLOWLIST:
                     violations.append(
                         f"line {i + 1}: unallowlisted em font-size {em!r} in: "

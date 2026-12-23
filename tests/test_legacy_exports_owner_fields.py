@@ -599,10 +599,13 @@ def test_memory_import_restores_legacy_refuses_foreign_imports_owned(client):
     ], headers=h_alice)
     assert r.status_code == 201, r.text
     body = r.json()
-    assert body == {"imported": 3, "legacy": 2, "owned": 1, "ids": body["ids"]}
+    # SB-06: imports are pending review, never live on import.
+    assert body == {"imported": 3, "legacy": 2, "owned": 1,
+                    "ids": body["ids"], "pending_review": 3}
     assert len(body["ids"]) == 3
     restored = [_get_memory(mid) for mid in body["ids"]]
     assert [rec.user_id for rec in restored] == ["", alice_id, ""]
+    assert [rec.status for rec in restored] == ["pending"] * 3
     assert [rec.content for rec in restored] == [
         "Restored legacy fact.", "Restored owned fact.", "Restored old-export fact."]
     # The import is audited.
