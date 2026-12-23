@@ -458,14 +458,15 @@ async def get_current_user(
     # a non-expiring PAT would survive device revocation), change
     # account security, administer devices, or plant blanket
     # approvals. Ordinary use and one-time approval decisions stay.
-    from .effect_kernel import paired_device_allows
+    from .effect_kernel import paired_device_refusal
 
-    if not paired_device_allows(request.method, request.url.path):
+    refusal = paired_device_refusal(request.method,
+                                    request.url.path)
+    if refusal is not None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="A paired phone cannot change security settings "
-                   "or create access keys. Do that on your signed-in "
-                   "computer.")
+            detail=f"A paired phone cannot {refusal}. "
+                   "Do that on your signed-in computer.")
     await _touch_last_used(db, device)
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Your session has expired. Please sign in again.")

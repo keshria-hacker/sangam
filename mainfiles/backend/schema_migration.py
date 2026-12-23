@@ -122,7 +122,7 @@ SETTINGS_TABLE: dict[str, dict] = {
     "showThinking": {"type": "select", "default": "collapse",
                      "options": ["expand", "collapse", "hide"]},
     "agentMaxSteps": {"type": "number", "default": 8, "min": 1, "max": 15},
-    "requireApproval": {"type": "multiselect", "default": ["write_file", "run_bash"],
+    "requireApproval": {"type": "multiselect", "default": ["write_file", "run_bash", "mcp_write"],
                         "options": ["write_file", "run_bash", "read_file", "mcp_write"]},
     # P3-68: typed-decision confidence threshold (default 0.90, 0.50–0.99).
     "decisionConfidenceThreshold": {"type": "number", "default": 0.9,

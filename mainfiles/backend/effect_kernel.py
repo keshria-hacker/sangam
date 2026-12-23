@@ -381,30 +381,149 @@ def workflow_effect_binding(definition: Any) -> EffectSummary:
 
 
 # ---------------------------------------------------------------------------
-# Paired-device scope.
+# Paired-device scope (SB-01 credentials, SB-03 full reduction).
 # ---------------------------------------------------------------------------
 
-# Mutations a paired device must never perform: minting/revoking
-# credentials, account security, device administration, and
-# planting blanket approvals. Reads stay allowed; ordinary use
-# (chat, runs, approvals decided once) stays allowed.
-_PAIRED_DENIED_MUTATIONS = (
-    re.compile(r"^/api/security(/|$)"),
-    re.compile(r"^/api/devices(/|$)"),
-    re.compile(r"^/api/auth/(change-password|forgot-password|"
-               r"reset-password|register)(/|$)"),
-    re.compile(r"^/api/permissions/tools(/|$)"),
-    re.compile(r"^/api/approvals/[^/]+/always$"),
+# A paired phone is a convenience surface, not the owner session.
+# Effect-based refusals, by what the request would DO, not by which
+# screen sent it. Ordinary use stays: chat, reading, running an
+# already-armed workflow/automation, deciding an approval once,
+# ordinary (non-authority) settings. Refused: minting credentials,
+# blanket approvals, arming/planting automations, settings
+# authority, provider keys/budgets, publishing, host code execution,
+# and bulk/secret export. ``/api/v1`` mirrors ``/api`` (main.py), so
+# paths are normalised before matching — a prefix must not widen
+# scope. Each rule carries the plain reason shown to the owner.
+_MUT = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+_ANY = None  # any method, reads included (export surfaces)
+
+_PAIRED_REFUSALS = (
+    # Credentials / account security / device administration.
+    (_MUT, re.compile(r"^/(security|devices)(/|$)"),
+     "change security settings or create access keys"),
+    (_MUT, re.compile(r"^/auth/(change-password|forgot-password|"
+                      r"reset-password|register)(/|$)"),
+     "change the account password"),
+    # Blanket approvals: never-Always floor stays owner-only.
+    (_MUT, re.compile(r"^/permissions/tools(/|$)"),
+     "set always-allow approval rules"),
+    (_MUT, re.compile(r"^/approvals/[^/]+/always$"),
+     "approve something always"),
+    (_MUT, re.compile(r"^/connectors/[^/]+/(permissions|authorize|"
+                      r"import)(/|$)"),
+     "change connector permissions or connections"),
+    # Workflow/automation arming and planting (running one the
+    # owner already armed stays allowed).
+    (frozenset({"POST"}), re.compile(r"^/workflows$"),
+     "create workflows"),
+    (frozenset({"PUT", "PATCH", "DELETE"}),
+     re.compile(r"^/workflows/[^/]+$"),
+     "edit, arm or delete workflows"),
+    (_MUT, re.compile(r"^/workflows/(templates/[^/]+/instantiate|"
+                      r"import-bundle|external/(config|submit))$"),
+     "create or arm workflows"),
+    (_MUT, re.compile(r"^/workflows/[^/]+/versions/[^/]+/restore$"),
+     "restore workflow versions"),
+    (frozenset({"POST"}), re.compile(r"^/automations$"),
+     "create automations"),
+    (frozenset({"PUT", "PATCH", "DELETE"}),
+     re.compile(r"^/automations/[^/]+$"),
+     "edit, arm or delete automations"),
+    (_MUT, re.compile(r"^/(automation-integrations|run-triggers)"
+                      r"(/|$)"),
+     "set up automation triggers or integrations"),
+    # Settings authority, provider keys, budgets. Ordinary settings
+    # keys are refused in the settings handler, which can see which
+    # keys actually change; these routes are authority by shape.
+    (_MUT, re.compile(r"^/settings/providers(/|$)"),
+     "change provider keys"),
+    (frozenset({"POST", "PUT", "PATCH", "DELETE"}),
+     re.compile(r"^/run-budgets(/[^/]+)?$"),
+     "change spending budgets"),
+    (frozenset({"PUT", "PATCH", "DELETE"}),
+     re.compile(r"^/budgets$"),
+     "change spending budgets"),
+    (_MUT, re.compile(r"^/run-budgets/[^/]+/reset$"),
+     "reset spending budgets"),
+    (_MUT, re.compile(r"^/(night|telling)/settings$"),
+     "change overnight or telling settings"),
+    (_MUT, re.compile(r"^/gateway/(config|sync)$"),
+     "change gateway settings"),
+    # Publishing / sharing beyond the account.
+    (_MUT, re.compile(r"^/distribution/(pages|embeds|revoke-all)"
+                      r"(/|$)"),
+     "publish pages or embeds"),
+    (_MUT, re.compile(r"^/(chats|quick-notes)/[^/]+/share$"),
+     "share chats or notes"),
+    (_MUT, re.compile(r"^/agents/[^/]+/share$"),
+     "share agents"),
+    (_MUT, re.compile(r"^/artifacts/[^/]+/signed-url$"),
+     "create public artifact links"),
+    (_MUT, re.compile(r"^/skills/(creator/publish|import/install)$"),
+     "publish or install skills"),
+    # Host code execution / installation / self-modification.
+    (_MUT, re.compile(r"^/chat/code-(run|execution/admin)$"),
+     "run code on the computer"),
+    (_MUT, re.compile(r"^/code-agent/(run|workspace/run|"
+                      r"git/(commit|pr)|depth/panes/[^/]+/act)$"),
+     "run code or publish from the code agent"),
+    (_MUT, re.compile(r"^/(extensions|mcp-servers)(/|$)"),
+     "install or enable extensions and tool servers"),
+    (_MUT, re.compile(r"^/(install|stack-install)(/|$)"),
+     "install software"),
+    (_MUT, re.compile(r"^/selfbuild/helpers/[^/]+/(apply|undo)$"),
+     "apply self-build changes"),
+    # Bulk / secret-bearing export and restore, reads included:
+    # a GET that hands over the whole account is not ordinary use.
+    (_ANY, re.compile(r"^/user/data-(export|import)$"),
+     "export or import all account data"),
+    (_ANY, re.compile(r"^/backups(/|$)"),
+     "run or download backups"),
+    (_ANY, re.compile(r"^/workflows/[^/]+/bundle$"),
+     "export workflow bundles"),
+    (_ANY, re.compile(r"^/distribution/packages/(export|import)$"),
+     "export or import packages"),
+    (_ANY, re.compile(r"^/(memory|life|teams|security-review)/"
+                      r"export$"),
+     "export all saved data"),
+    (_ANY, re.compile(r"^/agents/[^/]+/export$"),
+     "export agents"),
 )
+
+
+def _normalise_api_path(path: str) -> str:
+    """Strip the /api or /api/v1 mount prefix; keep the route path."""
+    clean = path.split("?", 1)[0].rstrip("/") or "/"
+    for prefix in ("/api/v1", "/api"):
+        if clean == prefix:
+            return "/"
+        if clean.startswith(prefix + "/"):
+            return clean[len(prefix):]
+    return clean
+
+
+def paired_device_refusal(method: Any, path: Any) -> str | None:
+    """Plain reason a paired device is refused, or None if allowed.
+
+    Fail closed on junk input. The reason completes the sentence
+    "A paired phone cannot …".
+    """
+    if not isinstance(method, str) or not isinstance(path, str) \
+            or not path:
+        return "do that"
+    verb = method.upper()
+    route = _normalise_api_path(path)
+    for methods, pattern, reason in _PAIRED_REFUSALS:
+        if methods is not None and verb not in methods:
+            continue
+        if pattern.search(route):
+            return reason
+    return None
 
 
 def paired_device_allows(method: Any, path: Any) -> bool:
     """False when a paired-device token must be refused this request."""
-    if not isinstance(method, str) or not isinstance(path, str):
-        return False
-    if method.upper() in ("GET", "HEAD", "OPTIONS"):
-        return True
-    return not any(p.search(path) for p in _PAIRED_DENIED_MUTATIONS)
+    return paired_device_refusal(method, path) is None
 
 
 def workflow_send_authorized(definition: Any, ack: Any) -> bool:

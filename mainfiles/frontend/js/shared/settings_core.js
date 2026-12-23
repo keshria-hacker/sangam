@@ -85,7 +85,7 @@ export const SETTINGS_CORE = [
   ["contextRelay","boolean",true,[]],
   ["showThinking","select","collapse",["expand","collapse","hide"]],
   ["agentMaxSteps","number",8,[]],
-  ["requireApproval","multiselect",["write_file","run_bash"],["write_file","run_bash","read_file","mcp_write"]],
+  ["requireApproval","multiselect",["write_file","run_bash","mcp_write"],["write_file","run_bash","read_file","mcp_write"]],
   ["decisionConfidenceThreshold","number",0.9,[]],
   ["notifyOnDone","boolean",true,[]],
   ["memoryAutoExtract","boolean",true,[]],

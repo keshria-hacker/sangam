@@ -78,11 +78,12 @@ defects; owner retest is the real proof.
    quarantine, same-chat turn claim. SB-05 slice
    (`step0/sb05-blind-approval`): markdown phishing/hidden-link
    surfaces, FO-4 persistence, doc pins. All three merged
-   serially 2026-12-23 (merge lane 2). Remaining Batch 1 is the
-   SB-03 lane only — paired-device scope beyond credential
-   mutations, settings stale-value CAS, dangerous defaults —
-   blocked awaiting owner yes; do not merge/touch it without
-   that yes. SB-06 slice (`step0/sb06-memory-scope`, from
+   serially 2026-12-23 (merge lane 2). SB-03 slice
+   (`step0/sb03-device-settings`, owner-approved): paired-device
+   full scope reduction, settings-PUT stale-value CAS,
+   dangerous-default audit with `mcp_write` approval default —
+   merged 2026-12-23 (merge lane 6); Batch 1 complete; do not
+   re-fix SB-03. SB-06 slice (`step0/sb06-memory-scope`, from
    `bd7a10ca5`): Batch 2 memory scope — recall as taint-labelled
    data (never system), review-by-default, imported system/
    project-instruction demotion, memory delete/edit undo with

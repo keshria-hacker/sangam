@@ -293,12 +293,10 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   individual memories via list/search (bulk export closed);
   glossary/account/chat owner instructions remain system by
   design; standing answers not injected in chat.
-- **SAFE-0 remaining.** Batch 1: paired-device full scope
-  reduction beyond credential/security
-  mutations; settings PUT explicit stale-value CAS (omission is
-  fixed, explicit stale revert is not); dangerous-capability
-  default audit across the settings schema. (SB-03 lane, blocked
-  awaiting owner yes, carries these three.)
+- **SAFE-0 remaining.** Batch 1 is complete with SB-03 merged
+  (paired-device full scope reduction, settings PUT explicit
+  stale-value CAS, dangerous-capability default audit — SB-03
+  bullet below).
   Batch 2: memory scope done in SB-06 (above); egress
   inventory + share widening landed in SB-08 (below); sandbox
   honesty landed in SB-09 (below). Batch 2 remainder is the
@@ -306,6 +304,34 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   blocked awaiting owner yes; do not merge/touch it without
   that yes. Per-slice residuals are recorded in the SB-06,
   SB-08 and SB-09 bullets.
+- **SB-03 slice landed (2026-12-23, branch
+  `step0/sb03-device-settings`, owner-approved; no push/ZIP).**
+  Paired-device full scope reduction: effect-based plain 403s
+  (`paired_device_refusal` in `effect_kernel.py`) for blanket
+  approvals, workflow/automation arming and planting, settings
+  authority (route shape plus changed-key judgement in the
+  settings handler, same sensitive list as PAT), provider
+  keys/budgets, publishing/sharing, host code execution/install,
+  and bulk/secret export including GETs; `/api/v1` mirror
+  normalised so it cannot widen scope (SB-01 patterns were
+  `/api/`-anchored). Ordinary phone use (chat, reads, running
+  armed workflows, one-time approval decisions, ordinary
+  settings) and the owner session are unaffected. Settings PUT
+  explicit stale-value CAS: GET/PUT carry `revision`, a presented
+  stale `base_revision`/`If-Match` conflicts 409 with nothing
+  stored, omission keeps the legacy save plus omission-carry;
+  frontend store sends its base revision and surfaces conflicts
+  plainly. Dangerous-capability default audit:
+  `scripts/audit_settings_defaults.py` lists all 181 settings
+  keys, 59 pinned verdicts, unclassified dangerous-looking keys
+  fail; one flip — `requireApproval` default now includes
+  `mcp_write` (backend + both frontend schema copies). Tests:
+  `tests/test_sb03_device_settings.py` 4 passed; adjacent suites
+  105 passed with 1 then-stale failure
+  (`test_fix27_security` destructive-bash expected pre-SB-01
+  `allow` where the SB-01 floor now asks — since fixed
+  truthfully by SB-09 on development-one, merged truth kept).
+  One existing test updated for the new default.
 - **Packet0 first-open verification (Lane L, 2026-12-23).** Fresh
   data, warm restart, simulated old-settings upgrade, welcome →
   account → setup → instant/no-model chat → Settings search, and

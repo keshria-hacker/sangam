@@ -1,5 +1,16 @@
 # Sangam changelog
 
+- SB-03 (SAFE-0): paired phone is no longer full-account — blanket
+  approvals, workflow/automation arming, settings authority,
+  provider keys/budgets, publishing, host code execution and bulk
+  export are refused with plain 403s (including via `/api/v1`);
+  ordinary phone use and the owner session are unaffected.
+  Settings saves now carry a revision: a stale window conflicts
+  plainly instead of reverting newer settings. Settings defaults
+  audited (`scripts/audit_settings_defaults.py`, 181 keys, 59
+  pinned verdicts); MCP write tools now ask for approval by
+  default. No push, no ZIP.
+
 - Merge lane 5: Lane V honest-label riders
   (`packet0/honest-riders` `746905bae`) merged into
   development-one (`bf49e04f2`). Docs conflicts resolved
