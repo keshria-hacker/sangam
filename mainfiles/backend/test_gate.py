@@ -29,7 +29,7 @@ import json
 import re
 from pathlib import Path
 from typing import Any
-from .python_child import no_window_kwargs
+from .child_process import run_capped_async
 
 # The npm placeholder script: a project with no tests declares this,
 # which is a declaration of "no tests", not a test command.
@@ -130,14 +130,14 @@ async def run_test_command(
     A spawn failure reports ``exit_code`` None with the error as the
     output (never a pass, never a crash of the caller).
     """
+    # SAFE-0 14a: declared test commands run as the user (not
+    # sandboxed); secret env scrubbed, output tail-capped while
+    # reading, timeout/cancel kills the whole process group.
     try:
-        proc = await asyncio.create_subprocess_shell(
-            command,
-            cwd=str(workspace_root),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-             **no_window_kwargs(),
-         )
+        result = await run_capped_async(
+            command, shell=True, cwd=str(workspace_root),
+            timeout=timeout_s, cap_bytes=256 * 1024, keep_tail=True,
+            merge_stderr=True)
     except Exception as exc:  # noqa: BLE001 — spawn failure is gate evidence, not a stream crash
         return {
             "command": command,
@@ -146,12 +146,7 @@ async def run_test_command(
             "output": f"Could not run the test command: {exc}",
             "timed_out": False,
         }
-    try:
-        raw, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout_s)
-    except TimeoutError:
-        with contextlib.suppress(ProcessLookupError):
-            proc.kill()
-        await proc.wait()
+    if result.timed_out:
         return {
             "command": command,
             "exit_code": None,
@@ -159,8 +154,9 @@ async def run_test_command(
             "output": (f"Test command timed out after {timeout_s:g}s and was stopped."),
             "timed_out": True,
         }
+    raw = result.stdout + result.stderr
     output = raw.decode("utf-8", "replace")[-OUTPUT_TAIL_CHARS:]
-    exit_code = proc.returncode
+    exit_code = result.returncode
     return {
         "command": command,
         "exit_code": exit_code,

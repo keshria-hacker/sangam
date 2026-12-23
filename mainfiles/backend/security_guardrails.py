@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import BinaryIO, Callable
 from urllib.parse import urlparse
 
+from .child_process import run_capped_sync, scrubbed_child_env
 from .jsonutil import dumps_bounded_list, dumps_bounded_value
 from .python_child import no_window_kwargs
 # FIX16-SPEED: the security_* tables live in the light
@@ -573,10 +574,12 @@ def fetch_download(url: str, dest_dir: str | Path, patterns: list[str],
 # ------------------------------------------------------ execution isolation
 
 WORKSPACE_FALLBACK_WARNING = (
-    "Docker is not available on this machine: this run executed under "
-    "workspace confinement only (cwd pinned to the run workspace, "
-    "scrubbed environment, command timeout). It did NOT "
-    "run in an isolated container. Install Docker for container isolation."
+    "Docker is not available on this machine: this run was NOT "
+    "sandboxed. It ran on this computer with your account's "
+    "permissions (working folder pinned to the run workspace, "
+    "secret environment variables removed, output capped, timeout "
+    "stops the whole process group). It did NOT run in an isolated "
+    "container. Install Docker for container isolation."
 )
 DOCKER_IMAGE = "sangam/security-runner:latest"
 
@@ -612,27 +615,40 @@ def run_isolated_command(command: list[str], workspace_dir: str | Path,
     ws = Path(workspace_dir)
     ws.mkdir(parents=True, exist_ok=True)
     present = docker_present if docker_present is not None else docker_available()
+    # SAFE-0 14a: output is capped while reading (not sliced after
+    # an unbounded capture) and a timeout kills the whole process
+    # group on both paths. The fallback env is the shared allowlist
+    # scrub (the old PATH=/usr/bin:/bin broke Windows and dropped
+    # locale/toolchain vars a tool legitimately needs).
     if present:
         docker_cmd = ["docker", "run", "--rm",
                       "-v", f"{ws}:/workspace:ro", DOCKER_IMAGE] + list(command)
         try:
-            proc = subprocess.run(docker_cmd, capture_output=True, text=True,
-                                  timeout=timeout, **no_window_kwargs())
-            return IsolationResult(isolation="docker", image_used=DOCKER_IMAGE,
-                                   stdout=proc.stdout[-4000:], stderr=proc.stderr[-2000:],
-                                   returncode=proc.returncode)
-        except (subprocess.TimeoutExpired, OSError) as exc:
+            result = run_capped_sync(
+                docker_cmd, timeout=timeout, cap_bytes=64 * 1024,
+                env=scrubbed_child_env())
+            return IsolationResult(
+                isolation="docker", image_used=DOCKER_IMAGE,
+                warning=("Ran in a Docker container with the workspace "
+                         "mounted read-only. Network was NOT cut off "
+                         "(the tool must reach its allowlisted target)."),
+                stdout=result.stdout_text()[-4000:],
+                stderr=result.stderr_text()[-2000:],
+                returncode=result.returncode)
+        except OSError as exc:
             return IsolationResult(isolation="docker", image_used=DOCKER_IMAGE,
                                    stderr=str(exc)[:2000], returncode=None)
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(ws)}
     try:
-        proc = subprocess.run(list(command), capture_output=True, text=True,
-                              timeout=timeout, cwd=str(ws), env=env, **no_window_kwargs())
+        result = run_capped_sync(
+            list(command), timeout=timeout, cwd=str(ws),
+            cap_bytes=64 * 1024,
+            env=scrubbed_child_env({"HOME": str(ws)}))
         return IsolationResult(isolation="workspace-fallback",
                                warning=WORKSPACE_FALLBACK_WARNING,
-                               stdout=proc.stdout[-4000:], stderr=proc.stderr[-2000:],
-                               returncode=proc.returncode)
-    except (subprocess.TimeoutExpired, OSError) as exc:
+                               stdout=result.stdout_text()[-4000:],
+                               stderr=result.stderr_text()[-2000:],
+                               returncode=result.returncode)
+    except OSError as exc:
         return IsolationResult(isolation="workspace-fallback",
                                warning=WORKSPACE_FALLBACK_WARNING,
                                stderr=str(exc)[:2000], returncode=None)

@@ -283,7 +283,9 @@ async def runtime_verify(payload: VerifyIn):
                 "command": payload.command or detected["command"],
                 "source": "caller-supplied" if payload.command else detected["source"],
                 "detail": "Preview only: tick confirm to run the "
-                          "project's own test command under the sandbox."}
+                          "project's own test command. Without Docker this runs "
+                          "on your computer with your permissions — "
+                          "not sandboxed; the result says which."}
     # FIX25-BE: the verify gate runs a subprocess with a 300 s
     # timeout; inline on the event loop it froze the whole app
     # (chat, phone, health) for the duration of the test run.

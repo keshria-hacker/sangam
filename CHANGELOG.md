@@ -1,5 +1,26 @@
 # Sangam changelog
 
+- SB-09 (SAFE-0 Batch 2, sandbox honesty 14a): code tools that
+  were labelled "sandboxed" now tell the truth — `execute_code`
+  and `run_bash` run with your account's permissions and say so;
+  the approval gate is the control, and restricted Python stays
+  in chat Run / programmatic tools. Every code runner (tools,
+  Run file, verify gate, worktree, security runner, PoC, test
+  gate) now removes secret environment variables (allowlist, so
+  provider keys never reach model-written code), caps output
+  while reading and says when it was cut, and stops the whole
+  process group on timeout. Run file shows a plain "not
+  sandboxed — only run code you trust" warning. Secret-file
+  rules agree everywhere (.envrc/.npmrc/auth.json refused in
+  preview, editor, Run, LSP and diffs; .env.example allowed).
+  Sangam will not edit `.git/config` (a planted fsmonitor/hooks
+  line would turn read-only git into code execution), and its
+  own read-only git calls neutralise planted config. LSP scans
+  no longer follow symlinks out of the workspace. Two recorded
+  pre-existing test failures fixed truthfully (never-Always
+  floor ask for scoped delete/publish; light project-list
+  projection). No push, no ZIP.
+
 - SB-08 (SAFE-0 Batch 2 egress + share): render-check browser
   blocks all network from artifact HTML; crawl validates
   external discovered URLs and browser-crawls pinned with
