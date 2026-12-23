@@ -11,13 +11,13 @@ the same commit as any state change. History lives in
 
 - **`development-one` — the working branch.** All new work
   starts and lands here (via short-lived lane branches merged
-  `--no-ff`). Merge lane 14 merged `packet0/lint-zero`
-  `85a6f8793` into `36225a78b`. Any merge changes the HEAD,
+  `--no-ff`). Merge lane 15 merged `packet0/y-known`
+  `26fd93354` into `858e66e79`. Any merge changes the HEAD,
   so the gate restarts at §1 on the exact merged HEAD.
 - **`development` — full history + clean code, local only.**
-  Before merge lane 14 it was at `5f09a83e8` (4,166 commits,
-  tree `bf570cfbd`, exactly the then `development-one` tree);
-  merge lane 14 appends one commit whose tree is exactly the
+  Before merge lane 15 it was at `08447670e` (4,169 commits,
+  tree `5d7f4e2cf`, exactly the then `development-one` tree);
+  merge lane 15 appends one commit whose tree is exactly the
   new `development-one` tree. It exists so no history is lost.
   **After every `development-one` merge, update it the same
   way:** create one new commit with
@@ -72,7 +72,7 @@ Done and merged into `development-one` — do not re-fix:
   watchdog (plain error + Reload, never a white hang).
 - **Secret scrub complete:** `scripts/preowner_gate_check.py`
   rescan = **0** secret-shaped matches (2,863 files scanned
-  at merge lane 14; first-load 454,969 / 455,000 B gz).
+  at merge lane 15; first-load 454,969 / 455,000 B gz).
   Scrub again before any ZIP the owner pushes.
 - **Known failures fixed:** the 5 pre-existing failures
   (Lane Z) and the 2 `test_p51b114_f` failures (Lane Z2, from
@@ -93,14 +93,21 @@ suite sections X/Y owed, §4 frozen proof owed at that time
 
 ## Exact next step
 
-1. Lint lane done and merged (merge lane 14,
-   `packet0/lint-zero` `85a6f8793` into `36225a78b`):
-   `ruff check tests/` 988 → 0 and `test_lint_tests_zero`
-   passes, test not weakened. Merge seam isolated: lint
-   test + doc pins + first-load 18 passed; secret rescan
-   0 in 2,863 files; first-load 454,969 / 455,000 B gz.
-   The 3 known failures below are Y-scope, not lint
-   regressions, and were not fixed or weakened here.
+1. Y-known lane done and merged (merge lane 15,
+   `packet0/y-known` `26fd93354` into `858e66e79`): the
+   3 verified Y-scope reds fixed, no production code
+   changed, no test weakened. Merge seam isolated: the
+   3 fixed tests + doc pins (`test_readme_human_2026_12_22`
+   + `test_swarm_h_docs`) 12 passed; secret rescan 0 in
+   2,863 files; first-load 454,969 / 455,000 B gz. The
+   sibling `test_p51c_nonchat` automation 409 residual
+   below is still red and recorded in this same merge
+   commit — see Honest residuals. Merge restarts the
+   gate on the exact merged HEAD. Before it, the lint
+   lane (merge lane 14, `packet0/lint-zero` `85a6f8793`
+   into `36225a78b`): `ruff check tests/` 988 → 0 and
+   `test_lint_tests_zero` passes, test not weakened;
+   seam lint test + doc pins + first-load 18 passed.
    777 errors fixed in code (import order/multiple imports,
    unused imports, explicit `check=False`/`strict=False`,
    percent-format JS harnesses rewritten as concatenation,
@@ -157,7 +164,7 @@ full backup, automation trust.
   raised to pass.
 - 1,623 tracked test files at the merge-lane-6 measure;
   1,624 `tests/test_*.py` / 3,055 tracked files at merge
-  lane 14. Version 1.0.0.
+  lane 15. Version 1.0.0.
 
 ## Gates that stand until the owner overrides them
 
@@ -204,21 +211,32 @@ full backup, automation trust.
   `test_lint_tests_zero` (ruff 988 over tests/); the lint
   lane (`packet0/lint-zero` `85a6f8793`, merged merge
   lane 14) drives it to 0 — see Exact next step 1.
-- **Y-scope known failures (recorded merge lane 14, still
-  red, not fixed or weakened in this merge; pre-existing
-  at `36225a78b`):** (1) 2 stale docs pins —
+- **Y-known 3 failures fixed** (`packet0/y-known`
+  `26fd93354` from `858e66e79`, merged merge lane 15;
+  no production code changed, no test
+  weakened): (1) 2 stale docs pins —
   `test_p51b104_f.py::test_docs_current_to_batch103`
-  asserts old hash `44af66385` in README/docs/HANDOVER/
-  ARCHITECTURE, and
+  (`44af66385`) and
   `test_p51b105_f.py::test_docs_current_to_batch104`
-  asserts old hash `43819186e` in the same docs; both
-  fail on README.md. (2)
+  (`43819186e`) re-pinned to current truth: seam hashes
+  with commit counts in HANDOVER/ALL_GIVEN_LINKS (dated
+  history), exact 729/4/0 counts and CURRENT_STATE
+  pointers in the short front-door docs. (2)
   `test_p51c_nonchat.py::test_workflow_template_run_and_ai_plain_state`
-  expects 202 running a never-auto-activated (disabled)
-  workflow; the run now returns **409** ("switched off,
-  so it did not run") under SAFE-0 disabled-means-disabled
-  — test drift against current safety truth. Suite Y
-  ledger still owed; these belong to it.
+  now asserts the SAFE-0 truth: running a disabled
+  workflow returns **409** plain ("switched off, so it
+  did not run"), creates no run, and enable-then-run
+  succeeds (202, succeeded). Isolated: the 3 tests
+  passed; the 3 full files 19 passed / 1 failed — the
+  failure is the sibling
+  `test_automation_run_delete_undo_journey` (same
+  disabled-means-disabled drift: expects 200 running a
+  disabled automation, now 409), outside this lane's
+  assigned 3. **Sibling residual recorded merge lane
+  15 (same merge commit):** seam re-verified it still
+  red isolated (1 failed, 409 vs expected 200); not
+  fixed or weakened here, still red for the Suite Y
+  ledger. Suite Y ledger still owed.
 
 ## How to test
 
