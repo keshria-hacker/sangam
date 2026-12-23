@@ -183,15 +183,48 @@ class _IdempotentIn(BaseModel):
         return _clean_idempotency_key(value)
 
 
+def _scheduler_enabled() -> bool:
+    import os
+
+    return os.environ.get("SANGAM_WORKFLOW_SCHEDULER") == "1"
+
+
+def _require_send_ack(definition: dict, ack: str | None) -> None:
+    """SB-01 enable-arming law: switching on a workflow with send
+    steps needs the owner's acknowledgement bound to the exact
+    server-computed send effects. A planted confirm_send flag in
+    the definition is not approval — the ack hash is."""
+    from ..effect_kernel import workflow_effect_binding, \
+        workflow_send_effects
+
+    if not workflow_send_effects(definition):
+        return
+    binding = workflow_effect_binding(definition)
+    if ack != binding.binding_hash:
+        raise HTTPException(
+            status_code=422,
+            detail="This workflow can send things by itself: "
+                   f"{binding.summary}. Review those steps, then "
+                   "switch it on again confirming exactly that "
+                   f"(effect_ack_hash: {binding.binding_hash}). "
+                   "Nothing was switched on.")
+
+
 def _wf_out(wf: Workflow) -> dict:
     # D-STAB6-3: a corrupt definition degrades to {} — the workflow
     # stays listed/readable; executing it fails honestly via
     # WorkflowError in run_workflow_row.
+    scheduler = _scheduler_enabled()
     return {
         "id": wf.id, "name": wf.name,
         "definition": loads_or(wf.definition_json, {}),
         "version": wf.version,
         "trigger": wf.trigger, "enabled": wf.enabled,
+        # SB-01 scheduler truth: shown state = real state. A
+        # scheduled workflow with the scheduler off will not run.
+        "scheduler_enabled": scheduler,
+        "effectively_enabled": bool(wf.enabled) and (
+            wf.trigger == "manual" or scheduler),
         "webhook_token_set": bool(wf.webhook_token),
         "next_run": wf.next_run.isoformat() if wf.next_run else None,
         "created_at": wf.created_at.isoformat() if wf.created_at else None,
@@ -372,7 +405,11 @@ class WorkflowIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     definition: dict
     trigger: str = "manual"
-    enabled: StrictBool = True
+    # SB-01 default-off: a workflow is never born switched on;
+    # arming send steps also needs effect_ack_hash (see
+    # _require_send_ack).
+    enabled: StrictBool = False
+    effect_ack_hash: str | None = Field(default=None, max_length=64)
 
 
 class WorkflowCreateIn(WorkflowIn, KeyedIn):
@@ -859,6 +896,8 @@ async def create_workflow(payload: WorkflowCreateIn, request: Request,
         raise HTTPException(status_code=422, detail=err)
     via_pat = _pat_workflow_guard(
         request, payload.definition, payload.trigger, payload.enabled)
+    if payload.enabled:
+        _require_send_ack(payload.definition, payload.effect_ack_hash)
     shown_once: dict = {}
 
     async def _produce():
@@ -919,10 +958,14 @@ async def list_workflows(db: AsyncSession = Depends(get_db), user=Depends(get_cu
         .where(Workflow.user_id == user.id)
         .order_by(desc(Workflow.created_at))
     )).all()
+    scheduler = _scheduler_enabled()
     return {"workflows": [{
         "id": row.id, "name": row.name,
         "version": row.version, "trigger": row.trigger,
         "enabled": row.enabled,
+        "scheduler_enabled": scheduler,
+        "effectively_enabled": bool(row.enabled) and (
+            row.trigger == "manual" or scheduler),
         "webhook_token_set": bool(row.webhook_token_set),
         "next_run": row.next_run.isoformat() if row.next_run else None,
         "created_at": row.created_at.isoformat() if row.created_at else None,
@@ -966,6 +1009,10 @@ async def update_workflow(workflow_id: str, payload: WorkflowIn, request: Reques
     _pat_workflow_guard(
         request, payload.definition, payload.trigger, payload.enabled)
     changed = loads_or(seen[1], {}) != payload.definition
+    # SB-01: arming, or editing the definition of an armed
+    # workflow, re-acknowledges the exact send effects.
+    if payload.enabled and (not seen[4] or changed):
+        _require_send_ack(payload.definition, payload.effect_ack_hash)
     if changed:
         await _snapshot_version(db, wf)
     result = await db.execute(
@@ -1913,6 +1960,10 @@ async def restore_workflow_version(workflow_id: str, version_id: str,
     await _snapshot_version(db, wf)  # restoring is itself undoable
     wf.name = row.name or wf.name
     wf.definition_json = json.dumps(definition)
+    # SB-01 restore quarantine: a restored definition never revives
+    # authority — it comes back switched off until the owner
+    # re-arms it (send steps then need the effect ack).
+    wf.enabled = False
     wf.version = (wf.version or 1) + 1
     wf.updated_at = datetime.now(UTC)
     await db.commit()

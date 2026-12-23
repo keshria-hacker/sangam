@@ -45,7 +45,9 @@ class AutomationIn(KeyedIn):
     config: dict = {}  # {task, model, check, max_runs, ...}
     # FIX45-B: enabled:"yes"/1 coerced to an active
     # automation; wrong shape is a plain 422.
-    enabled: StrictBool = True
+    # SB-01 default-off: an automation is never born switched on
+    # (AI-drafted automations never auto-activate).
+    enabled: StrictBool = False
     expires_at: str | None = None  # ISO datetime or YYYY-MM-DD (end of day UTC)
 
 
@@ -134,9 +136,15 @@ def _serialize(a: Automation) -> dict:
     expires_at = a.expires_at
     if expires_at is not None and expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=UTC)
+    import os
+
+    scheduler = os.environ.get("SANGAM_RUN_TRIGGERS") == "1"
     return {
         "id": a.id, "name": a.name, "trigger": a.trigger,
         "action": a.action, "enabled": a.enabled, "config": config,
+        # SB-01 scheduler truth: shown state = real state.
+        "scheduler_enabled": scheduler,
+        "effectively_enabled": bool(a.enabled) and scheduler,
         "last_run": a.last_run.isoformat() if a.last_run else None,
         "next_run": a.next_run.isoformat() if a.next_run else None,
         "expires_at": expires_at.isoformat() if expires_at else None,
@@ -246,9 +254,14 @@ async def list_automations(db: AsyncSession = Depends(get_db),
         excerpt = row.check_excerpt
         check_state = ({"excerpt": excerpt}
                        if excerpt not in (None, "") else {})
+        import os
+
+        scheduler = os.environ.get("SANGAM_RUN_TRIGGERS") == "1"
         out.append({
             "id": row.id, "name": row.name, "trigger": row.trigger,
             "action": row.action, "enabled": row.enabled,
+            "scheduler_enabled": scheduler,
+            "effectively_enabled": bool(row.enabled) and scheduler,
             "config": config,
             "last_run": row.last_run.isoformat() if row.last_run else None,
             "next_run": row.next_run.isoformat() if row.next_run else None,

@@ -2318,6 +2318,17 @@ class RiskPolicy:
             return PolicyDecision(
                 decision="deny", rule_id="stored-choice/deny_always",
                 reason=f"Tool {tool_name!r} is denied by your saved permission choice.")
+        # SB-01 never-Always floor: delete/publish/spend/send always
+        # ask. Blanket allow_always, whitelist, automatic and a
+        # narrowed require_approval list must never cover them.
+        from .effect_kernel import classify_tool_effect
+
+        floor_kind = classify_tool_effect(tool_name, args)
+        if floor_kind is not None:
+            return PolicyDecision(
+                decision="ask", rule_id=f"never-always/{floor_kind}",
+                reason=f"Tool {tool_name!r} would {floor_kind}, so it "
+                       "always needs your approval for this exact call.")
         if stored_choice == "allow_always":
             return PolicyDecision(
                 decision="allow", rule_id="stored-choice/allow_always",

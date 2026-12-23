@@ -484,9 +484,49 @@ async def webhook_trigger(trigger_id: str, request: Request,
         # 404, not 401: a wrong token must not leak that the trigger
         # exists (same no-leak shape as the workflow webhook).
         raise HTTPException(status_code=404, detail="Trigger not found")
-    result = await fire_trigger_now(db, row)
+    # SB-01 disabled means disabled: unlike the workflow webhook,
+    # this public trigger fired even while switched off. The
+    # owner-authenticated fire route stays an explicit owner action;
+    # a token holder is not the owner.
+    if not row.enabled:
+        raise HTTPException(
+            status_code=409,
+            detail="This trigger is switched off. Switch it on "
+                   "before it can run from its webhook.")
+    # SB-01 claim-before-effect: a re-delivered webhook carrying an
+    # Idempotency-Key fires once; the same key for a different
+    # trigger/effect conflicts and fails closed.
+    from ..effect_kernel import EFFECT_CLAIMS, effect_summary
+
+    idem = (request.headers.get("idempotency-key") or "").strip()
+    claim_key = None
+    if idem:
+        if len(idem) > 128:
+            raise HTTPException(
+                status_code=422,
+                detail="That repeat-protection key is too long. "
+                       "Keep it to 128 characters or fewer.")
+        claim_key = f"run-trigger-webhook:{idem}"
+        binding = effect_summary(
+            "run_trigger_webhook", {"trigger_id": trigger_id})
+        verdict = EFFECT_CLAIMS.claim(claim_key, binding.binding_hash)
+        if verdict != "claimed":
+            raise HTTPException(
+                status_code=409,
+                detail="That webhook delivery was already received, "
+                       "so it was not run again.")
+    try:
+        result = await fire_trigger_now(db, row)
+    except Exception:
+        if claim_key:
+            EFFECT_CLAIMS.release(claim_key)
+        raise
     if not result.get("fired"):
+        if claim_key:
+            EFFECT_CLAIMS.release(claim_key)
         raise HTTPException(status_code=409, detail=result.get("reason", "not fired"))
+    if claim_key:
+        EFFECT_CLAIMS.complete(claim_key)
     return result
 
 

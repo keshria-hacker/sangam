@@ -114,10 +114,55 @@ blocks only number-quoting.
   Sangam while a real SmolLM2 reply showed model activity (same temporary
   adapter as above). 76 focused tests passed including MiniLM retrieval.
   These are selected criteria, not complete story or release sign-off.
-- **Next step.** SAFE-0 Batch 1 (see STEP0_TK1_DEFINITIONS.md),
-  then Batch 2, PRE-OWNER-GATE, and owner Windows proof. No
-  delivery or perfect claim before full testing plus owner
-  Windows/phone retest.
+- **SB-01 slice landed (2026-12-23, local commit on
+  `step0/sb01-kernel`, no push/ZIP).** Effect/approval kernel
+  (`mainfiles/backend/effect_kernel.py`): never-Always floor for
+  delete/publish/spend/send in `RiskPolicy.evaluate` and the chat
+  gate (blanket `allow_always`/`automatic`/narrowed
+  `require_approval` cannot cover them; floor tools cannot be
+  stored `allow_always` via permissions PUT or approvals/always);
+  server-computed redacted effect summary + binding hash, fail
+  closed; claim-before-effect store. Anchors verified in this
+  tree and fixed: workflow/automation create defaulted enabled
+  (now born off); arming a workflow with send steps (email-send,
+  external notify, mutating/secret HTTP, sub-workflow) needs
+  `effect_ack_hash` bound to the exact effects, including
+  definition edits while armed; version restore quarantines
+  (enabled=False); disabled run-trigger public webhook fired
+  (workflow webhook already refused — now both refuse; owner-
+  authenticated fire stays an explicit owner action) with
+  Idempotency-Key claim-before-effect; paired-device token held
+  full-account scope and could mint a non-expiring PAT (now
+  refused credential/security/device-admin/blanket-approval
+  mutations, `request.state.auth_kind` recorded); scheduler-off
+  shown as enabled (workflow/automation payloads now carry
+  `scheduler_enabled` + `effectively_enabled`); settings PUT
+  omission silently reset safety keys (now carried for every
+  caller). Tests: `tests/test_sb01_effect_kernel.py` 13 passed;
+  relevant suites 111 + 51 + 54 passed (permission matrix, agent
+  approval laws, run guardrails, phase-3 workflows, programmable
+  automations, account security, workflow agent, link device,
+  ambient, settings API, crew). Two existing tests updated where
+  they encoded the old bypass/default-on.
+- **SAFE-0 remaining (not in SB-01 slice).** Batch 1: workflow
+  send execution-time approval for already-armed workflows and
+  frontend ack UX for the enable toggle; disabled-means-disabled
+  for owner-authenticated run/test/playground/replay/bulk/run-now
+  paths (currently owner action = approval, public paths refuse);
+  paired-device full scope reduction beyond credential/security
+  mutations; settings PUT explicit stale-value CAS (omission is
+  fixed, explicit stale revert is not); dangerous-capability
+  default audit across the settings schema; data-home split-brain
+  and full restore quarantine (workflow version restore done;
+  backup/token/approval restore not); concurrent same-chat
+  double-spend; blind-approval surfaces (markdown phishing forms,
+  hidden link destinations). Batch 2 untouched: memory scope,
+  MCP/OpenAPI/skill untrusted definitions, egress inventory,
+  share widening, sandbox honesty.
+- **Next step.** SAFE-0 Batch 1 remainder (above), then Batch 2,
+  PRE-OWNER-GATE, and owner Windows proof. No delivery or
+  perfect claim before full testing plus owner Windows/phone
+  retest.
 - **Read next:** `AGENTS.md` (flow/rules), `HANDOVER.md`,
   `NEXT_AGENT.md`, `STEP0_TK1_DEFINITIONS.md`,
   `ARCHITECTURE.md`, `DESIGN.md`, `requirements/README.md`,
