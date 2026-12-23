@@ -28,6 +28,7 @@ to use from sync tests and from any event loop.
 from __future__ import annotations
 
 import threading
+import time as _time
 import uuid
 from dataclasses import dataclass, field
 
@@ -170,3 +171,122 @@ def acquire_or_raise(kind: str, user_id: str) -> Slot:
     if slot is None:
         raise limit_exceeded_error(kind)
     return slot
+
+
+# --- SAFE-0 Batch 1: atomic per-chat turn claim ---------------------------
+# Two concurrent sends in the SAME chat used to both run the model
+# and tools; the history-revision check only fired at persistence,
+# after the spend. One turn per (user, chat) may now hold the claim;
+# a duplicate client turn id (double-tap / retry replay of the same
+# send intent) is refused while in flight and for a short window
+# after a completed turn. A failed turn releases fully, so the
+# owner's retry with the same intent id is never blocked. Claims
+# are process-local like the generation slots above: Sangam is a
+# single-backend app (desktop/source/LAN all serve one process);
+# a second backend process on the same database is the documented
+# remainder, backstopped by the history-revision conflict check.
+
+CHAT_TURN_CLAIM_TTL_SECONDS = 2 * 60 * 60
+CHAT_TURN_COMPLETED_TTL_SECONDS = 10 * 60
+
+
+@dataclass(frozen=True)
+class ChatTurnClaim:
+    user_id: str
+    chat_key: str
+    client_turn_id: str | None
+    claim_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+
+
+class ChatTurnClaims:
+    """Atomic one-turn-per-chat claim + duplicate-intent refusal."""
+
+    def __init__(self, claim_ttl: float = CHAT_TURN_CLAIM_TTL_SECONDS,
+                 completed_ttl: float = CHAT_TURN_COMPLETED_TTL_SECONDS):
+        self._claim_ttl = claim_ttl
+        self._completed_ttl = completed_ttl
+        self._lock = threading.Lock()
+        self._active: dict[tuple[str, str], tuple[ChatTurnClaim, float]] = {}
+        self._completed: dict[tuple[str, str], float] = {}
+
+    def _prune(self, now: float) -> None:
+        self._active = {k: v for k, v in self._active.items()
+                        if now - v[1] < self._claim_ttl}
+        self._completed = {k: v for k, v in self._completed.items()
+                           if now - v < self._completed_ttl}
+
+    def try_claim(self, user_id: str, chat_id: str | None,
+                  client_turn_id: str | None) -> ChatTurnClaim | None:
+        """Claim the turn, or None when refused (duplicate/concurrent).
+
+        ``chat_id=None`` (new chat) claims only the client intent,
+        so two genuinely new chats are never blocked by each other.
+        No chat and no intent id: nothing to claim against, allowed
+        (legacy callers keep working; the generation cap still holds).
+        """
+        chat_key = chat_id or (f"new:{client_turn_id}"
+                               if client_turn_id else None)
+        if chat_key is None:
+            return ChatTurnClaim(user_id, "", client_turn_id)
+        now = _time.monotonic()
+        with self._lock:
+            self._prune(now)
+            if (user_id, chat_key) in self._active:
+                return None
+            # Same send intent already in flight under another
+            # (newly created) chat id is still a duplicate.
+            if client_turn_id and any(
+                    claim.client_turn_id == client_turn_id
+                    for (uid, _), (claim, _) in self._active.items()
+                    if uid == user_id):
+                return None
+            if client_turn_id and (user_id, client_turn_id) \
+                    in self._completed:
+                return None
+            claim = ChatTurnClaim(user_id, chat_key, client_turn_id)
+            self._active[(user_id, chat_key)] = (claim, now)
+            return claim
+
+    def release(self, claim: ChatTurnClaim | None, *,
+                completed: bool = False) -> None:
+        """Release a claim; ``completed`` remembers the intent id so
+        an immediate replay of the same send is refused, while a
+        failed turn (completed=False) frees the retry completely."""
+        if claim is None or not claim.chat_key:
+            return
+        with self._lock:
+            current = self._active.get((claim.user_id, claim.chat_key))
+            if current is None or current[0].claim_id != claim.claim_id:
+                return  # double/foreign release: no-op
+            del self._active[(claim.user_id, claim.chat_key)]
+            if completed and claim.client_turn_id:
+                self._completed[(claim.user_id,
+                                 claim.client_turn_id)] = _time.monotonic()
+
+    def reset(self) -> None:
+        """Drop all claims. Tests only."""
+        with self._lock:
+            self._active.clear()
+            self._completed.clear()
+
+
+chat_turn_claims = ChatTurnClaims()
+
+
+def try_claim_chat_turn(user_id: str, chat_id: str | None,
+                        client_turn_id: str | None) -> ChatTurnClaim | None:
+    return chat_turn_claims.try_claim(user_id, chat_id, client_turn_id)
+
+
+def release_chat_turn(claim: ChatTurnClaim | None, *,
+                      completed: bool = False) -> None:
+    chat_turn_claims.release(claim, completed=completed)
+
+
+def chat_turn_busy_error() -> HTTPException:
+    return HTTPException(
+        status_code=409,
+        detail=("Sangam is already answering in this chat, so this "
+                "message was not sent twice. Your words are kept "
+                "in the message box — wait for the reply, then "
+                "send again if you still want to."))

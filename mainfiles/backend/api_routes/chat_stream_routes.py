@@ -1435,6 +1435,23 @@ async def chat_stream(  # noqa: PLR0912
                 ChatTurnFailure.attempt_id == payload.retry_attempt_id,
             ))
 
+    # SAFE-0 Batch 1: atomic per-chat turn claim BEFORE model/tool
+    # spend (and before the clarification persist). A concurrent
+    # second send in this chat, or a replay of the same send
+    # intent, is refused plainly here — previously both ran the
+    # model/tools and only collided at persistence, after spend.
+    # Released by the clarification/guarded generators below, and
+    # on the generation-slot refusal; a completed turn remembers
+    # its intent id briefly, a failed turn frees the retry.
+    turn_claim = concurrency.try_claim_chat_turn(
+        current_user.id, payload.chat_id or chat.id,
+        payload.client_turn_id)
+    if turn_claim is None:
+        if payload.chat_id is None:
+            await db.execute(delete(Chat).where(Chat.id == chat.id))
+            await db.commit()
+        raise concurrency.chat_turn_busy_error()
+
     # --- Phase 2: Clarification gate ---
     # Ambiguous short requests are intercepted BEFORE generation: we persist the
     # user turn and return a clarification_request event with interpretation
@@ -1452,66 +1469,71 @@ async def chat_stream(  # noqa: PLR0912
             options = derive_interpretations(
                 payload.messages[-1].content, guidance,
                 history=payload.messages[:-1])
-            async with shielded_session() as clarify_db:
-                committed = False
-                try:
-                    yield sse_event(chat.id, event="chat_id")
-                    yield sse_event(json.dumps(chat.use_saved_memory), event="chat_saved_memory")
-                    if not payload.regenerate:
-                        await advance_chat_history(
-                            clarify_db, chat.id, previous_revision, payload.model, user_id=current_user.id,
+            try:
+                async with shielded_session() as clarify_db:
+                    committed = False
+                    try:
+                        yield sse_event(chat.id, event="chat_id")
+                        yield sse_event(json.dumps(chat.use_saved_memory), event="chat_saved_memory")
+                        if not payload.regenerate:
+                            await advance_chat_history(
+                                clarify_db, chat.id, previous_revision, payload.model, user_id=current_user.id,
+                            )
+                            user_message_id = uuid.uuid4().hex[:12]
+                            clarify_db.add(Message(
+                                id=user_message_id,
+                                chat_id=chat.id,
+                                role="user",
+                                content=payload.messages[-1].content,
+                                model=payload.model,
+                                file_ids=",".join(payload.file_ids) or None,
+                                media_json=user_media_json,
+                                created_at=datetime.now(UTC),
+                            ))
+                            await clarify_db.flush()
+                            history_revision = await read_chat_history_revision(clarify_db, chat.id)
+                            await clear_retried_turn(clarify_db)
+                            with CancelScope(shield=True):
+                                await clarify_db.commit()
+                                committed = True
+                            yield sse_event(user_message_id, event="user_message_id")
+                            yield sse_event(json.dumps(history_revision), event="chat_history_revision")
+                        # Lifecycle: message_start must precede any content event
+                        # (the event builder and the client controller both enforce it).
+                        yield sse_response_event(builder.message_start())
+                        ev = builder.event(
+                            ResponseEventType.CLARIFICATION_REQUEST,
+                            content="Your request could mean a few different things. Which did you mean?",
+                            metadata={"options": options},
                         )
-                        user_message_id = uuid.uuid4().hex[:12]
-                        clarify_db.add(Message(
-                            id=user_message_id,
-                            chat_id=chat.id,
-                            role="user",
-                            content=payload.messages[-1].content,
-                            model=payload.model,
-                            file_ids=",".join(payload.file_ids) or None,
-                            media_json=user_media_json,
-                            created_at=datetime.now(UTC),
-                        ))
-                        await clarify_db.flush()
-                        history_revision = await read_chat_history_revision(clarify_db, chat.id)
-                        await clear_retried_turn(clarify_db)
+                        yield sse_response_event(ev)
+                        # Terminal events: the client controller treats a canonical
+                        # stream without message_end as a transport error, so the
+                        # clarification card would be replaced by an error banner.
+                        yield sse_response_event(builder.message_end())
+                        yield sse_event("[DONE]")
+                    except (GeneratorExit, asyncio.CancelledError):
                         with CancelScope(shield=True):
-                            await clarify_db.commit()
-                            committed = True
-                        yield sse_event(user_message_id, event="user_message_id")
-                        yield sse_event(json.dumps(history_revision), event="chat_history_revision")
-                    # Lifecycle: message_start must precede any content event
-                    # (the event builder and the client controller both enforce it).
-                    yield sse_response_event(builder.message_start())
-                    ev = builder.event(
-                        ResponseEventType.CLARIFICATION_REQUEST,
-                        content="Your request could mean a few different things. Which did you mean?",
-                        metadata={"options": options},
-                    )
-                    yield sse_response_event(ev)
-                    # Terminal events: the client controller treats a canonical
-                    # stream without message_end as a transport error, so the
-                    # clarification card would be replaced by an error banner.
-                    yield sse_response_event(builder.message_end())
-                    yield sse_event("[DONE]")
-                except (GeneratorExit, asyncio.CancelledError):
-                    with CancelScope(shield=True):
+                            await clarify_db.rollback()
+                            if not payload.chat_id and not committed:
+                                await clarify_db.execute(delete(Chat).where(Chat.id == chat.id))
+                                await clarify_db.commit()
+                        return
+                    except ChatHistoryConflict as exc:
                         await clarify_db.rollback()
-                        if not payload.chat_id and not committed:
-                            await clarify_db.execute(delete(Chat).where(Chat.id == chat.id))
-                            await clarify_db.commit()
-                    return
-                except ChatHistoryConflict as exc:
-                    await clarify_db.rollback()
-                    yield sse_event(str(exc), event="chat_history_conflict")
-                    yield sse_event(str(exc), event="error")
-                except Exception as exc:  # noqa: BLE001
-                    await clarify_db.rollback()
-                    logger.warning("Clarification stream failed: %s", exc)
-                    yield sse_event("Sangam could not start that "
-                                    "question. Send your message "
-                                    "again.", event="error")
-                    return
+                        yield sse_event(str(exc), event="chat_history_conflict")
+                        yield sse_event(str(exc), event="error")
+                    except Exception as exc:  # noqa: BLE001
+                        await clarify_db.rollback()
+                        logger.warning("Clarification stream failed: %s", exc)
+                        yield sse_event("Sangam could not start that "
+                                        "question. Send your message "
+                                        "again.", event="error")
+                        return
+            finally:
+                # No model spend happened; the follow-up answer is
+                # a new send intent and must not be blocked.
+                concurrency.release_chat_turn(turn_claim)
         return StreamingResponse(clarification_generator(), media_type="text/event-stream", headers=SSE_HEADERS)
 
     is_project_chat = chat.project_id is not None
@@ -3031,17 +3053,23 @@ async def chat_stream(  # noqa: PLR0912
     # never started, so the 429 path deletes the new chat itself.
     generation_slot = concurrency.try_acquire_generation(current_user.id)
     if generation_slot is None:
+        concurrency.release_chat_turn(turn_claim)
         if payload.chat_id is None:
             await db.execute(delete(Chat).where(Chat.id == chat.id))
             await db.commit()
         raise concurrency.limit_exceeded_error("generation")
 
     async def _guarded_stream():
+        completed = False
         try:
             async for chunk in event_generator():
+                if "[DONE]" in chunk:
+                    completed = True
                 yield chunk
         finally:
             concurrency.release(generation_slot)
+            concurrency.release_chat_turn(turn_claim,
+                                          completed=completed)
 
     return StreamingResponse(_guarded_stream(), media_type="text/event-stream", headers=SSE_HEADERS)
 

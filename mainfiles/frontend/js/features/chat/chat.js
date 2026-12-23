@@ -4617,6 +4617,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       ...(resumeResponse ? { resume_prefix: resumeResponse.content } : {}),
       ...(replaceResponse ? { replace_response_id: replaceResponse.id } : {}),
       ...(retryAttemptId ? { retry_attempt_id: retryAttemptId } : {}),
+      // SAFE-0: one id per send intent; a duplicate/concurrent
+      // send in this chat is refused before model spend and the
+      // pending draft above returns the words to the box.
+      ...(pendingDraftId ? { client_turn_id: pendingDraftId } : {}),
       file_ids: fileIds,
       // P3-28 (#31 open-notebook, ADAPT): notebook source picker —
       // scope this turn's RAG to the picked notebook, minus unchecked

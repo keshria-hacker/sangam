@@ -1400,7 +1400,11 @@ async def import_agent(payload: ImportIn, request: Request,
                 tags=json.dumps(clean["tags"]),
                 suggested_prompts=json.dumps(clean["suggested_prompts"]),
                 max_steps=clean["max_steps"],
-                approval_policy=clean["approval_policy"],
+                # SAFE-0: an imported agent never revives
+                # automatic approval; owner re-chooses it here.
+                approval_policy=("default" if clean["approval_policy"]
+                                 == "automatic"
+                                 else clean["approval_policy"]),
                 cost_budget=clean["cost_budget"], mcp_enabled=False,
                 avatar_initials=clean.get("avatar_initials"),
                 avatar_color=clean.get("avatar_color"),
@@ -1594,7 +1598,10 @@ async def _restore_agent_version_locked(agent_id, version, db, current_user,
     agent.tags = json.dumps(clean["tags"])
     agent.suggested_prompts = json.dumps(clean["suggested_prompts"])
     agent.max_steps = clean["max_steps"]
-    agent.approval_policy = clean["approval_policy"]
+    # SAFE-0 restore quarantine: automatic approval does not
+    # come back with a restored version.
+    agent.approval_policy = ("default" if clean["approval_policy"]
+                             == "automatic" else clean["approval_policy"])
     agent.cost_budget = clean["cost_budget"]
     agent.avatar_initials = clean.get("avatar_initials")
     agent.avatar_color = clean.get("avatar_color")

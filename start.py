@@ -723,6 +723,9 @@ def backend_env(lan: bool = False, tls: bool = False) -> dict:
     env["SANGAM_BOUND_HOST"] = "0.0.0.0" if lan else "127.0.0.1"
     env["SANGAM_BOUND_PORT"] = str(BACKEND_PORT)
     env["SANGAM_TLS"] = "1" if tls else "0"
+    # SAFE-0 data-home: source and LAN share ONE home
+    # (<root>/mainfiles); LAN changes only the bind address.
+    env.setdefault("SANGAM_DATA_HOME", str(ROOT / "mainfiles"))
     # The address the user actually opens (the page this launcher
     # auto-opens) — the backend's startup banner prints exactly this,
     # so there is one clear address, not two ports.

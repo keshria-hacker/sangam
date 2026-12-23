@@ -1,5 +1,26 @@
 # Sangam changelog
 
+- SB-04 (SAFE-0 Batch 1 remainder): data-home / restore quarantine /
+  same-chat double-spend. One data home named by `SANGAM_DATA_HOME`
+  (source/LAN `mainfiles`, frozen desktop `SangamData`); a mode
+  switch into an empty home copies the sibling database in
+  (original untouched, authority quarantined, plain
+  `DATA_HOME_NOTICE.txt` + `/ops/resources` warning) instead of
+  opening a silent empty Sangam; both homes populated warns
+  plainly and merges nothing (merge is an owner decision). A
+  swapped/restored database is detected by identity marker,
+  snapshotted, and quarantined before serving: workflows/
+  automations off, PATs/paired devices revoked, sessions/pairings/
+  phone tokens deleted, pending approvals expired, allow_always
+  back to ask, automatic agents back to default, MCP/OpenAPI
+  servers off. Undo re-enable/edit-restore of send workflows and
+  spending automations, and agent import/version-restore/undo,
+  no longer revive send/automatic authority. Chat turns take an
+  atomic per-chat claim (plus per-send-intent id) before model/
+  tool spend; a concurrent duplicate is refused plainly (409)
+  with the draft kept, a failed turn frees its retry. Remaining
+  SAFE-0 items: see CURRENT_STATE.md. No push, no ZIP.
+
 - Packet 0 recount: 122 given entries re-audited same-rubric at freeze HEAD `84258f4a9` (`docs/planning/packet0/GIVEN_122_RECOUNT.md`/`.json`, totals by `scripts/count_given_recount.py`, `tests/test_packet0_recount.py` 6 passed): 122 = have 15, partial 84, missing 5, flagged 7, not-required 5, unverified 6; 117 unique projects; nested #97 30 skills / #98 10 repos separate. Retired 93/18 figures stay retired.
 - Packet0 requirement registry: generated
   `docs/planning/REQUIREMENT_REGISTRY.json`/`.md` (1,132 script-counted

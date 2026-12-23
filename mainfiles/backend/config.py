@@ -5,6 +5,7 @@ Everything environment-specific (API keys, database URL, upload limits)
 lives here and is loaded from a `.env` file via pydantic-settings. No other
 module should read `os.environ` directly — import `settings` from here instead.
 """
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -36,6 +37,17 @@ def clean_base_url(value: object) -> str:
 BASE_DIR = Path(__file__).resolve().parent.parent          # <root>/mainfiles
 PROJECT_ROOT = BASE_DIR.parent                              # repository root
 APP_VERSION = "1.0.0"
+
+# SAFE-0 Batch 1 (data-home): the launcher names the ONE data home
+# via SANGAM_DATA_HOME (source/LAN: <root>/mainfiles, frozen
+# desktop: <root>/SangamData). Defaults below derive from it, so
+# database and uploads can never drift to different homes. An
+# explicit DATABASE_URL/UPLOAD_DIR (env or .env) still wins.
+_env_data_home = os.environ.get("SANGAM_DATA_HOME", "").strip()
+DATA_HOME = (Path(_env_data_home).expanduser() if _env_data_home
+             else BASE_DIR)
+if not DATA_HOME.is_absolute():  # never resolve against a stray CWD
+    DATA_HOME = PROJECT_ROOT / DATA_HOME
 
 # Default workspace root is the project root (parent of backend)
 DEFAULT_WORKSPACE_ROOT = BASE_DIR
@@ -71,13 +83,13 @@ class Settings(BaseSettings):
         # and Sangam would open the wrong database or fail to start
         # (WB-STARTUP). Slashes and the drive colon stay literal.
         default=("sqlite+aiosqlite:///"
-                 + _url_quote(f"{BASE_DIR.as_posix()}/history/sangam.db",
+                 + _url_quote(f"{DATA_HOME.as_posix()}/history/sangam.db",
                               safe="/:")),
         description="Database URL — override with env var (e.g. sqlite+aiosqlite:// for in-memory testing)",
     )
 
     # --- Storage ---
-    UPLOAD_DIR: Path = BASE_DIR / "uploads"
+    UPLOAD_DIR: Path = DATA_HOME / "uploads"
     MAX_UPLOAD_SIZE_MB: int = 25
     ALLOWED_UPLOAD_EXTENSIONS: set[str] = {
         "pdf", "docx", "txt", "csv", "xlsx", "pptx", "json", "html", "xml",
