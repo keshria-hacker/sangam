@@ -1,6 +1,7 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-23 (canonical freeze + Packet0 registry). Update this file in the
+Updated 2026-12-23 (canonical freeze + Packet0 lanes + SB-01 slice,
+serially merged into development-one; no push/ZIP). Update this file in the
 same commit as any state change; every other document links here
 instead of copying batch history.
 
@@ -34,8 +35,9 @@ Programme order (definitions in
 GOV-FREEZE → SAFE-0 (Step 0 safety, Batches 1+2) →
 PRE-OWNER-GATE on the exact candidate → owner Windows proof →
 TRUST-KERNEL-1 → beginner joins / Hindi floor → full backup →
-automation trust. The registry recount runs in parallel and
-blocks only number-quoting.
+automation trust. The Packet0 recount/registry/feasibility/
+first-open lanes and the SB-01 slice are merged (below); the
+recount blocks only number-quoting, now quotable with date/HEAD.
 
 ## Counts and measured values
 
@@ -151,8 +153,8 @@ blocks only number-quoting.
   Sangam while a real SmolLM2 reply showed model activity (same temporary
   adapter as above). 76 focused tests passed including MiniLM retrieval.
   These are selected criteria, not complete story or release sign-off.
-- **SB-01 slice landed (2026-12-23, local commit on
-  `step0/sb01-kernel`, no push/ZIP).** Effect/approval kernel
+- **SB-01 slice landed (2026-12-23, merged from
+  `step0/sb01-kernel` `6da2145a2`, no push/ZIP).** Effect/approval kernel
   (`mainfiles/backend/effect_kernel.py`): never-Always floor for
   delete/publish/spend/send in `RiskPolicy.evaluate` and the chat
   gate (blanket `allow_always`/`automatic`/narrowed
@@ -208,6 +210,20 @@ blocks only number-quoting.
   [packet0/FIRSTOPEN_VERIFICATION.md](packet0/FIRSTOPEN_VERIFICATION.md).
   Windows exe/installer/Search/taskbar, live providers, Hindi mic
   and real-phone QR remain untested.
+- **Serial merge (2026-12-23).** Five lanes merged into
+  `development-one` in order recount → registry → feasibility →
+  SB-01 → first-open (merge commits on top of freeze `84258f4a9`;
+  no push/ZIP). Registry GIVEN states reconciled to the recount
+  in the merge (generator reads the recount JSON, regenerated
+  1,132 rows). Post-merge tests in an isolated scratch venv:
+  Packet0 recount 6 + registry 9 + feasibility 4 + first-open 3
+  passed; SB-01 kernel 13 passed; permission/workflow subsets
+  216 passed (permission matrix 5, agent-approval laws 4, run
+  guardrails 102, phase-3 workflows 7, programmable automations
+  13, account security 15, workflow agent 16, link device 14+10,
+  ambient 13, settings API 2, crew 15). Readme/doc pins: 8
+  passed, 4 failed — identical 4 failures reproduced at freeze
+  `84258f4a9`, so pre-existing, not merge-seam; still open.
 - **Next step.** SAFE-0 Batch 1 remainder (above), then Batch 2,
   PRE-OWNER-GATE, and owner Windows proof. No delivery or
   perfect claim before full testing plus owner Windows/phone
