@@ -114,7 +114,7 @@ def test_no_route_shadowed_in_any_lazy_order():
     )
 
     ensure_all()
-    assert len(router.routes) == 1284  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18)  # +2 P29 design-guide routes  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
+    assert len(router.routes) == 1287  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18)  # +2 P29 design-guide routes  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
     routes = [r for r in router.routes if getattr(r, "methods", None)]
     lazy_names = [name for name, _ in LAZY_ROUTE_MODULES]
 
@@ -125,7 +125,7 @@ def test_no_route_shadowed_in_any_lazy_order():
     eager = [r for r in routes if module_of(r) not in lazy_names]
     by_module = {name: [r for r in routes if module_of(r) == name]
                  for name in lazy_names}
-    assert sum(len(v) for v in by_module.values()) == 1250  # FIX5 seam: shared-agent card to public_router  # P36-PERF +14 shared  # P35-PERF +46 shared  # P34-PERF +50 shared  # P33-PERF +23 shared  # P32-PERF +63 shared  # P31-PERF +111 shared (121 with public)  # Q3-PERF +61 (notebooks 28 + agents 33)  # P30-PERF (791+64)  # P51B86-G re-pin: eager 55->33 moved lazy, +2 paths; 0 dup/shadow probed
+    assert sum(len(v) for v in by_module.values()) == 1253  # FIX5 seam: shared-agent card to public_router  # P36-PERF +14 shared  # P35-PERF +46 shared  # P34-PERF +50 shared  # P33-PERF +23 shared  # P32-PERF +63 shared  # P31-PERF +111 shared (121 with public)  # Q3-PERF +61 (notebooks 28 + agents 33)  # P30-PERF (791+64)  # P51B86-G re-pin: eager 55->33 moved lazy, +2 paths; 0 dup/shadow probed
     for order in (dependency_order(lazy_names),
                       dependency_order(
                           list(reversed(lazy_names)))):  # P34-PERF dependency pairs
@@ -147,7 +147,7 @@ def test_new_lazy_tables_registered_at_import():
     from backend.main import app
 
     spec = app.openapi()
-    assert len(spec["paths"]) == 2376  # +4 P29 design-guide paths
+    assert len(spec["paths"]) == 2382  # +4 P29 design-guide paths
     for path in ("/api/email/accounts", "/api/calendar/events",
                  "/api/projects/{project_id}/specs",
                  "/api/teams/{team_id}/board", "/api/research/jobs",

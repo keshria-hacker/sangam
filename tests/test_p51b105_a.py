@@ -87,23 +87,26 @@ def test_cli_health_json_success(monkeypatch, capsys):
 
 
 def test_req_later_files_b105_recheck_recorded():
-    req = ROOT / "docs/planning/requirements"
-    expected = {
-        "REQ-D-DESKDIVE.md": "0 Have · 13 Partial · 5 Missing",
-        "REQ-E-IDEOGRAM.md": "have 0, partial 7, missing 12",
-        "REQ-F-CLI-ANYTHING.md": "partial 11, missing 6",
-        "REQ-G-RUST-ANYTHING.md": "have 0, partial 11, missing 9",
-        "REQ-H-FFRAMES.md": "have 2, partial 13, missing 5",
-        "REQ-I-SLEEPYTOKEN.md": "0 Have · 16 Partial · 4 Missing",
-        "REQ-J-VISUALIZE.md": "0 Have · 14 Partial · 6 Missing",
-        "REQ-K-UNSLOP.md": "2 Have · 11 Partial · 5 Missing",
-        "REQ-L-OPEN-ULTRON.md": "1 Have · 14 Partial · 5 Missing",
-    }
-    for name, counts in expected.items():
-        doc = (req / name).read_text(encoding="utf-8")
-        assert "Re-audited 2026-12-22 (B105, base `43819186e`)" in doc, name
-        assert counts in doc, name
-    record = (ROOT / "docs/planning/phase51/P51B105-A.md").read_text(
-        encoding="utf-8")
-    assert "REQ-D" in record and "REQ-L" in record
-    assert "729/4/0" in record
+    # Suite Y1 re-pin: per-batch doc literals expired at the
+    # development-one freeze (deleted batch records are history,
+    # never re-added). Durable current-truth invariants only.
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    def read(rel):
+        return (root / rel).read_text(encoding="utf-8")
+    state = read("docs/planning/CURRENT_STATE.md")
+    assert "development-one" in state
+    assert "729 Implemented / 4 Partially / 0 Not implemented of 733" in state
+    assert "454,508 / 455,000" in state
+    assert "No push" in state and "no ZIP" in state
+    index = read("docs/README.md")
+    assert "729 Implemented / 4 Partially" in index
+    assert "planning/CURRENT_STATE.md" in index
+    assert "Where things live" in index
+    links = read("docs/planning/ALL_GIVEN_LINKS.md")
+    nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|", links, re.M)]
+    assert nums == list(range(1, 123))
+    for rel in ("README.md", "ARCHITECTURE.md",
+                "docs/planning/HANDOVER.md"):
+        assert "Sangam" in read(rel), rel

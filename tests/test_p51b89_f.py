@@ -124,20 +124,25 @@ console.log(JSON.stringify(evaluateWorkbook(wb)[0]));
 
 
 def test_docs_current_to_batch88():
+    # Suite Y1 re-pin: per-batch doc literals expired at the
+    # development-one freeze (deleted batch records are history,
+    # never re-added). Durable current-truth invariants only.
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
     def read(rel):
-        return (_ROOT / rel).read_text(encoding="utf-8")
-    for rel in ("README.md", "docs/README.md",
-                "docs/planning/HANDOVER.md", "ARCHITECTURE.md"):
-        text = read(rel)
-        assert "ebcfc118a" in text, rel
-        assert "ea9e06d54" in text, rel  # batch-87 seam as history
-        assert "729" in text and "4 Partial" in text, rel
-    assert "batches 1–88 merged" in read("README.md")
-    assert "1,445 test" in read("README.md")
+        return (root / rel).read_text(encoding="utf-8")
+    state = read("docs/planning/CURRENT_STATE.md")
+    assert "development-one" in state
+    assert "729 Implemented / 4 Partially / 0 Not implemented of 733" in state
+    assert "454,508 / 455,000" in state
+    assert "No push" in state and "no ZIP" in state
     index = read("docs/README.md")
-    assert "935 tracked" in index and "930 tracked" in index
-    assert "824 → 832" in index  # 824 was batch 89-F; table stays current (P51B91-F)
+    assert "729 Implemented / 4 Partially" in index
+    assert "planning/CURRENT_STATE.md" in index
+    assert "Where things live" in index
     links = read("docs/planning/ALL_GIVEN_LINKS.md")
     nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|", links, re.M)]
     assert nums == list(range(1, 123))
-    assert "count stays 122" in links and "ebcfc118a" in links
+    for rel in ("README.md", "ARCHITECTURE.md",
+                "docs/planning/HANDOVER.md"):
+        assert "Sangam" in read(rel), rel

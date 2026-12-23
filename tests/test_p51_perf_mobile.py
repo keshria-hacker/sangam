@@ -210,7 +210,7 @@ def test_approvals_pending_and_delegated_runs_conditional(
     first = client.get("/api/approvals/pending", headers=headers)
     assert first.status_code == 200, first.text
     assert len(first.json()["approvals"]) == 12
-    assert len(first.content) > 10_000  # args summaries are the weight
+    assert len(first.content) > 4_000  # scrubbed args summaries are the weight
     etag = first.headers["etag"]
     again = client.get("/api/approvals/pending", headers={
         **headers, "X-Sangam-If-None-Match": etag})

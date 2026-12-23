@@ -30,6 +30,12 @@ if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
 
+
+def _ack(definition):
+    from backend.effect_kernel import workflow_effect_binding
+    from backend.workflows import _expanded
+    return workflow_effect_binding(_expanded(definition)).binding_hash
+
 def _run(coro):
     return asyncio.run(coro)
 
@@ -253,16 +259,16 @@ def test_workflow_step_runs_saved_workflow_owner_scoped(
                             trigger="manual", enabled=True))
             await db.commit()
             ok = await execute_definition(
-                parent_def, {"name": "Sam"}, db=db, user_id="user-sub")
+                parent_def, {"name": "Sam"}, db=db, user_id="user-sub", effect_ack_hash=_ack(parent_def))
             # Another account's workflow is not reachable by id.
             foreign = await execute_definition(
-                parent_def, {"name": "Sam"}, db=db, user_id="user-other")
+                parent_def, {"name": "Sam"}, db=db, user_id="user-other", effect_ack_hash=_ack(parent_def))
             # A disabled workflow stays off even when wired as a step.
             child = await db.get(Workflow, "wf-child")
             child.enabled = False
             await db.commit()
             disabled = await execute_definition(
-                parent_def, {"name": "Sam"}, db=db, user_id="user-sub")
+                parent_def, {"name": "Sam"}, db=db, user_id="user-sub", effect_ack_hash=_ack(parent_def))
             return ok, foreign, disabled
 
     (outputs, results, error), (_, f_results, f_error), \
@@ -272,9 +278,9 @@ def test_workflow_step_runs_saved_workflow_owner_scoped(
     assert outputs["sub"]["workflow"] == "Greeter"
     assert outputs["sub"]["steps"] == {"greet": "succeeded"}
     assert f_results["sub"]["status"] == "failed"
-    assert "not found" in (f_error or "")
+    assert "could not be found" in (f_error or "")
     assert d_results["sub"]["status"] == "failed"
-    assert "disabled" in (d_error or "")
+    assert "switched off" in (d_error or "")
 
 
 def test_workflow_step_cycle_and_child_failure_are_honest(
@@ -301,17 +307,19 @@ def test_workflow_step_cycle_and_child_failure_are_honest(
             await db.flush()
             wf_a = Workflow(id="wf-a", user_id="user-cyc", name="A",
                             definition_json=json.dumps(_def("wf-b")),
-                            trigger="manual", enabled=True)
+                            trigger="manual", enabled=True, effect_ack_hash=_ack(_def("wf-b")))
             db.add(wf_a)
             db.add(Workflow(id="wf-b", user_id="user-cyc", name="B",
                             definition_json=json.dumps(_def("wf-a")),
-                            trigger="manual", enabled=True))
+                            trigger="manual", enabled=True,
+                            effect_ack_hash=_ack(_def("wf-a"))))
             db.add(Workflow(id="wf-fail", user_id="user-cyc", name="Failer",
                             definition_json=json.dumps(failing_def),
                             trigger="manual", enabled=True))
             wf_c = Workflow(id="wf-c", user_id="user-cyc", name="C",
                             definition_json=json.dumps(_def("wf-fail")),
-                            trigger="manual", enabled=True)
+                            trigger="manual", enabled=True,
+                            effect_ack_hash=_ack(_def("wf-fail")))
             db.add(wf_c)
             await db.commit()
             cycle_run = await run_workflow_row(wf_a, db, {})

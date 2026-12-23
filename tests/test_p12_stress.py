@@ -501,5 +501,5 @@ def test_package_import_notebook_drops_are_reported(tmp_path, monkeypatch):
     payload = resp.json()
     assert payload["created"][0]["notes"] == 200
     reasons = " ".join(s["reason"] for s in payload["skipped"])
-    assert "6 note(s)" in reasons
-    assert "1 source(s)" in reasons
+    assert "6 notes could not be imported" in reasons
+    assert "1 source could not be imported" in reasons

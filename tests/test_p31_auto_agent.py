@@ -89,7 +89,7 @@ def _auth(client, username="p31user"):
 
 def _make_workflow(client, headers, definition, name="Flow"):
     resp = client.post("/api/workflows", headers=headers,
-                       json={"name": name, "definition": definition})
+                       json={"name": name, "definition": definition, "enabled": True})
     assert resp.status_code in (200, 201), resp.text
     return resp.json()["id"]
 
@@ -98,7 +98,7 @@ def _make_workflow_with_token(client, headers, definition, name="Flow"):
     """FIX4-SEC: the stored webhook_token is a hash now; the raw
     token exists only in the create response (shown once)."""
     resp = client.post("/api/workflows", headers=headers,
-                       json={"name": name, "definition": definition})
+                       json={"name": name, "definition": definition, "enabled": True})
     assert resp.status_code in (200, 201), resp.text
     body = resp.json()
     return body["id"], body["webhook_token"]

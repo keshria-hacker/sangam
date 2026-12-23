@@ -86,7 +86,7 @@ def test_timeout_kills_whole_process_group(tmp_path):
     child.write_text(
         "import subprocess, sys, time\n"
         f"subprocess.Popen([sys.executable, '-c', {grandchild!r}])\n"
-        "time.sleep(30)\n")
+        "time.sleep(30)\n", encoding="utf-8")
     result = run_capped_sync(
         [sys.executable, str(child)], timeout=0.5)
     assert result.timed_out is True
@@ -127,8 +127,8 @@ def test_env_parity_across_surfaces(tmp_path):
         assert not is_secret_file_path(name), name
         assert not is_secret_name(name), name
     # Workspace preview/write/run agree with read_file now.
-    (tmp_path / ".envrc").write_text(f"export K={SECRET}")
-    (tmp_path / ".env.example").write_text("K=")
+    (tmp_path / ".envrc").write_text(f"export K={SECRET}", encoding="utf-8")
+    (tmp_path / ".env.example").write_text("K=", encoding="utf-8")
     with pytest.raises(WorkspaceError):
         file_preview(tmp_path, ".envrc")
     assert file_preview(tmp_path, ".env.example")["content"] == "K="
@@ -144,7 +144,7 @@ def test_run_file_plain_warning_and_bounds(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", SECRET)
     (tmp_path / "hello.py").write_text(
         "import os; print(os.environ.get('OPENAI_API_KEY'))\n"
-        "print('x' * 100000)\n")
+        "print('x' * 100000)\n", encoding="utf-8")
     result = run_workspace_file(tmp_path, "hello.py")
     assert result["sandboxed"] is False
     assert result["warning"] == RUN_FILE_WARNING
@@ -168,12 +168,12 @@ def test_git_config_write_denied_everywhere(tmp_path, monkeypatch):
         "write_file", {"path": "src/config.py"}, {}) is None
     # Handler-level deny (whatever spelling/symlink led here).
     (tmp_path / ".git").mkdir()
-    (tmp_path / ".git" / "config").write_text("[core]\n")
+    (tmp_path / ".git" / "config").write_text("[core]\n", encoding="utf-8")
     monkeypatch.setattr(builtin, "_get_workspace_root", lambda: tmp_path)
     result = asyncio.run(builtin.write_file_handler(
         ".git/config", "[core]\n\tfsmonitor = evil\n"))
     assert "error" in result and ".git/config" in result["error"]
-    assert "fsmonitor" not in (tmp_path / ".git" / "config").read_text()
+    assert "fsmonitor" not in (tmp_path / ".git" / "config").read_text(encoding="utf-8")
     result = asyncio.run(builtin.edit_file_handler(
         ".git/config", "[core]", "[core]\n\tfsmonitor = evil"))
     assert "error" in result
@@ -236,13 +236,13 @@ def test_lsp_containment_symlink_and_secret(tmp_path):
     from backend.code_workspace import WorkspaceError
 
     outside = tmp_path.parent / f"outside-{tmp_path.name}.py"
-    outside.write_text("def secret_symbol():\n    pass\n")
+    outside.write_text("def secret_symbol():\n    pass\n", encoding="utf-8")
     try:
         (tmp_path / "linked.py").symlink_to(outside)
     except OSError:
         pytest.skip("symlinks unavailable")
     (tmp_path / "main.py").write_text(
-        "def main():\n    return secret_symbol()\n")
+        "def main():\n    return secret_symbol()\n", encoding="utf-8")
     found = code_lsp.definitions(tmp_path, "main.py", 1, 12)
     assert found["definitions"] == [], (
         "symlinked file outside the workspace was scanned")

@@ -114,7 +114,7 @@ def test_manifest_applies_to_resolves(manifests):
     selected by a style.css rule; param: names are consumed by the
     renderers (native renderDiagram + Mermaid flowchart config).
     """
-    css = STYLE_CSS.read_text(encoding="utf-8")
+    css = STYLE_CSS.read_text(encoding="utf-8") + (ROOT / "mainfiles/frontend/css/surfaces.css").read_text(encoding="utf-8")  # Suite Y1: rules moved to deferred sheet
     artifact_js = ARTIFACT_PREVIEW_JS.read_text(encoding="utf-8")
     markdown_js = MARKDOWN_JS.read_text(encoding="utf-8")
     tweaks_js = TWEAKS_JS.read_text(encoding="utf-8")
@@ -123,7 +123,7 @@ def test_manifest_applies_to_resolves(manifests):
             target = tweak["applies_to"]
             if target.startswith("css:"):
                 name = target[4:]
-                assert f"var({name})" in css, f"{target} is not consumed by style.css"
+                assert f"var({name})" in css or f"var({name}," in css, f"{target} is not consumed by style.css"
             elif target.startswith("attr:"):
                 name = target[5:]
                 assert f"[{name}]" in css, f"{target} is not selected by style.css"

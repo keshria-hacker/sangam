@@ -14,7 +14,7 @@ Non-vacuity throughout:
 * restart actually creates a NEW run row (new id, old row untouched,
   worker reruns counter incremented, previous result kept).
 
-Also verifies D-P331-1: the guardrails slice (per-agent token caps,
+Also verifies D-P331-1: the guardrails slice (per-agent overall word limits,
 circuit breaker, permission inbox) is already built by P3-3 — these
 tests assert its behaviour exists and is NOT re-implemented here.
 """
@@ -200,18 +200,18 @@ def test_guardrails_slice_already_built_by_p3_3():
     breaker = CircuitBreaker(max_tokens=100, max_cost_usd=1.0)
     for _ in range(4):
         assert breaker.record_tool_call("search", {"q": "x"}) is None
-    assert "Loop detected" in (breaker.record_tool_call("search", {"q": "x"}) or "")
+    assert "kept repeating the same step" in (breaker.record_tool_call("search", {"q": "x"}) or "")
     # Error storm trips at 5 consecutive errors; a success resets it.
     breaker2 = CircuitBreaker()
     for _ in range(4):
         assert breaker2.record_error() is None
-    assert "Error storm" in (breaker2.record_error() or "")
+    assert "stopped after 5 failures in a row" in (breaker2.record_error() or "")
     breaker2.record_success()
     assert breaker2.record_error() is None
     # Token / spend ceilings trip; unknown cost never trips on cost.
     assert breaker.check_budgets(99, None) is None
-    assert "Token cap" in (breaker.check_budgets(100, None) or "")
-    assert "Spend cap" in (breaker.check_budgets(10, 1.5) or "")
+    assert "word limit" in (breaker.check_budgets(100, None) or "")
+    assert "spending limit" in (breaker.check_budgets(10, 1.5) or "")
     assert breaker.check_budgets(10, None) is None
     # The budget table + helpers and the permission-inbox row exist.
     assert RunBudget.__tablename__ == "run_budgets"
@@ -245,7 +245,7 @@ async def test_guardrails_budget_refuses_over_cap(tmp_path, monkeypatch):
     async with AsyncSessionLocal() as db:
         verdict = await check_budget(db, uid, "global", None)
     assert verdict.allowed is False
-    assert "token cap" in verdict.reason
+    assert "overall word limit" in verdict.reason
 
 
 # ---------------------------------------------------------------------------

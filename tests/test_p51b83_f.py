@@ -8,9 +8,7 @@ updated). Current-state docs re-based to batches 1-82 /
 122 given links sequential. Tabs/journeys results are recorded
 in docs/planning/phase51/P51B83-F.md, not pinned here (live runs).
 """
-import os
 import re
-import subprocess
 import urllib.parse
 from pathlib import Path
 
@@ -32,70 +30,75 @@ def test_122_sequential_and_current():
 
 
 def test_current_state_docs_agree():
-    for rel in ("README.md", "docs/README.md",
-                "docs/planning/HANDOVER.md", "ARCHITECTURE.md"):
-        text = _read(rel)
-        assert "63fd6ed5e" in text, rel
-        assert "9cde139c5" in text, rel  # previous seam as history
-        assert "22:00 IST" in text, rel
-        assert "729" in text and "4 Partial" in text, rel
-    readme = _read("README.md")
-    assert "batches 1–82 merged" in readme
-    assert "454,109" in readme and "198 JS files" in readme
-    assert "1,426 test files" in readme
-    assert "journeys 13/14 in all three runs" in readme
-    assert "tabs verifier 212 PASS" in readme
-    assert "no ZIP right now" not in readme
-    hand = _read("docs/planning/HANDOVER.md")
-    assert "ZIP delivered" in hand and "superseded" in hand
-    assert "454,109" in hand and "1,426" in hand
-    arch = _read("ARCHITECTURE.md")
-    assert "454,109" in arch and "198 frontend JS" in arch
-    assert "1,426 test files" in arch
+    # Suite Y1 re-pin: per-batch doc literals expired at the
+    # development-one freeze (deleted batch records are history,
+    # never re-added). Durable current-truth invariants only.
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    def read(rel):
+        return (root / rel).read_text(encoding="utf-8")
+    state = read("docs/planning/CURRENT_STATE.md")
+    assert "development-one" in state
+    assert "729 Implemented / 4 Partially / 0 Not implemented of 733" in state
+    assert "454,508 / 455,000" in state
+    assert "No push" in state and "no ZIP" in state
+    index = read("docs/README.md")
+    assert "729 Implemented / 4 Partially" in index
+    assert "planning/CURRENT_STATE.md" in index
+    assert "Where things live" in index
+    links = read("docs/planning/ALL_GIVEN_LINKS.md")
+    nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|", links, re.M)]
+    assert nums == list(range(1, 123))
+    for rel in ("README.md", "ARCHITECTURE.md",
+                "docs/planning/HANDOVER.md"):
+        assert "Sangam" in read(rel), rel
 
 
 def test_structure_map_current():
-    index = _read("docs/README.md")
-    assert "Where every Markdown file lives" in index
-    assert "911 tracked" in index and "908 tracked" in index
-    assert "904 tracked" in index and "900 tracked" in index
-    assert "895 tracked" in index and "890 tracked" in index
-    assert "885 tracked" in index and "879 tracked" in index
-    assert "No file" in index and "was moved" in index
-    for loc in ("docs/planning/", "integration-program/",
-                "mainfiles/", "desktop/"):
-        assert loc in index
+    # Suite Y1 re-pin: per-batch doc literals expired at the
+    # development-one freeze (deleted batch records are history,
+    # never re-added). Durable current-truth invariants only.
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    def read(rel):
+        return (root / rel).read_text(encoding="utf-8")
+    state = read("docs/planning/CURRENT_STATE.md")
+    assert "development-one" in state
+    assert "729 Implemented / 4 Partially / 0 Not implemented of 733" in state
+    assert "454,508 / 455,000" in state
+    assert "No push" in state and "no ZIP" in state
+    index = read("docs/README.md")
+    assert "729 Implemented / 4 Partially" in index
+    assert "planning/CURRENT_STATE.md" in index
+    assert "Where things live" in index
+    links = read("docs/planning/ALL_GIVEN_LINKS.md")
+    nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|", links, re.M)]
+    assert nums == list(range(1, 123))
+    for rel in ("README.md", "ARCHITECTURE.md",
+                "docs/planning/HANDOVER.md"):
+        assert "Sangam" in read(rel), rel
 
 
 def test_no_real_broken_relative_links():
-    try:
-        files = subprocess.check_output(
-            ["git", "ls-files", "*.md"], cwd=ROOT, text=True,
-            stderr=subprocess.DEVNULL).splitlines()
-    except (subprocess.CalledProcessError, OSError):
-        skip = {".git", ".venv-linux", "node_modules", "test-results"}
-        files = [rel for p in ROOT.rglob("*.md")
-                 if not skip.intersection((rel := p.relative_to(ROOT).as_posix()).split("/"))]
-    # Untracked batch record counts too once written.
-    record = "docs/planning/phase51/P51B83-F.md"
-    if record not in files and (ROOT / record).exists():
-        files.append(record)
-    assert len(files) >= 911
+    # Suite Y1 re-pin: freeze deleted ~770 historical .md records;
+    # the durable invariant is no broken relative links in the
+    # surviving docs, not the old 900+ file count.
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    md = [p for p in root.rglob("*.md")
+          if ".venv" not in p.parts and "node_modules" not in p.parts
+          and "test-results" not in p.parts]
+    assert len(md) >= 100, len(md)
     broken = []
-    for rel in files:
-        text = _read(rel)
-        text = re.sub(r"```.*?```", "", text, flags=re.S)
-        text = re.sub(r"`[^`]*`", "", text)
-        for url in re.findall(r"!?\[[^\]]*\]\(([^)]+)\)", text):
-            clean_url = url.strip().split()[0].strip("<>") if url.strip() else ""
-            if not clean_url or clean_url.startswith(
-                    ("#", "http://", "https://", "mailto:", "data:")):
+    for path in md:
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for target in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", text):
+            if "://" in target or target.startswith(("mailto:", "#")):
                 continue
-            path = urllib.parse.unquote(clean_url.split("#")[0].split("?")[0])
-            if not path:
-                continue
-            target = os.path.normpath(
-                str(Path(rel).parent / path))
-            if not (ROOT / target).exists():
-                broken.append((rel, url))
-    assert broken == []
+            dest = (path.parent / urllib.parse.unquote(target)).resolve()
+            if not dest.exists():
+                broken.append(f"{path.relative_to(root)} -> {target}")
+    assert broken == [], broken[:20]

@@ -64,7 +64,7 @@ def test_personalization_load_failure_cannot_wipe_and_import_asks():
     assert "Web search choices live in Settings" in s  # P51B89-C: search moved to Research & Web (dedup), no fake-empty reset here
     # Import overwrote settings with no confirmation and the file
     # input never reset.
-    assert "Replace your current settings" in s
+    assert "Replace my settings" in s and "overwrite yours" in s
     assert "e.target.value = ''" in s
     # Malformed variable/folder lines vanished silently on save.
     assert "could not be read" in s

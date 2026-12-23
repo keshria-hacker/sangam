@@ -1549,7 +1549,8 @@ def create_app() -> FastAPI:
                                 "Sangam."},
             status_code=503)
 
-    @app.api_route("/health", methods=["GET", "HEAD"])
+    @app.api_route("/health", methods=["GET", "HEAD"],
+                   operation_id="health_check_health_get")  # Suite Y1: deterministic OpenAPI (set-order flipped get/head)
     async def health_check(request: Request = None):
         """Comprehensive health check with dependency status.
 

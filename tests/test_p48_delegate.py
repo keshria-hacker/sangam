@@ -385,12 +385,12 @@ def test_failed_delegation_tells_needs_you(tmp_path, monkeypatch):
 
     client, headers, owner = _setup(tmp_path, monkeypatch, "p48e.db")
     _make_agent(client, headers)
-    _fake_agent(monkeypatch, error="model exploded")
+    _fake_agent(monkeypatch, error="something went wrong in Sangam")
     out = _run_as(owner, delegate_to_agent_handler(
         agent="Researcher", task="boom"))
     assert out["delegation"]["status"] == "error"
     assert out["delegation"]["result"] is None
-    assert "model exploded" in out["delegation"]["error"]
+    assert "something went wrong in Sangam" in out["delegation"]["error"]
     import time
 
     tellings = []

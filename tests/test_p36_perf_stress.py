@@ -113,8 +113,8 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
     from backend.skills.api_skills import router as skills_router
 
     ensure_all()
-    assert len(router.routes) == 1284  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18)  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
-    assert len(public_router.routes) == 18  # FIX5-SEC shared-agent card
+    assert len(router.routes) == 1287  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18)  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
+    assert len(public_router.routes) == 20  # FIX5-SEC shared-agent card
     assert len(skills_router.routes) == 45
     lazy_names = [name for name, _ in LAZY_ROUTE_MODULES]
 
@@ -141,7 +141,7 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
             served += [(mount, r) for r in eager] + [
                 (mount, r) for name in order
                 for r in by_module[name]]
-        assert len(served) == 1367  # SWARM-B re-pin actual on base, len(served)
+        assert len(served) == 1372  # SWARM-B re-pin actual on base, len(served)
         for mount, route in served:
             concrete = re.sub(r"\{[^}:]+:path\}", "a/b", route.path)
             concrete = re.sub(r"\{[^}]+\}", "sample", concrete)
@@ -164,7 +164,7 @@ def test_openapi_and_tables_unchanged():
     from backend.main import app
 
     spec = app.openapi()
-    assert len(spec["paths"]) == 2376  # P51B86-G re-pin: eager 55->33 moved lazy, +2 paths; 0 dup/shadow probed
+    assert len(spec["paths"]) == 2382  # P51B86-G re-pin: eager 55->33 moved lazy, +2 paths; 0 dup/shadow probed
     for path in ("/api/media/upload", "/api/media/{media_id}",
                  "/api/media/import", "/api/media-jobs",
                  "/api/media-jobs/{job_id}/cancel",
@@ -260,8 +260,8 @@ from backend import api
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app  # noqa: F401
-assert len(router.routes) == 1284  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18), len(router.routes)
-assert len(public_router.routes) == 18  # FIX5-SEC shared-agent card, len(public_router.routes)
+assert len(router.routes) == 1287  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18), len(router.routes)
+assert len(public_router.routes) == 20  # FIX5-SEC shared-agent card, len(public_router.routes)
 assert len(Base.metadata.tables) == 188
 assert "create_media_job" in vars(api)
 assert "get_media" in vars(api)
@@ -314,25 +314,25 @@ def test_media_job_bounds_reject_unbounded_inputs():
                   for i in range(50)]))
     # The text cap bypassed through chapters.
     rejects(MediaJobIn(kind="audiobook", chapters=[
-        {"title": "Big", "text": "x" * 200_001}]), "chapter text")
+        {"title": "Big", "text": "x" * 200_001}]), "chapters together are too long")
     rejects(MediaJobIn(kind="audiobook", chapters=[
-        {"title": "t", "text": "x"}] * 201), "chapters")
+        {"title": "t", "text": "x"}] * 201), "too many chapters")
     rejects(MediaJobIn(kind="audiobook", chapters=[
-        {"title": "t", "text": 123}]), "as text")
-    rejects(MediaJobIn(kind="motion", steps=[{}] * 201), "steps")
+        {"title": "t", "text": 123}]), "written as text")
+    rejects(MediaJobIn(kind="motion", steps=[{}] * 201), "too many steps")
     rejects(MediaJobIn(kind="tts", text="x",
                        pipeline={"stages": [{"name": "a",
                                              "action": "tts",
                                              "input": {
                                                  "blob": "x" * 200_001}}]}),
-            "pipeline")
+            "too large")
     rejects(MediaJobIn(kind="image", prompt="x",
-                       budget_cap_usd=float("nan")), "budget_cap_usd")
+                       budget_cap_usd=float("nan")), "spending limit")
     rejects(MediaJobIn(kind="image", prompt="x",
-                       budget_cap_usd=-1), "budget_cap_usd")
+                       budget_cap_usd=-1), "spending limit")
     rejects(MediaJobIn(kind="tts", text="x", voice="v" * 201),
-            "voice")
-    rejects(MediaJobIn(kind="k" * 33), "kind")
+            "too long")
+    rejects(MediaJobIn(kind="k" * 33), "too long")
 
 
 def test_cancel_loses_to_approve_without_clobbering():

@@ -74,7 +74,7 @@ def test_send_honest_empty_state_stays_clickable():
     assert "btn.dataset.empty = String(empty);" in CHAT
     assert "type something first" in CHAT
     assert '.send-btn[data-empty="true"]' in CSS
-    assert "Quiet Send clicked" in CHAT
+    assert "Send message — type something first" in CHAT
 
 def test_placeholder_and_send_key_hint_are_live():
     assert "syncComposerPrefs" in CHAT

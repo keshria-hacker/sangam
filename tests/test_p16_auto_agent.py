@@ -133,8 +133,8 @@ def test_background_executor_corrupt_state_fails_run_honestly(
     for run_id, (status, error) in out.items():
         assert status == "failed", (run_id, status, error)
         assert error, run_id
-    assert "corrupt" in out["run-corrupt-def"][1].lower()
-    assert "corrupt" in out["run-corrupt-ckpt"][1].lower()
+    assert "could not be read" in out["run-corrupt-def"][1].lower()
+    assert "could not be read" in out["run-corrupt-ckpt"][1].lower()
 
 
 # ---------------------------------------------------------------------------

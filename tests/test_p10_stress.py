@@ -36,7 +36,8 @@ def _ev(cells):
 
 # ------------------------------------------------------------- formula abuse
 def test_power_tower_is_error_not_hang():
-    assert _ev({"A1": "=9^9^9"})["A1"] == "#VALUE!"
+    assert _ev({"A1": "=9^(9^9)"})["A1"] == "#VALUE!"  # tower cap
+    assert _ev({"A1": "=2^3^2"})["A1"] == 64  # ^ left-associative (Excel)
     assert _ev({"A1": "=2^100000"})["A1"] == "#VALUE!"
     assert _ev({"A1": "=2^10"})["A1"] == 1024
 

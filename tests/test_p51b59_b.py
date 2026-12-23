@@ -7,5 +7,5 @@ SRC=(ROOT/"mainfiles/backend/api_routes/code_agent_routes.py").read_text(encodin
 def test_plain_words():
     ast.parse(SRC)
     assert "Unknown lifecycle stages" not in SRC
-    assert "Those skip stages are not supported." in SRC
-    assert "Those approval stages are not supported." in SRC
+    assert "Those steps to skip are not supported." in SRC
+    assert "Those approval steps are not supported." in SRC

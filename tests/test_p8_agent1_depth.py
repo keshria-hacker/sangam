@@ -48,8 +48,9 @@ def test_pure_helpers():
         validate_bundle,
     )
 
+    # SB-08: web_search egress is ask-tier now, so read-only strips it too.
     assert effective_tools("read_only",
-                           ["web_search", "write_file", "run_bash"]) == ["web_search"]
+                           ["read_file", "web_search", "write_file", "run_bash"]) == ["read_file"]
     assert effective_tools("default", ["write_file"]) == ["write_file"]
     block, applied, missing = skill_context(["debugging", "no-such-skill"])
     assert applied == ["debugging"] and missing == ["no-such-skill"]

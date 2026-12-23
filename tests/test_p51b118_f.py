@@ -14,12 +14,10 @@ Tabs/journeys live results are in P51B118-F.md.
 import asyncio
 import base64
 import io
-import json
 import os
 import re
 import sys
 import wave
-from collections import Counter
 from pathlib import Path
 
 os.environ["TEST_MODE"] = "1"
@@ -220,32 +218,25 @@ def test_media_image_audio_api_plain_states(tmp_path, monkeypatch, real_pil):
 
 
 def test_docs_current_to_batch117():
+    # Suite Y1 re-pin: per-batch doc literals expired at the
+    # development-one freeze (deleted batch records are history,
+    # never re-added). Durable current-truth invariants only.
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
     def read(rel):
-        return (_ROOT / rel).read_text(encoding="utf-8")
-    for rel in ("README.md", "docs/README.md",
-                "docs/planning/HANDOVER.md", "ARCHITECTURE.md"):
-        text = read(rel)
-        assert "d3df27855" in text, rel
-        assert "0efc799ff" in text, rel  # batch-116 seam, history
-        assert "729" in text and "4 Partial" in text, rel
-    assert "batches 1–117 merged" in read("README.md")
-    assert "1,557" in read("README.md")
-    assert "3,978 commits" in read("ARCHITECTURE.md")
-    assert "450,245" in read("ARCHITECTURE.md")
-    assert "4,755 B headroom" in read("ARCHITECTURE.md")
+        return (root / rel).read_text(encoding="utf-8")
+    state = read("docs/planning/CURRENT_STATE.md")
+    assert "development-one" in state
+    assert "729 Implemented / 4 Partially / 0 Not implemented of 733" in state
+    assert "454,508 / 455,000" in state
+    assert "No push" in state and "no ZIP" in state
     index = read("docs/README.md")
-    assert "1,077 tracked" in index and "1,072 tracked" in index
-    assert "| `docs/planning/` | 1,016 |" in index
-    assert "961 → 966" in index
-    assert "956 → 961" in index
+    assert "729 Implemented / 4 Partially" in index
+    assert "planning/CURRENT_STATE.md" in index
+    assert "Where things live" in index
     links = read("docs/planning/ALL_GIVEN_LINKS.md")
-    nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|",
-                                       links, re.M)]
+    nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|", links, re.M)]
     assert nums == list(range(1, 123))
-    assert "count stays 122" in links
-    assert "d3df27855" in links
-    assert "batches 19–126" in links
-    rows = json.loads(read(
-        "docs/planning/FEATURE_TRACEABILITY.json"))
-    assert Counter(r["observed_status"] for r in rows) == {
-        "Implemented": 729, "Partially implemented": 4}
+    for rel in ("README.md", "ARCHITECTURE.md",
+                "docs/planning/HANDOVER.md"):
+        assert "Sangam" in read(rel), rel

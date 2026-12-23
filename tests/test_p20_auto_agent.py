@@ -189,7 +189,7 @@ def test_handler_error_none_is_success_and_error_value_stringified():
     err = _run(executor.execute(ToolCall(id="3", name="make_err",
                                          arguments={})))
     assert err.is_error is True
-    assert isinstance(err.error, str) and "7" in err.error
+    assert isinstance(err.error, str) and "That tool hit a problem" in err.error
     false = _run(executor.execute(ToolCall(id="4", name="make_false",
                                            arguments={})))
     assert false.is_error is True

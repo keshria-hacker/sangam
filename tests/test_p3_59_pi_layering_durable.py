@@ -362,7 +362,7 @@ def test_requirements_pins_exact_or_bounded():
             ranged.append(name)
             continue
         raise AssertionError(f"unpinned requirement: {line!r}")
-    assert ranged == ["chromadb"], f"range-pinned deps changed: {ranged}"
+    assert ranged == ["chromadb", "tokenizers"], f"range-pinned deps changed: {ranged}"
 
 
 # ---------------------------------------------------------------------------

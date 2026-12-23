@@ -12,7 +12,7 @@ tests/e2e/probe_p5_a_interface.py for the rendered proof):
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8") + (ROOT / "mainfiles/frontend/css/surfaces.css").read_text(encoding="utf-8")  # Suite Y1: rules moved to deferred sheet
 LIBRARY = (ROOT / "mainfiles/frontend/js/features/library/library.js").read_text(encoding="utf-8")
 VOICE = (ROOT / "mainfiles/frontend/js/features/voice/voice.js").read_text(encoding="utf-8")
 CODE_AGENT = (ROOT / "mainfiles/frontend/js/features/code-agent/code-agent.js").read_text(encoding="utf-8")

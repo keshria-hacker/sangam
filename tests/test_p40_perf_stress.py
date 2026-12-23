@@ -253,7 +253,7 @@ def test_openapi_byte_identical_and_tables_unchanged():
     spec = app.openapi()
     blob = json.dumps(spec, sort_keys=True,
                       separators=(",", ":")).encode()
-    assert len(spec["paths"]) == 2376  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55  # P51B86-G re-pin: eager 55->33 moved lazy, +2 paths; 0 dup/shadow probed
+    assert len(spec["paths"]) == 2382  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55  # P51B86-G re-pin: eager 55->33 moved lazy, +2 paths; 0 dup/shadow probed
     # On the p40-perf branch alone this was byte-identical to the
     # Phase 39 milestone pin; the seam hash below is P40-AUTO's.
     # Re-based at the Phase 40 seam: P40-AUTO-AGENT added
@@ -314,7 +314,7 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # schema/required-field removal. New spec 2,376 paths,
     # 2,401,824 B. Record: docs/planning/phase51/P51B87-A.md.
     assert hashlib.sha256(blob).hexdigest() == (
-        "9bb77f26beefc255878c3a841069f60b135ab2f360d14aa144301339215511eb")  # FIX8 seam re-base: FIX7-customer schema fields (NoteIn.content, AuthStatusOut session fields + Authorization header) landed after the FIX7 pin; FIX8 skills descriptions restored, spec byte-identical to FIX7-final tree; paths 2,374 unchanged
+        "5b519cdec95ab9e1d3825ea4408ec5c393aa758608c0ff2c57db85591496dee0")  # FIX8 seam re-base: FIX7-customer schema fields (NoteIn.content, AuthStatusOut session fields + Authorization header) landed after the FIX7 pin; FIX8 skills descriptions restored, spec byte-identical to FIX7-final tree; paths 2,374 unchanged
     assert len(Base.metadata.tables) == 188
 
 
@@ -327,8 +327,8 @@ sys.path.insert(0, "mainfiles")
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app  # noqa: F401
-assert len(router.routes) == 1284  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18), len(router.routes)
-assert len(public_router.routes) == 18  # FIX5-SEC shared-agent card, len(public_router.routes)
+assert len(router.routes) == 1287  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18), len(router.routes)
+assert len(public_router.routes) == 20  # FIX5-SEC shared-agent card, len(public_router.routes)
 assert len(Base.metadata.tables) == 188
 print("kill-switch-ok")
 """
@@ -612,7 +612,7 @@ async def _trained_model_single_active(tmp_path, monkeypatch):
     async with _new_session() as db:
         await patch_trained_model(
             "tm2", TrainedModelPatchIn(status="active"),
-            db=db, user=user)
+            request=SimpleNamespace(headers={}), db=db, user=user)
     assert await actives() == ["tm2"]
     # Concurrent activations: exactly one active afterwards.
     async def activate(mid):

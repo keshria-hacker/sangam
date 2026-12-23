@@ -354,7 +354,7 @@ def test_app_mode_and_partial_rerun_api(client):
         "edges": [{"from": "greet", "to": "shout"}],
     }
     r = test_client.post("/api/workflows", headers=h,
-                         json={"name": "Greeter", "definition": definition})
+                         json={"name": "Greeter", "definition": definition, "enabled": True})
     assert r.status_code == 201, r.text
     wf_id = r.json()["id"]
     r = test_client.get(f"/api/workflows/{wf_id}/app", headers=h)

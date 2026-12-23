@@ -189,7 +189,7 @@ def test_research_plan_decide_owner_scope_and_honest_errors(
         {"step_id": f"step-{i + 1}", "skipped": True}
         for i in range(steps)]}, headers=owner)
     assert resp.status_code == 422, resp.text
-    assert "every step" in resp.json()["detail"]
+    assert "Every step is skipped" in resp.json()["detail"]
 
 
 def test_research_plan_reject_blocks_run_until_reannotated(

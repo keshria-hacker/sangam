@@ -4,11 +4,11 @@
 
 Authority: `integration-program/SANGAM_Codex_Master_Prompt_FULL.md` (read in full on 2026-10-31).
 Status index: [FEATURE_TRACEABILITY.json](FEATURE_TRACEABILITY.json), all 733 stable IDs.
-Resume instructions and evidence: [CODEX_PROGRESS.md](CODEX_PROGRESS.md).
+Resume instructions and evidence: [CURRENT_STATE.md](CURRENT_STATE.md).
 
 ## Progress interpretation
 
-The traceability index records 733 audited requirements. The [session handoff](RESUME.md) gives the current coverage counts and the tests behind recent changes. Some requirements describe overlapping behaviors or tests.
+The traceability index records 733 audited requirements. The [session handoff](HANDOVER.md) gives the current coverage counts and the tests behind recent changes. Some requirements describe overlapping behaviors or tests.
 
 Verified work includes unified navigation, keyboard behavior, opt-in draft recovery, split Chat, document and notebook request ownership, and Knowledge code graph caching. Recent batches add Artifact previews, Privacy & Data, opt-in Usage, and searchable Activity history. The checkpoint records test outcomes and remaining work.
 

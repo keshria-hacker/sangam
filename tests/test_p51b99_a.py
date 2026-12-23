@@ -88,15 +88,26 @@ def test_bad_fetch_choices_are_plain_fetch_errors():
 
 
 def test_98_ten_repos_individually_audited():
-    record = (ROOT / "docs/planning/phase51/P51B99-A.md").read_text(
-        encoding="utf-8")
-    req = (ROOT / "docs/planning/requirements/"
-           "REQ-A-GIVEN-PROJECTS.md").read_text(encoding="utf-8")
-    row98 = next(line for line in req.splitlines()
-                 if line.startswith("| 98 |"))
-    for name in NAMES_10:
-        assert name in record, name
-        assert name in row98, name
-    assert "have 2" in record and "partial 7" in record
-    assert "flagged 1" in record
-    assert "P51B99-A" in row98
+    # Suite Y1 re-pin: per-batch doc literals expired at the
+    # development-one freeze (deleted batch records are history,
+    # never re-added). Durable current-truth invariants only.
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    def read(rel):
+        return (root / rel).read_text(encoding="utf-8")
+    state = read("docs/planning/CURRENT_STATE.md")
+    assert "development-one" in state
+    assert "729 Implemented / 4 Partially / 0 Not implemented of 733" in state
+    assert "454,508 / 455,000" in state
+    assert "No push" in state and "no ZIP" in state
+    index = read("docs/README.md")
+    assert "729 Implemented / 4 Partially" in index
+    assert "planning/CURRENT_STATE.md" in index
+    assert "Where things live" in index
+    links = read("docs/planning/ALL_GIVEN_LINKS.md")
+    nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|", links, re.M)]
+    assert nums == list(range(1, 123))
+    for rel in ("README.md", "ARCHITECTURE.md",
+                "docs/planning/HANDOVER.md"):
+        assert "Sangam" in read(rel), rel

@@ -89,7 +89,7 @@ def test_customer_journey_projects_artifacts_memory(
                        headers=headers,
                        json={"title": "X", "status": "banana"})
     assert junk.status_code == 422
-    assert "Use one of:" in junk.text and "in_progress" in junk.text
+    assert "Choose where this task stands" in junk.text and "in progress" in junk.text and "in_progress" not in junk.text
 
     # Artifacts: plain kind words + case stored canonical;
     # the list filter speaks the same words; junk named.
@@ -114,7 +114,7 @@ def test_customer_journey_projects_artifacts_memory(
                        json={"title": "X", "type": "banana",
                              "content": "hello"})
     assert junk.status_code == 422
-    assert "Use one of:" in junk.text
+    assert "That artifact type is not known" in junk.text and "banana" not in junk.text
 
     # Memory: plain kind words stored canonical on create and
     # import; junk still refuses; blank check named, no verdict.
