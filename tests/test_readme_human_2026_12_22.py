@@ -1,5 +1,7 @@
 """README/docs are short, human-readable, depth behind links."""
-import pathlib, re
+import pathlib
+import re
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 def _links(text, base):

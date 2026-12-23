@@ -5,6 +5,7 @@ untouched, devotional secondary) + four ready theme presets pairing
 each picture with calm colours. Pins every id list in sync.
 """
 from pathlib import Path
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 NEW = ["scene-monsoon-courtyard", "scene-river-sunrise",
@@ -36,6 +37,6 @@ def test_default_and_heart_unchanged():
 
 def test_theme_presets_pair_pictures():
     text = _read(FE/"js/features/settings/theme_tokens.js")
-    for preset, art_id in zip(PRESETS, NEW):
+    for preset, art_id in zip(PRESETS, NEW, strict=False):
         assert f"id: '{preset}'" in text
         assert f"chatBackground: '{art_id}'" in text

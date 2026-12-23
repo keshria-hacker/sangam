@@ -2,9 +2,11 @@
 on first open (probed). Calm defaults; normal state unchanged."""
 import sys
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"desktop"))
 import shell  # noqa: E402
+
 SCR=[(0,0,1920,1080)]
 def test_garbage_state_cannot_break_first_open():
     for st in ({"width":"wide","height":800,"x":None,"y":None},

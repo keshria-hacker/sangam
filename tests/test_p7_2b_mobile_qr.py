@@ -35,7 +35,7 @@ def client(tmp_path, monkeypatch):
     # unchanged: pairing start still refuses 409 when only virtual
     # adapters exist (probe_fix21_e2e J11); these tests exercise
     # the request/approve/claim lifecycle behind a real Wi-Fi IP.
-    import backend.api_routes.devices_routes as devices_routes
+    from backend.api_routes import devices_routes
     monkeypatch.setattr(devices_routes, "lan_ipv4_addresses",
                         lambda: ["192.168.1.10"])
     monkeypatch.setattr(devices_routes, "lan_only_virtual",

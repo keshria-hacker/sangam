@@ -66,8 +66,7 @@ def test_dictation_survives_pause_and_silence_settles():
 
 
 def test_analyze_indian_amounts_and_dates():
-    from backend.data_analysis import (apply_ops, compute_stats, parse_csv,
-                                       recommend_chart)
+    from backend.data_analysis import apply_ops, compute_stats, parse_csv, recommend_chart
 
     d = parse_csv("item,amount\nA,1.5 lakh\nB,2 crore\nC,Rs. 500\nD,500/-\n")
     assert d.column_kind("amount") == "numeric"
@@ -95,8 +94,7 @@ def test_analyze_indian_amounts_and_dates():
 
 
 def test_run_shadowed_builtin_names_are_variables():
-    from backend.programmatic_tools import (plain_code_run_problem,
-                                            run_programmatic, validate_code)
+    from backend.programmatic_tools import plain_code_run_problem, run_programmatic, validate_code
 
     for code in ("input = 'hello'\nprint(input)",
                  "open = 'x'\nprint(open)",
@@ -116,8 +114,7 @@ def test_run_shadowed_builtin_names_are_variables():
 
 def test_edit_branch_keeps_prompt_exact_and_order(tmp_path, monkeypatch):
     from backend.config import settings
-    from backend.database import (Base, get_engine,
-                                  reset_engine_for_testing)
+    from backend.database import Base, get_engine, reset_engine_for_testing
     from backend.main import create_app
     from fastapi.testclient import TestClient
 

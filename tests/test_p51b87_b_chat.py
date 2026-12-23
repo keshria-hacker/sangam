@@ -146,7 +146,7 @@ def test_js_continue_join_matches_backend():
               + json.dumps(cases)
               + ".map(c => joinContinuation(c[0], c[1]))))")
     out = subprocess.run([node, "-e", script], capture_output=True,
-                         text=True, timeout=30)
+                         text=True, timeout=30, check=False)
     assert out.returncode == 0, out.stderr
     assert json.loads(out.stdout) == [
         join_continuation(a, b) for a, b in cases]

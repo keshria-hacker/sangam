@@ -41,8 +41,7 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 
 def _sheet(cells, ref):
-    from backend.spreadsheet import (
-        evaluate_workbook, normalize_workbook)
+    from backend.spreadsheet import evaluate_workbook, normalize_workbook
 
     wb = normalize_workbook({"sangam_sheet": 1, "active": 0,
                              "sheets": [{"name": "Sheet1",
@@ -91,8 +90,7 @@ def test_sheet_value_reads_indian_money_text():
 
 
 def test_instant_school_maths_hindi_twins():
-    from backend.instant_commands import (
-        parse_instant_command as p)
+    from backend.instant_commands import parse_instant_command as p
 
     for ask, answer in (
             ("16 ka vargmul kitna", "4"),
@@ -147,9 +145,7 @@ def test_automation_natural_day_trigger():
 
 def test_customer_journey_plain_states(tmp_path, monkeypatch):
     from backend.config import settings
-    from backend.database import (
-        Base, _register_models, get_engine,
-        reset_engine_for_testing)
+    from backend.database import Base, _register_models, get_engine, reset_engine_for_testing
     from backend.main import create_app
     from fastapi.testclient import TestClient
 

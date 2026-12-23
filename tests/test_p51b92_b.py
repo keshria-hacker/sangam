@@ -23,6 +23,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mainfiles"))
 
 from backend.instant_commands import (  # noqa: E402
     parse_instant_command as p,
+)
+from backend.instant_commands import (
     run_instant_command,
 )
 from backend.voice.dictation_cleanup import clean_dictation  # noqa: E402
@@ -113,7 +115,7 @@ console.log(JSON.stringify(cases.map(
   (c) => cleanBrowserDictation(c))));
 """
     out = subprocess.run(["node", "-e", script], cwd=_ROOT,
-                         capture_output=True, text=True, timeout=30)
+                         capture_output=True, text=True, timeout=30, check=False)
     assert out.returncode == 0, out.stderr
     assert json.loads(out.stdout.strip().splitlines()[-1]) == [
         "2000+500", "5000-2000", "250000+10", "1500+200",

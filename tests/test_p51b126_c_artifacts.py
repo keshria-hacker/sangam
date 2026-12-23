@@ -10,7 +10,7 @@ and the 70%-panel code toolbar were clean.
 """
 from pathlib import Path
 
-from tests.workspace_browser import shell, mount
+from tests.workspace_browser import mount, shell
 
 ROOT = Path(__file__).resolve().parents[1]
 TABS = (ROOT / "mainfiles/frontend/js/features/tabs/tabs.js").read_text(

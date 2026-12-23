@@ -86,9 +86,7 @@ def test_excel_quoted_sheet_export_spellings():
 
 
 def test_quoted_sheet_ods_xlsx_round_trip():
-    from backend.spreadsheet import (evaluate_workbook,
-                                     export_ods, export_xlsx,
-                                     import_sheet_file)
+    from backend.spreadsheet import evaluate_workbook, export_ods, export_xlsx, import_sheet_file
     assert evaluate_workbook(_wb())[0] == _EXPECTED
     ods = import_sheet_file("s.ods", export_ods(_wb())[0])
     assert evaluate_workbook(ods)[0] == _EXPECTED
@@ -100,8 +98,7 @@ def test_quoted_sheet_ods_xlsx_round_trip():
 
 def test_ods_address_quoted_sheet_round_trip():
     # Print ranges / charts / database ranges share this path.
-    from backend.spreadsheet import (_ods_range_address,
-                                     _parse_ods_range)
+    from backend.spreadsheet import _ods_range_address, _parse_ods_range
     addr = _ods_range_address("O'Brien", "A1", "C3")
     assert addr == "'O''Brien'.A1:'O''Brien'.C3"
     assert _parse_ods_range(addr) == ("O'Brien", "A1", "C3")
@@ -127,7 +124,7 @@ console.log(JSON.stringify(evaluateWorkbook(wb)[0]));
 """
     out = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        cwd=_ROOT, capture_output=True, text=True, timeout=30)
+        cwd=_ROOT, capture_output=True, text=True, timeout=30, check=False)
     assert out.returncode == 0, out.stderr
     vals = json.loads(out.stdout.strip().splitlines()[0])
     assert vals == {"D1": 7, "D2": 10, "D3": 11, "D4": 13}

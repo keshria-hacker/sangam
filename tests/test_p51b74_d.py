@@ -2,9 +2,12 @@
 garbage _unique_tmp target raised (all probed). Normal unchanged."""
 import sys
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"desktop"))
 import shell  # noqa: E402
+
+
 def test_garbage_cannot_crash(tmp_path):
     class Bad:
         def get(self,k): raise RuntimeError("x")

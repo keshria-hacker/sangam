@@ -49,7 +49,7 @@ def test_thinking_where_local_providers_never_online(monkeypatch):
             local=False, api_base="https://api.example.com/v1"),
     }
     monkeypatch.setattr(routes.llm.registry, "get_config",
-                        lambda pid: configs.get(pid))
+                        configs.get)
     assert routes.thinking_where("custom-local") == "on this computer"
     assert routes.thinking_where("custom-remote") == "online"
     # The stream step uses the helper, not an ollama-only check.

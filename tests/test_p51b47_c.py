@@ -2,6 +2,7 @@
 data-tweaks-applied without them made declarations invalid.
 Fallbacks = manifest defaults (1 / 1200px / 1)."""
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 def test_fallbacks():
     css=(ROOT/"mainfiles/frontend/css/surfaces.css").read_text(encoding="utf-8")

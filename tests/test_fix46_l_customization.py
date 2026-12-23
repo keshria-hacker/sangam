@@ -1,7 +1,11 @@
 """FIX46-L full customization: one design home, whole-look saved
 themes/presets, true reset, calm accents, OLED saved-theme fix."""
-import json, re, subprocess, sys
+import json
+import re
+import subprocess
+import sys
 from pathlib import Path
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "mainfiles"))
 from backend.schema_migration import validate_saved_themes, validate_setting_value  # noqa: E402
@@ -15,7 +19,8 @@ def _lum(hexv):
     rgb=[c/12.92 if c<=0.03928 else ((c+0.055)/1.055)**2.4 for c in rgb]
     return 0.2126*rgb[0]+0.7152*rgb[1]+0.0722*rgb[2]
 def _ratio(a,b):
-    la,lb=_lum(a),_lum(b); return (max(la,lb)+0.05)/(min(la,lb)+0.05)
+    la,lb=_lum(a),_lum(b)
+    return (max(la,lb)+0.05)/(min(la,lb)+0.05)
 
 def test_design_home_groups_every_part():
     assert "Design your Sangam" in TT
@@ -78,7 +83,7 @@ def test_saved_theme_whole_look_and_oled():
             f"const v=validateSavedThemes({{version:1,themes:[{json.dumps(base)}]}});"
             "console.log(JSON.stringify(v.ok));")
     out=subprocess.run(["node","--input-type=module","-e",script],cwd=ROOT,
-                       capture_output=True,text=True,timeout=30)
+                       capture_output=True,text=True,timeout=30, check=False)
     assert out.stdout.strip()=="true", out.stderr
     # capture/apply/duplicate/export carry look
     assert TT.count("look: Object.fromEntries(LOOK_KEYS")>=3

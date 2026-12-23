@@ -90,9 +90,7 @@ def test_natural_triggers_schedule_plainly():
 
 def test_customer_journey_deeper_plain_states(tmp_path, monkeypatch):
     from backend.config import settings
-    from backend.database import (
-        Base, _register_models, get_engine,
-        reset_engine_for_testing)
+    from backend.database import Base, _register_models, get_engine, reset_engine_for_testing
     from backend.main import create_app
     from fastapi.testclient import TestClient
 

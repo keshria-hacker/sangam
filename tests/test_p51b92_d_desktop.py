@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "mainfiles"))
 
 from backend import python_child  # noqa: E402
+
 from desktop import shell  # noqa: E402
 
 
@@ -71,7 +72,7 @@ def test_no_raw_sys_executable_spawns_left():
 def _entry(*argv):
     return subprocess.run(
         [sys.executable, str(ROOT / "desktop" / "sangam_desktop.py"),
-         *argv], capture_output=True, text=True, timeout=60)
+         *argv], capture_output=True, text=True, timeout=60, check=False)
 
 
 def test_run_script_child_real(tmp_path):

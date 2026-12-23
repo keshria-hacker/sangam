@@ -172,9 +172,8 @@ def test_pat_code_graph_reads_cached_only(monkeypatch):
     from types import SimpleNamespace
 
     import pytest
-    from fastapi import HTTPException
-
     from backend.api_routes import code_graph_routes as cg
+    from fastapi import HTTPException
 
     built = []
 

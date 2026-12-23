@@ -35,7 +35,6 @@ Probed defects (probe before the fix):
 import contextlib
 import importlib.util
 import io
-import os
 import socket
 import subprocess
 import sys

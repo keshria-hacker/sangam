@@ -23,6 +23,7 @@ from backend.providers import (
     _event_data,
     _event_text,
 )
+
 from desktop.shell import backend_ready
 
 

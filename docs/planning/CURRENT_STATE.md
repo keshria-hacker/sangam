@@ -93,9 +93,26 @@ suite sections X/Y owed, §4 frozen proof owed at that time
 
 ## Exact next step
 
-1. Dedicated lint lane next: `test_lint_tests_zero` remains
-   red honestly — ruff 988 errors over `tests/` (112 in
-   a-m scope, 876 outside). Fix for real; do not weaken it.
+1. Lint lane done (`packet0/lint-zero` from `36225a78b`,
+   awaiting merge): `ruff check tests/` 988 → 0 and
+   `test_lint_tests_zero` passes, test not weakened.
+   777 errors fixed in code (import order/multiple imports,
+   unused imports, explicit `check=False`/`strict=False`,
+   percent-format JS harnesses rewritten as concatenation,
+   one-line statements split, pathlib, loop-variable
+   shadowing, blind-exception and other small fixes; one
+   targeted `noqa: PLW1641` for an intentionally garbage
+   `__eq__` double). The remaining 211 are covered by three
+   justified `tests/**` per-file-ignores in `pyproject.toml`:
+   ARG002 (37) + ARG005 (169) — test doubles and
+   monkeypatched lambdas must keep production parameter
+   names for keyword calls, same rationale as the global
+   ARG001 and providers ARG002 ignores; PLR0917 (5) — same
+   test-helper rationale as the existing PLR0913 ignore.
+   Spot sections passed isolated (lint gate, JS harness
+   parity, desktop/chat/dictation doubles); a few stale
+   docs-pin and behaviour-drift failures seen in spot runs
+   are pre-existing at `36225a78b`, not lint changes.
 2. On the exact current `development-one` HEAD, run the §8
    full suite (unit + white-box + black-box + usability +
    cosmetic + end-to-end; checklist
@@ -177,10 +194,10 @@ full backup, automation trust.
   to current truth, safety floor/born-off/plain-message
   drift, 3 genuine bugs:
   summary truncation, resume-fit message, missing
-  Alembic revision `sb08share1a2`). Sole remaining, still
-  red: `test_lint_tests_zero` — ruff 988 errors over
-  tests/ (112 a-m, 876 outside); dedicated lint lane next.
-  Suite Y ledger still owed.
+  Alembic revision `sb08share1a2`). Sole remaining was
+  `test_lint_tests_zero` (ruff 988 over tests/); the lint
+  lane (`packet0/lint-zero`, awaiting merge) drives it to
+  0 — see Exact next step 1. Suite Y ledger still owed.
 
 ## How to test
 

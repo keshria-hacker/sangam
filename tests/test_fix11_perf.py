@@ -122,7 +122,7 @@ def test_team_monitor_batches_queries_and_catalogue(tmp_path, monkeypatch):
     """One 50-run scan, one override read, one catalogue build for
     the whole 5 s poll — not one of each per specialist."""
     _setup_db(tmp_path, monkeypatch)
-    import backend.llm as llm
+    from backend import llm
     from backend.database import AsyncSessionLocal
     from backend.models import AgentRun
     from backend.team_mailbox import monitor_rows_for_team
@@ -178,7 +178,7 @@ def test_crew_monitor_batches_and_revalidates(tmp_path, monkeypatch):
     endpoint answers 304 on an unchanged re-poll."""
     client = _api_client(tmp_path, monkeypatch)
     headers = _auth(client)
-    import backend.llm as llm
+    from backend import llm
     from backend.crew_models import CrewRun
     from backend.database import AsyncSessionLocal
     from backend.models import AgentRun
@@ -275,7 +275,7 @@ def test_media_job_sync_work_runs_off_event_loop(tmp_path, monkeypatch):
     assert _media_status("mj-pipe")[0] == "succeeded"
     assert seen["stage"] != main_ident
 
-    import backend.voice as voice
+    from backend import voice
     from backend.api_routes import media_routes
 
     def fake_synth(text, voice_id):
@@ -427,8 +427,7 @@ def test_data_analysis_lists_do_not_load_heavy_columns(
 def test_entity_linking_and_read_are_batched(tmp_path, monkeypatch):
     _setup_db(tmp_path, monkeypatch)
     from backend.database import AsyncSessionLocal
-    from backend.memory.entities import (
-        entities_for_memory, link_memory_entities)
+    from backend.memory.entities import entities_for_memory, link_memory_entities
     from backend.memory.graph import MemoryEntity
 
     names = [f"Person {chr(65 + i)}x" for i in range(10)]
@@ -461,9 +460,8 @@ def test_entity_linking_and_read_are_batched(tmp_path, monkeypatch):
 def test_caldav_sync_batches_linked_event_reads(tmp_path, monkeypatch):
     _setup_db(tmp_path, monkeypatch)
     import httpx
-    from backend.caldav_sync import CalDavAccount, CalDavLink, sync_account
+    from backend.caldav_sync import CalDavAccount, CalDavLink, _ics_hash, sync_account
     from backend.calendar_events import CalendarEvent, export_ics
-    from backend.caldav_sync import _ics_hash
     from backend.database import AsyncSessionLocal
     from backend.security import encrypt_field
 

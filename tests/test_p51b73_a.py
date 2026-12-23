@@ -1,7 +1,9 @@
 """P51B73-A: stretched variants stayed words (probed). Bare stays
 words. Backend + browser mirror; mirror syntax/bytes checked."""
-import os, sys
+import os
+import sys
 from pathlib import Path
+
 os.environ["TEST_MODE"]="1"
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"mainfiles"))

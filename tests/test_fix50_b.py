@@ -148,8 +148,7 @@ def test_analyze_and_instant_twins50():
 # ------------------------------------------------------------- length
 
 def test_length_detectors50():
-    from backend.providers.ollama import (
-        is_code_ask, is_long_form_ask)
+    from backend.providers.ollama import is_code_ask, is_long_form_ask
 
     for text in ("nibandh batao", "patra likho",
                  "timetable banao", "chart banao planets ka",
@@ -185,8 +184,7 @@ def test_length_detectors50():
 
 def test_finish_and_continuation50():
     from backend.continuation import join_continuation
-    from backend.response_events import (
-        FinishReason, normalize_finish_reason)
+    from backend.response_events import FinishReason, normalize_finish_reason
 
     for raw in ("max_output_tokens_reached",
                 "output_tokens_exceeded", "token_budget",
@@ -246,8 +244,11 @@ def test_finish_and_continuation50():
 
 def test_code_run_pure_imports50():
     from backend.programmatic_tools import (
-        ProgrammaticError, plain_code_run_problem,
-        run_programmatic, validate_code)
+        ProgrammaticError,
+        plain_code_run_problem,
+        run_programmatic,
+        validate_code,
+    )
 
     programs = {
         "tomllib": "import tomllib\n"
@@ -398,31 +399,21 @@ def test_bash_credential_fetch50():
 
 def test_wrong_shape_plain_42250():
     from backend.api_routes.chat_depth_routes import FollowUpsIn
-    from backend.api_routes.chat_perfection_routes import (
-        FavouriteIn, LockIn)
-    from backend.api_routes.chats_routes import (
-        ChatArchiveIn, MessageLabelsIn)
-    from backend.api_routes.code_agent_routes import (
-        ChatAgentIn, CodeAgentIn)
+    from backend.api_routes.chat_perfection_routes import FavouriteIn, LockIn
+    from backend.api_routes.chats_routes import ChatArchiveIn, MessageLabelsIn
+    from backend.api_routes.code_agent_routes import ChatAgentIn, CodeAgentIn
     from backend.api_routes.compare_routes import CompareIn
     from backend.api_routes.conn2_routes import SeedIn
-    from backend.api_routes.deep_routes import (
-        CreatorDraftIn, HiveMessageIn)
-    from backend.api_routes.distribution_routes import (
-        PackageExportIn)
+    from backend.api_routes.deep_routes import CreatorDraftIn, HiveMessageIn
+    from backend.api_routes.distribution_routes import PackageExportIn
     from backend.api_routes.everyday_routes import PasswordIn
     from backend.api_routes.ledger_routes import PreflightIn
-    from backend.api_routes.preferences_routes import (
-        AutoTitleTagsIn)
-    from backend.api_routes.projects_routes import (
-        ProjectArchiveIn,
-        ProjectMembershipIn)
+    from backend.api_routes.preferences_routes import AutoTitleTagsIn
+    from backend.api_routes.projects_routes import ProjectArchiveIn, ProjectMembershipIn
     from backend.api_routes.runs_routes import VerifyIn
     from backend.api_routes.security_routes import BrowserIn
-    from backend.api_routes.team_pipeline_routes import (
-        PipelineRunIn)
-    from backend.schemas import (
-        ChatStreamRequest, ProviderKeyPatchIn)
+    from backend.api_routes.team_pipeline_routes import PipelineRunIn
+    from backend.schemas import ChatStreamRequest, ProviderKeyPatchIn
     from pydantic import ValidationError
 
     for bad in ("yes", "true", 1):

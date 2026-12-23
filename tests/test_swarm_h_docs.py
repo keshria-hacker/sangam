@@ -60,10 +60,10 @@ def test_traceability_counts_match_docs():
 def test_key_relative_links_resolve():
     for name, path in DOCS.items():
         for url in re.findall(r"\[[^\]]*\]\(([^)]+)\)", _text(name)):
-            url = url.strip().strip("<>").split()[0]
-            if url.startswith(("http", "mailto:", "#")):
+            clean_url = url.strip().strip("<>").split()[0]
+            if clean_url.startswith(("http", "mailto:", "#")):
                 continue
-            target = url.split("#")[0]
+            target = clean_url.split("#")[0]
             if target:
                 assert (path.parent / target).exists(), (name, url)
 

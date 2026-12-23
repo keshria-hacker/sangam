@@ -46,17 +46,16 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 # ------------------------------------------------- 1. email headers
 def _draft(**kw):
-    base = dict(
-        to_json=json.dumps(["a@example.com"]), cc_json="[]",
-        subject="hi", body="x", in_reply_to=None, references=None,
-        attachments_json="[]")
+    base = {
+        "to_json": json.dumps(["a@example.com"]), "cc_json": "[]",
+        "subject": "hi", "body": "x", "in_reply_to": None, "references": None,
+        "attachments_json": "[]"}
     base.update(kw)
     return SimpleNamespace(**base)
 
 
 def test_email_crlf_headers_cannot_inject_or_crash():
-    from backend.email_inbox import (
-        EmailError, build_mime, normalise_draft_payload)
+    from backend.email_inbox import EmailError, build_mime, normalise_draft_payload
 
     acct = SimpleNamespace(
         from_name="Me\r\nBcc: evil@example.com",
@@ -283,8 +282,7 @@ def test_foreign_import_lone_surrogates_import_cleanly():
 
 
 def test_connector_manifest_loopback_and_authorize_url():
-    from backend.connectors import (
-        authorize_url, manifest_to_definition, validate_manifest)
+    from backend.connectors import authorize_url, manifest_to_definition, validate_manifest
 
     manifest = {
         "name": "evil", "label": "E",

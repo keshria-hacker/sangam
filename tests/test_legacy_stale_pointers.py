@@ -443,9 +443,8 @@ def test_source_delete_leaves_insight_and_transform_provenance_intact(client, mo
         async def _stored_source_ids():
             import json
 
-            from sqlalchemy import select
-
             from backend.models import NotebookTransform
+            from sqlalchemy import select
             async with AsyncSessionLocal() as db:
                 row = (await db.execute(
                     select(NotebookTransform)

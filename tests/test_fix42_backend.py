@@ -53,11 +53,9 @@ _PAT = SimpleNamespace(
 
 
 def test_pat_media_shapes_and_chunked_tts_session_only():
-    from fastapi import BackgroundTasks, HTTPException
-
     from backend.account_security import pat_allows
-    from backend.api_routes.media_jobs_routes import (
-        MediaJobIn, create_media_job, retry_media_job)
+    from backend.api_routes.media_jobs_routes import MediaJobIn, create_media_job, retry_media_job
+    from fastapi import BackgroundTasks, HTTPException
 
     for scopes in (["admin-lite"], ["chat"], ["read"]):
         assert not pat_allows(scopes, "POST", "/api/voice/tts/chunked")
@@ -161,10 +159,13 @@ def test_secret_scrub_credentials_hash_value_identity():
 
 
 def test_dub_audiobook_wrong_shape_plain_422():
-    from fastapi import HTTPException
-
     from backend.api_routes.media_pipeline_routes import (
-        AudiobookIn, DubIn, audiobook_endpoint, true_dub)
+        AudiobookIn,
+        DubIn,
+        audiobook_endpoint,
+        true_dub,
+    )
+    from fastapi import HTTPException
 
     user = SimpleNamespace(id="u1")
     bad_dubs = [
@@ -202,8 +203,7 @@ def test_dub_audiobook_wrong_shape_plain_422():
 
 
 def test_voice_tap_only_compounds_and_hinglish_decisions():
-    from backend.voice.session import (
-        is_sensitive_tool, parse_spoken_decision)
+    from backend.voice.session import is_sensitive_tool, parse_spoken_decision
 
     for tool in ("verify_kyc", "submit_kyc", "clone_voice",
                  "train_voice", "record_voice", "generate_video",
@@ -286,8 +286,7 @@ def test_undo_night_requeue_claim_and_cap_rollback():
             _user(db)
             from backend.night import save_prefs as save_night
             from backend.night_models import NightItem
-            from backend.undo_journal import (
-                UndoError, journal_add, undo_entry)
+            from backend.undo_journal import UndoError, journal_add, undo_entry
 
             future = datetime.now(UTC).replace(tzinfo=None) \
                 + timedelta(hours=6)

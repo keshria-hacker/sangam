@@ -108,8 +108,7 @@ _EXPECTED = {"A1": 1, "B1": 2, "A2": 3, "B2": 4,
 
 
 def test_implicit_intersection_calculates():
-    from backend.spreadsheet import (evaluate_workbook,
-                                     normalize_workbook)
+    from backend.spreadsheet import evaluate_workbook, normalize_workbook
     assert evaluate_workbook(_wb())[0] == _EXPECTED
     # Two-dimensional pick needs row and column both
     # inside (LibreOffice-verified on Data!A1:B3).
@@ -177,8 +176,8 @@ def test_implicit_spellings_both_ways():
 
 
 def test_excel_style_xlsx_import():
-    from backend.spreadsheet import (evaluate_workbook,
-                                     import_sheet_file)
+    from backend.spreadsheet import evaluate_workbook, import_sheet_file
+
     # An XLSX as Excel writes it: @ forms, the legacy
     # _xlfn.SINGLE form, and a defined name.
     from openpyxl import Workbook
@@ -202,9 +201,7 @@ def test_excel_style_xlsx_import():
 
 
 def test_implicit_ods_xlsx_round_trip():
-    from backend.spreadsheet import (evaluate_workbook,
-                                     export_ods, export_xlsx,
-                                     import_sheet_file)
+    from backend.spreadsheet import evaluate_workbook, export_ods, export_xlsx, import_sheet_file
     ods = import_sheet_file("s.ods", export_ods(_wb())[0])
     assert evaluate_workbook(ods)[0] == _EXPECTED
     xlsx = import_sheet_file("s.xlsx", export_xlsx(_wb()))
@@ -221,12 +218,12 @@ import { evaluateWorkbook, parseWorkbook }
   from './mainfiles/frontend/js/features/create/spreadsheet_core.js';
 const cells={A1:{v:'1'},B1:{v:'2'},A2:{v:'3'},B2:{v:'4'},
 A3:{v:'5'},B3:{v:'6'},D1:{v:'=SEQUENCE(3)'}};
-const forms=%s;
+const forms=""" + (json.dumps(_FORMS)) + """;
 for (const [ref, form] of Object.entries(forms)) {
   cells[ref]={v:form};
 }
 const wb=parseWorkbook(JSON.stringify({sangam_sheet:1,
-names:%s,
+names:""" + (json.dumps(_NAMES)) + """,
 sheets:[{name:'Sheet1',cells},
 {name:'Data',cells:{A1:{v:'100'},B1:{v:'200'},A2:{v:'300'},
 B2:{v:'400'},A3:{v:'500'},B3:{v:'600'}}},
@@ -234,10 +231,10 @@ B2:{v:'400'},A3:{v:'500'},B3:{v:'600'}}},
 {name:'Feb',cells:{A1:{v:'10'}}},
 {name:'Mar',cells:{A1:{v:'100'}}}]}));
 console.log(JSON.stringify(evaluateWorkbook(wb)[0]));
-""" % (json.dumps(_FORMS), json.dumps(_NAMES))
+"""
     out = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        cwd=_ROOT, capture_output=True, text=True, timeout=30)
+        cwd=_ROOT, capture_output=True, text=True, timeout=30, check=False)
     assert out.returncode == 0, out.stderr
     vals = json.loads(out.stdout.strip().splitlines()[0])
     assert vals == _EXPECTED

@@ -2,6 +2,7 @@
 color-scheme, so its native scrollbar/controls rendered for the
 wrong theme. Flipped both directions."""
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 CSS=(ROOT/"mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
 def test_color_scheme_flip():

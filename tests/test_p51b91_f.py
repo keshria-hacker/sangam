@@ -74,7 +74,7 @@ console.log(JSON.stringify(evaluateWorkbook(wb)[0]));
 """
     out = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        cwd=_ROOT, capture_output=True, text=True, timeout=30)
+        cwd=_ROOT, capture_output=True, text=True, timeout=30, check=False)
     assert out.returncode == 0, out.stderr
     vals = json.loads(out.stdout.strip().splitlines()[-1])
     assert vals["A1"] == vals["A4"] == "ＡＢ １２"

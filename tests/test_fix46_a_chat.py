@@ -31,8 +31,7 @@ def test_second_login_supersedes_first_chat_stream_401_plain(
     """Reproduce K18 at the API: login #2 ends session #1; its
     chat stream is refused 401 pre-provider with plain words."""
     from backend.config import settings
-    from backend.database import (Base, _register_models, get_engine,
-                                  reset_engine_for_testing)
+    from backend.database import Base, _register_models, get_engine, reset_engine_for_testing
     from backend.main import create_app
     from fastapi.testclient import TestClient
 

@@ -130,7 +130,7 @@ def test_manual_api_errors_speak_plainly():
          "import('./mainfiles/frontend/js/shared/http.js').then(m=>"
          "console.log(m.plainApiMessage(500,'raw detail'),'|',"
          "m.plainApiMessage(422,'Name is required')))"],
-        cwd=ROOT, capture_output=True, text=True, timeout=30)
+        cwd=ROOT, capture_output=True, text=True, timeout=30, check=False)
     assert out.returncode == 0, out.stderr
     assert "raw detail" not in out.stdout
     assert "Name is required" in out.stdout
@@ -142,7 +142,7 @@ def test_real_plurals_on_beginner_surfaces():
          "import('./mainfiles/frontend/js/shared/utils.js').then(m=>"
          "console.log(m.plural(1,'file'),m.plural(3,'file'),"
          "m.plural(0,'device')))"],
-        cwd=ROOT, capture_output=True, text=True, timeout=30)
+        cwd=ROOT, capture_output=True, text=True, timeout=30, check=False)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == "1 file 3 files 0 devices"
     for rel in ("js/features/email/email.js",

@@ -10,7 +10,6 @@ explanation was wrong.
 import math
 
 import pytest
-
 from backend.model_fit import USE_CASE_WEIGHTS, weighted_score
 
 ENTRY = {"context": 8192}

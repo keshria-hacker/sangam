@@ -116,7 +116,7 @@ def test_join_module_matches_backend():
         "console.log(JSON.stringify("
         "cases.map(c => m.joinContinuation(c[0], c[1]))))")
     out = subprocess.run([node, "--input-type=module", "-e", script],
-                         capture_output=True, text=True, timeout=30)
+                         capture_output=True, text=True, timeout=30, check=False)
     assert out.returncode == 0, out.stderr
     assert json.loads(out.stdout) == [
         join_continuation(a, b) for a, b in cases]

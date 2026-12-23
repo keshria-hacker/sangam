@@ -1,6 +1,7 @@
 """P51B70-B: plain priority/not-found words, jargon gone (probed)."""
 import ast
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 P=(ROOT/"mainfiles/backend/api_routes/polish_routes.py").read_text(encoding="utf-8")
 def test_plain_words():

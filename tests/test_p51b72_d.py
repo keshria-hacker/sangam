@@ -2,9 +2,12 @@
 raised or leaked (probed). Normal env unchanged."""
 import sys
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"desktop"))
 import shell  # noqa: E402
+
+
 def test_garbage_cannot_crash_or_leak():
     env=shell.backend_env(123,host=123,port="x",frozen="yes",
                           base_env=123)

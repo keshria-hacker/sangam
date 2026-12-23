@@ -30,7 +30,6 @@ Synthetic data only; mock provider; no network.
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 import sys
 from pathlib import Path
@@ -231,8 +230,7 @@ def test_night_cancel_running_or_finished_is_plain_409(client, auth):
 
 # 5 ------------------------------------------------------------------ plain
 def test_circuit_breaker_is_plain_words():
-    from backend.api_routes.chat_perfection_routes import \
-        _plain_model_error
+    from backend.api_routes.chat_perfection_routes import _plain_model_error
 
     plain = _plain_model_error(Exception(
         "Circuit breaker open for provider 'ollama'; "

@@ -33,7 +33,6 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-
 # --------------------------------------------------------------- group 1
 
 def test_pat_cannot_auto_assign_provider_defaults():
@@ -253,9 +252,8 @@ def test_agent_unknown_only_tool_list_fails_closed():
 # --------------------------------------------------------------- group 6
 
 def test_learn_progress_position_must_be_finite():
-    from pydantic import ValidationError
-
     from backend.api_routes.learn_routes import ProgressIn
+    from pydantic import ValidationError
 
     for raw in ('{"topic": "algebra", "position": 1e999}',
                 '{"topic": "algebra", "position": 1e13}',

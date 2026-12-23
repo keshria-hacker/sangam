@@ -9,7 +9,7 @@ from pathlib import Path
 os.environ.setdefault("TEST_MODE", "1")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-import desktop.shell as shell  # noqa: E402
+from desktop import shell  # noqa: E402
 from desktop.shell import _JsDispatcher  # noqa: E402
 
 

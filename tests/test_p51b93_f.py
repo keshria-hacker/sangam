@@ -71,8 +71,7 @@ def test_whole_indirect_and_bounds():
 
 def test_whole_export_spellings():
     from backend.document import odf_formula_to_excel
-    from backend.spreadsheet import (excel_formula_to_odf,
-                                     export_ods, export_xlsx)
+    from backend.spreadsheet import excel_formula_to_odf, export_ods, export_xlsx
     assert excel_formula_to_odf("=SUM(A:A)") == "of:=SUM([.A:.A])"
     assert excel_formula_to_odf("=SUM(1:1)") == "of:=SUM([.1:.1])"
     assert excel_formula_to_odf("=SUM($A:$B)") == \
@@ -93,9 +92,7 @@ def test_whole_export_spellings():
 
 
 def test_whole_structural_shifts():
-    from backend.spreadsheet import (delete_col, delete_row,
-                                     fill_range, insert_col,
-                                     insert_row)
+    from backend.spreadsheet import delete_col, delete_row, fill_range, insert_col, insert_row
     wb = _wb(dict(_BASE, D5={"v": "=SUM(A:B)+SUM(1:2)"}))
 
     def formulas(book):
@@ -131,7 +128,7 @@ console.log(insertCol(wb,0,1).sheets[0].cells.E5.v,
 """
     out = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        cwd=_ROOT, capture_output=True, text=True, timeout=30)
+        cwd=_ROOT, capture_output=True, text=True, timeout=30, check=False)
     assert out.returncode == 0, out.stderr
     vals = json.loads(out.stdout.strip().splitlines()[0])
     assert vals["D5"] == 3 and vals["D6"] == 11

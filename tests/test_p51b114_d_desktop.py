@@ -159,7 +159,7 @@ def _run(base, *args):
     env = dict(os.environ, PATH=f"{shim}:/usr/bin:/bin")
     return subprocess.run(
         ["bash", "desktop/build-desktop.sh", *args],
-        cwd=base, capture_output=True, text=True, env=env, timeout=60)
+        cwd=base, capture_output=True, text=True, env=env, timeout=60, check=False)
 
 
 def test_live_sh_typo_refused_nothing_created(tmp_path):

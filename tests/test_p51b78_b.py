@@ -19,6 +19,8 @@ from backend.data_analysis import _parse_number, parse_csv  # noqa: E402
 from backend.document_capability import _money_spans  # noqa: E402
 from backend.instant_commands import (  # noqa: E402
     parse_instant_command as p,
+)
+from backend.instant_commands import (
     run_instant_command,
 )
 from backend.spreadsheet import _indian_number  # noqa: E402

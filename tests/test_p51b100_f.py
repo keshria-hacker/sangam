@@ -82,8 +82,7 @@ def test_bare_union_canonical_forms_calculate():
 
 
 def test_bare_union_spellings_both_ways():
-    from backend.document import (odf_formula_to_excel,
-                                  wrap_bare_union)
+    from backend.document import odf_formula_to_excel, wrap_bare_union
     from backend.spreadsheet import excel_formula_to_odf
     # LibreOffice's bare ODS spellings (verified above).
     assert odf_formula_to_excel("of:=SUM([.A1]~[.B2])") == \
@@ -123,9 +122,8 @@ def test_bare_union_spellings_both_ways():
 
 
 def test_libreoffice_style_xlsx_and_ods_import():
-    from backend.spreadsheet import (evaluate_workbook,
-                                     export_ods,
-                                     import_sheet_file)
+    from backend.spreadsheet import evaluate_workbook, export_ods, import_sheet_file
+
     # An XLSX as LibreOffice writes it: bare ~ unions in
     # cells and in a defined name.
     from openpyxl import Workbook
@@ -186,9 +184,7 @@ def test_libreoffice_style_xlsx_and_ods_import():
 
 
 def test_bare_union_ods_xlsx_round_trip():
-    from backend.spreadsheet import (evaluate_workbook,
-                                     export_ods, export_xlsx,
-                                     import_sheet_file)
+    from backend.spreadsheet import evaluate_workbook, export_ods, export_xlsx, import_sheet_file
     ods = import_sheet_file("s.ods", export_ods(_wb())[0])
     assert evaluate_workbook(ods)[0] == _EXPECTED
     xlsx = import_sheet_file("s.xlsx", export_xlsx(_wb()))
@@ -203,16 +199,16 @@ import { evaluateWorkbook, parseWorkbook }
   from './mainfiles/frontend/js/features/create/spreadsheet_core.js';
 const cells={A1:{v:'1'},B1:{v:'2'},A2:{v:'3'},B2:{v:'4'},
 D1:{v:'10'},E1:{v:'20'},D2:{v:'30'},E2:{v:'40'}};
-const forms=%s;
+const forms=""" + (json.dumps(_FORMS)) + """;
 forms.forEach((f,i)=>cells['G'+(i+1)]={v:f});
 const wb=parseWorkbook(JSON.stringify({sangam_sheet:1,
 names:[{name:'Prices',ref:'(Sheet1!A1,Sheet1!B2)'}],
 sheets:[{name:'Sheet1',cells}]}));
 console.log(JSON.stringify(evaluateWorkbook(wb)[0]));
-""" % json.dumps(_FORMS)
+"""
     out = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        cwd=_ROOT, capture_output=True, text=True, timeout=30)
+        cwd=_ROOT, capture_output=True, text=True, timeout=30, check=False)
     assert out.returncode == 0, out.stderr
     vals = json.loads(out.stdout.strip().splitlines()[0])
     assert vals == _EXPECTED

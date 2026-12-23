@@ -432,8 +432,7 @@ def test_run_workflow_outcome_and_exactly_once(tmp_path, monkeypatch):
         name="Run me", definition=DEFN))
     wf_id = created["workflow"]["id"]
     # SB-02: disabled means disabled — switch it on to run it.
-    from backend.tools.feature_tools import (
-        set_workflow_enabled_handler)
+    from backend.tools.feature_tools import set_workflow_enabled_handler
 
     _run_as(owner, set_workflow_enabled_handler(wf_id, True))
 
@@ -472,8 +471,7 @@ def test_run_budget_refusal_spends_nothing(tmp_path, monkeypatch):
     created = _run_as(owner, create_workflow_handler(
         name="Spendy", definition=spend_defn))
     wf_id = created["workflow"]["id"]
-    from backend.tools.feature_tools import (
-        set_workflow_enabled_handler)
+    from backend.tools.feature_tools import set_workflow_enabled_handler
 
     _run_as(owner, set_workflow_enabled_handler(wf_id, True))
 

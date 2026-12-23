@@ -69,8 +69,7 @@ def test_union_calculates():
 
 def test_intersection_union_export_spellings():
     from backend.document import odf_formula_to_excel
-    from backend.spreadsheet import (excel_formula_to_odf,
-                                     export_ods, export_xlsx)
+    from backend.spreadsheet import excel_formula_to_odf, export_ods, export_xlsx
     assert excel_formula_to_odf("=SUM(A1:B2 B1:B2)") == \
         "of:=SUM([.A1:.B2]![.B1:.B2])"
     assert excel_formula_to_odf("=SUM((A1,B2))") == \
@@ -96,8 +95,7 @@ def test_intersection_union_export_spellings():
 
 
 def test_intersection_union_structural_shifts():
-    from backend.spreadsheet import (delete_col, fill_range,
-                                     insert_col, insert_row)
+    from backend.spreadsheet import delete_col, fill_range, insert_col, insert_row
     wb = _wb(dict(_BASE, D5={
         "v": "=SUM(A1:B2 B1:B2)+SUM((A1,B2))"}))
 
@@ -130,7 +128,7 @@ console.log(JSON.stringify(evaluateWorkbook(wb)[0]));
 """
     out = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        cwd=_ROOT, capture_output=True, text=True, timeout=30)
+        cwd=_ROOT, capture_output=True, text=True, timeout=30, check=False)
     assert out.returncode == 0, out.stderr
     vals = json.loads(out.stdout.strip().splitlines()[0])
     assert vals["D5"] == 30 and vals["D6"] == "#NULL!"

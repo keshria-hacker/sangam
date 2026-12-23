@@ -4,7 +4,6 @@ import re
 from pathlib import Path
 
 import pytest
-
 from backend.council_mode import OutcomeLedger
 
 ROOT = Path(__file__).resolve().parents[1]

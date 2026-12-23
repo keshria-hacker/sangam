@@ -105,13 +105,11 @@ def test_structured_refs_calculate():
 
 
 def test_excel_table_xlsx_import_and_export():
-    from backend.spreadsheet import (evaluate_workbook,
-                                     export_xlsx,
-                                     import_sheet_file)
+    from backend.spreadsheet import evaluate_workbook, export_xlsx, import_sheet_file
+
     # An XLSX as Excel writes it: tableParts + xl/tables.
     from openpyxl import Workbook
-    from openpyxl.worksheet.table import (
-        Table, TableColumn, TableStyleInfo)
+    from openpyxl.worksheet.table import Table, TableColumn, TableStyleInfo
     book = Workbook()
     sheet = book.active
     sheet.title = "Sheet1"
@@ -157,9 +155,7 @@ def test_excel_table_xlsx_import_and_export():
 
 
 def test_table_ods_round_trip_plain_ranges():
-    from backend.spreadsheet import (evaluate_workbook,
-                                     export_ods,
-                                     import_sheet_file)
+    from backend.spreadsheet import evaluate_workbook, export_ods, import_sheet_file
     data = export_ods(_wb())[0]
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         content = archive.read("content.xml").decode()
@@ -187,18 +183,17 @@ def test_js_grid_matches_structured_refs():
 import { evaluateWorkbook, parseWorkbook }
   from './mainfiles/frontend/js/features/create/spreadsheet_core.js';
 const cells={};
-for (const [ref, form] of Object.entries(%s)) {
+for (const [ref, form] of Object.entries(""" + (json.dumps(_CELLS)) + """)) {
   cells[ref]={v:String(form)};
 }
 const wb=parseWorkbook(JSON.stringify({sangam_sheet:1,
-tables:%s,names:%s,
+tables:""" + (json.dumps(_TABLES)) + """,names:""" + (json.dumps(_NAMES)) + """,
 sheets:[{name:'Sheet1',cells}]}));
 console.log(JSON.stringify(evaluateWorkbook(wb)[0]));
-""" % (json.dumps(_CELLS), json.dumps(_TABLES),
-       json.dumps(_NAMES))
+"""
     out = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        cwd=_ROOT, capture_output=True, text=True, timeout=30)
+        cwd=_ROOT, capture_output=True, text=True, timeout=30, check=False)
     assert out.returncode == 0, out.stderr
     vals = json.loads(out.stdout.strip().splitlines()[0])
     assert vals == _EXPECTED

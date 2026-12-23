@@ -2,6 +2,7 @@
 flipped inside a cross-theme code block, keeping the outer ground
 under flipped text. Flipped now, both directions."""
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 CSS=(ROOT/"mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
 def test_tertiary_panel_flip():

@@ -305,9 +305,8 @@ def test_uploads_folder_startup_plain_no_path(client, tmp_path,
     blocker.write_text("a file where the folder should be", encoding="utf-8")
     monkeypatch.setattr(settings, "UPLOAD_DIR", blocker / "uploads")
     app = create_app()
-    with pytest.raises(RuntimeError) as caught:
-        with TestClient(app, raise_server_exceptions=False):
-            pass
+    with pytest.raises(RuntimeError) as caught, TestClient(app, raise_server_exceptions=False):
+        pass
     message = str(caught.value)
     assert "uploads folder" in message
     assert "Nothing was changed" in message

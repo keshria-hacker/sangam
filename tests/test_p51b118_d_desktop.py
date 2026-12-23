@@ -463,7 +463,7 @@ def _run_node(tmp_path_factory, name, harness, payload_name, payload):
     (tmp / "harness.js").write_text(harness, encoding="utf-8")
     run = subprocess.run(
         [node, str(tmp / "harness.js"), str(tmp / payload_name)],
-        capture_output=True, text=True, timeout=60)
+        capture_output=True, text=True, timeout=60, check=False)
     assert run.returncode == 0, run.stderr
     return json.loads(run.stdout)
 

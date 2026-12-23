@@ -3,9 +3,12 @@ _embedded_ip_host/_is_own_machine_host (probed; urlparse hostname
 can be None). Calm None/False; normal unchanged."""
 import sys
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"desktop"))
 import shell  # noqa: E402
+
+
 def test_garbage_cannot_break():
     for bad in (None,123,b"127.0.0.1.nip.io",[]):
         assert shell._embedded_ip_host(bad) is None

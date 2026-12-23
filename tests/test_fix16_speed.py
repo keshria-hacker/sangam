@@ -238,8 +238,7 @@ def test_artifact_validation_off_loop_for_large_content(monkeypatch):
 
 
 def test_document_edit_decode_and_edit_in_thread():
-    from backend.api_routes.skills_v2_routes import (
-        DocEditIn, edit_document_endpoint)
+    from backend.api_routes.skills_v2_routes import DocEditIn, edit_document_endpoint
     from backend.skills.docgen import generate_document
     from fastapi import HTTPException
 
@@ -333,8 +332,11 @@ def test_registries_bounded():
     from backend import motion_explainer as me
     from backend import session_affinity as sa
     from backend.auto_routing import (
-        _combo_state, clear_combo_state, combo_state,
-        record_combo_success)
+        _combo_state,
+        clear_combo_state,
+        combo_state,
+        record_combo_success,
+    )
 
     # Session leases: capped, refusal instead of evicting a live
     # lease; pins refresh to the expiry-order tail.

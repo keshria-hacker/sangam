@@ -2,6 +2,7 @@
 italic, q UA quotes; reset now. B60 comment shortened
 (first-load reclaim), menu rule kept."""
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 def test_default_leak_closed():
     css=(ROOT/"mainfiles/frontend/css/style.css").read_text(encoding="utf-8")

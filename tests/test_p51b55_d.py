@@ -2,9 +2,12 @@
 (probed). Calm defaults; normal command unchanged."""
 import sys
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"desktop"))
 import shell  # noqa: E402
+
+
 def test_garbage_cannot_break():
     cmd=shell.backend_command(123,"x",frozen=True,executable=123)
     assert cmd[0]==sys.executable

@@ -1,7 +1,8 @@
 """Run with a Playwright page on Sangam's origin, before sending chat."""
 import pytest
 from playwright.sync_api import Page
-from tests.workspace_browser import shell, mount
+
+from tests.workspace_browser import mount, shell
 
 
 @pytest.mark.parametrize("size", [(1280, 900), (390, 844)])

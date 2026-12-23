@@ -164,8 +164,7 @@ def test_normalize_rupee_and_no_caller_mutation():
 
 
 def test_fill_constant_type_checked_and_kind_matched():
-    from backend.data_analysis import (DataAnalysisError, apply_ops,
-                                       parse_csv)
+    from backend.data_analysis import DataAnalysisError, apply_ops, parse_csv
 
     ds = parse_csv("a,b\n1,x\n,y")
     for bad in (True, float("nan"), float("inf"), ["x"],
@@ -184,8 +183,7 @@ def test_fill_constant_type_checked_and_kind_matched():
 
 
 def test_expression_arity_short_circuit_and_huge_literals():
-    from backend.data_analysis import (DataAnalysisError,
-                                       evaluate_expression)
+    from backend.data_analysis import DataAnalysisError, evaluate_expression
 
     for expr in ("min(a)", "max(a)", "abs(a, 2)", "round(a, 2)",
                  "9" * 5000, "1" + "0" * 400, "abs(-1e308)"):
@@ -252,8 +250,7 @@ def test_export_empty_table_cells_keep_their_column():
 # ------------------------------------------- 5. spreadsheet CSV
 
 def test_spreadsheet_csv_negative_amounts_are_numbers():
-    from backend.spreadsheet import (export_csv, import_csv,
-                                     normalize_workbook)
+    from backend.spreadsheet import export_csv, import_csv, normalize_workbook
 
     wb = import_csv(b"name,amount\nAsha,-500\nRavi,300\n")
     assert export_csv(wb) == \
@@ -316,8 +313,7 @@ def test_ics_cancelled_windows_zone_and_unsupported_parts():
 
 
 def test_reminder_minutes_must_be_real_integers():
-    from backend.calendar_events import (CalendarError,
-                                         validate_reminders)
+    from backend.calendar_events import CalendarError, validate_reminders
 
     for bad in ([True], [1.9], ["30"]):
         with pytest.raises(CalendarError):

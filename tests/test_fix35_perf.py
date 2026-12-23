@@ -110,10 +110,9 @@ def test_pat_fetch_bulk_doors_session_only():
 
 
 def test_media_job_retry_fetch_url_pat_refused_other_kinds_ok():
-    from fastapi import BackgroundTasks, HTTPException
-
     from backend.api_routes.media_jobs_routes import retry_media_job
     from backend.models import MediaJob
+    from fastapi import BackgroundTasks, HTTPException
 
     maker, _seen = _db()
     pat = SimpleNamespace(

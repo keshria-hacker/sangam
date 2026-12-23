@@ -30,8 +30,6 @@ import sys
 import tracemalloc
 from pathlib import Path
 
-import pytest
-
 os.environ["TEST_MODE"] = "1"
 os.environ["SANGAM_MOCK_PROVIDER"] = "1"
 _ROOT = Path(__file__).resolve().parents[1]
@@ -103,8 +101,7 @@ def test_light_lists_eval_measurements_activity():
                        for t in out["tasks"])
             assert out["tasks"][0]["name"].startswith("t")
 
-            from backend.api_routes.quality_loop_routes import (
-                list_measurements)
+            from backend.api_routes.quality_loop_routes import list_measurements
             out = await list_measurements(db=db, user=u)
             assert len(json.dumps(out).encode()) < 100_000
             good = [m for m in out["measurements"]

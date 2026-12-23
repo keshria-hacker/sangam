@@ -88,9 +88,7 @@ def test_multi_area_ods_spellings_both_ways():
 
 
 def test_multi_area_ods_xlsx_round_trip():
-    from backend.spreadsheet import (evaluate_workbook,
-                                     export_ods, export_xlsx,
-                                     import_sheet_file)
+    from backend.spreadsheet import evaluate_workbook, export_ods, export_xlsx, import_sheet_file
     ods = import_sheet_file("s.ods", export_ods(_wb())[0])
     assert evaluate_workbook(ods)[0] == _EXPECTED
     xlsx = import_sheet_file("s.xlsx", export_xlsx(_wb()))
@@ -124,7 +122,7 @@ console.log(JSON.stringify(evaluateWorkbook(wb)[0]));
 """
     out = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        cwd=_ROOT, capture_output=True, text=True, timeout=30)
+        cwd=_ROOT, capture_output=True, text=True, timeout=30, check=False)
     assert out.returncode == 0, out.stderr
     vals = json.loads(out.stdout.strip().splitlines()[0])
     assert vals == _EXPECTED

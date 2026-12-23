@@ -59,7 +59,7 @@ def test_double_cancel_long_query_no_pool_traceback(tmp_path):
     env["PYTHONPATH"] = str(ROOT / "mainfiles")
     proc = subprocess.run(
         [sys.executable, "-c", _SCRIPT], cwd=ROOT, env=env,
-        capture_output=True, text=True, timeout=60)
+        capture_output=True, text=True, timeout=60, check=False)
     out = proc.stdout + proc.stderr
     assert proc.returncode == 0, out
     assert "cancelled" in out and "after 42" in out, out

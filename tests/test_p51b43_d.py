@@ -2,9 +2,12 @@
 TypeError (probed). Calm defaults; normal paths unchanged."""
 import sys
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"desktop"))
 import shell  # noqa: E402
+
+
 def test_garbage_prefs_screens_cannot_break(tmp_path):
     assert shell.save_desktop_prefs(tmp_path,"nope")==shell.DESKTOP_PREF_DEFAULTS
     assert shell.save_desktop_prefs(tmp_path,None)==shell.DESKTOP_PREF_DEFAULTS

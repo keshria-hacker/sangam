@@ -43,9 +43,7 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 def test_customer_journey_agents_arena_crew(tmp_path, monkeypatch):
     from backend.config import settings
-    from backend.database import (
-        Base, _register_models, get_engine,
-        reset_engine_for_testing)
+    from backend.database import Base, _register_models, get_engine, reset_engine_for_testing
     from backend.main import create_app
     from fastapi.testclient import TestClient
 

@@ -2,9 +2,12 @@
 TypeError (probed). Real cap/interval still work."""
 import sys
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"desktop"))
 import shell  # noqa: E402
+
+
 def test_garbage_cannot_break():
     for bad in ([],{},None,True,0,-3,"x"):
         d=shell._JsDispatcher(max_pending=bad)
