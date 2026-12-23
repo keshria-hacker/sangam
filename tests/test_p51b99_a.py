@@ -12,7 +12,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
 from backend import media_fetch
 from backend.media_fetch import FetchError, validate_fetch, validate_fetch_url
 

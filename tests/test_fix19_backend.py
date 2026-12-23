@@ -36,6 +36,7 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+from contextlib import suppress
 from pathlib import Path
 
 import pytest
@@ -177,7 +178,7 @@ def test_pairing_and_labelled_secrets_scrubbed():
     secrets = ["AbC123xYz_-AbC123xYz_-", "AbC123xYz_-AbC123xYz_-AbC123",
                "ABCD-EFGH", "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"]
     for scrub in (redact_error_message, redact_secrets):
-        for text, secret in zip(cases, secrets):
+        for text, secret in zip(cases, secrets, strict=False):
             out = scrub(text)
             assert secret not in out and "REDACTED" in out, out
         # Ordinary values survive.
@@ -207,10 +208,9 @@ def auth_b(client):
                                                      salt)))
             await db.commit()
 
-    try:
+    # Already seeded on a re-run is fine.
+    with suppress(Exception):
         asyncio.run(_seed())
-    except Exception:  # noqa: BLE001 — already seeded on a re-run
-        pass
     resp = client.post("/api/auth/login", json=creds)
     assert resp.status_code == 200, resp.text[:300]
     data = resp.json()

@@ -31,9 +31,9 @@ import json
 import os
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
+from pydantic import ValidationError
 
 os.environ["TEST_MODE"] = "1"
 os.environ["SANGAM_MOCK_PROVIDER"] = "1"
@@ -44,7 +44,6 @@ if str(_ROOT / "tests") not in sys.path:
     sys.path.insert(0, str(_ROOT / "tests"))
 
 from test_fix36_perf import _db, _user  # noqa: E402
-
 
 # ---------------------------------------------------------------- G1 PAT
 
@@ -180,7 +179,7 @@ def test_light_lists():
     asyncio.run(run())
 
     # Transform prompt capped on write like a saved-prompt body.
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         SavedTransformIn(name="x", prompt="p" * 100_001)
     assert SavedTransformIn(name="x", prompt="p" * 100_000)
 

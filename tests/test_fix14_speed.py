@@ -245,7 +245,7 @@ def test_pixel_slice_and_profile_cleanup_off_event_loop(
     import backend.browser_agent as ba
     import backend.ingest_url as iu
     monkeypatch.setattr(ba, "run_browser_actions",
-                        lambda *a, **k: fake_driver(*a, **k))
+                        fake_driver)
     def fake_resolve(url, *, allow_private=False):
         # Pixel render is public-only: never opt into LAN targets.
         assert allow_private is False

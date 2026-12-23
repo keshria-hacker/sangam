@@ -53,8 +53,7 @@ def test_continue_contraction_and_emphasis_restarts():
 
 
 def test_hindi_question_chip_is_plain():
-    from backend.chat_depth import (clean_followups, parse_followups,
-                                    plain_followup_chip)
+    from backend.chat_depth import clean_followups, parse_followups, plain_followup_chip
 
     # No Latin words + no request verb: dropped while the English
     # twin passed on its "?".

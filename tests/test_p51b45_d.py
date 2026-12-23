@@ -1,10 +1,14 @@
 """P51B45-D: garbage pid/elapsed raised TypeError/ValueError
 (probed). Calm defaults; normal paths unchanged."""
-import os, sys
+import os
+import sys
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"desktop"))
 import shell  # noqa: E402
+
+
 def test_garbage_cannot_break():
     assert shell._pid_alive("x") is False
     assert shell._pid_alive(None) is False

@@ -24,6 +24,8 @@ from backend.data_analysis import _parse_number, parse_csv  # noqa: E402
 from backend.document_capability import _money_spans  # noqa: E402
 from backend.instant_commands import (  # noqa: E402
     parse_instant_command as p,
+)
+from backend.instant_commands import (
     run_instant_command,
 )
 from backend.spreadsheet import _indian_number  # noqa: E402
@@ -167,7 +169,7 @@ console.log(JSON.stringify(evaluateWorkbook(wb)[0]));
 """
     out = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        cwd=_ROOT, capture_output=True, text=True, timeout=30)
+        cwd=_ROOT, capture_output=True, text=True, timeout=30, check=False)
     assert out.returncode == 0, out.stderr
     vals = json.loads(out.stdout.strip().splitlines()[-1])
     assert vals["B1"] == 75000 + 50 + 75000 + 125 + 150000 \

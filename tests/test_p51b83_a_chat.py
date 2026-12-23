@@ -44,8 +44,8 @@ def test_heuristic_explain_chip_no_240_cliff():
 
 
 def test_chip_endpoint_plain_first_no_model_call(tmp_path, monkeypatch):
-    from test_p7_13_chat_depth import MOCK, _api_client, _auth, _seed_chat
     from backend.api_routes import chat_depth_routes as routes
+    from test_p7_13_chat_depth import MOCK, _api_client, _auth, _seed_chat
 
     calls = []
 
@@ -71,8 +71,8 @@ def test_chip_endpoint_plain_first_no_model_call(tmp_path, monkeypatch):
 
 
 def test_chip_endpoint_slow_model_timeboxed(tmp_path, monkeypatch):
-    from test_p7_13_chat_depth import MOCK, _api_client, _auth, _seed_chat
     from backend.api_routes import chat_depth_routes as routes
+    from test_p7_13_chat_depth import MOCK, _api_client, _auth, _seed_chat
 
     async def _slow(*a, **k):
         await asyncio.sleep(60)
@@ -96,8 +96,8 @@ def test_chip_endpoint_slow_model_timeboxed(tmp_path, monkeypatch):
 
 
 def test_chip_endpoint_refresh_still_uses_model(tmp_path, monkeypatch):
-    from test_p7_13_chat_depth import MOCK, _api_client, _auth, _seed_chat
     from backend.api_routes import chat_depth_routes as routes
+    from test_p7_13_chat_depth import MOCK, _api_client, _auth, _seed_chat
 
     async def _fast(*a, **k):
         return '["Tell me more about blue light", "Give me a simple example"]'

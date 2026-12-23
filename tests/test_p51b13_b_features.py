@@ -40,8 +40,7 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 
 def _sheet(cells, ref):
-    from backend.spreadsheet import (
-        evaluate_workbook, normalize_workbook)
+    from backend.spreadsheet import evaluate_workbook, normalize_workbook
 
     wb = normalize_workbook({"sangam_sheet": 1, "active": 0,
                              "sheets": [{"name": "Sheet1",
@@ -136,8 +135,8 @@ def test_percent_words_and_invoice_only():
 
 
 def test_instant_twins():
-    from backend.instant_commands import (
-        parse_instant_command as p, run_instant_command)
+    from backend.instant_commands import parse_instant_command as p
+    from backend.instant_commands import run_instant_command
 
     assert p("1000 par 18 percent GST kitna lagega") == {
         "command": "gst_calc", "rate": 18.0, "amount": 1000.0}

@@ -135,7 +135,7 @@ def test_supervisor_stops_dead_backend_before_restart():
             return 1
 
     sup = shell._BackendSupervisor(
-        lambda: _Dead(),
+        _Dead,
         lambda: events.append("restart") or True,
         is_closed=lambda: False,
         log_fn=lambda phase: None,

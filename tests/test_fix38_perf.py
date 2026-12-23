@@ -34,6 +34,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 os.environ["TEST_MODE"] = "1"
 os.environ["SANGAM_MOCK_PROVIDER"] = "1"
@@ -44,7 +45,6 @@ if str(_ROOT / "tests") not in sys.path:
     sys.path.insert(0, str(_ROOT / "tests"))
 
 from test_fix36_perf import _db, _user  # noqa: E402
-
 
 # ---------------------------------------------------------------- G1 PAT
 
@@ -150,13 +150,13 @@ def test_light_lists():
     asyncio.run(run())
 
     # Write caps.
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         PipelineIn(title="x", goal="g" * 10_001)
     assert PipelineIn(title="x", goal="g" * 10_000)
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         AdvanceIn(stage="grill", artifact="a" * 100_001)
     assert AdvanceIn(stage="grill", artifact="a" * 100_000)
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         ProposalIn(title="x", key="rag_threshold",
                    eval_cases=[{}] * 201)
     assert ProposalIn(title="x", key="rag_threshold",

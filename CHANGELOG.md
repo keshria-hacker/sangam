@@ -1,5 +1,40 @@
 # Sangam changelog
 
+- Lint-zero lane (2026-12-24, `packet0/lint-zero` from
+  `36225a78b`; no push, no ZIP): `ruff check tests/` driven
+  988 → 0 honestly, `test_lint_tests_zero` green and not
+  weakened. Before by code: I001 470, ARG005 169, E401 90,
+  PLW1510 72, ARG002 37, UP031 30, E702 22, PLR0402 13,
+  F401 13, PLW2901 10, PTH118/PTH120/PLW0108 8 each,
+  E701 7, PLR0917/F841 5 each, B017 4, B905 3,
+  E731/SIM105/C408/SIM300 2 each, PTH123/PLR0124/PLW1641/
+  SIM115/SIM117/UP041 1 each. 777 fixed in code across
+  421 test files (safe ruff fixes for import order,
+  multiple imports, manual-from-import, yoda conditions,
+  nested with, TimeoutError alias and unused imports —
+  diff audited, no test semantics changed; then manual
+  fixes: explicit `check=False`/`strict=False`, percent-
+  format JS harnesses as string concatenation, one-line
+  statements split, pathlib, loop-variable shadowing,
+  unnecessary lambdas inlined except a named Playwright
+  page-error handler, blind `Exception` narrowed to
+  pydantic `ValidationError`, NaN self-comparison to
+  `math.isnan`, one targeted `noqa: PLW1641` on an
+  intentionally garbage `__eq__` double). Remaining 211
+  covered by justified `tests/**` per-file-ignores in
+  `pyproject.toml` (reasons written there and in
+  CURRENT_STATE): ARG002 37 + ARG005 169 (test doubles /
+  monkeypatched lambdas keep production parameter names
+  for keyword calls) and PLR0917 5 (test helpers, as
+  PLR0913). Spot verification isolated with unique
+  scratch dirs: lint gate + JS-parity/desktop/chat/
+  dictation/auth/clarification sections passed (69 + 5 + 2
+  passed across batches); failures seen were pre-existing
+  stale docs pins and one disabled-workflow drift test,
+  both present at `36225a78b` and untouched by this lane.
+  No production code changed; gate still not passed;
+  owner Windows proof still owed.
+
 - Suite X failure-fix lane (2026-12-24, `packet0/suitefix-x`
   from `c159b53b8`; no push, no ZIP): reran the 89 Suite X
   ledger failures isolated on current HEAD — 85 failed /

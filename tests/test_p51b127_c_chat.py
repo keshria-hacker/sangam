@@ -16,7 +16,8 @@ measured behaviour against regression.
 from pathlib import Path
 
 import pytest
-from tests.workspace_browser import shell, mount
+
+from tests.workspace_browser import mount, shell
 
 ROOT = Path(__file__).resolve().parents[1]
 CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text(

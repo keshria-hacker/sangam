@@ -71,7 +71,8 @@ def test_label_in_name_everywhere():
             if not visible or visible in {"×", "+"} \
                     or visible.isdigit() or "=" in visible:
                 continue
-            norm = lambda s: re.sub(r"[^a-z0-9 ]", "", s.lower()).strip()
+            def norm(s):
+                return re.sub(r"[^a-z0-9 ]", "", s.lower()).strip()
             if norm(visible) and norm(visible) not in norm(
                     html.unescape(aria.group(1))):
                 bad.append(f"{path.relative_to(FE).as_posix()}: visible={visible!r} "

@@ -2,9 +2,12 @@
 ensure_master_key (probed). Calm app-root; normal unchanged."""
 import sys
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"desktop"))
 import shell  # noqa: E402
+
+
 def test_garbage_cannot_break(tmp_path, monkeypatch):
     # Garbage must not create dirs/keys in the real app root:
     # point app_root at tmp and prove the layout lands there.

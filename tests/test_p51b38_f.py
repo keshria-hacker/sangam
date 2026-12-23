@@ -2,6 +2,7 @@
 re-based to batch 37 485313e4, first-load 453,188/455,000."""
 import re
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 LINKS=(ROOT/"docs/planning/ALL_GIVEN_LINKS.md").read_text(encoding="utf-8")
 HAND=(ROOT/"docs/planning/HANDOVER.md").read_text(encoding="utf-8")

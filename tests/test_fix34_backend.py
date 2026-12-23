@@ -181,7 +181,6 @@ def test_fix34_sse_cr_only_line_endings():
     import asyncio
 
     import httpx
-
     from backend.providers.base import iter_json_sse
 
     async def collect(body: bytes):
@@ -239,7 +238,6 @@ def test_fix34_instant_noon_this_evening_weeks_decimal():
 
 def test_fix34_provider_fallback_junk_shapes():
     import pytest
-
     from backend.providers.fallback_chain import choose_provider
 
     # Corrupt per-provider state routes around that candidate.

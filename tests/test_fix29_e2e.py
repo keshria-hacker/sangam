@@ -41,8 +41,8 @@ def test_spoken_weekday_and_emi():
 
 
 def test_spoken_number_words_indian_system():
-    from backend.instant_commands import (
-        _indian_number_words, parse_instant_command as parse)
+    from backend.instant_commands import _indian_number_words
+    from backend.instant_commands import parse_instant_command as parse
 
     assert parse("123456 in words") == {
         "command": "number_words", "value": 123456}

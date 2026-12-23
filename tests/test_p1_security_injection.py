@@ -22,7 +22,6 @@ if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
 from backend.prompt_injection import (  # noqa: E402
-    UNTRUSTED_BEGIN,
     UNTRUSTED_END,
     detect_injection,
     scan_untrusted_text,

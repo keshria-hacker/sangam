@@ -38,8 +38,7 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 def _client(tmp_path, monkeypatch):
     from backend.config import settings
-    from backend.database import (
-        Base, _register_models, get_engine, reset_engine_for_testing)
+    from backend.database import Base, _register_models, get_engine, reset_engine_for_testing
     from backend.main import create_app
     from fastapi.testclient import TestClient
 
@@ -150,8 +149,7 @@ def test_office_table_cells_and_csv_guard():
 
 
 def test_automation_impossible_cron_and_human_forms():
-    from backend.automations import (
-        compute_next_run, parse_schedule, validate_automation)
+    from backend.automations import compute_next_run, parse_schedule, validate_automation
 
     now = datetime(2026, 12, 20, 10, 0, tzinfo=UTC)
     err = validate_automation("0 9 31 2 *", "chat")

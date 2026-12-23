@@ -150,7 +150,6 @@ def test_fix33_sse_whitespace_separator_and_indented_data():
     import asyncio
 
     import httpx
-
     from backend.providers.base import iter_json_sse
 
     async def collect(body: bytes):

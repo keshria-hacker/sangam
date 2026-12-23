@@ -81,5 +81,5 @@ def test_emoji_never_ui_chrome():
             continue
         # The avatar field's placeholder shows the user's own emoji
         # choice back to them — user content, not chrome.
-        text = text.replace('placeholder="🙂"', "")
-        assert not emoji.search(text), path
+        cleaned_text = text.replace('placeholder="🙂"', "")
+        assert not emoji.search(cleaned_text), path

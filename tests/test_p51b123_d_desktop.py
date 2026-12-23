@@ -49,8 +49,9 @@ from backend.config import settings  # noqa: E402
 from backend.database import Base, get_engine, reset_engine_for_testing  # noqa: E402
 from backend.main import create_app  # noqa: E402
 from backend.ratelimit_redis import reset_rate_limit_store_for_testing  # noqa: E402
-from desktop.titlebar import TITLEBAR_JS  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+
+from desktop.titlebar import TITLEBAR_JS  # noqa: E402
 
 
 @pytest.fixture
@@ -443,7 +444,7 @@ def probe(tmp_path_factory):
     (tmp / "harness.js").write_text(HARNESS, encoding="utf-8")
     run = subprocess.run(
         [node, str(tmp / "harness.js"), str(tmp / "titlebar.js")],
-        capture_output=True, text=True, timeout=60)
+        capture_output=True, text=True, timeout=60, check=False)
     assert run.returncode == 0, run.stderr
     return json.loads(run.stdout.strip().splitlines()[-1])
 

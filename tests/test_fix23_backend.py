@@ -131,9 +131,8 @@ def test_split_distinct_long_names_not_merged():
 # ------------------------------------------------- 3. document export
 
 def test_xlsx_negative_amounts_are_numbers_formulas_stay_text():
-    from openpyxl import load_workbook
-
     from backend.document_export import _num, export_document
+    from openpyxl import load_workbook
 
     assert _num("-500") == -500
     assert _num("-5.25") == -5.25
@@ -167,8 +166,7 @@ def test_text_export_parenthesised_url_no_stray_paren():
 # ------------------------------------------------- 4. data analysis
 
 def test_stats_huge_values_plain_refusal_not_overflow():
-    from backend.data_analysis import (DataAnalysisError,
-                                       compute_stats, parse_csv)
+    from backend.data_analysis import DataAnalysisError, compute_stats, parse_csv
 
     ds = parse_csv("a,b\n1e308,1e308\n1e308,5\n-1e308,3")
     with pytest.raises(DataAnalysisError, match="too large"):
@@ -178,8 +176,7 @@ def test_stats_huge_values_plain_refusal_not_overflow():
 
 
 def test_verify_claim_rejects_infinite_tolerance_and_nan():
-    from backend.data_analysis import (DataAnalysisError, parse_csv,
-                                       verify_claim)
+    from backend.data_analysis import DataAnalysisError, parse_csv, verify_claim
 
     ds = parse_csv("a\n1\n2")
     for claim in (
@@ -199,8 +196,7 @@ def test_verify_claim_rejects_infinite_tolerance_and_nan():
 
 
 def test_expression_overflow_shapes_plain_refusal():
-    from backend.data_analysis import (DataAnalysisError,
-                                       evaluate_expression)
+    from backend.data_analysis import DataAnalysisError, evaluate_expression
 
     for expr in ("1e999", "-1e999", "1e308 ** 10",
                  "(-1) ** 0.5", "0 ** -1"):

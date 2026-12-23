@@ -107,7 +107,7 @@ def test_gitattributes_pins_eol_and_binary():
          "mainfiles/frontend/assets/welcome/god-durga-320.webp",
          "mainfiles/frontend/assets/fonts/Inter-latin.ttf",
          "x.svg", "x.pdf", "x.mp4"],
-        cwd=_ROOT, capture_output=True, text=True, timeout=60)
+        cwd=_ROOT, capture_output=True, text=True, timeout=60, check=False)
     if out.returncode != 0:
         # Isolated test copies have no .git; pin the file content then.
         ga = (_ROOT / ".gitattributes").read_text(encoding="utf-8")
@@ -464,7 +464,10 @@ def test_dataset_build_batched(tmp_path, monkeypatch):
     async def seed():
         from backend.database import AsyncSessionLocal
         from backend.models import (
-            Chat, Message, RunAnnotation, WorkbenchRun,
+            Chat,
+            Message,
+            RunAnnotation,
+            WorkbenchRun,
         )
 
         uid = await _user_id()

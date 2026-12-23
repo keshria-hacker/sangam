@@ -211,8 +211,7 @@ def test_light_goals_notifications_workflow_versions():
             tree = await get_goal("g0", db=db, user=u)
             assert len(tree["description"]) == 10000
 
-            from backend.api_routes.notifications_routes import (
-                list_notifications)
+            from backend.api_routes.notifications_routes import list_notifications
 
             class Req:
                 headers = {}
@@ -239,8 +238,7 @@ def test_light_goals_notifications_workflow_versions():
             resp3 = await list_notifications(db=db, user=u, request=Req2())
             assert resp3.status_code == 200
 
-            from backend.api_routes.workflows_routes import (
-                list_workflow_versions)
+            from backend.api_routes.workflows_routes import list_workflow_versions
             out = await list_workflow_versions("w1", db=db, user=u)
             assert out["current_version"] == 1 or out["current_version"]
             assert len(out["versions"]) == 50

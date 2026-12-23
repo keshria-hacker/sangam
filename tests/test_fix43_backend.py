@@ -154,8 +154,7 @@ def test_frontend_candidate_parity_spellings():
 # --------------------------------------------------- code / length
 
 def test_code_and_long_form_detector_twins():
-    from backend.providers.ollama import (
-        is_code_ask, is_long_form_ask, ollama_tiny_reply_budget)
+    from backend.providers.ollama import is_code_ask, is_long_form_ask, ollama_tiny_reply_budget
 
     for ask in ("create a login page", "login page banao",
                 "make a portfolio", "build a landing page",
@@ -180,8 +179,7 @@ def test_code_and_long_form_detector_twins():
 # ---------------------------------------------- continuation / SSE
 
 def test_continuation_fence_close_rules():
-    from backend.continuation import (
-        join_continuation, unclosed_fence_language)
+    from backend.continuation import join_continuation, unclosed_fence_language
 
     # Content lines inside a block do not close it.
     assert unclosed_fence_language(
@@ -227,7 +225,6 @@ def test_sse_event_colon_data_and_event_sanitised():
 
 def test_nvidia_sse_spellings():
     import httpx
-
     from backend.providers import nvidia as nvidia_mod
     from backend.providers.base import ProviderConfig
     from backend.providers.nvidia import NVIDIAProvider

@@ -41,7 +41,6 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-
 # --------------------------------------------------------------- group 1
 
 def test_skill_approval_resume_runs_exactly_once(monkeypatch, tmp_path):
@@ -91,8 +90,7 @@ def test_skill_approval_resume_runs_exactly_once(monkeypatch, tmp_path):
 
 
 def test_pending_eviction_hits_flooding_owner_first():
-    from backend.api_routes.skills_v2_routes import (
-        _PENDING_MAX, _remember_pending)
+    from backend.api_routes.skills_v2_routes import _PENDING_MAX, _remember_pending
 
     store = {}
     _remember_pending(store, "victim", {"gate": {"owner_id": "victim"}})
@@ -273,10 +271,14 @@ def test_voice_tap_only_money_and_destroy_verbs():
 # --------------------------------------------------------------- group 6
 
 def test_agent_runtime_list_inputs_bounded():
-    from pydantic import ValidationError
-
     from backend.api_routes.agent_runtime_routes import (
-        CompactIn, ContractIn, FlowIn, HiveIn, PlanIn)
+        CompactIn,
+        ContractIn,
+        FlowIn,
+        HiveIn,
+        PlanIn,
+    )
+    from pydantic import ValidationError
 
     with pytest.raises(ValidationError):
         PlanIn(tool_calls=[{}] * 501)
@@ -325,11 +327,9 @@ def test_eval_proposer_junk_scores_do_not_crash():
 # --------------------------------------------------------------- group 7
 
 def test_night_detail_scrubbed_on_return_and_store(monkeypatch):
-    import backend.automations as automations
-    import backend.night as night
+    from backend import automations, night
     from backend.database import Base
-    from sqlalchemy.ext.asyncio import (
-        async_sessionmaker, create_async_engine)
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
     secret = ('sk-live-' + 'a' * 18)
 

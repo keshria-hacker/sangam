@@ -96,8 +96,7 @@ def test_code_run_python3_and_plain_errors():
     assert r"python\s*3" in src and "py3?" in src
     import asyncio
 
-    from backend.programmatic_tools import (
-        ProgrammaticError, run_programmatic, validate_code)
+    from backend.programmatic_tools import ProgrammaticError, run_programmatic, validate_code
 
     out = asyncio.run(run_programmatic(
         "print(2+3)", [], owner_id="1", timeout=5))

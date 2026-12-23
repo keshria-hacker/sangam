@@ -21,7 +21,6 @@ Anchors verified before fixing, each test names the hole it closes:
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import os
 import sys
@@ -437,9 +436,8 @@ def test_curated_import_preview_names_real_destination():
 
 
 def test_require_session_refuses_pat_and_paired():
-    from fastapi import HTTPException
-
     from backend.preview_tokens import require_session
+    from fastapi import HTTPException
 
     for kind in ("pat", "paired_device", None):
         request = SimpleNamespace(state=SimpleNamespace(auth_kind=kind))

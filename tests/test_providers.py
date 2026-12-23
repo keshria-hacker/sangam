@@ -31,10 +31,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 from backend.database import AsyncSessionLocal, reset_db
+from backend.providers import ollama as _ollama_module
 from backend.providers.base import BaseProvider, ModelInfo, ProviderConfig
 from backend.providers.key_resolver import get_db_keys, get_static_env_key, resolve_api_key
 from backend.providers.model_discovery import fetch_models_from_provider, fetch_ollama_models
-from backend.providers import ollama as _ollama_module
 from backend.providers.ollama import OllamaProvider, reset_model_details_cache
 from backend.providers.openai_compatible import OpenAICompatibleProvider
 from backend.providers.registry import ProviderRegistry

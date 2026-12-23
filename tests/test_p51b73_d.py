@@ -3,9 +3,12 @@ data_home/backend_command/ensure_master_key/_splash_html/
 _window_icon (probed). Normal frozen True/False unchanged."""
 import sys
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"desktop"))
 import shell  # noqa: E402
+
+
 def test_garbage_frozen_cannot_leak(tmp_path):
     assert shell.data_home(tmp_path,frozen="yes")!=tmp_path/"SangamData"
     assert shell.data_home(tmp_path,frozen=True)==tmp_path/"SangamData"

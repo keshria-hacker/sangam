@@ -9,11 +9,9 @@ degrees", "rotate 90 degrees anticlockwise" (Indian English),
 horizontally". Same class as the SWARM-E vocabulary fixes.
 """
 import io
-import re
 from pathlib import Path
 
 import pytest
-
 from backend.image_ops import edit_by_instruction, parse_edit_instruction
 
 ROOT = Path(__file__).resolve().parents[1]

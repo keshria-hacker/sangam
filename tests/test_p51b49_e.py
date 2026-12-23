@@ -1,11 +1,14 @@
 """P51B49-E: Stripe meter-event/alert/tax/domain/feature/report/
 location/outbound-transfer POSTs were allow (probed)."""
-import os, sys
+import os
+import sys
 from pathlib import Path
+
 os.environ.setdefault("TEST_MODE","1")
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"mainfiles"))
 from backend.run_guardrails import classify_shell_command  # noqa: E402
+
 tier=lambda c: classify_shell_command(c).tier  # noqa: E731
 EPS=("billing/meter_events","billing/alerts","tax/transactions",
      "tax/registrations","customers/cus_1/tax_ids","apple_pay/domains",

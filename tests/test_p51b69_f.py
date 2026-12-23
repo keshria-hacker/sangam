@@ -4,6 +4,7 @@ batch 68 0380d9769, first-load 453,760/455,000, headroom 1,292
 (stale 1,319 fixed)."""
 import re
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 LINKS=(ROOT/"docs/planning/ALL_GIVEN_LINKS.md").read_text(encoding="utf-8")
 HAND=(ROOT/"docs/planning/HANDOVER.md").read_text(encoding="utf-8")

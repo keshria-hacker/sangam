@@ -2,9 +2,12 @@
 record, garbage set_backend_pid raised (probed). Real port ok."""
 import sys
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"desktop"))
 import shell  # noqa: E402
+
+
 def test_garbage_cannot_break(tmp_path):
     for i,bad in enumerate(("abc",None,0,99999,-1,3.5,True,[])):
         lock=shell.InstanceLock(tmp_path/str(i))

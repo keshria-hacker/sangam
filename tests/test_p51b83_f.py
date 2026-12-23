@@ -87,15 +87,15 @@ def test_no_real_broken_relative_links():
         text = re.sub(r"```.*?```", "", text, flags=re.S)
         text = re.sub(r"`[^`]*`", "", text)
         for url in re.findall(r"!?\[[^\]]*\]\(([^)]+)\)", text):
-            url = url.strip().split()[0].strip("<>") if url.strip() else ""
-            if not url or url.startswith(
+            clean_url = url.strip().split()[0].strip("<>") if url.strip() else ""
+            if not clean_url or clean_url.startswith(
                     ("#", "http://", "https://", "mailto:", "data:")):
                 continue
-            path = urllib.parse.unquote(url.split("#")[0].split("?")[0])
+            path = urllib.parse.unquote(clean_url.split("#")[0].split("?")[0])
             if not path:
                 continue
             target = os.path.normpath(
-                os.path.join(os.path.dirname(rel), path))
+                str(Path(rel).parent / path))
             if not (ROOT / target).exists():
                 broken.append((rel, url))
     assert broken == []

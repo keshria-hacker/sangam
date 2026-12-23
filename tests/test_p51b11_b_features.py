@@ -38,8 +38,7 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 
 def _sheet(cells, ref):
-    from backend.spreadsheet import (
-        evaluate_workbook, normalize_workbook)
+    from backend.spreadsheet import evaluate_workbook, normalize_workbook
 
     wb = normalize_workbook({"sangam_sheet": 1, "active": 0,
                              "sheets": [{"name": "Sheet1",
@@ -124,8 +123,7 @@ def test_abbreviated_ordinal_dates_everywhere():
 
 
 def test_chunked_tts_plain_no_engine_state():
-    from backend.voice.service import (
-        VoiceError, reset_voice_for_testing, synthesize_chunked)
+    from backend.voice.service import VoiceError, reset_voice_for_testing, synthesize_chunked
 
     reset_voice_for_testing()
     try:
@@ -139,8 +137,7 @@ def test_chunked_tts_plain_no_engine_state():
 
 
 def test_instant_sau_and_parso_twins():
-    from backend.instant_commands import (
-        parse_instant_command as p)
+    from backend.instant_commands import parse_instant_command as p
 
     assert p("dedh sau kitna hota hai") == {
         "command": "indian_scale", "value": 1.5,

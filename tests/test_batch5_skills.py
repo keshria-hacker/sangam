@@ -376,7 +376,6 @@ def test_skill_run_requires_another_review_after_reinstall(client, tmp_path, mon
     _patch_skill_roots(monkeypatch, tmp_path)
     headers = _auth_headers(client)
     source = _skill_source(tmp_path, "changing-review-fixture")
-    install = "/api/skills/install"
     path = "/api/skills/changing-review-fixture/run"
     assert _install_skill(client, headers, source).status_code == 200
     pending = client.post(path, json={}, headers=headers)

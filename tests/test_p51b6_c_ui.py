@@ -51,7 +51,7 @@ def test_new_look_keys_validate_both_sides():
         "console.log(JSON.stringify({ok:ok.ok,bad:bad.ok,"
         "keys:Object.keys(look).every((k)=>LOOK_KEYS.includes(k))}))")
     out = subprocess.run(["node", "--input-type=module", "-e", script],
-                         cwd=ROOT, capture_output=True, text=True, timeout=30)
+                         cwd=ROOT, capture_output=True, text=True, timeout=30, check=False)
     assert out.returncode == 0, out.stderr
     assert json.loads(out.stdout) == {"ok": True, "bad": False, "keys": True}
 

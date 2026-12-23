@@ -335,7 +335,6 @@ def test_scrub_survivors_unchanged(text):
 
 def test_cassette_record_caps_mid_stream(tmp_path):
     import httpx
-
     from backend.cassette import CassetteTransport
 
     async def gen():
@@ -366,7 +365,6 @@ def test_cassette_record_caps_mid_stream(tmp_path):
 
 def test_cassette_record_small_body_still_records(tmp_path):
     import httpx
-
     from backend.cassette import CassetteTransport
 
     def handler(req):

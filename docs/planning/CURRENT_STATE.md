@@ -11,13 +11,13 @@ the same commit as any state change. History lives in
 
 - **`development-one` — the working branch.** All new work
   starts and lands here (via short-lived lane branches merged
-  `--no-ff`). Merge lane 13 merged `packet0/suitefix-x`
-  `eb8f4f8b9` into `c159b53b8`. Any merge changes the HEAD,
+  `--no-ff`). Merge lane 14 merged `packet0/lint-zero`
+  `85a6f8793` into `36225a78b`. Any merge changes the HEAD,
   so the gate restarts at §1 on the exact merged HEAD.
 - **`development` — full history + clean code, local only.**
-  Before merge lane 13 it was at `2fdc18f1c` (4,163 commits,
-  tree `dc436a87c`, exactly the then `development-one` tree);
-  merge lane 13 appends one commit whose tree is exactly the
+  Before merge lane 14 it was at `5f09a83e8` (4,166 commits,
+  tree `bf570cfbd`, exactly the then `development-one` tree);
+  merge lane 14 appends one commit whose tree is exactly the
   new `development-one` tree. It exists so no history is lost.
   **After every `development-one` merge, update it the same
   way:** create one new commit with
@@ -72,8 +72,8 @@ Done and merged into `development-one` — do not re-fix:
   watchdog (plain error + Reload, never a white hang).
 - **Secret scrub complete:** `scripts/preowner_gate_check.py`
   rescan = **0** secret-shaped matches (2,863 files scanned
-  at merge lane 13). Scrub again before any ZIP the owner
-  pushes.
+  at merge lane 14; first-load 454,969 / 455,000 B gz).
+  Scrub again before any ZIP the owner pushes.
 - **Known failures fixed:** the 5 pre-existing failures
   (Lane Z) and the 2 `test_p51b114_f` failures (Lane Z2, from
   `085ad2cf5`) are fixed truthfully and re-verified. No
@@ -93,9 +93,32 @@ suite sections X/Y owed, §4 frozen proof owed at that time
 
 ## Exact next step
 
-1. Dedicated lint lane next: `test_lint_tests_zero` remains
-   red honestly — ruff 988 errors over `tests/` (112 in
-   a-m scope, 876 outside). Fix for real; do not weaken it.
+1. Lint lane done and merged (merge lane 14,
+   `packet0/lint-zero` `85a6f8793` into `36225a78b`):
+   `ruff check tests/` 988 → 0 and `test_lint_tests_zero`
+   passes, test not weakened. Merge seam isolated: lint
+   test + doc pins + first-load 18 passed; secret rescan
+   0 in 2,863 files; first-load 454,969 / 455,000 B gz.
+   The 3 known failures below are Y-scope, not lint
+   regressions, and were not fixed or weakened here.
+   777 errors fixed in code (import order/multiple imports,
+   unused imports, explicit `check=False`/`strict=False`,
+   percent-format JS harnesses rewritten as concatenation,
+   one-line statements split, pathlib, loop-variable
+   shadowing, blind-exception and other small fixes; one
+   targeted `noqa: PLW1641` for an intentionally garbage
+   `__eq__` double). The remaining 211 are covered by three
+   justified `tests/**` per-file-ignores in `pyproject.toml`:
+   ARG002 (37) + ARG005 (169) — test doubles and
+   monkeypatched lambdas must keep production parameter
+   names for keyword calls, same rationale as the global
+   ARG001 and providers ARG002 ignores; PLR0917 (5) — same
+   test-helper rationale as the existing PLR0913 ignore.
+   Spot sections passed isolated (lint gate, JS harness
+   parity, desktop/chat/dictation doubles); the stale
+   docs-pin and behaviour-drift failures in Honest
+   residuals are pre-existing at `36225a78b`, not lint
+   changes.
 2. On the exact current `development-one` HEAD, run the §8
    full suite (unit + white-box + black-box + usability +
    cosmetic + end-to-end; checklist
@@ -134,7 +157,7 @@ full backup, automation trust.
   raised to pass.
 - 1,623 tracked test files at the merge-lane-6 measure;
   1,624 `tests/test_*.py` / 3,055 tracked files at merge
-  lane 13. Version 1.0.0.
+  lane 14. Version 1.0.0.
 
 ## Gates that stand until the owner overrides them
 
@@ -177,10 +200,25 @@ full backup, automation trust.
   to current truth, safety floor/born-off/plain-message
   drift, 3 genuine bugs:
   summary truncation, resume-fit message, missing
-  Alembic revision `sb08share1a2`). Sole remaining, still
-  red: `test_lint_tests_zero` — ruff 988 errors over
-  tests/ (112 a-m, 876 outside); dedicated lint lane next.
-  Suite Y ledger still owed.
+  Alembic revision `sb08share1a2`). Sole remaining was
+  `test_lint_tests_zero` (ruff 988 over tests/); the lint
+  lane (`packet0/lint-zero` `85a6f8793`, merged merge
+  lane 14) drives it to 0 — see Exact next step 1.
+- **Y-scope known failures (recorded merge lane 14, still
+  red, not fixed or weakened in this merge; pre-existing
+  at `36225a78b`):** (1) 2 stale docs pins —
+  `test_p51b104_f.py::test_docs_current_to_batch103`
+  asserts old hash `44af66385` in README/docs/HANDOVER/
+  ARCHITECTURE, and
+  `test_p51b105_f.py::test_docs_current_to_batch104`
+  asserts old hash `43819186e` in the same docs; both
+  fail on README.md. (2)
+  `test_p51c_nonchat.py::test_workflow_template_run_and_ai_plain_state`
+  expects 202 running a never-auto-activated (disabled)
+  workflow; the run now returns **409** ("switched off,
+  so it did not run") under SAFE-0 disabled-means-disabled
+  — test drift against current safety truth. Suite Y
+  ledger still owed; these belong to it.
 
 ## How to test
 

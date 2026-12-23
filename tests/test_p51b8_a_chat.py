@@ -80,9 +80,7 @@ def test_browser_dictation_lane_cleans_like_server():
 
 
 def test_transform_chips_and_hindi_generic_headings():
-    from backend.chat_depth import (clean_followups,
-                                    heuristic_followups,
-                                    parse_followups)
+    from backend.chat_depth import clean_followups, heuristic_followups, parse_followups
 
     for chip in ("Translate this to Hindi", "Make flashcards",
                  "Shorten this", "Rewrite politely",

@@ -36,8 +36,8 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
-from pathlib import Path
 from datetime import time
+from pathlib import Path
 
 os.environ["TEST_MODE"] = "1"
 _ROOT = Path(__file__).resolve().parents[1]
@@ -46,8 +46,7 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 
 def _sheet(cells, ref):
-    from backend.spreadsheet import (
-        evaluate_workbook, normalize_workbook)
+    from backend.spreadsheet import evaluate_workbook, normalize_workbook
 
     wb = normalize_workbook({"sangam_sheet": 1, "active": 0,
                              "sheets": [{"name": "Sheet1",
@@ -127,8 +126,8 @@ def test_paise_amounts_everywhere():
 
 
 def test_instant_paise_unit_and_date_twins():
-    from backend.instant_commands import (
-        parse_instant_command as p, run_instant_command)
+    from backend.instant_commands import parse_instant_command as p
+    from backend.instant_commands import run_instant_command
 
     assert p("500 rupaye me kitne paise hote hain") == {
         "command": "paise_calc", "amount": 500.0,

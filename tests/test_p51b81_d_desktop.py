@@ -317,7 +317,7 @@ class _Proc:
 
 def _supervisor(events, health, clock, **kw):
     return shell._BackendSupervisor(
-        lambda: _Proc(), lambda: events.append("restart") or True,
+        _Proc, lambda: events.append("restart") or True,
         is_closed=lambda: False, log_fn=events.append,
         on_give_up=lambda: events.append("gave_up"),
         health_fn=health,
@@ -381,7 +381,7 @@ def test_supervisor_hang_disabled_and_garbage_env():
 def test_supervisor_failed_restart_gets_cold_start_grace():
     events, clock = [], [0.0]
     sup = shell._BackendSupervisor(
-        lambda: _Proc(), lambda: False,  # restart never ready
+        _Proc, lambda: False,  # restart never ready
         is_closed=lambda: False, log_fn=events.append,
         health_fn=lambda: False,
         stop_fn=lambda proc: events.append("stop"),

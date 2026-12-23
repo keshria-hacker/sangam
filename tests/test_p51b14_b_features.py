@@ -36,8 +36,7 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 
 def _sheet(cells, ref):
-    from backend.spreadsheet import (
-        evaluate_workbook, normalize_workbook)
+    from backend.spreadsheet import evaluate_workbook, normalize_workbook
 
     wb = normalize_workbook({"sangam_sheet": 1, "active": 0,
                              "sheets": [{"name": "Sheet1",
@@ -104,8 +103,8 @@ def test_sade_spelling_and_decimal_hazaar():
 
 
 def test_instant_twins():
-    from backend.instant_commands import (
-        parse_instant_command as p, run_instant_command)
+    from backend.instant_commands import parse_instant_command as p
+    from backend.instant_commands import run_instant_command
 
     assert p("1000 ka 18 percent GST jodkar kitna hoga") == {
         "command": "gst_calc", "rate": 18.0, "amount": 1000.0}
@@ -127,8 +126,7 @@ def test_instant_twins():
 def test_plain_no_engine_states():
     import inspect
 
-    from backend.api_routes import (
-        account_security_routes, connectors_routes)
+    from backend.api_routes import account_security_routes, connectors_routes
 
     blob = "\n".join(
         inspect.getsource(module)

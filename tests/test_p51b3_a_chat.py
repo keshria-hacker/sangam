@@ -52,8 +52,7 @@ def test_incomplete_code_is_fence_aware():
 
 
 def test_hindi_reply_earns_hindi_suggestion_chips():
-    from backend.chat_depth import (clean_followups, heuristic_followups,
-                                    plain_followup_chip)
+    from backend.chat_depth import clean_followups, heuristic_followups, plain_followup_chip
 
     reply = "गुरुत्वाकर्षण वह बल है जो वस्तुओं को पृथ्वी की ओर खींचता है। " * 10
     assert heuristic_followups("गुरुत्वाकर्षण समझाओ", reply) == [

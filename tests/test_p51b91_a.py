@@ -62,8 +62,7 @@ def test_moved_surface_rules_live_in_deferred_sheet():
 
 
 def test_ollama_probe_strips_trailing_slash_and_space(monkeypatch):
-    import backend.http_client as http_client
-    import backend.main as main
+    from backend import http_client, main
 
     seen = {}
 
@@ -91,8 +90,7 @@ def test_ollama_probe_strips_trailing_slash_and_space(monkeypatch):
 
 
 def test_ollama_probe_empty_base_is_unreachable_without_request(monkeypatch):
-    import backend.http_client as http_client
-    import backend.main as main
+    from backend import http_client, main
 
     def _boom(timeout=None):  # pragma: no cover - must not be called
         raise AssertionError("probe must not request an empty base")

@@ -3,6 +3,7 @@ sequential 1-122, #117-122 name-only; HANDOVER re-based to
 batch 57 0380d9769, first-load 453,639/455,000."""
 import re
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 LINKS=(ROOT/"docs/planning/ALL_GIVEN_LINKS.md").read_text(encoding="utf-8")
 HAND=(ROOT/"docs/planning/HANDOVER.md").read_text(encoding="utf-8")
