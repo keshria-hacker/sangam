@@ -92,7 +92,12 @@ _DYNAMIC_FLOOR = (
 # this floor makes ordinary deletes ask under automatic/allow_always.
 _BASH_DELETE = re.compile(
     r"(?<![\w-])(rm|rmdir|del|erase|shred|truncate|unlink|"
-    r"Remove-Item|Clear-Content)\b", re.IGNORECASE)
+    r"Remove-Item|Clear-Content)\b"
+    # SAFE-0 14a: `find ./build -delete` deleted with no floor
+    # while `rm -rf ./build` asked — same effect, same floor.
+    r"|\bfind\b[^;&|]*\s-delete\b"
+    r"|\bfind\b[^;&|]*-exec(?:dir)?\s+(?:\S*/)?(?:rm|rmdir|unlink)\b",
+    re.IGNORECASE)
 _BASH_PUBLISH = re.compile(r"\bgit\s+push\b")
 
 

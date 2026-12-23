@@ -387,7 +387,9 @@ async def code_execution_admin(current_user=Depends(get_current_user)):
         "engines": [
             {"id": "sandbox", "label": "Sangam sandbox",
              "available": True,
-             "note": "Isolated Python, no filesystem/network/tools."},
+             "note": ("Restricted Python in a separate process: no "
+                      "filesystem, network or tools. Not a container "
+                      "or OS sandbox.")},
             {"id": "jupyter", "label": "Jupyter server (yours)",
              "available": bool(settings.JUPYTER_BASE_URL),
              "note": ("Runs with your Jupyter server's full "

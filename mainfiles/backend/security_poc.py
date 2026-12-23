@@ -12,8 +12,8 @@ Pipeline (role graph): recon -> exploit -> validate -> report.
   malicious input (e.g. string-built SQL run against a throwaway
   in-memory SQLite DB). The scanned code supplies the finding, never
   the executed code.
-* validate: the PoC runs in a subprocess sandbox (see
-  ``_run_poc_script``) and the finding is ``validated`` only if the
+* validate: the PoC runs in a bounded subprocess (see
+  ``_run_poc_script``; process-level limits, NOT an OS sandbox) and the finding is ``validated`` only if the
   PoC prints its marker with exit code 0. Anything else — no PoC
   template for the rule, a missing runtime library, a timeout, a
   non-zero exit, a missing marker — stays ``unvalidated`` with a
@@ -26,9 +26,10 @@ Honest limits (D-P314-1/3): validation is pattern-level, not a
 reachability proof — a validated finding proves the sink pattern is
 exploitable with attacker-controlled input, not that the flagged line
 is reachable that way in the deployed app; that still needs human
-review. The sandbox is process-level (fresh temp cwd, stripped env,
-timeout, output cap), not container isolation — acceptable because
-only Sangam's own fixed templates ever run inside it. CVSS scores
+review. The runner is process-level only (fresh temp cwd, stripped
+env, timeout with process-group kill, output cap), not an OS
+sandbox or container isolation — acceptable because only Sangam's
+own fixed templates ever run inside it, never user code. CVSS scores
 come from a fixed mapping table, not a live calculator.
 """
 from __future__ import annotations
@@ -38,7 +39,8 @@ import subprocess
 import tempfile
 import time
 
-from .python_child import code_argv, no_window_kwargs
+from .child_process import run_capped_sync, scrubbed_child_env
+from .python_child import code_argv
 
 from .security_scan import scan_code
 
@@ -50,7 +52,8 @@ RUN_TIMEOUT_SECONDS = 60
 
 VALIDATION_SCOPE = (
     "Pattern-level demonstration: the PoC shows the flagged sink "
-    "pattern is exploitable with a malicious input in a sandbox. It "
+    "pattern is exploitable with a malicious input in a bounded "
+    "subprocess (not an OS sandbox). It "
     "does not prove the flagged line is reachable with "
     "attacker-controlled input in the deployed app."
 )
@@ -404,40 +407,41 @@ def _unvalidated_reason(finding: dict) -> str:
 
 
 def _run_poc_script(script: str) -> dict:
-    """Run one fixed PoC template in the subprocess sandbox.
+    """Run one fixed PoC template in a bounded subprocess.
 
     ``python -I`` (isolated: no PYTHONPATH, no user site), fresh temp
-    dir as cwd, stripped env (PATH only), 5 s timeout, 4 KB output
-    cap. Returns {validated, output, returncode, duration_ms, error}.
+    dir as cwd, secret-scrubbed allowlist env, 5 s timeout with
+    process-group kill, 4 KB output cap read while running. This is
+    process-level bounding, NOT an OS sandbox — safe only because
+    the script is a fixed Sangam template, never user code.
+    Returns {validated, output, returncode, duration_ms, error}.
     """
     started = time.monotonic()
     try:
         with tempfile.TemporaryDirectory(prefix="sangam-poc-") as tmp:
-            env = {"PATH": os.environ.get("PATH", "")}
-            proc = subprocess.run(
-                code_argv(script, isolated=True),
-                cwd=tmp, env=env, capture_output=True, text=True,
-                check=False,
+            result = run_capped_sync(
+                code_argv(script, isolated=True), cwd=tmp,
+                env=scrubbed_child_env({"PYTHONPATH": ""}),
                 timeout=POC_TIMEOUT_SECONDS,
-                 **no_window_kwargs(),
-             )
-            output = (proc.stdout + proc.stderr)[:POC_OUTPUT_CAP]
-            validated = proc.returncode == 0 and MARKER in proc.stdout
+                cap_bytes=POC_OUTPUT_CAP)
+            stdout = result.stdout_text()
+            output = (stdout + result.stderr_text())[:POC_OUTPUT_CAP]
+            if result.timed_out:
+                return {
+                    "validated": False, "output": output,
+                    "returncode": None,
+                    "duration_ms": round(
+                        (time.monotonic() - started) * 1000, 1),
+                    "error": f"PoC timed out after {POC_TIMEOUT_SECONDS}s",
+                }
             return {
-                "validated": validated,
+                "validated": result.returncode == 0 and MARKER in stdout,
                 "output": output,
-                "returncode": proc.returncode,
-                "duration_ms": round((time.monotonic() - started) * 1000, 1),
+                "returncode": result.returncode,
+                "duration_ms": round(
+                    (time.monotonic() - started) * 1000, 1),
                 "error": None,
             }
-    except subprocess.TimeoutExpired:
-        return {
-            "validated": False,
-            "output": "",
-            "returncode": None,
-            "duration_ms": round((time.monotonic() - started) * 1000, 1),
-            "error": f"PoC timed out after {POC_TIMEOUT_SECONDS}s",
-        }
     except OSError as exc:
         return {
             "validated": False,
@@ -446,7 +450,6 @@ def _run_poc_script(script: str) -> dict:
             "duration_ms": round((time.monotonic() - started) * 1000, 1),
             "error": f"PoC could not run: {exc}",
         }
-
 
 def validate_finding(finding: dict) -> dict:
     """Validate one candidate finding; returns the enriched finding.

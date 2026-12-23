@@ -52,7 +52,7 @@ JS_KEYWORDS = (
 
 def _read(root: Path, rel: str) -> str:
     path = resolve_contained(root, rel)
-    if is_secret_name(path.name):
+    if is_secret_name(rel):
         raise WorkspaceError(
             "That file may hold secrets, so Sangam will not "
             "read it.")
@@ -67,6 +67,9 @@ def _read(root: Path, rel: str) -> str:
     return path.read_text(encoding="utf-8", errors="replace")
 
 
+MAX_SCAN_BYTES = 32 * 1024 * 1024
+
+
 def _iter_code_files(root: Path):
     # FIX26-B: sorted(rglob("*")) materialised every path in the
     # workspace — venv/node_modules included, skipped only after
@@ -74,23 +77,39 @@ def _iter_code_files(root: Path):
     # skip-dirs during the walk and sort only code candidates;
     # the yielded set/order (first MAX_FILES eligible in sorted
     # order) is identical.
+    # SAFE-0 14a containment: symlinked files/dirs were followed by
+    # the scan (a link inside the workspace to a file outside it
+    # was read and quoted in references/hover), secret parity was
+    # basename-only, and 500 x 512 KB could be read per request.
+    # Now: no symlinks, resolved path must stay inside the root,
+    # secret check on the relative path, total scan byte budget.
+    root = Path(root).resolve()
     candidates: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS]
+        dirnames[:] = [d for d in dirnames
+                       if d not in _SKIP_DIRS
+                       and not Path(dirpath, d).is_symlink()]
         for name in filenames:
             path = Path(dirpath) / name
             if path.suffix in CODE_SUFFIXES \
-                    and not is_secret_name(name):
+                    and not path.is_symlink() \
+                    and not is_secret_name(
+                        path.relative_to(root).as_posix()):
                 candidates.append(path)
     candidates.sort()
     count = 0
+    scanned = 0
     for path in candidates:
-        if count >= MAX_FILES:
+        if count >= MAX_FILES or scanned >= MAX_SCAN_BYTES:
             return
         try:
-            if path.is_file() \
-                    and path.stat().st_size <= MAX_FILE_BYTES:
+            resolved = path.resolve()
+            if root not in resolved.parents:
+                continue
+            size = path.stat().st_size
+            if path.is_file() and size <= MAX_FILE_BYTES:
                 count += 1
+                scanned += size
                 yield path
         except OSError:
             continue
@@ -312,6 +331,10 @@ def diagnostics(root: Path, rel: str, text: str | None = None) -> dict:
     """Syntax diagnostics for one file (unsaved text wins when given).
     Python: compile errors. JSON: parse errors. JS/TS: no parser
     available locally — says so instead of faking a clean bill."""
+    if is_secret_name(rel):
+        raise WorkspaceError(
+            "That file may hold secrets, so Sangam will not "
+            "read it.")
     content = text if text is not None else _read(root, rel)
     problems: list[dict[str, Any]] = []
     if rel.endswith(".py"):
@@ -389,6 +412,10 @@ def format_text(rel: str, text: str) -> dict:
     """Safe formatting only: trailing-whitespace trim + final
     newline. Real reformatting (black/prettier) is not bundled and
     AST-unparse would drop comments, so it is refused honestly."""
+    if is_secret_name(rel):
+        raise WorkspaceError(
+            "That file may hold secrets, so Sangam will not "
+            "read it.")
     lines = [row.rstrip() for row in text.splitlines()]
     while lines and not lines[-1]:
         lines.pop()

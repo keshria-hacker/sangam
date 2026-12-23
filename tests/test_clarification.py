@@ -3088,7 +3088,17 @@ async def test_project_instructions_and_membership_are_scoped(auth_client, monke
     assert created.status_code == 201, created.text
     project = created.json()
     path = f"/api/projects/{project['id']}"
-    assert (await auth_client.get("/api/projects")).json()["projects"] == [project]
+    # FIX39-D light list (recorded pre-existing failure, SAFE-0
+    # 14a): create/detail return memory + settings_revision whole;
+    # the list deliberately omits both (and trims instructions to
+    # its first line). Pin the exact light projection — including
+    # the omission — instead of whole-dict equality with create.
+    def light(row):
+        return {k: v for k, v in row.items()
+                if k not in ("memory", "settings_revision")}
+
+    assert "memory" in project and "settings_revision" in project
+    assert (await auth_client.get("/api/projects")).json()["projects"] == [light(project)]
     assert (await auth_client.put(f"{path}/chats/{chat['id']}", json={"include": True})).status_code == 200
     matches = await auth_client.get("/api/chats", params={"project_id": project["id"]})
     assert [row["id"] for row in matches.json()] == [chat["id"]]
@@ -3110,7 +3120,7 @@ async def test_project_instructions_and_membership_are_scoped(auth_client, monke
         db.add(NotebookSource(id="src-000000000097", notebook_id="nb-000000000097", user_id="000000000094",
                               kind="url", ref="https://foreign.example/page", file_id="000000000098"))
         await db.commit()
-    assert (await auth_client.get("/api/projects")).json()["projects"] == [project]
+    assert (await auth_client.get("/api/projects")).json()["projects"] == [light(project)]
     assert (await auth_client.get("/api/projects/000000000095/export")).status_code == 404
     assert (await auth_client.get("/api/projects/000000000095/search", params={"q": "fixture"})).status_code == 404
     assert (await auth_client.put(f"/api/projects/000000000095/chats/{chat['id']}",
@@ -3320,11 +3330,11 @@ async def test_project_instructions_and_membership_are_scoped(auth_client, monke
     assert archived["archived_at"]
     assert (await auth_client.put(archive_path, json={"archived": True})).json() == archived
     assert (await auth_client.get("/api/projects")).json()["projects"] == []
-    assert (await auth_client.get("/api/projects", params={"archived": True})).json()["projects"] == [archived]
+    assert (await auth_client.get("/api/projects", params={"archived": True})).json()["projects"] == [light(archived)]
     assert [row["id"] for row in (await auth_client.get(f"{path}/export")).json()["conversations"]] == [chat["id"]]
     assert (await auth_client.put("/api/projects/000000000095/archive", json={"archived": True})).status_code == 404
     assert (await auth_client.put(archive_path, json={"archived": False})).json() == project
-    assert (await auth_client.get("/api/projects")).json()["projects"] == [project]
+    assert (await auth_client.get("/api/projects")).json()["projects"] == [light(project)]
     invalid = await auth_client.post("/api/projects/import", json={**snapshot, "version": 99})
     assert invalid.status_code == 422
     bad_messages = [{"title": "Conversation", "messages": [{"role": "system", "content": "Invalid role"}]}]
@@ -3333,7 +3343,7 @@ async def test_project_instructions_and_membership_are_scoped(auth_client, monke
     excessive = [{"title": "Conversation", "messages": [{"role": "user", "content": "test"}] * 1001}] * 2
     invalid = await auth_client.post("/api/projects/import", json={**snapshot, "conversations": excessive})
     assert invalid.status_code == 413
-    assert (await auth_client.get("/api/projects")).json()["projects"] == [project]
+    assert (await auth_client.get("/api/projects")).json()["projects"] == [light(project)]
     restored = await auth_client.post("/api/projects/import", content=exported.content)
     assert restored.status_code == 201, restored.text
     imported = restored.json()["project"]

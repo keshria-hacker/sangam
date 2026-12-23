@@ -262,9 +262,9 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   fixed, explicit stale revert is not); dangerous-capability
   default audit across the settings schema. (SB-03 lane, blocked
   awaiting owner yes, carries these three.)
-  Batch 2 untouched: memory scope,
-  MCP/OpenAPI/skill untrusted definitions, egress inventory,
-  share widening, sandbox honesty.
+  Batch 2: sandbox honesty landed in SB-09 (below); memory
+  scope, MCP/OpenAPI/skill untrusted definitions, egress
+  inventory and share widening remain untouched.
 - **Packet0 first-open verification (Lane L, 2026-12-23).** Fresh
   data, warm restart, simulated old-settings upgrade, welcome →
   account → setup → instant/no-model chat → Settings search, and
@@ -352,8 +352,57 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   warns and merges nothing; (2) if the whole data folder is
   moved/copied (identity marker travels with it), should that
   be quarantined like a restored database — today it is not.
+- **SB-09 landed (2026-12-23, `step0/sb09-sandbox` from
+  `bd7a10ca5`, no push/ZIP).** SAFE-0 Batch 2 sandbox honesty
+  (14a): `execute_code`/`run_bash` were labelled sandboxed while
+  inheriting Sangam's whole environment and the user's full
+  access — labels now say NOT sandboxed (approval gate is the
+  control; restricted Python stays `run_programmatic_tools`/chat
+  Run), and every code runner (tools, Run file, verify gate,
+  worktree, security fallback/docker, PoC, test gate) shares
+  `backend/child_process.py`: secret-scrubbed allowlist env,
+  output capped while reading with truncation reported,
+  process-group kill on timeout/cancel. Run file warns plainly
+  in the UI and every result (`sandboxed: false` + warning);
+  worktree context and security fallback say the same. .env
+  parity: one secret predicate (`is_secret_file_path`) now backs
+  workspace preview/write/Run/LSP/diff/commit (`.envrc`/`.npmrc`/
+  `auth.json`/tfstate refused everywhere, `.env.example` allowed
+  everywhere). `.git/config` writes are denied outright (handler,
+  config hook, bash planting spellings incl. `git config`
+  execution keys) and read-git is neutralised (`-c` overrides for
+  fsmonitor/pager/external-diff/textconv/hooks/credential/ssh,
+  `--no-pager --no-optional-locks`, scrubbed env, capped output;
+  commit hooks and push credentials still work on those explicit
+  ask/owner paths). LSP scan no longer follows symlinks out of
+  the workspace, secret-checks relative paths, and has a scan
+  byte budget; the stdio LSP server caps Content-Length and
+  file-URI scope. Pre-existing failures fixed truthfully:
+  `test_fix27_security` scoped delete/publish now ask under
+  automatic (SB-01 never-Always floor; `find … -delete` joined
+  the floor) instead of the stale allow expectation, and the
+  clarification project test pins the intentional FIX39-D light
+  list projection (memory/settings_revision omitted) instead of
+  whole-dict equality with create. Remaining in this area:
+  Docker path network is still not cut (stated on every result);
+  Windows process-group kill is taskkill-based and unproven on
+  the owner's laptop; other subprocess surfaces (MCP servers,
+  hooks, skill scripts, crew workers) keep their own env handling
+  for their Batch 2 lanes; a planted `.gitattributes` filter
+  driver can still run on an explicit ask-tier commit add.
+  Tests (isolated runner, unique workspace scratch):
+  `tests/test_sb09_sandbox_honesty.py` 13 passed;
+  `test_fix27_security.py` 6 passed; clarification
+  `test_project_instructions_and_membership_are_scoped` 1 passed;
+  neighbours (p8 workspace, batch2 security, p1 enforcement,
+  p3-14 PoC, p4 test gate, SB-01 kernel) 78 passed with 1
+  pre-existing unrelated failure
+  (`test_no_email_send_or_payment_integration` marker list —
+  every marker file is untouched by this lane and present at
+  base `bd7a10ca5`).
 - **Next step.** SAFE-0 Batch 1 remainder (SB-03 items above,
-  awaiting owner yes), then Batch 2,
+  awaiting owner yes), then Batch 2 remainder (memory scope,
+  MCP/OpenAPI/skill definitions, egress, share widening),
   PRE-OWNER-GATE, and owner Windows proof. No delivery or
   perfect claim before full testing plus owner Windows/phone
   retest.

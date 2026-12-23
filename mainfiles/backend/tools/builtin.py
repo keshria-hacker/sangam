@@ -24,7 +24,8 @@ from backend.motion_explainer import (
     validate_steps,
 )
 from ..config import settings
-from ..python_child import no_window_kwargs, script_argv
+from ..child_process import run_capped_async, scrubbed_child_env
+from ..python_child import script_argv
 from ..feature_flags import is_enabled
 from .calculator import arithmetic_tool
 from .feature_tools import FEATURE_TOOLS
@@ -286,47 +287,42 @@ list_files_tool = ToolDefinition(
 # Code Execution Tool
 # -----------------------------------------------------------------------------
 async def execute_code_handler(code: str, language: str = "python", timeout: int = 30) -> dict[str, Any]:
-    """Execute code in a sandboxed environment."""
+    """Run Python code as the signed-in user. NOT sandboxed.
+
+    SAFE-0 14a honesty: this tool was labelled "sandboxed" while it
+    inherited Sangam's whole environment (provider keys included),
+    ran in the workspace with the user's full file/network access,
+    collected output without a cap and killed only the direct child
+    on timeout. The label now tells the truth; the mechanics are
+    bounded (secret-scrubbed allowlist env, capped output,
+    process-group kill) and the approval gate is the control. For
+    genuinely restricted Python use run_programmatic_tools / the
+    chat Run sandbox, which cannot touch files or the network.
+    """
     if language.lower() != "python":
         return {"error": f"Unsupported language: {language}. Only Python is currently supported."}
-
+    timeout = max(1, min(int(timeout or 30), 300))
     workspace_root = _get_workspace_root()
-
-    # Create a temporary file within the workspace root for isolation
     temp_dir = workspace_root / ".tmp_code_exec"
     temp_dir.mkdir(exist_ok=True)
-
     with tempfile.NamedTemporaryFile(mode="w", suffix=".py", delete=False, dir=temp_dir) as f:
         f.write(code)
         temp_path = f.name
-
     try:
-        # Run with restricted environment, working directory set to workspace root
-        proc = await asyncio.create_subprocess_exec(
-            *script_argv(temp_path),  # frozen: exe is not Python
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+        result = await run_capped_async(
+            script_argv(temp_path),  # frozen: exe is not Python
             cwd=str(workspace_root),
-            env={**os.environ, "PYTHONPATH": "", "PYTHONDONTWRITEBYTECODE": "1"},
-             **no_window_kwargs(),
-         )
-
-        try:
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-        except TimeoutError:
-            proc.kill()
-            await proc.wait()
-            return {"error": f"Code execution timed out after {timeout}s"}
-        except BaseException:
-            # FIX5-JARVIS: Stop/cancel left the child running.
-            proc.kill()
-            await proc.wait()
-            raise
-
+            env=scrubbed_child_env({"PYTHONPATH": ""}),
+            timeout=timeout, cap_bytes=20_000)
+        if result.timed_out:
+            return {"error": f"Code execution timed out after {timeout}s",
+                    "sandboxed": False}
         return {
-            "stdout": stdout.decode("utf-8", errors="replace"),
-            "stderr": stderr.decode("utf-8", errors="replace"),
-            "returncode": proc.returncode,
+            "stdout": result.stdout_text()[:20000],
+            "stderr": result.stderr_text()[:20000],
+            "returncode": result.returncode,
+            "truncated": result.truncated,
+            "sandboxed": False,
         }
     finally:
         try:
@@ -337,7 +333,12 @@ async def execute_code_handler(code: str, language: str = "python", timeout: int
 
 execute_code_tool = ToolDefinition(
     name="execute_code",
-    description="Execute Python code in a sandboxed environment and return the output.",
+    description=("Execute Python code on the user's computer with the user's own "
+        "permissions — NOT sandboxed: it can read and change files and use "
+        "the network. Secret environment variables are removed, output is "
+        "capped, and a timeout stops the whole process group. Requires "
+        "approval. For restricted Python with no file/network access, use "
+        "run_programmatic_tools instead."),
     parameters={
         "type": "object",
         "properties": {
@@ -574,6 +575,24 @@ def register_builtin_tools() -> None:
 
 
 
+def _git_config_write_refusal(path: str, target: Path) -> dict[str, Any] | None:
+    """SAFE-0 14a: .git/config writes are denied outright.
+
+    One planted core.fsmonitor/hooksPath/credential.helper line
+    turns every later read-only git call into code execution, so
+    this is a deny, not an approval ask — in the handler itself,
+    whatever path spelling or symlink led here.
+    """
+    from backend.permission_policy import is_git_config_path
+
+    if is_git_config_path(path) or is_git_config_path(str(target)):
+        return {"error": "Sangam will not edit .git/config: changing "
+                "it can make later read-only git commands run "
+                "planted code. Change git settings by hand "
+                "outside Sangam."}
+    return None
+
+
 async def write_file_handler(path: str, content: str) -> dict[str, Any]:
     """Write (create or overwrite) a file in the workspace."""
     workspace_root = _get_workspace_root()
@@ -583,6 +602,9 @@ async def write_file_handler(path: str, content: str) -> dict[str, Any]:
         target = (workspace_root / path).resolve()
     if not _is_path_allowed(target):
         return {"error": f"Access denied: path outside workspace root: {path}"}
+    refusal = _git_config_write_refusal(path, target)
+    if refusal:
+        return refusal
     # SG-0088 (D-WS2-3): diff against the previous content (a new file
     # diffs as all additions) so the Code workspace can show the change.
     if target.is_dir():
@@ -670,6 +692,9 @@ async def edit_file_handler(path: str, old_text: str, new_text: str) -> dict[str
         target = (workspace_root / path).resolve()
     if not _is_path_allowed(target):
         return {"error": f"Access denied: path outside workspace root: {path}"}
+    refusal = _git_config_write_refusal(path, target)
+    if refusal:
+        return refusal
     if not target.is_file():
         return {"error": f"File not found: {path}"}
     # FIX10-PERF: edit_file read the target whole with no size
@@ -758,34 +783,33 @@ edit_file_tool = ToolDefinition(
 
 
 async def run_bash_handler(command: str, timeout: int = 60) -> dict[str, Any]:
-    """Run a bash command in the workspace sandbox. Returns stdout/stderr."""
-    import asyncio as _asyncio
+    """Run a shell command as the signed-in user. NOT sandboxed.
+
+    SAFE-0 14a: "workspace sandbox" was a label, not a boundary —
+    the shell inherited Sangam's environment and the user's full
+    access, output was collected unbounded, and a timeout killed
+    only the shell, leaving its children running. Now: truthful
+    label, secret-scrubbed allowlist env, capped output,
+    process-group kill on timeout/cancel. The destructive-command
+    blacklist and the approval gate remain the controls.
+    """
     workspace_root = _get_workspace_root()
+    timeout = max(1, min(int(timeout or 60), 600))
     try:
-        proc = await _asyncio.create_subprocess_shell(
-            command,
-            stdout=_asyncio.subprocess.PIPE,
-            stderr=_asyncio.subprocess.PIPE,
-            cwd=str(workspace_root),
-             **no_window_kwargs(),
-         )
-        try:
-            out, err = await _asyncio.wait_for(proc.communicate(), timeout=timeout)
-        except TimeoutError:
-            proc.kill()
-            await proc.wait()
-            return {"error": f"Command timed out after {timeout}s", "command": command}
-        except BaseException:
-            # FIX5-JARVIS: Stop/cancel left the shell running.
-            proc.kill()
-            await proc.wait()
-            raise
+        result = await run_capped_async(
+            command, shell=True, cwd=str(workspace_root),
+            timeout=timeout, cap_bytes=20_000)
+        if result.timed_out:
+            return {"error": f"Command timed out after {timeout}s",
+                    "command": command, "sandboxed": False}
         return {
-            "ok": proc.returncode == 0,
-            "returncode": proc.returncode,
-            "stdout": out.decode("utf-8", "replace")[:20000],
-            "stderr": err.decode("utf-8", "replace")[:20000],
+            "ok": result.returncode == 0,
+            "returncode": result.returncode,
+            "stdout": result.stdout_text()[:20000],
+            "stderr": result.stderr_text()[:20000],
+            "truncated": result.truncated,
             "command": command,
+            "sandboxed": False,
         }
     except Exception as exc:
         return {"error": f"Bash failed: {exc}", "command": command}
@@ -793,7 +817,10 @@ async def run_bash_handler(command: str, timeout: int = 60) -> dict[str, Any]:
 
 run_bash_tool = ToolDefinition(
     name="run_bash",
-    description="Execute a bash command in the workspace directory. Returns stdout, stderr, and exit code.",
+    description=("Execute a shell command in the workspace directory with the "
+        "user's own permissions — NOT sandboxed. Secret environment "
+        "variables are removed, output is capped, and a timeout stops "
+        "the whole process group. Returns stdout, stderr, and exit code."),
     parameters={
         "type": "object",
         "properties": {

@@ -1894,6 +1894,32 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "agent. Scope the change to a workspace path, or do "
         "it by hand outside Sangam.",
     ),
+    (
+        # SAFE-0 14a: planting .git/config (directly, or via
+        # `git config` execution keys) turns Sangam's own later
+        # read-only git status/diff into code execution
+        # (core.fsmonitor, core.hooksPath, credential.helper,
+        # core.sshCommand, core.pager, diff external/textconv
+        # drivers, include.path). Reading config and setting
+        # ordinary identity keys stay allowed/ask-tier.
+        "destructive-bash/git-config-plant",
+        re.compile(
+            r"(?i)(?:>>?\s*['\"]?(?:\S*/)?\.git/config\b"
+            r"|\b(?:cp|mv|install|tee|dd)\b[^;&|]*\s['\"]?"
+            r"(?:\S*/)?\.git/config(?:\s|;|$|'|\")"
+            r"|\bgit\b[^;&|]*\bconfig\b[^;&|]*\b(?:"
+            r"core\.(?:fsmonitor|hookspath|sshcommand|pager|"
+            r"gitproxy|attributesfile|excludesfile)|"
+            r"credential\.helper|protocol(?:\.\w+)?\.allow|"
+            r"include(?:if\.\S+)?\.path|diff(?:\.\S+)?\."
+            r"(?:command|textconv|driver)|merge(?:\.\S+)?\.driver|"
+            r"filter(?:\.\S+)?\.(?:clean|smudge|process)|"
+            r"pager\.\w+|alias\.\w+|url\.\S+\.insteadof"
+            r")\b)"),
+        "Changing .git/config can make later read-only git "
+        "commands run planted code. The agent never edits it; "
+        "change git settings by hand outside Sangam.",
+    ),
 ]
 
 
@@ -1931,6 +1957,13 @@ def is_secret_file_path(path: str) -> bool:
         return False
     if ".git" in lowered[:-1] and "hooks" in lowered:
         return True
+    # SAFE-0 14a: .git/config is a persistence hook by another name
+    # (core.fsmonitor / core.hooksPath / credential.helper /
+    # core.sshCommand / include.path run on the next git command,
+    # including Sangam's own read-only status/diff) and its remote
+    # URL may embed a token. Same refusal as .git/hooks/*.
+    if len(lowered) >= 2 and lowered[-2] == ".git" and name == "config":
+        return True
     if any(part in _SECRET_DIR_PARTS for part in lowered[:-1]):
         return True
     if len(lowered) >= 2 and (
@@ -1949,7 +1982,25 @@ def is_secret_file_path(path: str) -> bool:
         return True
     if name.endswith(_SECRET_FILE_SUFFIXES):
         return True
+    # SAFE-0 14a .env parity: the bash blacklist already refused
+    # terraform state/vars (they hold secrets in plain text) while
+    # read_file/preview/LSP read them whole. One predicate, one list.
+    if name == "terraform.tfstate" or name.startswith(
+            "terraform.tfstate.") or name.endswith(".tfvars"):
+        return True
     return "secret" in name or "credential" in name
+
+
+def is_git_config_path(path: str) -> bool:
+    """True for a ``.git/config`` path in any spelling (SAFE-0 14a).
+
+    Writing it is denied outright for agent tools — not merely
+    ask-gated — because one planted ``core.fsmonitor`` line turns
+    every later read-only git call into code execution.
+    """
+    parts = [p.lower() for p in str(path or "").replace("\\", "/")
+             .strip().strip("'\"").split("/") if p not in ("", ".")]
+    return len(parts) >= 2 and parts[-2] == ".git" and parts[-1] == "config"
 
 # Config files the agent may not edit (matched against the basename of
 # the `path` argument of write_file / edit_file). See module docstring
