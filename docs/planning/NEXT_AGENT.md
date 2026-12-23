@@ -1,22 +1,32 @@
 # Sangam — next agent handover (development-one)
 
-The branch is already checked out. Start with [CURRENT_STATE.md](CURRENT_STATE.md).
-Do not reinitialize Git or push without a fresh instruction.
+Canonical freeze 2026-12-23: `development-one` at `c3ba7a53`
+plus the freeze commit is the only base for new work. Local
+`integration/full-program` at `a8b734eb6`, the archive branch
+and `main` are historical records only — do not transplant
+their trees or re-add deleted docs/probes. Start with
+[CURRENT_STATE.md](CURRENT_STATE.md). Do not reinitialize Git,
+push, or make a ZIP without a fresh explicit owner instruction;
+2026-12-22 delivery/push orders have expired.
 
-Owner Abhishek is switching agents (to Codex). This clean branch
-contains only what is needed to develop, run, test and understand
-Sangam. Historical batch records/probes were removed from this
-ZIP; they remain in the old `integration/full-program` archive.
+Owner order 2026-12-23 14:46 IST: test the report, do the
+feasibility study and requirement collection perfectly, test
+the requirements, then do everything. Perfect is the target —
+never claim perfect before full testing plus owner Windows
+and phone retest.
 
 ## Read in this order
 1. `AGENTS.md` — working flow and standing rules (read first).
 2. `docs/planning/CURRENT_STATE.md` — single source of truth.
 3. `docs/planning/HANDOVER.md` — full handover, gates, defects.
+   `docs/planning/STEP0_TK1_DEFINITIONS.md` — GOV-FREEZE,
+   SAFE-0, PRE-OWNER-GATE, TRUST-KERNEL-1 definitions.
 4. `README.md`, `ARCHITECTURE.md`, `DESIGN.md`, `docs/DESIGN.md`.
 5. `docs/planning/requirements/` REQ-A to REQ-L + README.
 6. `docs/planning/EPICS.md`, `FEATURE_TRACEABILITY.json`.
-7. `docs/planning/ALL_GIVEN_LINKS.md` — ALL 122 given
-   projects/links, numbered #1-#122, duplicates counted once,
+7. `docs/planning/ALL_GIVEN_LINKS.md` — all 122 numbered
+   given entries (116 URL rows, 115 unique URLs, 6 name-only),
+   numbered #1-#122, duplicates counted once,
    credits in `THIRD_PARTY_NOTICES.md` /
    `ADAPTED_CODE_REGISTER.md`. Never forget a given link: verify
    live first, adapt what genuinely improves Sangam, credit it,
@@ -24,20 +34,26 @@ ZIP; they remain in the old `integration/full-program` archive.
    from the owner append as the next number.
 
 ## State
-729 Implemented / 4 Partially / 0 Not implemented of 733.
-93/122 given projects partially or fully inside Sangam, 18 fully
-have; heavy professional tools still separate. Owner-confirmed:
+729 Implemented / 4 Partially / 0 Not implemented of 733;
+companion inventory 726 / 4 / 3 Not Verified. Same-rubric
+recount pending — earlier given-entry coverage figures are
+retired, do not quote them or a percent-complete.
+Owner-confirmed:
 desktop app + chat working 2026-12-20, browser via `start.bat`
 runs perfectly 2026-12-21. Windows GUI/installer/Search/taskbar
 proof is the owner's laptop only. Never claim perfect/zero
 defects; owner retest is the real proof.
 
 ## Future work (in order)
-1. Continue end-to-end testing on the existing development branch.
-2. Refine existing Sangam only. No new features.
-   Requirements first, then reproduce, implement, unit +
-   white-box + black-box + usability + cosmetic + end-to-end
-   testing; frozen first-open before any ZIP claim.
+1. SAFE-0 Batch 1, then Batch 2 (effect-based safety kill
+   list in STEP0_TK1_DEFINITIONS.md), PRE-OWNER-GATE on the
+   exact candidate, then owner Windows proof.
+2. TRUST-KERNEL-1, beginner joins / Hindi floor, full backup,
+   automation trust; registry recount in parallel (blocks
+   only number-quoting). Requirements first, then reproduce,
+   implement, unit + white-box + black-box + usability +
+   cosmetic + end-to-end testing; frozen first-open before
+   any ZIP claim.
 3. Settings stay self-organized: one clear place per thing,
    no duplicates, perfect order (owner retest owed).
 4. Chat premium like Claude/ChatGPT/Muse + Open WebUI ideas:
@@ -64,7 +80,7 @@ defects; owner retest is the real proof.
 ## Standing rules
 Plain simple English to the owner. Push only on his fresh
 explicit word. No fake .exe. Email never auto-sends; AI
-automations never auto-activate; delete/publish/spend need
-approval. API keys never in chat; owner pastes into Settings.
+automations never auto-activate; delete/publish/spend/send need
+approval (never-Always floor). API keys never in chat; owner pastes into Settings.
 If a part is blocked needing his approval, tell him at once in
 plain words and keep unblocked work running.

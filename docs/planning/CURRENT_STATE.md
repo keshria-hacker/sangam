@@ -1,35 +1,73 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-23. Update this file in the same commit as any
-state change; every other document links here instead of copying
-batch history.
+Updated 2026-12-23 (canonical freeze). Update this file in the
+same commit as any state change; every other document links here
+instead of copying batch history.
 
-- **Branch flow:** `development-one` is the clean main development
-  branch (owner order 2026-12-22): only what is needed to develop,
-  run, test and understand Sangam, plus requirements for the next
-  AI agent (owner switching to Codex). Sequence: clean branch docs
-  → push `development-one` → end-to-end test the app.
-- **Base state pushed from:** `integration/full-program` HEAD
-  `8ad1cb6d`, 4,094 commits, Phase 51 batches 1–127 merged.
-- **Counts:** 729 Implemented / 4 Partially / 0 Not implemented of
-  733 (`FEATURE_TRACEABILITY.json`). Partials: SG-0095 (by
-  re-decision), SG-0184 + SG-0189 (live-provider runs owed),
-  SG-0676 (live real-time voice engine owed). Wake word not shipped.
-- **Version:** 1.0.0. First-load pin 453,013 / 455,000 B gz.
-- **Shape:** 1,354 `/api` routes, 111 route modules, 199 frontend
-  JS, 1,608 tracked `tests/test_*.py` files, 122 given projects/links recorded
-  in `ALL_GIVEN_LINKS.md` (93/122 partially or fully inside Sangam,
-  18 fully have; heavy professional tools still separate).
-- **Current owner order:** refine existing Sangam only, no new features; proper engineering (requirements first, fixing +
-  research/ideas in parallel); usability + cosmetic testing
-  included; delivery after 21:00 IST 2026-12-22, ZIP only after
-  proper white-box/black-box/unit/end-to-end testing.
+## Canonical freeze
+
+- **Canonical tree:** `development-one` at
+  `c3ba7a53dcde631aac453247e83347a53b2d221f` (tree
+  `212e5332e04e64a9ffc347275f37e0109163233f`, 3,016 files,
+  11 commits: owner clean `f824e76c`, cleaning `858e0157`, then
+  9 refinement commits), plus this freeze commit on top. All new
+  work starts from `development-one` at/after the freeze commit.
+- **Historical only:** local `integration/full-program` at
+  `a8b734eb6` is the historical record — do not transplant its
+  tree, do not re-add the 1,417 deleted docs/probes, and do not
+  revert the 364 post-clean paths. The archive branch and `main`
+  are likewise historical, not bases for new work.
+- **No push and no ZIP** without a fresh explicit owner
+  instruction. Earlier delivery/push orders dated 2026-12-22
+  have expired and no longer apply.
+
+## Owner order and programme order
+
+Owner order 2026-12-23 14:46 IST: test the report, do the
+feasibility study and requirement collection perfectly, test
+the requirements, then do everything. Perfect is the target —
+never claim perfect before full testing plus the owner's
+Windows and phone retest.
+
+Programme order (definitions in
+[STEP0_TK1_DEFINITIONS.md](STEP0_TK1_DEFINITIONS.md)):
+GOV-FREEZE → SAFE-0 (Step 0 safety, Batches 1+2) →
+PRE-OWNER-GATE on the exact candidate → owner Windows proof →
+TRUST-KERNEL-1 → beginner joins / Hindi floor → full backup →
+automation trust. The registry recount runs in parallel and
+blocks only number-quoting.
+
+## Counts and measured values
+
+- **Registry:** 729 Implemented / 4 Partially / 0 Not
+  implemented of 733 (`FEATURE_TRACEABILITY.json`). Partials:
+  SG-0095 (by re-decision), SG-0184 + SG-0189 (live-provider
+  runs owed), SG-0676 (live real-time voice engine owed).
+  Wake word not shipped.
+- **Companion inventory:** 726 / 4 / 3 Not Verified
+  (SG-0120, SG-0121, SG-0138). Both counts carry caveats and a
+  same-rubric recount is pending — do not quote a
+  percent-complete until it lands.
+- **Given entries:** 122 numbered entries in
+  `ALL_GIVEN_LINKS.md` — 116 URL rows, 115 unique URLs,
+  6 name-only. Earlier coverage figures for these entries are
+  retired until the recount; do not quote them.
+- **Version:** 1.0.0.
+- **First load (measured 2026-12-23 on this tree):**
+  453,013 B gz against the 455,000 B gz budget, by the repo
+  gzip-walk method (`_first_load()` in
+  `tests/test_fix43_speed.py`: eager import graph from
+  `js/app.js` plus index/CSS/font/vendor/manifest, each file
+  gzip-9, mtime 0; 43 files).
+- **Test files (measured 2026-12-23):** 1,608 tracked
+  `tests/test_*.py` files (`git ls-files 'tests/test_*.py'`).
+
 - **Owner-confirmed:** desktop app + chat working 2026-12-20;
   browser via `start.bat` runs perfectly 2026-12-21; Settings
   duplicates removed / self-organized (batch 84 onward, retest
   owed). Windows GUI/installer/Search/taskbar proof is the
   owner's laptop only — never claimed from Linux.
-- **Cloud verification on development-one** (base `858e015`). 14,247 tests collected
+- **Cloud verification on development-one (history)** (base `858e015`). 14,247 tests collected
   after moving five historical probe reads to the tests that use them and
   replacing two missing probe checks with Chromium journeys. The five files
   are still absent and those checks remain unresolved. A section covering
@@ -76,9 +114,11 @@ batch history.
   Sangam while a real SmolLM2 reply showed model activity (same temporary
   adapter as above). 76 focused tests passed including MiniLM retrieval.
   These are selected criteria, not complete story or release sign-off.
-- **Next step.** Reconcile archive-dependent tests against live behavior. Run
-  remaining sections and verify the frozen Windows build, installer, real
-  microphone and phone pairing on hardware before any delivery claim.
+- **Next step.** SAFE-0 Batch 1 (see STEP0_TK1_DEFINITIONS.md),
+  then Batch 2, PRE-OWNER-GATE, and owner Windows proof. No
+  delivery or perfect claim before full testing plus owner
+  Windows/phone retest.
 - **Read next:** `AGENTS.md` (flow/rules), `HANDOVER.md`,
-  `NEXT_AGENT.md`, `ARCHITECTURE.md`, `DESIGN.md`,
-  `requirements/README.md`, `EPICS.md`.
+  `NEXT_AGENT.md`, `STEP0_TK1_DEFINITIONS.md`,
+  `ARCHITECTURE.md`, `DESIGN.md`, `requirements/README.md`,
+  `EPICS.md`.

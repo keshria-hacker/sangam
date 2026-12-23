@@ -4,9 +4,22 @@ Run `.venv-linux/bin/python tests/e2e/no_model_journey.py --port PORT`
 against a fresh disposable backend with no models. It creates a local
 account and saves test data. Keep real accounts and personal data separate.
 
-For the latest Linux checks and open failures see [CURRENT_STATE.md](CURRENT_STATE.md).
-Refinement only. Improve existing speed, reliability and usability without adding features.
-Do not reinitialize Git or push without a fresh instruction.
+Canonical freeze 2026-12-23: `development-one` at `c3ba7a53`
+plus the freeze commit is the only base for new work; local
+`integration/full-program` at `a8b734eb6`, the archive branch
+and `main` are historical only. Owner order 2026-12-23
+14:46 IST: test the report, feasibility/requirements
+perfectly, test the requirements, then do everything —
+perfect target, never claimed before full testing plus owner
+Windows/phone retest. Order: GOV-FREEZE → SAFE-0 →
+PRE-OWNER-GATE → owner Windows proof → TRUST-KERNEL-1 →
+beginner/Hindi floor → full backup → automation trust;
+registry recount in parallel. Definitions:
+[STEP0_TK1_DEFINITIONS.md](STEP0_TK1_DEFINITIONS.md).
+For the latest state see [CURRENT_STATE.md](CURRENT_STATE.md).
+Do not reinitialize Git, push, or ZIP without a fresh
+explicit owner instruction. The batch history below is dated
+history, not current state.
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches
 19–22 (agent F), swarm H, batches 26–127 (agent F)
