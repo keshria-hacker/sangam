@@ -112,14 +112,17 @@ defects; owner retest is the real proof.
    ran on candidate `b9dbb7bba` and did **not** pass (record
    `aaf36972f` on `packet0/preowner-gate`: §2 secret fixtures,
    §8 full suite, §4 frozen/Windows owed). Lane W2 secret
-   scrub (`packet0/secret-scrub2` from `b9dbb7bba`, no
-   push/ZIP) rebuilt all 52 fake literals in 19 files
-   dynamically (same shape/length, obvious repeated-character
-   bodies); rescan `scripts/preowner_gate_check.py` = 0
-   matches in 2,860 scanned files. Do not re-scrub; merge this
-   branch, then restart the gate at §1 on the new exact
-   candidate with the full suite — §8/§4/owner proof still
-   owed, no gate-pass claim yet. See CURRENT_STATE.md.
+   scrub (`packet0/secret-scrub2` `c95e1cc51` from
+   `b9dbb7bba`, no push/ZIP) rebuilt all 52 fake literals in
+   19 files dynamically (same shape/length, obvious
+   repeated-character bodies) and is merged `--no-ff` into
+   development-one (merge lane 7, merge commit `d6e940673`);
+   post-merge rescan `scripts/preowner_gate_check.py` = 0
+   matches in 2,860 scanned files. Do not re-scrub or re-merge.
+   The merge-lane-7 HEAD is the new candidate: restart the
+   gate at §1 on that exact HEAD with the full suite —
+   §8/§4/owner proof still owed, no gate-pass claim yet.
+   See CURRENT_STATE.md.
    Lane V honest-riders (`packet0/honest-riders` from
    `b9f070a2d`, merged 2026-12-23 in merge lane 5): council is one model, three lenses
    everywhere (dry-route distribution hypothetical preview

@@ -1,5 +1,24 @@
 # Sangam changelog
 
+- Merge lane 7: Lane W2 secret scrub merged into
+  development-one (`packet0/secret-scrub2` `c95e1cc51`
+  `--no-ff` from candidate `b9dbb7bba`, merge commit
+  `d6e940673`; no push, no ZIP). The PRE-OWNER-GATE verdict
+  on `b9dbb7bba` stands — **not passed** (§2 secret fixtures,
+  §8 full suite, §4 frozen/Windows owed). Post-merge rescan
+  `scripts/preowner_gate_check.py`: 0 secret-shaped matches
+  in 2,860 scanned files; first load unchanged 454,969 B gz
+  of 455,000 (31 B headroom); 3,052 tracked / 1,623 test
+  files. Post-merge seam tests (isolated, unique workspace
+  scratch): affected subset + preowner 53 accounted,
+  52 passed, one p17 redaction timing-leg failure under
+  parallel-suite load (rerun; same failure verified at base
+  in Lane W2; first seam run OOM-killed at 47/53, 6-test tail
+  rerun passed); doc-pin neighbours 23 passed. The
+  merge-lane-7 HEAD is the new candidate and the gate
+  restarts at §1 on that exact HEAD — merge lane 7 stops for
+  re-gate; no gate-pass claim.
+
 - Lane W2 secret scrub (`packet0/secret-scrub2` from candidate
   `b9dbb7bba`; no push, no ZIP): the PRE-OWNER-GATE run on
   `b9dbb7bba` failed §2 with 52 secret-shaped matches in 19

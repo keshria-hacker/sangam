@@ -6,9 +6,12 @@ Batches 1+2 complete with SB-03/SB-07 in merge lane 6;
 PRE-OWNER-GATE ran on candidate `b9dbb7bba` and did **not**
 pass (record `aaf36972f` on `packet0/preowner-gate`: §2 secret
 fixtures, §8 full suite and §4 frozen/Windows owed); Lane W2
-secret scrub (`packet0/secret-scrub2` from `b9dbb7bba`) takes
-the secret-shaped scan 52 → 0, so the gate restarts at §1 on
-the new candidate; Lane V honest-riders merged (merge lane 5);
+secret scrub (`packet0/secret-scrub2` `c95e1cc51`) merged
+`--no-ff` into development-one in merge lane 7 (merge commit
+`d6e940673`), taking the secret-shaped scan 52 → 0 — this
+merge-lane-7 HEAD is the new candidate and the gate restarts
+at §1 on that exact HEAD (not run in merge lane 7; stop for
+re-gate); Lane V honest-riders merged (merge lane 5);
 no push/ZIP). Update this file in the
 same commit as any state change; every other document links here
 instead of copying batch history.
@@ -628,12 +631,13 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   Merged first load re-measured 454,681 B gz (43 files);
   merged test files 1,621.
 - **Next step.** SAFE-0 Batches 1+2 are complete (SB-03 and
-  SB-07 merged in merge lane 6, below). PRE-OWNER-GATE
-  preparation has landed (checklist + numbers-only harness
-  above); the gate itself has **not** run and runs next on
-  the exact merge-lane-6 candidate with the full suite, then
-  owner Windows proof. No delivery or perfect claim before
-  full testing plus owner Windows/phone retest.
+  SB-07 merged in merge lane 6, below). PRE-OWNER-GATE ran on
+  the merge-lane-6 candidate `b9dbb7bba` and did **not** pass
+  (§2 secret fixtures, §8 full suite, §4 frozen/Windows owed);
+  Lane W2 secret scrub is merged (merge lane 7, below), so the
+  gate restarts at §1 on the exact merge-lane-7 HEAD with the
+  full suite, then owner Windows proof. No delivery or perfect
+  claim before full testing plus owner Windows/phone retest.
 - **SB-07 slice (2026-12-23, branch `step0/sb07-untrusted-defs`
   from `bd7a10ca5`, owner-approved 20:38 IST, no push/ZIP).**
   SAFE-0 Batch 2 MCP/OpenAPI/skill untrusted definitions.
@@ -765,6 +769,32 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   on this new candidate, and §8 full suite, §4 frozen/Windows
   and owner proof are still owed. No gate-pass or perfect
   claim.
+- **Serial merge lane 7 (2026-12-23).** Lane W2
+  (`packet0/secret-scrub2` `c95e1cc51`) merged `--no-ff` into
+  `development-one` from candidate `b9dbb7bba` (merge commit
+  `d6e940673`; no conflicts, no push/ZIP). The gate verdict on
+  `b9dbb7bba` stands: **not passed**. This merge-lane-7 HEAD
+  (merge commit plus this docs commit) is the new candidate;
+  the gate restarts at §1 on that exact HEAD — merge lane 7
+  stops here for re-gate and does not run the gate. Post-merge
+  rescan `scripts/preowner_gate_check.py` on the merged tree:
+  **0 secret-shaped matches** in 2,860 scanned files (all 8
+  patterns 0), first load unchanged 454,969 B gz of 455,000
+  (31 B headroom, 43 files), 3,052 tracked / 1,623 test files,
+  dirty 0. Post-merge seam tests (isolated runner, unique
+  workspace scratch): affected subset (47 tests touching the
+  scrubbed fixtures/constants across the 18 files) +
+  `test_preowner_gate_check.py` (6) = 53 accounted, 52 passed;
+  the one failure is the p17 redaction timing leg
+  (`process_time` 0.89 s vs 0.5 s bound under parallel-suite
+  load, rerun once, same failure verified at base `b9dbb7bba`
+  in Lane W2; redaction assertions themselves pass). The first
+  seam run was OOM-killed at 47/53 under that load (46 passed +
+  the p17 failure); the 6-test tail was rerun and passed.
+  Doc-pin neighbours (honest-riders + docs/routes drift +
+  README-human + swarm-h docs): 23 passed. §8 full suite, §4
+  frozen/Windows and owner proof remain owed. No gate-pass or
+  perfect claim.
 - **Read next:** `AGENTS.md` (flow/rules), `HANDOVER.md`,
   `NEXT_AGENT.md`, `STEP0_TK1_DEFINITIONS.md`,
   `REQUIREMENT_REGISTRY.md`, `ARCHITECTURE.md`, `DESIGN.md`, `requirements/README.md`,
