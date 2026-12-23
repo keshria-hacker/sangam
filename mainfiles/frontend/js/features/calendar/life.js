@@ -6,7 +6,7 @@
  */
 import { apiDelete, apiGet, apiPatch, apiPost, apiPostForm } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
+import { copyTextToClipboard, escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
 const KINDS = [
@@ -903,7 +903,7 @@ export function renderEverydaySection(container) {
     }
     void onceBtn(event.currentTarget, async () => {
     try {
-      await navigator.clipboard.writeText(value);
+      await copyTextToClipboard(value);
       out.textContent = 'Result copied.';
     } catch { out.textContent = 'Copy did not work here — select the result and copy it.'; }
     });
@@ -954,7 +954,7 @@ export function renderEverydaySection(container) {
     if (!value) { note.textContent = 'Make a password first, then copy it.'; return; }
     await onceBtn(event.currentTarget, async () => {
     try {
-      await navigator.clipboard.writeText(value);
+      await copyTextToClipboard(value);
       note.textContent = 'Password copied. Paste it into your password manager.';
     } catch { note.textContent = 'Copy did not work here — press Show, select the password and copy it.'; }
     });

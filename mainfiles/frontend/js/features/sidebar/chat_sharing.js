@@ -2,6 +2,7 @@ import { apiFetch, getApiBaseUrl } from '../../shared/http.js';
 import { downloadConversationExport } from '../../shared/downloads.js';
 import { getSettingsAccount } from '../../shared/settings_store.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
+import { copyTextToClipboard } from '../../shared/utils.js';
 
 export function openShareDialog(chatId, trigger, { messageId } = {}) {
   const dialog = document.createElement('dialog');
@@ -197,7 +198,7 @@ export function openShareDialog(chatId, trigger, { messageId } = {}) {
   });
   copyPublic.addEventListener('click', async () => {
     try {
-      await navigator.clipboard.writeText(publicLink.value);
+      await copyTextToClipboard(publicLink.value);
       publicStatus.textContent = 'Public link copied.';
     } catch {
       publicLink.select();
@@ -209,7 +210,7 @@ export function openShareDialog(chatId, trigger, { messageId } = {}) {
     const url = new URL(window.location.pathname, window.location.origin);
     url.hash = `chat=${chatId}`;
     try {
-      await navigator.clipboard.writeText(url.href);
+      await copyTextToClipboard(url.href);
       privateStatus.textContent = 'Private link copied.';
     } catch {
       privateStatus.textContent = 'Could not copy the link.';

@@ -13,7 +13,7 @@
  */
 import { apiDelete, apiGet, apiPost, apiPut } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, syncRovingTabStops, plural } from '../../shared/utils.js';
+import { copyTextToClipboard, escapeHtml, syncRovingTabStops, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
 // P38-AUTO-AGENT: one idempotency key per user intent, scoped to
@@ -199,9 +199,25 @@ export async function renderDistributionSection(container) {
   }
   const refresh = () => { body.innerHTML = ''; renderDistributionSection(container).then(() => wrap.remove()); };
   const showOnce = (selector, label, text) => {
-    body.querySelector(selector).innerHTML =
+    const host = body.querySelector(selector);
+    host.innerHTML =
       `<p class="settings-hint">${escapeHtml(label)} — copy it now, it will not be shown again:</p>
-       <textarea readonly rows="3" style="width:100%" aria-label="${escapeHtml(label)}">${escapeHtml(text)}</textarea>`;
+       <textarea readonly rows="3" style="width:100%" aria-label="${escapeHtml(label)}">${escapeHtml(text)}</textarea>
+       <button type="button" class="btn-secondary btn-sm" data-show-once-copy>Copy</button>
+       <span class="settings-hint" role="status"></span>`;
+    // LAN-safe helper: paired phone over plain HTTP has no
+    // navigator.clipboard, and this text is shown only once.
+    host.querySelector('[data-show-once-copy]').addEventListener('click', async (ev) => {
+      const status = host.querySelector('[role="status"]');
+      try {
+        await copyTextToClipboard(text);
+        status.textContent = 'Copied.';
+      } catch {
+        host.querySelector('textarea').select();
+        status.textContent = 'Copy failed — the text is selected; copy it manually now.';
+      }
+      ev.currentTarget.focus();
+    });
   };
 
   body.querySelector('[data-pub-create]')?.addEventListener('click',

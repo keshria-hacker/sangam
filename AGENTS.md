@@ -88,8 +88,8 @@ delivery/push orders have expired.
    --cached-embeddings --scratch-dir /dev/shm/sangam-suite -- <pytest args>`.
    Test the built/frozen app first-open and main journeys before
    any ZIP or ready claim. First-load budget 455,000 B gz
-   (measured 454,823 B gz on 2026-12-23, repo gzip-walk,
-   177 B headroom; 1,619 tracked `tests/test_*.py` files).
+   (measured 454,681 B gz on 2026-12-23 Lane V, repo gzip-walk,
+   319 B headroom; 1,620 tracked `tests/test_*.py` files).
 5. Update CURRENT_STATE / README / ARCHITECTURE / DESIGN /
    HANDOVER / CURRENT_STATE / CHANGELOG when behaviour or evidence
    changes; scoped commit after verification.

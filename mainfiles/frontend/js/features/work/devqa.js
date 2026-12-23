@@ -15,7 +15,7 @@
  * approval-gated, and this UI does not offer them.
  */
 import { apiFetch, apiPost } from '../../shared/http.js';
-import { escapeHtml, plural, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { copyTextToClipboard, escapeHtml, plural, setWorkspaceDraftStatus } from '../../shared/utils.js';
 
 
 const EMPTY = (text) => `<p class="settings-hint">${escapeHtml(text)}</p>`;
@@ -904,8 +904,7 @@ export function renderDevQaPage(bodyEl) {
           const status = find('#dqCopyStatus');
           const definition = JSON.stringify(list[Number(btn.dataset.copyStarter)].definition, null, 2);
           try {
-            if (!navigator.clipboard) throw new Error('Clipboard unavailable');
-            await navigator.clipboard.writeText(definition);
+            await copyTextToClipboard(definition);
             status.textContent = 'Definition copied — paste it into Create workflow in Workflows.';
           } catch {
             status.textContent = 'Could not copy. Open the starter graph (JSON) below and copy it manually.';

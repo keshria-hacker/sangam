@@ -11,6 +11,7 @@
  * follow-on-append unless the user scrolled up, and a line cap.
  */
 import { showToast } from './toast.js';
+import { copyTextToClipboard } from './utils.js';
 
 
 export const TERMINAL_MAX_LINES = 2000;
@@ -113,7 +114,7 @@ export function createTerminalViewer(container) {
   copyBtn.addEventListener('click', async () => {
     const visible = lines.filter((line) => !line.el.hidden).map((line) => line.text).join('\n');
     try {
-      await navigator.clipboard.writeText(visible);
+      await copyTextToClipboard(visible);
       showToast({ type: 'success', title: 'Terminal output copied' });
     } catch {
       showToast({ type: 'error', title: 'Could not copy terminal output' });

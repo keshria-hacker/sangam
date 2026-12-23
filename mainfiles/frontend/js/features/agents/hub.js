@@ -7,7 +7,7 @@ import { apiFetch, getApiBaseUrl, parseSSE, plainApiMessage } from '../../shared
 import { getSetting } from '../../shared/settings_store.js';
 import { startJob, finishJob } from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
+import { copyTextToClipboard, escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { rememberedCount, rememberCount, skeletonCards } from '../../shared/surface.js';
@@ -1080,7 +1080,7 @@ async function loadMine(bodyEl) {
       card.querySelector('[data-act="export"]')?.addEventListener('click', async () => {
         try {
           const bundle = await (await apiFetch(`/agents/${encodeURIComponent(id)}/export`)).json();
-          await navigator.clipboard.writeText(JSON.stringify(bundle, null, 2));
+          await copyTextToClipboard(JSON.stringify(bundle, null, 2));
           showToast({ type: 'success', title: 'Bundle copied — paste it into Import anywhere' });
         } catch (e) { showToast({ type: 'error', title: 'Export failed', message: e?.message }); }
       });
@@ -1132,7 +1132,7 @@ async function loadMine(bodyEl) {
           if (turningOn && data.share_path) {
             const link = `${window.location.origin}${data.share_path}`;
             try {
-              await navigator.clipboard.writeText(link);
+              await copyTextToClipboard(link);
               showToast({ type: 'success', title: 'Share link copied', message: 'It works for 30 days, or until you turn sharing off.' });
             } catch {
               showToast({ type: 'error', title: 'Sharing is on, but the link could not be copied',
@@ -1198,7 +1198,7 @@ function mcpClientConfig(agent) {
 
 async function copyMcpText(text, label) {
   try {
-    await navigator.clipboard.writeText(text);
+    await copyTextToClipboard(text);
     showToast({ type: 'success', title: `${label} copied` });
   } catch {
     showToast({ type: 'error', title: `Could not copy ${label}` });

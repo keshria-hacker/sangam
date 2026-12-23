@@ -14,7 +14,7 @@ import { bindingDisplayParts, bindingMatchesEvent, getEffectiveShortcuts } from 
 import { listPaletteCommands } from './contributions.js';
 import { FEATURES, GROUP_LABELS } from '../tabs/features.js';
 import { FEATURE_DESCRIPTIONS } from '../tabs/features_catalogue.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { copyTextToClipboard, escapeHtml } from '../../shared/utils.js';
 import { getActiveChatId } from '../../core/state.js';
 import { toggleTheme } from '../settings/appearance.js';
 import {
@@ -256,11 +256,7 @@ function copyLast() {
     app().showToast?.({ type: 'info', message: 'No assistant message to copy.' });
     return;
   }
-  if (!navigator.clipboard) {
-    app().showToast?.({ type: 'error', message: 'Last response could not be copied — select it and copy it manually.' });
-    return;
-  }
-  navigator.clipboard.writeText(last.content).then(() => {
+  copyTextToClipboard(last.content).then(() => {
     app().showToast?.({ type: 'success', message: 'Last response copied.' });
   }).catch(() => app().showToast?.({ type: 'error', message: 'Last response could not be copied — select it and copy it manually.' }));
 }

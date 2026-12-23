@@ -1,5 +1,25 @@
 # Sangam changelog
 
+- Lane V pre-owner honest-label riders (`packet0/honest-riders`
+  from `b9f070a2d`; PROG-PREOWNER-02/03/04; no push, no ZIP):
+  Council is now labelled what it is — one model, three lenses
+  (Skeptic/Builder/Pragmatist), not a multi-model discussion —
+  in the mode menu, slash list, Tune disclosure, the verdict
+  itself, the deliberate response (`panel_truth`) and the docs;
+  the dry-route seat distribution across several supplied
+  models is labelled a hypothetical preview only, never real
+  routing. Every Copy button now goes through the LAN-safe
+  clipboard helper, including shown-once secrets (personal
+  tokens, Sangam key, TOTP secret, recovery codes, reset token)
+  that were dead on a phone paired over plain HTTP, plus a Copy
+  button on distribution shown-once text. The service worker
+  handshakes its shell version with the page and caches per
+  shell version, so old/new frontend files cannot quietly mix;
+  a mismatch offers a plain reload instead of mixing. A boot
+  watchdog shows plain words and a Reload button if Sangam
+  fails or hangs while starting, instead of a white screen.
+  First load 454,681 B gz of 455,000 (319 headroom).
+
 - Merge lane 3 (SAFE-0 Batch 2): SB-06, SB-08 and SB-09
   merged serially into development-one (SB-03/SB-07 still
   blocked awaiting owner yes). Seam fixes: the project list

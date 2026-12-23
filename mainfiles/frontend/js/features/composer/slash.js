@@ -25,7 +25,7 @@ const MODE_COMMANDS = [
   { cmd: 'research', label: 'Research', desc: 'Web research with citations',
     unavailable: () => modeUnavailableReason('research'), run: () => setMode('research') },
   { cmd: 'analyze', label: 'Analyze', desc: 'Look closely at the facts, the reasons, and what is still unsure', run: () => setMode('analyze') },
-  { cmd: 'council', label: 'Council (multi-model discussion)', desc: 'Ask a panel of AI helpers for an agreed answer — a one-off discussion, not a team',
+  { cmd: 'council', label: 'Council (one model, three views)', desc: 'The same model answers as Skeptic, Builder and Pragmatist, then votes — one-off, not a team, not multi-model',
     unavailable: () => modeUnavailableReason('council'), run: () => setMode('council') },
   { cmd: 'search', label: 'Search the web', desc: 'Switch to Research mode',
     unavailable: () => modeUnavailableReason('research'), run: () => setMode('research') },

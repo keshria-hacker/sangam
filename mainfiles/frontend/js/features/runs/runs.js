@@ -20,7 +20,7 @@
  */
 import { apiDelete, apiFetch, apiGet, apiPost, getApiBaseUrl, parseSSE, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, formatBytes, plural } from '../../shared/utils.js';
+import { copyTextToClipboard, escapeHtml, formatBytes, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
 import { renderCodePreview, renderDiagram, saveRenderedDiagram } from '../../shared/artifact_preview.js';
@@ -2416,7 +2416,7 @@ function openArtifactShare(trigger, artifact) {
   });
   copy.addEventListener('click', async () => {
     try {
-      await navigator.clipboard.writeText(input.value);
+      await copyTextToClipboard(input.value);
       status.textContent = 'Link copied.';
     } catch {
       input.focus();

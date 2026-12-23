@@ -18,6 +18,14 @@
  * desktop title-bar markers land before we judge — pywebview
  * injects its API / the shell injects #sangam-titlebar after load,
  * so an instant check could mistake desktop for web and register.
+ *
+ * Shell-version handshake (PROG-PREOWNER-04): the page carries
+ * window.__sangamShell (index.html) and sw.js carries the same
+ * SHELL_VERSION; the controlling worker is asked its version and
+ * a mismatch — old worker under a new page, or a new worker
+ * claiming an already-open old page — shows a plain reload banner
+ * instead of quietly mixing old/new frontend files. Never an
+ * auto-reload: a typed prompt must not be lost.
  */
 
 function isDesktopShell() {
@@ -36,6 +44,68 @@ async function removeServiceWorker() {
   window.__sangamSwState = 'desktop-removed';
 }
 
+function askShellVersion(worker) {
+  return new Promise((resolve) => {
+    if (!worker) { resolve(null); return; }
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => resolve(null), 1000);
+    channel.port1.onmessage = (event) => {
+      clearTimeout(timer);
+      resolve(event.data && event.data.version || null);
+    };
+    try {
+      worker.postMessage({ type: 'sangam-shell-version' },
+        [channel.port2]);
+    } catch { clearTimeout(timer); resolve(null); }
+  });
+}
+
+function showShellUpdateBanner() {
+  if (document.getElementById('sangamShellUpdate')) return;
+  const bar = document.createElement('div');
+  bar.id = 'sangamShellUpdate';
+  bar.setAttribute('role', 'alert');
+  bar.style.cssText = 'position:fixed;left:1rem;right:1rem;bottom:1rem;'
+    + 'z-index:9998;background:#1C1A17;color:#F3EDE0;padding:1rem;'
+    + 'border-radius:12px;font-family:sans-serif;line-height:1.5';
+  bar.innerHTML = '<strong>Sangam was updated.</strong> '
+    + 'This open page is still the older version, so parts may not '
+    + 'match. Reload to use one clean version — finish or copy '
+    + 'anything you have typed first. '
+    + '<button type="button" data-shell-reload>Reload Sangam</button> '
+    + '<button type="button" data-shell-dismiss>Not now</button>';
+  bar.querySelector('[data-shell-reload]').addEventListener(
+    'click', () => window.location.reload());
+  bar.querySelector('[data-shell-dismiss]').addEventListener(
+    'click', () => bar.remove());
+  document.body.appendChild(bar);
+}
+
+async function checkShellHandshake() {
+  const expected = window.__sangamShell;
+  const controller = navigator.serviceWorker.controller;
+  if (!expected || !controller) return;
+  const version = await askShellVersion(controller);
+  window.__sangamSwShellVersion = version;
+  if (version === expected) {
+    window.__sangamSwState = 'shell-match';
+    document.getElementById('sangamShellUpdate')?.remove();
+    return;
+  }
+  // A just-registered update may still be claiming this page;
+  // give controllerchange a moment before warning.
+  await new Promise((resolve) => setTimeout(resolve, 3000));
+  const settled = await askShellVersion(
+    navigator.serviceWorker.controller);
+  window.__sangamSwShellVersion = settled;
+  if (settled !== expected) {
+    window.__sangamSwState = 'shell-mismatch';
+    showShellUpdateBanner();
+  } else {
+    window.__sangamSwState = 'shell-match';
+  }
+}
+
 function setup() {
   if (!('serviceWorker' in navigator)) {
     window.__sangamSwError = 'service workers unsupported in this browser';
@@ -48,9 +118,14 @@ function setup() {
   // Failure is recorded (Devices diagnostics reads it) instead of
   // swallowed — over LAN HTTP there is no secure context, so
   // registration legitimately fails there.
-  navigator.serviceWorker.register('/sw.js').catch((err) => {
-    window.__sangamSwError = String(err && err.message || err);
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    checkShellHandshake().catch(() => {});
   });
+  navigator.serviceWorker.register('/sw.js')
+    .then(() => checkShellHandshake())
+    .catch((err) => {
+      window.__sangamSwError = String(err && err.message || err);
+    });
 }
 
 export function initServiceWorker() {

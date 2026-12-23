@@ -1,6 +1,6 @@
 import { apiFetch, apiGet, apiPost, apiPut } from '../../shared/http.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { copyTextToClipboard, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { getSetting } from '../../shared/settings_store.js';
 import { getModels, getSelectedModel } from '../../core/state.js';
 import { createProjectPlan } from './project_plan.js';
@@ -1659,7 +1659,7 @@ export async function renderProjectsWorkspace(body) {
         const button = event.currentTarget;
         button.disabled = true;
         try {
-          await navigator.clipboard.writeText(await fetchPackText(id, packFormat.value, part.part, packStrict));
+          await copyTextToClipboard(await fetchPackText(id, packFormat.value, part.part, packStrict));
           packStatus.textContent = `Part ${part.part} copied to clipboard. Review it before pasting it anywhere.`;
         } catch (error) {
           packStatus.textContent = packSecretMessage(error) || error.message;

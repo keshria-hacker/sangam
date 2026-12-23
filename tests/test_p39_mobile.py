@@ -28,7 +28,7 @@ def test_sw_revalidates_conditionally():
     sw = _read("sw.js")
     assert "X-Sangam-If-None-Match" in sw
     assert "resp.status === 304" in sw
-    assert "sangam-v5" in sw
+    assert "sangam-shell-" in sw  # versioned shell cache (PROG-PREOWNER-04)
     # API still network-only; range requests untouched.
     assert "startsWith('/api/')" in sw
     assert "headers.has('range')" in sw

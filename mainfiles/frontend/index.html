@@ -172,14 +172,8 @@ if (location.protocol === 'file:') {
     <aside class="sidebar" id="sidebar" aria-label="Chats and profile">
     <div class="sidebar-inner">
 
-      <!-- D-SB-15: the brand is plain, non-interactive branding now —
-           the collapse button (#collapseSidebar) is gone: Abhishek's
-           instruction keeps only New chat, Search and user as sidebar
-           buttons. Width is still adjustable via #sidebarResize below.
-           D-SB-21: the collapse button's MOBILE role — drawer close,
-           labelled "Close menu" — survives as this dedicated button:
-           mobile-layout only (display:none on desktop), it is drawer
-           chrome, not a nav destination. -->
+      <!-- D-SB-15/21: brand is plain branding; sidebar buttons are
+           only New chat, Search, user. Drawer close is mobile-only. -->
       <div class="sidebar-header">
         <div class="brand">
           <span class="logo-mark sidebar-logo-mark" aria-hidden="true">
@@ -206,20 +200,15 @@ if (location.protocol === 'file:') {
         <button type="button" id="searchChatsClear" class="search-clear sidebar-search-clear hidden" aria-label="Clear search" title="Clear search">
           <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>
-        <!-- D-SB-5: Filters is a single funnel icon-button docked in the
-             search field (was a full-width pill row shared with Archived).
-             The (n) count rides in the badge + aria-label; the FIN-5
-             zero-chat gate still disables it (sidebar.js syncFilterButton).
-             Archived lives in the dialog now (D-SB-4). -->
+        <!-- D-SB-5: Filters icon-button in the search field; count in
+             badge + aria-label; Archived lives in the dialog. -->
         <button type="button" id="chatHistoryFilters" class="sidebar-search-filter" aria-haspopup="dialog" aria-expanded="false" aria-label="Filters" data-i18n-aria="filters" title="Filter chat history">
           <i class="fa-solid fa-filter" aria-hidden="true"></i>
           <span class="sidebar-search-filter-count" hidden>0</span>
         </button>
       </div>
 
-      <!-- D-SB-12: the rail nav (#railNav, Overview/Work/Create/
-           Knowledge/Library) is gone — the destinations live in the
-           command palette (Ctrl+P) and the top-bar workspace tabs. -->
+      <!-- D-SB-12: no rail nav; destinations in palette + top tabs. -->
       <nav class="chat-history" id="chatHistory" tabindex="0" aria-label="Chat history" data-i18n-aria="chat_history">
               </nav>
       <!-- P51B111-C: search/filter/archived results are announced;
@@ -227,10 +216,7 @@ if (location.protocol === 'file:') {
       <p id="chatHistoryStatus" class="sr-only" role="status"></p>
 
       <div class="sidebar-footer">
-        <!-- D-SB-13/14: footer Settings and Notifications are gone —
-             Settings lives in the palette (Ctrl+,) + profile popup,
-             Notifications in the palette ("Open notifications"); the
-             profile row is the only footer row left. -->
+        <!-- D-SB-13/14: profile row is the only sidebar footer row. -->
         <button class="profile-section" id="profileSection" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="profilePopup">
           <span class="profile-avatar" id="profileAvatar" aria-hidden="true">N</span>
           <span class="profile-meta">
@@ -264,10 +250,7 @@ if (location.protocol === 'file:') {
       <button class="profile-popup-item" id="preferencesBtn">
         <i class="fa-solid fa-gear" aria-hidden="true"></i> <span data-i18n="settings">Settings</span>
       </button>
-      <!-- D-SB-19 (research idea 3): the profile popup is the single
-           drawer for secondary things — Usage and Keyboard shortcuts
-           join Settings/Logout here, on the same paths the palette
-           already offers. -->
+      <!-- D-SB-19: profile popup holds secondary destinations. -->
       <button class="profile-popup-item" id="usageBtn">
         <i class="fa-solid fa-chart-simple" aria-hidden="true"></i> <span data-i18n="usage">Usage</span>
       </button>
@@ -281,11 +264,7 @@ if (location.protocol === 'file:') {
     </div>
   </div>
 
-    <!-- OPT-10: role="region", not "dialog" — this is a non-modal popover
-       (click-outside / Escape close, no focus trap, page stays usable
-       behind it). A dialog role would require aria-modal="true" (D-A11Y-1
-       audit) and modal behaviour; claiming it would mislead screen
-       readers. The bell exposes it via aria-expanded + aria-controls. -->
+    <!-- OPT-10: non-modal popover, so role="region" not "dialog". -->
   <div class="notifications-panel" id="notificationsPanel" role="region" aria-label="Notifications" data-i18n-aria="notifications" hidden>
     <div class="notifications-panel-card">
       <div class="notifications-panel-header">
@@ -295,9 +274,7 @@ if (location.protocol === 'file:') {
           <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>
       </div>
-      <!-- P4-A4 (F-P2-21): the three buttons each carry a visible one-line
-           description — the hover-only title attributes they had before
-           were invisible until hover and absent on touch. -->
+      <!-- P4-A4: visible one-line descriptions, not hover-only titles. -->
       <p role="status" data-notifications-status>Loading…</p>
       <ul data-notifications-list></ul>
       <!-- P49-UNDO: recent actions that can still be undone, in
@@ -338,9 +315,7 @@ if (location.protocol === 'file:') {
     </div>
     <p id="tabOrderStatus" class="sr-only" role="status"></p>
 
-    <!-- P3-72: approval strip — pending approvals visible wherever
-         the user is, under the tab strip (sidebar stays minimal).
-         Hidden when nothing is pending and no provider quota is known. -->
+    <!-- P3-72: approval strip under the tab strip. -->
     <div class="approval-strip" id="approvalStrip" role="region"
          aria-label="Approvals waiting for you" hidden>
       <div class="approval-strip-list" data-approval-strip-list></div>
@@ -767,10 +742,7 @@ if (location.protocol === 'file:') {
     </div>
   </div>
 
-  <!-- P9-FLOW: two calm steps. First screen is pure welcome (empty chalk
-       scene, framed Krishna artwork, Namaste/shloka, language, one gentle
-       Begin — no form fields). Click/tap/Enter shows sign-in; back returns.
-       Greeting off in Appearance skips straight to the plain sign-in. -->
+  <!-- P9-FLOW: pure welcome first; Begin reveals sign-in. -->
   <form class="auth-card auth-card--welcome hidden" id="authForm" data-stage="welcome">
     <section class="auth-stage auth-stage--welcome" id="authWelcomeStage" aria-labelledby="authWelcomeGreeting">
     <div class="auth-welcome-art" id="authWelcomeArt">
@@ -932,20 +904,30 @@ if (location.protocol === 'file:') {
   </div>
 </div>
 
-<!-- Libraries (vendored — stabilisation batch 8, no CDN dependency).
-     highlight.js is lazy-loaded by shared/markdown.js on first code
-     block (P11-PERF ensureHighlight), not fetched on first load. -->
 <script defer src="js/vendor/marked.min.js"></script>
-<!-- FIX2-PERF: defer like marked; only module code reads DOMPurify. -->
 <script defer src="js/vendor/purify.min.js"></script>
-
-<!-- Global DOM helpers (needed by all ES modules) -->
 <script>
-  window.$ = (s) => document.querySelector(s);
-  window.$$ = (s) => Array.from(document.querySelectorAll(s));
+window.$=(s)=>document.querySelector(s);
+window.$$=(s)=>Array.from(document.querySelectorAll(s));
+/* Shell version (handshake with sw.js) + boot watchdog: a failed
+   or hung start shows plain words + Reload, never a white screen.
+   app.js sets __sangamBooted once the shell is up. */
+window.__sangamShell='20261223a';
+if(location.protocol!=='file:'){let shown=0;
+const fail=m=>{if(shown||window.__sangamBooted)return;shown=1;
+const d=document.createElement('div');d.setAttribute('role','alert');
+d.style.cssText='position:fixed;inset:0;z-index:9999;background:#F3EDE0;color:#1C1A17;font:16px sans-serif;padding:2rem;line-height:1.5';
+d.innerHTML='<h1>Sangam did not finish loading</h1><p>Something stopped it starting. Your chats and settings were not changed. Reload Sangam; if it keeps happening, restart Sangam.</p><p></p><button style="padding:.6rem 1rem;font-size:1rem">Reload Sangam</button>';
+document.body.append(d);d.children[2].textContent=m||'';
+const b=d.children[3];b.onclick=()=>location.reload();b.focus();};
+window.__sangamBootFail=fail;
+addEventListener('error',e=>{if(e.message)fail(e.message);
+else if(e.target?.src&&/app\.js|marked|purify/.test(e.target.src))
+fail('A part of Sangam could not load.');},true);
+addEventListener('unhandledrejection',e=>
+fail(String(e.reason?.message||e.reason||'')));
+setTimeout(()=>fail('Loading took too long.'),20000);}
 </script>
-
-<!-- App (ES modules) — ?v=YYYYMMDD cache-bust prevents stale module graph -->
 <script type="module" src="js/app.js?v=20261011c"></script>
 </body>
 </html>
