@@ -1,1054 +1,184 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-23 (canonical freeze + Packet0 lanes + SAFE-0
-SB-01…SB-09 slices serially merged into development-one —
-Batches 1+2 complete with SB-03/SB-07 in merge lane 6;
-PRE-OWNER-GATE ran on candidate `b9dbb7bba` and did **not**
-pass (record `aaf36972f` on `packet0/preowner-gate`: §2 secret
-fixtures, §8 full suite and §4 frozen/Windows owed); Lane W2
-secret scrub (`packet0/secret-scrub2` `c95e1cc51`) merged
-`--no-ff` into development-one in merge lane 7 (merge commit
-`d6e940673`), taking the secret-shaped scan 52 → 0; Lane Z
-known-failures fix (`packet0/known-failures` `fcf969c99`)
-merged `--no-ff` in merge lane 8 (merge commit `38d2582c8`)
-— the 5 known pre-existing failures are fixed truthfully;
-Lane Z2 known-failures fix (`packet0/known-failures2`
-`2f25fbddd`) merged `--no-ff` in merge lane 9 (merge
-commit `d34860363`) — the 2 `test_p51b114_f` failures
-outside Lane Z's five are now fixed truthfully too;
-PRE-OWNER-GATE R2 then ran on the merge-lane-9 HEAD
-`8315e7d83` (record `51854b23f` on
-`packet0/preowner-gate2`) and did **not** pass (§8 full
-suite sections X/Y owed, §4 frozen proof owed at that
-time; §2 secret scan 0, 5+2 known failures
-fixed+re-verified, §11 owner Windows proof not run);
-frozen-proof lane (`packet0/frozen-proof` `067daae93`)
-merged `--no-ff` in merge lane 10 (merge commit
-`ae6d000a4`, frozen evidence incorporated below);
-frozen-exact lane (`packet0/frozen-exact` `1c9d98683`)
-merged `--no-ff` in merge lane 11 (merge commit
-`bf05c3b73`) — exact candidate `d63fa024f` frozen
-Linux proof done (backend cold/warm/old-data +
-second-launch attach, browser never invoked) and its
-2 packaging defects fixed (plain no-GUI preflight
-before log/lock/spawn; frozen backend re-invoke keeps
-its DB in SangamData, not the bundle), rebuilt
-artifact re-proved, Windows legs untested — this
-merge-lane-11 HEAD is the new candidate and the gate
-restarts at §1 on that exact HEAD (§8 full suite
-owed; not run in merge lane 11; stop for re-gate);
-Lane V honest-riders
-merged (merge lane 5);
-no push/ZIP). Update this file in the
-same commit as any state change; every other document links here
-instead of copying batch history.
+Updated 2026-12-24 for a model switch (owner order 00:35 IST:
+maintain every document perfectly so another model can
+understand and continue; no unnecessary things). If any other
+document disagrees with this file, this file wins. Update it in
+the same commit as any state change. History lives in
+`CHANGELOG.md` and `HANDOVER.md` — do not copy it back here.
 
-## Canonical freeze
+## Branches — the truth
 
-- **Canonical tree:** `development-one` at
-  `c3ba7a53dcde631aac453247e83347a53b2d221f` (tree
-  `212e5332e04e64a9ffc347275f37e0109163233f`, 3,016 files,
-  11 commits: owner clean `f824e76c`, cleaning `858e0157`, then
-  9 refinement commits), plus this freeze commit on top. All new
-  work starts from `development-one` at/after the freeze commit.
-- **Historical only:** local `integration/full-program` at
-  `a8b734eb6` is the historical record — do not transplant its
-  tree, do not re-add the 1,417 deleted docs/probes, and do not
-  revert the 364 post-clean paths. The archive branch and `main`
-  are likewise historical, not bases for new work.
-- **No push and no ZIP** without a fresh explicit owner
-  instruction. Earlier delivery/push orders dated 2026-12-22
-  have expired and no longer apply.
+- **`development-one` — the working branch.** All new work
+  starts and lands here (via short-lived lane branches merged
+  `--no-ff`). Candidate HEAD before this docs change:
+  `d2ab71ff6` (tree `08a96d439`). Any merge changes the HEAD,
+  so the gate restarts at §1 on the exact merged HEAD.
+- **`development` — full history + clean code, local only.**
+  At `c1e352812`: 4,160 commits, parents
+  `integration/full-program` `a8b734eb6` + `development-one`
+  `d2ab71ff6`, and its tree is exactly the `development-one`
+  tree (`08a96d439`). It exists so no history is ever lost.
+  **After every `development-one` merge, update it the same
+  way:** create one new commit with
+  `git commit-tree <new development-one tree> -p <previous development> -p <new development-one>`,
+  verify the new tree equals the new `development-one` tree,
+  then fast-forward the `development` ref to it. Never
+  rewrite, delete, or push `development`.
+- **`integration/full-program` (`a8b734eb6`) — history parent
+  only.** Do not build on it or transplant its tree.
+- **`main` and the archive branch — historical only.** Not
+  bases for new work; do not re-add deleted docs/probes.
 
-## Owner order and programme order
+**No push and no ZIP** without a fresh explicit owner
+instruction. All earlier push/delivery orders have expired.
 
-Owner order 2026-12-23 14:46 IST: test the report, do the
-feasibility study and requirement collection perfectly, test
-the requirements, then do everything. Perfect is the target —
+- **Full-history ZIP (owner order 2026-12-24 00:38 IST):**
+  after the work/gate — **not now** — the owner wants a ZIP
+  of the `development` branch **including `.git`**, with all
+  4,160+ commits, so he can push it himself. Do not make or
+  send it until he says so; the no-push/no-ZIP gate above
+  stands until then.
+
+## Where the programme stands
+
+Owner order 2026-12-23 14:46 IST: test the report, feasibility
+study and requirement collection perfectly, test the
+requirements, then do everything. Perfect is the target —
 never claim perfect before full testing plus the owner's
-Windows and phone retest.
-
-Programme order (definitions in
+Windows and phone retest. Order (definitions in
 [STEP0_TK1_DEFINITIONS.md](STEP0_TK1_DEFINITIONS.md)):
-GOV-FREEZE → SAFE-0 (Step 0 safety, Batches 1+2) →
-PRE-OWNER-GATE on the exact candidate → owner Windows proof →
-TRUST-KERNEL-1 → beginner joins / Hindi floor → full backup →
-automation trust. The Packet0 recount/registry/feasibility/
-first-open lanes and the SB-01 slice are merged (below); the
-recount blocks only number-quoting, now quotable with date/HEAD.
+GOV-FREEZE → SAFE-0 → PRE-OWNER-GATE on the exact candidate →
+owner Windows proof → TRUST-KERNEL-1 → beginner joins / Hindi
+floor → full backup → automation trust.
 
-## Counts and measured values
+Done and merged into `development-one` — do not re-fix:
 
-- **Registry:** 729 Implemented / 4 Partially / 0 Not
-  implemented of 733 (`FEATURE_TRACEABILITY.json`). Partials:
-  SG-0095 (by re-decision), SG-0184 + SG-0189 (live-provider
-  runs owed), SG-0676 (live real-time voice engine owed).
-  Wake word not shipped.
-- **Companion inventory:** 726 / 4 / 3 Not Verified
-  (SG-0120, SG-0121, SG-0138). Both counts carry caveats and a
-  same-rubric recount landed (below) — still do not quote a
-  percent-complete; quote status counts with date/HEAD.
-- **Packet0 requirement registry:**
-  `REQUIREMENT_REGISTRY.json` / `.md`, generated by
-  `scripts/build_requirement_registry.py` (script-counted, no
-  hand counts; integrity in `tests/test_requirement_registry.py`).
-  1,132 rows: SG 733, GIVEN 122, REQ 240 (REQ-B…REQ-L extracted;
-  REQ-A numeric rows duplicate GIVEN 1–105), PROG 37 (GOV-FREEZE,
-  SAFE-0 Batches 1+2, PRE-OWNER-GATE, owner proof, TRUST-KERNEL-1,
-  Hindi floor, backup, automation trust, standing gates,
-  flagged/held). Every row: source, feasibility, licence route,
-  acceptance statement + test types (unit/white/black/usability/
-  live-leg/owner-proof) + evidence pointer, current state,
-  testability lint. Findings: all 733 SG acceptance statements
-  repeat their title (recorded tests are the evidence — sharpen
-  wording as areas are touched, not blind); 71 SG rows carry stale
-  evidence pointers to deleted planning docs; 48 rows need
-  clarification (vague/conditional wording). GIVEN states were
-  reconciled to the same-rubric recount during serial merge
-  (generator reads `packet0/GIVEN_122_RECOUNT.json`; prior dated
-  state kept in each row's notes; summary `given_recount_by_status`
-  = have 15, partial 84, missing 5, flagged 7, not-required 5,
-  unverified 6). REQ states remain dated audit records; no
-  percent-complete claim.
-- **Given entries:** 122 numbered entries in
-  `ALL_GIVEN_LINKS.md` — 116 URL rows, 115 unique URLs,
-  6 name-only. Same-rubric recount landed 2026-12-23 at freeze
-  HEAD `84258f4a9` (`packet0/GIVEN_122_RECOUNT.md` + `.json`,
-  totals by `scripts/count_given_recount.py`; independently
-  verified by Lane K at `678308502`): entries 122 =
-  have 15, partial 84, missing 5, flagged 7, not-required 5,
-  unverified 6 (name-only #117–#122); unique projects 117 =
-  have 15, partial 84, missing 5, flagged 7, unverified 6;
-  nested #97 30 skills and #98 10 repos reported separately,
-  never merged into 122. Earlier 93/18 coverage figures stay
-  retired; quote only the recount with its date/HEAD.
-- **Feasibility (Packet 0 Lane K, 2026-12-23):**
-  `docs/planning/packet0/FEASIBILITY.md` +
-  `FEASIBILITY_MATRIX.json`, script-counted by
-  `scripts/count_feasibility.py`: 30 clusters — feasible-now 3,
-  feasible-with-work 20, blocked-flagged 3, not-feasible 4.
-  Flagged cloning/FaceSwap/analytics/OS/computer-control stay
-  parked; no harm/evasion/safety-stripping; weights not bundled.
-- **Version:** 1.0.0.
-- **First load (measured 2026-12-23 on the merged tree,
-  merge lane 6 / SB-03+SB-07):** 454,969 B gz against the 455,000 B gz budget
-  (31 B headroom; merge lane 5 measured 454,681), by the repo
-  gzip-walk method (`_first_load()` in
-  `tests/test_fix43_speed.py`: eager import graph from
-  `js/app.js` plus index/CSS/font/vendor/manifest, each file
-  gzip-9, mtime 0; 43 files).
-- **Test files (measured 2026-12-23, merged tree):** 1,623 tracked
-  `tests/test_*.py` files (`git ls-files 'tests/test_*.py'`).
+- **SAFE-0 Batches 1+2 complete** (SB-01…SB-09): effect-based
+  safety — never-Always approval floor for
+  delete/publish/spend/send, email/notify/http never auto-send
+  on any path (incl. AI-planted, enable-arming,
+  version-restore, undo/resume/replay), disabled means
+  disabled (incl. public webhook), default-off + no
+  PUT-reactivation, scheduler truth, data-home reconcile,
+  restore quarantine, paired-device scope (no credential
+  minting), markdown phishing/hidden-link surfaces, memory
+  scope, egress/share, sandbox honesty, untrusted
+  MCP/OpenAPI/skill definitions.
+- **Honest riders** (`honest-riders` lane): council is one model,
+  three lenses, labelled as such everywhere; clipboard
+  copy via the LAN-safe helper incl. shown-once secrets;
+  service-worker version handshake + reload banner; boot
+  watchdog (plain error + Reload, never a white hang).
+- **Secret scrub complete:** `scripts/preowner_gate_check.py`
+  rescan = **0** secret-shaped matches (2,861 files at
+  `d2ab71ff6`). Scrub again before any ZIP the owner pushes.
+- **Known failures fixed:** the 5 pre-existing failures
+  (Lane Z) and the 2 `test_p51b114_f` failures (Lane Z2, from
+  `085ad2cf5`) are fixed truthfully and re-verified. No
+  production code was changed for either lane.
+- **Frozen proof done (Linux):** exact candidate `d63fa024f`
+  built via `desktop/build-desktop.sh`, extracted archive,
+  clean env, source off path — backend cold/warm/old-data and
+  second-launch attach proved, browser never invoked; plain
+  no-GUI preflight and frozen backend keeping its DB in
+  SangamData fixed and re-proved. Windows legs untested.
 
-- **Owner-confirmed:** desktop app + chat working 2026-12-20;
-  browser via `start.bat` runs perfectly 2026-12-21; Settings
-  duplicates removed / self-organized (batch 84 onward, retest
-  owed). Windows GUI/installer/Search/taskbar proof is the
-  owner's laptop only — never claimed from Linux.
-- **Cloud verification on development-one (history)** (base `858e015`). 14,247 tests collected
-  after moving five historical probe reads to the tests that use them and
-  replacing two missing probe checks with Chromium journeys. The five files
-  are still absent and those checks remain unresolved. A section covering
-  batches 120–127, desktop and selected chat checks had 755 passes, 13 failures
-  (7 absent records or probes, 6 obsolete doc assertions), 1 skip before the
-  final focus fix. The final focused run passed 69 checks including touch
-  sizing, keyboard, draft recovery, Thinking and simulated microphone failure.
-  Counts overlap. Full execution remains open.
-- **Local chat proof.** Chromium signed in, reloaded a draft and showed a reply
-  from SmolLM2-135M-Instruct via a temporary local Ollama-compatible adapter.
-  The 64-token test truncated. At 192 tokens the 390 × 844 touch run finished
-  with a scientifically inaccurate answer. The adapter used only the last
-  message. No multi-turn, tool or stock Ollama proof. A separate mock chat
-  API walkthrough passed 31 checks with isolated storage. Refresh returned
-  HTTP 200 with success false, so live providers remain unverified.
-- **Refinement pass.** Settings search compiled 4 patterns for “dark mode”
-  instead of 893. The same 691 queries returned identical ordered keys.
-  Median time for 420 schema searches fell from 112 to 41 ms in Node 24
-  (seven measured rounds after warm-up, excluding rendering). The prior
-  13 archive-based failures were replaced with current behavior and docs
-  checks. Historical browser journeys remain outside those checks. A new
-  isolated section passed 168 checks and exposed 3 Windows QA failures.
-  Default test logs now have separate suffixes for parallel runs.
-- **Compatibility retest.** Added explicit UTF-8 to 649 test operations,
-  normalized relative path comparisons and supplied the missing lazy
-  stylesheet in the CRLF fixture. The expanded Linux run passed 186 checks
-  with four warnings. Nine additional path and backend checks passed.
-  Fixed a Python escape warning without changing the embedded JS. A final
-  subset passed 13 checks, overlapping the 186. Collection reached 14,267
-  tests. Full execution and real Windows proof remain outstanding.
-  Chromium measured 154.5 ms before and 48.9 ms after for the same
-  420 schema searches, excluding page rendering.
-- **Customer retest.** Chromium at 1366 × 860, real isolated backend,
-  fresh account, no model and cached MiniLM. The combined journey passed
-  welcome and password correction (E1/E2), instant calculation and Calendar
-  (E6-S1), failed-send draft recovery and Settings search (SG-0035),
-  document history, Word export and reopening (E8-S1), and the manual
-  workflow template (E12-S1). Two steps completed. Save advanced the
-  version immediately. A rejected cycle left version 2 intact. No page
-  errors or horizontal overflow at the tested checkpoints. Cold startup
-  included a MiniLM download and a template test timeout. The cached
-  retest does not settle cold-start speed.
-  Separately, at 390 × 844 with touch emulation, an instant sum credited
-  Sangam while a real SmolLM2 reply showed model activity (same temporary
-  adapter as above). 76 focused tests passed including MiniLM retrieval.
-  These are selected criteria, not complete story or release sign-off.
-- **SB-01 slice landed (2026-12-23, merged from
-  `step0/sb01-kernel` `6da2145a2`, no push/ZIP).** Effect/approval kernel
-  (`mainfiles/backend/effect_kernel.py`): never-Always floor for
-  delete/publish/spend/send in `RiskPolicy.evaluate` and the chat
-  gate (blanket `allow_always`/`automatic`/narrowed
-  `require_approval` cannot cover them; floor tools cannot be
-  stored `allow_always` via permissions PUT or approvals/always);
-  server-computed redacted effect summary + binding hash, fail
-  closed; claim-before-effect store. Anchors verified in this
-  tree and fixed: workflow/automation create defaulted enabled
-  (now born off); arming a workflow with send steps (email-send,
-  external notify, mutating/secret HTTP, sub-workflow) needs
-  `effect_ack_hash` bound to the exact effects, including
-  definition edits while armed; version restore quarantines
-  (enabled=False); disabled run-trigger public webhook fired
-  (workflow webhook already refused — now both refuse; owner-
-  authenticated fire stays an explicit owner action) with
-  Idempotency-Key claim-before-effect; paired-device token held
-  full-account scope and could mint a non-expiring PAT (now
-  refused credential/security/device-admin/blanket-approval
-  mutations, `request.state.auth_kind` recorded); scheduler-off
-  shown as enabled (workflow/automation payloads now carry
-  `scheduler_enabled` + `effectively_enabled`); settings PUT
-  omission silently reset safety keys (now carried for every
-  caller). Tests: `tests/test_sb01_effect_kernel.py` 13 passed;
-  relevant suites 111 + 51 + 54 passed (permission matrix, agent
-  approval laws, run guardrails, phase-3 workflows, programmable
-  automations, account security, workflow agent, link device,
-  ambient, settings API, crew). Two existing tests updated where
-  they encoded the old bypass/default-on.
-- **SB-02 slice (2026-12-23, branch `step0/sb02-workflow-exec`
-  from `9934ccceb`, no push/ZIP).** Workflow execution approval +
-  disabled-means-disabled. The arming ack is now persisted
-  (`workflows.effect_ack_hash`, cleared on disable/restore) and
-  re-verified at execution time in `execute_definition` — the
-  choke point for scheduler/event/webhook/background/sub-workflow
-  runs — so an already-armed (incl. legacy armed-with-no-ack or
-  agent-armed) workflow's email-send/external-notify/mutating-or-
-  secret-HTTP/sub-workflow steps refuse fail-closed, naming the
-  exact recipient/destination, unless the ack matches the exact
-  current effects (subgraphs expanded; canvas x/y and trigger
-  bookkeeping do not invalidate; templated destinations are
-  labelled as filled from run input). Playground/test-node send
-  steps need the same exact ack. Disabled-means-disabled:
-  owner run/app/bulk/replay/rerun-changed/rerun-from-step/
-  resume/redirect, agent `run_workflow`, automation run-now
-  (route + agent tool) and trigger-target automations refuse
-  409/plainly when switched off (idempotent replays still return
-  the original run without executing); background executor and
-  `run_workflow_row` re-check enabled at execution time; agent
-  `set_workflow_enabled` cannot arm send workflows (owner UI ack
-  only); undo cannot revive send authority. Frontend: workflow
-  list on/off toggle with plain recipient/destination confirm
-  (`GET/POST /workflows/effect-preview`), canvas-save/playground/
-  test-node confirm flows. Tests:
-  `tests/test_sb02_workflow_exec.py` 10 passed; SB-01 13 +
-  phase-3/p47/p7-10/task-controls subset 73 passed total;
-  permission/approval/guardrails/security/ambient/settings/crew/
-  undo/integrations subset 168 passed with 5 trigger tests then
-  fixed to enable their automation (rerun 112 passed + 1
-  disk-full flake re-passed alone). Existing tests updated where
-  they encoded run-while-off.
-- **SB-04 slice landed (2026-12-23, branch
-  `step0/sb04-datahome-restore` from `9934ccceb`, no push/ZIP).**
-  Data-home: launchers name one home via `SANGAM_DATA_HOME`
-  (source/LAN `mainfiles/history/sangam.db`, frozen
-  `SangamData/history/sangam.db` — verified layouts; LAN changes
-  bind only); `backend/data_home.py` reconciles before the engine
-  opens: empty chosen + populated sibling = copy-in adoption
-  (original untouched, empty file preserved aside), both populated
-  = plain split-brain warning, nothing merged (merge = owner
-  decision), custom `DATABASE_URL` left alone. Restore quarantine
-  (`backend/restore_quarantine.py`): adopted and identity-mismatch
-  (swapped/restored) databases are snapshotted
-  (`pre-restore-snapshot-*.db`) and quarantined before serving —
-  workflows/automations off + webhook secrets cleared, PATs and
-  paired devices revoked, sessions/pairings/phone tokens deleted,
-  pending agent/hook approvals expired, `allow_always`→ask,
-  automatic agents→default + MCP/share off, MCP/OpenAPI servers
-  off; plain `DATA_HOME_NOTICE.txt` + `data_home` in
-  `/ops/resources`. Undo re-enable/edit-restore (send workflows,
-  spending automations) and agent import/version-restore/undo no
-  longer revive send/automatic authority. Same-chat double-spend:
-  atomic per-chat turn claim + `client_turn_id` send-intent
-  (frontend pending-draft id) before model/tool spend and before
-  the clarification persist; concurrent duplicate = plain 409,
-  draft kept; completed intent replay refused 10 min, failed turn
-  frees retry. Tests (isolated runner, unique scratch):
-  SB-04 11 + SB-01 13 + desktop backend_env 2 = 26 passed;
-  undo journal/coverage 12 passed; combined clarification/undo/
-  p51-jarvis/ops run 113 passed with 7 failures + 5 errors all
-  `database or disk is full` on the 800 MB /dev/shm scratch, and
-  clarification reruns timed out under parallel-lane CPU
-  contention with 36 passing dots and no failures shown — full
-  clarification suite completion still owed at merge gate. Remaining in these three areas: no
-  in-app full-backup restore endpoint exists yet (manual DB swap
-  is quarantined at startup; a guided restore UI is Full-backup
-  programme work); uploads/other stores are not copied on adoption
-  (database only); whole-folder migration carrying the identity
-  marker is not quarantined; turn claim is process-local (second
-  backend process on one DB backstopped only by history-revision
-  conflict) and web-search egress precedes the claim; agent-mode
-  and temporary-chat lanes have no per-chat claim.
-- **SB-06 slice (2026-12-23, branch `step0/sb06-memory-scope`
-  from `bd7a10ca5`, no push/ZIP).** SAFE-0 Batch 2 memory scope.
-  Recall/pinned/observations were injected as system messages —
-  now taint-labelled JSON data in the user role
-  (`memory/trust.py`: origin/status/scope/source-quote +
-  owner-stated vs untrusted-<origin>), placed before the current
-  turn, truncation-essential by marker; conversation summary and
-  client/imported "system" messages demoted to data (chat,
-  project and foreign imports store them as user data);
-  extraction drops the data blocks so poison cannot amplify.
-  Review-before-use default ON (schema/frontend/chat gate;
-  explicit stored False still opts out); extraction/import/
-  sweep/workflow-save/run-mirror/on-demand-LLM save pending
-  with honest origin. Imported/editor project instructions
-  untrusted (`projects.instructions_trusted`, additive column)
-  until owner re-saves. Memory delete/edit/move/forget and
-  confirmed ops journaled (`memory_restore`): undo restores
-  exact status/origin/provenance, conflict-guarded; owner edit
-  refreshes provenance, content edits clear stale quotes.
-  `/memory/export` + `/memory/summary.md` session-only for
-  every PAT scope. First load 454,870 B gz of 455,000.
-  Tests: `tests/test_sb06_memory_scope.py` 11 passed;
-  neighbours test_memory + batch4 (30 passed, 1 pre-existing
-  notebook context-mode failure reproduced alone, untouched
-  files) before the 540 s runner timeout under parallel-lane
-  load; chat_export + p7-13 16 passed with that same failure;
-  p48 undo + pinned routing + SB-06 rerun 19 passed.
-  Remaining in memory scope: explicit stored review opt-out
-  still goes live (owner choice); read PAT can still page
-  individual memories via list/search (bulk export closed);
-  glossary/account/chat owner instructions remain system by
-  design; standing answers not injected in chat.
-- **SAFE-0 complete (Batches 1+2).** Batch 1: SB-01 kernel,
-  SB-02 workflow execution, SB-03 paired-device/settings/
-  defaults (below), SB-04 data-home/restore, SB-05 blind
-  approval. Batch 2: SB-06 memory scope (above), SB-07
-  MCP/OpenAPI/skill untrusted definitions (below), SB-08
-  egress/share, SB-09 sandbox honesty. Merge lane 6 landed
-  the last two (SB-03, SB-07) after owner approval.
-  Per-slice residuals are recorded in each SB-01…SB-09
-  bullet and stay open where stated; PRE-OWNER-GATE is next.
-- **SB-03 slice landed (2026-12-23, branch
-  `step0/sb03-device-settings`, owner-approved; no push/ZIP).**
-  Paired-device full scope reduction: effect-based plain 403s
-  (`paired_device_refusal` in `effect_kernel.py`) for blanket
-  approvals, workflow/automation arming and planting, settings
-  authority (route shape plus changed-key judgement in the
-  settings handler, same sensitive list as PAT), provider
-  keys/budgets, publishing/sharing, host code execution/install,
-  and bulk/secret export including GETs; `/api/v1` mirror
-  normalised so it cannot widen scope (SB-01 patterns were
-  `/api/`-anchored). Ordinary phone use (chat, reads, running
-  armed workflows, one-time approval decisions, ordinary
-  settings) and the owner session are unaffected. Settings PUT
-  explicit stale-value CAS: GET/PUT carry `revision`, a presented
-  stale `base_revision`/`If-Match` conflicts 409 with nothing
-  stored, omission keeps the legacy save plus omission-carry;
-  frontend store sends its base revision and surfaces conflicts
-  plainly. Dangerous-capability default audit:
-  `scripts/audit_settings_defaults.py` lists all settings
-  keys (181 on the lane, 182 merged with SB-08's
-  `autoWebSearchEnabled`; 59 pinned verdicts on the lane, 60
-  merged), unclassified dangerous-looking keys
-  fail; one flip — `requireApproval` default now includes
-  `mcp_write` (backend + both frontend schema copies). Tests:
-  `tests/test_sb03_device_settings.py` 4 passed; adjacent suites
-  105 passed with 1 then-stale failure
-  (`test_fix27_security` destructive-bash expected pre-SB-01
-  `allow` where the SB-01 floor now asks — since fixed
-  truthfully by SB-09 on development-one, merged truth kept).
-  One existing test updated for the new default.
-- **Packet0 first-open verification (Lane L, 2026-12-23).** Fresh
-  data, warm restart, simulated old-settings upgrade, welcome →
-  account → setup → instant/no-model chat → Settings search, and
-  390px phone width walked in Chromium on Linux; cold ready
-  5.58 s, warm 4.86 s; first load re-measured 453,013 B gz of
-  455,000. Three small defects fixed and live re-verified (phone
-  setup-prompt clipping, raw voice warnings in the start window,
-  stale legacy settings blob); instant-command exchanges were not
-  persisted (FO-4 — fixed in SB-05 below). Detail:
-  [packet0/FIRSTOPEN_VERIFICATION.md](packet0/FIRSTOPEN_VERIFICATION.md).
-  Windows exe/installer/Search/taskbar, live providers, Hindi mic
-  and real-phone QR remain untested.
-- **Serial merge (2026-12-23).** Five lanes merged into
-  `development-one` in order recount → registry → feasibility →
-  SB-01 → first-open (merge commits on top of freeze `84258f4a9`;
-  no push/ZIP). Registry GIVEN states reconciled to the recount
-  in the merge (generator reads the recount JSON, regenerated
-  1,132 rows). Post-merge tests in an isolated scratch venv:
-  Packet0 recount 6 + registry 9 + feasibility 4 + first-open 3
-  passed; SB-01 kernel 13 passed; permission/workflow subsets
-  216 passed (permission matrix 5, agent-approval laws 4, run
-  guardrails 102, phase-3 workflows 7, programmable automations
-  13, account security 15, workflow agent 16, link device 14+10,
-  ambient 13, settings API 2, crew 15). Readme/doc pins: 8
-  passed, 4 failed — identical 4 failures reproduced at freeze
-  `84258f4a9`, so pre-existing, not merge-seam; fixed in SB-05.
-- **SB-05 landed (2026-12-23, `step0/sb05-blind-approval`, no
-  push/ZIP).** Blind-approval surfaces: Markdown sanitizer forbids
-  the form family, auto-loading media/embeds and style (DOMPurify
-  defaults allowed a working credential form); surviving inputs
-  are neutralised (task-list checkboxes forced disabled, other
-  fields a plain removed marker, password fields named). Every
-  rendered link shows its plain destination (visible host when
-  the text does not name it, title on hover/long-press;
-  userinfo/punycode/http/numeric-host warnings); citations and
-  prompt sources show their host. Artifact/React/tool-embed/
-  design preview frames cannot silently navigate inside Sangam
-  chrome: CSP `form-action/base-uri/frame-src/object-src 'none'`,
-  a first-running guard script blocking link/form/open
-  navigation, and a parent load-watch replacing the frame with a
-  plain restorable notice (design backend-src preview mode relies
-  on sandbox + guard only in inline mode — recorded remaining).
-  FO-4: instant-command exchanges persist server-side as real
-  chats/messages in the same transaction (new chat titled from
-  the command, sidebar/reload truth, history revision returned;
-  idempotent note replay persists once; missing/locked/archived
-  target reported plainly); temporary chats stay ephemeral and
-  are labelled not saved; the undo path falls back to the
-  ordinary save. Doc pins: the 4 pre-existing failures fixed
-  truthfully (IA counts re-measured: settings custom sections
-  35, frontend JS 199; ARCHITECTURE §4.2/§4.3 updated; current-
-  shape pointers to the short README/CURRENT_STATE; hang-fix
-  anchor pinned where history lives; dead RESUME link pointed at
-  CURRENT_STATE; deleted-doc pins retired with the files).
-  First load 454,781 B gz of 455,000 (219 B headroom — the next
-  eager addition needs a lazy split). Tests:
-  `tests/test_sb05_blind_approval.py` 11 passed; SB-05 + doc pins
-  + speed/first-open/chat neighbours 121 passed; voice/artifact/
-  design/security neighbours 94 passed with 1 pre-existing
-  failure (`test_fix27_security` destructive-bash spelling,
-  reproduced at base `9934ccceb`, unrelated SB-01 seam).
-- **Serial merge lane 2 (2026-12-23).** SB-02 → SB-04 → SB-05
-  merged `--no-ff` into `development-one` from base `9934ccceb`
-  (SB-03 not merged/touched — blocked awaiting owner yes; no
-  push/ZIP). Seam fixes only: ARCHITECTURE §13.2 rows + route pin
-  1354 → 1356 (SB-02 effect-preview GET/POST); first-load exact
-  pins re-pinned to measured merged 454,871 B gz of 455,000
-  (headroom 129 B; base already 453,258, old pin 452,667 stale);
-  clarification concurrent-stream test updated to SB-04 claim
-  semantics (duplicate 409 before spend, one stream starts).
-  Post-merge tests (isolated venv, workspace scratch): SB-01 +
-  SB-02 + SB-04 + SB-05 45 passed; Packet0 recount/feasibility/
-  first-open + registry + doc pins 30 passed + 1 route-pin seam
-  failure, fixed, doc pins rerun 9 passed; clarification full
-  suite 93 passed, 2 failed — concurrent-stream seam (fixed,
-  rerun 1 passed) and `test_project_instructions_and_membership_
-  are_scoped` (create-vs-list project payload fields;
-  `projects_routes.py` unchanged from base, pre-existing, not
-  fixed here); permission/workflow subsets (permission matrix,
-  phase-3 workflows, p47 workflow agent, p7-10 automations,
-  task controls, run guardrails, automation integrations)
-  168 passed; first-load pin tests 6 passed. Owner decisions
-  owed from SB-04, plainly: (1) if both data homes are
-  populated, what is the rule for merging them — today Sangam
-  warns and merges nothing; (2) if the whole data folder is
-  moved/copied (identity marker travels with it), should that
-  be quarantined like a restored database — today it is not.
-- **SB-08 slice (2026-12-23, branch `step0/sb08-egress-share`
-  from `bd7a10ca5`, no push/ZIP).** Egress inventory/truth +
-  share widening. Render-check Chromium aborts every network
-  request from untrusted artifact HTML (inline data/blob only,
-  service workers/downloads blocked). Crawl: `include_external`
-  no longer skips discovered-URL SSRF validation; browser crawl
-  validates SSRF+robots statically first, then navigates pinned
-  to a validated address with the driver's private-request
-  guard, host-scoped. Web tools are confirmed egress:
-  `web_search`/`extract_web_page` joined the never-Always floor
-  as send (exact query/URL approval; blanket automatic/
-  allow_always cannot cover), ask-tier + requires_confirmation,
-  and handlers honour the `webSearchEnabled` opt-out (also
-  `/search`, `/websearch`, knowledge web fallback). Auto-search
-  consent: recency/weather language alone no longer sends a
-  query — `autoWebSearchEnabled` opt-in (default off, Settings
-  → Research); an explicit "search for…" is its own consent;
-  non-manual queries are minimised (code/URLs/emails/long
-  digits/secret shapes stripped, 240-char cap). Fence: untrusted
-  wrap carries a per-wrap nonce and neutralises delimiter-shaped
-  lines; model-bound tool results are fenced in chat + agent
-  loop (owner copy raw). Deep links: `?prompt&send=1` never
-  auto-sends (prefill + plain banner, existing words kept);
-  `?q=` fills the search box and waits for Search/Enter.
-  Share: agent/note tokens ride in the link fragment and are
-  POSTed by a shell page (old path links dead); shared note
-  serves the snapshot from share time, not live edits; agent
-  links expire (default 30 days, 1–90) and pre-SB-08
-  no-expiry/plaintext links are dead; revoke clears token,
-  expiry and snapshot; restore quarantine clears note/agent
-  share state. Egress catalogue updated with render-check,
-  deep-link, workflow-send and share truth. First load
-  re-measured 454,823 B gz of 455,000 (177 B headroom).
-  Tests (isolated runner, unique workspace scratch):
-  `tests/test_sb08_egress_share.py` 12 passed; neighbours
-  permission-matrix/SB-01/current-info/injection/auto-search
-  42 passed; share/docs-drift neighbours 26 passed + 1
-  pre-existing SB-02 seam failure in fix5 (workflow born off,
-  test now enables it; rerun 3 passed). One pre-existing
-  failure left: `test_fix5_security::
-  test_http_error_body_detail_is_redacted` (contracts
-  untouched by SB-08).
-  Remaining in these areas: subresource hosts in browser crawl
-  are driver-checked then re-resolved by Chromium (narrow
-  rebinding window, pixel-RAG precedent); manual-toggle search
-  still sends the owner's full message by their explicit
-  choice; voice-ask web search is owner-initiated and
-  opt-out-gated but not approval-gated; other egress paths
-  (providers/connectors/MCP) remain catalogue-truth, not new
-  gates, in this slice.
-- **SB-09 landed (2026-12-23, `step0/sb09-sandbox` from
-  `bd7a10ca5`, no push/ZIP).** SAFE-0 Batch 2 sandbox honesty
-  (14a): `execute_code`/`run_bash` were labelled sandboxed while
-  inheriting Sangam's whole environment and the user's full
-  access — labels now say NOT sandboxed (approval gate is the
-  control; restricted Python stays `run_programmatic_tools`/chat
-  Run), and every code runner (tools, Run file, verify gate,
-  worktree, security fallback/docker, PoC, test gate) shares
-  `backend/child_process.py`: secret-scrubbed allowlist env,
-  output capped while reading with truncation reported,
-  process-group kill on timeout/cancel. Run file warns plainly
-  in the UI and every result (`sandboxed: false` + warning);
-  worktree context and security fallback say the same. .env
-  parity: one secret predicate (`is_secret_file_path`) now backs
-  workspace preview/write/Run/LSP/diff/commit (`.envrc`/`.npmrc`/
-  `auth.json`/tfstate refused everywhere, `.env.example` allowed
-  everywhere). `.git/config` writes are denied outright (handler,
-  config hook, bash planting spellings incl. `git config`
-  execution keys) and read-git is neutralised (`-c` overrides for
-  fsmonitor/pager/external-diff/textconv/hooks/credential/ssh,
-  `--no-pager --no-optional-locks`, scrubbed env, capped output;
-  commit hooks and push credentials still work on those explicit
-  ask/owner paths). LSP scan no longer follows symlinks out of
-  the workspace, secret-checks relative paths, and has a scan
-  byte budget; the stdio LSP server caps Content-Length and
-  file-URI scope. Pre-existing failures fixed truthfully:
-  `test_fix27_security` scoped delete/publish now ask under
-  automatic (SB-01 never-Always floor; `find … -delete` joined
-  the floor) instead of the stale allow expectation, and the
-  clarification project test pins the intentional FIX39-D light
-  list projection (memory/settings_revision omitted) instead of
-  whole-dict equality with create. Remaining in this area:
-  Docker path network is still not cut (stated on every result);
-  Windows process-group kill is taskkill-based and unproven on
-  the owner's laptop; other subprocess surfaces (MCP servers,
-  hooks, skill scripts, crew workers) keep their own env handling
-  for their Batch 2 lanes; a planted `.gitattributes` filter
-  driver can still run on an explicit ask-tier commit add.
-  Tests (isolated runner, unique workspace scratch):
-  `tests/test_sb09_sandbox_honesty.py` 13 passed;
-  `test_fix27_security.py` 6 passed; clarification
-  `test_project_instructions_and_membership_are_scoped` 1 passed;
-  neighbours (p8 workspace, batch2 security, p1 enforcement,
-  p3-14 PoC, p4 test gate, SB-01 kernel) 78 passed with 1
-  pre-existing unrelated failure
-  (`test_no_email_send_or_payment_integration` marker list —
-  every marker file is untouched by this lane and present at
-  base `bd7a10ca5`).
-- **Serial merge lane 3 (2026-12-23).** SB-06 → SB-08 → SB-09
-  merged `--no-ff` into `development-one` from base
-  `bd7a10ca5` (merge commits `d85216a2e`, `fbb012fab`,
-  `b46434e77`; SB-03 and SB-07 not merged/touched — both
-  blocked awaiting owner yes; no push/ZIP). Doc conflicts
-  (CHANGELOG/CURRENT_STATE) resolved keeping every lane's
-  evidence and residuals; SAFE-0 remaining above is the
-  truthful remainder. Seam fixes only: project light list now
-  carries `instructions_trusted` (SB-06 flag was detail-only);
-  clarification tests updated to SB-06 semantics (client
-  "system" demoted to data, imported system demoted not
-  rejected — invalid-role case now uses a truly invalid role);
-  first-load exact pins re-pinned to measured merged
-  454,823 B gz of 455,000 (177 B headroom; base pin 454,871).
-  Post-merge tests (isolated runner, unique workspace
-  scratch): SB-06+SB-08+SB-09+SB-01+SB-02+SB-04+SB-05
-  81 passed; Packet0 recount/feasibility/first-open +
-  registry + doc pins 28 passed; first-load pins 6 passed;
-  permission/workflow subsets 167 passed + 1 load flake
-  (`test_live_status_then_pause_resume_reuses_checkpoint`,
-  rerun alone passed); memory/share/security neighbours
-  (memory, batch4, chat export, p7-13, fix27, fix5, p1
-  injection/enforcement, auto-search, current-info)
-  89 passed + 3 pre-existing failures (below); clarification
-  95/95 after the two seam fixes (runs split by the 1800 s
-  runner cap and a runtime restart; every test accounted).
-  Pre-existing failures verified at base `bd7a10ca5` in a
-  clean worktree, not fixed here: batch4 notebook
-  `context_mode`, fix5 http-error redaction, p1
-  no-email/payment marker — all 3 failed at base exactly as
-  on the merged tree.
-- **PRE-OWNER-GATE preparation landed (Lane U, 2026-12-23,
-  branch `packet0/preowner-prep` from `bd7a10ca5`, merged
-  into `development-one` in merge lane 4; no push/ZIP).**
-  Checklist + harness only, **not a gate verdict**:
-  [packet0/PREOWNER_GATE.md](packet0/PREOWNER_GATE.md) (exact-
-  candidate identity stamp, secret scan, fresh extraction, frozen
-  first-open fresh + old data, second launch, browser-not-open,
-  PowerShell 5.1 audit, full/reconciled counting rules, known-
-  failure ledger format, rollback, backup/restore proof, owner
-  Windows proof one step at a time ~10 min, dated build-specific
-  claim only) and `scripts/preowner_gate_check.py` (reports
-  HEAD/tree/file count/first-load/secret-shaped count/test-file
-  count, counts only, never a pass). Measured on the prep tree:
-  first load 454,871 B gz of 455,000 (129 B headroom, 43 files),
-  1,617 test files staged, secret-shaped scan 52 matches in 19
-  files (mostly test-like fixtures; every hit still needs human
-  classification and scrubbing before any archive/push — see
-  PREOWNER_GATE §2). Integrity tests
-  `tests/test_preowner_gate_check.py` 6 passed isolated.
-  Post-merge tests (merge lane 4, isolated runner, unique
-  workspace scratch): preowner 6 passed; Packet0
-  recount/feasibility/first-open + registry + docs-drift
-  25 passed; swarm-h docs + README-human doc pins 9 passed.
-  The gate itself has **not** run.
+**PRE-OWNER-GATE R2 did not pass** (ran on `8315e7d83`,
+record `51854b23f` on `packet0/preowner-gate2`): §8 full
+suite sections X/Y owed, §4 frozen proof owed at that time
+(now done on `d63fa024f`, but the candidate has since moved),
+§11 owner Windows proof not run. No gate-pass claim exists.
 
-- **Lane V pre-owner honest-label riders (2026-12-23, branch
-  `packet0/honest-riders` from `b9f070a2d`, merged into
-  `development-one` in merge lane 5, no push/ZIP;
-  PROG-PREOWNER-02/03/04).** (1) Council labelled
-  truthfully everywhere: it is one model with three lenses
-  (Skeptic/Builder/Pragmatist), not a multi-model discussion —
-  mode menu, slash list, Tune disclosure, verdict footer,
-  `panel_truth` in the deliberate response, ARCHITECTURE /
-  coverage / REQ-A docs; the dry-route seat distribution across
-  supplied models is labelled a hypothetical preview only
-  (`seat_distribution_is_hypothetical`, `real_run` one model),
-  never executed routing. (2) Every clipboard copy routes
-  through the LAN-safe `copyTextToClipboard` helper (insecure-
-  context textarea fallback + iOS range retry), incl. shown-once
-  PAT / Sangam key / TOTP secret / recovery codes, the auth
-  reset token, and a new Copy button on distribution shown-once
-  text; the only other clipboard write is rich-text copy with
-  helper fallback. No raw `navigator.clipboard.writeText` or
-  `execCommand('copy')` remains outside the helper. (3) Service
-  worker shell-version handshake: `window.__sangamShell`
-  (index.html) must equal `SHELL_VERSION` (sw.js, test-pinned),
-  cache is `sangam-shell-<version>` so cached fallbacks cannot
-  mix shells, served responses are stamped
-  `X-Sangam-Shell-Version`, and a controlling-worker mismatch
-  (old worker/new page or new worker claiming an open page)
-  shows a plain reload banner — never an auto-reload over a
-  typed prompt. (4) Inline boot watchdog + global
-  error/unhandled-rejection handler in index.html: a failed or
-  >20 s hung start shows plain words ("Sangam did not finish
-  loading", chats/settings unchanged) with a Reload button,
-  never a white screen; app.js stands it down once the shell is
-  up (app + pair page). First load 454,681 B gz (319 headroom,
-  net −142 vs base: watchdog paid by council-label and index
-  comment trims; handshake/banner/clipboard conversions are in
-  lazy files). Remaining: owner phone proof that shown-once
-  copy works on the paired LAN phone, and a real update-cycle
-  check of the handshake banner; automations/workflow webhook
-  secrets are still shown as selectable toast/status text with
-  no Copy button (not a raw-clipboard bypass). Post-merge
-  tests (merge lane 5, isolated runner, unique workspace
-  scratch): honest-riders 11 passed; preowner 6 passed;
-  Packet0 recount/feasibility/first-open + registry +
-  docs-drift 25 passed; swarm-h docs + README-human doc pins
-  9 passed; council neighbours (stab12 + batch13) 30 passed;
-  SW neighbours (p39 + stab8 + swarm-a) 23 passed; clipboard
-  neighbours (p49 + p20 + p19) 22 passed after one seam fix
-  (stale P20 pin now asserts the LAN-safe helper, no raw
-  execCommand outside it); first-load exact pins 6 passed.
-  Merged first load re-measured 454,681 B gz (43 files);
-  merged test files 1,621.
-- **Next step.** SAFE-0 Batches 1+2 are complete (SB-03 and
-  SB-07 merged in merge lane 6, below). PRE-OWNER-GATE ran on
-  the merge-lane-6 candidate `b9dbb7bba` and did **not** pass
-  (§2 secret fixtures, §8 full suite, §4 frozen/Windows owed);
-  Lane W2 secret scrub is merged (merge lane 7, below),
-  Lane Z known-failures fix is merged (merge lane 8, below;
-  5 fixed truthfully) and Lane Z2 known-failures fix is
-  merged (merge lane 9, below; the 2 `test_p51b114_f`
-  failures fixed truthfully). PRE-OWNER-GATE R2 ran on
-  the merge-lane-9 HEAD `8315e7d83` and did **not** pass
-  (§8 full suite X/Y owed, §4 frozen proof owed then;
-  record `51854b23f` on `packet0/preowner-gate2`); the
-  frozen-proof lane is merged (merge lane 10, below)
-  and the frozen-exact lane is merged (merge lane 11,
-  below; exact-candidate frozen proof on `d63fa024f`
-  plus its 2 packaging defects fixed and re-proved in
-  the rebuilt artifact, Windows legs untested), so the
-  gate restarts at §1 on the exact merge-lane-11 HEAD
-  with the §8 full suite owed, then owner Windows proof.
-  No delivery or perfect
-  claim before full testing plus owner Windows/phone retest.
-- **SB-07 slice (2026-12-23, branch `step0/sb07-untrusted-defs`
-  from `bd7a10ca5`, owner-approved 20:38 IST, no push/ZIP).**
-  SAFE-0 Batch 2 MCP/OpenAPI/skill untrusted definitions.
-  Anchors verified and fixed: per-agent MCP `tools/call` executed
-  with no policy evaluation (now `RiskPolicy.evaluate` per call
-  under the agent's `approval_policy` + stored choice; deny and
-  read-only refusals execute nothing, ask-tier and destructive/
-  confirm-tier wait on the owner approval gate per call even
-  under `automatic`); the artifact MCP consent record
-  (`mcp:bindings` KV) could be written via generic artifact KV
-  (now the `mcp:` prefix is reserved — generic KV cannot read/
-  write/delete it and clear-all preserves it; binding is
-  session-only); MCP enable approval hashed only the command
-  string (now the approval target covers command/URL, env key
-  names + value fingerprint, download spec + pin, and local code
-  file hashes; unpinned `npx`/`uvx` downloads are refused at
-  create/update/enable and catalogue commands are exact-pinned;
-  the MCP subprocess env is scrubbed to a launcher allowlist plus
-  the server's configured env, so Sangam's secrets no longer leak
-  to it; a server `destructiveHint` raises tier, read-only hints
-  never lower it); imported OpenAPI servers/operations started
-  enabled with no preview/host confirmation (now default-off,
-  `POST /tools/openapi/preview` shows host/operations/effect
-  tiers and mints a signed single-use preview token, import
-  requires that token plus exact host confirmation, mutations
-  are session-only, and dynamic `api_*`/`mcp_*` tool tiers gate
-  the chat policy per call — caution/destructive ask even under
-  automatic/allow_always, safe read-only is allow-tier); skill
-  import/install accepted a client-echoed preview (now
-  session-only with signed single-use preview tokens for curated
-  import and local install, exact-set manifest verification, no
-  extra unpreviewed files, frontmatter id validated as a plain
-  slug before any destination path is built, symlink bundles
-  refused, curated preview names the real destination). Paired
-  devices are refused skill import/install/update, MCP server
-  mutations, OpenAPI mutations and artifact MCP binding
-  (SB-03 `paired_device_refusal` table, `/api/v1` normalised,
-  + route session gate).
-  Legacy MCP approvals whose target changed (env/download/code
-  lines) no longer match and must be re-approved — fail-closed by
-  design. Tests: `tests/test_sb07_untrusted_defs.py` 17 passed;
-  SB-07 + p3-33 + p8-big1 + p7-12 + deep-skills + p7-11 KV
-  64 passed; batch5/cluster skills + docs-drift 49 passed with
-  2 pre-existing failures reproduced at base `bd7a10ca5`
-  (`test_tool_budget_stops_firing`,
-  `test_workflow_skill_node_output_type_mismatch_fails_node`);
-  SB-01/permission/approval-law/conn2/fix23 neighbours 34 passed
-  with 2 pre-existing conn2 failures reproduced at base
-  (url-seeder message, connectors message). Route pin on the
-  lane 1356 → 1357 (OpenAPI preview); merged pin 1359 with
-  SB-08's share shells (1358). With SB-03 also merged (merge
-  lane 6), SAFE-0 Batches 1+2 are complete; per-slice
-  residuals stay listed in each SB bullet.
-- **Serial merge lane 6 (2026-12-23).** SB-03
-  (`69cf4c995`) → SB-07 (`f7dd4fa5c`) merged `--no-ff` into
-  `development-one` from base `6b3ae5d8e` (merge commits
-  `f44957e64`, `ffddc9ed2`; owner approved finishing both; no
-  push/ZIP). SAFE-0 Batches 1+2 are now complete. Conflicts
-  resolved keeping all evidence: SB-03 `paired_device_refusal`
-  table is the paired-scope law and SB-07's skill/MCP/OpenAPI/
-  artifact-binding refusals were translated into it
-  (`/api/v1` normalised); SB-02 workflow-send functions kept;
-  route pin merged 1358 + 1 = 1359 (SB-08 share shells +
-  SB-07 OpenAPI preview, ARCHITECTURE row kept). Seam fixes
-  only: settings-defaults audit verdicts for SB-06
-  `memoryReviewBeforeUse=True` and SB-08
-  `autoWebSearchEnabled=False` (182 keys, 60 verdicts, clean);
-  first-load exact pins re-measured/re-pinned 454,969 B gz of
-  455,000 (31 B headroom, 43 files; test files 1,623).
-  Post-merge tests (isolated runner, unique workspace
-  scratch): SB-01…SB-09 101 passed + 1 audit seam failure,
-  fixed and rerun passed in the docs batch (102 accounted);
-  Packet0 recount/feasibility/first-open + registry +
-  preowner + honest-riders + docs/route pins + first-load
-  pins 57 passed + 1 stale honest-riders first-load pin,
-  fixed and rerun passed; permission/workflow/memory/share/
-  security/skills/MCP/OpenAPI/settings neighbours 284
-  accounted (interrupted run 257 passed + 6 failed at
-  263/284 under parallel-suite load/runtime restart, tail
-  settings/fix18/MCP + fixed pin rerun 22 passed) with the
-  only failures the 5 known pre-existing ones, each rerun
-  and still failing exactly as recorded at their bases
-  (batch4 notebook context-mode, fix5 http-error redaction,
-  p1 no-email/payment marker, batch5 tool-budget, skills
-  workflow-node type message). Remaining residuals stay as
-  listed per slice: SB-04 data-home merge rule (owner
-  decision), whole-folder-move quarantine, guided restore
-  UI, uploads on adoption, process-local turn claim; SB-05
-  design preview inline-only guard; SB-06 stored review
-  opt-out, read-PAT memory paging; SB-08 crawl subresource
-  rebinding window, voice-ask not approval-gated; SB-09
-  Docker network not cut, Windows group-kill unproven,
-  hooks/skill/crew env handling, `.gitattributes` filter on
-  ask-tier commit; SB-07 legacy MCP approvals must be
-  re-approved (fail-closed); Lane V owner phone copy proof +
-  real SW update-cycle check. PRE-OWNER-GATE has not run;
-  it runs next on this exact candidate, then owner Windows
-  proof. No perfect claim.
-- **Lane W2 secret scrub (2026-12-23, branch
-  `packet0/secret-scrub2` from candidate `b9dbb7bba`; no
-  push/ZIP).** The gate run on `b9dbb7bba` (record `aaf36972f`
-  on `packet0/preowner-gate`, kept separate from this branch)
-  failed §2: 52 secret-shaped matches in 19 files (openai-style
-  45, github-token 4, nvidia-key 3; 2,860 files scanned),
-  classified counts-only as 52 fake fixtures, 0 real-looking —
-  no values printed or recorded, no rotation needed. All 52
-  literals (26 distinct values; 18 test files +
-  `scripts/e2e_walkthrough.py`) are now built dynamically as
-  obvious fakes of the same shape and length (provider
-  sub-prefix kept, repeated-character body, distinct values
-  kept distinct, asserted prefix fragments and the one
-  prefix-of relation preserved; the split-built input in
-  `test_p17_perf_stress.py` now builds the same fake its
-  assertion checks). Rescan with
-  `scripts/preowner_gate_check.py`: **0 matches** in 2,860
-  scanned files, first load unchanged 454,969 B gz (31 B
-  headroom), 3,052 tracked / 1,623 test files. Affected tests
-  (isolated runner, unique workspace scratch): 55 targeted
-  tests across the 18 files + `test_preowner_gate_check.py`
-  accounted — 54 passed; the one failure is the p17 redaction
-  timing leg (`process_time` 0.91 s vs 0.5 s bound on an
-  unchanged payload under parallel-suite load, verified
-  failing the same way at base `b9dbb7bba` in a clean
-  worktree; its redaction assertions pass in a direct probe).
-  Doc-pin neighbours after the docs edit: 15 passed. The first targeted run
-  was OOM-killed after 43 tests under that load; the tail and
-  one helper-indirect test were rerun to complete the count.
-  This closes only the §2 scrub item: the gate restarts at §1
-  on this new candidate, and §8 full suite, §4 frozen/Windows
-  and owner proof are still owed. No gate-pass or perfect
-  claim.
-- **Serial merge lane 7 (2026-12-23).** Lane W2
-  (`packet0/secret-scrub2` `c95e1cc51`) merged `--no-ff` into
-  `development-one` from candidate `b9dbb7bba` (merge commit
-  `d6e940673`; no conflicts, no push/ZIP). The gate verdict on
-  `b9dbb7bba` stands: **not passed**. This merge-lane-7 HEAD
-  (merge commit plus this docs commit) is the new candidate;
-  the gate restarts at §1 on that exact HEAD — merge lane 7
-  stops here for re-gate and does not run the gate. Post-merge
-  rescan `scripts/preowner_gate_check.py` on the merged tree:
-  **0 secret-shaped matches** in 2,860 scanned files (all 8
-  patterns 0), first load unchanged 454,969 B gz of 455,000
-  (31 B headroom, 43 files), 3,052 tracked / 1,623 test files,
-  dirty 0. Post-merge seam tests (isolated runner, unique
-  workspace scratch): affected subset (47 tests touching the
-  scrubbed fixtures/constants across the 18 files) +
-  `test_preowner_gate_check.py` (6) = 53 accounted, 52 passed;
-  the one failure is the p17 redaction timing leg
-  (`process_time` 0.89 s vs 0.5 s bound under parallel-suite
-  load, rerun once, same failure verified at base `b9dbb7bba`
-  in Lane W2; redaction assertions themselves pass). The first
-  seam run was OOM-killed at 47/53 under that load (46 passed +
-  the p17 failure); the 6-test tail was rerun and passed.
-  Doc-pin neighbours (honest-riders + docs/routes drift +
-  README-human + swarm-h docs): 23 passed. §8 full suite, §4
-  frozen/Windows and owner proof remain owed. No gate-pass or
-  perfect claim.
-- **Lane Z known-failures fix (2026-12-23, branch
-  `packet0/known-failures` from `b9dbb7bba`, no push/ZIP).**
-  The 5 known pre-existing failures above are fixed truthfully;
-  no production code was wrong — each test asserted a shape
-  later intentional work had replaced, and each now asserts
-  the true, stronger behaviour. (1) batch4 notebook
-  `context_mode`: "everything" is the P51B114-F plain word for
-  "full" (create path pinned in `test_p51b114_f`), so the test
-  pins alias→full, unknown "sometimes"→422, restore summary.
-  (2) fix5 http-error redaction: P51B122-A replaces a raw
-  detail containing a redaction marker with the plain status
-  sentence, so neither secret nor provider wording survives;
-  structured dict details still keep `[REDACTED]`. (3) p1
-  no-email/payment marker: the 7 extra markers are defensive
-  secret-scrub/name patterns and shell-guardrail detection,
-  classified in the test, plus a new AST gate pinning every
-  real mail/payment import/def/call to the sanctioned three
-  (notify_channels, email_inbox, email draft send) so a real
-  integration in a defensive file still fails. (4) batch5
-  tool-budget: the tool still never executes; the stop step
-  is the exact plain limit sentence, not "budget" jargon.
-  (5) skills workflow-node: exact plain "whole number"
-  error, node failed, downstream skipped. Tests (isolated
-  runner, unique workspace scratch): the 5 fixed tests
-  5 passed; neighbours accounted in split runs (540 s runner cap
-  under parallel load; no failure dots in timed-out
-  runs, tails rerun): fix5+p1+p51b122+docs-drift
-  29 passed; batch5+skills-cluster 49 passed;
-  batch4 13 passed; p51b114-f 1 passed + 2
-  pre-existing failures outside this lane's five
-  (shared-link plain message, batch-113 docs hash
-  pin), untouched here. Merged into development-one in
-  merge lane 8 (below); the gate restarts at §1 on that
-  exact merged candidate, then owner Windows proof.
-- **Serial merge lane 8 (2026-12-23).** Lane Z
-  (`packet0/known-failures` `fcf969c99`) merged `--no-ff`
-  into `development-one` at `085ad2cf5` (merge commit
-  `38d2582c8`; CHANGELOG/CURRENT_STATE prepend conflicts
-  resolved as a union keeping both sides' entries, no
-  push/ZIP). The 5 known pre-existing failures (batch4
-  notebook context-mode, fix5 http-error redaction, p1
-  no-email/payment marker, batch5 tool-budget, skills
-  workflow-node message) are fixed truthfully — no
-  production code changed; each stale test now asserts the
-  intentional plain-word/plain-message/defensive-marker
-  behaviour, p1 strengthened with an AST integration gate
-  (Lane Z bullet above). The 2 `test_p51b114_f` failures
-  outside that five remain and were re-verified post-merge:
-  1 passed + 2 failed (shared-link plain message,
-  batch-113 docs hash pin) — recorded, not fixed or hidden
-  in this lane. The gate verdict on `b9dbb7bba` stands:
-  **not passed**. This merge-lane-8 HEAD (merge commit plus
-  this docs commit) is the new candidate; the gate restarts
-  at §1 on that exact HEAD — merge lane 8 stops here for
-  re-gate and does not run the gate. Post-merge seam tests
-  (isolated runner, unique workspace scratch): the 5 fixed
-  tests 5 passed; doc-pin neighbours (honest-riders +
-  docs/routes drift + README-human + swarm-h docs)
-  23 passed. Post-merge rescan
-  `scripts/preowner_gate_check.py` on the merged tree:
-  **0 secret-shaped matches** in 2,860 scanned files (all 8
-  patterns 0), first load unchanged 454,969 B gz of 455,000
-  (31 B headroom, 43 files), 3,052 tracked / 1,623 test
-  files, dirty 0. §8 full suite, §4 frozen/Windows and
-  owner proof remain owed. No gate-pass or perfect claim.
-- **Lane Z2 known-failures fix (2026-12-23, branch
-  `packet0/known-failures2` from `085ad2cf5`, no push/ZIP).**
-  The 2 `test_p51b114_f` failures Lane Z left outside its
-  five (shared-link message, batch-113 docs hash pin) are
-  fixed truthfully; no production code was wrong — each test
-  asserted a shape later intentional work had replaced, and
-  each now asserts the true, stronger behaviour. (1)
-  Shared link: SB-08 killed path-token share links on
-  purpose (token rides in the fragment, POSTed to the
-  shell; old path links dead because they leaked into
-  logs), so `GET /api/notes/shared/<token>` returns the
-  plain not-found sentence, not the dead-link wording. The
-  test now pins all three true surfaces: the shell carries
-  "This link no longer works.", a bad POSTed token gets the
-  plain shared-link sentence, and the old path form is a
-  plain not-found sentence — none echo the typed token.
-  (2) Docs hash pin: the canonical freeze slimmed README
-  and the other front-door docs, and this file says every
-  other document links here instead of copying batch
-  history, so `31bcd7742`/`d0802e031` are absent from
-  README by design. The docs check now pins the
-  batch-113/112 seam history where it lives (HANDOVER +
-  ALL_GIVEN_LINKS, exact seam phrases), pins README,
-  docs/README and ARCHITECTURE to current truth (729/4,
-  version/freeze, not-perfect, CURRENT_STATE link), pins
-  the seam hashes absent from the front doors, and keeps
-  the 122 given-entry and 729/4 traceability checks.
-  Tests (isolated runner, unique workspace scratch):
-  reproduced at base `085ad2cf5` as 2 failed + 1 passed;
-  after the fix `test_p51b114_f` 3 passed, and neighbours
-  (SB-08 share + honest-riders/docs-drift/README-human/
-  swarm-h doc pins) 35 passed. Merged into development-one
-  in merge lane 9 (below); PRE-OWNER-GATE restarts at §1
-  on that exact merged candidate; §8 full suite, §4
-  frozen/Windows and owner proof remain owed. No gate-pass
-  or perfect claim.
-- **Serial merge lane 9 (2026-12-23).** Lane Z2
-  (`packet0/known-failures2` `2f25fbddd`) merged `--no-ff`
-  into `development-one` at `f13636ab7` (merge commit
-  `d34860363`; CHANGELOG/CURRENT_STATE conflicts resolved
-  as a union keeping both sides' entries, no push/ZIP).
-  The 2 `test_p51b114_f` failures Lane Z left outside its
-  five (shared-link plain message, batch-113 docs hash
-  pin) are fixed truthfully — no production code changed;
-  the shared-link check now pins the SB-08 fragment+POST
-  contract and the docs check pins batch-113/112 seam
-  history in HANDOVER + ALL_GIVEN_LINKS with front doors
-  linked to current truth (Lane Z2 bullet above). The gate
-  verdict on `b9dbb7bba` stands: **not passed**. This
-  merge-lane-9 HEAD (merge commit plus this docs commit)
-  is the new candidate; the gate restarts at §1 on that
-  exact HEAD — merge lane 9 stops here for re-gate and
-  does not run the gate. Post-merge seam tests (isolated
-  runner, unique workspace scratch): `test_p51b114_f`
-  3 passed; doc-pin neighbours (honest-riders +
-  docs/routes drift + README-human + swarm-h docs)
-  23 passed (26 passed together). Post-merge rescan
-  `scripts/preowner_gate_check.py` on the merged tree:
-  **0 secret-shaped matches** in 2,860 scanned files (all 8
-  patterns 0), first load unchanged 454,969 B gz of 455,000
-  (31 B headroom, 43 files), 3,052 tracked / 1,623 test
-  files, dirty 0. §8 full suite, §4 frozen/Windows and
-  owner proof remain owed. No gate-pass or perfect claim.
-- **Serial merge lane 10 (2026-12-23/24).** Frozen-proof
-  lane (`packet0/frozen-proof` `067daae93`, based on
-  `b9dbb7bba`) merged `--no-ff` into `development-one`
-  at `8315e7d83` (merge commit `ae6d000a4`; no conflicts,
-  no push/ZIP). PRE-OWNER-GATE R2 ran on `8315e7d83`
-  (record `51854b23f` on `packet0/preowner-gate2`,
-  `PREOWNER_GATE_RECORD_2026-12-23-R2.md`) and did
-  **not** pass: §8 full suite sections X/Y owed (KF-07)
-  and §4 frozen proof owed at that time (KF-13), while
-  §2 secret scan passed at 0, the 5+2 known failures
-  were fixed+re-verified and 175 targeted tests passed;
-  §11 owner Windows proof was not run and Windows legs
-  remain untested. Frozen evidence now incorporated:
-  frozen Linux first-open with no GTK/Qt reproduced —
-  `webview.start` `WebViewException` was treated as a
-  corrupt profile, permanently marking profile recovery
-  and relaunching (second backend spawn), although a
-  fresh profile cannot install a GUI backend; the shell
-  now shows a plain actionable message, returns rc=1,
-  and neither marks recovery nor relaunches, verified
-  in the rebuilt frozen artifact, with backend
-  cold/warm/old-data and second-launch attach proved
-  from the extracted archive (lane commit `067daae93`).
-  That proof was built from the lane base, not from
-  this merged HEAD, so it does not close §4 on the exact
-  candidate. This merge-lane-10 HEAD (merge commit plus
-  this docs commit) is the new candidate; the gate
-  restarts at §1 on that exact HEAD — merge lane 10
-  stops here for re-gate and does not run the gate.
-  Post-merge seam tests (isolated runner, unique
-  workspace scratch): 77 passed — frozen-proof 4,
-  desktop shell/hang neighbours (`test_desktop_shell`,
-  `test_desktop_hang_fix`, `test_swarm_c_desktop_hang`)
-  50, doc-pin neighbours (honest-riders + docs/routes
-  drift + README-human + swarm-h docs) 23. Post-merge
-  rescan `scripts/preowner_gate_check.py` on the merged
-  tree: **0 secret-shaped matches** in 2,861 scanned
-  files, first load unchanged 454,969 B gz of 455,000
-  (31 B headroom, 43 files), 3,053 tracked / 1,624 test
-  files, dirty 0. §8 full suite, §4 frozen/Windows on
-  the exact candidate and owner proof remain owed.
-  No gate-pass or perfect claim.
-- **Serial merge lane 11 (2026-12-24).** Frozen-exact
-  lane (`packet0/frozen-exact` `1c9d98683`, based on
-  `d63fa024f`) merged `--no-ff` into `development-one`
-  at `d63fa024f` (merge commit `bf05c3b73`; no
-  conflicts, no push/ZIP). Frozen exact proof now
-  incorporated: exact candidate `d63fa024f` frozen
-  Linux proof via the user route
-  `desktop/build-desktop.sh`, extracted archive, clean
-  env, source off path — backend cold/warm/old-data
-  and second-launch attach proved, browser never
-  invoked. Two small packaging defects found and
-  fixed: (1) `webview.start` printed two pywebview
-  tracebacks ("GTK cannot be loaded" / "QT cannot be
-  loaded") before the plain no-GUI message and spawned
-  the backend first — now a Linux no-GUI preflight
-  (`_linux_gui_backend_absent`) says it plainly before
-  the startup log, lock or backend spawn; (2) a frozen
-  backend re-invoke without the shell's spawn env
-  wrote its DB into the bundle
-  (`_internal/history/sangam.db`) — now
-  `run_backend_mode` applies the SangamData
-  `backend_env` itself when frozen (idempotent for
-  shell-spawned children). Rebuilt artifact re-proved:
-  plain single line, rc=1, no data touched; direct
-  backend cold/warm DB in SangamData. Windows legs
-  remain untested. This merge-lane-11 HEAD (merge
-  commit plus this docs commit) is the new candidate;
-  the gate restarts at §1 on that exact HEAD — merge
-  lane 11 stops here for re-gate and does not run the
-  gate. Post-merge seam tests (isolated, unique
-  workspace scratch): 80 passed — frozen-proof 7,
-  desktop shell/hang neighbours (`test_desktop_shell`,
-  `test_desktop_hang_fix`, `test_swarm_c_desktop_hang`)
-  50, doc-pin neighbours (honest-riders + docs/routes
-  drift + README-human + swarm-h docs) 23, before and
-  after this docs edit. Post-merge rescan
-  `scripts/preowner_gate_check.py` on the merged
-  tree: **0 secret-shaped matches** in 2,861 scanned
-  files, first load unchanged 454,969 B gz of 455,000
-  (31 B headroom, 43 files), 3,053 tracked / 1,624 test
-  files, dirty 0. §8 full suite owed; §4
-  frozen/Windows on the exact new candidate and owner
-  proof remain owed. No gate-pass or perfect claim.
-- **Read next:** `AGENTS.md` (flow/rules), `HANDOVER.md`,
-  `NEXT_AGENT.md`, `STEP0_TK1_DEFINITIONS.md`,
-  `REQUIREMENT_REGISTRY.md`, `ARCHITECTURE.md`, `DESIGN.md`, `requirements/README.md`,
-  `EPICS.md`.
+## Exact next step
+
+1. On the exact current `development-one` HEAD, run the §8
+   full suite (unit + white-box + black-box + usability +
+   cosmetic + end-to-end; checklist
+   [packet0/PREOWNER_GATE.md](packet0/PREOWNER_GATE.md)).
+   Report collected/passed/failed/skipped/errored from the
+   runner output only, keep the X/Y known-failure ledger with
+   a delta against the R2 ledger, and label any stitched run
+   "reconciled" — never as one green full run.
+2. Re-gate from §1 on that exact HEAD (identity stamp first;
+   evidence from an older HEAD does not carry over).
+3. **KF-08 (WAL backup) is blocked awaiting the owner's yes**
+   for the `sangam-kf08` worktree (`packet0/wal-backup`).
+   Tell him plainly, once; keep unblocked work running.
+4. Owner Windows proof (§11) only after the gate passes on
+   the exact candidate — one simple line at a time.
+
+Then, in order: TRUST-KERNEL-1, beginner joins / Hindi floor,
+full backup, automation trust.
+
+## Counts (quote with date/HEAD, never percent-complete)
+
+- **729 Implemented / 4 Partially / 0 Not implemented of 733**
+  (`FEATURE_TRACEABILITY.json`). Companion inventory
+  726 / 4 / 3 Not Verified (SG-0120, SG-0121, SG-0138).
+- **122 numbered given entries** in `ALL_GIVEN_LINKS.md`
+  (116 URL rows, 115 unique URLs, 6 name-only; never "122
+  unique projects"). Same-rubric recount 2026-12-23 at
+  `84258f4a9`: have 15, partial 84, missing 5, flagged 7,
+  not-required 5, unverified 6. Earlier 93/18 figures retired.
+- Requirement registry `REQUIREMENT_REGISTRY.json` is
+  generated by `scripts/build_requirement_registry.py` —
+  regenerate, never hand-edit or hand-count.
+- First-load pin 454,969 / 455,000 B gz — 454,969 B gz used,
+  31 B headroom (
+  measured 2026-12-23, repo gzip-walk). The budget is never
+  raised to pass.
+- 1,623 tracked test files at the merge-lane-6 measure;
+  1,624 `tests/test_*.py` / 3,053 tracked files at
+  `d2ab71ff6`. Version 1.0.0.
+
+## Gates that stand until the owner overrides them
+
+- No push, no ZIP without his fresh explicit word; ZIP only
+  after full white-box/black-box end-to-end testing and
+  frozen first-open proof. Never fake a ready Windows `.exe`.
+- Email never auto-sends. AI-drafted automations never
+  auto-activate. Delete/publish/spend/send always need
+  approval (never-Always floor). Typed prompt never lost.
+- Flagged decisions stay parked until he decides: voice
+  cloning, FaceSwap, own-app analytics, OS tweaking. Live
+  conference is future-only. All-Indian-languages expansion
+  is held; the Hindi/Hinglish floor still gets built.
+- Licences: adapt mechanisms/design, credit in
+  `THIRD_PARTY_NOTICES.md`, keep other projects' names and
+  branding out of Sangam; never copy code ignoring its
+  licence, build harm tools, or strip model safety. Defensive
+  security and red-teaming Sangam's own guardrails are in
+  scope; a user-installed local model is supported.
+- API keys never in chat or in files; the owner pastes them
+  into Sangam Settings himself.
+
+## Honest residuals — not done, not claimed
+
+- 4 Partials stay Partial: SG-0095 (by re-decision),
+  SG-0184 + SG-0189 (live-provider runs owed), SG-0676
+  (live real-time voice engine owed). Wake word not shipped.
+- Windows GUI/installer/Search/taskbar/mic proof is the
+  owner's laptop only. Owner-confirmed so far: desktop app +
+  chat working 2026-12-20; browser via `start.bat` runs
+  perfectly 2026-12-21. Settings retest still owed.
+- Live legs unexercised for lack of keys/devices: real
+  mailbox, live providers, phone copy of shown-once secrets,
+  real service-worker update cycle, mobile quality/latency.
+- No single green full-suite run exists yet — that is the
+  exact next step above. Never claim perfect/zero defects.
+
+## How to test
+
+```bash
+.venv-linux/bin/python scripts/run_isolated_tests.py \
+  --cached-embeddings --scratch-dir <unique-workspace-scratch> \
+  -- <pytest args>
+```
+
+The isolated runner copies tracked files only, so **stage new
+files (`git add <path>`) before testing** or they will not be
+in the snapshot. Always use a unique scratch directory inside
+the workspace per run (parallel runs must not share one).
+Test the built/frozen app first-open and main journeys before
+any ZIP or ready claim.
