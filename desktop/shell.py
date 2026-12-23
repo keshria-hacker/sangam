@@ -1365,6 +1365,37 @@ def _missing_webview_message(exc: BaseException) -> str:
         "desktop app only runs in its own window.")
 
 
+def _is_missing_gui_backend(exc: BaseException) -> bool:
+    """True when pywebview has no GUI backend at all (Linux GTK/Qt).
+
+    Frozen-proof 2026-12-23 (Linux, no GTK/Qt): webview.start
+    raised WebViewException, the early-failure path treated it as
+    a corrupt profile, permanently marked profile recovery and
+    relaunched — spawning the backend a second time — although a
+    fresh profile cannot install a GUI backend. Same class as the
+    absent-WebView2 preflight: plain words, no recovery mark.
+    """
+    text = f"{type(exc).__name__}: {exc}".lower()
+    return (
+        "must have either qt or gtk" in text
+        or "no module named 'gi'" in text
+        or 'no module named "gi"' in text
+        or "no module named 'qtpy'" in text
+        or 'no module named "qtpy"' in text
+    )
+
+
+def _missing_gui_backend_message() -> str:
+    return (
+        "Sangam could not open its window: this computer has no "
+        "window backend for Sangam (GTK/WebKit or Qt). On "
+        "Debian/Ubuntu install python3-gi and "
+        "gir1.2-webkit2-4.1, or install PyQt6 with "
+        "PyQt6-WebEngine, then open Sangam again. Your chats "
+        "and settings were not changed, and Sangam has NOT "
+        "opened in a browser instead.")
+
+
 def run_backend_mode(argv: list[str]) -> int:
     """--sangam-backend: this same program acting as the backend.
 
@@ -5663,6 +5694,13 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         # with a fresh profile instead of failing every launch
         # forever. Bounded: recovery launches (env flag) and
         # mid-session failures (title bar had acked) never relaunch.
+        if _is_missing_gui_backend(exc):
+            # Not a profile problem: never mark recovery or
+            # relaunch (see _is_missing_gui_backend).
+            _startup_log(state_dir, "webview start failed: no GUI "
+                         "backend (GTK/Qt) on this computer")
+            _plain_dialog(_missing_gui_backend_message())
+            return 1
         early = time.monotonic() - start_began < 90.0
         if early and profile_dir.name == "webview" \
                 and bridge.titlebar_generation == 0 \
