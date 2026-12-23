@@ -51,7 +51,7 @@ import { showToast, initToasts } from './shared/toast.js';
 import { readRecoverableDraftChatId } from './features/chat/draft_recovery.js';
 import { getApiBaseUrl } from './shared/http.js';
 import { injectMarkdownCSP } from './shared/markdown.js';
-import { $, prefersReducedMotion } from './shared/utils.js';
+import { $, copyTextToClipboard, prefersReducedMotion } from './shared/utils.js';
 
 // Global elements that cross module boundaries
 let elements = {};
@@ -220,10 +220,9 @@ function initGlobalListeners() {
       e.preventDefault();
       const lastMsg = (workspace ? workspace.getMessages() : getMessages()).findLast((m) => m.role === 'assistant');
       if (lastMsg && lastMsg.content) {
-        navigator.clipboard?.writeText(lastMsg.content).then(() => {
+        copyTextToClipboard(lastMsg.content).then(() => {
           showToast({ type: 'success', message: 'Last response copied to clipboard.' });
         }).catch(() => showToast({ type: 'error', message: 'Last response could not be copied — select it and copy it manually.' }));
-        if (!navigator.clipboard) showToast({ type: 'error', message: 'Last response could not be copied — select it and copy it manually.' });
       } else {
         showToast({ type: 'info', message: 'No assistant message to copy.' });
       }
@@ -708,6 +707,7 @@ async function init() {
   if (window.location.pathname === '/pair' || window.location.pathname === '/pair/') {
     const { renderPairPage } = await import('./features/auth/pair.js');
     renderPairPage();
+    window.__sangamBooted = 1;
     return;
   }
 
@@ -778,6 +778,8 @@ async function init() {
   });
 
 
+  // Shell is up: stand the boot watchdog down (index.html).
+  window.__sangamBooted = 1;
   // Initialize auth flow (this will call startApplication on success)
   setStartApplicationCallback(startApplication);
   await initializeAuth();

@@ -436,6 +436,9 @@ async def council_deliberate(payload: DeliberateIn, db: Any = Depends(get_db), u
         out["kill_criteria"] = kill_criteria
         out["review_date"] = review_date
         out["recipient"] = recipient_for_model(model_id)
+        # PROG-PREOWNER-02: name the one model every lens used.
+        from ..council_mode import panel_truth
+        out["panel_truth"] = panel_truth(lenses, model_id)
     except Exception as exc:  # recorded, then plain refusal
         status, error = "error", plain_failure_message(
             exc, "That council run could not finish. Your question "
@@ -486,8 +489,10 @@ class DryRouteIn(BaseModel):
 @router.post("/teams/council/dry-route")
 async def council_dry_route(payload: DryRouteIn,
                             user: Any = Depends(get_current_user)):
-    """Dry-route preview: panel, domain seat, seat distribution
-    across models and polarity separation — no model is called."""
+    """Dry-route preview: panel, domain seat, hypothetical seat
+    distribution across supplied models and polarity separation —
+    no model is called. A real run uses one model for every lens;
+    the distribution is preview only, never executed routing."""
     from ..council_mode import (
         COUNCIL_MODES,
         dry_route_preview,

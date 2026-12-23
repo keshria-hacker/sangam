@@ -102,6 +102,15 @@ defects; owner retest is the real proof.
    `scripts/preowner_gate_check.py` (numbers only, no verdict).
    The gate itself runs only after SB-03/SB-07 yes + merges +
    full suite on the exact candidate; it has not run.
+   Lane V honest-riders (`packet0/honest-riders` from
+   `b9f070a2d`, merged 2026-12-23 in merge lane 5): council is one model, three lenses
+   everywhere (dry-route distribution hypothetical preview
+   only); all clipboard copy via the LAN-safe helper incl.
+   shown-once PAT/TOTP/recovery; SW shell-version handshake +
+   versioned cache + reload banner on mismatch; inline boot
+   watchdog (plain error + Reload, never white hang). First
+   load 454,681 B gz (319 headroom). Do not re-fix; owner phone
+   copy proof + real update-cycle handshake check remain.
 2. TRUST-KERNEL-1, beginner joins / Hindi floor, full backup,
    automation trust. (Registry recount done 2026-12-23, see
    State; it blocked only number-quoting.) Requirements first, then reproduce,

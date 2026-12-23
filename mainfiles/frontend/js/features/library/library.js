@@ -17,7 +17,7 @@
 import { apiFetch, apiGet, apiPost, apiPut, apiDelete } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { getFeatures } from '../../shared/features.js';
-import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops, plural } from '../../shared/utils.js';
+import { copyTextToClipboard, escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { fillPromptVariables, renderPromptVariables } from '../../shared/prompt_variables.js';
@@ -1756,7 +1756,7 @@ async function loadMyPrompts(container) {
             // FIX42-E: copy the whole prompt, never the preview.
             const whole = await (await apiGet(
               `/prompts/${encodeURIComponent(prompt.id)}`)).json();
-            await navigator.clipboard.writeText(whole.body);
+            await copyTextToClipboard(whole.body);
             showToast({ type: 'success', title: `Copied: ${prompt.title}` });
           } catch {
             showToast({ type: 'error', title: 'Copy failed' });
@@ -2100,7 +2100,7 @@ function renderTemplates(wrap) {
       const t = all.find((x) => x.name === b.dataset.copyTpl);
       if (!t) return;
       try {
-        await navigator.clipboard.writeText(t.body);
+        await copyTextToClipboard(t.body);
         showToast({ type: 'success', title: `Copied: ${t.name}` });
       } catch {
         showToast({ type: 'error', title: 'Copy failed' });

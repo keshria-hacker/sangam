@@ -38,7 +38,10 @@ def test_copy_never_silent_or_fake():
     assert "could not be copied" in msg
     assert "could not be copied`, message: 'Select it and copy it manually.'" in msg
     writing = _read("js/features/create/writing_studio.js")
-    assert "document.execCommand('copy')" in writing
+    # Lane V: copy routes through the LAN-safe helper; no raw
+    # execCommand/clipboard bypass remains outside the helper.
+    assert "copyTextToClipboard(text)" in writing
+    assert "document.execCommand('copy')" not in writing
     assert "Copy failed" in writing
     home = _read("js/features/home/home.js")
     assert "navigator.clipboard?.writeText(text)\n    .then" not in home

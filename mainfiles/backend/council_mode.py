@@ -323,6 +323,22 @@ POLARITY_PAIRS: tuple[tuple[str, str], ...] = (
 )
 
 
+def panel_truth(panel: list[Any], model_id: str | None = None) -> dict[str, Any]:
+    """Honest panel label (PROG-PREOWNER-02): a real council run
+    sends every lens to ONE model (one completer); the lenses are
+    viewpoints, not different models. Never label it multi-model
+    unless a real multi-model run proves otherwise."""
+    ids = [getattr(lens, "id", str(lens)) for lens in panel]
+    return {
+        "model_count": 1,
+        "multi_model": False,
+        "models": [model_id] if model_id else [],
+        "lenses": ids,
+        "label": (f"One model, {len(ids)} lenses "
+                  f"({', '.join(ids)}) — not a multi-model discussion."),
+    }
+
+
 def dry_route_preview(question: str, panel: list[Any], *,
                       profile: str = "classic", mode: str = "full",
                       models: list[str] | None = None,
@@ -330,10 +346,15 @@ def dry_route_preview(question: str, panel: list[Any], *,
     """Preview a council route without calling any model.
 
     Shows the panel (method/blind spot/contract per seat), the domain
-    seat locked from the question, how seats distribute across the
-    supplied models (round-robin, polarity pairs separated onto
-    different models when at least two are supplied), and the call
-    count a real run would make. Runs nothing.
+    seat locked from the question, how seats WOULD distribute across
+    the supplied models (round-robin, polarity pairs separated), and
+    the call count a real run would make. Runs nothing.
+
+    Truth (PROG-PREOWNER-02): that distribution is hypothetical
+    preview only. A real council run uses ONE model for every lens
+    (see panel_truth); supplying several models here does not make
+    the real run multi-model, and the deliberate route ignores any
+    such list.
     """
     seat = domain_seat or lock_domain_seat(question, panel)
     model_list = [m for m in (models or []) if str(m).strip()]
@@ -381,8 +402,14 @@ def dry_route_preview(question: str, panel: list[Any], *,
         "polarity_pairs": pairs_present,
         "polarity_separations": separated,
         "estimated_model_calls": len(panel) * 3,
+        "real_run": panel_truth(panel),
+        "seat_distribution_is_hypothetical": len(model_list) > 1,
         "note": "Preview only — no model was called. A real run is "
-                "3 rounds per seat, plus enforcement re-prompts.",
+                "3 rounds per seat, plus enforcement re-prompts, and "
+                "uses one model for every lens — not multi-model. "
+                "Any seat distribution across several supplied "
+                "models above is a hypothetical preview only; a real "
+                "run does not route lenses to different models.",
     }
 
 # Domain keyword -> lens that holds the 1.5x domain seat for it.
@@ -661,6 +688,7 @@ class DeliberationResult:
                 "chairman_synthesis": self.chairman_synthesis,
                 "panel": self.panel, "profile": self.profile,
                 "session_metadata": self.session,
+                "panel_truth": panel_truth(self.panel),
                 "mode": self.mode, "tiebreak": self.tiebreak}
 
 
@@ -847,6 +875,9 @@ async def deliberate(question: str, lenses: list[Any], completer: Completer,
                 "(at most 150 words).")},
         ])
         verdict = f"Chairman's synthesis:\n{chairman_synthesis}\n\n{verdict}"
+    # Honest label in the verdict itself, so every surface that
+    # renders it (chat, ledger, exports) tells the same truth.
+    verdict += f"\n\nPanel truth: {panel_truth(lenses)['label']}"
     session = session_metadata(lenses, profile, domain_seat, enforcement_log,
                                mode=mode)
     return DeliberationResult(question=question, round1=round1, round2=round2,

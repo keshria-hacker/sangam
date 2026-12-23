@@ -3,7 +3,8 @@
 Updated 2026-12-23 (canonical freeze + Packet0 lanes + SAFE-0
 SB-01/02/04/05/06/08/09 slices serially merged into
 development-one; PRE-OWNER-GATE preparation landed (gate
-not run); SB-03 and SB-07 blocked awaiting owner yes;
+not run) and Lane V honest-riders merged (merge lane 5);
+SB-03 and SB-07 blocked awaiting owner yes;
 no push/ZIP). Update this file in the
 same commit as any state change; every other document links here
 instead of copying batch history.
@@ -95,14 +96,14 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   Flagged cloning/FaceSwap/analytics/OS/computer-control stay
   parked; no harm/evasion/safety-stripping; weights not bundled.
 - **Version:** 1.0.0.
-- **First load (measured 2026-12-23 on this tree, merge
-  lane 3):** 454,823 B gz against the 455,000 B gz budget
-  (177 B headroom), by the repo
+- **First load (measured 2026-12-23 on the merged tree,
+  merge lane 5 / Lane V honest-riders):** 454,681 B gz against the 455,000 B gz budget
+  (319 B headroom; merge lane 3 measured 454,823), by the repo
   gzip-walk method (`_first_load()` in
   `tests/test_fix43_speed.py`: eager import graph from
   `js/app.js` plus index/CSS/font/vendor/manifest, each file
   gzip-9, mtime 0; 43 files).
-- **Test files (measured 2026-12-23):** 1,619 tracked
+- **Test files (measured 2026-12-23, merged tree):** 1,621 tracked
   `tests/test_*.py` files (`git ls-files 'tests/test_*.py'`).
 
 - **Owner-confirmed:** desktop app + chat working 2026-12-20;
@@ -545,9 +546,60 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   recount/feasibility/first-open + registry + docs-drift
   25 passed; swarm-h docs + README-human doc pins 9 passed.
   The gate itself has **not** run.
+
+- **Lane V pre-owner honest-label riders (2026-12-23, branch
+  `packet0/honest-riders` from `b9f070a2d`, merged into
+  `development-one` in merge lane 5, no push/ZIP;
+  PROG-PREOWNER-02/03/04).** (1) Council labelled
+  truthfully everywhere: it is one model with three lenses
+  (Skeptic/Builder/Pragmatist), not a multi-model discussion —
+  mode menu, slash list, Tune disclosure, verdict footer,
+  `panel_truth` in the deliberate response, ARCHITECTURE /
+  coverage / REQ-A docs; the dry-route seat distribution across
+  supplied models is labelled a hypothetical preview only
+  (`seat_distribution_is_hypothetical`, `real_run` one model),
+  never executed routing. (2) Every clipboard copy routes
+  through the LAN-safe `copyTextToClipboard` helper (insecure-
+  context textarea fallback + iOS range retry), incl. shown-once
+  PAT / Sangam key / TOTP secret / recovery codes, the auth
+  reset token, and a new Copy button on distribution shown-once
+  text; the only other clipboard write is rich-text copy with
+  helper fallback. No raw `navigator.clipboard.writeText` or
+  `execCommand('copy')` remains outside the helper. (3) Service
+  worker shell-version handshake: `window.__sangamShell`
+  (index.html) must equal `SHELL_VERSION` (sw.js, test-pinned),
+  cache is `sangam-shell-<version>` so cached fallbacks cannot
+  mix shells, served responses are stamped
+  `X-Sangam-Shell-Version`, and a controlling-worker mismatch
+  (old worker/new page or new worker claiming an open page)
+  shows a plain reload banner — never an auto-reload over a
+  typed prompt. (4) Inline boot watchdog + global
+  error/unhandled-rejection handler in index.html: a failed or
+  >20 s hung start shows plain words ("Sangam did not finish
+  loading", chats/settings unchanged) with a Reload button,
+  never a white screen; app.js stands it down once the shell is
+  up (app + pair page). First load 454,681 B gz (319 headroom,
+  net −142 vs base: watchdog paid by council-label and index
+  comment trims; handshake/banner/clipboard conversions are in
+  lazy files). Remaining: owner phone proof that shown-once
+  copy works on the paired LAN phone, and a real update-cycle
+  check of the handshake banner; automations/workflow webhook
+  secrets are still shown as selectable toast/status text with
+  no Copy button (not a raw-clipboard bypass). Post-merge
+  tests (merge lane 5, isolated runner, unique workspace
+  scratch): honest-riders 11 passed; preowner 6 passed;
+  Packet0 recount/feasibility/first-open + registry +
+  docs-drift 25 passed; swarm-h docs + README-human doc pins
+  9 passed; council neighbours (stab12 + batch13) 30 passed;
+  SW neighbours (p39 + stab8 + swarm-a) 23 passed; clipboard
+  neighbours (p49 + p20 + p19) 22 passed after one seam fix
+  (stale P20 pin now asserts the LAN-safe helper, no raw
+  execCommand outside it); first-load exact pins 6 passed.
+  Merged first load re-measured 454,681 B gz (43 files);
+  merged test files 1,621.
 - **Next step.** SAFE-0 remainder is SB-03 (Batch 1) and
   SB-07 (Batch 2), both blocked awaiting owner yes and
-  untouched by merge lane 4. PRE-OWNER-GATE preparation has
+  untouched by merge lanes 4/5. PRE-OWNER-GATE preparation has
   landed (checklist + numbers-only harness above); the gate
   itself has **not** run and runs only after SB-03/SB-07
   yes + merges + full suite on the exact candidate, then

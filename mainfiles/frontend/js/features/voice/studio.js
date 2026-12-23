@@ -5,7 +5,7 @@
  */
 import { apiFetch, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
+import { copyTextToClipboard, setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
 import { finishJob, startJob, stopJob } from '../../core/jobs.js';
 // P27-UI20: mark + focus the blamed field (toast/status words stay);
 // typing or picking clears it. Copied per lazy module, as rounds 17-19.
@@ -441,7 +441,7 @@ export function renderVoiceStudio(bodyEl) {
   bodyEl.querySelector('#vsCopyTranscript').addEventListener('click', async () => {
     if (!output.value.trim()) { recStatus.textContent = 'Nothing to copy yet.'; return; }
     try {
-      await navigator.clipboard.writeText(output.value);
+      await copyTextToClipboard(output.value);
       recStatus.textContent = 'Transcript copied.';
     } catch { output.select(); recStatus.textContent = 'Press Ctrl+C to copy the selected transcript.'; }
   });

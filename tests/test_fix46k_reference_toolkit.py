@@ -80,5 +80,5 @@ def test_first_load_budget_unchanged():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 454_823, source_gz  # merge-lane-3 re-pin: measured merged SB-06+SB-08+SB-09 on bd7a10ca5 (454,871), budget 455,000, headroom 177 B
+    assert source_gz == 454_681, source_gz  # Lane V honest-riders re-pin: boot watchdog paid by label/comment trims, budget 455,000, headroom 319 B
     # (FIX46-F pin 454,874 went stale in later merges; budget 455k)

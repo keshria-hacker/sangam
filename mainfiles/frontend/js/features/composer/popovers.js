@@ -33,7 +33,7 @@ export const MODES = [
   { id: 'write',    label: 'Write',    icon: 'fa-file-lines',         desc: 'Opens Documents (Create › Documents) for drafting and revision', tool: 'create.documents' },
   { id: 'create',   label: 'Create',   icon: 'fa-palette',            desc: 'Opens the Create hub — documents, diagrams, images, voice, design, media and data', tool: 'create' },
   { id: 'image',    label: 'Image', icon: 'fa-image',          desc: 'Opens Create › Image to generate and edit images', tool: 'create.image' },
-  { id: 'council',  label: 'Council (multi-model discussion)',  icon: 'fa-users', desc: 'One-off multi-model discussion, not a team — several AI helpers discuss your question and vote; the agreed answer lands in this chat' },
+  { id: 'council',  label: 'Council (one model, three views)',  icon: 'fa-users', desc: 'One-off, not a team — the same model answers as Skeptic, Builder and Pragmatist, then votes; the agreed answer lands in this chat' },
 ];
 
 let currentMode = 'chat';
@@ -979,7 +979,7 @@ export function initPopovers() {
       // modes, and the old sentence implied tunable settings that do not exist.
       const agentSteps = Math.max(1, Math.min(15, Number(getSetting('agentMaxSteps')) || 8));
       const outsideChatHint = getMode() === 'council'
-        ? 'Council is a one-off multi-model discussion, not a team. It uses fixed settings: classic panel (Skeptic, Builder, Pragmatist), temperature 0.7 for all lenses, Round 1 up to 400 words, final up to 100 words, 2/3 consensus bar, no chairman.'
+        ? 'Council is one model with three lenses (Skeptic, Builder, Pragmatist) — not multi-model, not a team. Fixed: temperature 0.7, Round 1 up to 400 words, final up to 100 words, 2/3 consensus bar, no chairman.'
         : `Agent mode uses provider-default temperature and reply limit. Fixed: up to ${agentSteps} tool steps; tools web search, read/list files, run code, code map.`;
       tunePop.innerHTML = popoverBackRow('tuneBtn', 'Tune') + `
         ${runsOutsideChat ? `<p class="settings-hint">${outsideChatHint}</p>` : ''}

@@ -3090,10 +3090,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (getSetting('copyFormattedText') === true && window.ClipboardItem
         && navigator.clipboard?.write) {
       const html = renderMarkdown(text);
-      await navigator.clipboard.write([new ClipboardItem({
-        'text/html': new Blob([html], { type: 'text/html' }),
-        'text/plain': new Blob([text], { type: 'text/plain' }),
-      })]);
+      try {
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/html': new Blob([html], { type: 'text/html' }),
+          'text/plain': new Blob([text], { type: 'text/plain' }),
+        })]);
+      } catch { await copyTextToClipboard(text); }
     } else {
       await copyTextToClipboard(text);
     }

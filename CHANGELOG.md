@@ -1,5 +1,42 @@
 # Sangam changelog
 
+- Merge lane 5: Lane V honest-label riders
+  (`packet0/honest-riders` `746905bae`) merged into
+  development-one (`bf49e04f2`). Docs conflicts resolved
+  keeping both lanes' evidence; test-file count re-measured
+  1,621 on the merged tree; first load re-measured exactly
+  454,681 B gz of 455,000 (319 headroom, 43 files), exact
+  pins truthful unchanged. Seam fix: stale P20 clipboard pin
+  now asserts the LAN-safe helper (no raw execCommand outside
+  it). Post-merge tests (isolated, unique workspace scratch):
+  honest-riders 11 passed; preowner 6 passed;
+  Packet0/registry/docs-drift 25 passed; doc pins 9 passed;
+  council neighbours 30 passed; SW neighbours 23 passed;
+  clipboard neighbours 22 passed; first-load pins 6 passed.
+  SAFE-0 remaining is SB-03 and SB-07, both still blocked
+  awaiting owner yes (untouched; secretscrub untouched).
+  No push, no ZIP.
+
+- Lane V pre-owner honest-label riders (`packet0/honest-riders`
+  from `b9f070a2d`; PROG-PREOWNER-02/03/04; no push, no ZIP):
+  Council is now labelled what it is — one model, three lenses
+  (Skeptic/Builder/Pragmatist), not a multi-model discussion —
+  in the mode menu, slash list, Tune disclosure, the verdict
+  itself, the deliberate response (`panel_truth`) and the docs;
+  the dry-route seat distribution across several supplied
+  models is labelled a hypothetical preview only, never real
+  routing. Every Copy button now goes through the LAN-safe
+  clipboard helper, including shown-once secrets (personal
+  tokens, Sangam key, TOTP secret, recovery codes, reset token)
+  that were dead on a phone paired over plain HTTP, plus a Copy
+  button on distribution shown-once text. The service worker
+  handshakes its shell version with the page and caches per
+  shell version, so old/new frontend files cannot quietly mix;
+  a mismatch offers a plain reload instead of mixing. A boot
+  watchdog shows plain words and a Reload button if Sangam
+  fails or hangs while starting, instead of a white screen.
+  First load 454,681 B gz of 455,000 (319 headroom).
+
 - Merge lane 4: PRE-OWNER-GATE preparation
   (`packet0/preowner-prep`) merged into development-one.
   Preparation only — the gate itself has not run and no build
