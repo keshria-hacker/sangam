@@ -56,7 +56,8 @@ async def test_stream_team_run_disabled():
             events.append(event)
         assert len(events) == 1
         assert events[0]["type"] == "error"
-        assert "not enabled" in events[0]["error"]
+        # Plain-message law: user-facing refusal, no jargon.
+        assert events[0]["error"] == "Team runs are not turned on here."
 
 
 @pytest.mark.asyncio

@@ -7,11 +7,35 @@ from pathlib import Path
 FRONTEND = Path(__file__).resolve().parents[1] / 'mainfiles/frontend'
 
 
+def _find_chromium():
+    """Chromium binary for Playwright when HOME is redirected (isolated
+    runner): the browser cache lives under the real home, not the
+    fixture home. Same lookup as test_ref4_controls._find_chromium.
+    Returns None to use Playwright's default lookup."""
+    found = shutil.which("chromium") or shutil.which("chromium-browser")
+    if found:
+        return found
+    # Headless shell first: full Chrome creates a SingletonSocket under
+    # TMPDIR and aborts ("Socket path too long") when the isolated
+    # scratch path is deep; the headless shell is Playwright's own
+    # headless binary and has no singleton socket.
+    for suffix in ("*/.cache/ms-playwright/chromium_headless_shell-*/"
+                   "chrome-headless-shell-linux64/chrome-headless-shell",
+                   "*/.cache/ms-playwright/chromium-*/chrome-linux*/chrome",
+                   "*/.cache/ms-playwright/chromium-*/chrome-linux64/chrome"):
+        hits = sorted(Path("/home").glob(suffix))
+        if hits:
+            return str(hits[-1])
+    return None
+
+
 @contextmanager
 def shell(width, height):
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
+        executable = _find_chromium()
+        launch = {"executable_path": executable} if executable else {}
+        browser = pw.chromium.launch(**launch)
         page = browser.new_page(viewport={"width": width, "height": height},
                                 has_touch=width <= 640)
         page.set_default_timeout(10000)
