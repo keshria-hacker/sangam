@@ -47,3 +47,39 @@ def test_start_failure_checks_gui_backend_before_recovery():
     start = src.split("webview.start(", 1)[1]
     assert start.index("_is_missing_gui_backend(exc)") < \
         start.index("_mark_profile_recovery(state_dir)")
+
+
+def test_linux_gui_backend_absent_preflight():
+    # Frozen exact-candidate proof 2026-12-24: no GTK/Qt printed two
+    # pywebview tracebacks before the plain message and spawned the
+    # backend first. Preflight must detect both-absent, and only that.
+    import sys
+    if not sys.platform.startswith("linux"):
+        assert shell._linux_gui_backend_absent(lambda name: None) is False
+        return
+    assert shell._linux_gui_backend_absent(lambda name: None) is True
+    assert shell._linux_gui_backend_absent(
+        lambda name: object() if name == "gi" else None) is False
+    assert shell._linux_gui_backend_absent(
+        lambda name: object() if name == "PyQt6" else None) is False
+    def _boom(name):
+        raise RuntimeError("broken spec")
+    assert shell._linux_gui_backend_absent(_boom) is True
+
+
+def test_gui_preflight_runs_before_startup_log_and_spawn():
+    src = (ROOT / "desktop" / "shell.py").read_text(encoding="utf-8")
+    main = src.split("def main(", 1)[1]
+    assert main.index("_linux_gui_backend_absent()") < \
+        main.index("_startup_log(state_dir, \"shell start\")")
+
+
+def test_backend_mode_applies_frozen_data_home_env():
+    # A frozen backend re-invoke without shell env wrote its DB into
+    # the bundle (_internal/history). run_backend_mode must apply
+    # the SangamData backend_env itself when frozen.
+    src = (ROOT / "desktop" / "shell.py").read_text(encoding="utf-8")
+    body = src.split("def run_backend_mode(", 1)[1].split("\ndef ", 1)[0]
+    assert "ensure_data_dirs(app_root())" in body
+    assert "backend_env(" in body and "frozen=True" in body
+    assert body.index("backend_env(") < body.index("from backend.main import app")
