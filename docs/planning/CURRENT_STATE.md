@@ -93,12 +93,12 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   parked; no harm/evasion/safety-stripping; weights not bundled.
 - **Version:** 1.0.0.
 - **First load (measured 2026-12-23 on this tree):**
-  453,013 B gz against the 455,000 B gz budget, by the repo
+  454,781 B gz against the 455,000 B gz budget, by the repo
   gzip-walk method (`_first_load()` in
   `tests/test_fix43_speed.py`: eager import graph from
   `js/app.js` plus index/CSS/font/vendor/manifest, each file
   gzip-9, mtime 0; 43 files).
-- **Test files (measured 2026-12-23):** 1,608 tracked
+- **Test files (measured 2026-12-23):** 1,614 tracked
   `tests/test_*.py` files (`git ls-files 'tests/test_*.py'`).
 
 - **Owner-confirmed:** desktop app + chat working 2026-12-20;
@@ -205,8 +205,8 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   5.58 s, warm 4.86 s; first load re-measured 453,013 B gz of
   455,000. Three small defects fixed and live re-verified (phone
   setup-prompt clipping, raw voice warnings in the start window,
-  stale legacy settings blob); instant-command exchanges are not
-  persisted (FO-4, recorded). Detail:
+  stale legacy settings blob); instant-command exchanges were not
+  persisted (FO-4 — fixed in SB-05 below). Detail:
   [packet0/FIRSTOPEN_VERIFICATION.md](packet0/FIRSTOPEN_VERIFICATION.md).
   Windows exe/installer/Search/taskbar, live providers, Hindi mic
   and real-phone QR remain untested.
@@ -223,7 +223,42 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   13, account security 15, workflow agent 16, link device 14+10,
   ambient 13, settings API 2, crew 15). Readme/doc pins: 8
   passed, 4 failed — identical 4 failures reproduced at freeze
-  `84258f4a9`, so pre-existing, not merge-seam; still open.
+  `84258f4a9`, so pre-existing, not merge-seam; fixed in SB-05.
+- **SB-05 landed (2026-12-23, `step0/sb05-blind-approval`, no
+  push/ZIP).** Blind-approval surfaces: Markdown sanitizer forbids
+  the form family, auto-loading media/embeds and style (DOMPurify
+  defaults allowed a working credential form); surviving inputs
+  are neutralised (task-list checkboxes forced disabled, other
+  fields a plain removed marker, password fields named). Every
+  rendered link shows its plain destination (visible host when
+  the text does not name it, title on hover/long-press;
+  userinfo/punycode/http/numeric-host warnings); citations and
+  prompt sources show their host. Artifact/React/tool-embed/
+  design preview frames cannot silently navigate inside Sangam
+  chrome: CSP `form-action/base-uri/frame-src/object-src 'none'`,
+  a first-running guard script blocking link/form/open
+  navigation, and a parent load-watch replacing the frame with a
+  plain restorable notice (design backend-src preview mode relies
+  on sandbox + guard only in inline mode — recorded remaining).
+  FO-4: instant-command exchanges persist server-side as real
+  chats/messages in the same transaction (new chat titled from
+  the command, sidebar/reload truth, history revision returned;
+  idempotent note replay persists once; missing/locked/archived
+  target reported plainly); temporary chats stay ephemeral and
+  are labelled not saved; the undo path falls back to the
+  ordinary save. Doc pins: the 4 pre-existing failures fixed
+  truthfully (IA counts re-measured: settings custom sections
+  35, frontend JS 199; ARCHITECTURE §4.2/§4.3 updated; current-
+  shape pointers to the short README/CURRENT_STATE; hang-fix
+  anchor pinned where history lives; dead RESUME link pointed at
+  CURRENT_STATE; deleted-doc pins retired with the files).
+  First load 454,781 B gz of 455,000 (219 B headroom — the next
+  eager addition needs a lazy split). Tests:
+  `tests/test_sb05_blind_approval.py` 11 passed; SB-05 + doc pins
+  + speed/first-open/chat neighbours 121 passed; voice/artifact/
+  design/security neighbours 94 passed with 1 pre-existing
+  failure (`test_fix27_security` destructive-bash spelling,
+  reproduced at base `9934ccceb`, unrelated SB-01 seam).
 - **Next step.** SAFE-0 Batch 1 remainder (above), then Batch 2,
   PRE-OWNER-GATE, and owner Windows proof. No delivery or
   perfect claim before full testing plus owner Windows/phone

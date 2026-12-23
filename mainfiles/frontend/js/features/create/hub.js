@@ -21,7 +21,7 @@ import {
   tweakDefaults,
 } from '../../shared/tweaks.js';
 import { renderDataChart } from '../chat/data_chart.js';
-import { attachArtifactKV, buildArtifactSrcdoc, newKVNonce } from '../../shared/artifact_kv_bridge.js';
+import { attachArtifactKV, buildArtifactSrcdoc, guardArtifactFrame, newKVNonce } from '../../shared/artifact_kv_bridge.js';
 import { renderReactArtifact } from '../../shared/react_artifact.js';
 import { discardDocumentDraft, getDocumentDraft, rememberDocumentDraft, saveDocumentDrafts } from './document_drafts.js';
 import { exportNoteText, wireChangeReview, wireRevisionDiff } from './revision_diff.js';
@@ -1613,10 +1613,13 @@ function updatePreview(type, content, previewEl, language, artifactId = null) {
         const nonce = newKVNonce();
         frame.srcdoc = buildArtifactSrcdoc(content, nonce);
         previewEl.appendChild(frame);
-        previewKVDispose.set(previewEl, attachArtifactKV(frame, artifactId, nonce));
+        const disposeKV = attachArtifactKV(frame, artifactId, nonce);
+        const disposeGuard = guardArtifactFrame(frame);
+        previewKVDispose.set(previewEl, () => { disposeKV(); disposeGuard(); });
       } else {
-        frame.srcdoc = content;
+        frame.srcdoc = buildArtifactSrcdoc(content, null);
         previewEl.appendChild(frame);
+        previewKVDispose.set(previewEl, guardArtifactFrame(frame));
       }
     }
   } catch (err) {

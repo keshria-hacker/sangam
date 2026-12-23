@@ -2692,6 +2692,12 @@ body[data-pref-code-lines-wrap="true"] .code-block pre code{width:auto;}
    taller, so the row height does not change. */
 .citation-item a{display:inline-flex; align-items:center; min-height:24px;}
 
+/* SAFE-0 blind-approval: link destinations are plainly visible. */
+.md-link-host,.citation-host{font-size:.85em;opacity:.75;white-space:nowrap}
+.md-link-warn{text-decoration:underline wavy}
+.md-form-removed{font-size:.9em;opacity:.8;border:1px dashed currentColor;border-radius:var(--radius-sm);padding:0 var(--space-2)}
+.artifact-nav-blocked{border:1px dashed currentColor;border-radius:var(--radius-sm);padding:var(--space-4);display:grid;gap:var(--space-3);justify-items:start}
+
 /* Citation hover preview - show data-content as tooltip */
 .citation-item::after {
   content: attr(data-content);

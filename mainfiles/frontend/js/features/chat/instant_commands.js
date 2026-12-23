@@ -1170,7 +1170,7 @@ function instantIntentKey(text) {
  * normally). Network failure also returns null — the draft is
  * never lost to the instant path; the model path decides.
  */
-export async function tryInstantCommand(text) {
+export async function tryInstantCommand(text, { chatId = null, persist = false } = {}) {
   const trimmed = String(text || '').trim();
   if (/^(?:please\s+)?undo( that| it| last| the last one| last action)?(?:\s+(?:please|now))*[.!?]?$/i.test(
     trimmed.replace(/^(?:please\s+)?(?:hey\s+)?sangam[,!\s]+(?:please\s+)?/i, '')) && lastUndo) {
@@ -1180,7 +1180,10 @@ export async function tryInstantCommand(text) {
   try {
     const res = await apiPost(
       '/voice/instant-command',
-      { text: trimmed, idempotency_key: instantIntentKey(trimmed) },
+      { text: trimmed, idempotency_key: instantIntentKey(trimmed),
+        // FO-4: save the exchange as a real conversation unless
+        // this is a temporary chat.
+        chat_id: chatId, persist_exchange: Boolean(persist) },
       false);
     if (res.status === 429) {
       // FIX48-E: a rate-limited instant ask is not "no model"
@@ -1221,7 +1224,11 @@ export async function tryInstantCommand(text) {
       lastUndo = { ...result.undo_action, value: previous,
         label: action.key === 'theme' ? 'theme setting'
           : 'spoken replies setting' };
-      return { message: result.message, command: result.command };
+      return { message: result.message, command: result.command,
+        persisted: result.persisted === true, chatId: result.chat_id || null,
+        messageIds: result.message_ids || null,
+        historyRevision: result.history_revision || null,
+        persistError: result.persist_error || null };
     }
   }
   if (result.undo_action?.kind === 'instant_note'
@@ -1230,7 +1237,11 @@ export async function tryInstantCommand(text) {
       || result.undo_action?.kind === 'instant_reminder') {
     lastUndo = result.undo_action;
   }
-  return { message: result.message, command: result.command };
+  return { message: result.message, command: result.command,
+        persisted: result.persisted === true, chatId: result.chat_id || null,
+        messageIds: result.message_ids || null,
+        historyRevision: result.history_revision || null,
+        persistError: result.persist_error || null };
 }
 
 async function runInstantUndo() {
@@ -1273,4 +1284,35 @@ async function runInstantUndo() {
       + 'Try again, or delete it where it lives.', command: 'undo' };
   }
   return null;
+}
+
+/** FO-4: settle a handled exchange's persistence. The endpoint
+ * saves most exchanges itself; the undo path runs outside it and
+ * falls back to the ordinary chat/message save here (this module
+ * is lazy, so the fallback stays off first load). Returns
+ * {saved, chatId, revision, messageIds}. */
+export async function settleInstantExchange(done, { text, replyContent, temporary, activeChatId, title }) {
+  if (done.persisted && done.chatId) {
+    return { saved: true, chatId: done.chatId,
+      revision: done.historyRevision, messageIds: done.messageIds };
+  }
+  if (temporary) return { saved: false,
+    note: ' Temporary chat — this exchange is not saved.' };
+  try {
+    let chatId = activeChatId;
+    if (!chatId) {
+      chatId = (await (await apiPost('/chats', { title, model: '',
+        ...(getSetting('newChatUsesSavedMemory') === false
+          ? { disable_saved_memory: true } : {}) })).json()).id;
+    }
+    const appended = await (await apiPost(
+      `/chats/${encodeURIComponent(chatId)}/messages`, { messages: [
+        { role: 'user', content: text },
+        { role: 'assistant', content: replyContent }] })).json();
+    return { saved: true, chatId, revision: appended.history_revision,
+      messageIds: appended.message_ids || null };
+  } catch { return { saved: false,
+    note: ' This exchange could not be saved to history.',
+    toast: done.persistError
+      || 'The command ran, but the exchange could not be saved to history.' }; }
 }
