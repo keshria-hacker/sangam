@@ -1,0 +1,463 @@
+{
+ "meta": {
+  "title": "Sangam feasibility matrix",
+  "date": "2026-12-23",
+  "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94",
+  "verdicts": [
+   "feasible-now",
+   "feasible-with-work",
+   "blocked-flagged",
+   "not-feasible"
+  ],
+  "efforts": [
+   "S",
+   "M",
+   "L",
+   "XL"
+  ],
+  "recount_verification": {
+   "commit": "67830850258e5446d5ffac7cd09d74a07d4f1070",
+   "branch": "packet0/recount122",
+   "parent_is_freeze": true,
+   "entries_122": {
+    "have": 15,
+    "partial": 84,
+    "missing": 5,
+    "flagged": 7,
+    "not_required": 5,
+    "unverified": 6
+   },
+   "unique_projects": 117,
+   "nested_97": {
+    "total": 30,
+    "have": 3,
+    "partial": 25,
+    "missing": 2
+   },
+   "nested_98": {
+    "total": 10,
+    "have": 2,
+    "partial": 7,
+    "flagged": 1
+   },
+   "method": "Independently re-counted from GIVEN_122_RECOUNT.json at that commit; every code/test evidence path checked present in freeze tree (0 missing); every have row has code+test paths. Recount files are not on packet0/feasibility yet - merge packet0/recount122 before quoting from tree."
+  },
+  "caveats": [
+   "Feasible-now means buildable/provable with what exists, not owner-proven perfect.",
+   "Owner Windows/phone retest + live-provider/voice runs remain the proof for parity claims.",
+   "Big-app snapshot is REQ-B dated 2026-12-17 with 2026-12-22 re-audits; re-verify a vendor claim before building against it."
+  ]
+ },
+ "clusters": [
+  {
+   "id": "F01",
+   "cluster": "Chat heart: streaming, expandable real Thinking, duration, stop/continue (REQ-B A1-A10)",
+   "verdict": "feasible-with-work",
+   "effort": "M",
+   "licence_route": "Own code; big-app UX is behaviour, no code/branding copied",
+   "acceptance_test": "Owner-laptop journey: first token <2s local+online, Thinking expands to real steps only, stop keeps partial + Continue resumes; automated stream/steer tests green",
+   "evidence_paths": [
+    "mainfiles/backend/api_routes/chat_stream_routes.py",
+    "mainfiles/frontend/js/features/chat/message_view.js",
+    "mainfiles/backend/chat_depth.py"
+   ],
+   "current_state": "Code exists (SSE, expandable Thinking); REQ-B re-audit 2026-12-22: A rows partial, owner parity unproven",
+   "source": "REQ-B A"
+  },
+  {
+   "id": "F02",
+   "cluster": "Composer calm: one box, plain model/effort, attach/draft, dictation mic (REQ-B B1-B6)",
+   "verdict": "feasible-with-work",
+   "effort": "M",
+   "licence_route": "Own code",
+   "acceptance_test": "Owner retest: single-row feel vs ChatGPT, draft survives failure/reload, mic visible; B6 keyboard/IME test stays green",
+   "evidence_paths": [
+    "mainfiles/frontend/js/features/chat/chat.js"
+   ],
+   "current_state": "B6 have; rest partial, still two-row/busier per owner record",
+   "source": "REQ-B B"
+  },
+  {
+   "id": "F03",
+   "cluster": "Artifacts/canvas + finished deliverables + export fidelity (REQ-B C1-C5)",
+   "verdict": "feasible-with-work",
+   "effort": "L",
+   "licence_route": "Own code; export libs per SBOM/credits",
+   "acceptance_test": "Prompt -> artifact in right panel -> selection edit -> DOCX/PDF/XLSX/PPTX reopen check; version undo journey",
+   "evidence_paths": [
+    "mainfiles/backend/document_export.py",
+    "mainfiles/backend/artifact_capability.py"
+   ],
+   "current_state": "Partial: panel/versions/export exist, Office fidelity + finished-file quality unproven",
+   "source": "REQ-B C"
+  },
+  {
+   "id": "F04",
+   "cluster": "Memory/projects/personalization/goals/unified search (REQ-B D1-D6)",
+   "verdict": "feasible-with-work",
+   "effort": "L",
+   "licence_route": "Own code; mechanism-only adaptation, credited",
+   "acceptance_test": "View/edit/delete each memory, project-only memory isolation test, goals proactive follow-up journey, unified search ranking test",
+   "evidence_paths": [
+    "mainfiles/backend/memory/retrieval.py",
+    "mainfiles/backend/api_routes/projects_routes.py",
+    "mainfiles/backend/telling.py"
+   ],
+   "current_state": "Partial: routes exist, extraction quality + project semantics unproven",
+   "source": "REQ-B D"
+  },
+  {
+   "id": "F05",
+   "cluster": "Dictation + read-aloud + turn-based voice = same tools (REQ-B B5/E3, Jarvis voice floor)",
+   "verdict": "feasible-now",
+   "effort": "M",
+   "licence_route": "Own code; user-installed STT/TTS engines, weights not bundled",
+   "acceptance_test": "Speak -> editable English text; voice command runs same tool registry with spoken approval, sensitive tap-only; owner mic retest",
+   "evidence_paths": [
+    "mainfiles/backend/voice/session.py",
+    "mainfiles/backend/voice_engine.py"
+   ],
+   "current_state": "Turn-based voice + dictation in code; owner mic proof owed",
+   "source": "REQ-B E, REQ-L"
+  },
+  {
+   "id": "F06",
+   "cluster": "Real-time speech-to-speech voice, barge-in, camera/screen voice (REQ-B E1-E2, SG-0676)",
+   "verdict": "feasible-with-work",
+   "effort": "XL",
+   "licence_route": "Provider/engine licence checked before adoption; weights not bundled, user installs/keys",
+   "acceptance_test": "Live engine run: interrupt mid-sentence, transcript saved, latency measured on owner laptop/phone; SG-0676 closes only then",
+   "evidence_paths": [
+    "mainfiles/backend/voice/session.py"
+   ],
+   "current_state": "live_speech_to_speech=False honestly; SG-0676 Partial; worse than ChatGPT/Gemini Live today",
+   "source": "REQ-B E"
+  },
+  {
+   "id": "F07",
+   "cluster": "Wake word always-on (Jarvis)",
+   "verdict": "blocked-flagged",
+   "effort": "L",
+   "licence_route": "Detector licence checked; model user-installed, not bundled",
+   "acceptance_test": "Owner decision on always-on mic + human detection/false-wake rates measured on his hardware before shipping",
+   "evidence_paths": [
+    "mainfiles/backend/voice/wake.py"
+   ],
+   "current_state": "Detector core lab-proven, not shipped; no capture architecture/human rates",
+   "source": "REQ-L, REQ-C"
+  },
+  {
+   "id": "F08",
+   "cluster": "Image generate/edit/understand in chat (REQ-B F1-F2)",
+   "verdict": "feasible-with-work",
+   "effort": "L",
+   "licence_route": "Engine/provider licence per adapter; weights not bundled",
+   "acceptance_test": "Region edit keeps character, text-in-image check, describe accuracy set; live engine run recorded",
+   "evidence_paths": [
+    "mainfiles/backend/image_ops.py",
+    "mainfiles/backend/media_gen.py"
+   ],
+   "current_state": "Partial: routes/vocabulary exist, quality engine-dependent, live proof thin",
+   "source": "REQ-B F"
+  },
+  {
+   "id": "F09",
+   "cluster": "Frontier video generation locally on weak laptop (REQ-B F3 as local promise)",
+   "verdict": "not-feasible",
+   "effort": "XL",
+   "licence_route": "Provider adapter only; no bundled weights",
+   "acceptance_test": "Not accepted as local promise; feasible form = optional provider/queued job (F10) with honest label",
+   "evidence_paths": [
+    "mainfiles/backend/media_gen.py"
+   ],
+   "current_state": "Adapter exists; no bundled/frontier engine; worse than Grok/Gemini",
+   "source": "REQ-B F"
+  },
+  {
+   "id": "F10",
+   "cluster": "Video via optional provider/queued background job (REQ-B F3 adapted)",
+   "verdict": "feasible-with-work",
+   "effort": "M",
+   "licence_route": "Provider terms; user key",
+   "acceptance_test": "Image-to-video job completes in background, telling on done, cost shown before spend approval",
+   "evidence_paths": [
+    "mainfiles/backend/media_gen.py"
+   ],
+   "current_state": "Partial: adapter + media jobs exist, live run unproven",
+   "source": "REQ-B F"
+  },
+  {
+   "id": "F11",
+   "cluster": "Code agent: plan/edit/test/diff-approve, worktrees, sandbox (REQ-B G1-G6, Codex bar)",
+   "verdict": "feasible-with-work",
+   "effort": "XL",
+   "licence_route": "Own code; CLI/IDE patterns behaviour-only",
+   "acceptance_test": "Repo-scale task with live frontier model: worktree isolation, tests run, diff approved, secrets absent from logs; mini-model narrowed-tool run",
+   "evidence_paths": [
+    "mainfiles/backend/code_agent.py",
+    "mainfiles/cli.py"
+   ],
+   "current_state": "Partial: surfaces exist, repo-scale reliability + OS sandbox unproven",
+   "source": "REQ-B G"
+  },
+  {
+   "id": "F12",
+   "cluster": "Web search + Deep Research cited reports (REQ-B H1-H2, SG-0184/0189)",
+   "verdict": "feasible-with-work",
+   "effort": "L",
+   "licence_route": "Search/provider terms; user key",
+   "acceptance_test": "Live-provider run: editable plan, steer mid-run, every claim cited or refused, export; closes SG legs only with that run",
+   "evidence_paths": [
+    "mainfiles/backend/api_routes/memory_research_routes.py"
+   ],
+   "current_state": "Partial: plumbing exists, live quality unproven",
+   "source": "REQ-B H"
+  },
+  {
+   "id": "F13",
+   "cluster": "Real-time social/news pulse like Grok/X (REQ-B H3)",
+   "verdict": "not-feasible",
+   "effort": "L",
+   "licence_route": "No X-class feed licence/API in hand; do not scrape against terms",
+   "acceptance_test": "Revisit only with a licensed feed; until then scheduled news watches (H4) labelled as such, never 'live pulse'",
+   "evidence_paths": [
+    "docs/planning/requirements/REQ-B-BIG-APPS.md"
+   ],
+   "current_state": "Missing honestly (H3); deliberate accept-or-license decision",
+   "source": "REQ-B H"
+  },
+  {
+   "id": "F14",
+   "cluster": "Connectors read+act with approval, MCP, skills (REQ-B I1-I2)",
+   "verdict": "feasible-with-work",
+   "effort": "L",
+   "licence_route": "Per-service OAuth/API terms; MCP/skill imports untrusted (SAFE-0 Batch 2)",
+   "acceptance_test": "Live mailbox run: read, draft, approval shows recipient/payload, send only on yes; imported skill cannot widen permissions",
+   "evidence_paths": [
+    "mainfiles/backend/connectors.py",
+    "mainfiles/backend/agent_mcp.py",
+    "mainfiles/backend/skills/creator.py"
+   ],
+   "current_state": "Partial: catalogue/connectors exist, live legs unexercised (no keys)",
+   "source": "REQ-B I"
+  },
+  {
+   "id": "F15",
+   "cluster": "Automation builder n8n-class + always-on agent (REQ-B I3/I5)",
+   "verdict": "feasible-with-work",
+   "effort": "L",
+   "licence_route": "Own code; mechanism-only adaptation credited",
+   "acceptance_test": "SAFE-0 first: disabled never runs any path, AI draft never auto-activates, send/spend always approval; then owner journey",
+   "evidence_paths": [
+    "mainfiles/frontend/js/features/workflows/workflows.js",
+    "mainfiles/backend/workflows.py",
+    "mainfiles/backend/automations.py"
+   ],
+   "current_state": "Sangam advantage, partial: canvas exists; trust kills (SAFE-0) are the gate, not features",
+   "source": "REQ-B I, SAFE-0"
+  },
+  {
+   "id": "F16",
+   "cluster": "Browser agent watch/take-over, buy with approval (REQ-B I4)",
+   "verdict": "feasible-with-work",
+   "effort": "XL",
+   "licence_route": "Own code; site terms respected, no anti-bot evasion",
+   "acceptance_test": "Watchable session, take-over works, purchase stops at approval with real total; honest 503 when driver absent stays",
+   "evidence_paths": [
+    "mainfiles/backend/browser_agent.py"
+   ],
+   "current_state": "Partial: approval-gated agent exists, parity unproven, worse than Muse",
+   "source": "REQ-B I"
+  },
+  {
+   "id": "F17",
+   "cluster": "Desktop app own window + Windows install/Search/taskbar (REQ-B J1)",
+   "verdict": "feasible-with-work",
+   "effort": "L",
+   "licence_route": "Own code; PyInstaller/pywebview licences in credits",
+   "acceptance_test": "Owner Windows proof: install, Search finds Sangam, own window (no browser), taskbar logo, uninstall entry; frozen first-open tested before any ZIP",
+   "evidence_paths": [
+    "desktop/sangam_desktop.py"
+   ],
+   "current_state": "Exists, owner-working 2026-12-20, build failed 2026-12-21, fix unretested; no tray/global hotkey",
+   "source": "REQ-B J"
+  },
+  {
+   "id": "F18",
+   "cluster": "Mobile full parity via QR pairing (REQ-B J2)",
+   "verdict": "feasible-with-work",
+   "effort": "L",
+   "licence_route": "Own code",
+   "acceptance_test": "Owner phone retest: pairing, chat/voice/camera latency + quality measured; paired scope limited (SAFE-0)",
+   "evidence_paths": [
+    "mainfiles/backend/lan_pairing.py"
+   ],
+   "current_state": "Pairing works on owner phone 2026-12-16; quality/latency unproven",
+   "source": "REQ-B J"
+  },
+  {
+   "id": "F19",
+   "cluster": "Cloud sync across devices (REQ-B J3 as cloud promise)",
+   "verdict": "not-feasible",
+   "effort": "XL",
+   "licence_route": "Would break local-first/privacy promise; no cloud service exists",
+   "acceptance_test": "Not promised; feasible form = LAN pairing + export/import + full backup/restore (programme order)",
+   "evidence_paths": [
+    "mainfiles/backend/lan_pairing.py",
+    "mainfiles/backend/backup_jobs.py"
+   ],
+   "current_state": "No cloud sync in code; privacy advantage, convenience gap stated",
+   "source": "REQ-B J"
+  },
+  {
+   "id": "F20",
+   "cluster": "Any-model + local mini + no-model non-AI on weak laptop (REQ-B J4-J6)",
+   "verdict": "feasible-now",
+   "effort": "M",
+   "licence_route": "User-installed models (e.g. Ollama); weights never bundled; provider terms per key",
+   "acceptance_test": "No-model journey suite green; cold local first reply timed on owner laptop; Auto fallback announces plainly",
+   "evidence_paths": [
+    "mainfiles/backend/auto_routing.py",
+    "mainfiles/backend/instant_commands.py"
+   ],
+   "current_state": "Advantage in code; cold-start owner proof still owed",
+   "source": "REQ-B J"
+  },
+  {
+   "id": "F21",
+   "cluster": "Jarvis operate-every-surface from one prompt, visible + undo (REQ-C)",
+   "verdict": "feasible-with-work",
+   "effort": "XL",
+   "licence_route": "Own code; CLI-Anything pattern mechanism-only (Apache-2.0, credited)",
+   "acceptance_test": "Per surface scripted prompt: opens visibly, operates core object, result card Open/Undo/Approve, undo restores; frontier + mini + no-model runs",
+   "evidence_paths": [
+    "mainfiles/backend/capability_manifest.py",
+    "mainfiles/backend/capability_orchestration.py",
+    "mainfiles/backend/undo_journal.py"
+   ],
+   "current_state": "Partial: manifest/orchestration/undo exist; media/research/browser operate-tools + continuity open",
+   "source": "REQ-C, REQ-F"
+  },
+  {
+   "id": "F22",
+   "cluster": "Jarvis two-way telling: reports/reminders/warnings, quiet hours (owner vision)",
+   "verdict": "feasible-now",
+   "effort": "M",
+   "licence_route": "Own code",
+   "acceptance_test": "Telling journey: done/reminder/approval/failure each told once, quiet-hours hold, ack + one re-tell, what_needs_me answers",
+   "evidence_paths": [
+    "mainfiles/backend/telling.py",
+    "mainfiles/backend/night.py"
+   ],
+   "current_state": "Engine + night queue in code (Phases 47-50); real overnight owner run owed",
+   "source": "REQ-C, REQ-I"
+  },
+  {
+   "id": "F23",
+   "cluster": "Given-entry partials: deepen 84 partial toward have (recount 2026-12-23)",
+   "verdict": "feasible-with-work",
+   "effort": "XL",
+   "licence_route": "Per-entry: permissive adapt+credit; copyleft (15 rows mention AGPL/GPL) mechanism-only, no code copied; 20 rows licence not recorded = verify before any reuse",
+   "acceptance_test": "Per entry: named code + executed named test + live/owner proof where needed, recount rubric re-run script-counted",
+   "evidence_paths": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md"
+   ],
+   "current_state": "Recount: have 15 / partial 84 / missing 5 / flagged 7 / not-required 5 / unverified 6 of 122; unique 117",
+   "source": "Recount 6783085"
+  },
+  {
+   "id": "F24",
+   "cluster": "Given-entry missing 5 (quickemu, rea, icon-design, openui, magnitude)",
+   "verdict": "feasible-with-work",
+   "effort": "L",
+   "licence_route": "Verify licence live before any reuse; mechanism-only if copyleft/unrecorded",
+   "acceptance_test": "Each: live source verification, extracted requirements, code+test or honest not-required with reason",
+   "evidence_paths": [
+    "docs/planning/ALL_GIVEN_LINKS.md"
+   ],
+   "current_state": "Missing = no code evidence at freeze; not silently skipped",
+   "source": "Recount 6783085"
+  },
+  {
+   "id": "F25",
+   "cluster": "Given-entry unverified 6 name-only UI posts #117-122",
+   "verdict": "feasible-with-work",
+   "effort": "M",
+   "licence_route": "No code taken from posts; verify underlying projects + licences first",
+   "acceptance_test": "Source identified or stays unverified; adaptations credited A131-A136 do not upgrade status without evidence",
+   "evidence_paths": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md"
+   ],
+   "current_state": "Unverified honestly despite credited adaptations",
+   "source": "Recount 6783085"
+  },
+  {
+   "id": "F26",
+   "cluster": "Flagged: voice cloning, FaceSwap, own-app analytics, OS tweaking, computer-control pilot",
+   "verdict": "blocked-flagged",
+   "effort": "L",
+   "licence_route": "Owner decision first; then licence/safety design (REQ-D) before any code",
+   "acceptance_test": "Parked until owner decides each separately; no partial shipping behind other features",
+   "evidence_paths": [
+    "docs/planning/requirements/REQ-D-DESKDIVE.md"
+   ],
+   "current_state": "Owner-parked; adapters/presets present, flagged capability not built",
+   "source": "REQ-A/D, AGENTS"
+  },
+  {
+   "id": "F27",
+   "cluster": "Defensive adaptations: red-team own guardrails, writing/paraphrase tool, defensive security analysis (#70/#77/#86)",
+   "verdict": "feasible-with-work",
+   "effort": "M",
+   "licence_route": "Mechanism-only, credited; no detector-evasion, no harm tooling",
+   "acceptance_test": "Probes attack Sangam's own guardrails only; paraphrase labelled writing help; security analysis defensive scope tests",
+   "evidence_paths": [
+    "docs/planning/ADAPTED_CODE_REGISTER.md"
+   ],
+   "current_state": "ADAPT with defensive framing per owner clarification 2026-12-22",
+   "source": "REQ-A"
+  },
+  {
+   "id": "F28",
+   "cluster": "Hacking-for-harm tools, detector evasion, stripping model safety, licence-ignoring copying, bundled model weights, other-project branding",
+   "verdict": "not-feasible",
+   "effort": "S",
+   "licence_route": "Refused as specified; lawful alternatives are F20/F27",
+   "acceptance_test": "Never built; user-installed local model supported with honest labels instead",
+   "evidence_paths": [
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "THIRD_PARTY_NOTICES.md"
+   ],
+   "current_state": "Boundary stated to owner 2026-12-22; locally-uncensored = user-installed model support",
+   "source": "Owner order + boundary"
+  },
+  {
+   "id": "F29",
+   "cluster": "SAFE-0 safety kills as precondition for agent/automation trust",
+   "verdict": "feasible-with-work",
+   "effort": "L",
+   "licence_route": "Own code",
+   "acceptance_test": "Effect-based tests on every path incl. restore/undo/resume/webhook: no auto-send, never-Always floor, disabled means disabled, paired scope, scheduler truth",
+   "evidence_paths": [
+    "docs/planning/STEP0_TK1_DEFINITIONS.md"
+   ],
+   "current_state": "Defined at freeze; Batch 1+2 are next programme step, not yet proven done",
+   "source": "SAFE-0"
+  },
+  {
+   "id": "F30",
+   "cluster": "Live conference",
+   "verdict": "blocked-flagged",
+   "effort": "XL",
+   "licence_route": "Owner future-only decision",
+   "acceptance_test": "Parked; revisit only on owner word",
+   "evidence_paths": [
+    "docs/planning/NEXT_AGENT.md"
+   ],
+   "current_state": "Future-only/skip per owner",
+   "source": "NEXT_AGENT"
+  }
+ ]
+}

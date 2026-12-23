@@ -40,11 +40,15 @@ and phone retest.
 729 Implemented / 4 Partially / 0 Not implemented of 733;
 companion inventory 726 / 4 / 3 Not Verified. Same-rubric
 recount of the 122 given entries landed 2026-12-23 at freeze
-HEAD `84258f4a9` (`docs/planning/packet0/GIVEN_122_RECOUNT.md`):
+HEAD `84258f4a9` (`docs/planning/packet0/GIVEN_122_RECOUNT.md`;
+independently verified by Lane K at `678308502`):
 122 entries = have 15, partial 84, missing 5, flagged 7,
 not-required 5, unverified 6; 117 unique projects; nested
 #97/#98 separate. Earlier 93/18 figures stay retired; do not
-quote them or a percent-complete.
+quote them or a percent-complete. Feasibility matrix:
+`docs/planning/packet0/FEASIBILITY.md` (30 clusters:
+3 feasible-now, 20 with-work, 3 blocked-flagged,
+4 not-feasible; counter `scripts/count_feasibility.py`).
 Owner-confirmed:
 desktop app + chat working 2026-12-20, browser via `start.bat`
 runs perfectly 2026-12-21. Windows GUI/installer/Search/taskbar

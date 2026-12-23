@@ -74,13 +74,21 @@ blocks only number-quoting.
   `ALL_GIVEN_LINKS.md` — 116 URL rows, 115 unique URLs,
   6 name-only. Same-rubric recount landed 2026-12-23 at freeze
   HEAD `84258f4a9` (`packet0/GIVEN_122_RECOUNT.md` + `.json`,
-  totals by `scripts/count_given_recount.py`): entries 122 =
+  totals by `scripts/count_given_recount.py`; independently
+  verified by Lane K at `678308502`): entries 122 =
   have 15, partial 84, missing 5, flagged 7, not-required 5,
   unverified 6 (name-only #117–#122); unique projects 117 =
   have 15, partial 84, missing 5, flagged 7, unverified 6;
   nested #97 30 skills and #98 10 repos reported separately,
   never merged into 122. Earlier 93/18 coverage figures stay
   retired; quote only the recount with its date/HEAD.
+- **Feasibility (Packet 0 Lane K, 2026-12-23):**
+  `docs/planning/packet0/FEASIBILITY.md` +
+  `FEASIBILITY_MATRIX.json`, script-counted by
+  `scripts/count_feasibility.py`: 30 clusters — feasible-now 3,
+  feasible-with-work 20, blocked-flagged 3, not-feasible 4.
+  Flagged cloning/FaceSwap/analytics/OS/computer-control stay
+  parked; no harm/evasion/safety-stripping; weights not bundled.
 - **Version:** 1.0.0.
 - **First load (measured 2026-12-23 on this tree):**
   453,013 B gz against the 455,000 B gz budget, by the repo

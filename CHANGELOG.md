@@ -10,6 +10,11 @@
   the recount above during serial merge (prior dated state kept in row
   notes); REQ states remain dated records; no percent-complete claim.
   No push, no ZIP.
+- Packet 0 Lane K feasibility + requirement verification:
+  30-cluster matrix in `docs/planning/packet0/` (3 feasible-now,
+  20 feasible-with-work, 3 blocked-flagged, 4 not-feasible),
+  script-counted with integrity tests; 122-entry recount
+  `678308502` independently verified (15/84/5/7/5/6, 117 unique).
 - Corrected model attribution for instant commands and the no-model setup
   message. The workflow canvas now shows the saved version immediately.
   Constrained the tokenizer dependency to restore local memory indexing.
