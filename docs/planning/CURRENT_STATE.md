@@ -326,7 +326,34 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   design/security neighbours 94 passed with 1 pre-existing
   failure (`test_fix27_security` destructive-bash spelling,
   reproduced at base `9934ccceb`, unrelated SB-01 seam).
-- **Next step.** SAFE-0 Batch 1 remainder (above), then Batch 2,
+- **Serial merge lane 2 (2026-12-23).** SB-02 → SB-04 → SB-05
+  merged `--no-ff` into `development-one` from base `9934ccceb`
+  (SB-03 not merged/touched — blocked awaiting owner yes; no
+  push/ZIP). Seam fixes only: ARCHITECTURE §13.2 rows + route pin
+  1354 → 1356 (SB-02 effect-preview GET/POST); first-load exact
+  pins re-pinned to measured merged 454,871 B gz of 455,000
+  (headroom 129 B; base already 453,258, old pin 452,667 stale);
+  clarification concurrent-stream test updated to SB-04 claim
+  semantics (duplicate 409 before spend, one stream starts).
+  Post-merge tests (isolated venv, workspace scratch): SB-01 +
+  SB-02 + SB-04 + SB-05 45 passed; Packet0 recount/feasibility/
+  first-open + registry + doc pins 30 passed + 1 route-pin seam
+  failure, fixed, doc pins rerun 9 passed; clarification full
+  suite 93 passed, 2 failed — concurrent-stream seam (fixed,
+  rerun 1 passed) and `test_project_instructions_and_membership_
+  are_scoped` (create-vs-list project payload fields;
+  `projects_routes.py` unchanged from base, pre-existing, not
+  fixed here); permission/workflow subsets (permission matrix,
+  phase-3 workflows, p47 workflow agent, p7-10 automations,
+  task controls, run guardrails, automation integrations)
+  168 passed; first-load pin tests 6 passed. Owner decisions
+  owed from SB-04, plainly: (1) if both data homes are
+  populated, what is the rule for merging them — today Sangam
+  warns and merges nothing; (2) if the whole data folder is
+  moved/copied (identity marker travels with it), should that
+  be quarantined like a restored database — today it is not.
+- **Next step.** SAFE-0 Batch 1 remainder (SB-03 items above,
+  awaiting owner yes), then Batch 2,
   PRE-OWNER-GATE, and owner Windows proof. No delivery or
   perfect claim before full testing plus owner Windows/phone
   retest.

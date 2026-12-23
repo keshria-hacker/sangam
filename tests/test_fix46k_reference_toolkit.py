@@ -80,5 +80,5 @@ def test_first_load_budget_unchanged():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 452_667, source_gz  # p51b104-g re-pin: measured, matches fix17 canonical pin (budget 455,000)
+    assert source_gz == 454_871, source_gz  # merge-lane-2 re-pin: measured merged SB-02+SB-04+SB-05 (base 9934ccceb already 453,258, pin was stale), budget 455,000, headroom 129 B
     # (FIX46-F pin 454,874 went stale in later merges; budget 455k)

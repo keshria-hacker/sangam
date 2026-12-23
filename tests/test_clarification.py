@@ -2385,7 +2385,13 @@ async def test_replacement_requires_complete_stream_and_current_reply(auth_clien
             started += 1
             if started == 2:
                 both_streaming.set()
-            await asyncio.wait_for(both_streaming.wait(), timeout=10)
+            # SB-04 merge seam: per-chat turn claim refuses the
+            # concurrent duplicate before provider spend, so only
+            # one stream starts; do not wait for a second.
+            try:
+                await asyncio.wait_for(both_streaming.wait(), timeout=2)
+            except asyncio.TimeoutError:
+                pass
         for event in builder.text_delta("Replacement reply"):
             yield event
         if concurrent:
@@ -2440,9 +2446,10 @@ async def test_replacement_requires_complete_stream_and_current_reply(auth_clien
     attempts = await asyncio.gather(*[
         auth_client.post("/api/chat/stream", json=body) for _ in range(2)
     ])
-    assert started == 2
+    # SB-04: duplicate refused by the turn claim (409) before spend.
+    assert started == 1
     assert sum((None, "[DONE]") in _sse_frames(reply.text) for reply in attempts) == 1
-    assert sum(any(event == "error" for event, _ in _sse_frames(reply.text)) for reply in attempts) == 1
+    assert sum(reply.status_code == 409 for reply in attempts) == 1
     saved = await auth_client.get(f"/api/chats/{chat_id}")
     messages = saved.json()["messages"]
     assert [(message["role"], message["content"]) for message in messages] == [
@@ -2474,9 +2481,10 @@ async def test_replacement_requires_complete_stream_and_current_reply(auth_clien
     attempts = await asyncio.gather(*[
         auth_client.post("/api/chat/stream", json=follow_up) for _ in range(2)
     ])
-    assert started == 2
+    # SB-04: claim refusal (409) now precedes the history conflict.
+    assert started == 1
     assert sum((None, "[DONE]") in _sse_frames(reply.text) for reply in attempts) == 1
-    assert sum(any(event == "chat_history_conflict" for event, _ in _sse_frames(reply.text)) for reply in attempts) == 1
+    assert sum(reply.status_code == 409 for reply in attempts) == 1
     stale = await auth_client.post("/api/chat/stream", json=follow_up)
     assert stale.status_code == 409
     stale_append = await auth_client.post(f"/api/chats/{chat_id}/messages", json={

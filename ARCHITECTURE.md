@@ -1930,6 +1930,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/knowledge/extract` | Yes | Read one public page or document as clean structured content (title, Markdown, headings with anchors, classified links, images, spreadsheet-ready tables with CSV/records, structured lists, code blocks, JSON-LD/OpenGraph metadata, discovered feeds; feed/PDF/CSV/JSON URLs return entries/page text/tables/data); `save:true` stores it owner-scoped in Knowledge (P17-EXTRACT, deepened P18-EXTRACT) |
 | POST | `/api/workflows` | Yes | Create a DAG workflow (Phase 3) |
 | POST | `/api/workflows/preview` | Yes | Validate a draft workflow and list nodes in execution order |
+| POST | `/api/workflows/effect-preview` | Yes | SB-02: exact send effects (recipient/destination) + ack hash for an unsaved definition, for the plain confirm before arming |
+| GET | `/api/workflows/{workflow_id}/effect-preview` | Yes | SB-02: exact send effects + ack hash/current for a saved workflow (enable-toggle confirm) |
 | GET | `/api/workflows` | Yes | List workflows (Phase 3) |
 | GET | `/api/workflows/{id}` | Yes | Get workflow (Phase 3) |
 | PUT | `/api/workflows/{id}` | Yes | Update workflow, version bumps on definition change (Phase 3) |
