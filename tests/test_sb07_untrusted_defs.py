@@ -240,7 +240,7 @@ def test_mcp_approval_target_covers_env_code_and_download(tmp_path):
     from backend.mcp_catalogue_models import McpServerRow
 
     script = tmp_path / "server.py"
-    script.write_text("print('v1')\n")
+    script.write_text("print('v1')\n", encoding="utf-8")
     row = McpServerRow(
         id="mcp-1", user_id="u1", name="local", catalogue_id="",
         transport="stdio",
@@ -256,7 +256,7 @@ def test_mcp_approval_target_covers_env_code_and_download(tmp_path):
     assert approval_target(row) != target1
     # Code content change changes the approval.
     set_env(row, {"MY_API_KEY": "value-one"})
-    script.write_text("print('v2')\n")
+    script.write_text("print('v2')\n", encoding="utf-8")
     assert approval_target(row) != target1
     # Download spec + pin state are in the target.
     row.command_json = json.dumps(["npx", "-y", "srv@1.2.3"])
@@ -328,11 +328,11 @@ def _skill_dir(tmp_path, name="good-skill", skill_id=None, extra=None):
     src.mkdir(parents=True)
     (src / "SKILL.md").write_text(
         f"---\nid: {skill_id or name}\nname: Good Skill\n"
-        "description: Does a thing.\n---\nBody.\n")
+        "description: Does a thing.\n---\nBody.\n", encoding="utf-8")
     for rel, text in (extra or {}).items():
         target = src / rel
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text)
+        target.write_text(text, encoding="utf-8")
     return src
 
 
@@ -353,7 +353,7 @@ def test_skill_symlink_bundle_refused(tmp_path):
 
     src = _skill_dir(tmp_path)
     secret = tmp_path / "secret.txt"
-    secret.write_text("secret")
+    secret.write_text("secret", encoding="utf-8")
     (src / "leak.txt").symlink_to(secret)
     with pytest.raises(ValueError, match="symlink"):
         dry_run_install(src)
@@ -368,7 +368,7 @@ def test_skill_exact_set_install(tmp_path, monkeypatch):
     src = _skill_dir(tmp_path, extra={"notes.md": "hi"})
     preview = verify.dry_run_install(src)
     # Extra unpreviewed file: exact-set refuses.
-    (src / "sneaky.py").write_text("print('x')")
+    (src / "sneaky.py").write_text("print('x')", encoding="utf-8")
     with pytest.raises(ValueError, match="changed since preview"):
         verify.install_skill(src, expected_files=preview["files"])
     (src / "sneaky.py").unlink()

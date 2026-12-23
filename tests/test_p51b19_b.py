@@ -168,7 +168,7 @@ def test_customer_journey_deeper_plain_states(tmp_path, monkeypatch):
     assert "Enter a workflow name" in blank.text
     wf = client.post("/api/workflows", headers=headers, json={
         "name": "  Greet flow  ", "definition": definition,
-        "trigger": "every Monday at 9", "enabled": False})
+        "trigger": "every Monday at 9", "enabled": True})
     assert wf.status_code == 201, wf.text
     assert wf.json()["name"] == "Greet flow"
     assert wf.json()["next_run"]
@@ -186,11 +186,11 @@ def test_customer_journey_deeper_plain_states(tmp_path, monkeypatch):
     unknown = client.post("/api/media-jobs", headers=headers,
                           json={"kind": "hologram", "prompt": "a diya"})
     assert unknown.status_code == 422
-    assert "Use one of:" in unknown.text and "video" in unknown.text
+    assert "Choose one of" in unknown.text and "video" in unknown.text
     image_blank = client.post("/api/media-jobs", headers=headers,
                               json={"kind": "image", "prompt": "  "})
     assert image_blank.status_code == 422
-    assert "describing what to generate" in image_blank.text
+    assert "Describe the image first" in image_blank.text
     tts_blank_job = client.post("/api/media-jobs", headers=headers,
                                 json={"kind": "tts", "text": "  "})
     assert tts_blank_job.status_code == 422
@@ -234,7 +234,7 @@ def test_customer_journey_deeper_plain_states(tmp_path, monkeypatch):
     bad_quiet = client.put("/api/telling/settings", headers=headers,
                            json={"settings": {"quiet_start": "25:00"}})
     assert bad_quiet.status_code == 422
-    assert "quiet_start must be a time" in bad_quiet.text
+    assert "Quiet hours need a time like 22:00" in bad_quiet.text
     good = client.put("/api/telling/settings", headers=headers, json={
         "settings": {"timezone": "Asia/Kolkata",
                      "quiet_start": "22:30", "quiet_end": "6:30"}})

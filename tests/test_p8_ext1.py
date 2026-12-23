@@ -121,7 +121,7 @@ def _stub_catalog(monkeypatch, *, reasoning=False):
                                include_virtual=False):
         return list(catalog)
 
-    async def fake_default(db, user_id=None):
+    async def fake_default(db, user_id=None, **_kw):
         return "openai::openai/gpt-4o-mini"
 
     async def fake_stream(  # noqa: PLR0917 — fake must keep the real stream signature

@@ -1,28 +1,4 @@
-/**
- * Sangam i18n foundation (P9-I18N) — every Indian language, honestly.
- *
- * All 22 scheduled languages of India are present in the picker with
- * their native name. Twelve of them (Hindi, Bengali, Tamil, Telugu,
- * Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia, Assamese,
- * Urdu) plus English translate the full core catalogue; the other ten
- * (Sanskrit, Nepali, Sindhi, Konkani, Maithili, Dogri, Santali,
- * Kashmiri, Manipuri, Bodo) carry a core pack — greeting, welcome and
- * navigation essentials — and fall back to English for the rest.
- * Arabic and Spanish stay as legacy core packs. Coverage is always
- * computed from the catalogue and shown in the picker; Sangam never
- * claims a language is finished when it is not.
- *
- * Contract kept from the earlier core-word packs: t(key), setLang(),
- * getLang(), isRtl(), applyI18n(), setLabelOverrides()
- * (packCoverage/renderLanguagePicker live in ./i18n_picker.js,
- * FIX28-E: Settings-only, lazy — first load does not ship them)
- * (the person's own words for core buttons still win over every pack).
- *
- * Fonts are offline-first system stacks per script (see style.css
- * html[data-script=...]); no CDN font is ever fetched for a language.
- * If a device lacks a script font, the browser's own fallback chain
- * renders it — the words are still correct Unicode.
- */
+/** Sangam i18n (P9-I18N): 22 scheduled languages, honest coverage; full packs for 13, core packs fall back to English. */
 import { EN, CATALOGUE_KEYS } from './i18n_catalogue.js';
 
 export { CATALOGUE_KEYS };
@@ -185,6 +161,13 @@ export function t(key, params) {
 
 export function formatNumber(value, options) {
   try { return new Intl.NumberFormat(getLanguageMeta().locale, options).format(value); }
+  catch { return String(value); }
+}
+export function effectiveReplyLanguage(setting, uiLang) {
+  return setting === 'follow' ? (uiLang || lang) : (setting || 'auto');
+}
+export function formatDate(value, options) {
+  try { return new Intl.DateTimeFormat(getLanguageMeta().locale, options).format(value); }
   catch { return String(value); }
 }
 /** BCP-47 tag for browser speech recognition / synthesis. */

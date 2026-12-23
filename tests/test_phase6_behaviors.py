@@ -47,7 +47,7 @@ async def test_budget_stop():
     # instead of guessing, and the budget parameter was accepted.
     assert steps, "run_agent yielded no steps"
     assert steps[-1].kind == "error"
-    assert "empty response" in steps[-1].content
+    assert "model gave no answer" in steps[-1].content
 
     # Verify budget parameter is in the function signature
     import inspect

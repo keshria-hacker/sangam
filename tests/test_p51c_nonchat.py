@@ -113,7 +113,7 @@ def test_automation_run_delete_undo_journey(tmp_path, monkeypatch):
     h = _auth(client)
     r = client.post("/api/automations", headers=h, json={
         "name": "Daily hello", "trigger": "daily", "action": "chat",
-        "config": {"task": "Say hello"}, "enabled": False})
+        "config": {"task": "Say hello"}, "enabled": True})
     assert r.status_code == 201, r.text
     aid = r.json()["id"]
     run = client.post(f"/api/automations/{aid}/run", headers=h, json={})
@@ -137,6 +137,16 @@ def test_workflow_template_run_and_ai_plain_state(tmp_path, monkeypatch):
     assert r.status_code == 201, r.text
     assert r.json()["enabled"] is False  # never auto-activated
     wid = r.json()["id"]
+    # Born off (never auto-activated); owner switches it on, acking
+    # any send steps shown by the effect preview.
+    got = client.get(f"/api/workflows/{wid}", headers=h).json()
+    preview = client.get(f"/api/workflows/{wid}/effect-preview",
+                         headers=h).json()
+    on = client.put(f"/api/workflows/{wid}", headers=h, json={
+        "name": got["name"], "definition": got["definition"],
+        "enabled": True,
+        "effect_ack_hash": preview.get("effect_ack_hash")})
+    assert on.status_code == 200, on.text
     run = client.post(f"/api/workflows/{wid}/run", headers=h,
                       json={"input": {"name": "Abhishek"}})
     assert run.status_code == 202, run.text

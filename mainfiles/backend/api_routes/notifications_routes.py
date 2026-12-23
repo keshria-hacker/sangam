@@ -167,6 +167,7 @@ async def telling_digest(db: AsyncSession = Depends(get_db),
     # serialising the whole queue to earn it. A pending speak
     # sentence still answers the full body every poll.
     prefs = blob = None
+    etag = None
     if request is not None:
         prefs, blob = await load_prefs(db, user.id)
         etag, speakable = await digest_fingerprint(
@@ -180,11 +181,10 @@ async def telling_digest(db: AsyncSession = Depends(get_db),
     if (payload.get("speak") or {}).get("text"):
         return payload
     if request is not None:
-        # shown_count marking moved the state during the digest;
-        # the validator handed out describes the state after it,
-        # so the next unchanged poll can actually match.
-        etag, _speakable = await digest_fingerprint(
-            db, user.id, prefs, blob)
+        # Suite Y1: the validator must describe THIS representation
+        # (fresh_count included via shown_count in the fingerprint).
+        # Handing out the post-marking etag made two different
+        # payloads (fresh 5, then fresh 0) share one validator.
         return conditional_json(request, payload, etag=etag)
     return conditional_json(request, payload)
 

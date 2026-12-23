@@ -6139,7 +6139,17 @@ def _scrub_secret_text(text: str) -> tuple[str, bool]:
         templates.append(match.group(0))
         return f"\x00{len(templates) - 1}\x00"
 
+    original = text
     text = _TEMPLATE_REF_RE.sub(_protect, text)
+    if templates:
+        # Suite Y1 perf: 10k template refs paid every secret pattern
+        # over the placeholder text. If what remains outside the
+        # templates has no secret shape, nothing can scrub.
+        from .response_events import _no_secret_shape
+
+        residual = re.sub(r"\x00\d+\x00", " ", text)
+        if _no_secret_shape(residual):
+            return original, False
 
     def _keep_template(match: re.Match) -> str:
         nonlocal scrubbed_any

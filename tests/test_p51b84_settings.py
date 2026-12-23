@@ -43,7 +43,7 @@ def test_one_editor_per_key_counts():
         "import {SETTINGS_SCHEMA as S,FRIENDLY_EDITOR_ONLY_KEYS as F} "
         "from './mainfiles/frontend/js/shared/settings_schema.js';"
         "console.log(S.length, F.size, S.filter(s=>!F.has(s.key)).length)"
-    ) == "181 105 76"  # P51B85-C: +7 friendly (artwork address/blur, context efficiency)
+    ) == "182 105 77"  # P51B85-C: +7 friendly (artwork address/blur, context efficiency)
 
 
 def test_design_keys_have_no_schema_row_and_no_second_editor():

@@ -115,9 +115,11 @@ def test_pair_url_fragment_secret_and_approve_requires_request(client):
     assert r.status_code == 200, r.text
     # P51B117-D: expires_at rides along so the phone waiting
     # screen counts down to the real expiry.
-    assert r.json() == {"pairing_id": p["pairing_id"],
-                        "status": "requested",
-                        "expires_at": p["expires_at"]}
+    body = r.json()
+    assert body["pairing_id"] == p["pairing_id"]
+    assert body["status"] == "requested"
+    assert body["expires_at"] == p["expires_at"]
+    assert 0 < body["expires_in_seconds"] <= 300
 
     listed = client.get("/api/devices/pairing", headers=h).json()["pairings"]
     mine = [x for x in listed if x["pairing_id"] == p["pairing_id"]][0]

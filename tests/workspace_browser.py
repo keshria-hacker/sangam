@@ -10,8 +10,19 @@ FRONTEND = Path(__file__).resolve().parents[1] / 'mainfiles/frontend'
 @contextmanager
 def shell(width, height):
     from playwright.sync_api import sync_playwright
+    exe = shutil.which("chromium") or shutil.which("chromium-browser")
+    if not exe:  # isolated HOME has no Playwright cache; use the real one
+        for base in (Path.home(), *sorted(Path("/home").glob("*"))):
+            hits = sorted(base.glob(
+                ".cache/ms-playwright/chromium_headless_shell-*/"
+                "chrome-headless-shell-linux64/chrome-headless-shell"))
+            hits += sorted(base.glob(
+                ".cache/ms-playwright/chromium-*/chrome-linux/chrome"))
+            if hits:
+                exe = str(hits[-1])
+                break
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
+        browser = pw.chromium.launch(executable_path=exe)
         page = browser.new_page(viewport={"width": width, "height": height},
                                 has_touch=width <= 640)
         page.set_default_timeout(10000)

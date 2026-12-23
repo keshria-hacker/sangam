@@ -1,5 +1,41 @@
 # Sangam changelog
 
+- Suite Y fix lane Y1 (2026-12-24, `packet0/suitefix-y1`
+  from `858e66e79`; no push, no ZIP): files `test_[n-p]*`
+  only. Extracted the 311 n–p ledger entries (304 p + 7 o;
+  one truncated p49 nodeid expanded to its 7 params, so 317
+  collected) and reran them isolated with unique scratch on
+  current HEAD: first 37 passed / 277 failed / 3 errors,
+  then 220/97/0, then 269/48/0, final full rerun 316/1/0
+  with the last plain-message pin fixed and re-verified
+  isolated (1 passed) — all 317 collected now pass across
+  the final rerun plus that single re-verification, not one
+  green full-suite run. Fixes by group: ~70 deleted-record/
+  doc pins re-pinned to current truth (729/4/0 of 733, 122
+  entries, first-load), perf/OpenAPI pins to measured truth
+  (routes 1287, public 20, paths 2382), plain-message pins
+  to the exact plain sentences with raw internals absent,
+  born-off + effect-ack fixtures for automations/workflows,
+  frontend string/CSS pins to moved modules/sheets, deleted
+  H-probes re-pinned to surviving e2e harnesses (never
+  re-added), encoding fixes in sb03/sb07/sb09 tests, script
+  index entries, Chromium fallback for the isolated browser
+  harness. Genuine code bugs fixed: instant-command grammar
+  (hear-me, percent-less, kilo→gram, year-days), grouped
+  card redaction leaking its last group (aadhaar overlap),
+  spreadsheet JS lone-surrogate check rejecting valid emoji
+  pairs, i18n `formatDate`/`effectiveReplyLanguage` missing
+  exports, telling ETag shared by two different payloads
+  (fresh_count), OpenAPI operationId flipping get/head by
+  set order (now deterministic), and perf: secret-scrub /
+  redaction / entity-extraction fast paths for text with no
+  secret/money/percent/date shape (full scrub unchanged
+  otherwise). Safety law kept: delete floor asks even under
+  automatic + confident typed decision, web_search ask-tier
+  stripped from read-only, notify PAT post-only. First-load
+  454,508 / 455,000 B gz. `ruff check tests/` clean.
+  Gate still not passed; owner Windows proof still owed.
+
 - Lint-zero lane (2026-12-24, `packet0/lint-zero` from
   `36225a78b`; no push, no ZIP): `ruff check tests/` driven
   988 → 0 honestly, `test_lint_tests_zero` green and not
@@ -7064,7 +7100,7 @@ The sections below are undated pre-programme entries, kept as written. They pred
 - The lesson API accepts an optional `outline` array. Existing lesson requests can continue to send the topic and an optional model.
 - The Arena vote API accepts an optional 32-character hexadecimal retry key. It scopes that key to the signed-in account and uses the existing vote ID column. Saved votes from older clients still appear in that account's leaderboard.
 - Routing priority uses the existing order of the saved `routingRules` array. The first enabled rule with a matching keyword selects the model.
-- Earlier implementation and schema notes are linked from the [checkpoint](docs/planning/CODEX_PROGRESS.md) and [architecture reference](ARCHITECTURE.md).
+- Earlier implementation and schema notes are linked from the [current state](docs/planning/CURRENT_STATE.md) and [architecture reference](ARCHITECTURE.md).
 - P1 response-quality closable stragglers (SG-0178, SG-0183): adaptive technical depth now rests on a deterministic per-conversation proficiency signal — `infer_proficiency` scores an explicit self-stated level (decides outright, most recent wins), terminology density, and prior topic depth (code fences, long questions, repeated topics, detail triggers) from the current chat's own user turns only, nothing stored across chats or accounts; expert maps to high depth and beginner to low depth, only when no explicit trigger fired, intermediate leaves depth automatic — measured by a 17-case labelled eval (17/17, 0 false confident calls on the ambiguous slice). Corrective follow-ups ("fix it", "that's wrong", "step 2 is wrong") now resolve deterministically to one unit of the previous assistant reply (fenced code block, numbered step, or paragraph); a bare correction resolves only against a single-unit reply, an ordinal resolves to the named unit, and an ambiguous correction is flagged (`[corrective reference unresolved: … — ask the user which part they mean …]`) instead of guessed — measured by a 20-case labelled eval (20/20, 0 false resolutions). The chat stream applies the corrective expansion first (precedence over the deictic expander) and the stored message keeps the original text. A route-level test caught the first flag wording ("unclear") tripping the clarification gate, so the flag says "unresolved" and no appended note may carry an ambiguity trigger. All 2 rows Implemented; live-provider depth adaptation and correction behaviour stay blocked. Counts 658 Implemented / 75 Partially implemented / 0 Not implemented out of 733.
 - Docs/process + backward-compat (SG-0173, SG-0174, SG-0602): the app now has an About surface — `GET /api/about` (version, changelog parsed live from the repo-root CHANGELOG.md, allowlisted in-repo documents served by `GET /api/about/doc/{name}`, and a support note naming the in-app documentation plus the project repository; no support e-mail or status URL exists, so none is claimed) with a Settings > General About section that renders it and opens documents in-app. Anonymous performance telemetry is now transparent and default-off: the persisted path was already gated on the analytics flag plus per-user opt-in, and the in-memory provider ledger is now gated the same way (one shared `is_telemetry_opted_in` helper, resolved once per chat stream); `analyticsOptIn` moved to Privacy & Data with a precise description and a disclosure block stating exactly what is collected (provider, model, latency, token counts, cost, success, redacted error category, bounded stream counts) and what is never collected (message text, identity, file contents, provider keys); `GET /analytics/my-events` lets each account inspect its own recorded events — nothing is ever sent anywhere. Backward compatibility is now pinned: the error envelope, pagination block, settings v0→v1 and snapshot v1→v2 migrations, and the `/version`, `/api/about` and settings GET shapes are covered by `tests/test_backward_compat.py`, and the policy (additive-only evolution; deliberate Phase 5 exceptions — HTTP backup removed, legacy originals refused) is documented in ARCHITECTURE.md §13.2. All 3 rows Implemented. Counts 661 Implemented / 72 Partially implemented / 0 Not implemented out of 733.
 - Workspace-completeness (SG-0088, SG-0092, SG-0093): the Code workspace now has a unified Files tree — the signed-in account's uploads and code artifacts in one searchable place (upload preview on click, artifact open into Documents; no raw server-workspace listing, so another account's files never appear) — and agent file edits surface a capped unified diff in the run log (the terminal viewer from SG-0255 is unchanged and still shows raw command output). The Agents page gains a Tasks sub-view (the account's tasks with a status filter, per-row status advance, and a new-task form creating into a project), and run history in Activity now filters by task type (agent / code-agent / team) alongside title search and pagination. Projects gain project tasks on the existing task model (owner creates, members read, other accounts get the not-found answer; deleting a project detaches its tasks instead of deleting them) and a unified Knowledge list (conversations, files, documents, notes and webpages in one place, with Open and Remove). All 3 rows Implemented; live-model code execution and live-agent execution stay blocked. Counts 664 Implemented / 69 Partially implemented / 0 Not implemented out of 733.

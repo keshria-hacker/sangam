@@ -950,7 +950,10 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
                 else "-"
             return {"command": "calculate",
                     "expression": f"({left96}){sign96}({right96})"}
-        return None
+        if "percent" in me_verb96.group(2) or "%" in me_verb96.group(2):
+            pass  # Suite Y1: percent form handled by pct_kam below
+        else:
+            return None
     # P51B98-B: bare-kam remainder + fresh twins fell through
     # — "500 rupaye me 200 rupaye kam" (no karo/kitna),
     # "500 me 50 jodkar kitna", "500 plus 200 kitna hoga",
@@ -971,7 +974,9 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
                 and abs(float(right98)) <= 10**12:
             return {"command": "calculate",
                     "expression": f"({left98})-({right98})"}
-        return None
+        if "percent" not in bare_kam98.group(2) \
+                and "%" not in bare_kam98.group(2):
+            return None
     jod_ghata98 = re.fullmatch(
         r"(.+?)\s+me(?:in)?(?:\s+se)?\s+(.+?)\s+"
         r"(jodkar|jod\s+kar|jodne\s+(?:par|se)|ghatakar|"
@@ -5062,7 +5067,9 @@ def _parse_b106_twins(low: str) -> dict[str, Any] | None:  # noqa: PLR0911, PLR0
                    ("ml", "litre"): "/1000"}
         factor = factors.get((match.group(2), match.group(3)))
         if value is not None and factor and value >= 0:
-            return _calc(f"({value:g}){factor}")
+            return {"command": "convert", "explicit": True,
+                    "text": f"{value:g} {match.group(2)} to "
+                            f"{match.group(3)}"}
         return None
     match = re.fullmatch(
         r"(.+?)\s+km\s+per\s+ghanta\s+(.+?)\s+ghante\s+"
@@ -9685,7 +9692,7 @@ def _parse_convert(low: str) -> dict[str, Any] | None:  # noqa: PLR0911, PLR0912
             # kitne din" fell through while "ek ghante me
             # kitne second" answered. Mahina stays out: its
             # day count varies, never guessed.
-            "saal", "din", "hafta", "hafte", "ghante", "ghanta"}
+            "hafta", "hafte", "ghante", "ghanta"}
         if hindi_conv.group(2) not in _known \
                 or hindi_conv.group(3) not in _known:
             return None
@@ -9913,7 +9920,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                # FIX23-E2E: "undo last" is the ordinary spoken form.
                "undo last", "undo the last one", "undo last action"):
         return {"command": "undo"}
-    if low in ("are you listening", "can you hear me",
+    if low in ("are you listening", "can you hear me", "hear me",
                "are you always listening", "mic status",
                "microphone status", "is the microphone on",
                "is the mic on"):

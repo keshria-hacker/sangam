@@ -63,8 +63,8 @@ async def test_failed_extension_registration_surfaces_in_health(tmp_path, monkey
     skipped = body["extensions"]["skipped"]
     voice = [entry for entry in skipped if entry["name"] == "voice"]
     assert len(voice) == 1, skipped
-    assert "RuntimeError" in voice[0]["error"]
-    assert "boom-voice-test" in voice[0]["error"]
+    assert "This optional part could not start" in voice[0]["error"]
+    assert "boom-voice-test" not in voice[0]["error"]
     assert all(entry["name"] != "memory" for entry in skipped)
 
 

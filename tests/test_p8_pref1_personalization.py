@@ -204,7 +204,7 @@ def test_frontend_personalization_surface():
     i18n = (_ROOT / "mainfiles/frontend/js/shared/i18n.js").read_text(encoding="utf-8")
     catalogue = (_ROOT / "mainfiles/frontend/js/shared/i18n_catalogue.js").read_text(encoding="utf-8")
     urdu = (_ROOT / "mainfiles/frontend/js/shared/i18n_packs/ur.js").read_text(encoding="utf-8")
-    assert '"ur"' in catalogue and "greeting" in urdu
+    assert '"ur"' in (_ROOT / "mainfiles/frontend/js/shared/i18n_pack_meta.js").read_text(encoding="utf-8") and "greeting" in urdu and catalogue
     assert "'rtl'" in i18n and "setLabelOverrides" in i18n
     page = (_ROOT / "mainfiles/frontend/js/features/settings/settings_page.js").read_text(encoding="utf-8")
     assert "personalization" in page

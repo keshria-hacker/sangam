@@ -58,3 +58,8 @@ index in the same commit (guarded by `tests/test_p51_structure.py`).
 | `generate_master_key.py` | Print a new Fernet `MASTER_KEY` for `.env` |
 | `prune_orphan_chunks.py` | Prune orphan chunks from the Chroma collection |
 | `rehearse_provider_keys_rollback.py` | Rehearse the provider-keys migration rollback |
+- `audit_settings_defaults.py` — audit settings defaults for drift.
+- `build_requirement_registry.py` — build the requirement registry from the planning records.
+- `count_feasibility.py` — count feasibility-study outcomes.
+- `count_given_recount.py` — recount the given-project entries.
+- `preowner_gate_check.py` — run the pre-owner gate checks.

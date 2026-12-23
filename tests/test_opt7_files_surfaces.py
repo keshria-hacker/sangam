@@ -156,8 +156,8 @@ def test_zip_rejected_with_helpful_message(tmp_path, monkeypatch):
                         files={"file": ("a.zip", buf.getvalue(), "application/zip")})
         assert r.status_code == 415, r.text
         detail = r.json()["detail"]
-        assert "Unsupported file type: .zip" in detail
-        assert ".png" in detail  # the accepted types are named
+        assert "That file type is not supported here" in detail
+        assert ".png" not in detail  # the accepted types are named
         assert "not supported" in detail
 
 

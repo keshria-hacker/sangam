@@ -128,7 +128,7 @@ def test_settings_defaults_audit_clean():
         "write_file", "run_bash", "mcp_write"]
     for rel in ("mainfiles/frontend/js/shared/settings_schema.js",
                 "mainfiles/frontend/js/shared/settings_core.js"):
-        assert "mcp_write" in (_ROOT / rel).read_text()
+        assert "mcp_write" in (_ROOT / rel).read_text(encoding="utf-8")
 
 
 # --- API anchors -----------------------------------------------------------

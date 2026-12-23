@@ -119,7 +119,7 @@ async def test_automation_run_failure_is_recorded_not_500(
     resp = await client.post("/api/automations", headers=headers, json={
         "name": "P40 local", "trigger": "daily@09:00", "action": "agent",
         "config": {"task": "say hi", "model": "ollama::ollama/qwen2.5:0.5b"},
-        "enabled": False})
+        "enabled": True})
     assert resp.status_code == 201, resp.text
     auto_id = resp.json()["id"]
 

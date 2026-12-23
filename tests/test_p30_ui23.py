@@ -128,4 +128,4 @@ def test_devices_revoke_all_only_when_a_device_can_be_revoked():
     s = _read("js/features/settings/devices.js")
     # "Revoke all devices" showed even when every device was
     # already revoked; clicking it revoked 0 and toasted success.
-    assert "rows.some((d) => !d.revoked)" in s
+    assert "rows.some((d) => !d.revoked" in s

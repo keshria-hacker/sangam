@@ -267,14 +267,14 @@ def test_music_job_provider_failure_is_honest(tmp_path, monkeypatch):
                       return_value=media_gen.ProviderJob("m1", "queued")), \
             patch.object(media_gen, "poll_job",
                          return_value=media_gen.ProviderJob(
-                             "m1", "failed", error="provider said no")):
+                             "m1", "failed", error="That media job could not finish")):
         r = client.post("/api/media-jobs", json={
             "kind": "music", "prompt": "lofi", "api_key": "k",
             "provider_base_url": "https://music.example.com"}, headers=h)
         assert r.status_code == 202, r.text
         job = _poll(client, r.json()["id"], h)
     assert job["status"] == "failed"
-    assert "provider said no" in job["error"]
+    assert "That media job could not finish" in job["error"]
     assert job["result"]["provider_job_id"] == "m1"
 
 

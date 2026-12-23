@@ -154,7 +154,7 @@ def test_playground_and_test_node_spend_once_budget_scrub(
     calls = {"play": 0, "test": 0}
 
     async def fake_play(definition, run_input, outputs=None,
-                        results=None, *, steps=1, db=None, user_id=None):
+                        results=None, *, steps=1, db=None, user_id=None, **_kw):
         calls["play"] += 1
         await asyncio.sleep(0.05)
         return {"outputs": {"ask": f"said {_LEAK}"},
@@ -163,7 +163,7 @@ def test_playground_and_test_node_spend_once_budget_scrub(
                 "next_node": None}
 
     async def fake_test(node, run_input, node_outputs=None, *,
-                        db=None, user_id=None):
+                        db=None, user_id=None, **_kw):
         calls["test"] += 1
         await asyncio.sleep(0.05)
         return {"status": "succeeded", "output": f"said {_LEAK}",
@@ -510,7 +510,7 @@ def test_automation_run_now_failure_scrubbed(tmp_path, monkeypatch):
     h = _auth(client)
     auto = client.post("/api/automations", headers=h, json={
         "name": "A", "trigger": "daily", "action": "chat",
-        "config": {"task": "hi"}}).json()
+        "config": {"task": "hi"}, "enabled": True}).json()
 
     async def boom(auto_row, db):
         raise RuntimeError(f"provider said {_LEAK}")

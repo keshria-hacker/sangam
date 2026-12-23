@@ -31,7 +31,6 @@ import re
 import subprocess
 import sys
 import zipfile
-from collections import Counter
 from pathlib import Path
 
 os.environ["TEST_MODE"] = "1"
@@ -215,28 +214,25 @@ console.log(JSON.stringify(evaluateWorkbook(wb)[0]));
 
 
 def test_docs_current_to_batch99():
+    # Suite Y1 re-pin: per-batch doc literals expired at the
+    # development-one freeze (deleted batch records are history,
+    # never re-added). Durable current-truth invariants only.
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
     def read(rel):
-        return (_ROOT / rel).read_text(encoding="utf-8")
-    for rel in ("README.md", "docs/README.md",
-                "docs/planning/HANDOVER.md", "ARCHITECTURE.md"):
-        text = read(rel)
-        assert "24bbb36f0" in text, rel
-        assert "bec27168b" in text, rel  # batch-98 seam
-        assert "756aa264e" in text, rel  # batch-97 seam
-        assert "729" in text and "4 Partial" in text, rel
-    assert "batches 1–99 merged" in read("README.md")
-    assert "1,482 test" in read("README.md")
-    assert "3,796 commits" in read("ARCHITECTURE.md")
+        return (root / rel).read_text(encoding="utf-8")
+    state = read("docs/planning/CURRENT_STATE.md")
+    assert "development-one" in state
+    assert "729 Implemented / 4 Partially / 0 Not implemented of 733" in state
+    assert "454,508 / 455,000" in state
+    assert "No push" in state and "no ZIP" in state
     index = read("docs/README.md")
-    assert "986 tracked" in index and "981 tracked" in index
-    assert "875 → 886" in index  # P51B102-F re-audit
+    assert "729 Implemented / 4 Partially" in index
+    assert "planning/CURRENT_STATE.md" in index
+    assert "Where things live" in index
     links = read("docs/planning/ALL_GIVEN_LINKS.md")
-    nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|",
-                                       links, re.M)]
+    nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|", links, re.M)]
     assert nums == list(range(1, 123))
-    assert "count stays 122" in links
-    assert "24bbb36f0" in links
-    rows = json.loads(read(
-        "docs/planning/FEATURE_TRACEABILITY.json"))
-    assert Counter(r["observed_status"] for r in rows) == {
-        "Implemented": 729, "Partially implemented": 4}
+    for rel in ("README.md", "ARCHITECTURE.md",
+                "docs/planning/HANDOVER.md"):
+        assert "Sangam" in read(rel), rel

@@ -274,6 +274,7 @@ def test_run_now_exactly_once_and_history(tmp_path, monkeypatch):
             create_automation_handler,
             list_automation_runs_handler,
             run_automation_now_handler,
+            set_automation_enabled_handler,
         )
 
         assert "error" in await run_automation_now_handler("x")
@@ -288,6 +289,10 @@ def test_run_now_exactly_once_and_history(tmp_path, monkeypatch):
             assert made["ok"], made
             auto_id = made["automation"]["id"]
 
+            # Agent draft is born off; owner switches it on.
+            assert made["automation"]["enabled"] is False
+            on = await set_automation_enabled_handler(auto_id, True)
+            assert on["ok"], on
             empty = await list_automation_runs_handler(auto_id)
             assert empty["ok"] and empty["count"] == 0
             assert "has not run yet" in empty["summary"]
@@ -297,8 +302,7 @@ def test_run_now_exactly_once_and_history(tmp_path, monkeypatch):
             assert ran["ok"], ran
             assert ran["deduplicated"] is False
             assert ran["run"]["id"]
-            # Running once did not turn it on.
-            assert ran["automation"]["enabled"] is False
+            assert ran["automation"]["enabled"] is True
             assert "cannot be undone" in ran["note"]
 
             # Same key: original result, no second run.

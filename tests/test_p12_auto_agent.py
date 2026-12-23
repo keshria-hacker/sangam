@@ -38,6 +38,20 @@ if str(_ROOT / "mainfiles") not in sys.path:
 def _run(coro):
     return asyncio.run(coro)
 
+def _enable_wf(client, headers, wid):
+    """Suite Y1: workflows are born off; owner switches on, acking
+    any send steps the effect preview shows."""
+    got = client.get(f"/api/workflows/{wid}", headers=headers).json()
+    preview = client.get(f"/api/workflows/{wid}/effect-preview",
+                         headers=headers).json()
+    r = client.put(f"/api/workflows/{wid}", headers=headers, json={
+        "name": got["name"], "definition": got["definition"],
+        "enabled": True,
+        "effect_ack_hash": preview.get("effect_ack_hash")})
+    assert r.status_code == 200, r.text
+    return wid
+
+
 
 def _probe_after(delay, action):
     """stop_probe that starts asking for `action` after `delay` s."""
@@ -275,6 +289,7 @@ def test_cancel_awaiting_and_paused_runs_actually_cancels(
                  {"from": "gate", "to": "done"}]}
     wid = client.post("/api/workflows", headers=headers, json={
         "name": "Gate", "definition": definition}).json()["id"]
+    _enable_wf(client, headers, wid)
     run_id = client.post(f"/api/workflows/{wid}/run", headers=headers,
                          json={"input": {}}).json()["id"]
     blocked = _poll(client, wid, run_id, headers, ("awaiting_input",))

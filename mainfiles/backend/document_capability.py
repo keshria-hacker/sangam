@@ -1014,13 +1014,36 @@ def extract_entities(text: str) -> dict:
                 seen.append(value)
         return seen
 
+    body = text or ""
+    lowered = body.lower()
+    # Suite Y1 perf: the money/percent/date regex families are huge;
+    # each needs a trigger word/symbol present, so skip the scan
+    # when none is (30k e-mails paid seconds for zero money).
+    money_triggers = (
+        "$", "£", "€", "₹", "/-", "rupee", "rupay", "paise", "paisa",
+        "lakh", "crore", "arab", "kharab", "neel", "padma", "shankh",
+        "hazaar", "hazar", "usd", "inr", "dollar", "euro", "pound",
+        "रुप", "रूप", "पैसे", "पैसा", "लाख", "करोड़", "अरब", "खरब",
+        "नील", "पद्म", "शंख", "हजार", "हज़ार", "रु.")
     money = list(dict.fromkeys(
-        value for _, _, value in _money_spans(text or "")))
+        value for _, _, value in _money_spans(body))) \
+        if any(t in lowered for t in money_triggers) else []
+    date_triggers = (
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug",
+        "sep", "oct", "nov", "dec", "जनवरी", "फ़रवरी", "फरवरी",
+        "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर",
+        "सितम्बर", "अक्टूबर", "अक्तूबर", "नवंबर", "नवम्बर",
+        "दिसंबर", "दिसम्बर")
+    has_date = any(t in lowered for t in date_triggers) or \
+        re.search(r"\d\s*[-/.]\s*\d", body) is not None
+    has_percent = "%" in body or "percent" in lowered or \
+        "pratishat" in lowered or "प्रतिशत" in body
     return {
-        "dates": list(dict.fromkeys(_valid_dates(text or ""))),
+        "dates": list(dict.fromkeys(_valid_dates(body)))
+        if has_date else [],
         "emails": unique(_EMAIL_RE),
         "money": money,
-        "percentages": unique(_PERCENT_RE),
+        "percentages": unique(_PERCENT_RE) if has_percent else [],
     }
 
 

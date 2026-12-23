@@ -440,12 +440,12 @@ _PATTERNS: list[tuple[str, re.Pattern, str]] = [
     # card shape below — redacted, not blocked.
     ("pan_card", re.compile(r"\b[A-Za-z]{5}[0-9]{4}[A-Za-z]\b"),
      "redact"),
+    ("credit_card", re.compile(r"\b(?:\d{4}[ -]){3}\d{4}\b|\b\d{4}[ -]\d{6}[ -]\d{5}\b|\b\d{13,19}\b"), "redact"),  # Suite Y1: grouped card fully redacted, last group must not leak
     ("aadhaar", re.compile(
-        r"(?<!\d)[2-9]\d{3}[ -]\d{4}[ -]\d{4}(?!\d)"), "redact"),
+        r"(?<!\d)[2-9]\d{3}[ -]\d{4}[ -]\d{4}(?!\d)(?![ -]\d)"), "redact"),
     ("azure_connection", re.compile(r"(?i)AccountKey=[A-Za-z0-9+/=]{40,}"), "block"),
     ("gcp_service_account", re.compile(r'"type"\s*:\s*"service_account"'), "block"),
     ("crypto_private_key", re.compile(r"\b(0x)?[0-9a-fA-F]{64}\b(?=.*(?i:private|wallet|seed))|(?i:private|wallet|seed).*\b(0x)?[0-9a-fA-F]{64}\b"), "block"),
-    ("credit_card", re.compile(r"\b(?:\d[ -]?){13,19}\b"), "redact"),
     ("iban", re.compile(r"\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}(?:[ ]?[A-Z0-9]{1,3})?\b"), "redact"),
     ("ssn", re.compile(r"\b\d{3}-\d{2}-\d{4}\b"), "redact"),
     ("phone", re.compile(

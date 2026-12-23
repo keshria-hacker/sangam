@@ -358,14 +358,14 @@ def test_repeated_refused_and_malformed_calls_trip_loop_detection():
     refused = _Scripted(_resp("", [_call("c1", "no_such_tool_xyz", "{}")]))
     steps = _run(_collect(refused, tool_names=["calculate_arithmetic"],
                           max_iterations=8))
-    assert any("Loop detected" in s.content for s in steps), steps
+    assert any("kept repeating the same step" in s.content for s in steps), steps
     assert refused.calls <= 5, refused.calls
 
     malformed = _Scripted(_resp(
         "", [_call("c1", "calculate_arithmetic", '{"expression": ')]))
     steps = _run(_collect(malformed, tool_names=["calculate_arithmetic"],
                           max_iterations=8))
-    assert any("Loop detected" in s.content for s in steps), steps
+    assert any("kept repeating the same step" in s.content for s in steps), steps
     assert malformed.calls <= 5, malformed.calls
 
 

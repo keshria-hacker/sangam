@@ -8,8 +8,7 @@ spurious incomplete notice). All fence mirrors must agree.
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text(
-    encoding="utf-8")
+CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text(encoding="utf-8") + (ROOT / "mainfiles/frontend/js/features/chat/continuation_join.js").read_text(encoding="utf-8")  # Suite Y1: fence mirror moved
 VIEW = (ROOT / "mainfiles/frontend/js/features/chat/message_view.js"
         ).read_text(encoding="utf-8")
 DEPTH = (ROOT / "mainfiles/backend/chat_depth.py").read_text(

@@ -345,4 +345,4 @@ async def test_app_deeply_nested_webhook_json_400_not_500(client):
     # is its honest 400 parse error (same as invalid JSON), not a 500
     # and not the body-limit middleware's 422.
     assert resp.status_code == 400
-    assert "invalid json" in resp.json()["detail"].lower()
+    assert "that request could not be read" in resp.json()["detail"].lower()

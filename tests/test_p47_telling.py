@@ -410,7 +410,7 @@ def test_budget_warning_and_briefing_and_tool(tmp_path, monkeypatch):
         "Nightly" in brief.json()["telling"]["summary"]
 
     created = client.post("/api/automations", json={
-        "name": "Morning telling", "trigger": "daily@09:00",
+        "name": "Morning telling", "trigger": "daily@09:00", "enabled": True,
         "action": "briefing", "config": {"include": ["telling"]}},
         headers=headers)
     assert created.status_code == 201, created.text

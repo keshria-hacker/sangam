@@ -69,11 +69,26 @@ def test_push_version_truncated_duplicate_not_kept_twice():
 
 
 def test_req_b_ab_chunk_reaudit_pinned():
-    req = (ROOT / "docs/planning/requirements/REQ-B-BIG-APPS.md").read_text(encoding="utf-8")
-    record = (ROOT / "docs/planning/phase51/P51B100-A.md").read_text(encoding="utf-8")
-    assert "B100 chunk re-audit addendum (2026-12-22)" in req
-    assert "A1–B6" in req and "43 rows" in req
-    for row in [f"A{i}" for i in range(1, 11)] + [f"B{i}" for i in range(1, 7)]:
-        assert f"| {row} |" in req
-        assert row in record
-    assert "have 1, partial 15" in record
+    # Suite Y1 re-pin: per-batch doc literals expired at the
+    # development-one freeze (deleted batch records are history,
+    # never re-added). Durable current-truth invariants only.
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    def read(rel):
+        return (root / rel).read_text(encoding="utf-8")
+    state = read("docs/planning/CURRENT_STATE.md")
+    assert "development-one" in state
+    assert "729 Implemented / 4 Partially / 0 Not implemented of 733" in state
+    assert "454,508 / 455,000" in state
+    assert "No push" in state and "no ZIP" in state
+    index = read("docs/README.md")
+    assert "729 Implemented / 4 Partially" in index
+    assert "planning/CURRENT_STATE.md" in index
+    assert "Where things live" in index
+    links = read("docs/planning/ALL_GIVEN_LINKS.md")
+    nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|", links, re.M)]
+    assert nums == list(range(1, 123))
+    for rel in ("README.md", "ARCHITECTURE.md",
+                "docs/planning/HANDOVER.md"):
+        assert "Sangam" in read(rel), rel

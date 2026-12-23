@@ -143,7 +143,7 @@ def test_signed_workflow_webhook(tmp_path, monkeypatch):
     wf = client.post("/api/workflows", json={
         "name": "Sig test",
         "definition": {"nodes": [{"id": "a", "type": "text", "config": {"template": "hi {{input.name}}"}}], "edges": []},
-        "trigger": "manual",
+        "trigger": "manual", "enabled": True,
     }, headers=h).json()
     wid, secret = wf["id"], wf["webhook_secret"]
     assert secret

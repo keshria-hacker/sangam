@@ -270,7 +270,7 @@ def _stub_gateway(monkeypatch):
     async def fake_list_models(db, incomplete=None, user_id=None):
         return list(catalog)
 
-    async def fake_default(db, user_id=None):
+    async def fake_default(db, user_id=None, **_kw):
         return "ollama::llama3.1"
 
     async def fake_stream(model_id, messages, db, temperature=0.7,  # noqa: PLR0917 — mirrors llm.stream_completion

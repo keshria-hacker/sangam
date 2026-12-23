@@ -225,7 +225,7 @@ def test_idempotency_key_matches_running_run_and_beats_daily_cap(
     headers = _auth(client, "p11_idem_user")
     definition = dict(_TEXT_DEF, settings={"max_runs_per_day": 1})
     created = client.post("/api/workflows", headers=headers, json={
-        "name": "Idem", "definition": definition})
+        "name": "Idem", "definition": definition, "enabled": True})
     assert created.status_code == 201, created.text
     wf = created.json()
     first = client.post(f"/api/workflows/{wf['id']}/run", headers=headers,

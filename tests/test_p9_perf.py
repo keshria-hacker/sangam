@@ -251,4 +251,4 @@ def test_csrf_still_enforced(client):
     if reg.status_code == 201:
         resp = client.post("/api/chats", json={"title": "x"})
         assert resp.status_code == 403
-        assert "CSRF" in resp.text
+        assert "could not confirm this request came from you" in resp.text

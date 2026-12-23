@@ -178,7 +178,7 @@ def test_gotify_failed_attempt_fails_the_step(monkeypatch):
     node = {"id": "n", "type": "notify",
             "config": {"channel": "gotify", "title": "t",
                        "message": "m"}}
-    with pytest.raises(workflows.WorkflowError, match="unreachable"):
+    with pytest.raises(workflows.WorkflowError, match="push message could not be sent"):
         _run(workflows._run_node(node, {}, {}, db=_CommitDB(),
                                  user_id="u"))
 

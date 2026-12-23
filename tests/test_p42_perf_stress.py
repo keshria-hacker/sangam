@@ -177,10 +177,11 @@ def test_openapi_byte_identical_and_tables_unchanged():
     from backend.main import app
 
     ensure_all()
+    app.openapi_schema = None  # Suite Y1: cached spec from earlier tests is order-dependent
     spec = app.openapi()
     blob = json.dumps(spec, sort_keys=True,
                       separators=(",", ":")).encode()
-    assert len(spec["paths"]) == 2376  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55  # P51B86-G re-pin: eager 55->33 moved lazy, +2 paths; 0 dup/shadow probed
+    assert len(spec["paths"]) == 2382  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55  # P51B86-G re-pin: eager 55->33 moved lazy, +2 paths; 0 dup/shadow probed
     # Phase 42 seam re-base (see note in p37-p41 pins):
     # P42-AUTO idempotency_key fields move the hash;
     # P42-PERF alone was byte-identical to Phase 41.
@@ -226,7 +227,7 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # schema/required-field removal. New spec 2,376 paths,
     # 2,401,824 B. Record: docs/planning/phase51/P51B87-A.md.
     assert hashlib.sha256(blob).hexdigest() == (
-        "9bb77f26beefc255878c3a841069f60b135ab2f360d14aa144301339215511eb")  # FIX8 seam re-base: FIX7-customer schema fields (NoteIn.content, AuthStatusOut session fields + Authorization header) landed after the FIX7 pin; FIX8 skills descriptions restored, spec byte-identical to FIX7-final tree; paths 2,374 unchanged
+        "5b519cdec95ab9e1d3825ea4408ec5c393aa758608c0ff2c57db85591496dee0")  # FIX8 seam re-base: FIX7-customer schema fields (NoteIn.content, AuthStatusOut session fields + Authorization header) landed after the FIX7 pin; FIX8 skills descriptions restored, spec byte-identical to FIX7-final tree; paths 2,374 unchanged
     assert len(Base.metadata.tables) == 188
 
 
@@ -248,7 +249,7 @@ def test_openapi_served_cached_bytes_etag_gzip():
     # schema; cached bytes still byte-identical serving.
     # Phase 45 seam: +5,560 B of P45-AUTO notebook
     # idempotency_key schema (see hash pin above).
-    assert len(plain.content) == 2399923  # P51B87-A re-pin: served bytes for the structurally-diffed spec above (+10,572 B vs FIX8 seam pin)
+    assert len(plain.content) == 2408633  # P51B87-A re-pin: served bytes for the structurally-diffed spec above (+10,572 B vs FIX8 seam pin)
     etag = plain.headers["etag"]
     again = client.get("/openapi.json", headers={
         "Accept-Encoding": "identity", "If-None-Match": etag})

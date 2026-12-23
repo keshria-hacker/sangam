@@ -87,7 +87,7 @@ def test_slop09_diagram_shadow_fails(tmp_path):
 def test_diagram_verify_layout_style_pass():
     """D-POL-0b (P-08): verify_layout flags shadow/gradient/glow style."""
     sys.path.insert(0, str(ROOT / "mainfiles/backend"))
-    from diagram_ir import verify_layout
+    from backend.diagram_ir import verify_layout
     nodes = [{"id": "a", "x": 0, "y": 0, "w": 120, "h": 48, "label": "A",
               "style": {"shadow": True}}]
     codes = [f["code"] for f in verify_layout(nodes)]

@@ -102,7 +102,7 @@ def _count(model, **where):
 def _make_chat_automation(client, headers, config=None):
     resp = client.post("/api/automations", headers=headers, json={
         "name": "Ping", "trigger": "daily", "action": "chat",
-        "config": config if config is not None
+        "enabled": True, "config": config if config is not None
         else {"message": "hello there"}})
     assert resp.status_code == 201, resp.text
     return resp.json()["id"]

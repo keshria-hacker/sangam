@@ -35,6 +35,20 @@ from backend.workflows import (  # noqa: E402
 
 USER = "p9auto_user"
 
+def _enable_wf(client, headers, wid):
+    """Suite Y1: workflows are born off; owner switches on, acking
+    any send steps the effect preview shows."""
+    got = client.get(f"/api/workflows/{wid}", headers=headers).json()
+    preview = client.get(f"/api/workflows/{wid}/effect-preview",
+                         headers=headers).json()
+    r = client.put(f"/api/workflows/{wid}", headers=headers, json={
+        "name": got["name"], "definition": got["definition"],
+        "enabled": True,
+        "effect_ack_hash": preview.get("effect_ack_hash")})
+    assert r.status_code == 200, r.text
+    return wid
+
+
 
 def run_def(definition, run_input=None, **kw):
     return asyncio.run(execute_definition(definition, run_input or {}, **kw))
@@ -93,7 +107,7 @@ def test_on_error_continue_and_pin_data():
 def test_on_error_stop_is_default_and_validated():
     bad = {"nodes": [{"id": "a", "type": "text", "config": {},
                       "on_error": "explode"}], "edges": []}
-    with pytest.raises(WorkflowError, match="on_error"):
+    with pytest.raises(WorkflowError, match="choose what happens if it fails"):
         validate_definition(bad)
 
 
@@ -122,7 +136,11 @@ def test_http_request_mock_transport_and_ssrf_refused(monkeypatch):
     # validate_url resolves DNS; example.com is public — if offline the
     # guard may refuse, which is also honest. Accept either outcome but
     # never a silent success without the mock.
-    outputs, results, error = run_def(definition)
+    from backend.effect_kernel import workflow_effect_binding
+    from backend.workflows import _expanded
+    outputs, results, error = run_def(
+        definition,
+        effect_ack_hash=workflow_effect_binding(_expanded(definition)).binding_hash)
     if error is None:
         assert outputs["call"]["status"] == 201
         assert outputs["call"]["json"] == {"ok": True}
@@ -130,8 +148,10 @@ def test_http_request_mock_transport_and_ssrf_refused(monkeypatch):
         {"id": "call", "type": "http_request", "config": {
             "method": "GET", "url": "http://127.0.0.1:9/admin"}},
     ], "edges": []}
-    _o, _r, error = run_def(local)
-    assert error and "private" in error.lower() or "local" in error.lower()
+    _o, _r, error = run_def(
+        local,
+        effect_ack_hash=workflow_effect_binding(_expanded(local)).binding_hash)
+    assert error and "inside this computer or home network" in error.lower()
 
 
 def test_diagram_and_file_nodes(tmp_path, monkeypatch):
@@ -161,7 +181,7 @@ def test_email_send_requires_explicit_confirmation():
                        "config": {"to": "a@example.com", "subject": "Hi",
                                   "body": "hello", "mode": "send"}}],
             "edges": []}
-    with pytest.raises(WorkflowError, match="confirm_send"):
+    with pytest.raises(WorkflowError, match="would send email by itself"):
         validate_definition(send)
     draft = {"nodes": [{"id": "m", "type": "email",
                         "config": {"to": "a@example.com", "subject": "Hi",
@@ -244,6 +264,7 @@ def test_hand_built_flow_runs_and_inspects(client):
         "name": "Shout and tell", "definition": FLOW, "trigger": "manual"})
     assert r.status_code == 201, r.text
     wf_id = r.json()["id"]
+    _enable_wf(test_client, h, wf_id)
     r = test_client.post(f"/api/workflows/{wf_id}/run", headers=h,
                          json={"input": {"text": "hello"}})
     assert r.status_code == 202, r.text
@@ -272,6 +293,7 @@ def test_calendar_note_email_draft_nodes(client):
         "name": "Life admin", "definition": definition})
     assert r.status_code == 201, r.text
     wf_id = r.json()["id"]
+    _enable_wf(test_client, h, wf_id)
     run_id = test_client.post(
         f"/api/workflows/{wf_id}/run", headers=h, json={"input": {}}).json()["id"]
     run = test_client.get(
@@ -301,6 +323,7 @@ def test_run_cap_per_day(client):
     definition["settings"] = {"max_runs_per_day": 1}
     wf_id = test_client.post("/api/workflows", headers=h, json={
         "name": "Capped", "definition": definition}).json()["id"]
+    _enable_wf(test_client, h, wf_id)
     first = test_client.post(f"/api/workflows/{wf_id}/run", headers=h,
                              json={"input": {"text": "a"}})
     assert first.status_code == 202
@@ -375,6 +398,7 @@ def test_ai_explain_and_no_model_honest(client, monkeypatch):
     # No-AI journey still works: hand-build + run with no model.
     wf_id = test_client.post("/api/workflows", headers=h, json={
         "name": "By hand", "definition": FLOW}).json()["id"]
+    _enable_wf(test_client, h, wf_id)
     run_id = test_client.post(
         f"/api/workflows/{wf_id}/run", headers=h,
         json={"input": {"text": "no ai needed"}}).json()["id"]
@@ -392,6 +416,7 @@ def test_llm_structured_output(client, monkeypatch):
     ], "edges": []}
     wf_id = test_client.post("/api/workflows", headers=h, json={
         "name": "Structured", "definition": definition}).json()["id"]
+    _enable_wf(test_client, h, wf_id)
     run_id = test_client.post(
         f"/api/workflows/{wf_id}/run", headers=h, json={"input": {}}).json()["id"]
     run = test_client.get(

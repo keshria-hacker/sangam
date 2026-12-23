@@ -46,6 +46,21 @@ def run_def(definition, run_input=None, **kw):
 
 
 # ------------------------------------------------------------ new steps
+
+def _enable_wf(client, headers, wid):
+    """Suite Y1: workflows are born off; owner switches on, acking
+    any send steps the effect preview shows."""
+    got = client.get(f"/api/workflows/{wid}", headers=headers).json()
+    preview = client.get(f"/api/workflows/{wid}/effect-preview",
+                         headers=headers).json()
+    r = client.put(f"/api/workflows/{wid}", headers=headers, json={
+        "name": got["name"], "definition": got["definition"],
+        "enabled": True,
+        "effect_ack_hash": preview.get("effect_ack_hash")})
+    assert r.status_code == 200, r.text
+    return wid
+
+
 def test_data_transform_filter_sort_pick_aggregate():
     definition = {"nodes": [
         {"id": "rows", "type": "set_data", "config": {"fields": {
@@ -328,6 +343,7 @@ def test_owner_scoped_new_steps(client):
                  {"from": "cal", "to": "events"}]}
     wf_id = test_client.post("/api/workflows", headers=h, json={
         "name": "Life steps", "definition": definition}).json()["id"]
+    _enable_wf(test_client, h, wf_id)
     run_id = test_client.post(
         f"/api/workflows/{wf_id}/run", headers=h,
         json={"input": {}}).json()["id"]
@@ -357,6 +373,7 @@ def test_rerun_from_step_route(client):
     ], "edges": [{"from": "a", "to": "b"}, {"from": "b", "to": "c"}]}
     wf_id = test_client.post("/api/workflows", headers=h, json={
         "name": "Chain", "definition": definition}).json()["id"]
+    _enable_wf(test_client, h, wf_id)
     run_id = test_client.post(
         f"/api/workflows/{wf_id}/run", headers=h,
         json={"input": {}}).json()["id"]
