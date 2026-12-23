@@ -294,9 +294,10 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   fixed, explicit stale revert is not); dangerous-capability
   default audit across the settings schema. (SB-03 lane, blocked
   awaiting owner yes, carries these three.)
-  Batch 2: memory scope done in SB-06 (above, unmerged);
-  MCP/OpenAPI/skill untrusted definitions, egress inventory,
-  share widening, sandbox honesty untouched.
+  Batch 2: memory scope done in SB-06 (above); egress
+  inventory + share widening landed in SB-08 (below);
+  MCP/OpenAPI/skill untrusted definitions (SB-07 lane, blocked
+  awaiting owner yes) and sandbox honesty untouched.
 - **Packet0 first-open verification (Lane L, 2026-12-23).** Fresh
   data, warm restart, simulated old-settings upgrade, welcome →
   account → setup → instant/no-model chat → Settings search, and
@@ -384,8 +385,59 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   warns and merges nothing; (2) if the whole data folder is
   moved/copied (identity marker travels with it), should that
   be quarantined like a restored database — today it is not.
+- **SB-08 slice (2026-12-23, branch `step0/sb08-egress-share`
+  from `bd7a10ca5`, no push/ZIP).** Egress inventory/truth +
+  share widening. Render-check Chromium aborts every network
+  request from untrusted artifact HTML (inline data/blob only,
+  service workers/downloads blocked). Crawl: `include_external`
+  no longer skips discovered-URL SSRF validation; browser crawl
+  validates SSRF+robots statically first, then navigates pinned
+  to a validated address with the driver's private-request
+  guard, host-scoped. Web tools are confirmed egress:
+  `web_search`/`extract_web_page` joined the never-Always floor
+  as send (exact query/URL approval; blanket automatic/
+  allow_always cannot cover), ask-tier + requires_confirmation,
+  and handlers honour the `webSearchEnabled` opt-out (also
+  `/search`, `/websearch`, knowledge web fallback). Auto-search
+  consent: recency/weather language alone no longer sends a
+  query — `autoWebSearchEnabled` opt-in (default off, Settings
+  → Research); an explicit "search for…" is its own consent;
+  non-manual queries are minimised (code/URLs/emails/long
+  digits/secret shapes stripped, 240-char cap). Fence: untrusted
+  wrap carries a per-wrap nonce and neutralises delimiter-shaped
+  lines; model-bound tool results are fenced in chat + agent
+  loop (owner copy raw). Deep links: `?prompt&send=1` never
+  auto-sends (prefill + plain banner, existing words kept);
+  `?q=` fills the search box and waits for Search/Enter.
+  Share: agent/note tokens ride in the link fragment and are
+  POSTed by a shell page (old path links dead); shared note
+  serves the snapshot from share time, not live edits; agent
+  links expire (default 30 days, 1–90) and pre-SB-08
+  no-expiry/plaintext links are dead; revoke clears token,
+  expiry and snapshot; restore quarantine clears note/agent
+  share state. Egress catalogue updated with render-check,
+  deep-link, workflow-send and share truth. First load
+  re-measured 454,823 B gz of 455,000 (177 B headroom).
+  Tests (isolated runner, unique workspace scratch):
+  `tests/test_sb08_egress_share.py` 12 passed; neighbours
+  permission-matrix/SB-01/current-info/injection/auto-search
+  42 passed; share/docs-drift neighbours 26 passed + 1
+  pre-existing SB-02 seam failure in fix5 (workflow born off,
+  test now enables it; rerun 3 passed). One pre-existing
+  failure left: `test_fix5_security::
+  test_http_error_body_detail_is_redacted` (contracts
+  untouched by SB-08).
+  Remaining in these areas: subresource hosts in browser crawl
+  are driver-checked then re-resolved by Chromium (narrow
+  rebinding window, pixel-RAG precedent); manual-toggle search
+  still sends the owner's full message by their explicit
+  choice; voice-ask web search is owner-initiated and
+  opt-out-gated but not approval-gated; other egress paths
+  (providers/connectors/MCP) remain catalogue-truth, not new
+  gates, in this slice.
 - **Next step.** SAFE-0 Batch 1 remainder (SB-03 items above,
-  awaiting owner yes), then Batch 2,
+  awaiting owner yes), then Batch 2 remainder (memory, MCP/
+  OpenAPI/skill, sandbox honesty),
   PRE-OWNER-GATE, and owner Windows proof. No delivery or
   perfect claim before full testing plus owner Windows/phone
   retest.

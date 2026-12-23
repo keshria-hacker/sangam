@@ -186,8 +186,9 @@ def test_agent_depth2_api(tmp_path, monkeypatch):
     # Share shape: off by default, card excludes prompt/tools/skills.
     share = client.post(f"/api/agents/{aid}/share",
                         json={"visibility": "link"}, headers=h).json()
-    assert share["share_path"].startswith("/api/agents/shared/")
-    card = client.get(share["share_path"])  # no auth header
+    assert share["share_path"].startswith("/api/agents/shared#")  # SB-08
+    card = client.post("/api/agents/shared",
+                       content=share["share_path"].split("#")[1])
     assert card.status_code == 200, card.text
     body = card.json()
     assert body["name"] == "Ada Helper" and body["shared"] is True
@@ -197,7 +198,8 @@ def test_agent_depth2_api(tmp_path, monkeypatch):
     # Revoke kills the link at once.
     client.post(f"/api/agents/{aid}/share",
                 json={"visibility": "private"}, headers=h)
-    assert client.get(share["share_path"]).status_code == 404
+    assert client.post("/api/agents/shared",
+                       content=share["share_path"].split("#")[1]).status_code == 404
 
     # Diary CRUD + ownership.
     entry = client.post(f"/api/agents/{aid}/diary", json={

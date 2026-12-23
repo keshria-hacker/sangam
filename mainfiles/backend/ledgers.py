@@ -181,17 +181,23 @@ NETWORK_USES: list[dict[str, str]] = [
      "locality": "remote (local models stay on this machine)",
      "control": "Pick a local model; per-turn detail in the egress ledger"},
     {"id": "web_search", "label": "Web search",
-     "when": "A turn with web search on (or auto-triggered)",
-     "what_leaves": "The search query derived from your message",
+     "when": "Search on for a reply, you ask to search, an approved "
+             "web tool call, or automatic search you turned on",
+     "what_leaves": "The search query (shortened first when Sangam "
+                    "searched on its own; never your whole message)",
      "destination": "Your configured search provider",
      "locality": "remote",
-     "control": "Turn web search off for the turn/chat"},
+     "control": "Settings → Research: Web search off stops every "
+                "search/fetch path; Automatic web search is a "
+                "separate opt-in, off by default"},
     {"id": "web_fetch", "label": "Web page fetch / crawl",
      "when": "You attach a URL, run research, or a tool fetches a page",
      "what_leaves": "The URL being fetched (the site sees this machine's IP)",
      "destination": "The site being fetched",
      "locality": "remote",
-     "control": "Only runs on your action or an approved tool call"},
+     "control": "Only on your action or an approved tool call; "
+                "private addresses are refused and the connection "
+                "is pinned to the checked address"},
     {"id": "notify_channels", "label": "Push notification channels",
      "when": "A notification event you enabled fires",
      "what_leaves": "Notification title and body",
@@ -257,11 +263,39 @@ NETWORK_USES: list[dict[str, str]] = [
      "locality": "depends on exposure",
      "control": "Revoke the token; budgets cap spend"},
     {"id": "publish_share", "label": "Published pages / share links",
-     "when": "You publish a page or share a conversation snapshot",
-     "what_leaves": "The published snapshot, to anyone with the link",
+     "when": "You publish a page or share a chat, note or agent",
+     "what_leaves": "The snapshot from share time, to anyone with "
+                    "the link (later edits stay private)",
      "destination": "Link holders",
      "locality": "remote if Sangam is reachable",
-     "control": "Revoke the link (permanent)"},
+     "control": "Links expire and can be revoked at once; the "
+                "token rides in the link fragment, never the "
+                "address a server logs"},
+    {"id": "render_check", "label": "Artifact render check",
+     "when": "You run a render check on generated HTML",
+     "what_leaves": "Nothing: the check browser blocks every "
+                    "network request from the page",
+     "destination": "Nowhere (local render only)",
+     "locality": "local",
+     "control": "Always blocked; external assets show as failed "
+                "loads in the report"},
+    {"id": "deep_link", "label": "Links that open Sangam",
+     "when": "A link with ?prompt= or ?q= opens Sangam",
+     "what_leaves": "Nothing until you press Send or Search "
+                    "yourself; the link only fills the box",
+     "destination": "Nowhere on open",
+     "locality": "local",
+     "control": "Check the filled text first; close the search "
+                "box to send nothing"},
+    {"id": "workflow_http", "label": "Workflow / automation sends",
+     "when": "An armed workflow or automation you approved runs",
+     "what_leaves": "The email, notification or HTTP request the "
+                    "step names, to the destination shown when "
+                    "you armed it",
+     "destination": "The approved destination",
+     "locality": "remote",
+     "control": "Arming shows the exact effects; disabled means "
+                "disabled on every run path"},
 ]
 
 

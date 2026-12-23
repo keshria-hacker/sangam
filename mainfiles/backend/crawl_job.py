@@ -475,18 +475,52 @@ async def fetch_page_http(  # noqa: PLR0915 — one linear fetch pipeline
     return {"url": url, "text": text, "links": links, "title": title, "html": raw}
 
 
-def browser_fetcher(robots_cache: dict | None = None, profile_dir=None):
+def browser_fetcher(robots_cache: dict | None = None, profile_dir=None,
+                    allow_local: bool = False):
     """JS-rendered fetch via the existing Node Playwright driver
     (browser_agent.run_browser_actions: navigate + extract). Link
     discovery still uses a static fetch — the driver has no ``links``
     action yet (see module docstring). Returns the same shape as
     ``fetch_page_http`` or None. Import is lazy so crawls without a
-    browser never pay for the driver import."""
+    browser never pay for the driver import.
+
+    SB-08 SSRF: the browser used to navigate FIRST and validate
+    never — a discovered/resumed private URL, its redirects and its
+    subresources all reached the network unchecked. Now the static
+    SSRF-pinned + robots fetch runs first and must succeed; the
+    browser is then pinned to a validated address with the
+    driver's private-request guard on and scoped to the page host
+    (the pixel_rag precedent). ``allow_local`` is the explicit
+    local-docs opt-in and skips pinning/guard like the static path.
+    """
     import tempfile
 
     async def _fetch(page_url: str) -> dict | None:
         from .browser_agent import run_browser_actions
 
+        static = await fetch_page_http(
+            page_url, robots_cache=robots_cache, allow_local=allow_local)
+        if static is None:
+            return None
+        pinned_hosts: dict[str, str] = {}
+        patterns: list[str] | None = None
+        if not allow_local:
+            from .ingest_url import IngestUrlError, resolve_url_async
+
+            try:
+                target = await resolve_url_async(page_url)
+            except IngestUrlError:
+                return None
+            pinned_ip = next(
+                (a for a in target.addresses if ":" not in a),
+                target.addresses[0])
+            pinned_hosts = {target.host: pinned_ip}
+            parsed = urlparse(page_url)
+            default_port = 443 if parsed.scheme == "https" else 80
+            patterns = [f"{target.host}:{parsed.port}"
+                        if parsed.port is not None
+                        and parsed.port != default_port
+                        else target.host]
         profile = profile_dir or tempfile.mkdtemp(prefix="sangam-crawl-profile-")
         try:
             result = await asyncio.to_thread(
@@ -494,17 +528,21 @@ def browser_fetcher(robots_cache: dict | None = None, profile_dir=None):
                 "automation",
                 [{"action": "navigate", "url": page_url}, {"action": "extract"}],
                 profile,
+                patterns=patterns,
+                pinned_hosts=pinned_hosts,
+                block_private_requests=not allow_local,
             )
             results = result.results
         except Exception:  # noqa: BLE001 — driver unavailable = page skipped
+            return None
+        if getattr(result, "out_of_scope", False):
             return None
         texts = [str(r.get("text", "")) for r in results if r.get("ok") and r.get("text")]
         text = "\n".join(texts).strip()
         if not text:
             return None
-        static = await fetch_page_http(page_url, robots_cache=robots_cache)
-        links = static["links"] if static else []
-        return {"url": page_url, "text": text, "links": links, "title": ""}
+        return {"url": page_url, "text": text,
+                "links": static["links"], "title": static.get("title", "")}
 
     return _fetch
 
@@ -635,16 +673,18 @@ async def run_crawl(
                         continue
                     if not url_allowed_by_filters(link, seed_host, include_external):
                         continue
-                    if not include_external:
-                        # SSRF gate on every discovered URL (public
-                        # crawls). Fixture crawls pass their own
-                        # fetcher with validate_discovered=False,
-                        # which owns its validation.
-                        if validate_discovered:
-                            try:
-                                await validate_url_async(link)
-                            except IngestUrlError:
-                                continue
+                    # SB-08: SSRF gate on EVERY discovered URL —
+                    # include_external used to skip validation
+                    # entirely, so an external private link entered
+                    # the frontier unchecked. Fixture crawls pass
+                    # their own fetcher with
+                    # validate_discovered=False, which owns its
+                    # validation.
+                    if validate_discovered:
+                        try:
+                            await validate_url_async(link)
+                        except IngestUrlError:
+                            continue
                     candidates.append((score_url(link, keywords, depth + 1), link, url, depth + 1))
         if cancelled:
             break

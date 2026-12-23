@@ -79,7 +79,7 @@ def test_unknown_tool_asks_instead_of_allow():
     from backend.permission_policy import DEFAULT_POLICY as policy
 
     assert policy.evaluate("mcp_delete_everything", {}).decision == "ask"
-    assert policy.evaluate("web_search", {}).decision == "allow"
+    assert policy.evaluate("web_search", {}).decision == "ask"  # SB-08
 
 
 def test_sensitive_setting_repaired_arg_name_still_gated(monkeypatch):

@@ -137,7 +137,7 @@ def test_webhook_secret_and_share_token_at_rest(tmp_path, monkeypatch):
         "definition": {"nodes": [{"id": "a", "type": "text",
                                   "config": {"template": "hi"}}],
                        "edges": []},
-        "trigger": "manual",
+        "trigger": "manual", "enabled": True,  # SB-01: born off
     }, headers=h).json()
     secret = wf["webhook_secret"]
     stored = _db_value(
@@ -175,12 +175,12 @@ def test_webhook_secret_and_share_token_at_rest(tmp_path, monkeypatch):
     }, headers=h).json()
     share = client.post(f"/api/agents/{agent['id']}/share",
                         json={"visibility": "link"}, headers=h).json()
-    raw_token = share["share_path"].rsplit("/", 1)[-1]
+    raw_token = share["share_path"].rsplit("#", 1)[-1]  # SB-08 fragment
     stored = _db_value(
         tmp_path, "SELECT share_token FROM custom_agents LIMIT 1")
     assert stored.startswith("sha256:") and raw_token not in stored
     client.cookies.clear()
-    card = client.get(share["share_path"])  # no cookie, no header
+    card = client.post("/api/agents/shared", content=raw_token)
     assert card.status_code == 200, card.text
     assert card.json()["name"] == "Fix5 Helper"
     assert "SECRET PROMPT" not in card.text
@@ -191,24 +191,25 @@ def test_webhook_secret_and_share_token_at_rest(tmp_path, monkeypatch):
     again = client.post(f"/api/agents/{agent['id']}/share",
                         json={"visibility": "link"}, headers=h).json()
     assert again["share_path"] is None
-    assert client.get(share["share_path"]).status_code == 200
+    assert client.post("/api/agents/shared", content=raw_token).status_code == 200
 
-    # Legacy plaintext share token: resolves, upgrades on use.
+    # SB-08: legacy plaintext/path link is dead, not upgraded —
+    # it already rode in URL paths and logs.
     legacy = "legacy-share-token-1234567890abcd"
     with sqlite3.connect(tmp_path / "a.db") as conn:
         conn.execute("UPDATE custom_agents SET share_token = ?", (legacy,))
         conn.commit()
     client.cookies.clear()
-    assert client.get(f"/api/agents/shared/{legacy}").status_code == 200
-    stored = _db_value(
-        tmp_path, "SELECT share_token FROM custom_agents LIMIT 1")
-    assert stored.startswith("sha256:") and legacy not in stored
+    assert client.get(f"/api/agents/shared/{legacy}").status_code == 404
+    assert client.post("/api/agents/shared",
+                       content=legacy).status_code == 404
 
     # Revoke kills the link.
     client.post(f"/api/agents/{agent['id']}/share",
                 json={"visibility": "private"}, headers=h)
     client.cookies.clear()
-    assert client.get(f"/api/agents/shared/{legacy}").status_code == 404
+    assert client.post("/api/agents/shared",
+                       content=legacy).status_code == 404
 
     # Shared note page carries the private headers its siblings do.
     note = client.post("/api/quick-notes", json={
@@ -216,7 +217,8 @@ def test_webhook_secret_and_share_token_at_rest(tmp_path, monkeypatch):
     note_share = client.post(
         f"/api/quick-notes/{note['id']}/share", json={}, headers=h).json()
     client.cookies.clear()
-    page = client.get(note_share["url"])
+    page = client.post("/api/notes/shared",
+                       content=note_share["url"].split("#")[1])
     assert page.status_code == 200
     assert page.headers["cache-control"] == "private, no-store"
     assert page.headers["referrer-policy"] == "no-referrer"

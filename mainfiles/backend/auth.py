@@ -116,6 +116,15 @@ CSRF_SKIP_PATHS = frozenset({
     "/api/v1/auth/register",
     "/api/v1/auth/forgot-password",
     "/api/v1/auth/reset-password",
+    # SB-08: share-link reads authenticate with the capability
+    # token in the POST body and change nothing; a stale/owner
+    # cookie must not block the recipient (exact paths only).
+    "/api/chats/shared",
+    "/api/notes/shared",
+    "/api/agents/shared",
+    "/api/v1/chats/shared",
+    "/api/v1/notes/shared",
+    "/api/v1/agents/shared",
 })
 
 

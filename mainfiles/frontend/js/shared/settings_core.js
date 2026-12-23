@@ -92,6 +92,7 @@ export const SETTINGS_CORE = [
   ["memoryReviewBeforeUse","boolean",true,[]],
   ["newChatUsesSavedMemory","boolean",true,[]],
   ["webSearchEnabled","boolean",true,[]],
+  ["autoWebSearchEnabled","boolean",false,[]],
   ["webSearchProvider","select","auto",["auto","duckduckgo","tavily","brave","searxng"]],
   ["webSearchMaxResults","number",5,[]],
   ["pixelRagEnabled","boolean",false,[]],

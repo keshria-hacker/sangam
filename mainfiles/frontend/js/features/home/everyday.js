@@ -191,7 +191,7 @@ export async function renderEverydaySection(container) {
                 try {
                   await navigator.clipboard.writeText(link);
                   showToast({ type: 'success', title: 'Share link copied',
-                    message: 'Anyone with the link can read this note for 7 days.' });
+                    message: 'Anyone with the link can read a snapshot of this note as it is now, for 7 days. Later edits stay private.' });
                 } catch {
                   showToast({ type: 'error', title: 'Sharing is on, but the link could not be copied',
                     message: link });

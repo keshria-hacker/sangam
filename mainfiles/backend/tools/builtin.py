@@ -84,7 +84,22 @@ def _unified_diff(before: str, after: str, path: str) -> str:
 # Web Search Tool
 # -----------------------------------------------------------------------------
 async def web_search_handler(query: str, max_results: int = 5) -> dict[str, Any]:
-    """Search the web using DuckDuckGo (no API key required)."""
+    """Search the web using DuckDuckGo (no API key required).
+
+    SB-08: confirmed egress (the approval gate shows the exact
+    query first) and the account web-search opt-out is honoured
+    here too — this handler used to bypass both, with no owner
+    check at all.
+    """
+    owner_id = tool_owner_id.get()
+    if not owner_id:
+        return {"error": "This needs a signed-in account."}
+    from backend.api_routes.common import account_allows_web_search
+
+    async with AsyncSessionLocal() as db:
+        if not await account_allows_web_search(db, owner_id):
+            return {"error": "Web search is turned off in Settings "
+                    "(Research → Web search), so nothing was sent out."}
     try:
         from bs4 import BeautifulSoup
     except ImportError as e:
@@ -131,9 +146,9 @@ web_search_tool = ToolDefinition(
     handler=web_search_handler,
     capabilities=["web_access"],
     category="web",
-    safety_level="safe",
+    safety_level="caution",
     read_only=True,
-    requires_confirmation=False,
+    requires_confirmation=True,
 )
 
 

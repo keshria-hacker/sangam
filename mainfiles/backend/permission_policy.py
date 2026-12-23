@@ -1967,6 +1967,7 @@ CONFIG_DENYLIST_PATTERNS: list[tuple[str, re.Pattern]] = [
 # Tools that ask for approval under the default policy.
 DEFAULT_APPROVAL_TOOLS = frozenset(
     {"write_file", "edit_file", "run_bash", "execute_code", "git_commit",
+     "web_search", "extract_web_page",  # SB-08 confirmed egress
      "calendar_create_event", "calendar_update_event",
      "calendar_delete_event",  # P7-8: calendar writes ask
      "email_list_messages", "email_read_message",
@@ -2021,8 +2022,8 @@ DEFAULT_APPROVAL_TOOLS = frozenset(
 # ---------------------------------------------------------------------------
 
 PERMISSION_MATRIX: dict[str, str] = {
-    # Read-only / pure compute — allow.
-    "web_search": "allow",
+    # Read-only / pure compute — allow (web egress asks, SB-08).
+    "web_search": "ask",  # SB-08: model-chosen query leaves the machine
     "read_file": "allow",
     "list_files": "allow",
     "code_map": "allow",
@@ -2108,7 +2109,7 @@ PERMISSION_MATRIX: dict[str, str] = {
     "delete_workflow": "ask",
     "run_workflow": "ask",
     "test_workflow_node": "ask",
-    "extract_web_page": "allow",  # P17-EXTRACT: read-only page read
+    "extract_web_page": "ask",  # SB-08: model-chosen URL leaves the machine
     "everyday_tool": "allow",  # P17: pure compute, stores nothing
     # P47-SURFACE-SETTINGS: opening a surface changes no server
     # state; reading a setting / the manifest is owner-scoped read.

@@ -2258,11 +2258,15 @@ async def run_agent(task: str, model_id: str, db: Any,
             result_str = truncate_tool_result(result)
             yield AgentStep(kind="tool_result", content=result_str,
                             tool_name=fname)
+            # SB-08: the model-bound copy is fenced untrusted data;
+            # the step above keeps the raw result for the owner.
+            from .prompt_injection import wrap_tool_result
+
             messages.append({
                 "role": "tool",
                 "tool_call_id": _field(tc, "id", ""),
                 "name": fname,
-                "content": result_str,
+                "content": wrap_tool_result(result_str, fname),
             })
 
         # P3-59: the turn's messages are checkpointed (tool results

@@ -835,6 +835,11 @@ class CustomAgent(Base):
     share_visibility: Mapped[str] = mapped_column(String(16), default="private")
     share_token: Mapped[str | None] = mapped_column(
         String(80), nullable=True, unique=True, index=True)  # FIX5-SEC: sha256:<hex> at rest
+    # SB-08: agent share links expire like note/chat links. A link
+    # with no expiry (minted before SB-08) is dead, not eternal —
+    # the owner shares again for a fresh dated link.
+    share_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now(UTC), onupdate=datetime.now(UTC)

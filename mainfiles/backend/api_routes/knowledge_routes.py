@@ -90,6 +90,7 @@ from ..knowledge_graph import build_knowledge_graph
 from ..memory import list_memories
 from ..models import Chat, UploadedFile as UserFile
 from .common import (
+    account_allows_web_search,
     chat_text_matches,
     file_text_matches,
     router,
@@ -601,7 +602,9 @@ async def retrieve_knowledge(
                 grade, top_score = grade_results(
                     results, threshold=grade_threshold, query=rewritten)
     web_results: list[dict] = []
-    if grade == "weak" and web_fallback:
+    # SB-08: web fallback honours the account opt-out.
+    if grade == "weak" and web_fallback and \
+            await account_allows_web_search(db, user.id):
         try:
             from ..websearch import web_search
 
@@ -1325,7 +1328,8 @@ async def _run_claimed_crawl(db, user, job, *, seed_url, max_depth,  # noqa: PLR
 
     robots_cache: dict = {}
     if use_browser:
-        fetcher = browser_fetcher(robots_cache=robots_cache)
+        fetcher = browser_fetcher(robots_cache=robots_cache,
+                                  allow_local=allow_local)
     else:
 
         async def fetcher(url: str, _cache=robots_cache):

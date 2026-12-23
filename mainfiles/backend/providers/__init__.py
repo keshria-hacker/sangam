@@ -1342,16 +1342,23 @@ async def stream_response_events(
                                   "title": tool_result.data["title"]},
                     )
                     yield builder.event(ResponseEventType.ARTIFACT_END, metadata={"id": chart_id})
+                # SB-08: model-bound tool results are fenced
+                # untrusted data (the TOOL_RESULT event above keeps
+                # the raw copy for the owner).
+                from backend.prompt_injection import wrap_tool_result
+
+                _fenced = wrap_tool_result(
+                    tool_result.content or "", tool_result.name)
                 if fallback_tools:
                     tool_results_for_model.append({
                         "role": "user",
                         "content": (f"[Sangam ran {tool_result.name} for you. "
-                                    f"Result: {tool_result.content}] "
+                                    f"Result: {_fenced}] "
                                     "Now answer the user in plain language."),
                     })
                 else:
                     tool_results_for_model.append({
-                        "role": "tool", "tool_call_id": tool_result.tool_call_id, "content": tool_result.content,
+                        "role": "tool", "tool_call_id": tool_result.tool_call_id, "content": _fenced,
                         **({"tool_name": tool_result.name} if provider_id == "ollama" else {}),
                         **({"is_error": tool_result.is_error} if claude_native else {}),
                     })

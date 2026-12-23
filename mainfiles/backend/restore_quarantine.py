@@ -90,6 +90,17 @@ _OPTIONAL_CLEARS: tuple[tuple[str, str, str], ...] = (
     ("custom_agents", "share_token",
      "UPDATE custom_agents SET share_token=NULL, "
      "share_visibility='private' WHERE share_token IS NOT NULL"),
+    # SB-08: restored share authority must not revive — agent
+    # expiry and the whole note-share state clear with the token.
+    ("custom_agents", "share_expires_at",
+     "UPDATE custom_agents SET share_expires_at=NULL "
+     "WHERE share_expires_at IS NOT NULL"),
+    ("quick_notes", "share_token_hash",
+     "UPDATE quick_notes SET share_token_hash=NULL, "
+     "share_expires_at=NULL WHERE share_token_hash IS NOT NULL"),
+    ("quick_notes", "share_snapshot_body",
+     "UPDATE quick_notes SET share_snapshot_title=NULL, "
+     "share_snapshot_body=NULL WHERE share_snapshot_body IS NOT NULL"),
 )
 
 

@@ -251,8 +251,10 @@ def test_public_route_surface_is_exactly_the_recorded_set():
         ("GET", "/artifacts/download"),
         ("POST", "/chats/shared"),
         ("GET", "/chats/shared"),
-        ("GET", "/notes/shared/{token}"),
-        ("GET", "/agents/shared/{token}"),  # FIX5-SEC
+        ("GET", "/notes/shared"),
+        ("POST", "/notes/shared"),  # SB-08 fragment+POST
+        ("GET", "/agents/shared"),
+        ("POST", "/agents/shared"),  # SB-08 fragment+POST
         ("POST", "/devices/pairing/request"),
         ("POST", "/devices/pairing/claim"),
         ("GET", "/public/page"),

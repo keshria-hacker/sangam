@@ -52,7 +52,10 @@ from ..response_events import (
 )
 from ..response_intelligence import analyze_request, build_system_prompt_additions
 from ..response_intelligence import config as ri_config
-from ..response_intelligence.current_info import decide_auto_search
+from ..response_intelligence.current_info import (
+    decide_auto_search,
+    minimise_search_query,
+)
 from ..response_intelligence.output_eval import (
     check_reply_url_grounding,
     check_uncertainty_communication,
@@ -124,6 +127,7 @@ from .chats_routes import (
 )
 from .common import (
     _background_tasks,
+    account_allows_auto_web_search,
     account_allows_web_search,
     get_user_preference,
     logger,
@@ -900,6 +904,10 @@ async def chat_stream(  # noqa: PLR0912
     auto_search, auto_search_reason = decide_auto_search(
         last_user, manual_search=payload.web_search,
         has_audio_input=audio_input is not None,
+        # SB-08: recency-only auto-search needs the owner's opt-in;
+        # an explicit "search for…" is its own consent.
+        auto_consent=await account_allows_auto_web_search(
+            db, current_user.id, request),
     )
     search_allowed = (payload.web_search or auto_search) and await account_allows_web_search(db, current_user.id, request)
     web_search_auto = bool(auto_search and search_allowed)
@@ -920,9 +928,14 @@ async def chat_stream(  # noqa: PLR0912
     if search_allowed:
         try:
             if last_user:
-                results = await websearch.web_search(last_user, max_results=search_max_results)
+                # SB-08 query minimisation: non-manual search sends
+                # only the minimised query, never the whole message.
+                search_query = last_user if payload.web_search else \
+                    minimise_search_query(last_user)
+                results = await websearch.web_search(search_query, max_results=search_max_results) \
+                    if search_query else []
                 results = filter_results_to_domains(results, search_domains)
-                web_context = websearch.format_context(last_user, results)
+                web_context = websearch.format_context(search_query, results)
                 web_results = results
         except Exception:  # noqa: BLE001 — let Chat proceed when search is unavailable
             web_search_failed = True

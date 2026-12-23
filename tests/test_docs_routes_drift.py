@@ -477,9 +477,9 @@ def test_docs_table_matches_live_routes():
     # P49-NIGHT: +1 route GET /api/night/suggestions — 1351 -> 1352.
     # P51B18 seam: +2 routes documented (GET email draft, GET transcript) — 1352 -> 1354.
     # SB-02 merge seam: +2 routes (POST /api/workflows/effect-preview,
-    # GET /api/workflows/{workflow_id}/effect-preview) — 1354 -> 1356, rows added too.
-    assert len(live) == 1356, f"expected 1356 live routes, found {len(live)}"
-    assert len(table) == 1356, f"expected 1356 §13.2 rows, found {len(table)}"
+    # SB-08 share POST shells — 1356 -> 1358, rows added too.
+    assert len(live) == 1358, f"expected 1358 live routes, found {len(live)}"
+    assert len(table) == 1358, f"expected 1358 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
