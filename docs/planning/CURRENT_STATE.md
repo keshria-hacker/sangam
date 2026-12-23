@@ -11,13 +11,13 @@ the same commit as any state change. History lives in
 
 - **`development-one` — the working branch.** All new work
   starts and lands here (via short-lived lane branches merged
-  `--no-ff`). Merge lane 15 merged `packet0/y-known`
-  `26fd93354` into `858e66e79`. Any merge changes the HEAD,
+  `--no-ff`). Merge lane 16 merged `packet0/suitefix-y3`
+  `23185b83d` into `f333840d3`. Any merge changes the HEAD,
   so the gate restarts at §1 on the exact merged HEAD.
 - **`development` — full history + clean code, local only.**
-  Before merge lane 15 it was at `08447670e` (4,169 commits,
-  tree `5d7f4e2cf`, exactly the then `development-one` tree);
-  merge lane 15 appends one commit whose tree is exactly the
+  Before merge lane 16 it was at `8ed8570cb` (4,172 commits,
+  tree `a1fc26ff1`, exactly the then `development-one` tree);
+  merge lane 16 appends one commit whose tree is exactly the
   new `development-one` tree. It exists so no history is lost.
   **After every `development-one` merge, update it the same
   way:** create one new commit with
@@ -72,7 +72,7 @@ Done and merged into `development-one` — do not re-fix:
   watchdog (plain error + Reload, never a white hang).
 - **Secret scrub complete:** `scripts/preowner_gate_check.py`
   rescan = **0** secret-shaped matches (2,863 files scanned
-  at merge lane 15; first-load 454,969 / 455,000 B gz).
+  at merge lane 16; first-load 454,969 / 455,000 B gz).
   Scrub again before any ZIP the owner pushes.
 - **Known failures fixed:** the 5 pre-existing failures
   (Lane Z) and the 2 `test_p51b114_f` failures (Lane Z2, from
@@ -93,17 +93,20 @@ suite sections X/Y owed, §4 frozen proof owed at that time
 
 ## Exact next step
 
-1. Y-known lane done and merged (merge lane 15,
-   `packet0/y-known` `26fd93354` into `858e66e79`): the
-   3 verified Y-scope reds fixed, no production code
-   changed, no test weakened. Merge seam isolated: the
-   3 fixed tests + doc pins (`test_readme_human_2026_12_22`
-   + `test_swarm_h_docs`) 12 passed; secret rescan 0 in
-   2,863 files; first-load 454,969 / 455,000 B gz. The
-   sibling `test_p51c_nonchat` automation 409 residual
-   below is still red and recorded in this same merge
-   commit — see Honest residuals. Merge restarts the
-   gate on the exact merged HEAD. Before it, the lint
+1. Suite Y fix lane Y3 done and merged (merge lane 16,
+   `packet0/suitefix-y3` `23185b83d` into `f333840d3`):
+   the 7 `test_[t-z]*` SUITE_LEDGER_B nodeids fixed
+   truthfully (1 already passed, 6 fixed), no production
+   code changed, no test weakened. Merge seam isolated:
+   the 7 nodeids + doc pins (`test_readme_human_2026_12_22`
+   + `test_swarm_h_docs`) 16 passed; secret rescan
+   0 in 2,863 files; first-load 454,969 / 455,000 B gz.
+   The sibling `test_p51c_nonchat` automation 409 residual
+   below is still red — see Honest residuals. Merge
+   restarts the gate on the exact merged HEAD. Before it,
+   the Y-known lane (merge lane 15, `packet0/y-known`
+   `26fd93354` into `858e66e79`): 3 verified reds fixed,
+   seam 3 tests + doc pins 12 passed. Before that, the lint
    lane (merge lane 14, `packet0/lint-zero` `85a6f8793`
    into `36225a78b`): `ruff check tests/` 988 → 0 and
    `test_lint_tests_zero` passes, test not weakened;
@@ -164,7 +167,7 @@ full backup, automation trust.
   raised to pass.
 - 1,623 tracked test files at the merge-lane-6 measure;
   1,624 `tests/test_*.py` / 3,055 tracked files at merge
-  lane 15. Version 1.0.0.
+  lane 16. Version 1.0.0.
 
 ## Gates that stand until the owner overrides them
 
@@ -211,6 +214,19 @@ full backup, automation trust.
   `test_lint_tests_zero` (ruff 988 over tests/); the lint
   lane (`packet0/lint-zero` `85a6f8793`, merged merge
   lane 14) drives it to 0 — see Exact next step 1.
+- **Suite Y fix lane Y3 merged** (`packet0/suitefix-y3`
+  `23185b83d` from `858e66e79`, merged merge lane 16 into
+  `f333840d3`): the 7 `test_[t-z]*` failures in
+  SUITE_LEDGER_B (base `bf49e04f2`) reran isolated on
+  `858e66e79` — 1 passed, 6 failed; all 6 fixed
+  truthfully (plain-message pin, `--accent-text` contrast
+  pin, briefing 201-char preview vs full chat digest,
+  `workspace_browser` Chromium lookup incl. headless-shell
+  to avoid the deep-scratch SingletonSocket abort). The 5
+  touched files pass whole isolated: 56 passed. No
+  production code changed; first-load unchanged
+  454,969 / 455,000 B gz. Other Y lanes still owed;
+  Suite Y ledger still owed.
 - **Y-known 3 failures fixed** (`packet0/y-known`
   `26fd93354` from `858e66e79`, merged merge lane 15;
   no production code changed, no test

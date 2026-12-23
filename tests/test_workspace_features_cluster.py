@@ -516,17 +516,21 @@ async def test_briefing_run_delivers_digest(auth_client):
     briefings = resp.json()["briefings"]
     assert len(briefings) == 1
     assert briefings[0]["chat_id"] == chat_id
-    content = briefings[0]["content"]
-    assert "Finish the report" in content
-    assert "Nightly build" in content and "failed" in content
-    assert "brief-notes.txt" in content
-    assert "Planning chat" in content
+    # FIX38-D: the list ships a 201-char preview only (the deliveries
+    # screen shows content[:200] + ellipsis and links the chat); the
+    # full digest lives in the delivered chat message, asserted below.
+    assert len(briefings[0]["content"]) <= 201
+    assert "Finish the report" in briefings[0]["content"]
 
     async with AsyncSessionLocal() as db:
         rows = (await db.execute(select(Message).where(Message.chat_id == chat_id))).scalars().all()
     assert len(rows) == 1
     assert rows[0].role == "assistant"
-    assert "Finish the report" in rows[0].content
+    content = rows[0].content
+    assert "Finish the report" in content
+    assert "Nightly build" in content and "failed" in content
+    assert "brief-notes.txt" in content
+    assert "Planning chat" in content
 
 
 @pytest.mark.asyncio
@@ -541,8 +545,17 @@ async def test_briefing_second_run_reports_no_new_activity(auth_client):
     assert resp.json()["ok"] is True
     resp = await auth_client.get(f"/api/automations/{auto_id}/briefings")
     assert len(resp.json()["briefings"]) == 2
-    assert "No open tasks changed." in resp.json()["briefings"][0]["content"]
-    assert "No new files." in resp.json()["briefings"][0]["content"]
+    latest = resp.json()["briefings"][0]
+    # List content is the 201-char preview (FIX38-D); the full second
+    # digest is the delivered chat message.
+    assert len(latest["content"]) <= 201
+    assert "No open tasks changed." in latest["content"]
+    async with AsyncSessionLocal() as db:
+        rows = (await db.execute(
+            select(Message).where(Message.chat_id == latest["chat_id"]))).scalars().all()
+    assert len(rows) == 1
+    assert "No open tasks changed." in rows[0].content
+    assert "No new files." in rows[0].content
 
 
 @pytest.mark.asyncio

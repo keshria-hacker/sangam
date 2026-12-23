@@ -160,28 +160,30 @@ def test_citation_hover_and_clarify_hover_are_readable():
 
 
 def test_accent_text_on_accent_tints_uses_the_darker_step():
-    # Small accent text on a 12-14% accent tint fails AA with the accent
-    # itself (light: 4.58:1 at 12%, 4.43:1 at 14% — the 14% case fails, the
-    # 12% case passes with almost no margin), so the three small-text-on-
-    # tint rules use --accent-soft, which passes with margin in both themes.
+    # Small accent text on a 12-14% accent tint needs a derived step:
+    # --accent-soft is a fixed hex that does not follow a custom accent,
+    # so the three small-text-on-tint rules now use --accent-text
+    # (color-mix: 30% accent + 70% text-primary, style.css P51B122-I),
+    # which keeps the hue for any accent and passes AA with more margin
+    # than --accent-soft did (light 9.0-9.3:1, dark 9.3-9.7:1 measured).
     css = CSS.read_text(encoding="utf-8")
+    assert "--accent-text:color-mix(in srgb,var(--accent) 30%,var(--text-primary))" in css
     for pattern in (
-        r"\.msg-agent-badge\{[^}]*color:var\(--accent-soft\)",
-        r"\.model-selector-btn \.reasoning-effort\{[^}]*color:var\(--accent-soft\)",
-        r"\.toggle-pill\.active\{[^}]*color:var\(--accent-soft\)",
+        r"\.msg-agent-badge\{[^}]*color:var\(--accent-text\)",
+        r"\.model-selector-btn \.reasoning-effort\{[^}]*color:var\(--accent-text\)",
+        r"\.toggle-pill\.active\{[^}]*color:var\(--accent-text\)",
     ):
         assert re.search(pattern, css, re.S), pattern
     for theme, tokens in _themes().items():
         bg = tokens["--bg-base"]
+        accent_text = _blend(tokens["--accent"], tokens["--text-primary"], 0.30)
         for alpha in (0.12, 0.14):
             tint = _blend(tokens["--accent"], bg, alpha)
-            assert _ratio(tokens["--accent-soft"], tint) >= 4.5, (theme, alpha)
-            if theme == "light" and alpha == 0.14:
-                # P9 paper accent is dark enough to pass on the tint
-                # itself (4.75:1 measured); --accent-soft stays for
-                # margin and must remain the darker step.
-                assert _ratio(tokens["--accent"], tint) >= 4.5
-                assert _ratio(tokens["--accent-soft"], tint) > _ratio(tokens["--accent"], tint)
+            assert _ratio(accent_text, tint) >= 4.5, (theme, alpha)
+            # The derived step must beat both the raw accent and the old
+            # fixed --accent-soft on the tint, in both themes.
+            assert _ratio(accent_text, tint) > _ratio(tokens["--accent"], tint)
+            assert _ratio(accent_text, tint) > _ratio(tokens["--accent-soft"], tint)
 
 
 def _blend(fg: str, bg: str, alpha: float) -> str:
