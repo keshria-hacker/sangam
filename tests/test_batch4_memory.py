@@ -332,9 +332,22 @@ def test_notebook_context_modes(client):
                         headers=h)
         assert r.status_code == 201, r.text
         # Bad context mode rejected; bad source ref rejected.
+        # "everything" is not bad: P51B114-F plain words map it to
+        # "full" (the refusal itself offers "use everything", and
+        # test_p51b114_f pins the create path). Pin both truths:
+        # the alias lands as full, a truly unknown mode is 422,
+        # then restore summary for the retrieve checks below.
+        r = client.put(f"/api/notebooks/{nb}/sources/{summary_source_id}/context",
+                       json={"context_mode": "sometimes"}, headers=h)
+        assert r.status_code == 422, r.text
         r = client.put(f"/api/notebooks/{nb}/sources/{summary_source_id}/context",
                        json={"context_mode": "everything"}, headers=h)
-        assert r.status_code == 422
+        assert r.status_code == 200, r.text
+        assert r.json()["context_mode"] == "full"
+        r = client.put(f"/api/notebooks/{nb}/sources/{summary_source_id}/context",
+                       json={"context_mode": "summary"}, headers=h)
+        assert r.status_code == 200, r.text
+        assert r.json()["context_mode"] == "summary"
         r = client.post(f"/api/notebooks/{nb}/sources",
                         json={"kind": "file", "ref": "missing-file-id"}, headers=h)
         assert r.status_code == 404

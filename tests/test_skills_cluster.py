@@ -425,7 +425,10 @@ def test_workflow_skill_node_output_type_mismatch_fails_node(monkeypatch):
         "edges": [{"from": "a", "to": "b"}],
     }
     outputs, results, error = asyncio.run(execute_definition(definition, {}))
-    assert error is not None and "not an integer" in error
+    # Plain words for the person, exact: "whole number", not the
+    # internal "not an integer" jargon this test used to grep for.
+    assert error == ("Step 'a' was meant to give a whole number, "
+                     "but what it gave was not one.")
     assert results["a"]["status"] == "failed"
     assert results["b"]["status"] == "skipped"
     assert "a" not in outputs and "b" not in outputs

@@ -31,6 +31,66 @@ from backend.security_guardrails import (  # noqa: E402
 )
 
 
+def _integration_kind(node, modules):
+    """Mail/payment integration kind for one AST node, or None."""
+    import ast
+
+    found = None
+    imported = [alias.name for alias in getattr(node, "names", [])] \
+        if isinstance(node, ast.Import) else \
+        [node.module or ""] if isinstance(node, ast.ImportFrom) else []
+    for module_name in imported:
+        if module_name.split(".")[0] in modules:
+            found = f"import {module_name.split('.')[0]}"
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        if node.name.startswith("send_email") or node.name == "sendmail":
+            found = f"def {node.name}"
+    elif isinstance(node, ast.Call):
+        func = node.func
+        name = func.attr if isinstance(func, ast.Attribute) \
+            else func.id if isinstance(func, ast.Name) else ""
+        if name in ("sendmail", "send_email"):
+            found = f"call {name}"
+        elif name in ("import_module", "__import__") and node.args \
+                and isinstance(node.args[0], ast.Constant) \
+                and isinstance(node.args[0].value, str) \
+                and node.args[0].value.split(".")[0] in modules:
+            found = f"import {node.args[0].value.split('.')[0]}"
+        else:
+            root = func
+            while isinstance(root, ast.Attribute):
+                root = root.value
+            if isinstance(root, ast.Name) \
+                    and root.id in ("stripe", "paypal"):
+                found = f"call via {root.id}"
+    return found
+
+
+def _mail_payment_integrations(texts):
+    """AST gate for the marker test below: a real integration is
+    an import (static or dynamic) of a mail/payment module, a
+    send_email/sendmail definition or call, or a call through a
+    stripe/paypal name — wherever it hides, including in a file
+    whose marker mention is defensive. Only files mentioning a
+    relevant word are parsed; an integration cannot exist
+    without naming one."""
+    import ast
+
+    modules = {"smtplib", "aiosmtplib", "stripe", "paypal"}
+    integrations = []
+    for path, text in texts.items():
+        if not any(word in text.lower() for word in
+                   ("smtplib", "aiosmtplib", "stripe", "paypal",
+                    "send_email", "sendmail")):
+            continue
+        rel = path.relative_to(_ROOT).as_posix()
+        for node in ast.walk(ast.parse(text)):
+            found = _integration_kind(node, modules)
+            if found:
+                integrations.append(f"{rel}: {found}")
+    return sorted(set(integrations))
+
+
 def test_no_email_send_or_payment_integration():
     """D-S9: the only SMTP send path is the P3-74 notify channel; no
     payment integration exists to gate.
@@ -46,21 +106,47 @@ def test_no_email_send_or_payment_integration():
     # (user-configured account, encrypted secret) and email_routes.py
     # exposes the user-triggered draft send — both reviewed P7-19.
     # No agent tool can send (draft-only tool, by design).
+    # The remaining markers are defensive mentions, verified
+    # 2026-12-23, not integrations: secret-scrub / secret-name
+    # patterns that redact a paypal key if one ever appears
+    # (contracts, response_events, workflows, approval tray list)
+    # and shell-guardrail patterns that gate a command attempting
+    # a send/spend (run_guardrails). A bare allowlist would go
+    # blind if one of those files later grew a real import, so
+    # the AST gate below separately pins every actual
+    # import/def/call integration to the sanctioned three.
     allowed = {"mainfiles/backend/notify_channels.py: smtplib",
                "mainfiles/backend/email_inbox.py: smtplib",
                "mainfiles/backend/api_routes/email_routes.py: send_email",
                # P7-10 programmatic tools: "smtplib." is a DENYLIST
                # marker blocking imports in generated tool code,
                # not an email-send integration.
-               "mainfiles/backend/programmatic_tools.py: smtplib"}
+               "mainfiles/backend/programmatic_tools.py: smtplib",
+               # Defensive secret-name / scrub patterns (above).
+               "mainfiles/backend/agent_runtime/approval.py: paypal",
+               "mainfiles/backend/contracts.py: paypal",
+               "mainfiles/backend/response_events.py: paypal",
+               "mainfiles/backend/workflows.py: paypal",
+               # Shell-guardrail detection patterns (above).
+               "mainfiles/backend/run_guardrails.py: smtplib",
+               "mainfiles/backend/run_guardrails.py: sendmail",
+               "mainfiles/backend/run_guardrails.py: paypal"}
     suspicious = []
+    texts = {}
     for path in backend.rglob("*.py"):
         text = path.read_text(encoding="utf-8", errors="ignore")
+        texts[path] = text
         for marker in ("smtplib", "sendmail", "send_email", "import stripe",
                        "stripe.Charge", "paypal"):
             if marker in text:
                 suspicious.append(f"{path.relative_to(_ROOT).as_posix()}: {marker}")  # QA-05
     assert sorted(suspicious) == sorted(allowed)
+    assert _mail_payment_integrations(texts) == [
+        "mainfiles/backend/api_routes/email_routes.py: "
+        "def send_email_draft",
+        "mainfiles/backend/email_inbox.py: import smtplib",
+        "mainfiles/backend/notify_channels.py: import smtplib",
+    ]
 
 
 def test_filesystem_traversal_rejected():

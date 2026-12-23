@@ -208,7 +208,13 @@ async def test_tool_budget_stops_firing(monkeypatch):
                                            tool_names=["web_search"], max_iterations=3,
                                            max_tools_per_run=1)]
     assert tool_calls == []
-    assert any(s.kind == "error" and "budget" in s.content.lower() for s in steps)
+    # The stop is real (above) and told in plain words: the
+    # user-facing step names the limit, not the internal
+    # "budget" jargon this test used to grep for.
+    assert any(s.kind == "error" and s.content == (
+        "This run stopped because it reached the limit of 1 "
+        "steps. Make the task smaller, or run it again to "
+        "continue.") for s in steps), [s.content for s in steps]
 
 
 # ---------------------------------------------------------------- scan/checks

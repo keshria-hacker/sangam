@@ -1,5 +1,23 @@
 # Sangam changelog
 
+- Lane Z known-failures fix (`packet0/known-failures` from
+  `b9dbb7bba`): the 5 known pre-existing test failures are
+  fixed truthfully, no production code changed — batch4
+  notebook "everything" is the plain word for full (unknown
+  modes still 422); fix5 http errors replace the whole raw
+  provider detail with the plain sentence (secret and
+  provider wording gone, structured details still redacted);
+  p1 email/payment markers classified as defensive
+  scrub/guardrail patterns plus an AST gate pinning real
+  integrations to the sanctioned three; batch5 tool-limit
+  and skills workflow-node errors pinned as their exact
+  plain sentences. The 5 tests pass isolated; neighbours
+  accounted in split runs: fix5+p1+p51b122+docs-drift
+  29 passed, batch5+skills-cluster 49 passed,
+  batch4 13 passed, p51b114-f 1 passed + 2
+  pre-existing failures outside this lane's five
+  (shared-link message, docs hash pin). No push, no ZIP.
+
 - Merge lane 6: SB-03 + SB-07 merged into development-one
   (owner approved finishing both; SAFE-0 Batches 1+2 now
   complete). Paired-phone refusals are one effect-based table
