@@ -1,5 +1,20 @@
 # Sangam changelog
 
+- SB-02 (SAFE-0 Batch 1 remainder): workflow send execution-time
+  approval + disabled-means-disabled. The owner's arming
+  acknowledgement is persisted (`workflows.effect_ack_hash`) and
+  re-verified before any send step fires — scheduled, event,
+  webhook, background and sub-workflow runs included — so an
+  armed workflow with a missing/stale ack sends nothing and the
+  run fails naming the exact recipient/destination. Playground
+  and test-node send steps need the same exact ack. A switched-off
+  workflow/automation no longer runs via owner run/app/bulk/
+  replay/rerun/resume/redirect/run-now or agent tools (409/plain
+  refusal; switch it on first). The workflow list gained an on/off
+  toggle that shows send recipients/destinations plainly for
+  confirmation before arming; canvas save, playground and step
+  test confirm the same way. No push, no ZIP.
+
 - Packet 0 recount: 122 given entries re-audited same-rubric at freeze HEAD `84258f4a9` (`docs/planning/packet0/GIVEN_122_RECOUNT.md`/`.json`, totals by `scripts/count_given_recount.py`, `tests/test_packet0_recount.py` 6 passed): 122 = have 15, partial 84, missing 5, flagged 7, not-required 5, unverified 6; 117 unique projects; nested #97 30 skills / #98 10 repos separate. Retired 93/18 figures stay retired.
 - Packet0 requirement registry: generated
   `docs/planning/REQUIREMENT_REGISTRY.json`/`.md` (1,132 script-counted

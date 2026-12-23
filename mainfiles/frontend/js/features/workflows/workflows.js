@@ -29,6 +29,41 @@ const EXAMPLE = JSON.stringify({
   edges: [{ from: 'greet', to: 'shout' }],
 }, null, 2);
 
+// SB-02: before a workflow with send steps is switched on, saved
+// while on, stepped in the playground or test-run, the owner sees
+// the exact recipient/destination (server-computed) and confirms
+// exactly that. The returned ack hash is bound to those effects;
+// editing a recipient invalidates it and asks again.
+const sendPreviewCache = new Map();
+const sendConfirmed = new Set();
+async function confirmSendAck(definition, actionLabel) {
+  const key = JSON.stringify(definition);
+  let preview = sendPreviewCache.get(key);
+  if (!preview) {
+    const res = await apiFetch('/workflows/effect-preview', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ definition }),
+    });
+    preview = await res.json();
+    if (!res.ok) throw new Error(plainApiMessage(res.status, preview.detail));
+    sendPreviewCache.set(key, preview);
+  }
+  if (!preview.send_effects?.length) return { ok: true, ack: null };
+  // Same exact definition already confirmed this session (e.g.
+  // playground stepping): do not nag per step. Any edit changes
+  // the key and asks again.
+  if (sendConfirmed.has(key)) return { ok: true, ack: preview.effect_ack_hash };
+  const lines = preview.send_effects.map((e) => `• Step ${e.node}: ${e.detail}`).join('\n');
+  const ok = await showConfirmDialog({
+    title: 'This workflow can send things by itself',
+    message: `${lines}\n\n${actionLabel} only if every recipient and destination above is exactly right. Nothing is sent until it runs.`,
+    confirmLabel: actionLabel,
+    danger: false,
+  });
+  if (ok) sendConfirmed.add(key);
+  return { ok, ack: ok ? preview.effect_ack_hash : null };
+}
+
 let appFormSeq = 0;
 async function openAppForm(bodyEl, workflow) {
   // P3-76 App Mode: named inputs only, rendered as a simple form in
@@ -646,7 +681,11 @@ async function loadWorkflows(bodyEl) {
       ? `<p class="settings-hint">Showing the first ${shownItems.length} of ${items.length} workflows.</p>` : '')
       + shownItems.map((w) => `
       <div class="kn-mem wf-list-row" data-id="${escapeHtml(w.id)}" role="group" aria-label="${escapeHtml(w.name)}">
-        <span class="kn-mem-content wf-row-title"><strong>${escapeHtml(w.name)}</strong> <span class="settings-hint">· starts ${escapeHtml(w.trigger)}</span></span>
+        <span class="kn-mem-content wf-row-title"><strong>${escapeHtml(w.name)}</strong> <span class="settings-hint">· starts ${escapeHtml(w.trigger)} · ${w.enabled ? 'on' : 'off'}</span></span>
+        <label class="switch wf-toggle" title="${w.enabled ? 'Switch off' : 'Switch on'}">
+          <input type="checkbox" class="wf-enabled-toggle"${w.enabled ? ' checked' : ''} aria-label="Workflow ${escapeHtml(w.name)} on">
+          <span class="settings-hint">${w.enabled ? 'On' : 'Off'}</span>
+        </label>
         <div class="wf-row-run">
           <input type="text" class="provider-key-input wf-run-input flex-1" placeholder='Input for this run, e.g. {"name": "Ada"}' aria-label="Input for running ${escapeHtml(w.name)}">
           <button class="btn-secondary wf-run-btn" type="button" aria-label="Run ${escapeHtml(w.name)}">Run</button>
@@ -710,6 +749,40 @@ async function loadWorkflows(bodyEl) {
         } finally {
           release();
         }
+      });
+      const toggle = row.querySelector('.wf-enabled-toggle');
+      toggle.addEventListener('change', async () => {
+        const wantOn = toggle.checked;
+        toggle.disabled = true;
+        try {
+          const detail = await (await apiFetch(`/workflows/${encodeURIComponent(id)}`)).json();
+          let ack = null;
+          if (wantOn) {
+            // Show recipient/destination plainly before arming.
+            const confirmed = await confirmSendAck(detail.definition, 'Switch on');
+            if (!confirmed.ok) {
+              toggle.checked = false;
+              setRunStatus(state, id, 'Not switched on — nothing will send.');
+              return;
+            }
+            ack = confirmed.ack;
+          }
+          const res = await apiFetch(`/workflows/${encodeURIComponent(id)}`, {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: detail.name, definition: detail.definition,
+              trigger: detail.trigger, enabled: wantOn, effect_ack_hash: ack }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
+          workflow.enabled = data.enabled;
+          setRunStatus(state, id, data.enabled
+            ? 'Switched on. It will run on its trigger; send steps you confirmed may send then.'
+            : 'Switched off. It will not run or send.');
+          void loadWorkflows(bodyEl);
+        } catch (err) {
+          toggle.checked = !wantOn;
+          setRunStatus(state, id, `Could not switch ${wantOn ? 'on' : 'off'}: ${err?.message || err}`);
+        } finally { toggle.disabled = false; }
       });
       row.querySelector('.wf-runs-btn').addEventListener('click', () => loadRuns(bodyEl, workflow));
       let bundleBusy = false;
@@ -1927,10 +2000,13 @@ async function openCanvas(bodyEl, workflowId) {
       try {
         // P50-AUTO: one intent per test click — a lost response
         // replays instead of spending on the step again.
+        const confirmed = await confirmSendAck({ nodes: [node], edges: [] }, 'Test this step for real');
+        if (!confirmed.ok) { out.textContent = 'Not tested — nothing was sent.'; return; }
         const testScope = `wf-test-node:${node.id}:${JSON.stringify(node)}:${JSON.stringify(input)}`;
         const res = await apiFetch('/workflows/test-node', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ node, input, node_outputs: playground.outputs || {},
+            effect_ack_hash: confirmed.ack,
             idempotency_key: intentKey(testScope) }),
         });
         const data = await res.json();
@@ -2111,11 +2187,14 @@ async function openCanvas(bodyEl, workflowId) {
         // P50-AUTO: one intent per checkpoint step — a lost
         // response replays the checkpoint instead of re-running
         // (and re-spending on) the same nodes.
+        const confirmed = await confirmSendAck(def, 'Run these steps for real');
+        if (!confirmed.ok) { status.textContent = 'Not run — nothing was sent.'; return; }
         const playScope = `wf-playground:${playground.next || 'start'}:${steps}:${JSON.stringify(playground.results || {})}`;
         const res = await apiFetch('/workflows/playground/step', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ definition: def, input,
             outputs: playground.outputs, node_results: playground.results, steps,
+            effect_ack_hash: confirmed.ack,
             idempotency_key: intentKey(playScope) }),
         });
         const data = await res.json();
@@ -2264,11 +2343,21 @@ async function openCanvas(bodyEl, workflowId) {
       setBusy(true);
       showStatus('Saving canvas…');
       try {
+        let ack = null;
+        if (wf.enabled) {
+          const confirmed = await confirmSendAck(JSON.parse(submitted), 'Save switched on');
+          if (!confirmed.ok) {
+            showStatus('Not saved — the send steps were not confirmed. Nothing changed.');
+            return;
+          }
+          ack = confirmed.ack;
+        }
         const res = await apiFetch(`/workflows/${encodeURIComponent(workflowId)}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            name: wf.name, definition: JSON.parse(submitted), trigger: wf.trigger || 'manual', enabled: wf.enabled !== false,
+            name: wf.name, definition: JSON.parse(submitted), trigger: wf.trigger || 'manual', enabled: !!wf.enabled,
+            effect_ack_hash: ack,
           }),
         });
         const data = await res.json();

@@ -536,7 +536,7 @@ def test_budget_hard_stop_refuses_code_agent_run(tmp_path, monkeypatch):
 def _make_briefing_automation(client, headers):
     r = client.post("/api/automations", json={
         "name": "P3-3 briefing", "trigger": "daily", "action": "briefing",
-        "config": {"include": ["tasks"]}}, headers=headers)
+        "config": {"include": ["tasks"]}, "enabled": True}, headers=headers)
     assert r.status_code == 201, r.text
     return r.json()["id"]
 

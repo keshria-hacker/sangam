@@ -481,6 +481,16 @@ async def run_automation_now(automation_id: str,
         raise HTTPException(status_code=404, detail="That automation could not be found. "
                             "It may have been deleted — reload "
                             "the automations list.")
+    # SB-02 disabled-means-disabled: Run now on a switched-off
+    # automation refuses instead of silently spending/sending.
+    # (An idempotent replay above still returns the original run:
+    # it already happened and nothing executes again.)
+    if not auto.enabled:
+        await release_run_idempotency(claim["id"] if claim else None)
+        raise HTTPException(
+            status_code=409,
+            detail=f"'{auto.name}' is switched off, so it did not "
+                   "run. Switch it on first, then run it.")
     from ..automations import execute_automation
     try:
         result = await execute_automation(auto, db)

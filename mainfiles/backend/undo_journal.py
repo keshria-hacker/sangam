@@ -1040,6 +1040,32 @@ async def _restore_workflow(db: AsyncSession, user_id: str,
                 "undo would fight that newer change. Nothing was "
                 "changed.")
         wf.enabled = bool(snap.get("enabled"))
+        # SB-02: undo must not revive send authority. Restoring
+        # "on" for a workflow whose send steps have no current
+        # owner ack comes back off instead.
+        if wf.enabled:
+            from .effect_kernel import workflow_send_authorized
+            from .jsonutil import loads_or
+            from .workflows import _expanded, WorkflowError
+
+            _def = loads_or(wf.definition_json, None)
+            try:
+                _expanded_def = _expanded(_def) \
+                    if isinstance(_def, dict) else _def
+            except WorkflowError:
+                _expanded_def = None
+            if not workflow_send_authorized(
+                    _expanded_def,
+                    getattr(wf, "effect_ack_hash", None)):
+                wf.enabled = False
+                wf.effect_ack_hash = None
+                wf.next_run = None
+                wf.updated_at = _now()
+                await db.flush()
+                return (f"Workflow '{wf.name}' is back, turned "
+                        "off: it can send things by itself, so "
+                        "switch it on in Work > Workflows and "
+                        "confirm the exact send steps first.")
         wf.next_run = (parse_schedule(wf.trigger)
                        if wf.enabled and wf.trigger != "manual"
                        and not wf.trigger.startswith("event:")

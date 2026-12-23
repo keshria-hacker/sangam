@@ -2447,6 +2447,13 @@ async def run_automation_now_handler(
             return {"error": "Automation not found. Use "
                              "list_automations to see yours."}
         name, enabled = auto.name, bool(auto.enabled)
+        # SB-02 disabled-means-disabled for agent run-now too.
+        if not enabled:
+            await release_run_idempotency(
+                claim["id"] if claim else None)
+            return {"error": (
+                f"'{name}' is switched off, so it did not run. "
+                "Switch it on first, then run it.")}
         from ..automations import execute_automation
 
         try:
@@ -2477,7 +2484,7 @@ async def run_automation_now_handler(
 
 run_automation_now_tool = ToolDefinition(
     name="run_automation_now",
-    description="Run one of the user's automations right now, once. Running it does not turn it on or off. It may spend model budget. Pass an idempotency_key so a retry does not run it twice. Requires user approval.",
+    description="Run one of the user's automations right now, once. A switched-off automation refuses (disabled means disabled). It may spend model budget. Pass an idempotency_key so a retry does not run it twice. Requires user approval.",
     parameters={"type": "object", "properties": {
         "automation_id": {"type": "string"},
         "idempotency_key": {"type": "string"}},
@@ -3308,7 +3315,27 @@ async def set_workflow_enabled_handler(
                     "previous_enabled": previous, "changed": False,
                     "note": ("Workflow is already on." if enabled
                              else "Workflow is already off.")}
+        if enabled:
+            # SB-02: an agent approval is not the owner's effect
+            # acknowledgement. Arming a workflow with send steps
+            # happens in the UI toggle, where the exact recipient/
+            # destination is shown and confirmed.
+            from ..effect_kernel import workflow_send_effects
+            from ..workflows import _expanded, WorkflowError
+
+            try:
+                _def = _expanded(_wf_definition_of(wf))
+            except WorkflowError:
+                _def = {}
+            if workflow_send_effects(_def):
+                return {"error": (
+                    f"'{wf.name}' can send things by itself, so it "
+                    "can only be switched on by the owner in Work > "
+                    "Workflows, where the exact send steps are "
+                    "shown for confirmation. Nothing was changed.")}
         wf.enabled = bool(enabled)
+        if not enabled:
+            wf.effect_ack_hash = None
         wf.next_run = (parse_schedule(wf.trigger)
                        if wf.enabled and wf.trigger != "manual"
                        and not wf.trigger.startswith("event:")
@@ -3480,6 +3507,13 @@ async def run_workflow_handler(  # noqa: PLR0911,PLR0912,PLR0915 — gate, claim
                         "note": "This run already happened (same "
                                 "idempotency key), so it was not "
                                 "run again."}
+        # SB-02 disabled-means-disabled (idempotent replay above
+        # already returned the original run without executing).
+        if not wf.enabled:
+            return {"error": (
+                f"'{wf_name}' is switched off, so it did not run. "
+                "Switch it on first in Work > Workflows "
+                "(confirming any send steps), then run it.")}
         try:
             validate_definition(definition)
             cap = daily_cap_from_definition(definition, wf_name)
@@ -3632,7 +3666,7 @@ async def run_workflow_handler(  # noqa: PLR0911,PLR0912,PLR0915 — gate, claim
 
 run_workflow_tool = ToolDefinition(
     name="run_workflow",
-    description="Run one of the user's workflows now (even if it is off — running once does not turn it on). Steps may spend model budget or send/save things. Requires user approval. Pass an idempotency_key so a retry does not run it twice.",
+    description="Run one of the user's workflows now. A switched-off workflow refuses (disabled means disabled); switch it on first. Steps may spend model budget or send/save things. Requires user approval. Pass an idempotency_key so a retry does not run it twice.",
     parameters={"type": "object", "properties": {
         "workflow_id": {"type": "string"},
         "input": {"type": "object",
