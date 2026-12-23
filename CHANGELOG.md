@@ -1,5 +1,27 @@
 # Sangam changelog
 
+- SB-06 (SAFE-0 Batch 2, memory scope): recalled, pinned and
+  observation memory now rides as taint-labelled DATA in the user
+  role (JSON-framed, origin/status/source-quote provenance) —
+  never elevated to system, however the record was created;
+  conversation summaries and client/imported "system" messages
+  are demoted the same way, and extraction never re-extracts the
+  data blocks. Review-before-use is the default for
+  auto-extracted memories (only an explicit stored opt-out goes
+  live); on-demand LLM extraction, memory import, sweep,
+  workflow memory-save and run-memory mirrors save pending with
+  honest origin (no laundering to "manual"). Imported project
+  instructions (and editor-member instructions) are untrusted
+  data until the owner re-saves them
+  (`projects.instructions_trusted`). Memory delete/edit/move and
+  confirmed ops are journaled: undo restores the exact record
+  including status/origin/provenance (undo cannot approve a
+  pending memory); owner edits refresh provenance. Bulk memory
+  export (`/memory/export`, `/memory/summary.md`) is
+  session-only — a read/chat/admin-lite PAT cannot exfiltrate
+  the whole store. First load 454,870 B gz of 455,000.
+  No push, no ZIP.
+
 - SB-02 (SAFE-0 Batch 1 remainder): workflow send execution-time
   approval + disabled-means-disabled. The owner's arming
   acknowledgement is persisted (`workflows.effect_ack_hash`) and

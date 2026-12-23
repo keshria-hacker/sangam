@@ -89,7 +89,7 @@ export const SETTINGS_CORE = [
   ["decisionConfidenceThreshold","number",0.9,[]],
   ["notifyOnDone","boolean",true,[]],
   ["memoryAutoExtract","boolean",true,[]],
-  ["memoryReviewBeforeUse","boolean",false,[]],
+  ["memoryReviewBeforeUse","boolean",true,[]],
   ["newChatUsesSavedMemory","boolean",true,[]],
   ["webSearchEnabled","boolean",true,[]],
   ["webSearchProvider","select","auto",["auto","duckduckgo","tavily","brave","searxng"]],

@@ -493,7 +493,7 @@ def test_matching_pinned_facts_is_word_overlap_not_keyword_stub():
     assert matching_pinned_facts(records, "the and for") == []
     assert matching_pinned_facts(records, "") == []
     assert pinned_context_block([records[0]]).startswith(
-        "[Pinned facts — always apply]\n- My preferred programming")
+        "[Pinned facts — owner-pinned reference data]\n- My preferred programming")
 
 
 # ------------------------------------------------------- routing rules: pure
@@ -837,11 +837,12 @@ def test_chat_stream_injects_pinned_fact_and_routing_note(
     assert routing_frames[0]["model"] == MODEL_B
     assert routing_frames[0]["requested_model"] == MODEL_A
     assert "code" in routing_frames[0]["reason"]
-    # The pinned fact reached the provider as a system message.
+    # SAFE-0 Batch 2: the pinned fact reaches the provider as
+    # user-role DATA, never elevated to system.
     assert stub.messages_seen, "provider saw no messages"
     provider_messages = stub.messages_seen[0]
     pinned = [m for m in provider_messages
-              if m.get("role") == "system"
+              if m.get("role") == "user"
               and m.get("content", "").startswith("[Pinned facts")]
     assert pinned, provider_messages
     assert "My preferred programming language is Python." in pinned[0]["content"]

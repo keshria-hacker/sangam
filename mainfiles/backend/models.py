@@ -28,6 +28,12 @@ class Project(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(80))
     instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # SAFE-0 Batch 2: False when instructions arrived by import (or
+    # an editor member) — they ride as untrusted data, not system
+    # instructions, until the owner re-saves them. Existing rows
+    # default True (owner-authored under the old behaviour).
+    instructions_trusted: Mapped[bool] = mapped_column(
+        default=True, server_default="1")
     archive_retention_days: Mapped[int | None] = mapped_column(nullable=True)
     default_model: Mapped[str | None] = mapped_column(String(200), nullable=True)
     allow_model_tools: Mapped[bool] = mapped_column(default=True)

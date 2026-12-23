@@ -520,7 +520,9 @@ async def _mirror_approach_to_memory(
         if reflector_note:
             content += f"\n{reflector_note}"
         record = await save_memory(
-            content, kind=MemoryKind.PROCEDURAL, chat_id=run_id, user_id=user_id
+            content, kind=MemoryKind.PROCEDURAL, chat_id=run_id,
+            user_id=user_id, origin="summary", status="pending",
+            defense_scan=True,
         )
     except Exception:  # noqa: BLE001 — mirror never breaks recording
         logger.warning("run-memory mirror failed for run %s", run_id, exc_info=True)

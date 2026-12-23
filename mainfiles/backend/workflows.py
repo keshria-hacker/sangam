@@ -2027,8 +2027,12 @@ async def _run_node(
                 "list in the step.")
         key = _intent_key(node, {"user_id": user_id or "",
                                  "content": content, "kind": kind})
+        # SAFE-0 Batch 2: a workflow-saved memory is derived
+        # data — pending owner review, never "manual"/live, so an
+        # AI-planted flow cannot steer future chats silently.
         record = await save_memory(
             content, kind=MemoryKind(kind), user_id=user_id or "",
+            origin="auto", status="pending", defense_scan=True,
             record_id=key[:12] if key else None)
         if record is None:
             raise WorkflowError(
@@ -2868,7 +2872,10 @@ async def _run_node(
 
         hits = await recall(query, user_id=user_id or "",
                             top_k=int(config.get("top_k", 5)))
-        return [{"content": getattr(h, "content", str(h))} for h in hits]
+        from .memory.trust import memory_provenance
+
+        return [{"content": getattr(h, "content", str(h)),
+                 **memory_provenance(h)} for h in hits]
     if ntype == "image_generate":
         prompt = render_template(config["prompt"], run_input, node_outputs)
         if not prompt.strip():

@@ -210,7 +210,10 @@ def test_invalid_chat_import_does_not_create_partial_history(tmp_path, monkeypat
     assert imported.json()["message_count"] == 501
     restored = client.get(f"/api/chats/{imported.json()['id']}/export?format=json", headers=headers).json()
     assert restored["messages"][0]["created_at"] == "2026-01-01T10:00:00"
-    assert restored["messages"][0]["role"] == "system" and restored["messages"][0]["content"] == ""
+    # SAFE-0 Batch 2: imported system messages are demoted to data.
+    assert restored["messages"][0]["role"] == "user"
+    assert restored["messages"][0]["content"].startswith(
+        "[Imported system message")
     assert restored["messages"][-1]["created_at"] == "2026-01-01T10:00:00"
     assert restored["messages"][-1]["role"] == "assistant"
 

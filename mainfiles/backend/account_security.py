@@ -224,6 +224,11 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     # read PAT could trigger them repeatedly (the
     # checks/lock twin). Stored skill reads unchanged.
     re.compile(r"^/skills/(config-audit|registry-audit|discover)$"),
+    # SAFE-0 Batch 2: bulk memory export is session-only. A read
+    # PAT may read individual memories it was granted, but must
+    # not exfiltrate the whole memory store in one call (the
+    # summary .md is the same export under another name).
+    re.compile(r"^/memory/(export|summary\.md)$"),
 )
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (

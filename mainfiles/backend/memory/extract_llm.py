@@ -239,9 +239,14 @@ async def extract_facts_llm(
     parsed = parse_extraction(raw)
     saved = []
     for fact in parsed["facts"]:
+        # SAFE-0 Batch 2: extracted facts are untrusted-derived —
+        # origin "llm" (never laundered to "manual"), quarantined
+        # pending review, defense-scanned, quote only when verbatim.
         record = await save_memory(
             fact, kind=MemoryKind.SEMANTIC, chat_id=chat_id, user_id=user_id,
-            importance=0.7,
+            importance=0.7, status="pending", origin="llm",
+            confidence=0.7, defense_scan=True,
+            source_quote=fact if fact in text else "",
         )
         if record is not None:
             saved.append({"id": record.id, "content": record.content})
@@ -304,6 +309,17 @@ def _turns_from_messages(messages: list[Any]) -> list[dict[str, str]]:
         if role not in ("user", "assistant"):
             continue
         content = content if isinstance(content, str) else ""
+        # SAFE-0 Batch 2: recalled memory/summary context now
+        # rides as user-role DATA — extraction must never
+        # re-extract (and thereby amplify/launder) it.
+        if content.startswith((
+                "[Long-term memory", "[Pinned facts",
+                "[Consolidated observations",
+                "[Conversation summary so far",
+                "[Imported project instructions",
+                "[Imported conversation instructions",
+                "[Imported/client system message")):
+            continue
         if content.strip():
             turns.append({"role": role, "content": content.strip()})
     return turns[-CHAT_EXTRACTION_MAX_MESSAGES:]
@@ -406,7 +422,7 @@ async def extract_chat_memories_llm(
     exclude_chat_ids: set[str] | None = None,
     scope: str = "personal",
     project_id: str = "",
-    status: str = "active",
+    status: str = "pending",
 ) -> dict[str, Any]:
     """Background LLM extraction for one chat turn (memory-op additive).
 

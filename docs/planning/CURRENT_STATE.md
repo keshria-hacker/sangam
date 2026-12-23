@@ -256,15 +256,47 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   backend process on one DB backstopped only by history-revision
   conflict) and web-search egress precedes the claim; agent-mode
   and temporary-chat lanes have no per-chat claim.
+- **SB-06 slice (2026-12-23, branch `step0/sb06-memory-scope`
+  from `bd7a10ca5`, no push/ZIP).** SAFE-0 Batch 2 memory scope.
+  Recall/pinned/observations were injected as system messages —
+  now taint-labelled JSON data in the user role
+  (`memory/trust.py`: origin/status/scope/source-quote +
+  owner-stated vs untrusted-<origin>), placed before the current
+  turn, truncation-essential by marker; conversation summary and
+  client/imported "system" messages demoted to data (chat,
+  project and foreign imports store them as user data);
+  extraction drops the data blocks so poison cannot amplify.
+  Review-before-use default ON (schema/frontend/chat gate;
+  explicit stored False still opts out); extraction/import/
+  sweep/workflow-save/run-mirror/on-demand-LLM save pending
+  with honest origin. Imported/editor project instructions
+  untrusted (`projects.instructions_trusted`, additive column)
+  until owner re-saves. Memory delete/edit/move/forget and
+  confirmed ops journaled (`memory_restore`): undo restores
+  exact status/origin/provenance, conflict-guarded; owner edit
+  refreshes provenance, content edits clear stale quotes.
+  `/memory/export` + `/memory/summary.md` session-only for
+  every PAT scope. First load 454,870 B gz of 455,000.
+  Tests: `tests/test_sb06_memory_scope.py` 11 passed;
+  neighbours test_memory + batch4 (30 passed, 1 pre-existing
+  notebook context-mode failure reproduced alone, untouched
+  files) before the 540 s runner timeout under parallel-lane
+  load; chat_export + p7-13 16 passed with that same failure;
+  p48 undo + pinned routing + SB-06 rerun 19 passed.
+  Remaining in memory scope: explicit stored review opt-out
+  still goes live (owner choice); read PAT can still page
+  individual memories via list/search (bulk export closed);
+  glossary/account/chat owner instructions remain system by
+  design; standing answers not injected in chat.
 - **SAFE-0 remaining.** Batch 1: paired-device full scope
   reduction beyond credential/security
   mutations; settings PUT explicit stale-value CAS (omission is
   fixed, explicit stale revert is not); dangerous-capability
   default audit across the settings schema. (SB-03 lane, blocked
   awaiting owner yes, carries these three.)
-  Batch 2 untouched: memory scope,
+  Batch 2: memory scope done in SB-06 (above, unmerged);
   MCP/OpenAPI/skill untrusted definitions, egress inventory,
-  share widening, sandbox honesty.
+  share widening, sandbox honesty untouched.
 - **Packet0 first-open verification (Lane L, 2026-12-23).** Fresh
   data, warm restart, simulated old-settings upgrade, welcome →
   account → setup → instant/no-model chat → Settings search, and
