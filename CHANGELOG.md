@@ -1,5 +1,13 @@
 # Sangam changelog
 
+- Packet0 requirement registry: generated
+  `docs/planning/REQUIREMENT_REGISTRY.json`/`.md` (1,132 script-counted
+  rows: SG 733, GIVEN 122, REQ 240, PROG 37) with source, feasibility,
+  licence route, acceptance test types, current state, evidence pointer
+  and testability lint per row; `scripts/build_requirement_registry.py`
+  + `tests/test_requirement_registry.py`. Dated GIVEN/REQ states only —
+  recount not merged, no coverage claim. No push, no ZIP.
+
 - Corrected model attribution for instant commands and the no-model setup
   message. The workflow canvas now shows the saved version immediately.
   Constrained the tokenizer dependency to restore local memory indexing.
