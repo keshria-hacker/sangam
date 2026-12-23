@@ -1,5 +1,25 @@
 # Sangam changelog
 
+- Lane Z2 known-failures fix (`packet0/known-failures2` from
+  `085ad2cf5`; no push, no ZIP): the 2 `test_p51b114_f`
+  failures Lane Z left outside its five are fixed truthfully,
+  no production code changed. The shared-link check asserted
+  the old path-token form; SB-08 killed that form on purpose
+  (token in the fragment, POSTed to the shell), so the test
+  now pins the true contract — shell carries "This link no
+  longer works.", a bad POSTed token gets the plain
+  shared-link sentence, the old path form is a plain
+  not-found sentence, none echo the typed token. The
+  batch-113 docs check required the `31bcd7742`/`d0802e031`
+  seam hashes in README and every front-door doc; the
+  canonical freeze slimmed those docs and CURRENT_STATE says
+  other documents link there instead of copying batch
+  history, so the test now pins the seam history in HANDOVER
+  + ALL_GIVEN_LINKS, pins README/docs-index/ARCHITECTURE to
+  current truth (729/4, freeze, not-perfect, CURRENT_STATE
+  link), and pins the seam hashes absent from the front
+  doors. Test counts are in CURRENT_STATE.md.
+
 - Merge lane 7: Lane W2 secret scrub merged into
   development-one (`packet0/secret-scrub2` `c95e1cc51`
   `--no-ff` from candidate `b9dbb7bba`, merge commit
