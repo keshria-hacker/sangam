@@ -1,5 +1,27 @@
 # Sangam changelog
 
+- Merge lane 9: Lane Z2 known-failures fix merged into
+  development-one (`packet0/known-failures2` `2f25fbddd`
+  `--no-ff` into `f13636ab7`, merge commit `d34860363`;
+  CHANGELOG/CURRENT_STATE conflicts resolved as a union
+  of both sides; no push, no ZIP). The 2
+  `test_p51b114_f` failures Lane Z left outside its five
+  are fixed truthfully (shared-link check pins the SB-08
+  fragment+POST contract; docs check pins batch-113/112
+  seam history in HANDOVER + ALL_GIVEN_LINKS and front
+  doors to current truth; no production code changed).
+  Post-merge seam tests (isolated, unique workspace
+  scratch): `test_p51b114_f` 3 passed; doc-pin neighbours
+  (honest-riders + docs/routes drift + README-human +
+  swarm-h docs) 23 passed. Post-merge rescan
+  `scripts/preowner_gate_check.py`: 0 secret-shaped matches
+  in 2,860 scanned files; first load unchanged 454,969 B gz
+  of 455,000 (31 B headroom); 3,052 tracked / 1,623 test
+  files. The PRE-OWNER-GATE verdict on `b9dbb7bba` stands —
+  **not passed**; the merge-lane-9 HEAD is the new candidate
+  and the gate restarts at §1 on that exact HEAD — merge
+  lane 9 stops for re-gate; no gate-pass claim.
+
 - Merge lane 8: Lane Z known-failures fix merged into
   development-one (`packet0/known-failures` `fcf969c99`
   `--no-ff` into `085ad2cf5`, merge commit `38d2582c8`;
