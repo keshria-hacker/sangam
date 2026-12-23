@@ -3338,6 +3338,11 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .setup-personal{display:flex;flex-wrap:wrap;gap:var(--space-6);align-items:end;margin:var(--space-6) 0}
 .setup-personal label{display:flex;flex-direction:column;gap:var(--space-2);font-size:var(--text-meta);font-weight:600;color:var(--text-secondary)}
 .setup-personal input,.setup-personal select{min-height:44px}
+/* Packet0 first-open (FO-1): the suggested first prompt is a long
+   sentence; as a flex:0 0 auto button it measured 509px wide on a
+   390px phone and was clipped by the setup panel. Give it its own
+   full-width row and let the words wrap. */
+.setup-personal #setupFirstPrompt{flex:1 1 100%;min-width:0;white-space:normal;text-align:left}
 @media (max-width:720px){
 
 

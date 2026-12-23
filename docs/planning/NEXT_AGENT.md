@@ -45,6 +45,10 @@ proof is the owner's laptop only. Never claim perfect/zero
 defects; owner retest is the real proof.
 
 ## Future work (in order)
+0. Packet0 first-open verification is recorded in
+   [packet0/FIRSTOPEN_VERIFICATION.md](packet0/FIRSTOPEN_VERIFICATION.md)
+   (Lane L, 2026-12-23): FO-1/FO-2/FO-3 fixed; FO-4 (instant
+   exchanges not persisted) is open for the build programme.
 1. SAFE-0 Batch 1, then Batch 2 (effect-based safety kill
    list in STEP0_TK1_DEFINITIONS.md), PRE-OWNER-GATE on the
    exact candidate, then owner Windows proof.

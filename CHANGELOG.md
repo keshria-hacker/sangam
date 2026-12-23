@@ -1,5 +1,13 @@
 # Sangam changelog
 
+- Packet0 first-open verification (Lane L): phone setup-prompt
+  button no longer clipped at 390px, missing optional voice
+  engines no longer print raw warnings in the start window, and a
+  stale legacy settings blob is cleaned up when server settings
+  exist. Recorded in
+  `docs/planning/packet0/FIRSTOPEN_VERIFICATION.md`; instant
+  exchanges not being persisted (FO-4) remains open.
+
 - Corrected model attribution for instant commands and the no-model setup
   message. The workflow canvas now shows the saved version immediately.
   Constrained the tokenizer dependency to restore local memory indexing.

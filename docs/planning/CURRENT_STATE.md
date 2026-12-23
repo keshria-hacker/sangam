@@ -114,6 +114,18 @@ blocks only number-quoting.
   Sangam while a real SmolLM2 reply showed model activity (same temporary
   adapter as above). 76 focused tests passed including MiniLM retrieval.
   These are selected criteria, not complete story or release sign-off.
+- **Packet0 first-open verification (Lane L, 2026-12-23).** Fresh
+  data, warm restart, simulated old-settings upgrade, welcome →
+  account → setup → instant/no-model chat → Settings search, and
+  390px phone width walked in Chromium on Linux; cold ready
+  5.58 s, warm 4.86 s; first load re-measured 453,013 B gz of
+  455,000. Three small defects fixed and live re-verified (phone
+  setup-prompt clipping, raw voice warnings in the start window,
+  stale legacy settings blob); instant-command exchanges are not
+  persisted (FO-4, recorded). Detail:
+  [packet0/FIRSTOPEN_VERIFICATION.md](packet0/FIRSTOPEN_VERIFICATION.md).
+  Windows exe/installer/Search/taskbar, live providers, Hindi mic
+  and real-phone QR remain untested.
 - **Next step.** SAFE-0 Batch 1 (see STEP0_TK1_DEFINITIONS.md),
   then Batch 2, PRE-OWNER-GATE, and owner Windows proof. No
   delivery or perfect claim before full testing plus owner
