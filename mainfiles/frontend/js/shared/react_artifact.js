@@ -10,6 +10,8 @@
  * as the existing HTML artifact preview. Full React (other hooks, effects,
  * libraries) is out of scope.
  */
+import { ARTIFACT_FRAME_CSP, artifactGuardScript, guardArtifactFrame } from './artifact_kv_bridge.js';
+
 
 const RUNTIME = `
 let __state = [], __si = 0;
@@ -256,7 +258,7 @@ export function transpileReact(source) {
 export function reactArtifactDocument(source) {
   const { code } = transpileReact(source);
   const script = `${code}\n${RUNTIME}`.replace(/<\/script/gi, '<\\/script');
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:system-ui,sans-serif;margin:0;padding:12px}</style></head><body><div id="root"></div><script>${script}</script></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${ARTIFACT_FRAME_CSP}">${artifactGuardScript()}<style>body{font-family:system-ui,sans-serif;margin:0;padding:12px}</style></head><body><div id="root"></div><script>${script}</script></body></html>`;
 }
 
 /**
@@ -282,5 +284,6 @@ export function renderReactArtifact(container, source) {
   frame.setAttribute('title', 'React artifact preview');
   frame.srcdoc = doc;
   container.append(frame);
+  guardArtifactFrame(frame);
   return frame;
 }

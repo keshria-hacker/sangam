@@ -586,6 +586,61 @@ class InstantCommandIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1, max_length=500)
     idempotency_key: str | None = Field(default=None, max_length=128)
+    # FO-4: the chat surface asks for the exchange to be saved as a
+    # real conversation (sidebar/reload truth). Default off so other
+    # callers (voice/API) never create chats as a side effect;
+    # temporary chats simply do not ask.
+    chat_id: str | None = Field(default=None, max_length=32)
+    persist_exchange: bool = False
+
+
+async def _persist_instant_exchange(db, user, result, text, chat_id):
+    """Save a handled instant exchange as real chat/messages (FO-4).
+
+    Same transaction as the command's own writes, so the exchange
+    and its effect land together or not at all. A missing, locked
+    or archived target chat is reported plainly (persisted: false)
+    instead of silently dropping the exchange or writing elsewhere.
+    """
+    if not result.get("handled") or not result.get("message"):
+        return {**result, "persisted": False}
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import select
+
+    from backend.models import Chat, Message
+
+    from .chats_routes import new_chat_uses_saved_memory, read_chat_history_revision
+    from .common import visible_chat_scope
+
+    if chat_id:
+        chat = await db.scalar(select(Chat).where(
+            Chat.id == chat_id, visible_chat_scope(user.id)))
+        if chat is None or chat.locked or chat.archived_at is not None:
+            return {**result, "persisted": False,
+                    "persist_error": "That chat cannot take new messages, "
+                                     "so this exchange was not saved."}
+    else:
+        title = " ".join(text.split())[:80] or "Instant command"
+        chat = Chat(title=title, model="", owner_id=user.id,
+                    use_saved_memory=await new_chat_uses_saved_memory(db, user.id))
+        db.add(chat)
+        await db.flush()
+    now = datetime.now(UTC)
+    user_msg = Message(chat_id=chat.id, role="user", content=text,
+                       created_at=now)
+    reply_msg = Message(
+        chat_id=chat.id, role="assistant", model="instant-command",
+        content=f"{result['message']}\n\n— Instant command, no model used.",
+        # Stamped after the user message: equal stamps ordered by
+        # random id on reload and could show the reply first.
+        created_at=now + timedelta(milliseconds=1))
+    db.add_all([user_msg, reply_msg])
+    chat.updated_at = now
+    await db.flush()
+    return {**result, "persisted": True, "chat_id": chat.id,
+            "message_ids": [user_msg.id, reply_msg.id],
+            "history_revision": await read_chat_history_revision(db, chat.id)}
 
 
 @router.post("/voice/instant-command")
@@ -639,6 +694,9 @@ async def instant_command(
         async def _produce():
             result = await run_instant_command(
                 db, user_id=user.id, text=payload.text)
+            if payload.persist_exchange:
+                result = await _persist_instant_exchange(
+                    db, user, result, payload.text, payload.chat_id)
             await db.commit()
             shown_once.update(result)
             return result
@@ -651,6 +709,9 @@ async def instant_command(
             shown_once=shown_once, status_code=200)
     result = await run_instant_command(
         db, user_id=user.id, text=payload.text)
+    if payload.persist_exchange:
+        result = await _persist_instant_exchange(
+            db, user, result, payload.text, payload.chat_id)
     if result.get("handled"):
         await db.commit()
     return result

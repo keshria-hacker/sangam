@@ -35,6 +35,21 @@
   with the draft kept, a failed turn frees its retry. Remaining
   SAFE-0 items: see CURRENT_STATE.md. No push, no ZIP.
 
+- SB-05 (SAFE-0 blind-approval + FO-4 + doc pins): rendered
+  Markdown can no longer produce a working credential form
+  (form family/media embeds/style forbidden in the sanitizer;
+  surviving inputs neutralised, task-list checkboxes disabled);
+  link destinations are plainly visible (host shown, title on
+  hover/long-press, userinfo/punycode/http/numeric warnings;
+  citations and prompt sources show their host); artifact,
+  React, tool-embed and design previews cannot silently navigate
+  inside Sangam chrome (CSP form/base/frame kill, guard script,
+  load-watch plain notice with restore). FO-4: instant-command
+  exchanges persist as real chats/messages (temporary chats stay
+  labelled not saved). The 4 pre-existing doc-pin failures are
+  fixed truthfully (measured IA counts, current-shape pointers,
+  hang-fix anchor where history lives, dead RESUME link).
+  First load 454,781 B gz of 455,000. No push, no ZIP.
 - Packet 0 recount: 122 given entries re-audited same-rubric at freeze HEAD `84258f4a9` (`docs/planning/packet0/GIVEN_122_RECOUNT.md`/`.json`, totals by `scripts/count_given_recount.py`, `tests/test_packet0_recount.py` 6 passed): 122 = have 15, partial 84, missing 5, flagged 7, not-required 5, unverified 6; 117 unique projects; nested #97 30 skills / #98 10 repos separate. Retired 93/18 figures stay retired.
 - Packet0 requirement registry: generated
   `docs/planning/REQUIREMENT_REGISTRY.json`/`.md` (1,132 script-counted

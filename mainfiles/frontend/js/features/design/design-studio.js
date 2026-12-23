@@ -11,6 +11,7 @@ import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { finishJob, startJob } from '../../core/jobs.js';
+import { artifactGuardScript } from '../../shared/artifact_kv_bridge.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking clears it.
@@ -53,7 +54,8 @@ async function readInlinePreview(response) {
   }
   source += decoder.decode();
   const policy = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${inlinePreviewPolicy}">`;
-  return `<!doctype html>${policy}${source.replace(/^\s*<!doctype[^>]*>/i, '')}`;
+  // SAFE-0: block link/form navigation out of the preview document.
+  return `<!doctype html>${policy}${artifactGuardScript()}${source.replace(/^\s*<!doctype[^>]*>/i, '')}`;
 }
 
 function openInlinePreview(html) {
@@ -208,6 +210,15 @@ export function renderDesignTab(bodyEl) {
     announceRunOutcome('Design stopped');
   }
   const frame = bodyEl.querySelector('#dsFrame');
+  // SAFE-0: a preview link/form trying to leave its document is
+  // blocked by the guard script; say so plainly.
+  window.addEventListener('message', (event) => {
+    if (event.source === frame.contentWindow
+        && event.data?.__sangam_artifact_nav_blocked) {
+      showToast({ type: 'info', title: 'Preview stayed put',
+        message: 'The design tried to open another page. Previews cannot take you to a sign-in page or collect what you type.' });
+    }
+  });
   const previewViewport = bodyEl.querySelector('.ds-preview-viewport');
   const previewWidth = bodyEl.querySelector('.ds-preview-width select');
   const refineRow = bodyEl.querySelector('#dsRefineRow');

@@ -8,8 +8,8 @@ artifacts). No streaming or event logic lives here — that is chat.js.
 import { copyTextToClipboard, escapeHtml, formatTime, webLink } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 import { apiDelete, apiFetch, apiPatch, apiPost, getApiBaseUrl, plainApiMessage } from '../../shared/http.js';
-import { addResponseOutline, finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
-import { validArtifactId, validArtifactRevisionId } from '../../shared/artifact_ids.js';
+import { addResponseOutline, finalizeMarkdownRender, linkWarnings, renderMarkdown } from '../../shared/markdown.js';
+import { ARTIFACT_FRAME_CSP, artifactGuardScript, validArtifactId, validArtifactRevisionId } from '../../shared/artifact_ids.js';
 import { PROVIDER_COLORS } from '../../shared/constants.js';
 // P40-PERF
 // needed when a message actually carries a chart artifact, so it
@@ -1065,10 +1065,16 @@ export function showToolCallInNode(node, toolCall, source = null) {
     frame.setAttribute('loading', 'lazy');
     frame.title = embed.title || `${toolCall.name || 'Tool'} result`;
     frame.style.height = `${embed.height}px`;
-    frame.srcdoc = embed.html;
+    // SAFE-0: CSP kills form navigation; the load-watch replaces
+    // the frame with a plain notice if a link tries to turn this
+    // embed into another site inside Sangam's chrome.
+    frame.srcdoc = `<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_FRAME_CSP}">`
+      + artifactGuardScript() + embed.html;
     // The rich embed is the readable result, not developer depth:
     // it stays visible outside the collapsed details.
     toolEl.appendChild(frame);
+    import('../../shared/artifact_kv_bridge.js')
+      .then((m) => m.guardArtifactFrame(frame)).catch(() => {});
   }
   const completed = toolCall.status === 'completed' || toolCall.result != null;
   const status = toolEl.querySelector('.tool-call-status');
@@ -1296,6 +1302,16 @@ function openCitationParagraphs(citation, trigger) {
   dialog.showModal();
 }
 
+// SAFE-0: citations/sources show their real host plainly.
+function sourceHostMarkup(url) {
+  if (!url) return { host: '', title: '' };
+  try {
+    const u = new URL(url), warn = linkWarnings(u).join('; ');
+    return { host: ` <span class="citation-host">(${escapeHtml(u.host)}${warn ? ' — check address' : ''})</span>`,
+      title: ` title="Goes to ${escapeHtml(u.host)} (opens in new tab)${warn ? ` — warning: ${warn}` : ''}"` };
+  } catch { return { host: '', title: '' }; }
+}
+
 function citationMarkup(citation, index) {
   const title = escapeHtml(citation.title || citation.label || citation.filename
     || (typeof citation.text === 'string' && citation.text.slice(0, 80)) || 'Source');
@@ -1303,11 +1319,12 @@ function citationMarkup(citation, index) {
   const excerpt = [citation.content, citation.snippet, citation.text, citation.reason]
     .find((value) => typeof value === 'string' && value.trim());
   const anchor = citationPassageAnchor(citation);
+  const source = sourceHostMarkup(url);
   return `<span class="citation-badge">[${index}]</span>
     <span class="citation-title">${title}</span>
     ${anchor ? `<button type="button" class="btn-secondary btn-sm citation-passage-btn" data-test-id="citation-passage-btn">Open passage<span class="sr-only"> in ${title}</span></button>` : ''}
     ${excerpt && !anchor ? `<button type="button" class="btn-secondary btn-sm citation-paragraphs-btn" data-test-id="citation-paragraphs-btn">Read paragraphs<span class="sr-only"> from ${title}</span></button>` : ''}
-    ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open source<span class="sr-only"> ${title} (opens in new tab)</span></a>` : ''}
+    ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"${source.title}>Open source${source.host}<span class="sr-only"> ${title} (opens in new tab)</span></a>` : ''}
     ${excerpt ? `<details class="citation-preview"><summary>Preview source<span class="sr-only"> ${title}</span></summary><p>${escapeHtml(excerpt.slice(0, 2400))}</p></details>` : ''}`;
 }
 
@@ -1455,8 +1472,9 @@ function promptSourcesMarkup(sources) {
       const title = escapeHtml(source.title);
       const url = webLink(source.url);
       const label = promptSourceLabel(source);
+      const hostInfo = sourceHostMarkup(url);
       return `<li><span class="prompt-source-type">${label}</span>
-        ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${title}<span class="sr-only"> (opens in new tab)</span></a>` : title}
+        ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"${hostInfo.title}>${title}${hostInfo.host}<span class="sr-only"> (opens in new tab)</span></a>` : title}
       </li>`;
     }).join('')}</ul>
   </details>`;

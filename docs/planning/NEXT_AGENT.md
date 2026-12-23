@@ -59,7 +59,7 @@ defects; owner retest is the real proof.
 0. Packet0 first-open verification is recorded in
    [packet0/FIRSTOPEN_VERIFICATION.md](packet0/FIRSTOPEN_VERIFICATION.md)
    (Lane L, 2026-12-23): FO-1/FO-2/FO-3 fixed; FO-4 (instant
-   exchanges not persisted) is open for the build programme.
+   exchanges not persisted) fixed in SB-05 (below).
 1. SAFE-0 Batch 1 remainder, then Batch 2 (registry rows
    PROG-SAFE0-B1-01…09, B2-01…05 in REQUIREMENT_REGISTRY.json;
    effect-based safety kill list in STEP0_TK1_DEFINITIONS.md),
@@ -73,7 +73,16 @@ defects; owner retest is the real proof.
    (branch `step0/sb02-workflow-exec`): persisted arming ack
    re-verified at execution time, disabled-means-disabled on
    owner/agent run paths, frontend enable-toggle ack UX — see
-   CURRENT_STATE.md; do not re-fix SB-02 either.
+   CURRENT_STATE.md; do not re-fix SB-02 either. SB-04 slice
+   (`step0/sb04-datahome-restore`): data-home reconcile, restore
+   quarantine, same-chat turn claim. SB-05 slice
+   (`step0/sb05-blind-approval`): markdown phishing/hidden-link
+   surfaces, FO-4 persistence, doc pins. All three merged
+   serially 2026-12-23 (merge lane 2). Remaining Batch 1 is the
+   SB-03 lane only — paired-device scope beyond credential
+   mutations, settings stale-value CAS, dangerous defaults —
+   blocked awaiting owner yes; do not merge/touch it without
+   that yes. Batch 2 untouched.
 2. TRUST-KERNEL-1, beginner joins / Hindi floor, full backup,
    automation trust. (Registry recount done 2026-12-23, see
    State; it blocked only number-quoting.) Requirements first, then reproduce,

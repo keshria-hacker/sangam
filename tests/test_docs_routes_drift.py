@@ -595,9 +595,14 @@ def test_ia_counts_match_architecture():
         # ARCHITECTURE.md §4.2 update is the coordinator's consolidation.
         # NOTE (Phase 10 P10-SLIDES, 2026-12-13): frontend_js_files
         # 151 -> 152 (create/slide_editor.js).
-        "settings_custom_sections": 34,  # P47-TELLING section
+        # SB-05 re-pin (2026-12-23): measured 35 on development-one
+        # (ARCHITECTURE.md §4.2 updated 34 -> 35 in the same commit).
+        "settings_custom_sections": 35,
         # P10-SHEET: +2 modules (spreadsheet.js, spreadsheet_core.js); P10-SLIDES +1; merged 151 -> 154.
-        "frontend_js_files": 197,  # FIX31-C: +1 lazy-split module (shared/mermaid_text.js); pin was 189 at base, tree measured 192
+        # SB-05 re-pin (2026-12-23): measured 199 on development-one
+        # (1 app.js + 3 core + 121 features + 67 shared + 7 vendor;
+        # ARCHITECTURE.md §4.3 updated in the same commit).
+        "frontend_js_files": 199,
     }
     for key, want in expected.items():
         assert numbers[key] == want, (
@@ -620,10 +625,14 @@ def test_current_shape_pointers_match_measured_tree():
     # 181 entries, gzip walk first-load 426,415 B gz). The
     # Phase 50 (686/(680)/454,510 B) numbers remain as dated
     # history.
-    # After-round-50 README rewrite: current-state pointers only.
+    # Short human README (2026-12-22) + canonical freeze
+    # (2026-12-23): current-state pointers only. The old
+    # passed-equivalent / first-load figures live in
+    # CURRENT_STATE.md with date/HEAD, not in the README.
     for needle in ("729 Implemented / 4 Partially",
                    "round 50 is complete",
-                   "11,542 passed-equivalent", "453,082 B",
+                   "development-one",
+                   "docs/planning/CURRENT_STATE.md",
                    "desktop\\build-desktop.bat"):
         assert needle in readme, f"README current shape missing {needle!r}"
     assert "Latest milestone (fix-and-perfect round 7 FINAL," in arch  # FIX7 seam
@@ -632,8 +641,8 @@ def test_current_shape_pointers_match_measured_tree():
     # Beginner cold-open truth (WB-STARTUP): browser auto-opens, one
     # hard refresh after a pull, QR states named; QR pairing works
     # on a real phone (2026-12-16), mobile-quality retest pending.
-    for needle in ("your browser opens by itself", "Ctrl+Shift+R",
-                   "Link your phone", "one\n  restart needed",
+    for needle in ("Your browser opens by itself", "Ctrl+Shift+R",
+                   "Link your phone", "means one\nrestart needed",
                    "QR pairing itself works on a real phone",
                    "mobile-quality retest is still pending"):
         assert needle in readme, f"README Windows steps missing {needle!r}"
@@ -658,9 +667,9 @@ def test_current_shape_pointers_match_measured_tree():
     assert "693 test files (687 top-level" in runbook
     assert "679 test files (673 top-level" not in runbook
     assert "616 test files (610 top-level" not in runbook
-    ui = _doc("docs/UI_SIMPLIFICATION.md")
-    assert "9,219 passed-equivalent" in ui
-    assert "(Phase 51 close)" in ui
+    # SB-05: docs/UI_SIMPLIFICATION.md was deleted in the clean
+    # development-one tree (do not re-add deleted docs); its
+    # Phase-51-close pointer pin is retired with the file.
     design = _doc("DESIGN.md")
     assert "UI rounds 17–44" in design
     notices = _doc("THIRD_PARTY_NOTICES.md")
@@ -679,8 +688,9 @@ def test_current_shape_pointers_match_measured_tree():
     # phase behind), plus the owner-facing GitHub truth: snapshot pushes
     # compress history (fewer GitHub commits, same code) and the
     # GitHub permission is Ask/Deny only — never advise Allow.
-    for rel in ("docs/AUDIT_2026-10-26.md", "docs/STUDIO_AUDIT.md",
-                "docs/REPO_COVERAGE.md"):
+    # SB-05: the two dated audit docs were deleted in the clean
+    # tree; REPO_COVERAGE is the surviving pointer.
+    for rel in ("docs/REPO_COVERAGE.md",):
         assert "Phase 51 complete" in _doc(rel), rel
     assert "Phase 3–51 + verification" in _doc("docs/REPO_COVERAGE.md")
     docs_design = _doc("docs/DESIGN.md")
@@ -691,9 +701,12 @@ def test_current_shape_pointers_match_measured_tree():
     register = _doc("docs/planning/ADAPTED_CODE_REGISTER.md")
     assert "remaining Phase 18–51 batches" in register
     assert "Phase 51 complete" in _doc("THIRD_PARTY_CREDITS.md")
-    for text in (readme, runbook):
-        assert "only **Ask** and **Deny**" in text
-        assert "snapshot" in text.lower()
+    # SB-05: the short README no longer carries push mechanics;
+    # the runbook keeps the Ask/Deny + snapshot truth, and
+    # CURRENT_STATE carries the no-push/no-ZIP gate.
+    assert "only **Ask** and **Deny**" in runbook
+    assert "snapshot" in runbook.lower()
+    assert "No push and no ZIP" in _doc("docs/planning/CURRENT_STATE.md")
     assert "there is no Allow option" in runbook
     assert "do not look for a Write → Allow setting" in runbook
     # P35-DOCS: Phase 34 consolidation mixups must not return —
