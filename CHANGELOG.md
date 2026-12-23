@@ -1,5 +1,23 @@
 # Sangam changelog
 
+- Merge lane 6: SB-03 + SB-07 merged into development-one
+  (owner approved finishing both; SAFE-0 Batches 1+2 now
+  complete). Paired-phone refusals are one effect-based table
+  including skill/MCP/OpenAPI/artifact-binding doors; route
+  pin 1359; settings-defaults audit 182 keys/60 verdicts
+  clean; first load re-measured 454,969 B gz of 455,000
+  (31 B headroom), exact pins re-pinned. Post-merge tests
+  (isolated, unique workspace scratch): SB-01…SB-09 102
+  accounted passed after one audit seam fix; Packet0/
+  preowner/honest-riders/doc/route/first-load pins 58
+  accounted after one stale-pin fix; neighbours 284
+  accounted with only the 5 known pre-existing failures
+  (batch4 notebook, fix5 redaction, p1 marker, batch5
+  tool-budget, skills node message), each rerun. Per-slice
+  residuals remain listed in CURRENT_STATE.md.
+  PRE-OWNER-GATE has not run — it runs next on this exact
+  candidate. No push, no ZIP.
+
 - SB-07 (SAFE-0 Batch 2, MCP/OpenAPI/skill untrusted definitions):
   per-agent MCP tools/call now evaluates the agent's approval
   policy per call (destructive tools ask every time, read-only

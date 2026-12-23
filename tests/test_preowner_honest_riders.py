@@ -275,8 +275,10 @@ def test_first_load_within_budget():
                     for p in files)
     # Base b9f070a2d measured 454,823 (177 headroom); the watchdog
     # is paid for by label/comment trims, lazy files carry the rest.
+    # Merge lane 6 (SB-03 settings CAS store + SB-07 tools preview
+    # wiring, both eager) re-measured 454,969 (31 B headroom).
     assert source_gz <= 455_000, source_gz
-    assert source_gz <= 454_823, source_gz
+    assert source_gz == 454_969, source_gz
 
 
 def test_docs_record_riders():

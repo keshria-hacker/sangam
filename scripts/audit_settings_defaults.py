@@ -96,15 +96,19 @@ PINNED: dict[str, tuple[object, str]] = {
                           "local, from the owner's own chats, and "
                           "is the memory feature's core promise; "
                           "paired-device/PAT cannot change it"),
-    "memoryReviewBeforeUse": (False, "on-rationale: extracted "
-                              "memory is visible/editable in "
-                              "Memory; review gate is opt-in"),
+    "memoryReviewBeforeUse": (True, "on-rationale: SB-06 "
+                              "review-before-use default; extracted "
+                              "memory waits for owner approval, "
+                              "explicit stored False opts out"),
     "newChatUsesSavedMemory": (True, "on-rationale: owner's own "
                                "saved memory in owner's chats"),
     # External traffic.
     "webSearchEnabled": (True, "on-rationale: search runs only "
                          "when a chat asks for it, like every "
                          "major assistant; owner can switch off"),
+    "autoWebSearchEnabled": (False, "off: SB-08 auto-search is "
+                             "opt-in; recency words alone never "
+                             "send a query"),
     "webSearchProvider": ("auto", "bounded"),
     "webSearchMaxResults": (5, "bounded"),
     "voiceEngineBaseUrl": ("", "empty: no traffic repointing"),

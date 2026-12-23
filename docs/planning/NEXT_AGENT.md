@@ -118,7 +118,8 @@ defects; owner retest is the real proof.
    shown-once PAT/TOTP/recovery; SW shell-version handshake +
    versioned cache + reload banner on mismatch; inline boot
    watchdog (plain error + Reload, never white hang). First
-   load 454,681 B gz (319 headroom). Do not re-fix; owner phone
+   load on the merge-lane-6 tree 454,969 B gz (31 B headroom).
+   Do not re-fix; owner phone
    copy proof + real update-cycle handshake check remain.
 2. TRUST-KERNEL-1, beginner joins / Hindi floor, full backup,
    automation trust. (Registry recount done 2026-12-23, see

@@ -1,11 +1,11 @@
 # Sangam — current state (single source of truth)
 
 Updated 2026-12-23 (canonical freeze + Packet0 lanes + SAFE-0
-SB-01/02/04/05/06/08/09 slices serially merged into
-development-one; PRE-OWNER-GATE preparation landed (gate
-not run) and Lane V honest-riders merged (merge lane 5);
-SB-03 and SB-07 blocked awaiting owner yes;
-no push/ZIP). Update this file in the
+SB-01…SB-09 slices serially merged into development-one —
+Batches 1+2 complete with SB-03/SB-07 in merge lane 6;
+PRE-OWNER-GATE preparation landed (gate not run, runs next
+on the exact candidate) and Lane V honest-riders merged
+(merge lane 5); no push/ZIP). Update this file in the
 same commit as any state change; every other document links here
 instead of copying batch history.
 
@@ -97,13 +97,13 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   parked; no harm/evasion/safety-stripping; weights not bundled.
 - **Version:** 1.0.0.
 - **First load (measured 2026-12-23 on the merged tree,
-  merge lane 5 / Lane V honest-riders):** 454,681 B gz against the 455,000 B gz budget
-  (319 B headroom; merge lane 3 measured 454,823), by the repo
+  merge lane 6 / SB-03+SB-07):** 454,969 B gz against the 455,000 B gz budget
+  (31 B headroom; merge lane 5 measured 454,681), by the repo
   gzip-walk method (`_first_load()` in
   `tests/test_fix43_speed.py`: eager import graph from
   `js/app.js` plus index/CSS/font/vendor/manifest, each file
   gzip-9, mtime 0; 43 files).
-- **Test files (measured 2026-12-23, merged tree):** 1,621 tracked
+- **Test files (measured 2026-12-23, merged tree):** 1,623 tracked
   `tests/test_*.py` files (`git ls-files 'tests/test_*.py'`).
 
 - **Owner-confirmed:** desktop app + chat working 2026-12-20;
@@ -293,17 +293,15 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   individual memories via list/search (bulk export closed);
   glossary/account/chat owner instructions remain system by
   design; standing answers not injected in chat.
-- **SAFE-0 remaining.** Batch 1 is complete with SB-03 merged
-  (paired-device full scope reduction, settings PUT explicit
-  stale-value CAS, dangerous-capability default audit — SB-03
-  bullet below).
-  Batch 2: memory scope done in SB-06 (above); egress
-  inventory + share widening landed in SB-08 (below); sandbox
-  honesty landed in SB-09 (below). Batch 2 remainder is the
-  SB-07 lane only — MCP/OpenAPI/skill untrusted definitions —
-  blocked awaiting owner yes; do not merge/touch it without
-  that yes. Per-slice residuals are recorded in the SB-06,
-  SB-08 and SB-09 bullets.
+- **SAFE-0 complete (Batches 1+2).** Batch 1: SB-01 kernel,
+  SB-02 workflow execution, SB-03 paired-device/settings/
+  defaults (below), SB-04 data-home/restore, SB-05 blind
+  approval. Batch 2: SB-06 memory scope (above), SB-07
+  MCP/OpenAPI/skill untrusted definitions (below), SB-08
+  egress/share, SB-09 sandbox honesty. Merge lane 6 landed
+  the last two (SB-03, SB-07) after owner approval.
+  Per-slice residuals are recorded in each SB-01…SB-09
+  bullet and stay open where stated; PRE-OWNER-GATE is next.
 - **SB-03 slice landed (2026-12-23, branch
   `step0/sb03-device-settings`, owner-approved; no push/ZIP).**
   Paired-device full scope reduction: effect-based plain 403s
@@ -322,8 +320,10 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   stored, omission keeps the legacy save plus omission-carry;
   frontend store sends its base revision and surfaces conflicts
   plainly. Dangerous-capability default audit:
-  `scripts/audit_settings_defaults.py` lists all 181 settings
-  keys, 59 pinned verdicts, unclassified dangerous-looking keys
+  `scripts/audit_settings_defaults.py` lists all settings
+  keys (181 on the lane, 182 merged with SB-08's
+  `autoWebSearchEnabled`; 59 pinned verdicts on the lane, 60
+  merged), unclassified dangerous-looking keys
   fail; one flip — `requireApproval` default now includes
   `mcp_write` (backend + both frontend schema copies). Tests:
   `tests/test_sb03_device_settings.py` 4 passed; adjacent suites
@@ -623,13 +623,13 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   execCommand outside it); first-load exact pins 6 passed.
   Merged first load re-measured 454,681 B gz (43 files);
   merged test files 1,621.
-- **Next step.** SAFE-0 remainder is SB-03 (Batch 1) and
-  SB-07 (Batch 2), both blocked awaiting owner yes and
-  untouched by merge lanes 4/5. PRE-OWNER-GATE preparation has
-  landed (checklist + numbers-only harness above); the gate
-  itself has **not** run and runs only after SB-03/SB-07
-  yes + merges + full suite on the exact candidate, then
-  owner Windows proof. No delivery or
+- **Next step.** SAFE-0 Batches 1+2 are complete (SB-03 and
+  SB-07 merged in merge lane 6, below). PRE-OWNER-GATE
+  preparation has landed (checklist + numbers-only harness
+  above); the gate itself has **not** run and runs next on
+  the exact merge-lane-6 candidate with the full suite, then
+  owner Windows proof. No delivery or perfect claim before
+  full testing plus owner Windows/phone retest.
 - **SB-07 slice (2026-12-23, branch `step0/sb07-untrusted-defs`
   from `bd7a10ca5`, owner-approved 20:38 IST, no push/ZIP).**
   SAFE-0 Batch 2 MCP/OpenAPI/skill untrusted definitions.
@@ -683,8 +683,51 @@ recount blocks only number-quoting, now quotable with date/HEAD.
   SB-08's share shells (1358). With SB-03 also merged (merge
   lane 6), SAFE-0 Batches 1+2 are complete; per-slice
   residuals stay listed in each SB bullet.
-  perfect claim before full testing plus owner Windows/phone
-  retest.
+- **Serial merge lane 6 (2026-12-23).** SB-03
+  (`69cf4c995`) → SB-07 (`f7dd4fa5c`) merged `--no-ff` into
+  `development-one` from base `6b3ae5d8e` (merge commits
+  `f44957e64`, `ffddc9ed2`; owner approved finishing both; no
+  push/ZIP). SAFE-0 Batches 1+2 are now complete. Conflicts
+  resolved keeping all evidence: SB-03 `paired_device_refusal`
+  table is the paired-scope law and SB-07's skill/MCP/OpenAPI/
+  artifact-binding refusals were translated into it
+  (`/api/v1` normalised); SB-02 workflow-send functions kept;
+  route pin merged 1358 + 1 = 1359 (SB-08 share shells +
+  SB-07 OpenAPI preview, ARCHITECTURE row kept). Seam fixes
+  only: settings-defaults audit verdicts for SB-06
+  `memoryReviewBeforeUse=True` and SB-08
+  `autoWebSearchEnabled=False` (182 keys, 60 verdicts, clean);
+  first-load exact pins re-measured/re-pinned 454,969 B gz of
+  455,000 (31 B headroom, 43 files; test files 1,623).
+  Post-merge tests (isolated runner, unique workspace
+  scratch): SB-01…SB-09 101 passed + 1 audit seam failure,
+  fixed and rerun passed in the docs batch (102 accounted);
+  Packet0 recount/feasibility/first-open + registry +
+  preowner + honest-riders + docs/route pins + first-load
+  pins 57 passed + 1 stale honest-riders first-load pin,
+  fixed and rerun passed; permission/workflow/memory/share/
+  security/skills/MCP/OpenAPI/settings neighbours 284
+  accounted (interrupted run 257 passed + 6 failed at
+  263/284 under parallel-suite load/runtime restart, tail
+  settings/fix18/MCP + fixed pin rerun 22 passed) with the
+  only failures the 5 known pre-existing ones, each rerun
+  and still failing exactly as recorded at their bases
+  (batch4 notebook context-mode, fix5 http-error redaction,
+  p1 no-email/payment marker, batch5 tool-budget, skills
+  workflow-node type message). Remaining residuals stay as
+  listed per slice: SB-04 data-home merge rule (owner
+  decision), whole-folder-move quarantine, guided restore
+  UI, uploads on adoption, process-local turn claim; SB-05
+  design preview inline-only guard; SB-06 stored review
+  opt-out, read-PAT memory paging; SB-08 crawl subresource
+  rebinding window, voice-ask not approval-gated; SB-09
+  Docker network not cut, Windows group-kill unproven,
+  hooks/skill/crew env handling, `.gitattributes` filter on
+  ask-tier commit; SB-07 legacy MCP approvals must be
+  re-approved (fail-closed); Lane V owner phone copy proof +
+  real SW update-cycle check. PRE-OWNER-GATE has not run;
+  it runs next on this exact candidate, then owner Windows
+  proof. No perfect claim.
 - **Read next:** `AGENTS.md` (flow/rules), `HANDOVER.md`,
   `NEXT_AGENT.md`, `STEP0_TK1_DEFINITIONS.md`,
   `REQUIREMENT_REGISTRY.md`, `ARCHITECTURE.md`, `DESIGN.md`, `requirements/README.md`,
