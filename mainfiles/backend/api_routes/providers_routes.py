@@ -32,7 +32,7 @@ from ..schemas import (
     ProviderStatus,
     RefreshModelsOut,
 )
-from .common import logger, router
+from .common import account_allows_web_search, logger, router
 
 
 def _role_default_out(row: ProviderRoleDefault) -> dict:
@@ -618,6 +618,12 @@ async def get_websearch(
         raise HTTPException(
             status_code=422,
             detail="Search text is too long (500 max)")
+    # SB-08: the account opt-out wins even on this explicit route.
+    if not await account_allows_web_search(db, current_user.id):
+        raise HTTPException(
+            status_code=403,
+            detail="Web search is turned off in Settings "
+                   "(Research → Web search), so nothing was sent out.")
     if not 1 <= max_results <= 20:
         raise HTTPException(
             status_code=422, detail="max_results must be 1-20")

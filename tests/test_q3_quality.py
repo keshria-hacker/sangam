@@ -402,7 +402,7 @@ def test_notebooks_and_agents_lazy(monkeypatch):
         "notebooks_routes"]
     assert lazy_routes.modules_for_path("/api/agents") == ["agents_routes"]
     # The public link-shared card loads its module before routing.
-    assert lazy_routes.modules_for_path("/api/agents/shared/tok") == [
+    assert lazy_routes.modules_for_path("/api/agents/shared") == [
         "agents_routes"]
     for core in ("/api/chats",):  # P36: media-jobs lazy
         assert lazy_routes.modules_for_path(core) == [], core

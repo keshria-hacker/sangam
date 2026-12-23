@@ -64,10 +64,15 @@ def test_detector_names_the_trigger():
 
 
 def test_decide_auto_search_gating():
-    # Detector-positive, nothing else set: auto-search.
-    detected, reason = decide_auto_search("What happened in the news today?")
+    # SB-08: recency alone is not consent; opt-in makes it search.
+    assert decide_auto_search(
+        "What happened in the news today?") == (False, "")
+    detected, reason = decide_auto_search(
+        "What happened in the news today?", auto_consent=True)
     assert detected is True
     assert reason
+    # Explicit search request is its own consent.
+    assert decide_auto_search("Search for news")[0] is True
     # Detector-negative: no auto-search.
     assert decide_auto_search("Explain photosynthesis") == (False, "")
     # Manual request: the manual path owns the turn, auto stays off.

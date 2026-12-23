@@ -344,6 +344,8 @@ export const SETTINGS_SCHEMA = [
   // ---- Research ----
   { key: 'webSearchEnabled', label: 'Web search', description: 'Allow current web results to be added to research and chat responses.', type: 'boolean',
     default: true, category: 'research' },
+  { key: 'autoWebSearchEnabled', label: 'Automatic web search', description: 'When a message mentions today, latest or weather, Sangam may search the web on its own with a shortened query. Off by default: asking to search, or turning search on for a reply, always works when Web search is on.', type: 'boolean',
+    default: false, category: 'research' },
   { key: 'webSearchProvider', label: "Web search provider", description: "Which service answers web searches. Automatic uses the configured provider, else DuckDuckGo (no key needed).", type: 'select', options: [{ v: 'auto', l: "Automatic" }, { v: 'duckduckgo', l: "DuckDuckGo (no key)" }, { v: 'tavily', l: "Tavily" }, { v: 'brave', l: "Brave" }, { v: 'searxng', l: "SearXNG (self-hosted)" }], default: 'auto', category: 'research' },
   { key: 'webSearchMaxResults', label: 'Results per search', description: 'Maximum number of sources to use for a web search.', type: 'number',
     default: 5, min: 1, max: 10, category: 'research' },

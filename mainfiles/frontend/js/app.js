@@ -598,10 +598,7 @@ export async function startApplication() {
         await openDefaultChatConversation(reopenChat);
       } else await chatStartNewChat({ preserveDraft: true });
     }
-    // P8-CHAT-1 URL params: ?chat=<id> opens a chat, ?model=<id>
-    // selects a model, ?prompt=<text> prefills the composer (sent only
-    // with explicit &send=1). Params are stripped after consuming so a
-    // reload never re-sends. (?q= search entry is unchanged.)
+    // SB-08: ?prompt= only prefills; &send=1 never auto-sends.
     try {
       const params = new URLSearchParams(window.location.search);
       const urlChat = params.get('chat');
@@ -620,11 +617,13 @@ export async function startApplication() {
           else showToast({ type: 'info', title: 'That model is not available', message: urlModel });
         }
         if (urlPrompt && elements.messageInput) {
-          elements.messageInput.value = urlPrompt.slice(0, 32000);
-          elements.messageInput.dispatchEvent(new Event('input', { bubbles: true }));
-          autoResizeTextarea();
+          if (!elements.messageInput.value.trim()) {
+            elements.messageInput.value = urlPrompt.slice(0, 32000);
+            elements.messageInput.dispatchEvent(new Event('input', { bubbles: true }));
+            autoResizeTextarea();
+          }
           elements.messageInput.focus();
-          if (params.get('send') === '1') void handleSend();
+          showToast({ type: 'info', title: 'Link filled this in', message: 'Nothing was sent. Check it, then press Send yourself.' });
         }
       }
     } catch { /* URL params are best-effort */ }

@@ -62,7 +62,7 @@ def test_floor_classification():
     assert classify_tool_effect("email_create_draft") is None
     assert classify_tool_effect("mcp_delete_record") == "delete"
     assert classify_tool_effect("connector_send_message") == "send"
-    assert classify_tool_effect("web_search") is None
+    assert classify_tool_effect("web_search") == "send"  # SB-08 egress
     assert classify_tool_effect(None) == "send"  # fail closed
 
 
@@ -81,8 +81,9 @@ def test_never_always_floor_beats_blanket_policies():
     # Non-floor tools keep their old blanket behaviour.
     assert DEFAULT_POLICY.evaluate(
         "create_note", {}, stored_choice="allow_always").decision == "allow"
+    # SB-08: web egress joined the floor (send).
     assert DEFAULT_POLICY.evaluate(
-        "web_search", {}, approval_policy="automatic").decision == "allow"
+        "web_search", {}, approval_policy="automatic").decision == "ask"
     # Deny still wins over the floor.
     assert DEFAULT_POLICY.evaluate(
         "delete_note", {}, stored_choice="deny_always").decision == "deny"

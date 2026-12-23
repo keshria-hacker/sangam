@@ -18,6 +18,14 @@ not relaunch the browser per round.
 A machine with no Chromium gets ``BrowserUnavailableError`` — the route
 turns that into a 503 with a clear message, never a 500 and never a
 faked report.
+
+SB-08 egress: artifact HTML is untrusted. The render session aborts
+every network request (http/https/ws/wss/file/ftp — anything that is
+not an inline ``data:``/``blob:``/``about:`` resource), blocks
+service workers and downloads, so a render check can never fetch a
+private address, phone home, or exfiltrate through a subresource.
+External assets simply render as failed loads, which the checker
+already reports honestly (EMPTY-VISUAL / fallback rules).
 """
 from __future__ import annotations
 
@@ -29,6 +37,18 @@ from .render_check import WIDTHS, check_render
 
 _SNAPSHOT_JS_PATH = Path(__file__).with_name("render_snapshot.js")
 _SETTLE_MS = 400
+
+
+_INLINE_SCHEMES = ("data:", "blob:", "about:")
+
+
+def _block_network_request(route) -> None:
+    """Playwright route handler: continue inline, abort the rest."""
+    url = (route.request.url or "").lower()
+    if url.startswith(_INLINE_SCHEMES):
+        route.continue_()
+    else:
+        route.abort("blockedbyclient")
 
 
 class BrowserUnavailableError(RuntimeError):
@@ -71,7 +91,13 @@ class BrowserRenderSession:
         try:
             self._playwright = sync_playwright().start()
             self._browser = self._playwright.chromium.launch()
-            self._page = self._browser.new_page()
+            context = self._browser.new_context(
+                service_workers="block", accept_downloads=False)
+            self._page = context.new_page()
+            # SB-08: no egress from untrusted artifact HTML. Only
+            # inline resources may load; every network/file request
+            # is aborted before it leaves the browser.
+            self._page.route("**/*", _block_network_request)
         except Exception as exc:
             self.close()
             raise BrowserUnavailableError(

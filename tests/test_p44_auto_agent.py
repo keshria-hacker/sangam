@@ -207,7 +207,7 @@ def test_agent_diary_and_share_rotate_exactly_once(tmp_path, monkeypatch):
     again = client.post(f"/api/agents/{aid}/share", headers=h,
                         json={"visibility": "link", "rotate": False})
     assert again.json()["share_path"] is None
-    card = client.get(shown_path)
+    card = client.post("/api/agents/shared", content=shown_path.split("#")[1])
     assert card.status_code == 200, card.text
 
 

@@ -42,5 +42,10 @@ class QuickNote(Base):
     pinned: Mapped[bool] = mapped_column(Boolean, default=False)
     share_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     share_expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # SB-08: the shared page serves this snapshot taken at share
+    # time, never the live note — later edits stay private until
+    # the owner shares again.
+    share_snapshot_title: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    share_snapshot_body: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)

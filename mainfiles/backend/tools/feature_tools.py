@@ -1503,6 +1503,15 @@ async def extract_web_page_handler(url: str) -> dict[str, Any]:
     owner_id = _owner()
     if not owner_id:
         return {"error": _OWNER_ERROR}
+    # SB-08: the account web-search opt-out covers page fetching
+    # too — a model-chosen URL must not leave the machine when the
+    # owner turned web access off.
+    from ..api_routes.common import account_allows_web_search
+
+    async with AsyncSessionLocal() as db:
+        if not await account_allows_web_search(db, owner_id):
+            return {"error": "Web search is turned off in Settings "
+                    "(Research → Web search), so nothing was sent out."}
     if not (url or "").strip():
         return {"error": "url is required"}
     from ..web_extract import ExtractError, extract_url
@@ -1562,8 +1571,8 @@ extract_web_page_tool = ToolDefinition(
                 "description": "The public http(s) page address to read"}},
         "required": ["url"], "additionalProperties": False},
     handler=extract_web_page_handler, capabilities=["web_read"],
-    category="general", safety_level="safe", read_only=True,
-    requires_confirmation=False)
+    category="general", safety_level="caution", read_only=True,
+    requires_confirmation=True)
 
 
 async def publish_artifact_handler(artifact_id: str,

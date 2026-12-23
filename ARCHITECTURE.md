@@ -385,7 +385,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `ledger_routes.py` | New-idea ledgers (Phase 7 P7-18): proof ledger + audit export, egress catalogue/events/preflight, calibrated abstention, self-improvement proposals (`/ledgers/*`) |
 | `conn2_routes.py` | Connector remainder (Phase 8 P8-CONN-2): local dictionary/thesaurus/tag/entity (`/writing/dictionary`, `/writing/wordlist`, `/writing/tag`, `/knowledge/entities/classify`), prediction-report scaffold (`/research/prediction-report`), URL seeder (`/knowledge/seed`), unified media history (`/media-history`), artifact → MCP live-data bindings (`/artifacts/{id}/mcp*`, owner-bound tools only) |
 | `declarative_ext_routes.py` | Declarative actions & filters (Phase 8 P8-EXT-1): owner message actions + inlet redact filters + valves (`GET/PUT /ext/actions-filters`, session-only writes), filter preview (`POST /ext/filters/preview`) |
-| `deferred_routes.py` | Deferred gaps (Phase 8 P8-GAP-2): quick notes + share-note + activity feed (`/quick-notes*`, `/activity`, public `/notes/shared/{token}`), CalDAV accounts/sync (`/caldav/accounts*`), opt-in telemetry export (`/telemetry/*`); external sends recorded in the egress ledger, secrets write-only |
+| `deferred_routes.py` | Deferred gaps (Phase 8 P8-GAP-2): quick notes + share-note + activity feed (`/quick-notes*`, `/activity`, public `/notes/shared` fragment+POST (SB-08)), CalDAV accounts/sync (`/caldav/accounts*`), opt-in telemetry export (`/telemetry/*`); external sends recorded in the egress ledger, secrets write-only |
 | `eval_depth_routes.py` | Eval/model depth (Phase 8 P8-EVAL-2): temperature fitting (`/eval-suites/{id}/temperature-fit`), per-skill CI gate, corpus import, visual-vs-text fixture benchmark, preview-template gallery, trained-model/LoRA registry (`/eval-depth/*`); no training or live benchmark claims |
 | `eval_suites_routes.py` | Eval suites (Phase 8 P8-EVAL-1): suites/cases/runs/judges/gates/calibration/proposals (`/eval-suites/*`), owner-scoped; model calls only on an approved suite with an explicit run request; P36 run/evaluate/draft exactly-once intent claim + global budget reservation (judge calls count toward the run cap), per-proposal evaluate mutex, conditional proposal transitions, stored replies secret-scrubbed |
 | `life_routes.py` | Private life data (Phase 8 P8-LIFE-1): owner-scoped manual records — reminders/money/shopping/places/health (`/life/entries*`), deterministic summary + JSON export (`/life/summary`, `/life/export`), due-reminder notifications, safe calculator + unit converter (`/life/calculate`, `/life/convert`); no connected accounts or purchases |
@@ -1600,7 +1600,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | DELETE | `/api/quick-notes/{note_id}` | Yes | Delete own quick note (Phase 8 P8-GAP-2) |
 | POST | `/api/quick-notes/{note_id}/share` | Yes | Create hashed-token read-only share link, 1–90d expiry (Phase 8 P8-GAP-2) |
 | DELETE | `/api/quick-notes/{note_id}/share` | Yes | Revoke quick-note share link (Phase 8 P8-GAP-2) |
-| GET | `/api/notes/shared/{token}` | No | Public escaped read-only shared quick-note page, hashed token, expiry/revoke (Phase 8 P8-GAP-2) |
+| GET | `/api/notes/shared` | No | Shared-note shell; token in fragment, never URL path (SB-08) |
+| POST | `/api/notes/shared` | No | Snapshot note for fragment token in body, expiry/revoke (SB-08) |
 | GET | `/api/activity` | Yes | Own activity feed: chats/notes/calendar/egress metadata only (Phase 8 P8-GAP-2) |
 | GET | `/api/caldav/accounts` | Yes | CalDAV accounts (password write-only, never returned) (Phase 8 P8-GAP-2) |
 | POST | `/api/caldav/accounts` | Yes | Add CalDAV collection, Fernet-encrypted password, SSRF guard (Phase 8 P8-GAP-2) |
@@ -1766,7 +1767,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/artifacts/import-sheet` | Yes | Import a CSV/Excel file as an owner-scoped spreadsheet — formulas, formats, widths, all sheets (Phase 10 P10-SHEET) |
 | POST | `/api/artifacts/{artifact_id}/export` | Yes | Export document/sheet/slides locally (PDF/Word/Excel/PowerPoint/HTML/MD/TXT/CSV), unsaved draft too; drag-editor decks export positioned PowerPoint/PDF with speaker notes (Phase 9 P9-EXIST, Phase 10 P10-SLIDES); Word export can mark tracked changes (real w:ins/w:del) against a saved revision (P15-OFFICE) |
 | POST | `/api/connectors/{name}/import` | Yes | Cloud-picker import to Knowledge (Phase 8 P8-CONN-2) |
-| GET | `/api/agents/shared/{token}` | Yes | Shared agent card (sanitised) (Phase 8 P8-AGENT-2) |
+| GET | `/api/agents/shared` | No | Shared-agent shell; token in fragment (SB-08) |
+| POST | `/api/agents/shared` | No | Sanitised agent card for token in body, expiry/revoke (SB-08) |
 | GET | `/api/agents/skill-graph` | Yes | Skill graph (Phase 8 P8-AGENT-2) |
 | GET | `/api/agents/registry-freshness` | Yes | Local registry freshness (Phase 8 P8-AGENT-2) |
 | POST | `/api/agents/registry-freshness/refresh` | Yes | Reload local registry (Phase 8 P8-AGENT-2) |

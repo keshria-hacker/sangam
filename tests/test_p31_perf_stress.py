@@ -43,7 +43,7 @@ PUBLIC_PATHS = {
     "distribution_routes": {"/public/page", "/public/embed.js",
                             "/public/embed/{widget_id}/chat"},
     "polish_routes": {"/opensearch.xml", "/opensearch-suggest"},
-    "deferred_routes": {"/notes/shared/{token}"},
+    "deferred_routes": {"/notes/shared"},  # SB-08
     "run_guardrails_routes": {"/run-triggers/{trigger_id}/webhook"},
     "workflows_routes": {"/workflows/{workflow_id}/webhook"},
 }
@@ -192,7 +192,7 @@ def test_openapi_and_tables_unchanged():
     assert len(spec["paths"]) == 2376  # P51B86-G re-pin: eager 55->33 moved lazy, +2 paths; 0 dup/shadow probed
     for path in ("/api/workflows", "/api/public/embed.js",
                  "/api/opensearch.xml", "/api/quick-notes",
-                 "/api/run-budgets", "/api/notes/shared/{token}",
+                 "/api/run-budgets", "/api/notes/shared",
                  "/api/workflows/{workflow_id}/webhook"):
         assert path in spec["paths"], path
     assert len(Base.metadata.tables) == 188  # P32: +run_idempotency_claims

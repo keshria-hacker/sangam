@@ -1,5 +1,20 @@
 # Sangam changelog
 
+- SB-08 (SAFE-0 Batch 2 egress + share): render-check browser
+  blocks all network from artifact HTML; crawl validates
+  external discovered URLs and browser-crawls pinned with
+  private-request guard after SSRF+robots; web_search and
+  extract_web_page are confirmed egress (never-Always send,
+  exact query/URL approval) and honour the web-search opt-out
+  everywhere; recency-only auto-search needs the new
+  autoWebSearchEnabled opt-in and non-manual queries are
+  minimised; untrusted fence is nonce-bound/unescapable and
+  tool results are fenced for the model; ?prompt&send=1 never
+  auto-sends and ?q= waits for Search; agent/note share tokens
+  move to link fragment + POST (old path links dead), shared
+  notes serve a share-time snapshot, agent links expire
+  (30 days default) and revoke/restore clear share state.
+  No push, no ZIP.
 - SB-02 (SAFE-0 Batch 1 remainder): workflow send execution-time
   approval + disabled-means-disabled. The owner's arming
   acknowledgement is persisted (`workflows.effect_ack_hash`) and

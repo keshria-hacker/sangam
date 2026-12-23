@@ -131,6 +131,7 @@ SETTINGS_TABLE: dict[str, dict] = {
     "memoryAutoExtract": {"type": "boolean", "default": True},
     "memoryReviewBeforeUse": {"type": "boolean", "default": False},
     "webSearchEnabled": {"type": "boolean", "default": True},
+    "autoWebSearchEnabled": {"type": "boolean", "default": False},
     "webSearchMaxResults": {"type": "number", "default": 5, "min": 1, "max": 10},
     # P3-27: pixel RAG — read thin pages as screenshot tiles (off by default).
     "pixelRagEnabled": {"type": "boolean", "default": False},

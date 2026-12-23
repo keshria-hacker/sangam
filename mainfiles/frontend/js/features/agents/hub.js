@@ -1115,7 +1115,7 @@ async function loadMine(bodyEl) {
         const ok = await showConfirmDialog({
           title: turningOn ? `Share "${agent.name}" by link?` : `Stop sharing "${agent.name}"?`,
           message: turningOn
-            ? 'Anyone with the link sees a read-only card (name, description, avatar, suggested tasks). Your instructions, tools and skills stay private.'
+            ? 'Anyone with the link sees a read-only card (name, description, avatar, suggested tasks) for 30 days. Your instructions, tools and skills stay private. Turning sharing off kills the link at once.'
             : 'The link stops working immediately.',
           confirmLabel: turningOn ? 'Share by link' : 'Stop sharing',
           danger: !turningOn,
@@ -1133,7 +1133,7 @@ async function loadMine(bodyEl) {
             const link = `${window.location.origin}${data.share_path}`;
             try {
               await navigator.clipboard.writeText(link);
-              showToast({ type: 'success', title: 'Share link copied' });
+              showToast({ type: 'success', title: 'Share link copied', message: 'It works for 30 days, or until you turn sharing off.' });
             } catch {
               showToast({ type: 'error', title: 'Sharing is on, but the link could not be copied',
                 message: link });

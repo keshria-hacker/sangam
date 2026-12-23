@@ -63,6 +63,14 @@ _FLOOR_TOOLS: dict[str, str] = {
     "test_workflow_node": SPEND,
     # Send / arming a sender: creating or editing an automation or
     # workflow can plant send/spend steps the owner then arms.
+    # SB-08 egress: a model-chosen web query / page URL leaves the
+    # machine (and can carry private text read earlier in the run),
+    # so web tools are confirmed egress — exact query/URL shown,
+    # blanket allow_always/automatic never cover them. The owner's
+    # own manual search toggle in chat is separate consent and does
+    # not pass through the tool gate.
+    "web_search": SEND,
+    "extract_web_page": SEND,
     "create_automation": SEND,
     "create_workflow": SEND,
     "update_automation": SEND,

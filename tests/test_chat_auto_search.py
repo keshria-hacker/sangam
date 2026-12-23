@@ -158,9 +158,13 @@ async def _stream(auth_client, prompt, **extra):
 async def test_auto_search_runs_for_current_information(
     auth_client, stream_recorder, fixture_search,
 ):
-    """SG-0286/SG-0287: a news question with web_search unset searches
-    automatically, grounds the provider prompt in the fixture result,
-    and yields the web_search_auto event."""
+    """SG-0286/SG-0287 + SB-08 consent: a news question searches
+    automatically only after the owner opted in to automatic web
+    search; grounds the prompt and yields web_search_auto."""
+    resp = await auth_client.put(
+        "/api/user/settings",
+        json={"settings": {"autoWebSearchEnabled": True}})
+    assert resp.status_code == 200, resp.text
     text = await _stream(auth_client, "What happened in the news today?")
     assert fixture_search.await_count == 1
     assert "What happened in the news today?" in fixture_search.await_args.args[0]

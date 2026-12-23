@@ -414,6 +414,9 @@ async def _add_missing_columns(conn: Any) -> None:
                 "ALTER TABLE custom_agents ADD COLUMN share_visibility VARCHAR(16) NOT NULL DEFAULT 'private'",
             "share_token":
                 "ALTER TABLE custom_agents ADD COLUMN share_token VARCHAR(80)",
+            # SB-08: share expiry; NULL legacy links are dead.
+            "share_expires_at":
+                "ALTER TABLE custom_agents ADD COLUMN share_expires_at DATETIME",
         },
         "undo_journal": {
             "updated_at": "ALTER TABLE undo_journal ADD COLUMN updated_at DATETIME",
@@ -535,6 +538,13 @@ async def _add_missing_columns(conn: Any) -> None:
         "workflows": {
             "effect_ack_hash":
                 "ALTER TABLE workflows ADD COLUMN effect_ack_hash VARCHAR(64)",
+        },
+        # SB-08: shared-note snapshot columns.
+        "quick_notes": {
+            "share_snapshot_title":
+                "ALTER TABLE quick_notes ADD COLUMN share_snapshot_title VARCHAR(200)",
+            "share_snapshot_body":
+                "ALTER TABLE quick_notes ADD COLUMN share_snapshot_body TEXT",
         },
         "memory_relations": {
             "confidence":

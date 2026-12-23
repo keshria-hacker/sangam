@@ -152,7 +152,8 @@ def needs_current_info(message: str) -> tuple[bool, str]:
 
 
 def decide_auto_search(
-    message: str, *, manual_search: bool = False, has_audio_input: bool = False
+    message: str, *, manual_search: bool = False,
+    has_audio_input: bool = False, auto_consent: bool = False,
 ) -> tuple[bool, str]:
     """Should the chat route search the web automatically for this turn?
 
@@ -160,12 +161,61 @@ def decide_auto_search(
     (the manual path owns that turn) or when the turn carries audio
     input (the audio contract forbids web search on those turns — the
     route answers 422 for a manual request, and auto-search must not
-    silently do what the manual flag may not). Otherwise the detector
-    decides.
+    silently do what the manual flag may not).
+
+    SB-08 consent: an explicit search request in the message
+    ("search for…", "look up…") is the owner's own instruction to
+    send a query out, so it runs (subject to the account opt-out).
+    Recency/weather language alone is NOT consent to egress: it
+    runs only when the owner turned on auto web search
+    (``auto_consent``, default off).
     """
     if manual_search or has_audio_input:
         return False, ""
-    return needs_current_info(message)
+    detected, reason = needs_current_info(message)
+    if not detected:
+        return False, ""
+    if reason.startswith("explicit web-search request"):
+        return True, reason
+    if auto_consent:
+        return True, reason
+    return False, ""
 
 
-__all__ = ["decide_auto_search", "needs_current_info"]
+_QUERY_MAX_CHARS = 240
+_CODE_FENCE = re.compile(r"```.*?```|~~~.*?~~~", re.DOTALL)
+_URL = re.compile(r"https?://[^\s<>\")\]]+", re.IGNORECASE)
+_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_LONG_DIGITS = re.compile(r"\b\d[\d -]{6,}\d\b")
+_SECRET_SHAPE = re.compile(
+    r"\b(?:sk|pk|api|key|token|secret|password)[-_:= ]+\S+", re.IGNORECASE)
+_SEARCH_PREFIX = re.compile(
+    r"^\s*(?:please\s+)?(?:search(?:\s+the\s+web|\s+online)?\s+for|"
+    r"web\s+search|browse\s+the\s+web\s+for|find\s+information\s+"
+    r"(?:about|on)|look\s*up|google)\b[:\s]*", re.IGNORECASE)
+
+
+def minimise_search_query(message: str) -> str:
+    """The smallest query that still carries the search intent (SB-08).
+
+    Auto/explicit search used to send the owner's whole message —
+    pasted code, addresses, account numbers and all — to the search
+    provider. The minimised query drops code fences, URLs, email
+    addresses, long digit runs and secret-shaped assignments, strips
+    the "search for" instruction itself, collapses whitespace and
+    caps length. It never invents terms.
+    """
+    text = _CODE_FENCE.sub(" ", message or "")
+    text = _URL.sub(" ", text)
+    text = _EMAIL.sub(" ", text)
+    text = _SECRET_SHAPE.sub(" ", text)
+    text = _LONG_DIGITS.sub(" ", text)
+    text = " ".join(text.split())
+    text = _SEARCH_PREFIX.sub("", text).strip(" :")
+    if len(text) > _QUERY_MAX_CHARS:
+        text = text[:_QUERY_MAX_CHARS].rsplit(" ", 1)[0].strip()
+    return text
+
+
+__all__ = ["decide_auto_search", "minimise_search_query",
+           "needs_current_info"]
