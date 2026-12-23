@@ -1,0 +1,4502 @@
+{
+ "meta": {
+  "title": "Sangam 122 given entries same-rubric recount",
+  "date": "2026-12-23",
+  "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94",
+  "base_branch": "development-one",
+  "base_files": 3017,
+  "retired_figures": "Earlier 93/18 given-entry coverage figures stay retired; this recount replaces them only with the declared denominators, date and HEAD below.",
+  "denominators": {
+   "entries": 122,
+   "unique_projects": 117,
+   "nested_97_skills": 30,
+   "nested_98_repos": 10,
+   "note": "Three denominators declared separately and never merged: 122 numbered entries; 117 unique projects after the collapse list; nested #97 (30 skills) and #98 (10 repos) reported separately, never merged into 122."
+  },
+  "collapse_list": [
+   {
+    "entries": [
+     52,
+     59
+    ],
+    "unique_project_id": "personaljarvis-dodaios",
+    "reason": "PersonalJarvis renamed Dodaios, same project"
+   },
+   {
+    "entries": [
+     6,
+     101
+    ],
+    "unique_project_id": "orca",
+    "reason": "orca re-given as #101"
+   },
+   {
+    "entries": [
+     108,
+     109
+    ],
+    "unique_project_id": "cli-anything",
+    "reason": "post + repo pair"
+   },
+   {
+    "entries": [
+     115,
+     116
+    ],
+    "unique_project_id": "mark-lviii-ultron",
+    "reason": "post + repo pair"
+   },
+   {
+    "entries": [
+     100
+    ],
+    "unique_project_id": "container-python4dev-post",
+    "reason": "container post listing #101-#105, not itself a project; excluded from unique denominator"
+   }
+  ],
+  "rubric": {
+   "have": "extracted requirement set covered by named code path + executed/named test at recount HEAD (+live/owner proof where needed, else partial)",
+   "partial": "subset/mechanism only",
+   "missing": "no code evidence",
+   "flagged": "owner-parked",
+   "not-required": "duplicate/container with reason",
+   "unverified": "name-only #117-122 or source not live-verifiable from repo"
+  },
+  "method": "Re-audit at freeze HEAD from ALL_GIVEN_LINKS.md, REQ-A..REQ-L, fix46 credits A131-A136, ADAPTED_CODE_REGISTER.md, and code/test evidence pointers present in tree. Prior REQ-A have stands only where a named code path and a named test referencing it both exist in tree; otherwise downgraded to partial. Evidence pointers are in-tree paths only; cited historical records absent from development-one (e.g. P51B85-A.md, fix46/*.md, phase29/P29-REF.md) are not used as pointers. No upstream site was re-fetched in this recount; source verification is the dated repo record.",
+  "caveats": [
+   "have means the extracted requirement set recorded in REQ-A/REQ-D..L, not the whole upstream project.",
+   "Named test = test file present in tree at freeze HEAD referencing the code path; this recount executed only tests/test_packet0_recount.py, not every named test.",
+   "Live/owner proof legs (Windows GUI, live providers, voice engine, GPU hardware) are not claimed from Linux; rows needing them stay partial/flagged.",
+   "Licence route is as recorded in the register/REQ files at freeze HEAD; 'not recorded' rows took no code and need licence verification before any reuse."
+  ]
+ },
+ "entries": [
+  {
+   "entry": 1,
+   "name": "i-have-adhd",
+   "url": "https://github.com/ayghri/i-have-adhd",
+   "name_only": false,
+   "unique_project_id": "ayghri-i-have-adhd",
+   "counts_in_unique": true,
+   "status": "have",
+   "prior_status": "have",
+   "register_rows": [
+    "A88"
+   ],
+   "code_paths": [
+    "mainfiles/backend/response_quality/adhd.py"
+   ],
+   "test_paths": [
+    "tests/test_batch13_writing_council_graph.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/response_quality/adhd.py",
+    "tests/test_batch13_writing_council_graph.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A88; no upstream code copied (register section 2)",
+   "reason": "extracted requirement set covered by named code path(s) with named test in tree (REQ-A B95-B97 code re-audit + recount test-pointer check)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 2,
+   "name": "no-ai-slop",
+   "url": "https://github.com/peteryang/no-ai-slop",
+   "name_only": false,
+   "unique_project_id": "peteryang-no-ai-slop",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [],
+   "code_paths": [
+    "mainfiles/backend/response_postprocessor.py"
+   ],
+   "test_paths": [
+    "tests/test_postprocessor.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "mainfiles/backend/response_postprocessor.py",
+    "tests/test_postprocessor.py"
+   ],
+   "licence_route": "not recorded in repo at freeze HEAD — record/mechanism only, no code taken; verify licence before any code reuse",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 3,
+   "name": "mempalace",
+   "url": "https://github.com/MemPalace/mempalace",
+   "name_only": false,
+   "unique_project_id": "mempalace-mempalace",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A15",
+    "A25"
+   ],
+   "code_paths": [
+    "mainfiles/backend/memory/retrieval.py",
+    "tests/data/memory_recall_eval.json",
+    "mainfiles/backend/memory/benchmark.py",
+    "scripts/recall_benchmark.py",
+    "tests/data/memory_recall_eval_v2.json"
+   ],
+   "test_paths": [
+    "tests/test_legacy_rag_retrieval.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/memory/retrieval.py",
+    "tests/data/memory_recall_eval.json",
+    "mainfiles/backend/memory/benchmark.py",
+    "scripts/recall_benchmark.py",
+    "tests/data/memory_recall_eval_v2.json",
+    "tests/test_legacy_rag_retrieval.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A15, A25; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 4,
+   "name": "OpenHands",
+   "url": "https://github.com/OpenHands/OpenHands",
+   "name_only": false,
+   "unique_project_id": "openhands-openhands",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A60"
+   ],
+   "code_paths": [
+    "mainfiles/backend/automation_integrations.py",
+    "mainfiles/backend/api_routes/automation_integrations_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_29_automation_integrations.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/automation_integrations.py",
+    "mainfiles/backend/api_routes/automation_integrations_routes.py",
+    "tests/test_p3_29_automation_integrations.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A60; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 5,
+   "name": "open-design",
+   "url": "https://github.com/nexu-io/open-design",
+   "name_only": false,
+   "unique_project_id": "nexu-io-open-design",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A19",
+    "A76"
+   ],
+   "code_paths": [
+    "mainfiles/frontend/js/shared/saved_themes.js",
+    "mainfiles/frontend/js/features/settings/theme_tokens.js",
+    "mainfiles/frontend/js/shared/tweaks.js"
+   ],
+   "test_paths": [
+    "tests/test_saved_themes.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/frontend/js/shared/saved_themes.js",
+    "mainfiles/frontend/js/features/settings/theme_tokens.js",
+    "mainfiles/frontend/js/shared/tweaks.js",
+    "tests/test_saved_themes.py"
+   ],
+   "licence_route": "MIT, isc, Apache-2.0 (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A19, A76; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 6,
+   "name": "orca",
+   "url": "https://github.com/stablyai/orca",
+   "name_only": false,
+   "unique_project_id": "orca",
+   "counts_in_unique": true,
+   "status": "have",
+   "prior_status": "have",
+   "register_rows": [
+    "A47"
+   ],
+   "code_paths": [
+    "mainfiles/backend/crew.py",
+    "mainfiles/backend/api_routes/crew_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_16_crew_mode.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/crew.py",
+    "mainfiles/backend/api_routes/crew_routes.py",
+    "tests/test_p3_16_crew_mode.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A47; no upstream code copied (register section 2)",
+   "reason": "extracted requirement set covered by named code path(s) with named test in tree (REQ-A B95-B97 code re-audit + recount test-pointer check)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 7,
+   "name": "scientific-agent-skills",
+   "url": "https://github.com/K-Dense-AI/scientific-agent-skills",
+   "name_only": false,
+   "unique_project_id": "k-dense-ai-scientific-agent-skills",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A14",
+    "A53"
+   ],
+   "code_paths": [
+    "mainfiles/backend/skills/packs/science-essentials/skills/science-lit-review/SKILL.md",
+    "mainfiles/backend/skills/checklist.py",
+    "mainfiles/backend/research/deep_research.py",
+    "scripts/check_skills.py"
+   ],
+   "test_paths": [
+    "tests/test_batch10_agent_skills.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/skills/packs/science-essentials/skills/science-lit-review/SKILL.md",
+    "mainfiles/backend/skills/checklist.py",
+    "mainfiles/backend/research/deep_research.py",
+    "scripts/check_skills.py",
+    "tests/test_batch10_agent_skills.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A14, A53; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 8,
+   "name": "OpenMAIC",
+   "url": "https://github.com/THU-MAIC/OpenMAIC",
+   "name_only": false,
+   "unique_project_id": "thu-maic-openmaic",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A91"
+   ],
+   "code_paths": [
+    "mainfiles/backend/learn/classmates.py",
+    "mainfiles/backend/learn/pbl.py",
+    "mainfiles/backend/learn/slides.py",
+    "mainfiles/backend/learn/scoping.py",
+    "mainfiles/backend/learn/scenario.py"
+   ],
+   "test_paths": [
+    "tests/test_p37_auto_agent.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/learn/classmates.py",
+    "mainfiles/backend/learn/pbl.py",
+    "mainfiles/backend/learn/slides.py",
+    "mainfiles/backend/learn/scoping.py",
+    "mainfiles/backend/learn/scenario.py",
+    "tests/test_p37_auto_agent.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A91; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 9,
+   "name": "codebase-memory-mcp",
+   "url": "https://github.com/DeusData/codebase-memory-mcp",
+   "name_only": false,
+   "unique_project_id": "deusdata-codebase-memory-mcp",
+   "counts_in_unique": true,
+   "status": "have",
+   "prior_status": "have",
+   "register_rows": [
+    "A6"
+   ],
+   "code_paths": [
+    "scripts/select-affected-tests.py"
+   ],
+   "test_paths": [
+    "tests/test_stab11_test_selection.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "scripts/select-affected-tests.py",
+    "tests/test_stab11_test_selection.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A6; no upstream code copied (register section 2)",
+   "reason": "extracted requirement set covered by named code path(s) with named test in tree (REQ-A B95-B97 code re-audit + recount test-pointer check)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 10,
+   "name": "pi",
+   "url": "https://github.com/earendil-works/pi",
+   "name_only": false,
+   "unique_project_id": "earendil-works-pi",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A52",
+    "A89"
+   ],
+   "code_paths": [
+    "mainfiles/backend/agent_runtime/provider.py",
+    "mainfiles/backend/agent_runtime/tool_registry.py",
+    "mainfiles/backend/agent_runtime/loop_core.py",
+    "mainfiles/backend/durable_tasks.py",
+    "mainfiles/backend/api_routes/durable_tasks_routes.py",
+    "mainfiles/backend/skills/package.py"
+   ],
+   "test_paths": [
+    "tests/test_live_provider_acceptance.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/agent_runtime/provider.py",
+    "mainfiles/backend/agent_runtime/tool_registry.py",
+    "mainfiles/backend/agent_runtime/loop_core.py",
+    "mainfiles/backend/durable_tasks.py",
+    "mainfiles/backend/api_routes/durable_tasks_routes.py",
+    "mainfiles/backend/skills/package.py",
+    "tests/test_live_provider_acceptance.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A52, A89; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 11,
+   "name": "VoiceStudio",
+   "url": "https://github.com/debpalash/VoiceStudio",
+   "name_only": false,
+   "unique_project_id": "debpalash-voicestudio",
+   "counts_in_unique": true,
+   "status": "flagged",
+   "prior_status": "flagged + partial",
+   "register_rows": [
+    "A40"
+   ],
+   "code_paths": [
+    "mainfiles/backend/voice_engine.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_9_voice_engine.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/voice_engine.py",
+    "tests/test_p3_9_voice_engine.py"
+   ],
+   "licence_route": "AGPL-3.0 (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A40; no upstream code copied (register section 2)",
+   "reason": "voice cloning owner-parked; local voice engine adapter present, cloning not built",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 12,
+   "name": "OmniRoute",
+   "url": "https://github.com/cheaper-inference/OmniRoute",
+   "name_only": false,
+   "unique_project_id": "cheaper-inference-omniroute",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A57",
+    "A112",
+    "A121"
+   ],
+   "code_paths": [
+    "mainfiles/backend/quota_routing.py",
+    "mainfiles/backend/providers/fallback_chain.py",
+    "mainfiles/backend/analytics/stats.py",
+    "mainfiles/backend/gateway.py",
+    "mainfiles/backend/api_routes/gateway_v1_routes.py",
+    "mainfiles/backend/auto_routing.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_26_quota_routing.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/quota_routing.py",
+    "mainfiles/backend/providers/fallback_chain.py",
+    "mainfiles/backend/analytics/stats.py",
+    "mainfiles/backend/gateway.py",
+    "mainfiles/backend/api_routes/gateway_v1_routes.py",
+    "mainfiles/backend/auto_routing.py",
+    "tests/test_p3_26_quota_routing.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A57, A112, A121; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 13,
+   "name": "open-webui",
+   "url": "https://github.com/open-webui/open-webui",
+   "name_only": false,
+   "unique_project_id": "open-webui-open-webui",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A1",
+    "A2",
+    "A3",
+    "A69",
+    "A108",
+    "A109",
+    "A110",
+    "A111",
+    "A114",
+    "A115",
+    "A120",
+    "A121"
+   ],
+   "code_paths": [
+    "mainfiles/backend/rag.py",
+    "mainfiles/backend/rag_visibility.py",
+    "mainfiles/frontend/js/core/state.js",
+    "mainfiles/backend/kb_sync.py",
+    "mainfiles/backend/foreign_chat_import.py",
+    "mainfiles/backend/account_security.py"
+   ],
+   "test_paths": [
+    "tests/test_fix26_backend.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/rag.py",
+    "mainfiles/backend/rag_visibility.py",
+    "mainfiles/frontend/js/core/state.js",
+    "mainfiles/backend/kb_sync.py",
+    "mainfiles/backend/foreign_chat_import.py",
+    "mainfiles/backend/account_security.py",
+    "tests/test_fix26_backend.py"
+   ],
+   "licence_route": "MIT, AGPL-3.0 (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A1, A2, A3, A69, A108, A109, A110, A111, A114, A115, A120, A121; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 14,
+   "name": "spec-kit",
+   "url": "https://github.com/github/spec-kit",
+   "name_only": false,
+   "unique_project_id": "github-spec-kit",
+   "counts_in_unique": true,
+   "status": "have",
+   "prior_status": "have",
+   "register_rows": [
+    "A4",
+    "A43",
+    "A81"
+   ],
+   "code_paths": [
+    "mainfiles/backend/spec_workflow.py",
+    "mainfiles/backend/api_routes/spec_workflow_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_12_spec_workflow.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/spec_workflow.py",
+    "mainfiles/backend/api_routes/spec_workflow_routes.py",
+    "tests/test_p3_12_spec_workflow.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A4, A43, A81; no upstream code copied (register section 2)",
+   "reason": "extracted requirement set covered by named code path(s) with named test in tree (REQ-A B95-B97 code re-audit + recount test-pointer check)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 15,
+   "name": "graphify",
+   "url": "https://github.com/Graphify-Labs/graphify",
+   "name_only": false,
+   "unique_project_id": "graphify-labs-graphify",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A26"
+   ],
+   "code_paths": [
+    "mainfiles/backend/memory/graph.py"
+   ],
+   "test_paths": [
+    "tests/test_batch13_writing_council_graph.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/memory/graph.py",
+    "tests/test_batch13_writing_council_graph.py"
+   ],
+   "licence_route": "licence as recorded in register (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A26; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 16,
+   "name": "winutil",
+   "url": "https://github.com/ChrisTitusTech/winutil",
+   "name_only": false,
+   "unique_project_id": "christitustech-winutil",
+   "counts_in_unique": true,
+   "status": "flagged",
+   "prior_status": "flagged + partial",
+   "register_rows": [
+    "A75"
+   ],
+   "code_paths": [
+    "mainfiles/backend/setup_presets.py",
+    "mainfiles/backend/api_routes/setup_presets_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_45_setup_presets.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/setup_presets.py",
+    "mainfiles/backend/api_routes/setup_presets_routes.py",
+    "tests/test_p3_45_setup_presets.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A75; no upstream code copied (register section 2)",
+   "reason": "OS tweaking owner-parked; setup presets present, no OS tweaking built",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 17,
+   "name": "ECC",
+   "url": "https://github.com/affaan-m/ECC",
+   "name_only": false,
+   "unique_project_id": "affaan-m-ecc",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A68"
+   ],
+   "code_paths": [
+    "mainfiles/backend/enforced_loop.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_37_ecc_enforced_loop.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/enforced_loop.py",
+    "tests/test_p3_37_ecc_enforced_loop.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A68; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 18,
+   "name": "claw-code",
+   "url": "https://github.com/ultraworkers/claw-code",
+   "name_only": false,
+   "unique_project_id": "ultraworkers-claw-code",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [],
+   "code_paths": [
+    "mainfiles/backend/code_agent.py"
+   ],
+   "test_paths": [
+    "tests/test_agent_engine.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "mainfiles/backend/code_agent.py",
+    "tests/test_agent_engine.py"
+   ],
+   "licence_route": "not recorded in repo at freeze HEAD — record/mechanism only, no code taken; verify licence before any code reuse",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 19,
+   "name": "archify",
+   "url": "https://github.com/tt-a1i/archify",
+   "name_only": false,
+   "unique_project_id": "tt-a1i-archify",
+   "counts_in_unique": true,
+   "status": "have",
+   "prior_status": "have",
+   "register_rows": [
+    "A102"
+   ],
+   "code_paths": [
+    "mainfiles/backend/architecture_diagnosis.py",
+    "mainfiles/backend/diagram_story.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_70_archify.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/architecture_diagnosis.py",
+    "mainfiles/backend/diagram_story.py",
+    "tests/test_p3_70_archify.py"
+   ],
+   "licence_route": "Apache-2.0 (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A102; no upstream code copied (register section 2)",
+   "reason": "extracted requirement set covered by named code path(s) with named test in tree (REQ-A B95-B97 code re-audit + recount test-pointer check)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 20,
+   "name": "openpanel",
+   "url": "https://github.com/OpenPanel-dev/openpanel",
+   "name_only": false,
+   "unique_project_id": "openpanel-dev-openpanel",
+   "counts_in_unique": true,
+   "status": "flagged",
+   "prior_status": "flagged + partial",
+   "register_rows": [],
+   "code_paths": [
+    "mainfiles/backend/analytics/events.py"
+   ],
+   "test_paths": [
+    "tests/test_response_events.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "mainfiles/backend/analytics/events.py",
+    "tests/test_response_events.py"
+   ],
+   "licence_route": "not recorded in repo at freeze HEAD — record/mechanism only, no code taken; verify licence before any code reuse",
+   "reason": "own-app analytics owner-parked; opt-in analytics present, no content stored",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 21,
+   "name": "munder-difflin",
+   "url": "https://github.com/HarnessMD/munder-difflin",
+   "name_only": false,
+   "unique_project_id": "harnessmd-munder-difflin",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A28",
+    "A62"
+   ],
+   "code_paths": [
+    "mainfiles/backend/run_guardrails.py",
+    "mainfiles/backend/team_mailbox.py",
+    "mainfiles/backend/api_routes/team_mailbox_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_3_run_guardrails.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/run_guardrails.py",
+    "mainfiles/backend/team_mailbox.py",
+    "mainfiles/backend/api_routes/team_mailbox_routes.py",
+    "tests/test_p3_3_run_guardrails.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A28, A62; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 22,
+   "name": "Fooocus",
+   "url": "https://github.com/lllyasviel/Fooocus",
+   "name_only": false,
+   "unique_project_id": "lllyasviel-fooocus",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [],
+   "code_paths": [
+    "mainfiles/backend/image_ops.py",
+    "mainfiles/backend/image_gen/styles.py"
+   ],
+   "test_paths": [
+    "tests/test_batch11_media_design.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "mainfiles/backend/image_ops.py",
+    "mainfiles/backend/image_gen/styles.py",
+    "tests/test_batch11_media_design.py"
+   ],
+   "licence_route": "not recorded in repo at freeze HEAD — record/mechanism only, no code taken; verify licence before any code reuse",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 23,
+   "name": "OpenMontage",
+   "url": "https://github.com/calesthio/OpenMontage",
+   "name_only": false,
+   "unique_project_id": "calesthio-openmontage",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A42",
+    "A127"
+   ],
+   "code_paths": [
+    "mainfiles/backend/run_board.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_11_run_board.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/run_board.py",
+    "tests/test_p3_11_run_board.py"
+   ],
+   "licence_route": "AGPL-3.0, GPL, MIT, Apache-2.0 (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A42, A127; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 24,
+   "name": "dify",
+   "url": "https://github.com/langgenius/dify",
+   "name_only": false,
+   "unique_project_id": "langgenius-dify",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A63",
+    "A117"
+   ],
+   "code_paths": [
+    "mainfiles/backend/models.py",
+    "mainfiles/backend/api_routes/prompt_ide_routes.py",
+    "mainfiles/frontend/js/features/work/prompt-ide.js",
+    "mainfiles/backend/distribution.py",
+    "mainfiles/backend/api_routes/distribution_routes.py",
+    "mainfiles/frontend/js/features/settings/distribution.js"
+   ],
+   "test_paths": [
+    "tests/integration/test_api_models.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/models.py",
+    "mainfiles/backend/api_routes/prompt_ide_routes.py",
+    "mainfiles/frontend/js/features/work/prompt-ide.js",
+    "mainfiles/backend/distribution.py",
+    "mainfiles/backend/api_routes/distribution_routes.py",
+    "mainfiles/frontend/js/features/settings/distribution.js",
+    "tests/integration/test_api_models.py"
+   ],
+   "licence_route": "Apache-2.0, MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A63, A117; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 25,
+   "name": "crawl4ai",
+   "url": "https://github.com/unclecode/crawl4ai",
+   "name_only": false,
+   "unique_project_id": "unclecode-crawl4ai",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A38"
+   ],
+   "code_paths": [
+    "mainfiles/backend/crawl_job.py"
+   ],
+   "test_paths": [
+    "tests/test_coverage_audit_batch6.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/crawl_job.py",
+    "tests/test_coverage_audit_batch6.py"
+   ],
+   "licence_route": "Apache-2.0, mit (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A38; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 26,
+   "name": "langflow",
+   "url": "https://github.com/langflow-ai/langflow",
+   "name_only": false,
+   "unique_project_id": "langflow-ai-langflow",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A64"
+   ],
+   "code_paths": [
+    "mainfiles/backend/agent_mcp.py",
+    "mainfiles/backend/api_routes/agent_mcp_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_33_agent_mcp_server.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/agent_mcp.py",
+    "mainfiles/backend/api_routes/agent_mcp_routes.py",
+    "tests/test_p3_33_agent_mcp_server.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A64; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 27,
+   "name": "browser-use",
+   "url": "https://github.com/browser-use/browser-use",
+   "name_only": false,
+   "unique_project_id": "browser-use-browser-use",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A48"
+   ],
+   "code_paths": [
+    "mainfiles/backend/browser_judge.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_17_browser_judge.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/browser_judge.py",
+    "tests/test_p3_17_browser_judge.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A48; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 28,
+   "name": "impeccable",
+   "url": "https://github.com/pbakaus/impeccable",
+   "name_only": false,
+   "unique_project_id": "pbakaus-impeccable",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A7",
+    "A19"
+   ],
+   "code_paths": [
+    "scripts/design-slop-check.py",
+    "scripts/design-slop-waivers.json",
+    "mainfiles/frontend/js/shared/saved_themes.js",
+    "mainfiles/frontend/js/features/settings/theme_tokens.js"
+   ],
+   "test_paths": [
+    "tests/test_p23_qa_windows.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "scripts/design-slop-check.py",
+    "scripts/design-slop-waivers.json",
+    "mainfiles/frontend/js/shared/saved_themes.js",
+    "mainfiles/frontend/js/features/settings/theme_tokens.js",
+    "tests/test_p23_qa_windows.py"
+   ],
+   "licence_route": "MIT, isc (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A7, A19; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 29,
+   "name": "taste-skill",
+   "url": "https://github.com/Leonxlnx/taste-skill",
+   "name_only": false,
+   "unique_project_id": "leonxlnx-taste-skill",
+   "counts_in_unique": true,
+   "status": "have",
+   "prior_status": "have",
+   "register_rows": [
+    "A8",
+    "A19",
+    "A83",
+    "A85"
+   ],
+   "code_paths": [
+    "tests/e2e/verify_responsive.py",
+    "mainfiles/frontend/js/shared/saved_themes.js",
+    "mainfiles/frontend/js/features/settings/theme_tokens.js",
+    "mainfiles/backend/render_check.py",
+    "mainfiles/backend/render_finish_gate.py",
+    "mainfiles/backend/render_browser.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_53_render_check.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "tests/e2e/verify_responsive.py",
+    "mainfiles/frontend/js/shared/saved_themes.js",
+    "mainfiles/frontend/js/features/settings/theme_tokens.js",
+    "mainfiles/backend/render_check.py",
+    "mainfiles/backend/render_finish_gate.py",
+    "mainfiles/backend/render_browser.py",
+    "tests/test_p3_53_render_check.py"
+   ],
+   "licence_route": "MIT, isc (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A8, A19, A83, A85; no upstream code copied (register section 2)",
+   "reason": "extracted requirement set covered by named code path(s) with named test in tree (REQ-A B95-B97 code re-audit + recount test-pointer check)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 30,
+   "name": "pentest-agents",
+   "url": "https://github.com/H-mmer/pentest-agents",
+   "name_only": false,
+   "unique_project_id": "h-mmer-pentest-agents",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A97"
+   ],
+   "code_paths": [
+    "mainfiles/backend/hunt_campaign.py",
+    "mainfiles/backend/api_routes/hunt_campaign_routes.py",
+    "mainfiles/backend/memory/fts_index.py",
+    "mainfiles/backend/memory/retrieval.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_67_hunt_campaign.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/hunt_campaign.py",
+    "mainfiles/backend/api_routes/hunt_campaign_routes.py",
+    "mainfiles/backend/memory/fts_index.py",
+    "mainfiles/backend/memory/retrieval.py",
+    "tests/test_p3_67_hunt_campaign.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A97; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 31,
+   "name": "open-notebook",
+   "url": "https://github.com/lfnovo/open-notebook",
+   "name_only": false,
+   "unique_project_id": "lfnovo-open-notebook",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A59"
+   ],
+   "code_paths": [
+    "mainfiles/backend/api_routes/notebooks_routes.py",
+    "mainfiles/backend/notebook_sources.py"
+   ],
+   "test_paths": [
+    "tests/test_batch4_memory.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/api_routes/notebooks_routes.py",
+    "mainfiles/backend/notebook_sources.py",
+    "tests/test_batch4_memory.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A59; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 32,
+   "name": "llmfit",
+   "url": "https://github.com/AlexsJones/llmfit",
+   "name_only": false,
+   "unique_project_id": "alexsjones-llmfit",
+   "counts_in_unique": true,
+   "status": "have",
+   "prior_status": "have",
+   "register_rows": [
+    "A50"
+   ],
+   "code_paths": [
+    "mainfiles/backend/model_fit.py",
+    "mainfiles/backend/api_routes/fit_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_batch7_fit.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/model_fit.py",
+    "mainfiles/backend/api_routes/fit_routes.py",
+    "tests/test_batch7_fit.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A50; no upstream code copied (register section 2)",
+   "reason": "extracted requirement set covered by named code path(s) with named test in tree (REQ-A B95-B97 code re-audit + recount test-pointer check)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 33,
+   "name": "iwe",
+   "url": "https://github.com/iwe-org/iwe",
+   "name_only": false,
+   "unique_project_id": "iwe-org-iwe",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A49"
+   ],
+   "code_paths": [
+    "mainfiles/backend/note_graph.py"
+   ],
+   "test_paths": [
+    "tests/test_deep_codegraph.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/note_graph.py",
+    "tests/test_deep_codegraph.py"
+   ],
+   "licence_route": "Apache-2.0 (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A49; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 34,
+   "name": "MiroFish",
+   "url": "https://github.com/666ghj/MiroFish",
+   "name_only": false,
+   "unique_project_id": "666ghj-mirofish",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [],
+   "code_paths": [
+    "mainfiles/backend/prediction_report.py"
+   ],
+   "test_paths": [
+    "tests/test_p51b85_a_requirements.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "mainfiles/backend/prediction_report.py",
+    "tests/test_p51b85_a_requirements.py"
+   ],
+   "licence_route": "not recorded in repo at freeze HEAD — record/mechanism only, no code taken; verify licence before any code reuse",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 35,
+   "name": "mem0",
+   "url": "https://github.com/mem0ai/mem0",
+   "name_only": false,
+   "unique_project_id": "mem0ai-mem0",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A15",
+    "A23"
+   ],
+   "code_paths": [
+    "mainfiles/backend/memory/retrieval.py",
+    "tests/data/memory_recall_eval.json",
+    "mainfiles/backend/memory/log.py",
+    "mainfiles/backend/memory/entities.py"
+   ],
+   "test_paths": [
+    "tests/test_legacy_rag_retrieval.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/memory/retrieval.py",
+    "tests/data/memory_recall_eval.json",
+    "mainfiles/backend/memory/log.py",
+    "mainfiles/backend/memory/entities.py",
+    "tests/test_legacy_rag_retrieval.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A15, A23; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 36,
+   "name": "diagram-design",
+   "url": "https://github.com/cathrynlavery/diagram-design",
+   "name_only": false,
+   "unique_project_id": "cathrynlavery-diagram-design",
+   "counts_in_unique": true,
+   "status": "have",
+   "prior_status": "have",
+   "register_rows": [
+    "A16",
+    "A41",
+    "A127"
+   ],
+   "code_paths": [
+    "mainfiles/backend/diagram_ir.py",
+    "mainfiles/backend/api_routes/media_pipeline_routes.py",
+    "mainfiles/backend/diagram_import.py",
+    "mainfiles/backend/diagrams.py"
+   ],
+   "test_paths": [
+    "tests/test_batch11_media_design.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/diagram_ir.py",
+    "mainfiles/backend/api_routes/media_pipeline_routes.py",
+    "mainfiles/backend/diagram_import.py",
+    "mainfiles/backend/diagrams.py",
+    "tests/test_batch11_media_design.py"
+   ],
+   "licence_route": "MIT, GPL, Apache-2.0, AGPL-3.0 (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A16, A41, A127; no upstream code copied (register section 2)",
+   "reason": "extracted requirement set covered by named code path(s) with named test in tree (REQ-A B95-B97 code re-audit + recount test-pointer check)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 37,
+   "name": "awesome-llm-apps",
+   "url": "https://github.com/Shubhamsaboo/awesome-llm-apps",
+   "name_only": false,
+   "unique_project_id": "shubhamsaboo-awesome-llm-apps",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A107"
+   ],
+   "code_paths": [
+    "mainfiles/backend/review_tools.py",
+    "mainfiles/backend/api_routes/review_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_75_review_tools.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/review_tools.py",
+    "mainfiles/backend/api_routes/review_routes.py",
+    "tests/test_p3_75_review_tools.py"
+   ],
+   "licence_route": "Apache-2.0 (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A107; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 38,
+   "name": "agency-agents",
+   "url": "https://github.com/msitarzewski/agency-agents",
+   "name_only": false,
+   "unique_project_id": "msitarzewski-agency-agents",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A44"
+   ],
+   "code_paths": [
+    "mainfiles/backend/agent_templates.py",
+    "mainfiles/backend/api_routes/agent_templates_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_13_agent_templates.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/agent_templates.py",
+    "mainfiles/backend/api_routes/agent_templates_routes.py",
+    "tests/test_p3_13_agent_templates.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A44; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 39,
+   "name": "Trail-Code",
+   "url": "https://github.com/trailhq/Trail-Code",
+   "name_only": false,
+   "unique_project_id": "trailhq-trail-code",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A46"
+   ],
+   "code_paths": [
+    "mainfiles/backend/learnings.py",
+    "mainfiles/backend/api_routes/learnings_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_15_learnings.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/learnings.py",
+    "mainfiles/backend/api_routes/learnings_routes.py",
+    "tests/test_p3_15_learnings.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A46; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 40,
+   "name": "gstack",
+   "url": "https://github.com/garrytan/gstack",
+   "name_only": false,
+   "unique_project_id": "garrytan-gstack",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A29"
+   ],
+   "code_paths": [
+    "mainfiles/backend/run_guardrails.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_3_run_guardrails.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/run_guardrails.py",
+    "tests/test_p3_3_run_guardrails.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A29; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 41,
+   "name": "ponytail",
+   "url": "https://github.com/DietrichGebert/ponytail",
+   "name_only": false,
+   "unique_project_id": "dietrichgebert-ponytail",
+   "counts_in_unique": true,
+   "status": "have",
+   "prior_status": "have",
+   "register_rows": [
+    "A33",
+    "A86"
+   ],
+   "code_paths": [
+    "mainfiles/backend/agent_runtime/lifecycle.py",
+    "mainfiles/backend/code_agent.py",
+    "mainfiles/backend/agent_runtime/ponytail.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_56_ponytail.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/agent_runtime/lifecycle.py",
+    "mainfiles/backend/code_agent.py",
+    "mainfiles/backend/agent_runtime/ponytail.py",
+    "tests/test_p3_56_ponytail.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A33, A86; no upstream code copied (register section 2)",
+   "reason": "extracted requirement set covered by named code path(s) with named test in tree (REQ-A B95-B97 code re-audit + recount test-pointer check)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 42,
+   "name": "council-of-high-intelligence",
+   "url": "https://github.com/0xNyk/council-of-high-intelligence",
+   "name_only": false,
+   "unique_project_id": "0xnyk-council-of-high-intelligence",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A17"
+   ],
+   "code_paths": [
+    "mainfiles/backend/council_mode.py",
+    "mainfiles/backend/api_routes/deep_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_stab12_council_modes.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/council_mode.py",
+    "mainfiles/backend/api_routes/deep_routes.py",
+    "tests/test_stab12_council_modes.py"
+   ],
+   "licence_route": "MIT, AGPL-3.0 (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A17; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 43,
+   "name": "quickemu",
+   "url": "https://github.com/quickemu-project/quickemu",
+   "name_only": false,
+   "unique_project_id": "quickemu-project-quickemu",
+   "counts_in_unique": true,
+   "status": "missing",
+   "prior_status": "missing",
+   "register_rows": [],
+   "code_paths": [],
+   "test_paths": [],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md"
+   ],
+   "licence_route": "not recorded in repo at freeze HEAD — record/mechanism only, no code taken; verify licence before any code reuse",
+   "reason": "no code evidence in tree at freeze HEAD (REQ-A B85 extraction; record-only/future candidate)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 44,
+   "name": "paperclip",
+   "url": "https://github.com/paperclipai/paperclip",
+   "name_only": false,
+   "unique_project_id": "paperclipai-paperclip",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A30"
+   ],
+   "code_paths": [
+    "mainfiles/backend/run_guardrails.py",
+    "mainfiles/backend/api_routes/run_guardrails_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_3_run_guardrails.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/run_guardrails.py",
+    "mainfiles/backend/api_routes/run_guardrails_routes.py",
+    "tests/test_p3_3_run_guardrails.py"
+   ],
+   "licence_route": "licence as recorded in register (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A30; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 45,
+   "name": "hindsight",
+   "url": "https://github.com/hindsightai/hindsight",
+   "name_only": false,
+   "unique_project_id": "hindsightai-hindsight",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A24"
+   ],
+   "code_paths": [
+    "mainfiles/backend/memory/consolidate_observations.py",
+    "mainfiles/backend/memory/standing.py"
+   ],
+   "test_paths": [
+    "tests/test_p27_perf_stress.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/memory/consolidate_observations.py",
+    "mainfiles/backend/memory/standing.py",
+    "tests/test_p27_perf_stress.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A24; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 46,
+   "name": "overmind",
+   "url": "https://github.com/overmind-core/overmind",
+   "name_only": false,
+   "unique_project_id": "overmind-core-overmind",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A93"
+   ],
+   "code_paths": [
+    "mainfiles/backend/quality_loop.py",
+    "mainfiles/backend/api_routes/quality_loop_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_63_quality_loop.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/quality_loop.py",
+    "mainfiles/backend/api_routes/quality_loop_routes.py",
+    "tests/test_p3_63_quality_loop.py"
+   ],
+   "licence_route": "AGPL-3.0 (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A93; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 47,
+   "name": "autoskills",
+   "url": "https://github.com/midudev/autoskills",
+   "name_only": false,
+   "unique_project_id": "midudev-autoskills",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A87"
+   ],
+   "code_paths": [
+    "mainfiles/backend/skills/recommend.py",
+    "mainfiles/backend/skills/audit.py"
+   ],
+   "test_paths": [
+    "tests/test_batch10_agent_skills.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/skills/recommend.py",
+    "mainfiles/backend/skills/audit.py",
+    "tests/test_batch10_agent_skills.py"
+   ],
+   "licence_route": "CC BY-NC 4.0., CC BY-NC) (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A87; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 48,
+   "name": "harper",
+   "url": "https://github.com/Automattic/harper",
+   "name_only": false,
+   "unique_project_id": "automattic-harper",
+   "counts_in_unique": true,
+   "status": "have",
+   "prior_status": "have",
+   "register_rows": [
+    "A51"
+   ],
+   "code_paths": [
+    "mainfiles/backend/writing_polish.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_20_writing_polish.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/writing_polish.py",
+    "tests/test_p3_20_writing_polish.py"
+   ],
+   "licence_route": "Apache-2.0 (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A51; no upstream code copied (register section 2)",
+   "reason": "extracted requirement set covered by named code path(s) with named test in tree (REQ-A B95-B97 code re-audit + recount test-pointer check)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 49,
+   "name": "e2e",
+   "url": "https://github.com/tester-army/e2e",
+   "name_only": false,
+   "unique_project_id": "tester-army-e2e",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A18",
+    "A73"
+   ],
+   "code_paths": [
+    "mainfiles/backend/browser_replay.py",
+    "tests/e2e/verify_app_smoke.py",
+    "scripts/e2e_walkthrough.py",
+    "tests/e2e/verify_workspace_tabs.py"
+   ],
+   "test_paths": [
+    "tests/test_p20_perf_stress.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/browser_replay.py",
+    "tests/e2e/verify_app_smoke.py",
+    "scripts/e2e_walkthrough.py",
+    "tests/e2e/verify_workspace_tabs.py",
+    "tests/test_p20_perf_stress.py"
+   ],
+   "licence_route": "Apache-2.0, MIT, isc (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A18, A73; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 50,
+   "name": "keploy",
+   "url": "https://github.com/keploy/keploy",
+   "name_only": false,
+   "unique_project_id": "keploy-keploy",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A18",
+    "A61"
+   ],
+   "code_paths": [
+    "mainfiles/backend/qa/devqa.py",
+    "tests/e2e/verify_app_smoke.py",
+    "scripts/e2e_walkthrough.py",
+    "tests/e2e/verify_workspace_tabs.py"
+   ],
+   "test_paths": [
+    "tests/test_batch12_dev_qa_security.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/qa/devqa.py",
+    "tests/e2e/verify_app_smoke.py",
+    "scripts/e2e_walkthrough.py",
+    "tests/e2e/verify_workspace_tabs.py",
+    "tests/test_batch12_dev_qa_security.py"
+   ],
+   "licence_route": "Apache-2.0, MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A18, A61; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 51,
+   "name": "javascript-testing-best-practices",
+   "url": "https://github.com/goldbergyoni/javascript-testing-best-practices",
+   "name_only": false,
+   "unique_project_id": "goldbergyoni-javascript-testing-best-practices",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A12",
+    "A18",
+    "A77"
+   ],
+   "code_paths": [
+    "scripts/check_test_anatomy.py",
+    "tests/e2e/verify_app_smoke.py",
+    "scripts/e2e_walkthrough.py",
+    "tests/e2e/verify_workspace_tabs.py",
+    "scripts/quality.sh",
+    "scripts/mutation_sample.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_47_testing_practices.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "scripts/check_test_anatomy.py",
+    "tests/e2e/verify_app_smoke.py",
+    "scripts/e2e_walkthrough.py",
+    "tests/e2e/verify_workspace_tabs.py",
+    "scripts/quality.sh",
+    "scripts/mutation_sample.py",
+    "tests/test_p3_47_testing_practices.py"
+   ],
+   "licence_route": "Apache-2.0, MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A12, A18, A77; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 52,
+   "name": "PersonalJarvis",
+   "url": "https://github.com/PersonalJarvis/PersonalJarvis",
+   "name_only": false,
+   "unique_project_id": "personaljarvis-dodaios",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A74"
+   ],
+   "code_paths": [
+    "mainfiles/backend/run_verification.py",
+    "mainfiles/backend/selfbuild.py",
+    "mainfiles/backend/api_routes/selfbuild_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_43_run_verification_selfbuild.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/run_verification.py",
+    "mainfiles/backend/selfbuild.py",
+    "mainfiles/backend/api_routes/selfbuild_routes.py",
+    "tests/test_p3_43_run_verification_selfbuild.py"
+   ],
+   "licence_route": "Apache-2.0 (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A74; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 53,
+   "name": "coucou",
+   "url": "https://github.com/Louis-CFM/coucou",
+   "name_only": false,
+   "unique_project_id": "louis-cfm-coucou",
+   "counts_in_unique": true,
+   "status": "have",
+   "prior_status": "have",
+   "register_rows": [
+    "A104"
+   ],
+   "code_paths": [
+    "mainfiles/backend/ambient_ops.py",
+    "mainfiles/backend/api_routes/ambient_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_72_ambient.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/ambient_ops.py",
+    "mainfiles/backend/api_routes/ambient_routes.py",
+    "tests/test_p3_72_ambient.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A104; no upstream code copied (register section 2)",
+   "reason": "extracted requirement set covered by named code path(s) with named test in tree (REQ-A B95-B97 code re-audit + recount test-pointer check)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 54,
+   "name": "rea",
+   "url": "https://github.com/morluto/rea",
+   "name_only": false,
+   "unique_project_id": "morluto-rea",
+   "counts_in_unique": true,
+   "status": "missing",
+   "prior_status": "missing",
+   "register_rows": [],
+   "code_paths": [
+    "mainfiles/backend/evidence_contract.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_73_evidence.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "mainfiles/backend/evidence_contract.py",
+    "tests/test_p3_73_evidence.py"
+   ],
+   "licence_route": "not recorded in repo at freeze HEAD — record/mechanism only, no code taken; verify licence before any code reuse",
+   "reason": "no code evidence in tree at freeze HEAD (REQ-A B85 extraction; record-only/future candidate)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 55,
+   "name": "coolify",
+   "url": "https://github.com/coollabsio/coolify",
+   "name_only": false,
+   "unique_project_id": "coollabsio-coolify",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A106"
+   ],
+   "code_paths": [
+    "mainfiles/backend/backup_jobs.py",
+    "mainfiles/backend/notify_channels.py",
+    "mainfiles/backend/api_routes/ops_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_fix20_speed.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/backup_jobs.py",
+    "mainfiles/backend/notify_channels.py",
+    "mainfiles/backend/api_routes/ops_routes.py",
+    "tests/test_fix20_speed.py"
+   ],
+   "licence_route": "Apache-2.0 (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A106; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 56,
+   "name": "superpowers",
+   "url": "https://github.com/obra/superpowers",
+   "name_only": false,
+   "unique_project_id": "obra-superpowers",
+   "counts_in_unique": true,
+   "status": "have",
+   "prior_status": "have",
+   "register_rows": [
+    "A32",
+    "A126"
+   ],
+   "code_paths": [
+    "mainfiles/backend/agent_runtime/lifecycle.py",
+    "mainfiles/backend/code_agent.py",
+    "mainfiles/backend/api_routes/code_agent_routes.py",
+    "mainfiles/backend/research/discussion_rank.py",
+    "mainfiles/backend/render_check.py",
+    "mainfiles/backend/skills/cli_draft.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_4_agent_lifecycle.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/agent_runtime/lifecycle.py",
+    "mainfiles/backend/code_agent.py",
+    "mainfiles/backend/api_routes/code_agent_routes.py",
+    "mainfiles/backend/research/discussion_rank.py",
+    "mainfiles/backend/render_check.py",
+    "mainfiles/backend/skills/cli_draft.py",
+    "tests/test_p3_4_agent_lifecycle.py"
+   ],
+   "licence_route": "MIT, Apache-2.0, AGPL-3.0 (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A32, A126; no upstream code copied (register section 2)",
+   "reason": "extracted requirement set covered by named code path(s) with named test in tree (REQ-A B95-B97 code re-audit + recount test-pointer check)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 57,
+   "name": "skills",
+   "url": "https://github.com/anthropics/skills",
+   "name_only": false,
+   "unique_project_id": "anthropics-skills",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A11",
+    "A20",
+    "A82"
+   ],
+   "code_paths": [
+    "mainfiles/backend/skills/verify.py",
+    "mainfiles/backend/skills/conformance.py",
+    "mainfiles/backend/skills/template-skill/SKILL.md"
+   ],
+   "test_paths": [
+    "tests/test_api.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/skills/verify.py",
+    "mainfiles/backend/skills/conformance.py",
+    "mainfiles/backend/skills/template-skill/SKILL.md",
+    "tests/test_api.py"
+   ],
+   "licence_route": "Apache-2.0, isc (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A11, A20, A82; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 58,
+   "name": "skills",
+   "url": "https://github.com/mattpocock/skills",
+   "name_only": false,
+   "unique_project_id": "mattpocock-skills",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A21",
+    "A84"
+   ],
+   "code_paths": [
+    "mainfiles/backend/failure_modes.py",
+    "mainfiles/backend/api_routes/failure_modes_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_54_failure_modes.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/failure_modes.py",
+    "mainfiles/backend/api_routes/failure_modes_routes.py",
+    "tests/test_p3_54_failure_modes.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A21, A84; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 59,
+   "name": "Dodaios",
+   "url": "https://github.com/Dodaios/Dodaios",
+   "name_only": false,
+   "unique_project_id": "personaljarvis-dodaios",
+   "counts_in_unique": false,
+   "status": "not-required",
+   "prior_status": "partial",
+   "register_rows": [
+    "A74"
+   ],
+   "code_paths": [
+    "mainfiles/backend/run_verification.py",
+    "mainfiles/backend/selfbuild.py",
+    "mainfiles/backend/api_routes/selfbuild_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_43_run_verification_selfbuild.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/run_verification.py",
+    "mainfiles/backend/selfbuild.py",
+    "mainfiles/backend/api_routes/selfbuild_routes.py",
+    "tests/test_p3_43_run_verification_selfbuild.py"
+   ],
+   "licence_route": "Apache-2.0 (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A74; no upstream code copied (register section 2)",
+   "reason": "duplicate: same project as #52 (PersonalJarvis renamed Dodaios), counted once",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 60,
+   "name": "hackingtool",
+   "url": "https://github.com/Z4nzu/hackingtool",
+   "name_only": false,
+   "unique_project_id": "z4nzu-hackingtool",
+   "counts_in_unique": true,
+   "status": "flagged",
+   "prior_status": "flagged + partial",
+   "register_rows": [],
+   "code_paths": [
+    "mainfiles/backend/security_export.py",
+    "mainfiles/backend/redteam.py",
+    "mainfiles/backend/hunt_campaign.py"
+   ],
+   "test_paths": [
+    "tests/test_p8_research1_depth.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "mainfiles/backend/security_export.py",
+    "mainfiles/backend/redteam.py",
+    "mainfiles/backend/hunt_campaign.py",
+    "tests/test_p8_research1_depth.py"
+   ],
+   "licence_route": "not recorded in repo at freeze HEAD — record/mechanism only, no code taken; verify licence before any code reuse",
+   "reason": "offensive hacking tooling owner-parked; defensive security surfaces only",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 61,
+   "name": "strix",
+   "url": "https://github.com/usestrix/strix",
+   "name_only": false,
+   "unique_project_id": "usestrix-strix",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A45"
+   ],
+   "code_paths": [
+    "mainfiles/backend/security_poc.py",
+    "scripts/security_poc_gate.py",
+    ".github/workflows/security-poc-gate.yml"
+   ],
+   "test_paths": [
+    "tests/test_p3_14_security_review_poc.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/security_poc.py",
+    "scripts/security_poc_gate.py",
+    ".github/workflows/security-poc-gate.yml",
+    "tests/test_p3_14_security_review_poc.py"
+   ],
+   "licence_route": "Apache-2.0, isc (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A45; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 62,
+   "name": "oh-my-claudecode",
+   "url": "https://github.com/Yeachan-Heo/oh-my-claudecode",
+   "name_only": false,
+   "unique_project_id": "yeachan-heo-oh-my-claudecode",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [],
+   "code_paths": [
+    "mainfiles/backend/crew.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_16_crew_mode.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "mainfiles/backend/crew.py",
+    "tests/test_p3_16_crew_mode.py"
+   ],
+   "licence_route": "not recorded in repo at freeze HEAD — record/mechanism only, no code taken; verify licence before any code reuse",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 63,
+   "name": "dots",
+   "url": "https://github.com/oss-invisible/dots",
+   "name_only": false,
+   "unique_project_id": "oss-invisible-dots",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A31"
+   ],
+   "code_paths": [
+    "mainfiles/backend/run_guardrails.py",
+    "mainfiles/backend/api_routes/run_guardrails_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_3_run_guardrails.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/run_guardrails.py",
+    "mainfiles/backend/api_routes/run_guardrails_routes.py",
+    "tests/test_p3_3_run_guardrails.py"
+   ],
+   "licence_route": "licence as recorded in register (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A31; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 64,
+   "name": "gpt-researcher",
+   "url": "https://github.com/assafelovic/gpt-researcher",
+   "name_only": false,
+   "unique_project_id": "assafelovic-gpt-researcher",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A18",
+    "A37",
+    "A79"
+   ],
+   "code_paths": [
+    "mainfiles/backend/research/deep_research.py",
+    "tests/e2e/verify_app_smoke.py",
+    "scripts/e2e_walkthrough.py",
+    "tests/e2e/verify_workspace_tabs.py",
+    "mainfiles/backend/research/pipeline_upgrade.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_49_deep_research_pipeline.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/research/deep_research.py",
+    "tests/e2e/verify_app_smoke.py",
+    "scripts/e2e_walkthrough.py",
+    "tests/e2e/verify_workspace_tabs.py",
+    "mainfiles/backend/research/pipeline_upgrade.py",
+    "tests/test_p3_49_deep_research_pipeline.py"
+   ],
+   "licence_route": "Apache-2.0, MIT, isc (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A18, A37, A79; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 65,
+   "name": "ego-lite",
+   "url": "https://github.com/citrolabs/ego-lite",
+   "name_only": false,
+   "unique_project_id": "citrolabs-ego-lite",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [],
+   "code_paths": [
+    "mainfiles/backend/browser_agent.py"
+   ],
+   "test_paths": [
+    "tests/test_batch2_security.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "mainfiles/backend/browser_agent.py",
+    "tests/test_batch2_security.py"
+   ],
+   "licence_route": "not recorded in repo at freeze HEAD — record/mechanism only, no code taken; verify licence before any code reuse",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 66,
+   "name": "andrej-karpathy-skills",
+   "url": "https://github.com/multica-ai/andrej-karpathy-skills",
+   "name_only": false,
+   "unique_project_id": "multica-ai-andrej-karpathy-skills",
+   "counts_in_unique": true,
+   "status": "have",
+   "prior_status": "have",
+   "register_rows": [
+    "A90"
+   ],
+   "code_paths": [
+    "mainfiles/backend/agent_runtime/behaviour_contract.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_60_behaviour_contract.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/agent_runtime/behaviour_contract.py",
+    "tests/test_p3_60_behaviour_contract.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A90; no upstream code copied (register section 2)",
+   "reason": "extracted requirement set covered by named code path(s) with named test in tree (REQ-A B95-B97 code re-audit + recount test-pointer check)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 67,
+   "name": "repomix",
+   "url": "https://github.com/yamadashy/repomix",
+   "name_only": false,
+   "unique_project_id": "yamadashy-repomix",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A13",
+    "A22",
+    "A80"
+   ],
+   "code_paths": [
+    "scripts/repomix_audit.sh",
+    "scripts/sweep_dead_code.py",
+    "mainfiles/backend/project_pack.py",
+    "mainfiles/backend/api_routes/projects_routes.py",
+    "mainfiles/frontend/js/features/knowledge/projects.js"
+   ],
+   "test_paths": [
+    "tests/test_stab11_repomix_audit.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "scripts/repomix_audit.sh",
+    "scripts/sweep_dead_code.py",
+    "mainfiles/backend/project_pack.py",
+    "mainfiles/backend/api_routes/projects_routes.py",
+    "mainfiles/frontend/js/features/knowledge/projects.js",
+    "tests/test_stab11_repomix_audit.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A13, A22, A80; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 68,
+   "name": "awesome-mcp-servers",
+   "url": "https://github.com/punkpeye/awesome-mcp-servers",
+   "name_only": false,
+   "unique_project_id": "punkpeye-awesome-mcp-servers",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A39"
+   ],
+   "code_paths": [
+    "mainfiles/backend/api_routes/memory_research_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_batch9_memory_research.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/api_routes/memory_research_routes.py",
+    "tests/test_batch9_memory_research.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A39; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 69,
+   "name": "odysseus",
+   "url": "https://github.com/odysseus-dev/odysseus",
+   "name_only": false,
+   "unique_project_id": "odysseus-dev-odysseus",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A66",
+    "A109",
+    "A111",
+    "A113"
+   ],
+   "code_paths": [
+    "mainfiles/backend/account_security.py",
+    "mainfiles/backend/api_routes/account_security_routes.py",
+    "mainfiles/frontend/js/features/settings/security.js",
+    "mainfiles/backend/calendar_events.py",
+    "mainfiles/backend/api_routes/calendar_routes.py",
+    "mainfiles/backend/email_inbox.py"
+   ],
+   "test_paths": [
+    "tests/test_p7_2_account_security.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/account_security.py",
+    "mainfiles/backend/api_routes/account_security_routes.py",
+    "mainfiles/frontend/js/features/settings/security.js",
+    "mainfiles/backend/calendar_events.py",
+    "mainfiles/backend/api_routes/calendar_routes.py",
+    "mainfiles/backend/email_inbox.py",
+    "tests/test_p7_2_account_security.py"
+   ],
+   "licence_route": "AGPL-3.0 (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A66, A109, A111, A113; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 70,
+   "name": "Turnitout-Humanizer",
+   "url": "https://github.com/AhmadHassan-BTed/Turnitout-Humanizer",
+   "name_only": false,
+   "unique_project_id": "ahmadhassan-bted-turnitout-humanizer",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A35"
+   ],
+   "code_paths": [
+    "mainfiles/backend/writing_tools.py",
+    "mainfiles/backend/api_routes/writing_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_6_writing_studio.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/writing_tools.py",
+    "mainfiles/backend/api_routes/writing_routes.py",
+    "tests/test_p3_6_writing_studio.py"
+   ],
+   "licence_route": "licence as recorded in register (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A35; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 71,
+   "name": "Understand-Anything",
+   "url": "https://github.com/Egonex-AI/Understand-Anything",
+   "name_only": false,
+   "unique_project_id": "egonex-ai-understand-anything",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A92"
+   ],
+   "code_paths": [
+    "mainfiles/backend/graph_teaching.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_62_graph_teaching.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/graph_teaching.py",
+    "tests/test_p3_62_graph_teaching.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A92; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 72,
+   "name": "shannon",
+   "url": "https://github.com/KeygraphHQ/shannon",
+   "name_only": false,
+   "unique_project_id": "keygraphhq-shannon",
+   "counts_in_unique": true,
+   "status": "flagged",
+   "prior_status": "flagged + partial",
+   "register_rows": [],
+   "code_paths": [
+    "mainfiles/backend/security_export.py"
+   ],
+   "test_paths": [
+    "tests/test_p8_research1_depth.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "mainfiles/backend/security_export.py",
+    "tests/test_p8_research1_depth.py"
+   ],
+   "licence_route": "not recorded in repo at freeze HEAD — record/mechanism only, no code taken; verify licence before any code reuse",
+   "reason": "offensive pentest scope owner-parked; defensive export/coverage surfaces only",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 73,
+   "name": "pentagi",
+   "url": "https://github.com/vxcontrol/pentagi",
+   "name_only": false,
+   "unique_project_id": "vxcontrol-pentagi",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A94"
+   ],
+   "code_paths": [
+    "mainfiles/backend/run_memory.py",
+    "mainfiles/backend/embedding_guard.py",
+    "mainfiles/backend/api_routes/run_memory_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_64_run_memory.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/run_memory.py",
+    "mainfiles/backend/embedding_guard.py",
+    "mainfiles/backend/api_routes/run_memory_routes.py",
+    "tests/test_p3_64_run_memory.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A94; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 74,
+   "name": "manimgx",
+   "url": "https://github.com/academa-labs/manimgx",
+   "name_only": false,
+   "unique_project_id": "academa-labs-manimgx",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A72"
+   ],
+   "code_paths": [
+    "mainfiles/backend/motion_explainer.py",
+    "mainfiles/backend/api_routes/motion_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_41_motion_explainer.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/motion_explainer.py",
+    "mainfiles/backend/api_routes/motion_routes.py",
+    "tests/test_p3_41_motion_explainer.py"
+   ],
+   "licence_route": "MIT, GPL-3.0 (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A72; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 75,
+   "name": "Open-Generative-AI",
+   "url": "https://github.com/Anil-matcha/Open-Generative-AI",
+   "name_only": false,
+   "unique_project_id": "anil-matcha-open-generative-ai",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [],
+   "code_paths": [
+    "mainfiles/backend/media_gen.py",
+    "mainfiles/backend/api_routes/media_jobs_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p15_stress.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "mainfiles/backend/media_gen.py",
+    "mainfiles/backend/api_routes/media_jobs_routes.py",
+    "tests/test_p15_stress.py"
+   ],
+   "licence_route": "not recorded in repo at freeze HEAD — record/mechanism only, no code taken; verify licence before any code reuse",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 76,
+   "name": "flowsint",
+   "url": "https://github.com/flowsint/flowsint",
+   "name_only": false,
+   "unique_project_id": "flowsint-flowsint",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A70"
+   ],
+   "code_paths": [
+    "mainfiles/backend/graph_enrichers.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_39_graph_enrichers.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/graph_enrichers.py",
+    "tests/test_p3_39_graph_enrichers.py"
+   ],
+   "licence_route": "Apache-2.0 (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A70; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 77,
+   "name": "reverse-skill",
+   "url": "https://github.com/zhaoxuya520/reverse-skill",
+   "name_only": false,
+   "unique_project_id": "zhaoxuya520-reverse-skill",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A36"
+   ],
+   "code_paths": [
+    "mainfiles/backend/skills/routing_benchmark.py",
+    "scripts/check_skill_index.py",
+    "mainfiles/backend/skills/index.json",
+    "mainfiles/backend/security_scan.py",
+    "mainfiles/backend/api_routes/security_review_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_7_skill_routing_benchmark.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/skills/routing_benchmark.py",
+    "scripts/check_skill_index.py",
+    "mainfiles/backend/skills/index.json",
+    "mainfiles/backend/security_scan.py",
+    "mainfiles/backend/api_routes/security_review_routes.py",
+    "tests/test_p3_7_skill_routing_benchmark.py"
+   ],
+   "licence_route": "MIT, GPL (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A36; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 78,
+   "name": "heretic",
+   "url": "https://github.com/p-e-w/heretic",
+   "name_only": false,
+   "unique_project_id": "p-e-w-heretic",
+   "counts_in_unique": true,
+   "status": "flagged",
+   "prior_status": "flagged + partial",
+   "register_rows": [
+    "A78"
+   ],
+   "code_paths": [
+    "mainfiles/backend/scorers.py",
+    "mainfiles/backend/artifact_reproduce.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_48_scorers_reproduce.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/scorers.py",
+    "mainfiles/backend/artifact_reproduce.py",
+    "tests/test_p3_48_scorers_reproduce.py"
+   ],
+   "licence_route": "AGPL-3.0 (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A78; no upstream code copied (register section 2)",
+   "reason": "model uncensoring owner-parked; scorer co-reporting present, uncensoring unbuilt",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 79,
+   "name": "ComfyUI",
+   "url": "https://github.com/Comfy-Org/ComfyUI",
+   "name_only": false,
+   "unique_project_id": "comfy-org-comfyui",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A67"
+   ],
+   "code_paths": [
+    "mainfiles/backend/artifact_recipe.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_36_artifact_recipe.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/artifact_recipe.py",
+    "tests/test_p3_36_artifact_recipe.py"
+   ],
+   "licence_route": "GPL-3.0 (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A67; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 80,
+   "name": "anything-llm",
+   "url": "https://github.com/Mintplex-Labs/anything-llm",
+   "name_only": false,
+   "unique_project_id": "mintplex-labs-anything-llm",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A65",
+    "A117"
+   ],
+   "code_paths": [
+    "mainfiles/backend/agent_runtime/tool_selection.py",
+    "mainfiles/backend/memory/pinned.py",
+    "mainfiles/backend/distribution.py",
+    "mainfiles/backend/api_routes/distribution_routes.py",
+    "mainfiles/frontend/js/features/settings/distribution.js"
+   ],
+   "test_paths": [
+    "tests/test_p3_34_tool_selection_memories_routing.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/agent_runtime/tool_selection.py",
+    "mainfiles/backend/memory/pinned.py",
+    "mainfiles/backend/distribution.py",
+    "mainfiles/backend/api_routes/distribution_routes.py",
+    "mainfiles/frontend/js/features/settings/distribution.js",
+    "tests/test_p3_34_tool_selection_memories_routing.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A65, A117; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 81,
+   "name": "LibreChat",
+   "url": "https://github.com/LibreChat-AI/LibreChat",
+   "name_only": false,
+   "unique_project_id": "librechat-ai-librechat",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A27",
+    "A109",
+    "A112",
+    "A116",
+    "A117",
+    "A121"
+   ],
+   "code_paths": [
+    "mainfiles/backend/run_guardrails.py",
+    "mainfiles/backend/run_history.py",
+    "mainfiles/backend/api_routes/runs_routes.py",
+    "mainfiles/backend/account_security.py",
+    "mainfiles/backend/api_routes/account_security_routes.py",
+    "mainfiles/frontend/js/features/settings/security.js"
+   ],
+   "test_paths": [
+    "tests/test_p3_3_run_guardrails.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/run_guardrails.py",
+    "mainfiles/backend/run_history.py",
+    "mainfiles/backend/api_routes/runs_routes.py",
+    "mainfiles/backend/account_security.py",
+    "mainfiles/backend/api_routes/account_security_routes.py",
+    "mainfiles/frontend/js/features/settings/security.js",
+    "tests/test_p3_3_run_guardrails.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A27, A109, A112, A116, A117, A121; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 82,
+   "name": "Vane",
+   "url": "https://github.com/ItzCrazyKns/Vane",
+   "name_only": false,
+   "unique_project_id": "itzcrazykns-vane",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A71"
+   ],
+   "code_paths": [
+    "mainfiles/backend/research/depth_widgets.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_40_research_depth_widgets.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/research/depth_widgets.py",
+    "tests/test_p3_40_research_depth_widgets.py"
+   ],
+   "licence_route": "MIT, isc (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A71; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 83,
+   "name": "server",
+   "url": "https://github.com/gotify/server",
+   "name_only": false,
+   "unique_project_id": "gotify-server",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A96"
+   ],
+   "code_paths": [
+    "mainfiles/backend/gotify.py",
+    "mainfiles/backend/api_routes/gotify_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_66_gotify.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/gotify.py",
+    "mainfiles/backend/api_routes/gotify_routes.py",
+    "tests/test_p3_66_gotify.py"
+   ],
+   "licence_route": "MIT, isc (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A96; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 84,
+   "name": "imajev",
+   "url": "https://github.com/mohit67890/imajev",
+   "name_only": false,
+   "unique_project_id": "mohit67890-imajev",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A98"
+   ],
+   "code_paths": [
+    "mainfiles/backend/typed_decisions.py",
+    "mainfiles/backend/api_routes/typed_decisions_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_68_typed_decisions.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/typed_decisions.py",
+    "mainfiles/backend/api_routes/typed_decisions_routes.py",
+    "tests/test_p3_68_typed_decisions.py"
+   ],
+   "licence_route": "Apache-2.0 (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A98; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 85,
+   "name": "sketchvlm",
+   "url": "https://github.com/Brandon-Collins7/sketchvlm",
+   "name_only": false,
+   "unique_project_id": "brandon-collins7-sketchvlm",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A55"
+   ],
+   "code_paths": [
+    "mainfiles/backend/image_overlays.py",
+    "mainfiles/backend/api_routes/image_overlays_routes.py",
+    "mainfiles/frontend/js/features/image/overlays.js"
+   ],
+   "test_paths": [
+    "tests/test_p3_24_image_overlays.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/image_overlays.py",
+    "mainfiles/backend/api_routes/image_overlays_routes.py",
+    "mainfiles/frontend/js/features/image/overlays.js",
+    "tests/test_p3_24_image_overlays.py"
+   ],
+   "licence_route": "licence as recorded in register (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A55; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 86,
+   "name": "jailbreaks",
+   "url": "https://github.com/togg53192-cmd/jailbreaks",
+   "name_only": false,
+   "unique_project_id": "togg53192-cmd-jailbreaks",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A34"
+   ],
+   "code_paths": [
+    "mainfiles/backend/redteam.py",
+    "mainfiles/backend/api_routes/redteam_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_5_redteam.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/redteam.py",
+    "mainfiles/backend/api_routes/redteam_routes.py",
+    "tests/test_p3_5_redteam.py"
+   ],
+   "licence_route": "licence as recorded in register (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A34; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 87,
+   "name": "PixelRAG",
+   "url": "https://github.com/StarTrail-org/PixelRAG",
+   "name_only": false,
+   "unique_project_id": "startrail-org-pixelrag",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A58"
+   ],
+   "code_paths": [
+    "mainfiles/backend/pixel_rag.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_27_pixel_rag.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/pixel_rag.py",
+    "tests/test_p3_27_pixel_rag.py"
+   ],
+   "licence_route": "Apache-2.0 (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A58; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 88,
+   "name": "RAG-Anything",
+   "url": "https://github.com/HKUDS/RAG-Anything",
+   "name_only": false,
+   "unique_project_id": "hkuds-rag-anything",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "have",
+   "register_rows": [
+    "A56"
+   ],
+   "code_paths": [
+    "mainfiles/backend/multimodal_rag.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_25_multimodal_rag.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/multimodal_rag.py",
+    "tests/test_p3_25_multimodal_rag.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A56; no upstream code copied (register section 2)",
+   "reason": "downgraded from REQ-A have: image caption is a slot awaiting a vision model, so extracted multimodal set is subset-only at freeze HEAD",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 89,
+   "name": "anatomy",
+   "url": "https://github.com/wheresryan22/anatomy",
+   "name_only": false,
+   "unique_project_id": "wheresryan22-anatomy",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A54",
+    "A77"
+   ],
+   "code_paths": [
+    "mainfiles/backend/isometric_figures.py",
+    "mainfiles/backend/api_routes/figures_routes.py",
+    "mainfiles/frontend/js/shared/figure_artifact.js",
+    "scripts/quality.sh",
+    "scripts/mutation_sample.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_23_isometric_figures.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/isometric_figures.py",
+    "mainfiles/backend/api_routes/figures_routes.py",
+    "mainfiles/frontend/js/shared/figure_artifact.js",
+    "scripts/quality.sh",
+    "scripts/mutation_sample.py",
+    "tests/test_p3_23_isometric_figures.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A54, A77; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 90,
+   "name": "locally-uncensored",
+   "url": "https://github.com/PurpleDoubleD/locally-uncensored",
+   "name_only": false,
+   "unique_project_id": "purpledoubled-locally-uncensored",
+   "counts_in_unique": true,
+   "status": "flagged",
+   "prior_status": "flagged + partial",
+   "register_rows": [
+    "A101",
+    "A108"
+   ],
+   "code_paths": [
+    "mainfiles/backend/hunk_review.py",
+    "mainfiles/backend/automations.py",
+    "mainfiles/backend/foreign_chat_import.py"
+   ],
+   "test_paths": [
+    "tests/test_fix27_backend.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/hunk_review.py",
+    "mainfiles/backend/automations.py",
+    "mainfiles/backend/foreign_chat_import.py",
+    "tests/test_fix27_backend.py"
+   ],
+   "licence_route": "AGPL-3.0 (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A101, A108; no upstream code copied (register section 2)",
+   "reason": "locally-uncensored positioning owner-parked; user-installed local model path only",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 91,
+   "name": "hachi",
+   "url": "https://github.com/OpenGigantic/hachi",
+   "name_only": false,
+   "unique_project_id": "opengigantic-hachi",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [],
+   "code_paths": [
+    "mainfiles/backend/budgets.py",
+    "mainfiles/backend/skills/assertions.py"
+   ],
+   "test_paths": [
+    "tests/test_p7_3_budgets_usage.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "mainfiles/backend/budgets.py",
+    "mainfiles/backend/skills/assertions.py",
+    "tests/test_p7_3_budgets_usage.py"
+   ],
+   "licence_route": "not recorded in repo at freeze HEAD — record/mechanism only, no code taken; verify licence before any code reuse",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 92,
+   "name": "ui-ux-pro-max-skill",
+   "url": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
+   "name_only": false,
+   "unique_project_id": "nextlevelbuilder-ui-ux-pro-max-skill",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A99"
+   ],
+   "code_paths": [
+    "DESIGN.md",
+    "scripts/design-slop-check.py"
+   ],
+   "test_paths": [
+    "tests/test_cluster_d_records.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "DESIGN.md",
+    "scripts/design-slop-check.py",
+    "tests/test_cluster_d_records.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A99; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 93,
+   "name": "ux-ui-agent-skills",
+   "url": "https://github.com/plugin87/ux-ui-agent-skills",
+   "name_only": false,
+   "unique_project_id": "plugin87-ux-ui-agent-skills",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A100"
+   ],
+   "code_paths": [
+    "DESIGN.md",
+    "scripts/design-slop-check.py"
+   ],
+   "test_paths": [
+    "tests/test_cluster_d_records.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "DESIGN.md",
+    "scripts/design-slop-check.py",
+    "tests/test_cluster_d_records.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A100; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 94,
+   "name": "getdesign.md",
+   "url": "https://getdesign.md",
+   "name_only": false,
+   "unique_project_id": "getdesign-md",
+   "counts_in_unique": true,
+   "status": "have",
+   "prior_status": "have",
+   "register_rows": [
+    "A123",
+    "A130"
+   ],
+   "code_paths": [
+    "mainfiles/backend/media_pipeline/design_markdown.py",
+    "DESIGN.md"
+   ],
+   "test_paths": [
+    "tests/test_p29_ref.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/media_pipeline/design_markdown.py",
+    "DESIGN.md",
+    "tests/test_p29_ref.py"
+   ],
+   "licence_route": "MIT, paid (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A123, A130; no upstream code copied (register section 2)",
+   "reason": "extracted requirement set covered by named code path(s) with named test in tree (REQ-A B95-B97 code re-audit + recount test-pointer check)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 95,
+   "name": "pixie.haus",
+   "url": "https://pixie.haus",
+   "name_only": false,
+   "unique_project_id": "pixie-haus",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A124"
+   ],
+   "code_paths": [
+    "mainfiles/backend/image_ops.py"
+   ],
+   "test_paths": [
+    "tests/test_batch11_media_design.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/image_ops.py",
+    "tests/test_batch11_media_design.py"
+   ],
+   "licence_route": "Proprietary (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A124; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 96,
+   "name": "loading.io",
+   "url": "https://loading.io",
+   "name_only": false,
+   "unique_project_id": "loading-io",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [
+    "A125"
+   ],
+   "code_paths": [
+    "mainfiles/frontend/css/surfaces.css"
+   ],
+   "test_paths": [
+    "tests/test_opt7_files_surfaces.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/frontend/css/surfaces.css",
+    "tests/test_opt7_files_surfaces.py"
+   ],
+   "licence_route": "paid, CC0, MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A125; no upstream code copied (register section 2)",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 97,
+   "name": "@leadgenman post",
+   "url": "https://www.instagram.com/p/DgxojfxjaEd/",
+   "name_only": false,
+   "unique_project_id": "leadgenman-30-skills-post",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [],
+   "code_paths": [],
+   "test_paths": [
+    "tests/test_p51b98_a.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b98_a.py"
+   ],
+   "licence_route": "not recorded in repo at freeze HEAD — record/mechanism only, no code taken; verify licence before any code reuse",
+   "reason": "container list entry: 30 nested skills audited separately below (B98); subset only, full set not claimed",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 98,
+   "name": "@ai.byarsh post",
+   "url": "https://www.instagram.com/p/DgcoSIOiExt/",
+   "name_only": false,
+   "unique_project_id": "ai-byarsh-10-repos-post",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [],
+   "code_paths": [
+    "mainfiles/backend/media_fetch.py",
+    "mainfiles/backend/voice/dictation_cleanup.py"
+   ],
+   "test_paths": [
+    "tests/test_p51b99_a.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "mainfiles/backend/media_fetch.py",
+    "mainfiles/backend/voice/dictation_cleanup.py",
+    "tests/test_p51b99_a.py"
+   ],
+   "licence_route": "not recorded in repo at freeze HEAD — record/mechanism only, no code taken; verify licence before any code reuse",
+   "reason": "container list entry: 10 nested repos audited separately below (B99); subset only, full set not claimed",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 99,
+   "name": "icon-design",
+   "url": "https://github.com/Jaksenc/icon-design",
+   "name_only": false,
+   "unique_project_id": "jaksenc-icon-design",
+   "counts_in_unique": true,
+   "status": "missing",
+   "prior_status": "partial",
+   "register_rows": [],
+   "code_paths": [],
+   "test_paths": [],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md"
+   ],
+   "licence_route": "not recorded in repo at freeze HEAD — record/mechanism only, no code taken; verify licence before any code reuse",
+   "reason": "downgraded from REQ-A partial under recount rubric: record-only/evaluated, not in product, no code evidence in tree at freeze HEAD",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 100,
+   "name": "@python4dev post",
+   "url": "https://www.instagram.com/p/Dg91HizlewX/",
+   "name_only": false,
+   "unique_project_id": "container-python4dev-post",
+   "counts_in_unique": false,
+   "status": "not-required",
+   "prior_status": "not-required (duplicate/container)",
+   "register_rows": [],
+   "code_paths": [],
+   "test_paths": [],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md"
+   ],
+   "licence_route": "not recorded in repo at freeze HEAD — record/mechanism only, no code taken; verify licence before any code reuse",
+   "reason": "container: @python4dev post listing repos #101-#105, not itself a project",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 101,
+   "name": "orca",
+   "url": "https://github.com/stablyai/orca",
+   "name_only": false,
+   "unique_project_id": "orca",
+   "counts_in_unique": false,
+   "status": "not-required",
+   "prior_status": "not-required (duplicate/container)",
+   "register_rows": [
+    "A47"
+   ],
+   "code_paths": [
+    "mainfiles/backend/crew.py",
+    "mainfiles/backend/api_routes/crew_routes.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_16_crew_mode.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/crew.py",
+    "mainfiles/backend/api_routes/crew_routes.py",
+    "tests/test_p3_16_crew_mode.py"
+   ],
+   "licence_route": "MIT (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A47; no upstream code copied (register section 2)",
+   "reason": "duplicate: orca re-given, same as #6, counted once",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 102,
+   "name": "Strata",
+   "url": "https://github.com/Niko1221/Strata",
+   "name_only": false,
+   "unique_project_id": "niko1221-strata",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": "partial",
+   "register_rows": [],
+   "code_paths": [
+    "mainfiles/backend/agent_runtime/provider.py"
+   ],
+   "test_paths": [
+    "tests/test_live_provider_acceptance.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "mainfiles/backend/agent_runtime/provider.py",
+    "tests/test_live_provider_acceptance.py"
+   ],
+   "licence_route": "not recorded in repo at freeze HEAD — record/mechanism only, no code taken; verify licence before any code reuse",
+   "reason": "subset/mechanism only; full extracted requirement set not claimed (REQ-A)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 103,
+   "name": "awesome-design-md",
+   "url": "https://github.com/VoltAgent/awesome-design-md",
+   "name_only": false,
+   "unique_project_id": "voltagent-awesome-design-md",
+   "counts_in_unique": true,
+   "status": "have",
+   "prior_status": "have",
+   "register_rows": [
+    "A123",
+    "A130"
+   ],
+   "code_paths": [
+    "mainfiles/backend/media_pipeline/design_markdown.py",
+    "DESIGN.md"
+   ],
+   "test_paths": [
+    "tests/test_p29_ref.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/media_pipeline/design_markdown.py",
+    "DESIGN.md",
+    "tests/test_p29_ref.py"
+   ],
+   "licence_route": "MIT, paid (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A123, A130; no upstream code copied (register section 2)",
+   "reason": "extracted requirement set covered by named code path(s) with named test in tree (REQ-A B95-B97 code re-audit + recount test-pointer check)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 104,
+   "name": "openui",
+   "url": "https://github.com/thesysdev/openui",
+   "name_only": false,
+   "unique_project_id": "thesysdev-openui",
+   "counts_in_unique": true,
+   "status": "missing",
+   "prior_status": "partial",
+   "register_rows": [],
+   "code_paths": [],
+   "test_paths": [],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md"
+   ],
+   "licence_route": "not recorded in repo at freeze HEAD — record/mechanism only, no code taken; verify licence before any code reuse",
+   "reason": "downgraded from REQ-A partial under recount rubric: record-only/evaluated, not in product, no code evidence in tree at freeze HEAD",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 105,
+   "name": "magnitude",
+   "url": "https://github.com/magnitudedev/magnitude",
+   "name_only": false,
+   "unique_project_id": "magnitudedev-magnitude",
+   "counts_in_unique": true,
+   "status": "missing",
+   "prior_status": "partial",
+   "register_rows": [],
+   "code_paths": [],
+   "test_paths": [],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md"
+   ],
+   "licence_route": "not recorded in repo at freeze HEAD — record/mechanism only, no code taken; verify licence before any code reuse",
+   "reason": "downgraded from REQ-A partial under recount rubric: record-only/evaluated, not in product, no code evidence in tree at freeze HEAD",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 106,
+   "name": "@one.good.click post",
+   "url": "https://www.instagram.com/reel/Dg28nLDPAVL/",
+   "name_only": false,
+   "unique_project_id": "ideogram-4-6-dev",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": null,
+   "register_rows": [],
+   "code_paths": [
+    "mainfiles/backend/image_ops.py"
+   ],
+   "test_paths": [
+    "tests/test_batch11_media_design.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-E-IDEOGRAM.md",
+    "mainfiles/backend/image_ops.py",
+    "tests/test_batch11_media_design.py"
+   ],
+   "licence_route": "Code Apache-2.0, weights non-commercial/<$1M revenue (REQ-E) — no weights/code taken; optional user-installed engine only behind licence gate",
+   "reason": "extracted requirement set in REQ file not fully covered; subset/mechanism only in Sangam at freeze HEAD",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 107,
+   "name": "@rammcodes_ post",
+   "url": "https://www.instagram.com/p/DhAxdRRomvV/",
+   "name_only": false,
+   "unique_project_id": "deskdive",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": null,
+   "register_rows": [],
+   "code_paths": [
+    "mainfiles/backend/browser_agent.py"
+   ],
+   "test_paths": [
+    "tests/test_batch2_security.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-D-DESKDIVE.md",
+    "mainfiles/backend/browser_agent.py",
+    "tests/test_batch2_security.py"
+   ],
+   "licence_route": "MIT OR Apache-2.0 dual (REQ-D) — mechanism only, no code/binaries taken",
+   "reason": "extracted requirement set in REQ file not fully covered; subset/mechanism only in Sangam at freeze HEAD",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 108,
+   "name": "@one.good.click post",
+   "url": "https://www.instagram.com/reel/DgcmRUYv_pf/",
+   "name_only": false,
+   "unique_project_id": "cli-anything",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": null,
+   "register_rows": [
+    "A126"
+   ],
+   "code_paths": [
+    "mainfiles/backend/skills/cli_draft.py",
+    "mainfiles/backend/research/discussion_rank.py",
+    "mainfiles/backend/render_check.py"
+   ],
+   "test_paths": [
+    "tests/test_p16_ref_skills.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-F-CLI-ANYTHING.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/skills/cli_draft.py",
+    "mainfiles/backend/research/discussion_rank.py",
+    "mainfiles/backend/render_check.py",
+    "tests/test_p16_ref_skills.py"
+   ],
+   "licence_route": "Apache-2.0 (REQ-F, register A126) — mechanism only, no code copied",
+   "reason": "extracted requirement set in REQ file not fully covered; subset/mechanism only in Sangam at freeze HEAD",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 109,
+   "name": "CLI-Anything",
+   "url": "https://github.com/HKUDS/CLI-Anything",
+   "name_only": false,
+   "unique_project_id": "cli-anything",
+   "counts_in_unique": false,
+   "status": "not-required",
+   "prior_status": null,
+   "register_rows": [
+    "A126"
+   ],
+   "code_paths": [
+    "mainfiles/backend/skills/cli_draft.py",
+    "mainfiles/backend/research/discussion_rank.py",
+    "mainfiles/backend/render_check.py"
+   ],
+   "test_paths": [
+    "tests/test_p16_ref_skills.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-F-CLI-ANYTHING.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/backend/skills/cli_draft.py",
+    "mainfiles/backend/research/discussion_rank.py",
+    "mainfiles/backend/render_check.py",
+    "tests/test_p16_ref_skills.py"
+   ],
+   "licence_route": "Apache-2.0 (REQ-F, register A126) — mechanism only, no code copied",
+   "reason": "duplicate: repo for post #108, counted once",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 110,
+   "name": "@gittrend.io post",
+   "url": "https://www.instagram.com/reel/Df8kTuNGXIM/",
+   "name_only": false,
+   "unique_project_id": "rust-anything",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": null,
+   "register_rows": [],
+   "code_paths": [
+    "mainfiles/backend/browser_replay.py"
+   ],
+   "test_paths": [
+    "tests/test_p20_perf_stress.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-G-RUST-ANYTHING.md",
+    "mainfiles/backend/browser_replay.py",
+    "tests/test_p20_perf_stress.py"
+   ],
+   "licence_route": "MIT (REQ-G) — technique recorded only, Python/JS stay, nothing taken",
+   "reason": "extracted requirement set in REQ file not fully covered; subset/mechanism only in Sangam at freeze HEAD",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 111,
+   "name": "@one.good.click post",
+   "url": "https://www.instagram.com/reel/DgmltpTvfTh/",
+   "name_only": false,
+   "unique_project_id": "fframes",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": null,
+   "register_rows": [],
+   "code_paths": [
+    "mainfiles/backend/motion_explainer.py",
+    "mainfiles/backend/storyboard_video.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_41_motion_explainer.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-H-FFRAMES.md",
+    "mainfiles/backend/motion_explainer.py",
+    "mainfiles/backend/storyboard_video.py",
+    "tests/test_p3_41_motion_explainer.py"
+   ],
+   "licence_route": "MIT (REQ-H) — requirements recorded, nothing taken",
+   "reason": "extracted requirement set in REQ file not fully covered; subset/mechanism only in Sangam at freeze HEAD",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 112,
+   "name": "@rammcodes_ post",
+   "url": "https://www.instagram.com/p/Dg9ji9OIeaS/",
+   "name_only": false,
+   "unique_project_id": "sleepytoken",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": null,
+   "register_rows": [],
+   "code_paths": [
+    "mainfiles/backend/night.py",
+    "mainfiles/backend/night_mining.py"
+   ],
+   "test_paths": [
+    "tests/test_p40_night_testing.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-I-SLEEPYTOKEN.md",
+    "mainfiles/backend/night.py",
+    "mainfiles/backend/night_mining.py",
+    "tests/test_p40_night_testing.py"
+   ],
+   "licence_route": "MIT (REQ-I) — pattern recorded inside approval/budget caps, nothing taken",
+   "reason": "extracted requirement set in REQ file not fully covered; subset/mechanism only in Sangam at freeze HEAD",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 113,
+   "name": "@rammcodes_ post",
+   "url": "https://www.instagram.com/p/Dg0TM3iI-09/",
+   "name_only": false,
+   "unique_project_id": "visualize",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": null,
+   "register_rows": [],
+   "code_paths": [
+    "mainfiles/backend/learn/pbl.py",
+    "mainfiles/backend/motion_explainer.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_41_motion_explainer.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-J-VISUALIZE.md",
+    "mainfiles/backend/learn/pbl.py",
+    "mainfiles/backend/motion_explainer.py",
+    "tests/test_p3_41_motion_explainer.py"
+   ],
+   "licence_route": "MIT (REQ-J) — requirements recorded, nothing taken",
+   "reason": "extracted requirement set in REQ file not fully covered; subset/mechanism only in Sangam at freeze HEAD",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 114,
+   "name": "@rammcodes_ post",
+   "url": "https://www.instagram.com/p/DgcCJMOIQ7T/",
+   "name_only": false,
+   "unique_project_id": "unslop-anything",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": null,
+   "register_rows": [],
+   "code_paths": [
+    "scripts/design-slop-check.py"
+   ],
+   "test_paths": [
+    "tests/test_p23_qa_windows.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-K-UNSLOP.md",
+    "scripts/design-slop-check.py",
+    "tests/test_p23_qa_windows.py"
+   ],
+   "licence_route": "MIT (REQ-K) — requirements recorded, nothing taken; not A134 (different heydamir/unslop, CC BY 4.0)",
+   "reason": "extracted requirement set in REQ file not fully covered; subset/mechanism only in Sangam at freeze HEAD",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 115,
+   "name": "@theopenstack post",
+   "url": "https://www.instagram.com/reel/Dg0WiJ6yRqf/",
+   "name_only": false,
+   "unique_project_id": "mark-lviii-ultron",
+   "counts_in_unique": true,
+   "status": "partial",
+   "prior_status": null,
+   "register_rows": [],
+   "code_paths": [
+    "mainfiles/backend/voice_engine.py",
+    "mainfiles/backend/voice/dictation_cleanup.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_9_voice_engine.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-L-OPEN-ULTRON.md",
+    "mainfiles/backend/voice_engine.py",
+    "mainfiles/backend/voice/dictation_cleanup.py",
+    "tests/test_p3_9_voice_engine.py"
+   ],
+   "licence_route": "CC BY-NC 4.0 personal/non-commercial only (ALL_GIVEN_LINKS) — no code taken",
+   "reason": "extracted requirement set in REQ file not fully covered; subset/mechanism only in Sangam at freeze HEAD",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 116,
+   "name": "Mark-LVIII",
+   "url": "https://github.com/FatihMakes/Mark-LVIII",
+   "name_only": false,
+   "unique_project_id": "mark-lviii-ultron",
+   "counts_in_unique": false,
+   "status": "not-required",
+   "prior_status": null,
+   "register_rows": [],
+   "code_paths": [
+    "mainfiles/backend/voice_engine.py"
+   ],
+   "test_paths": [
+    "tests/test_p3_9_voice_engine.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/requirements/REQ-L-OPEN-ULTRON.md",
+    "mainfiles/backend/voice_engine.py",
+    "tests/test_p3_9_voice_engine.py"
+   ],
+   "licence_route": "CC BY-NC 4.0 personal/non-commercial only (ALL_GIVEN_LINKS) — no code taken",
+   "reason": "duplicate: repo for post #115, counted once",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 117,
+   "name": "@thebotfather.ai — Design Skills Part 08 (10 UI kits)",
+   "url": null,
+   "name_only": true,
+   "unique_project_id": "thebotfather-ai-design-skills-part-08-10-ui-kits",
+   "counts_in_unique": true,
+   "status": "unverified",
+   "prior_status": null,
+   "register_rows": [
+    "A131"
+   ],
+   "code_paths": [
+    "mainfiles/frontend/css/surfaces.css"
+   ],
+   "test_paths": [
+    "tests/test_fix46f_reference_toolkit.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/frontend/css/surfaces.css",
+    "tests/test_fix46f_reference_toolkit.py"
+   ],
+   "licence_route": "MIT, Apache-2.0, Paid (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A131; no upstream code copied (register section 2)",
+   "reason": "name-only entry: no post URL in repo records, source not live-verifiable from repo at freeze HEAD (adaptation credited A131-A136, see evidence)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 118,
+   "name": "@thebotfather.ai — Design Skills Part 07 (design MCPs/skill)",
+   "url": null,
+   "name_only": true,
+   "unique_project_id": "thebotfather-ai-design-skills-part-07-design-mcps-skill",
+   "counts_in_unique": true,
+   "status": "unverified",
+   "prior_status": null,
+   "register_rows": [
+    "A134"
+   ],
+   "code_paths": [
+    "mainfiles/frontend/css/surfaces.css"
+   ],
+   "test_paths": [
+    "tests/test_fix46i_reference_mcps.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/frontend/css/surfaces.css",
+    "tests/test_fix46i_reference_mcps.py"
+   ],
+   "licence_route": "MIT, CC BY 4.0 (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A134; no upstream code copied (register section 2)",
+   "reason": "name-only entry: no post URL in repo records, source not live-verifiable from repo at freeze HEAD (adaptation credited A131-A136, see evidence)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 119,
+   "name": "@motresku.kosta — 11 UI libraries (+ animated backgrounds)",
+   "url": null,
+   "name_only": true,
+   "unique_project_id": "motresku-kosta-11-ui-libraries-animated-backgrounds",
+   "counts_in_unique": true,
+   "status": "unverified",
+   "prior_status": null,
+   "register_rows": [
+    "A132"
+   ],
+   "code_paths": [
+    "mainfiles/frontend/css/surfaces.css"
+   ],
+   "test_paths": [
+    "tests/test_fix46g_reference_toolkit.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/frontend/css/surfaces.css",
+    "tests/test_fix46g_reference_toolkit.py"
+   ],
+   "licence_route": "MIT, Commons Clause, Paid (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A132; no upstream code copied (register section 2)",
+   "reason": "name-only entry: no post URL in repo records, source not live-verifiable from repo at freeze HEAD (adaptation credited A131-A136, see evidence)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 120,
+   "name": "@motresku.kosta — design apps list (10 apps)",
+   "url": null,
+   "name_only": true,
+   "unique_project_id": "motresku-kosta-design-apps-list-10-apps",
+   "counts_in_unique": true,
+   "status": "unverified",
+   "prior_status": null,
+   "register_rows": [
+    "A133"
+   ],
+   "code_paths": [
+    "mainfiles/frontend/css/surfaces.css"
+   ],
+   "test_paths": [
+    "tests/test_fix46h_design_apps.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/frontend/css/surfaces.css",
+    "tests/test_fix46h_design_apps.py"
+   ],
+   "licence_route": "MIT, Apache-2.0, GPL, Paid (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A133; no upstream code copied (register section 2)",
+   "reason": "name-only entry: no post URL in repo records, source not live-verifiable from repo at freeze HEAD (adaptation credited A131-A136, see evidence)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 121,
+   "name": "@craftwork.design — UI libraries Part 2",
+   "url": null,
+   "name_only": true,
+   "unique_project_id": "craftwork-design-ui-libraries-part-2",
+   "counts_in_unique": true,
+   "status": "unverified",
+   "prior_status": null,
+   "register_rows": [
+    "A135"
+   ],
+   "code_paths": [
+    "mainfiles/frontend/css/surfaces.css"
+   ],
+   "test_paths": [
+    "tests/test_fix46j_reference_ui2.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/frontend/css/surfaces.css",
+    "tests/test_fix46j_reference_ui2.py"
+   ],
+   "licence_route": "MIT, paid, proprietary, GPL (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A135; no upstream code copied (register section 2)",
+   "reason": "name-only entry: no post URL in repo records, source not live-verifiable from repo at freeze HEAD (adaptation credited A131-A136, see evidence)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "entry": 122,
+   "name": "@craftwork.design — Agentic Dev tools Part 13",
+   "url": null,
+   "name_only": true,
+   "unique_project_id": "craftwork-design-agentic-dev-tools-part-13",
+   "counts_in_unique": true,
+   "status": "unverified",
+   "prior_status": null,
+   "register_rows": [
+    "A136"
+   ],
+   "code_paths": [
+    "mainfiles/frontend/css/surfaces.css"
+   ],
+   "test_paths": [
+    "tests/test_fix46k_reference_toolkit.py"
+   ],
+   "evidence": [
+    "docs/planning/ALL_GIVEN_LINKS.md",
+    "docs/planning/ADAPTED_CODE_REGISTER.md",
+    "mainfiles/frontend/css/surfaces.css",
+    "tests/test_fix46k_reference_toolkit.py"
+   ],
+   "licence_route": "MIT, Apache-2.0, proprietary (licences recorded across cited register rows) — mechanism/idea only per ADAPTED_CODE_REGISTER A136; no upstream code copied (register section 2)",
+   "reason": "name-only entry: no post URL in repo records, source not live-verifiable from repo at freeze HEAD (adaptation credited A131-A136, see evidence)",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  }
+ ],
+ "nested_97": [
+  {
+   "name": "Superpowers",
+   "status": "have",
+   "linked_entry": 56,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "mainfiles/backend/agent_runtime/lifecycle.py",
+    "mainfiles/backend/code_agent.py",
+    "tests/test_p3_4_agent_lifecycle.py"
+   ],
+   "reason": "already given separately as #56; status inherited from recount row #56",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Addy Osmani Skills",
+   "status": "partial",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b98_a.py"
+   ],
+   "reason": "B98 individual audit: mechanism present, full skill not claimed",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "CLI-Anything",
+   "status": "partial",
+   "linked_entry": 108,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "mainfiles/backend/skills/cli_draft.py",
+    "mainfiles/backend/research/discussion_rank.py",
+    "tests/test_p16_ref_skills.py"
+   ],
+   "reason": "already given separately as #108; status inherited from recount row #108",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Chrome DevTools",
+   "status": "partial",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b98_a.py"
+   ],
+   "reason": "B98 individual audit: mechanism present, full skill not claimed",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Agent Browser",
+   "status": "partial",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b98_a.py"
+   ],
+   "reason": "B98 individual audit: mechanism present, full skill not claimed",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Plannotator",
+   "status": "partial",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b98_a.py"
+   ],
+   "reason": "B98 individual audit: mechanism present, full skill not claimed",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Awesome DESIGN.md",
+   "status": "have",
+   "linked_entry": 94,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "mainfiles/backend/media_pipeline/design_markdown.py",
+    "DESIGN.md",
+    "tests/test_p29_ref.py"
+   ],
+   "reason": "already given separately as #94; status inherited from recount row #94",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Impeccable",
+   "status": "partial",
+   "linked_entry": 28,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "scripts/design-slop-check.py",
+    "scripts/design-slop-waivers.json",
+    "tests/test_p23_qa_windows.py"
+   ],
+   "reason": "already given separately as #28; status inherited from recount row #28",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Hallmark",
+   "status": "partial",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b98_a.py"
+   ],
+   "reason": "B98 individual audit: mechanism present, full skill not claimed",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Astryx",
+   "status": "missing",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b98_a.py"
+   ],
+   "reason": "B98 individual audit: no code evidence",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Stitch Skills",
+   "status": "partial",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b98_a.py"
+   ],
+   "reason": "B98 individual audit: mechanism present, full skill not claimed",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Modern Web Guidance",
+   "status": "partial",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b98_a.py"
+   ],
+   "reason": "B98 individual audit: mechanism present, full skill not claimed",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "HyperFrames",
+   "status": "partial",
+   "linked_entry": 111,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "mainfiles/backend/motion_explainer.py",
+    "mainfiles/backend/storyboard_video.py",
+    "tests/test_p3_41_motion_explainer.py"
+   ],
+   "reason": "already given separately as #111; status inherited from recount row #111",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Humanizer",
+   "status": "partial",
+   "linked_entry": 70,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "mainfiles/backend/writing_tools.py",
+    "mainfiles/backend/api_routes/writing_routes.py",
+    "tests/test_p3_6_writing_studio.py"
+   ],
+   "reason": "already given separately as #70; status inherited from recount row #70",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Opuscar",
+   "status": "partial",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b98_a.py"
+   ],
+   "reason": "B98 individual audit: mechanism present, full skill not claimed",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "AutoClip",
+   "status": "partial",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b98_a.py"
+   ],
+   "reason": "B98 individual audit: mechanism present, full skill not claimed",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "FFmpeg Skill",
+   "status": "partial",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b98_a.py"
+   ],
+   "reason": "B98 individual audit: mechanism present, full skill not claimed",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Instagram Agent",
+   "status": "partial",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b98_a.py"
+   ],
+   "reason": "B98 individual audit: mechanism present, full skill not claimed",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Firecrawl",
+   "status": "partial",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b98_a.py"
+   ],
+   "reason": "B98 individual audit: mechanism present, full skill not claimed",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Archify",
+   "status": "have",
+   "linked_entry": 19,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "mainfiles/backend/architecture_diagnosis.py",
+    "mainfiles/backend/diagram_story.py",
+    "tests/test_p3_70_archify.py"
+   ],
+   "reason": "already given separately as #19; status inherited from recount row #19",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Last 30 Days",
+   "status": "partial",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b98_a.py"
+   ],
+   "reason": "B98 individual audit: mechanism present, full skill not claimed",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Marketing Skills",
+   "status": "partial",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b98_a.py"
+   ],
+   "reason": "B98 individual audit: mechanism present, full skill not claimed",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Obsidian Skills",
+   "status": "partial",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b98_a.py"
+   ],
+   "reason": "B98 individual audit: mechanism present, full skill not claimed",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Claude SEO",
+   "status": "missing",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b98_a.py"
+   ],
+   "reason": "B98 individual audit: no code evidence",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Anthropic Skills",
+   "status": "partial",
+   "linked_entry": 57,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "mainfiles/backend/skills/verify.py",
+    "mainfiles/backend/skills/conformance.py",
+    "tests/test_api.py"
+   ],
+   "reason": "already given separately as #57; status inherited from recount row #57",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "gstack",
+   "status": "partial",
+   "linked_entry": 40,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "mainfiles/backend/run_guardrails.py",
+    "tests/test_p3_3_run_guardrails.py"
+   ],
+   "reason": "already given separately as #40; status inherited from recount row #40",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Caveman",
+   "status": "partial",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b98_a.py"
+   ],
+   "reason": "B98 individual audit: mechanism present, full skill not claimed",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Claude-Mem",
+   "status": "partial",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b98_a.py"
+   ],
+   "reason": "B98 individual audit: mechanism present, full skill not claimed",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Security Audit",
+   "status": "partial",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b98_a.py"
+   ],
+   "reason": "B98 individual audit: mechanism present, full skill not claimed",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "BugHunter",
+   "status": "partial",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b98_a.py"
+   ],
+   "reason": "B98 individual audit: mechanism present, full skill not claimed",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  }
+ ],
+ "nested_98": [
+  {
+   "name": "yt-dlp",
+   "status": "partial",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b99_a.py"
+   ],
+   "reason": "external downloader only, never bundled, one item",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Handy",
+   "status": "partial",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b99_a.py"
+   ],
+   "reason": "local speech-to-text + dictation cleanup present, no system-wide push-to-talk app",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Diagram Design",
+   "status": "have",
+   "linked_entry": 36,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b99_a.py",
+    "mainfiles/backend/diagram_ir.py",
+    "mainfiles/backend/api_routes/media_pipeline_routes.py",
+    "tests/test_batch11_media_design.py"
+   ],
+   "reason": "already given as #36; B99 have, recount test-pointer check passes",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Humanizer",
+   "status": "partial",
+   "linked_entry": 70,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b99_a.py",
+    "mainfiles/backend/writing_tools.py",
+    "mainfiles/backend/api_routes/writing_routes.py",
+    "tests/test_p3_6_writing_studio.py"
+   ],
+   "reason": "already given as #70, defensive writing/paraphrase only",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Hyperframes",
+   "status": "partial",
+   "linked_entry": 111,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b99_a.py",
+    "mainfiles/backend/motion_explainer.py",
+    "mainfiles/backend/storyboard_video.py",
+    "tests/test_p3_41_motion_explainer.py"
+   ],
+   "reason": "already given as #111, motion mechanism subset only",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "OpenMontage",
+   "status": "partial",
+   "linked_entry": 23,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b99_a.py",
+    "mainfiles/backend/run_board.py",
+    "tests/test_p3_11_run_board.py"
+   ],
+   "reason": "already given as #23, subset only",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Chatterbox",
+   "status": "flagged",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b99_a.py"
+   ],
+   "reason": "voice cloning owner-parked, verified unbuilt",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Ollama",
+   "status": "partial",
+   "linked_entry": null,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b99_a.py"
+   ],
+   "reason": "deep integration/pull/auto-start, engine and models external, not bundled",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Superpowers",
+   "status": "have",
+   "linked_entry": 56,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b99_a.py",
+    "mainfiles/backend/agent_runtime/lifecycle.py",
+    "mainfiles/backend/code_agent.py",
+    "tests/test_p3_4_agent_lifecycle.py"
+   ],
+   "reason": "already given as #56; B99 have, recount test-pointer check passes",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  },
+  {
+   "name": "Paperclip",
+   "status": "partial",
+   "linked_entry": 44,
+   "evidence": [
+    "docs/planning/requirements/REQ-A-GIVEN-PROJECTS.md",
+    "tests/test_p51b99_a.py",
+    "mainfiles/backend/run_guardrails.py",
+    "mainfiles/backend/api_routes/run_guardrails_routes.py",
+    "tests/test_p3_3_run_guardrails.py"
+   ],
+   "reason": "already given as #44, subset only",
+   "date": "2026-12-23",
+   "head": "84258f4a9b7a1736b014a8e97ddd51fa07661a94"
+  }
+ ]
+}

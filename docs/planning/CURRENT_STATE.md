@@ -46,12 +46,19 @@ blocks only number-quoting.
   Wake word not shipped.
 - **Companion inventory:** 726 / 4 / 3 Not Verified
   (SG-0120, SG-0121, SG-0138). Both counts carry caveats and a
-  same-rubric recount is pending — do not quote a
-  percent-complete until it lands.
+  same-rubric recount landed (below) — still do not quote a
+  percent-complete; quote status counts with date/HEAD.
 - **Given entries:** 122 numbered entries in
   `ALL_GIVEN_LINKS.md` — 116 URL rows, 115 unique URLs,
-  6 name-only. Earlier coverage figures for these entries are
-  retired until the recount; do not quote them.
+  6 name-only. Same-rubric recount landed 2026-12-23 at freeze
+  HEAD `84258f4a9` (`packet0/GIVEN_122_RECOUNT.md` + `.json`,
+  totals by `scripts/count_given_recount.py`): entries 122 =
+  have 15, partial 84, missing 5, flagged 7, not-required 5,
+  unverified 6 (name-only #117–#122); unique projects 117 =
+  have 15, partial 84, missing 5, flagged 7, unverified 6;
+  nested #97 30 skills and #98 10 repos reported separately,
+  never merged into 122. Earlier 93/18 coverage figures stay
+  retired; quote only the recount with its date/HEAD.
 - **Version:** 1.0.0.
 - **First load (measured 2026-12-23 on this tree):**
   453,013 B gz against the 455,000 B gz budget, by the repo
