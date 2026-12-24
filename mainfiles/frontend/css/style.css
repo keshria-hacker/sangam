@@ -522,6 +522,7 @@ a{color:var(--accent-text);}
 /* FIX18-CONTENT: import labels wrap a focusable sr-only file input
    (hidden inputs were keyboard-unreachable); show its focus. */
 label:has(>input.sr-only[type="file"]):focus-within{outline:3px solid var(--focus-ring); outline-offset:2px;}
+.clipboard-fallback{position:fixed;top:0;left:0;opacity:0;font-size:var(--text-input-mobile);}
 
 /* Reduced motion support — one block (was two media blocks: the later
    block's .001ms values already won in the cascade, so the merged */
