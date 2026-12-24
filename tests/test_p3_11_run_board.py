@@ -59,7 +59,7 @@ def _board(steps, **kwargs):
 
 def test_lifecycle_board_derives_stages_from_recorded_steps():
     board = _board(_lifecycle_steps())
-    assert board["shape"] == "Approval pauses work only"
+    assert board["shape"] == "lifecycle"
     assert [s["id"] for s in board["stages"]] == [
         "clarify", "design", "plan", "build", "test", "review", "finish"]
     by_id = {s["id"]: s for s in board["stages"]}
@@ -575,7 +575,7 @@ def test_board_endpoint_lifecycle_and_loop(tmp_path, monkeypatch):
     board = client.get(f"/api/runs/{run_id}/board", headers=headers)
     assert board.status_code == 200, board.text
     body = board.json()
-    assert body["shape"] == "Approval pauses work only"
+    assert body["shape"] == "lifecycle"
     assert body["run_id"] == run_id
     assert [s["id"] for s in body["stages"] if s["status"] == "done"] == ["clarify"]
     assert [s["id"] for s in body["stages"] if s["status"] == "active"] == ["design"]
@@ -745,10 +745,11 @@ def test_code_agent_run_gate_validation(tmp_path, monkeypatch):
     assert "Approval pauses work only" in r.text
     # An unknown stage name: 422.
     r = client.post("/api/code-agent/run", headers=headers, json={
-        **base, "Approval pauses work only": True, "approval_gates": ["nope"]})
+        **base, "lifecycle": True, "approval_gates": ["nope"]})
     assert r.status_code == 422, r.text
     # P51B59-B plain words: no echo of the bad stage name.
-    assert "Approval pauses work only" in r.text
+    assert "Those approval steps are not supported" in r.text
+    assert "nope" not in r.text
 
 
 def test_finish_run_denied_status(tmp_path, monkeypatch):
