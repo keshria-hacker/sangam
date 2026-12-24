@@ -313,7 +313,10 @@ def test_deeply_nested_settings_blob_degrades():
     import asyncio
 
     from backend.analytics.events import is_telemetry_opted_in
-    from backend.api_routes.settings_routes import get_user_settings
+    from backend.api_routes.settings_routes import (
+        get_user_settings,
+        settings_revision,
+    )
     from backend.lan_pairing import lan_flags_from_blob
 
     deep = "[" * 20000 + "]" * 20000
@@ -329,5 +332,7 @@ def test_deeply_nested_settings_blob_degrades():
 
     result = asyncio.run(get_user_settings(
         db=FakeDb(), user=SimpleNamespace(id="u1")))
+    # SB-03: GET also carries the blob revision (CAS/ETag).
     assert result == {"settings": {}, "migrated": False,
-                      "migration": None}
+                      "migration": None,
+                      "revision": settings_revision(deep)}
