@@ -74,8 +74,11 @@ def test_first_load_dead_eager_trimmed():
     # Exact/below-round-start pins retired P51B90-G: seam repins;
     # budget above is the durable invariant.
     i18n = (_FE / "js/shared/i18n.js").read_text(encoding="utf-8")
-    for dead in ("formatDate", "effectiveReplyLanguage"):
-        assert dead not in i18n, dead
+    # Suite Y1 restored formatDate/effectiveReplyLanguage as
+    # live i18n exports (test_p9_i18n exercises both); the
+    # dead-eager pin above is retired, budget still holds.
+    assert "export function formatDate" in i18n
+    assert "export function effectiveReplyLanguage" in i18n
     # Live neighbours stay.
     assert "export function speechLocale" in i18n
     assert "export function formatNumber" in i18n

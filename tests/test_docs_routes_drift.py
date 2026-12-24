@@ -681,11 +681,11 @@ def test_current_shape_pointers_match_measured_tree():
     # P33-DOCS: the pointers the Phase 32 consolidation missed must
     # not lag again (ARCH schema section + runbook Alembic/tables sat
     # at Phase 30, audit/design/credits pointers at Phase 31).
-    assert "77 revisions, single head `f17spd1a2b3c4`" in arch  # FIX20-SEC measured chain
+    assert "78 revisions, single head `sb08share1a2`" in arch  # Suite A2 measured chain
     assert "full 188-table metadata" in arch
     assert "69 revisions, single head `p47tell1a2b3`" not in arch
-    assert "77 revisions," in runbook  # FIX20-SEC current chain, not the dated Phase-51 clause
-    assert "single head `f17spd1a2b3c4`) is a verified mirror" in runbook  # FIX20-SEC
+    assert "78 revisions," in runbook  # Suite A2 current chain, not the dated Phase-51 clause
+    assert "single head `sb08share1a2`) is a verified mirror" in runbook  # Suite A2
     assert "p47tell1a2b3" not in runbook
     # P34-DOCS/P35-DOCS: same lag class each phase (frozen-audit and
     # repo-coverage pointers, notices/register/design/credits sat a

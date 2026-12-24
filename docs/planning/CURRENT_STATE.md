@@ -257,6 +257,18 @@ full backup, automation trust.
   real service-worker update cycle, mobile quality/latency.
 - No single green full-suite run exists yet — that is the
   exact next step above. Never claim perfect/zero defects.
+- **Suite A2 5 failures fixed** (`packet0/suitefix-a2` from
+  `db0cbb886`, not yet merged; no push, no ZIP): rerun of
+  the a–m sections isolated reproduced 4,357 passed /
+  5 failed / 7 skipped of 4,369 (4,362 junit + 7 subtests).
+  Two genuine redaction gaps in the Y1 scrub fast path
+  (`2fa`/`pass phrase` labels, plus `pwd` and bare
+  lowercase PAN in the same class) fixed in code; stale
+  pins to current truth (settings GET `revision`, Alembic
+  78 revisions/head `sb08share1a2` in docs, i18n
+  `formatDate`/`effectiveReplyLanguage` live exports).
+  Fixed + related files whole isolated: 69 + 20 passed.
+  Suite B / full suite / gate still owed.
 - Suite X ledger (89 failures at `bf49e04f2`): rerun on
   `c159b53b8` was 85 failed / 4 passed; suitefix-x
   (`eb8f4f8b9`, merged merge lane 13) fixed 84 (stale pins
