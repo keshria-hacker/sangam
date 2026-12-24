@@ -13,6 +13,13 @@ perfectly so another model can understand and continue; no
 unnecessary things. Update the handover docs in the same
 commit as any state change, and keep them short and true.
 
+Standing mode (owner order 2026-12-24 14:22 IST): Abhishek is
+the customer; we are the entire software company. He gives
+the requirement; we decide the engineering ourselves and
+build and test everything to customer quality. Report in
+simple plain words; ask him only true customer
+decisions/approvals (plain, one-tap), never technical choices.
+
 ## Branches
 
 - **`development-one` — the working branch.** All new work
