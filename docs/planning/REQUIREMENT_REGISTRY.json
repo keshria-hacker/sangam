@@ -99,7 +99,7 @@
    "SG-0189",
    "SG-0676"
   ],
-  "sg_rows_with_stale_evidence_pointers": 71,
+  "sg_rows_with_stale_evidence_pointers": 13,
   "given_url_rows": 116,
   "given_unique_urls": 115,
   "given_name_only": 6,
@@ -133,12 +133,9 @@
     ],
     "evidence_pointer": "2026-11-01: full-app browser behavior checks passed using isolated backend and test-only provider; external providers not verified; Authenticated reload and a restarted Chromium profile verify the default Chat and a saved Documents selection."
    },
-   "evidence_pointer": "docs/planning/CODEX_PROGRESS.md: November 1 continuation; docs/planning/CODEX_PROGRESS.md: Opt-in workspace restoration follow-up",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md: November 1 continuation",
-    "docs/planning/CODEX_PROGRESS.md: Opt-in workspace restoration follow-up"
-   ],
+   "evidence_pointer": "docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -311,11 +308,9 @@
     ],
     "evidence_pointer": "2026-11-15: Chromium switched between two long conversations and hid and reopened the Chat panel while preserving scroll position, jump controls and drafts. The workspace suite verifies retained tool state.; 2026-10-31: verify_workspace_tabs.py exit 0; browser component checks with API fixtures; full app/live integration not verified; 2026-11-01: full-app browser behavior checks passed using isolated backend and test-only provider; external providers not verified"
    },
-   "evidence_pointer": "mainfiles/frontend/js/features/tabs/tabs.js; mainfiles/frontend/js/features/tabs/features.js; mainfiles/frontend/js/features/library/library.js; mainfiles/frontend/js/features/chat/autoscroll.js; mainfiles/frontend/js/features/chat/chat.js; tests/e2e/verify_workspace_tabs.py; docs/planning/CODEX_PROGRESS.md: November 1 continuation",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md: November 1 continuation"
-   ],
+   "evidence_pointer": "mainfiles/frontend/js/features/tabs/tabs.js; mainfiles/frontend/js/features/tabs/features.js; mainfiles/frontend/js/features/library/library.js; mainfiles/frontend/js/features/chat/autoscroll.js; mainfiles/frontend/js/features/chat/chat.js; tests/e2e/verify_workspace_tabs.py; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -418,18 +413,9 @@
     ],
     "evidence_pointer": "2026-11-01: document isolation, canceled close, failed save, concurrent typing during save and section navigation browser checks passed; 2026-11-01: Chromium history/draft/reload/race regressions and isolated real artifact save/reopen passed; 2026-11-01: independent saves, failure isolation and same-document reopen ordering passed; 2026-11-05: canceling workspace close retained its running Code Agent job, and confirming stopped only that job; 2026-11-05: canceling browser reload preserved an inactive conversation draft; 2026-11-06: notebook draft marker follows pending saves, and Work tracks s"
    },
-   "evidence_pointer": "docs/planning/CODEX_PROGRESS.md: Document isolation and close protection follow-up; docs/planning/CODEX_PROGRESS.md: Create navigation race and document history follow-up; docs/planning/CODEX_PROGRESS.md: Save ownership across documents follow-up; docs/planning/CODEX_PROGRESS.md: Continuous pass on graph caching, run outcomes, and conversation drafts; docs/planning/CODEX_PROGRESS.md: Mixed split view and workspace draft protection; docs/planning/CODEX_PROGRESS.md: November 16 continuation; docs/planning/CODEX_PROGRESS.md: December 3 SG-0009/SG-0010 remaining acceptance; docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md: Document isolation and close protection follow-up",
-    "docs/planning/CODEX_PROGRESS.md: Create navigation race and document history follow-up",
-    "docs/planning/CODEX_PROGRESS.md: Save ownership across documents follow-up",
-    "docs/planning/CODEX_PROGRESS.md: Continuous pass on graph caching, run outcomes, and conversation drafts",
-    "docs/planning/CODEX_PROGRESS.md: Mixed split view and workspace draft protection",
-    "docs/planning/CODEX_PROGRESS.md: November 16 continuation",
-    "docs/planning/CODEX_PROGRESS.md: December 3 SG-0009/SG-0010 remaining acceptance",
-    "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
-   ],
+   "evidence_pointer": "docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -461,17 +447,9 @@
     ],
     "evidence_pointer": "2026-11-01: document isolation, canceled close, failed save, concurrent typing during save and section navigation browser checks passed; 2026-11-01: Chromium history/draft/reload/race regressions and isolated real artifact save/reopen passed; 2026-11-01: independent saves, failure isolation and same-document reopen ordering passed; final isolated full-app smoke exit 0; 2026-11-06: canceled close retains a Work or Knowledge draft and confirmed close preserves the surviving pane; 2026-11-16: Chromium verified canceled close for a pending Automation and for independent Media Studio drafts. A sepa"
    },
-   "evidence_pointer": "docs/planning/CODEX_PROGRESS.md: Document isolation and close protection follow-up; docs/planning/CODEX_PROGRESS.md: Create navigation race and document history follow-up; docs/planning/CODEX_PROGRESS.md: Save ownership across documents follow-up; docs/planning/CODEX_PROGRESS.md: Mixed split view and workspace draft protection; docs/planning/CODEX_PROGRESS.md: November 16 continuation; mainfiles/frontend/js/features/chat/message_view.js; docs/planning/CODEX_PROGRESS.md: December 3 SG-0009/SG-0010 remaining acceptance; docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance; tests/test_ui_polish2_cluster.py; mainfiles/frontend/js/features/knowledge/knowledge.js; mainfiles/frontend/js/features/teams/teams.js",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md: Document isolation and close protection follow-up",
-    "docs/planning/CODEX_PROGRESS.md: Create navigation race and document history follow-up",
-    "docs/planning/CODEX_PROGRESS.md: Save ownership across documents follow-up",
-    "docs/planning/CODEX_PROGRESS.md: Mixed split view and workspace draft protection",
-    "docs/planning/CODEX_PROGRESS.md: November 16 continuation",
-    "docs/planning/CODEX_PROGRESS.md: December 3 SG-0009/SG-0010 remaining acceptance",
-    "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
-   ],
+   "evidence_pointer": "docs/planning/HANDOVER.md; mainfiles/frontend/js/features/chat/message_view.js; tests/test_ui_polish2_cluster.py; mainfiles/frontend/js/features/knowledge/knowledge.js; mainfiles/frontend/js/features/teams/teams.js",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -644,11 +622,9 @@
     ],
     "evidence_pointer": "Chromium verifies stable tab IDs, keyboard title and close navigation, pinned tab protection and restored selection."
    },
-   "evidence_pointer": "mainfiles/frontend/js/features/tabs/tabs.js; mainfiles/frontend/js/features/tabs/features.js; mainfiles/frontend/js/features/library/library.js; docs/planning/CODEX_PROGRESS.md: November 1 continuation",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md: November 1 continuation"
-   ],
+   "evidence_pointer": "mainfiles/frontend/js/features/tabs/tabs.js; mainfiles/frontend/js/features/tabs/features.js; mainfiles/frontend/js/features/library/library.js; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -716,11 +692,9 @@
     ],
     "evidence_pointer": "Chromium exercises all four Library tabs, actual application workspace routes and a transient loader retry with keyboard focus.; 2026-12-05: Chromium swept all 23 registered feature tabs: every tab button enabled, every body renders functional content (verify_all_registered_tabs_open); 2026-12-05: full isolated suite reconciled 2026-12-05: 2,125 passed / 104 skipped (split runs — half 1 files a-l 1,312 passed, half 2 files m-z 771 passed, integration 42 passed; no single green run, 794 MB /dev/shm tmpfs fills; the 2 half-1 test_api.py provider-key failures are the known file-ordering artifact,"
    },
-   "evidence_pointer": "mainfiles/frontend/js/features/tabs/tabs.js; mainfiles/frontend/js/features/tabs/features.js; mainfiles/frontend/js/features/library/library.js; docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
-   ],
+   "evidence_pointer": "mainfiles/frontend/js/features/tabs/tabs.js; mainfiles/frontend/js/features/tabs/features.js; mainfiles/frontend/js/features/library/library.js; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -857,12 +831,9 @@
     ],
     "evidence_pointer": "2026-11-01: full-app browser behavior checks passed using isolated backend and test-only provider; external providers not verified; 2026-12-05: Chromium verified the compact top bar and tab strip stay consistent across Chat and tool tabs, and switching preserves mounted bodies (verify_app_shell_tabs_topbar); 2026-12-05: full isolated suite reconciled 2026-12-05: 2,125 passed / 104 skipped (split runs — half 1 files a-l 1,312 passed, half 2 files m-z 771 passed, integration 42 passed; no single green run, 794 MB /dev/shm tmpfs fills; the 2 half-1 test_api.py provider-key failures are the known "
    },
-   "evidence_pointer": "docs/planning/CODEX_PROGRESS.md: November 1 continuation; docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md: November 1 continuation",
-    "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
-   ],
+   "evidence_pointer": "docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -895,12 +866,9 @@
     ],
     "evidence_pointer": "2026-11-01: verify_app_smoke.py exit 0, six PASS groups including absence of Home sidebar/picker and functional overview palette path; 2026-12-05: Chromium verified reopening a feature yields one tab and each form has exactly one primary action (verify_no_duplicate_nav_destinations); 2026-12-05: full isolated suite reconciled 2026-12-05: 2,125 passed / 104 skipped (split runs — half 1 files a-l 1,312 passed, half 2 files m-z 771 passed, integration 42 passed; no single green run, 794 MB /dev/shm tmpfs fills; the 2 half-1 test_api.py provider-key failures are the known file-ordering artifact, b"
    },
-   "evidence_pointer": "docs/planning/CODEX_PROGRESS.md: Navigation cleanup follow-up; docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md: Navigation cleanup follow-up",
-    "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
-   ],
+   "evidence_pointer": "docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -1107,11 +1075,9 @@
     ],
     "evidence_pointer": "Evidence in verify_app_smoke.py.; 2026-12-05: Chromium verified ink/paper surfaces compute to the tokens in light and dark themes and the accent colours only the primary action (verify_ink_paper_visual_language); 2026-12-05: full isolated suite reconciled 2026-12-05: 2,125 passed / 104 skipped (split runs — half 1 files a-l 1,312 passed, half 2 files m-z 771 passed, integration 42 passed; no single green run, 794 MB /dev/shm tmpfs fills; the 2 half-1 test_api.py provider-key failures are the known file-ordering artifact, both pass standalone 54/54)"
    },
-   "evidence_pointer": "mainfiles/frontend/css/style.css; tests/e2e/verify_app_smoke.py; docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
-   ],
+   "evidence_pointer": "mainfiles/frontend/css/style.css; tests/e2e/verify_app_smoke.py; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -1216,11 +1182,9 @@
     ],
     "evidence_pointer": "Evidence in verify_app_smoke.py.; 2026-12-05: static token test enforces token presence in both themes, token-derived colours, token font-family and pinned radius values (tests/test_design_tokens.py, 4 passed; fails 3/4 on the unmodified stylesheet); 2026-12-05: full isolated suite reconciled 2026-12-05: 2,125 passed / 104 skipped (split runs — half 1 files a-l 1,312 passed, half 2 files m-z 771 passed, integration 42 passed; no single green run, 794 MB /dev/shm tmpfs fills; the 2 half-1 test_api.py provider-key failures are the known file-ordering artifact, both pass standalone 54/54); 2026-1"
    },
-   "evidence_pointer": "mainfiles/frontend/css/style.css; tests/e2e/verify_app_smoke.py; docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
-   ],
+   "evidence_pointer": "mainfiles/frontend/css/style.css; tests/e2e/verify_app_smoke.py; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -1253,12 +1217,9 @@
     ],
     "evidence_pointer": "2026-11-15: Chromium at 200% verifies split collapse, navigation, Project fields and visible Send after reload.; 2026-11-29: Chromium measures three Design iframe viewport sizes and verifies keyboard scrolling at 320 px with preview state and draft intact.; 2026-12-05: Chromium verified tablet/mobile widths show primary actions without horizontal overflow, with 24px touch targets and tap-to-switch tabs (verify_responsive_workspace_sweep); 2026-12-05: full isolated suite reconciled 2026-12-05: 2,125 passed / 104 skipped (split runs — half 1 files a-l 1,312 passed, half 2 files m-z 771 passed, i"
    },
-   "evidence_pointer": "docs/planning/CODEX_PROGRESS.md: November 1 continuation; docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md: November 1 continuation",
-    "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
-   ],
+   "evidence_pointer": "docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -1291,15 +1252,9 @@
     ],
     "evidence_pointer": "2026-11-15: isolated Chromium verifies actual 200% zoom, keyboard drawer focus, split collapse and first-run focus. Reduced-motion preference checks passed.; 2026-11-16: Chromium verifies keyboard traversal, focus restoration and viewport bounds for the new-tab picker at 200% zoom.; 2026-12-03: Chromium verifies a Media job announces its outcome in the live region and a toast, naming job id, kind and status (succeeded, failed with its error, awaiting approval announced once while polling continues), and that a Media list refresh restores keyboard focus to the same job id, the same clamped inde"
    },
-   "evidence_pointer": "mainfiles/frontend/js/features/tabs/tabs.js; mainfiles/frontend/js/features/tabs/features.js; mainfiles/frontend/js/features/library/library.js; mainfiles/frontend/js/features/media/media.js; mainfiles/frontend/js/features/settings/settings_page.js; mainfiles/frontend/js/shared/focus_trap.js; mainfiles/frontend/js/shared/utils.js; mainfiles/frontend/js/features/design/design-studio.js; mainfiles/frontend/js/features/knowledge/knowledge.js; mainfiles/frontend/js/features/runs/runs.js; mainfiles/frontend/js/features/chat/autoscroll.js; docs/planning/CODEX_PROGRESS.md: December 3 SG-0033 media-job announcements; docs/planning/CODEX_PROGRESS.md: December 3 SG-0033 settings dialog, reduced motion and Design Studio announcements; docs/planning/CODEX_PROGRESS.md: December 3 SG-0086/SG-0033 Knowledge graph keyboard access; docs/planning/CODEX_PROGRESS.md: December 3 SG-0033 Runs-centre poll announcements; docs/planning/CODEX_PROGRESS.md: December 3 SG-0033 chat autoscroll reduced motion; mainfiles/frontend/css/style.css",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md: December 3 SG-0033 media-job announcements",
-    "docs/planning/CODEX_PROGRESS.md: December 3 SG-0033 settings dialog, reduced motion and Design Studio announcements",
-    "docs/planning/CODEX_PROGRESS.md: December 3 SG-0086/SG-0033 Knowledge graph keyboard access",
-    "docs/planning/CODEX_PROGRESS.md: December 3 SG-0033 Runs-centre poll announcements",
-    "docs/planning/CODEX_PROGRESS.md: December 3 SG-0033 chat autoscroll reduced motion"
-   ],
+   "evidence_pointer": "mainfiles/frontend/js/features/tabs/tabs.js; mainfiles/frontend/js/features/tabs/features.js; mainfiles/frontend/js/features/library/library.js; mainfiles/frontend/js/features/media/media.js; mainfiles/frontend/js/features/settings/settings_page.js; mainfiles/frontend/js/shared/focus_trap.js; mainfiles/frontend/js/shared/utils.js; mainfiles/frontend/js/features/design/design-studio.js; mainfiles/frontend/js/features/knowledge/knowledge.js; mainfiles/frontend/js/features/runs/runs.js; mainfiles/frontend/js/features/chat/autoscroll.js; docs/planning/HANDOVER.md; mainfiles/frontend/css/style.css",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -1331,11 +1286,9 @@
     ],
     "evidence_pointer": "Evidence in verify_app_smoke.py.; 2026-11-27: Artifacts keeps prior results and filter inputs through a failed search. Chromium verifies keyboard list and preview retries.; 2026-11-29: Chromium verifies keyboard retry, response order, retained filtered results and account switching in Chat History, and retry after a missing Design preview file.; 2026-12-05: Chromium verified Library empty and no-results states keep the tabs usable (verify_library_empty_and_no_results) and Files shows a failed state with retry when the backend is unreachable (verify_files_offline_state); 2026-12-05: full isolat"
    },
-   "evidence_pointer": "mainfiles/frontend/css/style.css; tests/e2e/verify_app_smoke.py; docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md: December 5 P0 cluster A acceptance"
-   ],
+   "evidence_pointer": "mainfiles/frontend/css/style.css; tests/e2e/verify_app_smoke.py; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -3943,11 +3896,9 @@
     ],
     "evidence_pointer": "Evidence in CODEX_PROGRESS.md.; 2026-12-06: tests/test_skill_provenance.py (9 tests: a record per discovered skill, license-or-explicit-UNKNOWN on every record, project license on all 29, upstream UNKNOWN records, unparseable-skill UNKNOWN license, THIRD_PARTY_CREDITS.md table covers every discovered skill id with matching licenses, GET /skills/provenance round-trip; fail on the stashed baseline as collection errors) — test_every_discovered_skill_has_a_provenance_record, test_every_record_has_a_license_or_an_explicit_unknown, test_all_repo_skills_carry_the_project_license, test_upstream_inspir"
    },
-   "evidence_pointer": "THIRD_PARTY_CREDITS.md; docs/planning/CODEX_PROGRESS.md; mainfiles/backend/skills/provenance.py; mainfiles/backend/api_routes/skills_v2_routes.py; mainfiles/frontend/js/features/library/library.js; tests/test_skill_provenance.py",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "THIRD_PARTY_CREDITS.md; docs/planning/HANDOVER.md; mainfiles/backend/skills/provenance.py; mainfiles/backend/api_routes/skills_v2_routes.py; mainfiles/frontend/js/features/library/library.js; tests/test_skill_provenance.py",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -4049,11 +4000,9 @@
     ],
     "evidence_pointer": "Repository inspection records branch divergence and a directory-level inventory.; 2026-12-06 (SG-0134 close-out): the inspection record is verified by executed record checks — tests/test_cluster_d_records.py::test_reference_inventory_counts (94 entries, 17 reviewed) and ::test_reference_inventory_schema_valid, plus ::test_no_reference_source_directories proving no reference source was copied into the repo."
    },
-   "evidence_pointer": "docs/planning/CODEX_PROGRESS.md; docs/planning/REFERENCE_INVENTORY.json",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "docs/planning/HANDOVER.md; docs/planning/REFERENCE_INVENTORY.json",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -4086,11 +4035,9 @@
     ],
     "evidence_pointer": "Inventory artifacts were checked against local reference directories.; 2026-12-05: tests/test_cluster_d_records.py::test_reference_inventory_schema_valid + ::test_reference_inventory_counts (94 entries: 17 reviewed / 47 mentioned-only / 30 not-reviewed); inventory check fails on the pre-batch inventory (198 errors, test-results/dec05-p0d-nonvacuous.log)."
    },
-   "evidence_pointer": "docs/planning/REFERENCE_INVENTORY.json; docs/planning/CODEX_PROGRESS.md; scripts/check_reference_inventory.py; tests/test_cluster_d_records.py",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "docs/planning/REFERENCE_INVENTORY.json; docs/planning/HANDOVER.md; scripts/check_reference_inventory.py; tests/test_cluster_d_records.py",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -4123,11 +4070,9 @@
     ],
     "evidence_pointer": "Evidence rows link specific implementation and checks.; 2026-12-05: checked docs/planning/COMPARISON_MATRIX.md against FEATURE_TRACEABILITY.json counts (13 feature areas, every row with Sangam evidence + reference-app source or 'not assessed' flag)."
    },
-   "evidence_pointer": "integration-program/SANGAM_MASTER_INTEGRATION_REPORT.md; docs/planning/FEATURE_TRACEABILITY.json; docs/planning/COMPARISON_MATRIX.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "integration-program/SANGAM_MASTER_INTEGRATION_REPORT.md"
-   ],
+   "evidence_pointer": "docs/planning/HANDOVER.md; docs/planning/FEATURE_TRACEABILITY.json; docs/planning/COMPARISON_MATRIX.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -4160,12 +4105,9 @@
     ],
     "evidence_pointer": "Evidence in CODEX_PROGRESS.md.; 2026-12-05: verified docs/planning/REFERENCE_ASSESSMENT.md records assessed vs not-assessed apps with sources; 'Muse' explicitly unidentified."
    },
-   "evidence_pointer": "integration-program/SANGAM_MASTER_INTEGRATION_REPORT.md; docs/planning/CODEX_PROGRESS.md; docs/planning/REFERENCE_ASSESSMENT.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "integration-program/SANGAM_MASTER_INTEGRATION_REPORT.md",
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "docs/planning/HANDOVER.md; docs/planning/REFERENCE_ASSESSMENT.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -4340,11 +4282,9 @@
     ],
     "evidence_pointer": "No runtime acceptance test — naming rule for product prose, not product behaviour; provider names that appear in the model picker are the permitted interoperability case, so no executable scan can separate permitted from unpermitted names without a hand-kept list."
    },
-   "evidence_pointer": "AGENTS.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "AGENTS.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Not Verified",
    "acceptance_coverage": "recorded-reason",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -4377,11 +4317,9 @@
     ],
     "evidence_pointer": "No runtime acceptance test — process rule for how code is installed and executed; compliance is a matter of the recorded dependency pins and the operator's review, not of a behaviour the product can exhibit."
    },
-   "evidence_pointer": "AGENTS.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "AGENTS.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Not Verified",
    "acceptance_coverage": "recorded-reason",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -4449,11 +4387,9 @@
     ],
     "evidence_pointer": "Evidence in CODEX_PROGRESS.md.; 2026-12-06 (SG-0134 close-out): the import boundary is verified by executed checks — tests/test_cluster_d_records.py::test_sbom_covers_pins_and_is_current proves every direct dependency is pinned and none is GPL-family, and ::test_no_reference_source_directories proves no reference project directory was copied into the repo."
    },
-   "evidence_pointer": "AGENTS.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "AGENTS.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -4486,12 +4422,9 @@
     ],
     "evidence_pointer": "Git branch and divergence checked before changes."
    },
-   "evidence_pointer": "docs/planning/RESUME.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/RESUME.md",
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "docs/planning/CURRENT_STATE.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -4524,11 +4457,9 @@
     ],
     "evidence_pointer": "Git status and whitespace checks ran before and after the batch."
    },
-   "evidence_pointer": "AGENTS.md; docs/planning/RESUME.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/RESUME.md"
-   ],
+   "evidence_pointer": "AGENTS.md; docs/planning/CURRENT_STATE.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -4561,12 +4492,9 @@
     ],
     "evidence_pointer": "Git log and whitespace checks verified the ten feature and bug-fix commits since the previous resume checkpoint."
    },
-   "evidence_pointer": "AGENTS.md; docs/planning/RESUME.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/RESUME.md",
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "AGENTS.md; docs/planning/CURRENT_STATE.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -4599,12 +4527,9 @@
     ],
     "evidence_pointer": "Git status and cached upstream divergence were verified."
    },
-   "evidence_pointer": "docs/planning/RESUME.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/RESUME.md",
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "docs/planning/CURRENT_STATE.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -4672,13 +4597,9 @@
     ],
     "evidence_pointer": "Git status and the historical-report notes record those existing deletions.; 2026-12-05: tests/test_cluster_d_records.py::test_historical_reports_retrievable_from_git (all 12 deleted paths read at 8d2f4ee^; verified directly against the real repo) + fresh report integration-program/SANGAM_INTEGRATION_REPORT_2026-12-05.md."
    },
-   "evidence_pointer": "integration-program/SANGAM_MASTER_INTEGRATION_REPORT.md; docs/planning/CODEX_PROGRESS.md; integration-program/SANGAM_INTEGRATION_REPORT_2026-12-05.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "integration-program/SANGAM_MASTER_INTEGRATION_REPORT.md",
-    "docs/planning/CODEX_PROGRESS.md",
-    "integration-program/SANGAM_INTEGRATION_REPORT_2026-12-05.md"
-   ],
+   "evidence_pointer": "docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -4745,11 +4666,9 @@
     ],
     "evidence_pointer": "2026-12-06 (SG-0134 close-out): tests/test_closeout_records.py::test_module_areas_are_separated passes — the UI, core, provider, data, agents, integrations and test-module areas exist at their documented paths and the provider layer never imports the HTTP layer."
    },
-   "evidence_pointer": "ARCHITECTURE.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "ARCHITECTURE.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -4783,11 +4702,9 @@
     ],
     "evidence_pointer": "Evidence in CODEX_PROGRESS.md.; 2026-12-05: tests/test_cluster_d_records.py::test_no_live_route_duplicates + ::test_duplication_audit_is_current (0 route dups, 0 same-file frontend dups, compose redis identical)."
    },
-   "evidence_pointer": "ARCHITECTURE.md; docs/planning/CODEX_PROGRESS.md; docs/planning/DUPLICATION_AUDIT.md; scripts/audit_duplication.py",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "ARCHITECTURE.md; docs/planning/HANDOVER.md; docs/planning/DUPLICATION_AUDIT.md; scripts/audit_duplication.py",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -4820,11 +4737,9 @@
     ],
     "evidence_pointer": "2026-12-06 (SG-0134 close-out): tests/test_closeout_records.py::test_centralized_contracts_are_imported_by_routes passes — backend/contracts.py exists, exposes PaginationParams/RunState/run_store, and is imported by at least 5 route modules; the frontend shared directory holds at least 5 reusable modules including markdown.js and http.js."
    },
-   "evidence_pointer": "ARCHITECTURE.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "ARCHITECTURE.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -4892,12 +4807,9 @@
     ],
     "evidence_pointer": "Test logs record the checked slice and actual outcome."
    },
-   "evidence_pointer": "docs/planning/CODEX_PROGRESS.md; docs/planning/RESUME.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md",
-    "docs/planning/RESUME.md"
-   ],
+   "evidence_pointer": "docs/planning/HANDOVER.md; docs/planning/CURRENT_STATE.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -4930,11 +4842,9 @@
     ],
     "evidence_pointer": "The documented lesson and Arena API behavior passed isolated route tests. The changelog and README cross-link were reviewed."
    },
-   "evidence_pointer": "CHANGELOG.md; README.md; docs/planning/CODEX_PROGRESS.md; ARCHITECTURE.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "CHANGELOG.md; README.md; docs/planning/HANDOVER.md; ARCHITECTURE.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -4967,11 +4877,9 @@
     ],
     "evidence_pointer": "Evidence in ARCHITECTURE.md.; 2026-12-05: scripts/rehearse_provider_keys_rollback.py PASS on a scratch DB (forward -> second-account insert -> rollback refused (precondition) -> operator removal -> rollback -> re-apply, all surviving rows byte-identical); release-revert rehearsal in docs/planning/ROLLBACK_PLAN.md §4.1."
    },
-   "evidence_pointer": "docs/planning/CODEX_PROGRESS.md; ARCHITECTURE.md; docs/planning/ROLLBACK_PLAN.md; scripts/rehearse_provider_keys_rollback.py",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "docs/planning/HANDOVER.md; ARCHITECTURE.md; docs/planning/ROLLBACK_PLAN.md; scripts/rehearse_provider_keys_rollback.py",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -5004,11 +4912,9 @@
     ],
     "evidence_pointer": "No runtime acceptance test — change-discipline rule for how edits are made; it constrains the authoring process, not a behaviour the product can exhibit."
    },
-   "evidence_pointer": "ARCHITECTURE.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "ARCHITECTURE.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Not Verified",
    "acceptance_coverage": "recorded-reason",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -5740,11 +5646,9 @@
     ],
     "evidence_pointer": "The benchmark validates the exact conversation length, a search hit in the final seeded message and the supplied source record.; 2026-11-26: Chunked History responses passed 10,000 messages at the 512 MiB process cap and 25,000 at the 768 MiB cap with limited allocator arenas.; 2026-11-28: The integrated tree passed 10,000 messages with sources and 200 conversations at the 512 MiB process cap. Median load was 973 ms.; 2026-11-29: Streaming History passed 25,000 messages with sources at a 512 MiB address-space cap and 329.9 MiB peak RSS. The two benchmark readers measured the same byte count on"
    },
-   "evidence_pointer": "scripts/benchmark_chat_history.py; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "scripts/benchmark_chat_history.py; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -5918,12 +5822,9 @@
     ],
     "evidence_pointer": "Checkpoints were updated at batch boundaries with test counts."
    },
-   "evidence_pointer": "docs/planning/CODEX_PROGRESS.md; docs/planning/RESUME.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md",
-    "docs/planning/RESUME.md"
-   ],
+   "evidence_pointer": "docs/planning/HANDOVER.md; docs/planning/CURRENT_STATE.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -20432,12 +20333,9 @@
     ],
     "evidence_pointer": "Verified through RESUME.md."
    },
-   "evidence_pointer": "docs/planning/CODEX_PROGRESS.md; docs/planning/RESUME.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md",
-    "docs/planning/RESUME.md"
-   ],
+   "evidence_pointer": "docs/planning/HANDOVER.md; docs/planning/CURRENT_STATE.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -20504,11 +20402,9 @@
     ],
     "evidence_pointer": "2026-12-06 (SG-0134 close-out): tests/test_closeout_records.py::test_module_area_names_are_descriptive passes — every module area carries its responsibility name and no module in the tree uses a placeholder or single-character stem."
    },
-   "evidence_pointer": "ARCHITECTURE.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "ARCHITECTURE.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -20853,12 +20749,9 @@
     ],
     "evidence_pointer": "Verified through RESUME.md."
    },
-   "evidence_pointer": "docs/planning/CODEX_PROGRESS.md; docs/planning/RESUME.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md",
-    "docs/planning/RESUME.md"
-   ],
+   "evidence_pointer": "docs/planning/HANDOVER.md; docs/planning/CURRENT_STATE.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -20891,11 +20784,9 @@
     ],
     "evidence_pointer": "2026-12-06 (SG-0134 close-out): tests/test_closeout_records.py::test_architecture_diagram_present passes — ARCHITECTURE.md carries the Data Flow Diagram section with its box-drawing diagram, and GET /api/code-graph/diagram is registered in code to generate an architecture diagram IR from the code graph."
    },
-   "evidence_pointer": "ARCHITECTURE.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "ARCHITECTURE.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -21032,11 +20923,9 @@
     ],
     "evidence_pointer": "Verified through CODEX_PROGRESS.md."
    },
-   "evidence_pointer": "AGENTS.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "AGENTS.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -21069,11 +20958,9 @@
     ],
     "evidence_pointer": "Verified through CODEX_PROGRESS.md."
    },
-   "evidence_pointer": "AGENTS.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "AGENTS.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -21139,11 +21026,9 @@
     ],
     "evidence_pointer": "Verified through CODEX_PROGRESS.md."
    },
-   "evidence_pointer": "AGENTS.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "AGENTS.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -21175,11 +21060,9 @@
     ],
     "evidence_pointer": "Verified through CODEX_PROGRESS.md."
    },
-   "evidence_pointer": "AGENTS.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "AGENTS.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -21211,11 +21094,9 @@
     ],
     "evidence_pointer": "Verified through RESUME.md within its documented fixture scope.; 2026-12-06 (SG-0605 close-out): the mapping was regenerated at 729/4/0 and verified by script to agree with FEATURE_TRACEABILITY.json exactly — 733 rows, every requirement mapped, the 4 remaining partials each mapped to a disposition (test-results/close-agreement.log); the final implementation report (docs/planning/FINAL_IMPLEMENTATION_REPORT.md) carries the complete mapping."
    },
-   "evidence_pointer": "docs/planning/FEATURE_TRACEABILITY.json; docs/planning/RESUME.md; docs/planning/FEATURE_INVENTORY.md; docs/planning/ACCEPTANCE_TEST_COVERAGE.md; docs/planning/FINAL_IMPLEMENTATION_REPORT.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/RESUME.md"
-   ],
+   "evidence_pointer": "docs/planning/FEATURE_TRACEABILITY.json; docs/planning/CURRENT_STATE.md; docs/planning/FEATURE_INVENTORY.md; docs/planning/ACCEPTANCE_TEST_COVERAGE.md; docs/planning/FINAL_IMPLEMENTATION_REPORT.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -21247,11 +21128,9 @@
     ],
     "evidence_pointer": "Verified through RESUME.md within its documented fixture scope.; 2026-12-06 (SG-0606 close-out): tests/test_cluster_d_records.py::test_feature_inventory_is_current and ::test_acceptance_coverage_is_current_and_implemented_have_tests pass on the regenerated files — inventory 726 Implemented / 4 Partial / 0 Missing / 0 Broken / 3 Not Verified, coverage 729 implemented with 726 naming an executed acceptance test, 3 carrying a recorded reason, 0 unresolved; agreement with FEATURE_TRACEABILITY.json verified by script (test-results/close-agreement.log)."
    },
-   "evidence_pointer": "docs/planning/FEATURE_TRACEABILITY.json; docs/planning/RESUME.md; docs/planning/FEATURE_INVENTORY.md; docs/planning/ACCEPTANCE_TEST_COVERAGE.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/RESUME.md"
-   ],
+   "evidence_pointer": "docs/planning/FEATURE_TRACEABILITY.json; docs/planning/CURRENT_STATE.md; docs/planning/FEATURE_INVENTORY.md; docs/planning/ACCEPTANCE_TEST_COVERAGE.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -21284,11 +21163,9 @@
     ],
     "evidence_pointer": "Verified through CODEX_PROGRESS.md."
    },
-   "evidence_pointer": "AGENTS.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "AGENTS.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -21320,11 +21197,9 @@
     ],
     "evidence_pointer": "Verified through CODEX_PROGRESS.md."
    },
-   "evidence_pointer": "AGENTS.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "AGENTS.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -21357,11 +21232,9 @@
     ],
     "evidence_pointer": "Verified through CODEX_PROGRESS.md."
    },
-   "evidence_pointer": "AGENTS.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "AGENTS.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -21392,11 +21265,9 @@
     ],
     "evidence_pointer": "Verified through CODEX_PROGRESS.md."
    },
-   "evidence_pointer": "AGENTS.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "AGENTS.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -21428,11 +21299,9 @@
     ],
     "evidence_pointer": "Verified through CODEX_PROGRESS.md."
    },
-   "evidence_pointer": "AGENTS.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "AGENTS.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -21464,11 +21333,9 @@
     ],
     "evidence_pointer": "Verified through CODEX_PROGRESS.md."
    },
-   "evidence_pointer": "AGENTS.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "AGENTS.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -21501,11 +21368,9 @@
     ],
     "evidence_pointer": "Verified through CODEX_PROGRESS.md."
    },
-   "evidence_pointer": "AGENTS.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "AGENTS.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -21537,11 +21402,9 @@
     ],
     "evidence_pointer": "Verified through CODEX_PROGRESS.md."
    },
-   "evidence_pointer": "AGENTS.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "AGENTS.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -21573,11 +21436,9 @@
     ],
     "evidence_pointer": "Verified through CODEX_PROGRESS.md."
    },
-   "evidence_pointer": "AGENTS.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "AGENTS.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -21609,11 +21470,9 @@
     ],
     "evidence_pointer": "Verified through CODEX_PROGRESS.md."
    },
-   "evidence_pointer": "AGENTS.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "AGENTS.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -21645,11 +21504,9 @@
     ],
     "evidence_pointer": "Verified through CODEX_PROGRESS.md."
    },
-   "evidence_pointer": "AGENTS.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "AGENTS.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -21683,11 +21540,9 @@
     ],
     "evidence_pointer": "Verified through CODEX_PROGRESS.md."
    },
-   "evidence_pointer": "AGENTS.md; docs/planning/CODEX_PROGRESS.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/CODEX_PROGRESS.md"
-   ],
+   "evidence_pointer": "AGENTS.md; docs/planning/HANDOVER.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -21720,11 +21575,9 @@
     ],
     "evidence_pointer": "Verified through RESUME.md within its documented fixture scope.; 2026-12-06 (SG-0619 close-out): docs/planning/FINAL_IMPLEMENTATION_REPORT.md generated from git log over FEATURE_TRACEABILITY.json and the RESUME.md batch sections (test-results/close-report-gen.py) — every number cites its source; the report is linked from RESUME.md and CHANGELOG.md."
    },
-   "evidence_pointer": "docs/planning/FEATURE_TRACEABILITY.json; docs/planning/RESUME.md; docs/planning/FINAL_IMPLEMENTATION_REPORT.md",
-   "evidence_paths_exist": false,
-   "stale_evidence_pointers": [
-    "docs/planning/RESUME.md"
-   ],
+   "evidence_pointer": "docs/planning/FEATURE_TRACEABILITY.json; docs/planning/CURRENT_STATE.md; docs/planning/FINAL_IMPLEMENTATION_REPORT.md",
+   "evidence_paths_exist": true,
+   "stale_evidence_pointers": [],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
    "notes": "Acceptance statement repeats the title (see lint); the recorded tests are the evidence, not the wording. Implemented in tree is not live/owner proof.",
@@ -22240,11 +22093,10 @@
     ],
     "evidence_pointer": "Evidence in test_phase3_workflows.py.; 2026-12-05: tests/test_workflow_task_controls.py 13 passed (background 202 + poll, idempotency, replay, blocked listing + minimal-input resume, failed-run resume, final summary counts, interrupted reconciliation + resume, owner/wrong-state rejections, resume-from-checkpoint call-count proof, pause/cancel boundary); non-vacuous — all 13 fail with the implementation stashed (test-results/isolated-pytest-20261205-040957.log).; 2026-12-05: browser check verify_workflow_task_controls 3 PASS lines (live status, summary, blocked node and per-state controls; paus"
    },
-   "evidence_pointer": "mainfiles/backend/api_routes/workflows_routes.py; tests/test_phase3_workflows.py; mainfiles/backend/workflows.py; mainfiles/frontend/js/features/workflows/workflows.js; tests/test_workflow_task_controls.py; tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls; docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)",
+   "evidence_pointer": "mainfiles/backend/api_routes/workflows_routes.py; tests/test_phase3_workflows.py; mainfiles/backend/workflows.py; mainfiles/frontend/js/features/workflows/workflows.js; tests/test_workflow_task_controls.py; tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls; docs/planning/HANDOVER.md",
    "evidence_paths_exist": false,
    "stale_evidence_pointers": [
-    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
-    "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
+    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls"
    ],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
@@ -22277,11 +22129,10 @@
     ],
     "evidence_pointer": "Evidence in test_phase3_workflows.py.; 2026-12-05: tests/test_workflow_task_controls.py 13 passed (background 202 + poll, idempotency, replay, blocked listing + minimal-input resume, failed-run resume, final summary counts, interrupted reconciliation + resume, owner/wrong-state rejections, resume-from-checkpoint call-count proof, pause/cancel boundary); non-vacuous — all 13 fail with the implementation stashed (test-results/isolated-pytest-20261205-040957.log).; 2026-12-05: browser check verify_workflow_task_controls 3 PASS lines (live status, summary, blocked node and per-state controls; paus"
    },
-   "evidence_pointer": "mainfiles/backend/api_routes/workflows_routes.py; tests/test_phase3_workflows.py; mainfiles/backend/workflows.py; mainfiles/frontend/js/features/workflows/workflows.js; tests/test_workflow_task_controls.py; tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls; docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)",
+   "evidence_pointer": "mainfiles/backend/api_routes/workflows_routes.py; tests/test_phase3_workflows.py; mainfiles/backend/workflows.py; mainfiles/frontend/js/features/workflows/workflows.js; tests/test_workflow_task_controls.py; tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls; docs/planning/HANDOVER.md",
    "evidence_paths_exist": false,
    "stale_evidence_pointers": [
-    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
-    "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
+    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls"
    ],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
@@ -22315,11 +22166,10 @@
     ],
     "evidence_pointer": "Evidence in test_phase3_workflows.py.; 2026-12-05: tests/test_workflow_task_controls.py 13 passed (background 202 + poll, idempotency, replay, blocked listing + minimal-input resume, failed-run resume, final summary counts, interrupted reconciliation + resume, owner/wrong-state rejections, resume-from-checkpoint call-count proof, pause/cancel boundary); non-vacuous — all 13 fail with the implementation stashed (test-results/isolated-pytest-20261205-040957.log)."
    },
-   "evidence_pointer": "mainfiles/backend/api_routes/workflows_routes.py; tests/test_phase3_workflows.py; mainfiles/backend/workflows.py; mainfiles/frontend/js/features/workflows/workflows.js; tests/test_workflow_task_controls.py; tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls; docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)",
+   "evidence_pointer": "mainfiles/backend/api_routes/workflows_routes.py; tests/test_phase3_workflows.py; mainfiles/backend/workflows.py; mainfiles/frontend/js/features/workflows/workflows.js; tests/test_workflow_task_controls.py; tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls; docs/planning/HANDOVER.md",
    "evidence_paths_exist": false,
    "stale_evidence_pointers": [
-    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
-    "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
+    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls"
    ],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
@@ -22352,11 +22202,10 @@
     ],
     "evidence_pointer": "Evidence in test_phase3_workflows.py.; 2026-12-05: tests/test_workflow_task_controls.py 13 passed (background 202 + poll, idempotency, replay, blocked listing + minimal-input resume, failed-run resume, final summary counts, interrupted reconciliation + resume, owner/wrong-state rejections, resume-from-checkpoint call-count proof, pause/cancel boundary); non-vacuous — all 13 fail with the implementation stashed (test-results/isolated-pytest-20261205-040957.log)."
    },
-   "evidence_pointer": "mainfiles/backend/api_routes/workflows_routes.py; tests/test_phase3_workflows.py; mainfiles/backend/workflows.py; mainfiles/frontend/js/features/workflows/workflows.js; tests/test_workflow_task_controls.py; tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls; docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)",
+   "evidence_pointer": "mainfiles/backend/api_routes/workflows_routes.py; tests/test_phase3_workflows.py; mainfiles/backend/workflows.py; mainfiles/frontend/js/features/workflows/workflows.js; tests/test_workflow_task_controls.py; tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls; docs/planning/HANDOVER.md",
    "evidence_paths_exist": false,
    "stale_evidence_pointers": [
-    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
-    "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
+    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls"
    ],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
@@ -22389,11 +22238,10 @@
     ],
     "evidence_pointer": "Evidence in test_batch10_agent_skills.py.; 2026-12-05: tests/test_workflow_task_controls.py 13 passed (background 202 + poll, idempotency, replay, blocked listing + minimal-input resume, failed-run resume, final summary counts, interrupted reconciliation + resume, owner/wrong-state rejections, resume-from-checkpoint call-count proof, pause/cancel boundary); non-vacuous — all 13 fail with the implementation stashed (test-results/isolated-pytest-20261205-040957.log).; 2026-12-05: tests/test_permission_matrix.py 5 passed (matrix drift vs registry, tier behaviour, stored-choice precedence, API rou"
    },
-   "evidence_pointer": "mainfiles/backend/api_routes/agent_runtime_routes.py; tests/test_batch10_agent_skills.py; mainfiles/backend/workflows.py; mainfiles/backend/permission_policy.py; mainfiles/backend/api_routes/permissions_routes.py; mainfiles/backend/code_agent.py; tests/test_permission_matrix.py; tests/test_workflow_task_controls.py; tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls; docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)",
+   "evidence_pointer": "mainfiles/backend/api_routes/agent_runtime_routes.py; tests/test_batch10_agent_skills.py; mainfiles/backend/workflows.py; mainfiles/backend/permission_policy.py; mainfiles/backend/api_routes/permissions_routes.py; mainfiles/backend/code_agent.py; tests/test_permission_matrix.py; tests/test_workflow_task_controls.py; tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls; docs/planning/HANDOVER.md",
    "evidence_paths_exist": false,
    "stale_evidence_pointers": [
-    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
-    "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
+    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls"
    ],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
@@ -22427,11 +22275,10 @@
     ],
     "evidence_pointer": "Evidence in test_batch10_agent_skills.py.; 2026-12-05: tests/test_workflow_task_controls.py 13 passed (background 202 + poll, idempotency, replay, blocked listing + minimal-input resume, failed-run resume, final summary counts, interrupted reconciliation + resume, owner/wrong-state rejections, resume-from-checkpoint call-count proof, pause/cancel boundary); non-vacuous — all 13 fail with the implementation stashed (test-results/isolated-pytest-20261205-040957.log).; 2026-12-05: tests/test_permission_matrix.py 5 passed (matrix drift vs registry, tier behaviour, stored-choice precedence, API rou"
    },
-   "evidence_pointer": "mainfiles/backend/api_routes/agent_runtime_routes.py; tests/test_batch10_agent_skills.py; mainfiles/backend/workflows.py; mainfiles/backend/permission_policy.py; mainfiles/backend/api_routes/permissions_routes.py; mainfiles/backend/code_agent.py; tests/test_permission_matrix.py; tests/test_workflow_task_controls.py; tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls; docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)",
+   "evidence_pointer": "mainfiles/backend/api_routes/agent_runtime_routes.py; tests/test_batch10_agent_skills.py; mainfiles/backend/workflows.py; mainfiles/backend/permission_policy.py; mainfiles/backend/api_routes/permissions_routes.py; mainfiles/backend/code_agent.py; tests/test_permission_matrix.py; tests/test_workflow_task_controls.py; tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls; docs/planning/HANDOVER.md",
    "evidence_paths_exist": false,
    "stale_evidence_pointers": [
-    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
-    "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
+    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls"
    ],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
@@ -22465,11 +22312,10 @@
     ],
     "evidence_pointer": "Evidence in test_phase3_workflows.py.; 2026-12-05: tests/test_workflow_task_controls.py 13 passed (background 202 + poll, idempotency, replay, blocked listing + minimal-input resume, failed-run resume, final summary counts, interrupted reconciliation + resume, owner/wrong-state rejections, resume-from-checkpoint call-count proof, pause/cancel boundary); non-vacuous — all 13 fail with the implementation stashed (test-results/isolated-pytest-20261205-040957.log)."
    },
-   "evidence_pointer": "mainfiles/backend/api_routes/workflows_routes.py; tests/test_phase3_workflows.py; mainfiles/backend/workflows.py; mainfiles/frontend/js/features/workflows/workflows.js; tests/test_workflow_task_controls.py; tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls; docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)",
+   "evidence_pointer": "mainfiles/backend/api_routes/workflows_routes.py; tests/test_phase3_workflows.py; mainfiles/backend/workflows.py; mainfiles/frontend/js/features/workflows/workflows.js; tests/test_workflow_task_controls.py; tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls; docs/planning/HANDOVER.md",
    "evidence_paths_exist": false,
    "stale_evidence_pointers": [
-    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
-    "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
+    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls"
    ],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
@@ -22503,11 +22349,10 @@
     ],
     "evidence_pointer": "Evidence in test_phase3_workflows.py.; 2026-12-05: tests/test_workflow_task_controls.py 13 passed (background 202 + poll, idempotency, replay, blocked listing + minimal-input resume, failed-run resume, final summary counts, interrupted reconciliation + resume, owner/wrong-state rejections, resume-from-checkpoint call-count proof, pause/cancel boundary); non-vacuous — all 13 fail with the implementation stashed (test-results/isolated-pytest-20261205-040957.log).; 2026-12-05: browser check verify_workflow_task_controls 3 PASS lines (live status, summary, blocked node and per-state controls; paus"
    },
-   "evidence_pointer": "mainfiles/backend/api_routes/workflows_routes.py; tests/test_phase3_workflows.py; mainfiles/backend/workflows.py; mainfiles/frontend/js/features/workflows/workflows.js; tests/test_workflow_task_controls.py; tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls; docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)",
+   "evidence_pointer": "mainfiles/backend/api_routes/workflows_routes.py; tests/test_phase3_workflows.py; mainfiles/backend/workflows.py; mainfiles/frontend/js/features/workflows/workflows.js; tests/test_workflow_task_controls.py; tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls; docs/planning/HANDOVER.md",
    "evidence_paths_exist": false,
    "stale_evidence_pointers": [
-    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
-    "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
+    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls"
    ],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
@@ -22575,11 +22420,10 @@
     ],
     "evidence_pointer": "Evidence in test_phase3_workflows.py.; 2026-12-05: tests/test_workflow_task_controls.py 13 passed (background 202 + poll, idempotency, replay, blocked listing + minimal-input resume, failed-run resume, final summary counts, interrupted reconciliation + resume, owner/wrong-state rejections, resume-from-checkpoint call-count proof, pause/cancel boundary); non-vacuous — all 13 fail with the implementation stashed (test-results/isolated-pytest-20261205-040957.log)."
    },
-   "evidence_pointer": "mainfiles/backend/api_routes/workflows_routes.py; tests/test_phase3_workflows.py; mainfiles/backend/workflows.py; mainfiles/frontend/js/features/workflows/workflows.js; tests/test_workflow_task_controls.py; tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls; docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)",
+   "evidence_pointer": "mainfiles/backend/api_routes/workflows_routes.py; tests/test_phase3_workflows.py; mainfiles/backend/workflows.py; mainfiles/frontend/js/features/workflows/workflows.js; tests/test_workflow_task_controls.py; tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls; docs/planning/HANDOVER.md",
    "evidence_paths_exist": false,
    "stale_evidence_pointers": [
-    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
-    "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
+    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls"
    ],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",
@@ -22647,11 +22491,10 @@
     ],
     "evidence_pointer": "Evidence in test_phase3_workflows.py.; 2026-12-05: tests/test_workflow_task_controls.py 13 passed (background 202 + poll, idempotency, replay, blocked listing + minimal-input resume, failed-run resume, final summary counts, interrupted reconciliation + resume, owner/wrong-state rejections, resume-from-checkpoint call-count proof, pause/cancel boundary); non-vacuous — all 13 fail with the implementation stashed (test-results/isolated-pytest-20261205-040957.log).; 2026-12-05: browser check verify_workflow_task_controls 3 PASS lines (live status, summary, blocked node and per-state controls; paus"
    },
-   "evidence_pointer": "mainfiles/backend/api_routes/workflows_routes.py; tests/test_phase3_workflows.py; mainfiles/backend/workflows.py; mainfiles/frontend/js/features/workflows/workflows.js; tests/test_workflow_task_controls.py; tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls; docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)",
+   "evidence_pointer": "mainfiles/backend/api_routes/workflows_routes.py; tests/test_phase3_workflows.py; mainfiles/backend/workflows.py; mainfiles/frontend/js/features/workflows/workflows.js; tests/test_workflow_task_controls.py; tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls; docs/planning/HANDOVER.md",
    "evidence_paths_exist": false,
    "stale_evidence_pointers": [
-    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls",
-    "docs/planning/CODEX_PROGRESS.md: December 5 P1 workflow-tasks acceptance checklists (D-WF-1–D-WF-9)"
+    "tests/e2e/verify_workspace_tabs.py::verify_workflow_task_controls"
    ],
    "companion_inspection": "Implemented",
    "acceptance_coverage": "named-test",

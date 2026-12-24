@@ -276,8 +276,10 @@ def test_first_load_within_budget():
     # is paid for by label/comment trims, lazy files carry the rest.
     # Merge lane 6 (SB-03 settings CAS store + SB-07 tools preview
     # wiring, both eager) re-measured 454,508 (492 B headroom).
+    # Bfix-registry lane: clipboard inline style moved to a CSS class,
+    # re-measured 454,502 (498 B headroom); budget unchanged.
     assert source_gz <= 455_000, source_gz
-    assert source_gz == 454_508, source_gz
+    assert source_gz == 454_502, source_gz
 
 
 def test_docs_record_riders():

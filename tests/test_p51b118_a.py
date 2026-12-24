@@ -54,7 +54,7 @@ def _first_load():
 def test_first_load_reclaim_at_least_3000():
     total, names = _first_load()
     assert "js/features/chat/continuation_join.js" not in names
-    assert total == 454_508, total  # Suite Y1 exact re-pin
+    assert total == 454_502, total  # bfix-registry exact re-pin (headroom 498 B)
     assert total <= 455_000
 
 
