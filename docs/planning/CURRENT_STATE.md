@@ -21,7 +21,14 @@ below still stand.
 
 - **`development-one` — the working branch.** All new work
   starts and lands here (via short-lived lane branches merged
-  `--no-ff`). Merge lane 26 merged `packet0/bfix-registry`
+  `--no-ff`). Merge lane 27 merged `packet0/bfix-board`
+  `eb7ced899` (3 Suite B fixes: lifecycle shape pins
+  corrupted by the Y1 blind replace restored, skills
+  scaffold now uses the SB-07 preview-token flow; owner
+  go-ahead 2026-12-24 22:45 IST; seam 4 passed incl.
+  first-load pin, secret rescan 0, first-load
+  454,502 / 455,000 B gz), after merge lane 26 merged
+  `packet0/bfix-registry`
   `560a417e8` (4 Suite B fixes: registry regenerated,
   design-slop clipboard style to CSS class; seam 5 passed,
   secret rescan 0 in 2,866 files, first-load
@@ -148,24 +155,22 @@ exact merged HEAD.
    reproduced 17 failures (the 7 errors and 2 contention
    failures passed on rerun). This is a reconciled
    stitched total, never one green full run.
-2. Merge lanes 24–26 fixed 14 of the 17 reproduced
+2. Merge lanes 24–27 fixed all 17 reproduced
    (`packet0/bfix-settings` 3 + `packet0/bfix-dates` 7 +
-   `packet0/bfix-registry` 4). The remaining 3
-   (`sangam-bfix-board`: run-board ×2, agent-skills) are
-   blocked: owner approved both folders 2026-12-24
-   22:29 IST, but a system execution-risk flag stopped the
-   board lane before any change and needs his explicit
-   go-ahead again in plain words. Do not touch that
-   worktree until he approves again.
+   `packet0/bfix-registry` 4 + `packet0/bfix-board` 3;
+   board owner go-ahead 2026-12-24 22:45 IST). No
+   reproduced Suite B failure remains open; this is still
+   not one green full-suite run.
 3. Gate R3 on `db0cbb886` did **not** pass (§8 full suite
    owed, §11 owner Windows proof not run; record
    `docs/planning/packet0/PREOWNER_GATE_R3.md`, merged
    merge lane 21). KF-08 is merged and no longer blocked
-   (owner yes 2026-12-24 11:37 IST). Re-gate from §1 on
-   the exact merged HEAD only after the blocked lanes
-   land (identity stamp first; evidence from an older
-   HEAD does not carry over), incl. §8 full suite with
-   X/Y ledger delta vs R2/R3, runner numbers only.
+   (owner yes 2026-12-24 11:37 IST). **Exact next step:
+   PRE-OWNER-GATE rerun from §1 (checklist §0–§12,
+   `docs/planning/packet0/PREOWNER_GATE.md`) on the exact
+   merged HEAD** (identity stamp first; evidence from an
+   older HEAD does not carry over), incl. §8 full suite
+   with X/Y ledger delta vs R2/R3, runner numbers only.
 4. Owner Windows proof (§11) only after the gate passes on
    the exact candidate — one simple line at a time. The
    owner is not testing yet; local commits only, no
@@ -189,7 +194,7 @@ full backup, automation trust.
   regenerate, never hand-edit or hand-count.
 - First-load pin 454,502 / 455,000 B gz — 454,502 B gz used,
   498 B headroom (
-  measured 2026-12-24 merge lane 26, repo gzip-walk). The
+  measured 2026-12-24 merge lane 27, repo gzip-walk). The
   budget is never raised to pass.
 - 1,623 tracked test files at the merge-lane-6 measure;
   1,624 `tests/test_*.py` / 3,055 tracked files at merge
@@ -229,12 +234,11 @@ full backup, automation trust.
   mailbox, live providers, phone copy of shown-once secrets,
   real service-worker update cycle, mobile quality/latency.
 - No single green full-suite run exists yet — Suite B n–z
-  is a reconciled ledger (merge lane 23), 10 of 17
-  reproduced fixed in merge lanes 24–25, and 7 blocked
-  awaiting the owner's yes
-  (`sangam-bfix-board` 3 + `sangam-bfix-registry` 4).
-  Gate not passed; re-gate after the blocked lanes.
-  Never claim perfect/zero defects.
+  is a reconciled ledger (merge lane 23) and all 17
+  reproduced failures are fixed in merge lanes 24–27
+  (settings 3, dates 7, registry 4, board 3). Gate R3
+  not passed; PRE-OWNER-GATE rerun from §1 on the exact
+  merged HEAD is next. Never claim perfect/zero defects.
 - **Suite A2 5 failures fixed and merged** (merge lane 19,
   `packet0/suitefix-a2` `9b4526b13` into `db0cbb886`;
   no push, no ZIP): rerun of

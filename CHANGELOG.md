@@ -1,5 +1,25 @@
 # Sangam changelog
 
+- Suite B board/skills fix lane (2026-12-24,
+  `packet0/bfix-board` `eb7ced899` from `7e9390dcd`;
+  owner go-ahead 22:45 IST; no push, no ZIP; merged
+  merge lane 27 `c862937f3`): last 3 reproduced Suite B
+  failures fixed truthfully, 2 test files only, no
+  production code changed. Lifecycle shape pins corrupted
+  by the Y1 blind replace restored (plus payload key and
+  plain unknown-steps message pin, bad stage name not
+  echoed); skills scaffold now previews via SB-07
+  dry-run and installs with the signed preview token.
+  Lane: neighbouring files whole 70 passed. Merge seam
+  isolated: 3 fixed nodeids + first-load budget pin
+  4 passed; secret rescan 0 in 2,866 files; first-load
+  454,502 / 455,000 B gz. Suite B reproduced now 17/17
+  fixed (merge lanes 24–27); still no single green
+  full-suite run. Gate R3 not passed; exact next step is
+  the PRE-OWNER-GATE rerun from §1 (checklist §0–§12) on
+  the exact merged HEAD, owner Windows proof after the
+  gate only.
+
 - Suite B registry/design-slop fix lane (2026-12-24,
   `packet0/bfix-registry` `560a417e8` from `d38753727`;
   owner approved folder 22:29 IST; no push, no ZIP; merged

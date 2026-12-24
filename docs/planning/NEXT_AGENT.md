@@ -91,21 +91,19 @@ and phone retest is the real proof.
    `docs/planning/packet0/SUITE_LEDGER_B2.md`): reconciled
    on `db0cbb886` — 10,013 collected / 9,881 passed /
    19 failed / 106 skipped / 7 errored, 17 reproduced in
-   isolation. Merge lanes 24–26 fixed 14 of the 17
+   isolation. Merge lanes 24–27 fixed all 17 reproduced
    (`packet0/bfix-settings` 3 + `packet0/bfix-dates` 7 +
-   `packet0/bfix-registry` 4, seam 5 passed, secret rescan
-   0/2,866, first-load 454,502/455,000); the remaining 3
-   (`sangam-bfix-board`) are blocked by a system
-   execution-risk flag despite the owner's 2026-12-24
-   22:29 IST approval of both folders — needs his explicit
-   go-ahead again in plain words; do not touch that
-   worktree until he approves again.
+   `packet0/bfix-registry` 4 + `packet0/bfix-board` 3;
+   board owner go-ahead 2026-12-24 22:45 IST, seam
+   4 passed incl. first-load pin, secret rescan 0,
+   first-load 454,502/455,000). Still not one green
+   full-suite run.
 2. Gate R3 on `db0cbb886` did **not** pass (record merged
    merge lane 21). KF-08 is merged, no longer blocked
    (owner yes 2026-12-24 11:37 IST).
-3. Re-gate from §1 on the exact merged HEAD only after
-   the blocked lanes land, incl. §8 full suite + ledger
-   delta. Gate not passed.
+3. **Exact next step: PRE-OWNER-GATE rerun from §1
+   (checklist §0–§12) on the exact merged HEAD**, incl.
+   §8 full suite + ledger delta. Gate not passed.
 4. Owner Windows proof only after the gate passes; the
    owner is not testing yet. Local commits only.
 
@@ -136,7 +134,8 @@ identity, no redesign, no AI slop.
   ```
 
 - Frozen first-open + main journeys before any ZIP/ready
-  claim. First-load budget 455,000 B gz (454,969 measured).
+  claim. First-load budget 455,000 B gz (454,502 measured
+  merge lane 27).
 - Preserve existing work: no destructive resets, force
   pushes, or rebases. Never stage `.venv-linux/`, `.env`,
   databases, or `SangamData/`.
