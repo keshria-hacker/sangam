@@ -11,9 +11,10 @@ the same commit as any state change. History lives in
 
 - **`development-one` — the working branch.** All new work
   starts and lands here (via short-lived lane branches merged
-  `--no-ff`). Merge lane 20 merged `packet0/wal-backup`
-  `a41d1b490` (KF-08 WAL backup) after merge lane 19
-  (`packet0/suitefix-a2` `9b4526b13`).
+  `--no-ff`). Merge lane 21 merged `packet0/gate-r3`
+  `e3c36fb34` (gate R3 record) after merge lanes 19
+  (`packet0/suitefix-a2` `9b4526b13`) and 20
+  (`packet0/wal-backup` `a41d1b490`, KF-08).
   Any merge changes the HEAD, so the gate restarts at §1
   on the exact merged HEAD.
 - **`development` — full history + clean code, local only.**
@@ -91,7 +92,10 @@ Done and merged into `development-one` — do not re-fix:
 record `51854b23f` on `packet0/preowner-gate2`): §8 full
 suite sections X/Y owed, §4 frozen proof owed at that time
 (now done on `d63fa024f`, but the candidate has since moved),
-§11 owner Windows proof not run. No gate-pass claim exists.
+§11 owner Windows proof not run. **Gate R3 also did not
+pass** (ran on `db0cbb886`, record
+`docs/planning/packet0/PREOWNER_GATE_R3.md`, merged merge
+lane 21): §8 owed, §11 not run. No gate-pass claim exists.
 
 **Suite Y lane Y1 merged** (merge lane 18,
 `packet0/suitefix-y1` `f3c125f9a` from `858e66e79` into
@@ -118,16 +122,17 @@ exact merged HEAD.
 
 1. Suite B n–z is still running on `db0cbb886` (sibling
    worktree `sangam-suite-b2`; do not touch it). When it
-   finishes, merge/fix its results truthfully.
-2. Merge the completed `packet0/gate-r3` `e3c36fb34`
-   (gate R3 record) next, `--no-ff` (merge lane 21).
-   KF-08 is merged and no longer blocked (owner yes
-   2026-12-24 11:37 IST).
-3. Gate R3 on `db0cbb886` did **not** pass (§8 owed, §11
-   owner Windows proof not run). After Suite B and the
-   gate-r3 merge, re-gate from §1 on the exact merged
-   HEAD (identity stamp first; older evidence does not
-   carry over).
+   finishes, merge/fix its results truthfully on the
+   exact then-current HEAD.
+2. Gate R3 on `db0cbb886` did **not** pass (§8 full suite
+   owed, §11 owner Windows proof not run; record
+   `docs/planning/packet0/PREOWNER_GATE_R3.md`, merged
+   merge lane 21). KF-08 is merged and no longer blocked
+   (owner yes 2026-12-24 11:37 IST).
+3. After Suite B lands, re-gate from §1 on the exact
+   merged HEAD (identity stamp first; evidence from an
+   older HEAD does not carry over), incl. §8 full suite
+   with X/Y ledger delta vs R2/R3, runner numbers only.
 4. Owner Windows proof (§11) only after the gate passes on
    the exact candidate — one simple line at a time. The
    owner is not testing yet; local commits only, no
