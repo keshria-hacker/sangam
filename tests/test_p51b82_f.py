@@ -113,5 +113,5 @@ def test_no_real_broken_relative_links():
                 continue
             dest = (path.parent / urllib.parse.unquote(target)).resolve()
             if not dest.exists():
-                broken.append(f"{path.relative_to(root)} -> {target}")
+                broken.append(f"{path.relative_to(root).as_posix()} -> {target}")
     assert broken == [], broken[:20]
