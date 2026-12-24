@@ -534,7 +534,7 @@ def test_generate_endpoint_still_serves_all_formats(client):
 
 
 def test_scaffold_install_then_registry_loads_it(client, tmp_path, monkeypatch):
-    """Scaffold -> install -> the installed skill is registry-loadable
+    """Scaffold -> dry-run preview -> install -> registry-loadable
     and spec-conformant (P3-52 probe flow).
 
     The install is redirected to a tmp skills root (Batch 5 pattern),
@@ -567,10 +567,21 @@ def test_scaffold_install_then_registry_loads_it(client, tmp_path, monkeypatch):
             },
         )
         assert r.status_code == 200, r.text
+        # SB-07: install requires the signed preview token from a
+        # dry-run of exactly this source (untrusted skill definitions
+        # are previewed before they land).
+        preview = client.post(
+            "/api/skills/install/dry-run",
+            headers=h,
+            json={"source": str(target)},
+        )
+        assert preview.status_code == 200, preview.text
+        assert preview.json()["name"] == "p52-install-probe"
         r = client.post(
             "/api/skills/install",
             headers=h,
-            json={"source": str(target)},
+            json={"source": str(target),
+                  "preview_token": preview.json()["preview_token"]},
         )
         assert r.status_code == 200, r.text
         assert r.json()["name"] == "p52-install-probe"
