@@ -55,7 +55,7 @@ export async function copyTextToClipboard(text) {
   area.value = value;
   area.setAttribute('readonly', '');
   area.contentEditable = 'true';
-  area.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+  area.className = 'clipboard-fallback';
   const selection = document.getSelection();
   const ranges = selection
     ? Array.from({ length: selection.rangeCount }, (_, i) => selection.getRangeAt(i))

@@ -91,11 +91,15 @@ and phone retest is the real proof.
    `docs/planning/packet0/SUITE_LEDGER_B2.md`): reconciled
    on `db0cbb886` — 10,013 collected / 9,881 passed /
    19 failed / 106 skipped / 7 errored, 17 reproduced in
-   isolation. Merge lanes 24–25 fixed 10 of the 17
-   (`packet0/bfix-settings` 3 + `packet0/bfix-dates` 7);
-   the remaining 7 are blocked awaiting the owner's yes
-   (`sangam-bfix-board` 3 + `sangam-bfix-registry` 4;
-   do not touch those worktrees until he approves).
+   isolation. Merge lanes 24–26 fixed 14 of the 17
+   (`packet0/bfix-settings` 3 + `packet0/bfix-dates` 7 +
+   `packet0/bfix-registry` 4, seam 5 passed, secret rescan
+   0/2,866, first-load 454,502/455,000); the remaining 3
+   (`sangam-bfix-board`) are blocked by a system
+   execution-risk flag despite the owner's 2026-12-24
+   22:29 IST approval of both folders — needs his explicit
+   go-ahead again in plain words; do not touch that
+   worktree until he approves again.
 2. Gate R3 on `db0cbb886` did **not** pass (record merged
    merge lane 21). KF-08 is merged, no longer blocked
    (owner yes 2026-12-24 11:37 IST).

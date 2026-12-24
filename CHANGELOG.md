@@ -1,5 +1,23 @@
 # Sangam changelog
 
+- Suite B registry/design-slop fix lane (2026-12-24,
+  `packet0/bfix-registry` `560a417e8` from `d38753727`;
+  owner approved folder 22:29 IST; no push, no ZIP; merged
+  merge lane 26 `8d8c90c74`): 4 reproduced failures fixed
+  truthfully. Registry regenerated via
+  `scripts/build_requirement_registry.py` (stale evidence
+  pointers 71 → 13, still 1,132 rows). Genuine SLOP-04:
+  clipboard fallback inline style moved to
+  `.clipboard-fallback` CSS class using the existing
+  `--text-input-mobile` token; checker 0 FAIL / 1 deliberate
+  WARN, no waiver. First-load 454,508 → 454,502 / 455,000
+  B gz, 10 exact pins re-measured. Lane: 39 neighbouring
+  passed, final 14 passed. Merge seam on `8d8c90c74`:
+  4 fixed nodeids + first-load budget 5 passed; secret
+  rescan 0 in 2,866 files. Remaining Suite B reproduced:
+  3 board failures, blocked by system execution-risk flag
+  awaiting owner's explicit go-ahead again. Gate not passed.
+
 - Suite B dates fix lane (2026-12-24, `packet0/bfix-dates`
   from `development-one` `d38753727`; no push, no ZIP;
   merged merge lane 25): reproduced 7 Suite B failures isolated first, then

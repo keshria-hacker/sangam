@@ -28,7 +28,7 @@ definitions in [STEP0_TK1_DEFINITIONS.md](STEP0_TK1_DEFINITIONS.md).
 - Testability flags: acceptance-repeats-title 973, compound-scope 524, conditional-scope 11, no-measurable-threshold 1082, vague-term 44, very-short 347
 - Acceptance test types: black-box 1100, live-leg 4, owner-proof 3, unit 63, usability 277, white-box 650
 - SG partials: SG-0095, SG-0184, SG-0189, SG-0676
-- SG rows with stale evidence pointers (path no longer in tree): 71
+- SG rows with stale evidence pointers (path no longer in tree): 13
 - Given entries: 122 numbered, 116 URL rows, 115 unique URLs, 6 name-only
 - GIVEN recount 2026-12-23 at freeze `84258f4a` (122 entries): flagged 7, have 15, missing 5, not-required 5, partial 84, unverified 6; 117 unique projects (nested #97/#98 separate)
 
