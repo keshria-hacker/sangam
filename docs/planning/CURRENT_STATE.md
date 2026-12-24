@@ -21,10 +21,12 @@ below still stand.
 
 - **`development-one` — the working branch.** All new work
   starts and lands here (via short-lived lane branches merged
-  `--no-ff`). Merge lane 21 merged `packet0/gate-r3`
-  `e3c36fb34` (gate R3 record) after merge lanes 19
-  (`packet0/suitefix-a2` `9b4526b13`) and 20
-  (`packet0/wal-backup` `a41d1b490`, KF-08).
+  `--no-ff`). Merge lane 23 merged `packet0/suite-b2`
+  `4630aa2a8` (Suite B n–z ledger) after merge lane 21
+  (`packet0/gate-r3` `e3c36fb34`, gate R3 record), merge
+  lanes 19 (`packet0/suitefix-a2` `9b4526b13`) and 20
+  (`packet0/wal-backup` `a41d1b490`, KF-08), and merge
+  lane 22 (customer/company standing mode docs).
   Any merge changes the HEAD, so the gate restarts at §1
   on the exact merged HEAD.
 - **`development` — full history + clean code, local only.**
@@ -130,19 +132,27 @@ exact merged HEAD.
 
 ## Exact next step
 
-1. Suite B n–z is still running on `db0cbb886` (sibling
-   worktree `sangam-suite-b2`; do not touch it). When it
-   finishes, merge/fix its results truthfully on the
-   exact then-current HEAD.
-2. Gate R3 on `db0cbb886` did **not** pass (§8 full suite
+1. Suite B n–z ledger has landed (merge lane 23,
+   `docs/planning/packet0/SUITE_LEDGER_B2.md`): reconciled
+   run on `db0cbb886` — 10,013 collected / 9,881 passed /
+   19 failed / 106 skipped / 7 errored; isolated rerun
+   reproduced 17 failures (the 7 errors and 2 contention
+   failures passed on rerun). This is a reconciled
+   stitched total, never one green full run.
+2. Merge lanes 24–25 next fix 10 of the 17 reproduced
+   (`packet0/bfix-settings` 3, `packet0/bfix-dates` 7).
+   The remaining 7 are blocked awaiting the owner's yes
+   (`sangam-bfix-board` 3 + `sangam-bfix-registry` 4;
+   do not touch those worktrees until he approves).
+3. Gate R3 on `db0cbb886` did **not** pass (§8 full suite
    owed, §11 owner Windows proof not run; record
    `docs/planning/packet0/PREOWNER_GATE_R3.md`, merged
    merge lane 21). KF-08 is merged and no longer blocked
-   (owner yes 2026-12-24 11:37 IST).
-3. After Suite B lands, re-gate from §1 on the exact
-   merged HEAD (identity stamp first; evidence from an
-   older HEAD does not carry over), incl. §8 full suite
-   with X/Y ledger delta vs R2/R3, runner numbers only.
+   (owner yes 2026-12-24 11:37 IST). Re-gate from §1 on
+   the exact merged HEAD only after the blocked lanes
+   land (identity stamp first; evidence from an older
+   HEAD does not carry over), incl. §8 full suite with
+   X/Y ledger delta vs R2/R3, runner numbers only.
 4. Owner Windows proof (§11) only after the gate passes on
    the exact candidate — one simple line at a time. The
    owner is not testing yet; local commits only, no
@@ -205,8 +215,13 @@ full backup, automation trust.
 - Live legs unexercised for lack of keys/devices: real
   mailbox, live providers, phone copy of shown-once secrets,
   real service-worker update cycle, mobile quality/latency.
-- No single green full-suite run exists yet — that is the
-  exact next step above. Never claim perfect/zero defects.
+- No single green full-suite run exists yet — Suite B n–z
+  is a reconciled ledger (merge lane 23), 17 reproduced
+  failures open at this lane, 10 to be fixed in merge
+  lanes 24–25 and 7 blocked awaiting the owner's yes
+  (`sangam-bfix-board` 3 + `sangam-bfix-registry` 4).
+  Gate not passed; re-gate after the blocked lanes.
+  Never claim perfect/zero defects.
 - **Suite A2 5 failures fixed and merged** (merge lane 19,
   `packet0/suitefix-a2` `9b4526b13` into `db0cbb886`;
   no push, no ZIP): rerun of
