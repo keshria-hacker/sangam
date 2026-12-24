@@ -83,11 +83,9 @@ and phone retest is the real proof.
 1. Suite B n–z is still running on `db0cbb886`
    (`sangam-suite-b2`; do not touch it); merge/fix its
    results truthfully when it finishes.
-2. Merge completed lanes serially `--no-ff`:
-   `packet0/wal-backup` `a41d1b490` (KF-08, merge lane 20),
-   then `packet0/gate-r3` `e3c36fb34` (merge lane 21).
-   KF-08 is no longer blocked (owner yes 2026-12-24
-   11:37 IST; lane done).
+2. Merge `packet0/gate-r3` `e3c36fb34` next, `--no-ff`
+   (merge lane 21). KF-08 is merged, no longer blocked
+   (owner yes 2026-12-24 11:37 IST).
 3. Gate R3 on `db0cbb886` did **not** pass. Re-gate from
    §1 on the exact merged HEAD after Suite B + merges.
 4. Owner Windows proof only after the gate passes; the

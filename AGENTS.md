@@ -74,9 +74,9 @@ instruction; earlier push/delivery orders have expired.
   suite X/Y owed, §4 owed then, owner Windows proof not run.
   Exact next step: §8 suite + X/Y ledger delta on the exact
   current HEAD, re-gate from §1, then owner Windows proof.
-  KF-08 (WAL backup) owner-approved 2026-12-24, lane done
-  awaiting merge; gate R3 on `db0cbb886` not passed.
-  See CURRENT_STATE Exact next step.
+  KF-08 (WAL backup) merged (merge lane 20), no longer
+  blocked; gate R3 on `db0cbb886` not passed. See
+  CURRENT_STATE Exact next step.
 - Programme order: GOV-FREEZE → SAFE-0 → PRE-OWNER-GATE →
   owner Windows proof → TRUST-KERNEL-1 → beginner joins /
   Hindi floor → full backup → automation trust.
