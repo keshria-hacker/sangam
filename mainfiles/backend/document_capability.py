@@ -1000,6 +1000,34 @@ def _money_spans(text: str) -> list[tuple[int, int, str]]:
     return extended
 
 
+# Suite Y1 perf fast path, corrected (bfix-dates): the trigger
+# lists omitted Hinglish months ("15 sitambar 2026",
+# "pandrah agast 2026", "15/agast/2026") and the Rs/thousand
+# money forms ("Rs 2 thousand", "Rs 10k", "500 Rs"), so the
+# scan was skipped and those entities extracted as nothing
+# while Analyze/the sheet read them. A trigger must be a
+# superset of its regex family: every date form carries a
+# month name from _MONTH_NUMBERS or a numeric d/m/Y shape,
+# and every money form carries a currency/scale/rupee word
+# below. Roman tokens are letter-bounded so "email" does not
+# trip the "mai" month and "first" does not trip "Rs".
+_DATE_TRIGGER_RE = re.compile(
+    r"(?<![a-z])(?:"
+    + "|".join(re.escape(word) for word in
+               sorted(_MONTH_NUMBERS, key=len, reverse=True)
+               if word.isascii())
+    + r")(?![a-z])|"
+    + "|".join(re.escape(word) for word in
+               sorted(_MONTH_NUMBERS, key=len, reverse=True)
+               if not word.isascii()))
+_MONEY_TRIGGER_RE = re.compile(
+    r"[$£€₹]|/-|रु|रूप|पैसे|पैसा|लाख|करोड़|अरब|खरब|नील|पद्म|"
+    r"शंख|हजार|हज़ार|(?<![a-z])(?:rs|usd|inr|eur|gbp|rupees?|"
+    r"rupaye|rupaya|rupaiya|rupya|rupay|paise|paisa|lakhs?|"
+    r"lac|crores?|arab|kharab|neel|padma|shankh|hazaar|hazar|"
+    r"dollars?|euros?|pounds?)(?![a-z])")
+
+
 def extract_entities(text: str) -> dict:
     """Deterministic entity scan: dates, emails, money, percentages."""
     def unique(pattern: re.Pattern[str]) -> list[str]:
@@ -1019,22 +1047,10 @@ def extract_entities(text: str) -> dict:
     # Suite Y1 perf: the money/percent/date regex families are huge;
     # each needs a trigger word/symbol present, so skip the scan
     # when none is (30k e-mails paid seconds for zero money).
-    money_triggers = (
-        "$", "£", "€", "₹", "/-", "rupee", "rupay", "paise", "paisa",
-        "lakh", "crore", "arab", "kharab", "neel", "padma", "shankh",
-        "hazaar", "hazar", "usd", "inr", "dollar", "euro", "pound",
-        "रुप", "रूप", "पैसे", "पैसा", "लाख", "करोड़", "अरब", "खरब",
-        "नील", "पद्म", "शंख", "हजार", "हज़ार", "रु.")
     money = list(dict.fromkeys(
         value for _, _, value in _money_spans(body))) \
-        if any(t in lowered for t in money_triggers) else []
-    date_triggers = (
-        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug",
-        "sep", "oct", "nov", "dec", "जनवरी", "फ़रवरी", "फरवरी",
-        "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर",
-        "सितम्बर", "अक्टूबर", "अक्तूबर", "नवंबर", "नवम्बर",
-        "दिसंबर", "दिसम्बर")
-    has_date = any(t in lowered for t in date_triggers) or \
+        if _MONEY_TRIGGER_RE.search(lowered) else []
+    has_date = _DATE_TRIGGER_RE.search(lowered) is not None or \
         re.search(r"\d\s*[-/.]\s*\d", body) is not None
     has_percent = "%" in body or "percent" in lowered or \
         "pratishat" in lowered or "प्रतिशत" in body

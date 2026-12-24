@@ -1,5 +1,34 @@
 # Sangam changelog
 
+- Suite B dates fix lane (2026-12-24, `packet0/bfix-dates`
+  from `development-one` `d38753727`; no push, no ZIP, no
+  merge): reproduced 7 Suite B failures isolated first, then
+  fixed truthfully. (1) The Suite Y1 perf fast path in
+  `extract_entities` skipped the date/money scans for
+  Hinglish months ("15 sitambar 2026", "pandrah agast 2026",
+  "15/agast/2026") and Rs/thousand money ("Rs 2 thousand",
+  "Rs 10k", "500 Rs") — triggers are now a letter-bounded
+  superset of the regex families (month names derived from
+  `_MONTH_NUMBERS`), so "email"/"first" still skip the scan
+  and impossible dates/bare-k stay refused. (2) The b106
+  unit branch returned convert for the "kitna" ask, leaving
+  its factor table dead — "100 cm meter me kitna" is the
+  calculate twin `(100)/100` again; bare "5 kilo gram mein"
+  stays convert. (3) `saal`/`din` were mapped but missing
+  from the Hindi-convert known-unit set, swallowing "ek
+  saal me kitne din hote hain" (now convert 1 year to day,
+  365; month still unguessed); Devanagari twin
+  "1 साल में कितने दिन" answers 365 too. The b16 guard that
+  asserted the year form routes onward was superseded by
+  P51B96-B and now asserts the exact convert dict.
+  Isolated, unique scratch: 7 nodeids passed; whole touched
+  files (b13/b15/b16/b17/b96/b106) 31 passed; related
+  instant-grammar files (b9/b77/b105/b107/b109/b110/b111)
+  34 passed; related entity files
+  (b4/b5/b6/b7c/b10/b11/b12/b14/b18 + document artifact)
+  72 passed; perf guard node 1 passed. Ruff count
+  unchanged (69 pre-existing).
+
 - KF-08 WAL backup lane (2026-12-24, `packet0/wal-backup`
   from `development-one` `db0cbb886`, owner yes 11:37 IST;
   no push, no ZIP): reproduced first — the main snapshot used
