@@ -11,9 +11,9 @@ the same commit as any state change. History lives in
 
 - **`development-one` — the working branch.** All new work
   starts and lands here (via short-lived lane branches merged
-  `--no-ff`). Merge lane 19 merged `packet0/suitefix-a2`
-  `9b4526b13` into `db0cbb886` (Suite A2: 5 a–m failures
-  fixed, incl. 2 redaction gaps in `response_events.py`).
+  `--no-ff`). Merge lane 20 merged `packet0/wal-backup`
+  `a41d1b490` (KF-08 WAL backup) after merge lane 19
+  (`packet0/suitefix-a2` `9b4526b13`).
   Any merge changes the HEAD, so the gate restarts at §1
   on the exact merged HEAD.
 - **`development` — full history + clean code, local only.**
@@ -119,15 +119,15 @@ exact merged HEAD.
 1. Suite B n–z is still running on `db0cbb886` (sibling
    worktree `sangam-suite-b2`; do not touch it). When it
    finishes, merge/fix its results truthfully.
-2. Merge the completed lanes next, serially `--no-ff`:
-   `packet0/wal-backup` `a41d1b490` (KF-08, merge lane 20),
-   then `packet0/gate-r3` `e3c36fb34` (gate R3 record,
-   merge lane 21). KF-08 is no longer blocked — the owner
-   approved it 2026-12-24 11:37 IST and the lane is done.
+2. Merge the completed `packet0/gate-r3` `e3c36fb34`
+   (gate R3 record) next, `--no-ff` (merge lane 21).
+   KF-08 is merged and no longer blocked (owner yes
+   2026-12-24 11:37 IST).
 3. Gate R3 on `db0cbb886` did **not** pass (§8 owed, §11
    owner Windows proof not run). After Suite B and the
-   merges above, re-gate from §1 on the exact merged HEAD
-   (identity stamp first; older evidence does not carry).
+   gate-r3 merge, re-gate from §1 on the exact merged
+   HEAD (identity stamp first; older evidence does not
+   carry over).
 4. Owner Windows proof (§11) only after the gate passes on
    the exact candidate — one simple line at a time. The
    owner is not testing yet; local commits only, no
