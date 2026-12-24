@@ -80,14 +80,18 @@ and phone retest is the real proof.
 
 ## Exact next step
 
-1. §8 full suite on the exact current `development-one` HEAD;
-   X/Y known-failure ledger + delta vs R2; report runner
-   numbers only; label stitched runs "reconciled".
-2. Re-gate from §1 on that exact HEAD.
-3. KF-08 (WAL backup, `sangam-kf08` worktree) is blocked
-   awaiting the owner's yes — ask plainly once, keep other
-   work running.
-4. Owner Windows proof only after the gate passes.
+1. Suite B n–z is still running on `db0cbb886`
+   (`sangam-suite-b2`; do not touch it); merge/fix its
+   results truthfully when it finishes.
+2. Merge completed lanes serially `--no-ff`:
+   `packet0/wal-backup` `a41d1b490` (KF-08, merge lane 20),
+   then `packet0/gate-r3` `e3c36fb34` (merge lane 21).
+   KF-08 is no longer blocked (owner yes 2026-12-24
+   11:37 IST; lane done).
+3. Gate R3 on `db0cbb886` did **not** pass. Re-gate from
+   §1 on the exact merged HEAD after Suite B + merges.
+4. Owner Windows proof only after the gate passes; the
+   owner is not testing yet. Local commits only.
 
 Then: TRUST-KERNEL-1 → beginner joins / Hindi floor → full
 backup → automation trust. After that, polish in this spirit:

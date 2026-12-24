@@ -11,14 +11,16 @@ the same commit as any state change. History lives in
 
 - **`development-one` — the working branch.** All new work
   starts and lands here (via short-lived lane branches merged
-  `--no-ff`). Merge lane 18 merged `packet0/suitefix-y1`
-  `f3c125f9a` into `864948353`. Any merge changes the HEAD,
-  so the gate restarts at §1 on the exact merged HEAD.
+  `--no-ff`). Merge lane 19 merged `packet0/suitefix-a2`
+  `9b4526b13` into `db0cbb886` (Suite A2: 5 a–m failures
+  fixed, incl. 2 redaction gaps in `response_events.py`).
+  Any merge changes the HEAD, so the gate restarts at §1
+  on the exact merged HEAD.
 - **`development` — full history + clean code, local only.**
-  Before merge lane 18 it was at `73009652f` (4,178 commits,
-  tree `d2593e44f`, exactly the then `development-one` tree);
-  merge lane 18 appends one commit whose tree is exactly the
-  new `development-one` tree. It exists so no history is lost.
+  Each merge lane appends one commit whose tree is exactly
+  the new `development-one` tree (verified tree-equal;
+  hashes/counts in the merge commits). It exists so no
+  history is lost.
   **After every `development-one` merge, update it the same
   way:** create one new commit with
   `git commit-tree <new development-one tree> -p <previous development> -p <new development-one>`,
@@ -114,89 +116,22 @@ exact merged HEAD.
 
 ## Exact next step
 
-1. Suite Y fix lane Y1 done and merged (merge lane 18,
-   `packet0/suitefix-y1` `f3c125f9a` into `864948353`):
-   the 311 `test_[n-p]*` Suite Y ledger entries (317
-   collected) fixed truthfully, incl. genuine code fixes
-   (instant grammar, card redaction leak, JS surrogate
-   emoji, i18n exports, telling ETag, deterministic
-   OpenAPI operationId, perf fast paths), no test
-   weakened. It also fixes the sibling
-   `test_p51c_nonchat` automation 409 residual recorded
-   at merge lane 15 (automation created enabled
-   explicitly; disabled-means-disabled law kept).
-   Merge seam isolated, short scratch: 87 passed
-   (sample across Y1 groups + doc pins + lint +
-   first-load; see merge commit); doc pins re-run on
-   the final CURRENT_STATE text;
-   secret rescan 0 in 2,863 files; first-load
-   454,508 / 455,000 B gz. Merge restarts the gate on
-   the exact merged HEAD. Before it, Suite Y fix lane
-   Y2 done and merged (merge lane 17,
-   `packet0/suitefix-y2` `8f4e5bb27` into `bc849bfa5`):
-   the 23 `test_[q-s]*` Suite Y ledger entries fixed
-   truthfully, incl. 1 genuine bug in code (`GET /runs/live`
-   cancel-flag snapshot race in `runs_routes.py`), no test
-   weakened. Merge seam isolated, short scratch: the
-   23 q–s nodeids + doc pins (`test_readme_human_2026_12_22`
-   + `test_swarm_h_docs`) 32 passed; doc pins re-run on the
-   final CURRENT_STATE text (see merge commit); secret
-   rescan 0 in 2,863 files; first-load 454,969 / 455,000 B
-   gz. The sibling `test_p51c_nonchat` automation 409
-   residual below is still red — see Honest residuals.
-   Merge restarts the gate on the exact merged HEAD.
-   Before it, Suite Y fix lane Y3 done and merged
-   (merge lane 16,
-   `packet0/suitefix-y3` `23185b83d` into `f333840d3`):
-   the 7 `test_[t-z]*` SUITE_LEDGER_B nodeids fixed
-   truthfully (1 already passed, 6 fixed), no production
-   code changed, no test weakened. Merge seam isolated:
-   the 7 nodeids + doc pins (`test_readme_human_2026_12_22`
-   + `test_swarm_h_docs`) 16 passed; secret rescan
-   0 in 2,863 files; first-load 454,969 / 455,000 B gz.
-   The sibling `test_p51c_nonchat` automation 409 residual
-   below is still red — see Honest residuals. Merge
-   restarts the gate on the exact merged HEAD. Before it,
-   the Y-known lane (merge lane 15, `packet0/y-known`
-   `26fd93354` into `858e66e79`): 3 verified reds fixed,
-   seam 3 tests + doc pins 12 passed. Before that, the lint
-   lane (merge lane 14, `packet0/lint-zero` `85a6f8793`
-   into `36225a78b`): `ruff check tests/` 988 → 0 and
-   `test_lint_tests_zero` passes, test not weakened;
-   seam lint test + doc pins + first-load 18 passed.
-   777 errors fixed in code (import order/multiple imports,
-   unused imports, explicit `check=False`/`strict=False`,
-   percent-format JS harnesses rewritten as concatenation,
-   one-line statements split, pathlib, loop-variable
-   shadowing, blind-exception and other small fixes; one
-   targeted `noqa: PLW1641` for an intentionally garbage
-   `__eq__` double). The remaining 211 are covered by three
-   justified `tests/**` per-file-ignores in `pyproject.toml`:
-   ARG002 (37) + ARG005 (169) — test doubles and
-   monkeypatched lambdas must keep production parameter
-   names for keyword calls, same rationale as the global
-   ARG001 and providers ARG002 ignores; PLR0917 (5) — same
-   test-helper rationale as the existing PLR0913 ignore.
-   Spot sections passed isolated (lint gate, JS harness
-   parity, desktop/chat/dictation doubles); the stale
-   docs-pin and behaviour-drift failures in Honest
-   residuals are pre-existing at `36225a78b`, not lint
-   changes.
-2. On the exact current `development-one` HEAD, run the §8
-   full suite (unit + white-box + black-box + usability +
-   cosmetic + end-to-end; checklist
-   [packet0/PREOWNER_GATE.md](packet0/PREOWNER_GATE.md)).
-   Report collected/passed/failed/skipped/errored from the
-   runner output only, keep the X/Y known-failure ledger with
-   a delta against the R2 ledger, and label any stitched run
-   "reconciled" — never as one green full run.
-3. Re-gate from §1 on that exact HEAD (identity stamp first;
-   evidence from an older HEAD does not carry over).
-4. **KF-08 (WAL backup) is blocked awaiting the owner's yes**
-   for the `sangam-kf08` worktree (`packet0/wal-backup`).
-   Tell him plainly, once; keep unblocked work running.
-5. Owner Windows proof (§11) only after the gate passes on
-   the exact candidate — one simple line at a time.
+1. Suite B n–z is still running on `db0cbb886` (sibling
+   worktree `sangam-suite-b2`; do not touch it). When it
+   finishes, merge/fix its results truthfully.
+2. Merge the completed lanes next, serially `--no-ff`:
+   `packet0/wal-backup` `a41d1b490` (KF-08, merge lane 20),
+   then `packet0/gate-r3` `e3c36fb34` (gate R3 record,
+   merge lane 21). KF-08 is no longer blocked — the owner
+   approved it 2026-12-24 11:37 IST and the lane is done.
+3. Gate R3 on `db0cbb886` did **not** pass (§8 owed, §11
+   owner Windows proof not run). After Suite B and the
+   merges above, re-gate from §1 on the exact merged HEAD
+   (identity stamp first; older evidence does not carry).
+4. Owner Windows proof (§11) only after the gate passes on
+   the exact candidate — one simple line at a time. The
+   owner is not testing yet; local commits only, no
+   push/ZIP.
 
 Then, in order: TRUST-KERNEL-1, beginner joins / Hindi floor,
 full backup, automation trust.
@@ -257,6 +192,20 @@ full backup, automation trust.
   real service-worker update cycle, mobile quality/latency.
 - No single green full-suite run exists yet — that is the
   exact next step above. Never claim perfect/zero defects.
+- **Suite A2 5 failures fixed and merged** (merge lane 19,
+  `packet0/suitefix-a2` `9b4526b13` into `db0cbb886`;
+  no push, no ZIP): rerun of
+  the a–m sections isolated reproduced 4,357 passed /
+  5 failed / 7 skipped of 4,369 (4,362 junit + 7 subtests).
+  Two genuine redaction gaps in the Y1 scrub fast path
+  (`2fa`/`pass phrase` labels, plus `pwd` and bare
+  lowercase PAN in the same class) fixed in code; stale
+  pins to current truth (settings GET `revision`, Alembic
+  78 revisions/head `sb08share1a2` in docs, i18n
+  `formatDate`/`effectiveReplyLanguage` live exports).
+  Fixed + related files whole isolated: 69 + 20 passed
+  (lane) + 30 related; merge-seam counts in the merge
+  commit. Suite B / full suite / gate still owed.
 - Suite X ledger (89 failures at `bf49e04f2`): rerun on
   `c159b53b8` was 85 failed / 4 passed; suitefix-x
   (`eb8f4f8b9`, merged merge lane 13) fixed 84 (stale pins

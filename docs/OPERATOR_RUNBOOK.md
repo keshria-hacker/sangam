@@ -157,8 +157,8 @@ reverse SQL, preconditions) is `docs/planning/ROLLBACK_PLAN.md` §1.1.
 - The live schema path is startup migration: `init_db` runs
   `Base.metadata.create_all`, then `_add_missing_columns` (ALTERs) and
   `_rebuild_provider_keys_pk`. Startup never runs Alembic.
-- The Alembic chain (`mainfiles/backend/migrations/versions/`, 77 revisions,
-  single head `f17spd1a2b3c4`) is a verified mirror of the same schema (188 tables).
+- The Alembic chain (`mainfiles/backend/migrations/versions/`, 78 revisions,
+  single head `sb08share1a2`) is a verified mirror of the same schema (188 tables).
   `alembic upgrade head` on an empty database must produce exactly the
   `create_all` schema; `alembic stamp head` is the documented way to adopt
   Alembic tracking for a database built by `create_all`.

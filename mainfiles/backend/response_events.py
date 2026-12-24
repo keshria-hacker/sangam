@@ -1342,12 +1342,17 @@ _SCRUB_TRIGGERS = tuple(
     "chassis entry atm tpin epin kms uid health insurance ifsc "
     "provisioning assertion scratch verifier saml iccid esim claim "
     "patient medical face touch screen lock member policy ration "
-    "bitcoin presigned bluetooth driver pran abha tin".split())
+    "bitcoin presigned bluetooth driver pran abha tin 2fa pwd".split()
+    # Suite A2: spaced "pass phrase" is a labelled form the
+    # one-word "passphrase" trigger cannot see.
+    + ["pass phrase"])
 _CARD_SHAPE_RE = re.compile(
     r"(?<!\d)(?:\d{4}[ -]){3}\d{4}(?!\d)"
     r"|(?<!\d)\d{4}[ -]\d{6}[ -]\d{5}(?!\d)"
     r"|(?<!\d)\d{15,16}(?!\d)"
-    r"|(?<!\d)[2-9]\d{3}[ -]\d{4}[ -]\d{4}(?!\d)")
+    r"|(?<!\d)[2-9]\d{3}[ -]\d{4}[ -]\d{4}(?!\d)"
+    # Suite A2: bare lowercase PAN shape (abcde1234f).
+    r"|\b[a-z]{5}[0-9]{4}[a-z]\b")
 _PLAIN_CHARS_RE = re.compile(r"[a-z0-9 .\n\t\r]*\Z")
 
 
