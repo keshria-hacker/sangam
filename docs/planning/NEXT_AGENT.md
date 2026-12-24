@@ -91,10 +91,8 @@ and phone retest is the real proof.
    `docs/planning/packet0/SUITE_LEDGER_B2.md`): reconciled
    on `db0cbb886` — 10,013 collected / 9,881 passed /
    19 failed / 106 skipped / 7 errored, 17 reproduced in
-   isolation. Merge lane 24 fixed 3 of the 17
-   (`packet0/bfix-settings`); merge lane 25 next fixes
-   7 more (`packet0/bfix-dates`), 10 of 17 in lanes
-   24–25 together;
+   isolation. Merge lanes 24–25 fixed 10 of the 17
+   (`packet0/bfix-settings` 3 + `packet0/bfix-dates` 7);
    the remaining 7 are blocked awaiting the owner's yes
    (`sangam-bfix-board` 3 + `sangam-bfix-registry` 4;
    do not touch those worktrees until he approves).

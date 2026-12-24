@@ -5053,7 +5053,7 @@ def _parse_b106_twins(low: str) -> dict[str, Any] | None:  # noqa: PLR0911, PLR0
     # bmi mera-weight order.
     match = re.fullmatch(
         r"(.+?)\s+(cm|km|gram|litre|kilo|kg|meter|ml)\s+"
-        r"(meter|kg|ml|gram|cm|litre)\s+me(?:in)?(?:\s+kitna)?",
+        r"(meter|kg|ml|gram|cm|litre)\s+me(?:in)?(?:\s+(kitna))?",
         low)
     if match:
         value = _fnum(match.group(1))
@@ -5067,6 +5067,14 @@ def _parse_b106_twins(low: str) -> dict[str, Any] | None:  # noqa: PLR0911, PLR0
                    ("ml", "litre"): "/1000"}
         factor = factors.get((match.group(2), match.group(3)))
         if value is not None and factor and value >= 0:
+            # bfix-dates: the "kitna" ask ("100 cm meter me
+            # kitna") is the calculate twin with the factor
+            # shown; the bare "5 kilo gram mein" order stays
+            # the explicit convert. Returning convert for
+            # both left the factor table dead and broke the
+            # kitna twins.
+            if match.group(4):
+                return _calc(f"({value:g}){factor}")
             return {"command": "convert", "explicit": True,
                     "text": f"{value:g} {match.group(2)} to "
                             f"{match.group(3)}"}
@@ -9692,7 +9700,10 @@ def _parse_convert(low: str) -> dict[str, Any] | None:  # noqa: PLR0911, PLR0912
             # kitne din" fell through while "ek ghante me
             # kitne second" answered. Mahina stays out: its
             # day count varies, never guessed.
-            "hafta", "hafte", "ghante", "ghanta"}
+            # bfix-dates: saal/din were mapped in _unit96
+            # below but missing here, so the known-unit guard
+            # swallowed "ek saal me kitne din hote hain".
+            "hafta", "hafte", "ghante", "ghanta", "saal", "din"}
         if hindi_conv.group(2) not in _known \
                 or hindi_conv.group(3) not in _known:
             return None
@@ -11984,14 +11995,16 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         r"(?: होते हैं| होते है| हैं| है)?", low)
     if span48h:
         # P51B10-B: exact spans only — a year is 12 months and
-        # a week 7 days, but days-in-a-year (365/366) and
-        # days-in-a-month vary, so those still route onward
-        # rather than answering a sometimes-wrong number.
+        # a week 7 days; days-in-a-month vary, so those still
+        # route onward rather than answering a sometimes-wrong
+        # number. Days-in-a-year is the standard 365 convert
+        # since P51B96-B (bfix-dates Devanagari twin).
         _factor48h = {("घंटे", "मिनट"): 60, ("घंटा", "मिनट"): 60,
                       ("दिन", "घंटे"): 24, ("दिन", "मिनट"): 1440,
                       ("घंटे", "सेकंड"): 3600, ("घंटा", "सेकंड"): 3600,
                       ("मिनट", "सेकंड"): 60, ("हफ़्ते", "दिन"): 7,
-                      ("हफ्ते", "दिन"): 7, ("साल", "महीने"): 12}
+                      ("हफ्ते", "दिन"): 7, ("साल", "महीने"): 12,
+                      ("साल", "दिन"): 365}
         _key48h = (span48h.group(2), span48h.group(3))
         if _key48h in _factor48h:
             return {"command": "calculate",
@@ -12006,9 +12019,10 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                 "expression": f"({saal48h.group(1)})*(12)"}
     # P51B16-B: "ek saal me kitne mahine hote hain" fell
     # through while "1 saal me kitne mahine" answered — the
-    # word amount was not accepted here. Days in a year /
-    # month still route onward (365/366 and month lengths
-    # vary; never a sometimes-wrong number).
+    # word amount was not accepted here. Days in a month
+    # still route onward (month lengths vary; never a
+    # sometimes-wrong number); days in a year convert at
+    # the standard 365 since P51B96-B.
     saal_word48h = re.fullmatch(
         r"(ek|do|teen|chaar|paanch|एक|दो|तीन|चार|पाँच) saal "
         r"(?:me|mein) kitne mahine(?: hote hain| hai)?", low)
