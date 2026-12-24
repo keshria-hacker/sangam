@@ -309,8 +309,8 @@ async def put_user_settings(payload: SettingsIn, request: Request,
         # (theme, language) but not settings authority — the same
         # sensitive keys a PAT may not change, judged by which
         # values actually change. The owner session is unaffected.
-        is_paired = getattr(request.state, "auth_kind", None) \
-            == "paired_device"
+        is_paired = getattr(getattr(request, "state", None),
+                            "auth_kind", None) == "paired_device"
         if is_paired or request_is_pat(request):
             from ..schema_migration import SETTINGS_TABLE
 

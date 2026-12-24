@@ -99,7 +99,7 @@ def test_create_backup_wal_rows_in_single_files_no_sidecars(tmp_path):
     assert (folder / "chromadb" / "index.bin").read_bytes() == b"vector-bytes"
     # The manifest names exactly the files present (besides itself).
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
-    actual = {str(p.relative_to(folder)) for p in folder.rglob("*") if p.is_file()}
+    actual = {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()}
     assert {f["path"] for f in manifest["files"]} == actual - {"manifest.json"}
     assert manifest["database"]["table_counts"] == {"chats": 1, "users": 1}
     # Verifying again still passes (opening a snapshot must not

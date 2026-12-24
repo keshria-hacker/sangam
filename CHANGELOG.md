@@ -1,5 +1,23 @@
 # Sangam changelog
 
+- Suite B settings/perf fix lane (2026-12-24,
+  `packet0/bfix-settings` from `development-one`
+  `d38753727`; no push, no ZIP): 3 reproduced failures
+  fixed truthfully, no test weakened. (1) Stale pin:
+  deeply-nested settings blob GET now also carries the
+  SB-03 `revision`; the test pins its exact value.
+  (2) Genuine bug: settings PUT crashed with
+  `AttributeError` when the request had no `.state`
+  (direct/internal callers); the paired-device check now
+  reads `auth_kind` defensively, matching
+  `preview_tokens`, so concurrent GET-migration vs PUT
+  serialises and the PUT value survives. (3) Windows
+  posix law: 9 `relative_to` uses without `.as_posix()`
+  fixed in place (`test_kf08_wal_backup` manifest paths,
+  `test_p51b76_f`–`test_p51b83_f` broken-link messages).
+  Isolated: 3 nodeids passed; whole files + related
+  settings/SB-03 + touched files 76 passed.
+
 - KF-08 WAL backup lane (2026-12-24, `packet0/wal-backup`
   from `development-one` `db0cbb886`, owner yes 11:37 IST;
   no push, no ZIP): reproduced first — the main snapshot used
