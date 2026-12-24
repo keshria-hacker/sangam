@@ -7,6 +7,16 @@ document disagrees with this file, this file wins. Update it in
 the same commit as any state change. History lives in
 `CHANGELOG.md` and `HANDOVER.md` — do not copy it back here.
 
+## Standing mode — customer and software company
+
+Owner order 2026-12-24 14:22 IST: Abhishek is the customer;
+we are the entire software company. He gives the requirement;
+we decide the engineering ourselves and build and test
+everything to customer quality. Report in simple plain words.
+Ask him only true customer decisions/approvals (plain,
+one-tap); never burden him with technical choices. The gates
+below still stand.
+
 ## Branches — the truth
 
 - **`development-one` — the working branch.** All new work
