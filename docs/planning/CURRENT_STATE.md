@@ -21,8 +21,10 @@ below still stand.
 
 - **`development-one` — the working branch.** All new work
   starts and lands here (via short-lived lane branches merged
-  `--no-ff`). Merge lane 24 merged `packet0/bfix-settings`
-  `b6543776c` (3 Suite B fixes) after merge lane 23
+  `--no-ff`). Merge lane 25 merged `packet0/bfix-dates`
+  `14603d38a` (7 Suite B fixes) after merge lane 24
+  (`packet0/bfix-settings` `b6543776c`, 3 Suite B fixes)
+  and merge lane 23
   (`packet0/suite-b2` `4630aa2a8`, Suite B n–z ledger),
   merge lane 21
   (`packet0/gate-r3` `e3c36fb34`, gate R3 record), merge
@@ -141,10 +143,8 @@ exact merged HEAD.
    reproduced 17 failures (the 7 errors and 2 contention
    failures passed on rerun). This is a reconciled
    stitched total, never one green full run.
-2. Merge lane 24 fixed 3 of the 17 reproduced
-   (`packet0/bfix-settings`); merge lane 25 next fixes
-   7 more (`packet0/bfix-dates`), 10 of 17 in lanes
-   24–25 together.
+2. Merge lanes 24–25 fixed 10 of the 17 reproduced
+   (`packet0/bfix-settings` 3 + `packet0/bfix-dates` 7).
    The remaining 7 are blocked awaiting the owner's yes
    (`sangam-bfix-board` 3 + `sangam-bfix-registry` 4;
    do not touch those worktrees until he approves).
@@ -220,9 +220,8 @@ full backup, automation trust.
   mailbox, live providers, phone copy of shown-once secrets,
   real service-worker update cycle, mobile quality/latency.
 - No single green full-suite run exists yet — Suite B n–z
-  is a reconciled ledger (merge lane 23), 3 of 17
-  reproduced fixed in merge lane 24, 7 more in merge
-  lane 25 (10 of 17 in lanes 24–25), and 7 blocked
+  is a reconciled ledger (merge lane 23), 10 of 17
+  reproduced fixed in merge lanes 24–25, and 7 blocked
   awaiting the owner's yes
   (`sangam-bfix-board` 3 + `sangam-bfix-registry` 4).
   Gate not passed; re-gate after the blocked lanes.

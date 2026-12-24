@@ -148,7 +148,13 @@ def test_instant_aur_jodo_and_time_units():
         assert "does not know the unit" not in result["message"]
     # Varying day counts still route onward.
     assert p("ek mahine me kitne din hote hain") is None
-    assert p("ek saal me kitne din hote hain") is None
+    # P51B96-B superseded the year half of this guard: "ek
+    # saal me kitne din" is the standard 365-day convert
+    # (see test_p51b96_b.py::test_convert_into_and_saal_din);
+    # only the month, with no standard day count, routes on.
+    assert p("ek saal me kitne din hote hain") == {
+        "command": "convert", "explicit": True,
+        "text": "1 year to day"}
 
 
 def test_plain_llama_state():
