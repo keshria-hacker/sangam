@@ -1,5 +1,32 @@
 # Sangam changelog
 
+- KF-08 WAL backup lane (2026-12-24, `packet0/wal-backup`
+  from `development-one` `db0cbb886`, owner yes 11:37 IST;
+  no push, no ZIP): reproduced first — the main snapshot used
+  the online-backup API (WAL rows included) but stayed in WAL
+  mode, so opening it grew unmanifested `-wal`/`-shm` sidecars;
+  the Chroma tree was raw-copied, so `chroma.sqlite3` alone
+  lost WAL-only rows and its hashed `-shm` broke verify on
+  first open; CLI restore and data-home adoption left the old
+  database's `-wal` beside the restored/adopted file, which
+  replayed over it and silently resurrected the old data.
+  Fix: every snapshot (backup folder, Chroma SQLite files,
+  CLI zip, data-home copy) is checkpointed out of WAL mode
+  into one self-contained file; Chroma sidecars are not
+  copied; table counts are taken before hashing; verify
+  restores an older backup's `-wal` into scratch and ignores
+  volatile `-shm` hashes; restore/adoption move stale
+  sidecars aside with the old database (recoverable `.bak` /
+  preserved-empty names). New `tests/test_kf08_wal_backup.py`
+  (5 tests: red 4 failed / 1 passed before, 5 passed after,
+  isolated unique scratch). Neighbours isolated:
+  `test_p3_74_ops_channels_backups` 14 passed;
+  backup/restore nodes of fix6/fix22/p51b120/p51b124
+  12 passed / 25 deselected; sb04 data-home + KF-08 + doc
+  pins 25 passed. One combined neighbour run hit the
+  runner's 540 s cap from cumulative slowness (26 dots, no
+  failure) and was split into the runs above.
+
 - Suite Y fix lane Y1 (2026-12-24, `packet0/suitefix-y1`
   from `858e66e79`; no push, no ZIP): files `test_[n-p]*`
   only. Extracted the 311 n–p ledger entries (304 p + 7 o;

@@ -107,17 +107,32 @@ def cmd_runs_list(args) -> int:
 
 
 def backup_zip(db_path: Path, uploads_dir: Path, output: Path) -> Path:
-    """Consistent SQLite copy + uploads tree into a zip."""
+    """Consistent SQLite copy + uploads tree into a zip.
+
+    KF-08: the online-backup API includes committed WAL rows; the
+    snapshot is switched out of WAL mode so the zipped database is
+    one self-contained file, and a stale temp database/WAL from a
+    crashed earlier backup is removed first so it can never be
+    replayed into the new snapshot."""
     if not db_path.exists():
         raise SystemExit(f"Database not found: {db_path}")
     tmp_db = output.with_suffix(".tmp.db")
-    src = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-    dst = sqlite3.connect(str(tmp_db))
+    for stale in (tmp_db, Path(str(tmp_db) + "-wal"),
+                  Path(str(tmp_db) + "-shm"),
+                  Path(str(tmp_db) + "-journal")):
+        stale.unlink(missing_ok=True)
+    src = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro",
+                          uri=True, timeout=30)
     try:
-        src.backup(dst)
+        dst = sqlite3.connect(str(tmp_db), timeout=30)
+        try:
+            src.backup(dst)
+            dst.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            dst.execute("PRAGMA journal_mode=DELETE")
+        finally:
+            dst.close()
     finally:
         src.close()
-        dst.close()
     try:
         with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as zf:
             zf.write(tmp_db, arcname="sangam.db")
@@ -126,7 +141,10 @@ def backup_zip(db_path: Path, uploads_dir: Path, output: Path) -> Path:
                     if path.is_file():
                         zf.write(path, arcname=str(Path("uploads") / path.relative_to(uploads_dir)))
     finally:
-        tmp_db.unlink(missing_ok=True)
+        for tmp in (tmp_db, Path(str(tmp_db) + "-wal"),
+                    Path(str(tmp_db) + "-shm"),
+                    Path(str(tmp_db) + "-journal")):
+            tmp.unlink(missing_ok=True)
     return output
 
 
@@ -233,6 +251,14 @@ def restore_zip(backup: Path, data_dir: Path) -> None:
             db_target = data_dir / "sangam.db"
             if db_target.exists():
                 shutil.move(str(db_target), str(db_target) + ".bak")
+            # KF-08: the old database's WAL sidecars move aside
+            # with it. Left beside the restored file, a stale
+            # -wal is replayed over it on next open and the old
+            # data silently replaces the restored data.
+            for suffix in ("-wal", "-shm", "-journal"):
+                sidecar = Path(str(db_target) + suffix)
+                if sidecar.exists():
+                    shutil.move(str(sidecar), str(sidecar) + ".bak")
             uploads_target = data_dir / "uploads"
             if uploads_target.exists():
                 shutil.move(str(uploads_target),

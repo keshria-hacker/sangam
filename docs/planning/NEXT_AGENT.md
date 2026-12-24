@@ -84,9 +84,9 @@ and phone retest is the real proof.
    X/Y known-failure ledger + delta vs R2; report runner
    numbers only; label stitched runs "reconciled".
 2. Re-gate from §1 on that exact HEAD.
-3. KF-08 (WAL backup, `sangam-kf08` worktree) is blocked
-   awaiting the owner's yes — ask plainly once, keep other
-   work running.
+3. KF-08 (WAL backup) fixed on `packet0/wal-backup` after the
+   owner's yes (2026-12-24); merging it restarts the gate on
+   the exact merged HEAD.
 4. Owner Windows proof only after the gate passes.
 
 Then: TRUST-KERNEL-1 → beginner joins / Hindi floor → full

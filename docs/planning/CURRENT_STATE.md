@@ -192,9 +192,15 @@ exact merged HEAD.
    "reconciled" — never as one green full run.
 3. Re-gate from §1 on that exact HEAD (identity stamp first;
    evidence from an older HEAD does not carry over).
-4. **KF-08 (WAL backup) is blocked awaiting the owner's yes**
-   for the `sangam-kf08` worktree (`packet0/wal-backup`).
-   Tell him plainly, once; keep unblocked work running.
+4. **KF-08 (WAL backup) fixed on `packet0/wal-backup`** after
+   the owner's yes (2026-12-24 11:37 IST), from
+   `development-one` `db0cbb886`: backup snapshots are single
+   self-contained files (WAL rows included, no sidecars), the
+   Chroma copy snapshots its SQLite file instead of raw-copying
+   main+`-wal`+`-shm`, verify reads an older backup's `-wal`,
+   and restore/adoption move stale sidecars aside so they
+   cannot replay over restored data. Merging restarts the
+   gate on the exact merged HEAD.
 5. Owner Windows proof (§11) only after the gate passes on
    the exact candidate — one simple line at a time.
 

@@ -134,15 +134,26 @@ def db_population(db_path: Path) -> dict[str, Any]:
 
 def _copy_db(source: Path, dest: Path) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
-    src = sqlite3.connect(f"{source.resolve().as_uri()}?mode=ro", uri=True)
+    # KF-08: the online-backup API includes committed WAL rows;
+    # the copy is switched out of WAL mode so it is one
+    # self-contained file and no stale sidecar beside the
+    # destination can be replayed over it.
+    for suffix in ("-wal", "-shm", "-journal"):
+        Path(str(dest) + suffix).unlink(missing_ok=True)
+    src = sqlite3.connect(f"{source.resolve().as_uri()}?mode=ro",
+                          uri=True, timeout=30)
     try:
-        dst = sqlite3.connect(str(dest))
+        dst = sqlite3.connect(str(dest), timeout=30)
         try:
             src.backup(dst)
+            dst.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            dst.execute("PRAGMA journal_mode=DELETE")
         finally:
             dst.close()
     finally:
         src.close()
+    for suffix in ("-wal", "-shm", "-journal"):
+        Path(str(dest) + suffix).unlink(missing_ok=True)
 
 
 def _read_marker(db_path: Path) -> dict[str, Any] | None:
@@ -257,11 +268,19 @@ def reconcile_data_home(  # noqa: PLR0915 — one reconcile decision tree
     # 1. Mode switch into an empty home: adopt the sibling copy.
     if not chosen_pop["populated"] and sibling_pop["populated"]:
         preserved = None
+        stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
         if chosen.is_file() and chosen.stat().st_size > 0:
-            stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
             aside = chosen.with_name(f"sangam.db.empty-{stamp}")
             chosen.rename(aside)
             preserved = str(aside)
+        # KF-08: the empty home's WAL sidecars are preserved
+        # aside too — left beside the adopted copy, a stale
+        # -wal would be replayed over the adopted data.
+        for suffix in ("-wal", "-shm", "-journal"):
+            sidecar = Path(str(chosen) + suffix)
+            if sidecar.is_file():
+                sidecar.rename(chosen.with_name(
+                    f"sangam.db.empty-{stamp}{suffix}"))
         _copy_db(sibling, chosen)
         counts = quarantine_authority_db(chosen)
         install_id = uuid.uuid4().hex

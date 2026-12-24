@@ -219,17 +219,68 @@ def _table_counts(db_file: Path) -> dict[str, int]:
         conn.close()
 
 
-def _snapshot_db(source: Path, dest: Path) -> None:
-    """Consistent online backup of a live SQLite DB (never moves source)."""
-    src = sqlite3.connect(f"{source.resolve().as_uri()}?mode=ro", uri=True)
+_SQLITE_SIDECAR_SUFFIXES = ("-wal", "-shm", "-journal")
+
+
+def _is_sqlite_file(path: Path) -> bool:
     try:
-        dst = sqlite3.connect(str(dest))
+        with path.open("rb") as fh:
+            return fh.read(16) == b"SQLite format 3\x00"
+    except OSError:
+        return False
+
+
+def _snapshot_db(source: Path, dest: Path) -> None:
+    """Consistent online backup of a live SQLite DB (never moves source).
+
+    KF-08: the backup API reads committed WAL frames, so WAL-only
+    rows are included; the snapshot is then switched out of WAL
+    mode so it is one self-contained file. A WAL-mode snapshot
+    would grow ``-wal``/``-shm`` sidecars whenever it is opened
+    (unmanifested, hash-breaking, and lost if only the main file
+    is copied onward)."""
+    src = sqlite3.connect(f"{source.resolve().as_uri()}?mode=ro",
+                          uri=True, timeout=30)
+    try:
+        dst = sqlite3.connect(str(dest), timeout=30)
         try:
             src.backup(dst)
+            dst.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            dst.execute("PRAGMA journal_mode=DELETE")
         finally:
             dst.close()
     finally:
         src.close()
+    for suffix in _SQLITE_SIDECAR_SUFFIXES:
+        Path(str(dest) + suffix).unlink(missing_ok=True)
+
+
+def _copy_chroma_tree(source: Path, dest: Path) -> None:
+    """Copy the search-index tree, snapshotting any SQLite file.
+
+    KF-08: a raw copytree carried ``chroma.sqlite3`` plus its live
+    ``-wal``/``-shm`` — the main file alone lost WAL-only rows, the
+    ``-shm`` is volatile process state whose hash breaks on first
+    open, and main/WAL copied at different instants can disagree.
+    SQLite files go through the online-backup snapshot (single
+    file, WAL rows included) and their sidecars are not copied;
+    every other file is copied as-is."""
+    dest.mkdir(parents=True)
+    for path in sorted(source.rglob("*")):
+        target = dest / path.relative_to(source)
+        if path.is_dir():
+            target.mkdir(parents=True, exist_ok=True)
+            continue
+        if path.name.endswith(_SQLITE_SIDECAR_SUFFIXES):
+            suffix = next(s for s in _SQLITE_SIDECAR_SUFFIXES
+                          if path.name.endswith(s))
+            base = Path(str(path)[: -len(suffix)])
+            if base.is_file() and _is_sqlite_file(base):
+                continue  # snapshot of the base file carries its WAL
+        if _is_sqlite_file(path):
+            _snapshot_db(path, target)
+        else:
+            shutil.copy2(path, target)
 
 
 def verify_backup_folder(folder: Path) -> tuple[bool, str]:  # noqa: PLR0912 — each integrity check is a branch
@@ -294,6 +345,11 @@ def verify_backup_folder(folder: Path) -> tuple[bool, str]:  # noqa: PLR0912 —
         if folder_resolved not in target.parents:
             problems.append("the backup record points outside the "
                             "backup folder")
+        elif rel.endswith("-shm"):
+            # KF-08: a -shm is a volatile WAL index (older backups
+            # raw-copied it); it holds no unique data and changes
+            # on any open, so its hash can never prove anything.
+            continue
         elif not target.is_file():
             problems.append("a saved file is missing")
         elif not isinstance(entry.get("sha256"), str) \
@@ -317,6 +373,12 @@ def verify_backup_folder(folder: Path) -> tuple[bool, str]:  # noqa: PLR0912 —
         try:
             restored = scratch / "restored.db"
             shutil.copy2(snapshot, restored)
+            # KF-08: an older backup may carry sangam.db-wal with
+            # committed rows the main file lacks; restore it too
+            # (the -shm index is rebuilt by SQLite, never copied).
+            wal_sidecar = Path(str(snapshot) + "-wal")
+            if wal_sidecar.is_file():
+                shutil.copy2(wal_sidecar, Path(str(restored) + "-wal"))
             conn = sqlite3.connect(f"{restored.resolve().as_uri()}?mode=ro", uri=True)
             try:
                 integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
@@ -531,7 +593,10 @@ def create_backup(*, destination: Path, retention: int = DEFAULT_RETENTION,
                 snapshot.chmod(0o600)
         chroma_present = source_chroma.is_dir()
         if chroma_present:
-            shutil.copytree(source_chroma, work / "chromadb")
+            _copy_chroma_tree(source_chroma, work / "chromadb")
+        # KF-08: count before hashing, so nothing that opens the
+        # snapshot can change a file after its hash was taken.
+        table_counts = _table_counts(snapshot)
         files = []
         size = 0
         for path in sorted(work.rglob("*")):
@@ -542,7 +607,7 @@ def create_backup(*, destination: Path, retention: int = DEFAULT_RETENTION,
         manifest = {
             MANIFEST_MARKER: 1,
             "created_at": datetime.now(UTC).isoformat(),
-            "database": {"path": "sangam.db", "table_counts": _table_counts(snapshot)},
+            "database": {"path": "sangam.db", "table_counts": table_counts},
             "chromadb_present": chroma_present,
             "files": files,
         }
