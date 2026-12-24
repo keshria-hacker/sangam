@@ -181,7 +181,10 @@ def test_settings_get_shape_is_stable(tmp_path, monkeypatch):
     r = client.get("/api/user/settings", headers=headers)
     assert r.status_code == 200, r.text
     data = r.json()
-    assert set(data) == {"settings", "migrated", "migration"}
+    # SB-03: GET also serves the CAS ``revision`` the client
+    # bases its next save on.
+    assert set(data) == {"settings", "migrated", "migration", "revision"}
+    assert isinstance(data["revision"], str) and data["revision"]
     assert data["settings"]["settingsVersion"] == 1
     assert data["settings"]["theme"] == "dark"
     assert data["settings"].get("analyticsOptIn", False) is False

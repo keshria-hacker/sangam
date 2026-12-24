@@ -1,5 +1,29 @@
 # Sangam changelog
 
+- Suite A2 fix lane (2026-12-24, `packet0/suitefix-a2`
+  from `db0cbb886`; no push, no ZIP): reran the a–m
+  sections isolated (23 sections, 383 files) and
+  reproduced the Suite A2 result exactly — 4,357 passed /
+  5 failed / 7 skipped of 4,369. Fixed truthfully, no
+  test weakened: (1) genuine redaction gaps in the Y1
+  scrub fast path — plain `2fa 123456` and
+  `pass phrase is …` leaked through `redact_secrets`;
+  triggers now also cover `2fa`, `pwd` and spaced
+  `pass phrase`, and the bare lowercase PAN shape forces
+  the full scrub. (2) Settings GET shape pin now includes
+  the SB-03 CAS `revision`. (3) ARCHITECTURE/runbook
+  Alembic chain to measured truth: 78 revisions, single
+  head `sb08share1a2` (companion pin in
+  `test_docs_routes_drift` updated). (4) First-load pin:
+  `formatDate`/`effectiveReplyLanguage` are live i18n
+  exports again (Y1, exercised by `test_p9_i18n`), budget
+  455,000 B gz unchanged. Verification isolated, unique
+  scratch: the 5 fixed files + `test_docs_routes_drift`
+  whole 69 passed; related `test_fix38_backend` +
+  `test_p9_i18n` + `test_sb03_device_settings` whole
+  20 passed. Gate still not passed; Suite B, full suite
+  and owner Windows proof still owed.
+
 - Suite Y fix lane Y1 (2026-12-24, `packet0/suitefix-y1`
   from `858e66e79`; no push, no ZIP): files `test_[n-p]*`
   only. Extracted the 311 n–p ledger entries (304 p + 7 o;
