@@ -98,12 +98,17 @@ execution is the owner's Windows leg (§11), untested here.
 
 ## §8 Full suite — shards running, incomplete
 
-Parallel record lanes on this exact candidate (not merged):
-T–Z (`packet0/gate-r6-s8tz`) and H–O (`packet0/gate-r6-s8ho`)
-started 2026-12-25; A–G, P1, P2, Q–S owed. No §8 total
-exists yet for R6, and any total will be a reconciled
-shard sum, never a single green full-suite run. The only
-tests run in this lane are the §7/§10 sets below.
+Record lanes on this exact candidate (not merged):
+T–Z done (`packet0/gate-r6-s8tz`,
+`PREOWNER_GATE_R6_S8_TZ.md`): 286 collected / 285 passed /
+0 failed / 1 skipped, one invocation, delta zero vs R5.
+H–O (`packet0/gate-r6-s8ho`) first parallel attempt was
+terminated (SIGTERM) part-way with no failures shown —
+not counted, rerun owed. A–G, P1, P2, Q–S owed. No §8
+total exists yet for R6, and any total will be a
+reconciled shard sum, never a single green full-suite
+run. The only tests run in this lane are the §7/§10 sets
+below.
 
 ## §9 Known-failure ledger (standing, this candidate)
 
