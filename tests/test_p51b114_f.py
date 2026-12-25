@@ -346,7 +346,20 @@ def test_docs_current_to_batch113():
     assert "Dated sections below keep their own numbers" in arch
     state = read("docs/planning/CURRENT_STATE.md")
     assert "729 Implemented / 4 Partially / 0 Not" in state
-    assert "454,508 B gz" in state
+    # Gate R4 re-pin: the first-load figure moves with the
+    # frontend (454,508 -> 454,502 at merge lane 26), so pin
+    # the CURRENT_STATE line's own consistency instead of a
+    # stale exact figure: used + headroom == 455,000 budget,
+    # used within budget. The exact byte pin lives in the
+    # first-load tests (e.g. test_fix17_speed).
+    pin = re.search(
+        r"First-load pin ([\d,]+) / 455,000 B gz — "
+        r"([\d,]+) B gz used,\s+([\d,]+) B headroom", state)
+    assert pin, "CURRENT_STATE first-load pin line missing"
+    pin_used = int(pin.group(1).replace(",", ""))
+    assert pin_used == int(pin.group(2).replace(",", ""))
+    assert pin_used + int(pin.group(3).replace(",", "")) == 455_000
+    assert pin_used <= 455_000
     assert "1,623 tracked" in state
     assert "Lane Z2" in state and "085ad2cf5" in state
     assert "test_p51b114_f" in state
