@@ -343,3 +343,52 @@ quarantine + rollback rehearsal rerun, no new defect found),
 A–G + P1 still running — never a single green run),
 §4–§6/§11 not run in this lane — gate not passed." Nothing
 stronger. Any merge after this stamp restarts the gate at §1.
+
+## Close-out (2026-12-25, supersedes the draft lines above)
+
+This section supersedes the §8/§12-draft/Claim lines above
+where they said A–G + P1 were still running and §4–§6 were
+not run. Final R5 evidence on candidate `2302fc8a8`, all
+records-only lanes merged serially `--no-ff` into
+`development-one` as merge lanes 31–38 (static `0a2db7f9b`,
+§8 A–G `9fbe0964f`, H–O `4f3e787fb`, P1 `d23475a2f`,
+P2 `289f66815`, Q–S `51604d752`, T–Z `ea5ce4bbc`,
+§4–§6 frozen `d53b5ecee`), `development` synced tree-equal
+after every merge; no code fix in any lane, no push, no ZIP,
+owner not asked to test.
+
+- §0/§1/§2 PASS: secret-shaped 0 in 2,869 scanned files,
+  first-load 454,502 / 455,000 B gz.
+- §3 PARTIAL: extraction rehearsal only (no delivery
+  archive exists); recorded minors stand (Settings
+  second-editor/search findings, ARCHITECTURE/CHANGELOG
+  size in an archive, beginner GUI task proof owed).
+- §4–§6 PASS on Linux bundle logic
+  (`PREOWNER_GATE_R5_S46.md`): fresh ready 20.61 s / 16.79 s
+  (minor, slow), second launch 2.94–4.49 s, browser trap
+  zero, old data preserved, phone-width 390 no overflow.
+  Windows GUI/WebView2/installer/Search/taskbar/mic and
+  real provider/model/phone remain untested.
+- §7 PASS static only; PowerShell 5.1 execution owed
+  (Windows leg), regression test narrower than the audit.
+- §8 reconciled shard total (never a single green
+  full-suite run): **14,383 collected / 14,269 passed /
+  1 failed / 113 skipped** — A–G 3,919/3,918/0/1,
+  H–O 593/587/0/6, P1 5,854/5,850/0/4,
+  P2 2,633/2,531/1/101, Q–S 1,098/1,098/0/0,
+  T–Z 286/285/0/1. The 1 failure is the named TTFT timing
+  flake (`test_performance_cluster.py::`
+  `test_ttft_and_stage_timings_on_real_stream_route`),
+  which passes isolated; recorded only, not weakened.
+- §10 PASS on Linux; Windows legs untested.
+- Usability/cosmetic/customer end-to-end gaps ledgered in
+  the static record (§3/§9) remain open; §11 owner Windows
+  proof NOT RUN.
+
+**Verdict: PRE-OWNER-GATE R5 NOT PASSED as a full gate**
+(§3 partial, §7 execution owed, usability/cosmetic/e2e
+gaps open, 1 named TTFT flake, §11 not run). Merging these
+records changed the HEAD, so the gate restarts:
+**PRE-OWNER-GATE R6 from §1 on the exact merged HEAD**,
+reusing R5 only as history. §11 only after §1–§10 pass on
+that exact candidate.

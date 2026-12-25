@@ -48,10 +48,11 @@ decisions/approvals (plain, one-tap), never technical choices.
 ## Branches
 
 - `development-one` — **working branch**; all new work starts
-  and lands here. HEAD before the 2026-12-25 Gate R4 docs
-  commit: `c04ff68b9` (merge lane 30).
-- `development` (local only) — full history (4,219 commits
-  at `c89ce8a16`, before the Gate R4 docs sync) with a tree
+  and lands here. Gate R5 records merged as lanes 31–38
+  (2026-12-25) from candidate `2302fc8a8`, then the R5
+  close-out docs commit (see CURRENT_STATE / git log for
+  the exact HEAD).
+- `development` (local only) — full history with a tree
   exactly equal to `development-one`. After
   every `development-one` merge, append one commit via
   `git commit-tree <new development-one tree> -p <previous development> -p <new development-one>`,
@@ -79,33 +80,37 @@ three lenses, labelled so; LAN-safe clipboard;
 service-worker handshake; boot watchdog. Secret scrub rescan
 = 0. The 5+2 known failures are fixed and re-verified. Frozen
 Linux proof on exact candidate `d63fa024f` is done (Windows
-legs untested). PRE-OWNER-GATE R2/R3 did not pass, and R4 on `67e793b7b`
-did **not** pass either (§8 Q–Z blocked awaiting owner yes,
-§11 not run; §4–§6/§10 PASS on Linux, §8 A–P reconciled
-12,996/12,881/3/112). Merging R4 evidence (lanes 28–30)
-restarts the gate: R5 from §1 on the new merged HEAD. Never claim perfect/zero defects; the owner's Windows
-and phone retest is the real proof.
+legs untested). PRE-OWNER-GATE R2/R3/R4 did not pass, and R5 on
+`2302fc8a8` did **not** pass as a full gate either (§3
+partial, §7 PowerShell execution owed,
+usability/cosmetic/e2e gaps open, §11 not run; §4–§6/§10
+PASS on Linux, §8 reconciled 14,383/14,269/1 named TTFT
+flake/113, never a single green run). Merging R5 records
+(lanes 31–38) restarts the gate: R6 from §1 on the exact
+merged HEAD, R5 as history only. Never claim
+perfect/zero defects; the owner's Windows and phone
+retest is the real proof.
 
 ## Exact next step
 
-1. Gate R4 on `67e793b7b` did **not** pass: §8 Q–Z blocked
-   awaiting the owner's yes (folders untouched), §11 owner
-   Windows proof not run. §4–§6 PASS Linux bundle logic
-   (busy-port frozen hang fixed, Windows GUI untested),
-   §10 PASS Linux (first-session backup-identity fixed),
-   §8 A–P reconciled 12,996 collected / 12,881 passed /
-   3 failed / 112 skipped (stale doc pin + catalog-retry
-   test isolation fixed; TTFT timing flake recorded only).
-   Merge lanes 28–30 landed it (seams 19/9/43 passed,
-   secret rescan 0 each, first-load 454,502/455,000).
-   Still not one green full-suite run.
-2. **Exact next step: PRE-OWNER-GATE R5 from §1 (checklist
-   §0–§12) on the exact new merged HEAD**, incl. §4–§6/§8
-   rerun. Evidence from `67e793b7b` does not carry over.
-   §8 Q–Z stays blocked until the owner says yes.
-3. Owner Windows proof only after the gate passes; the
-   owner is not testing yet. Local commits only, no
-   push/ZIP.
+1. Gate R5 on `2302fc8a8` did **not** pass as a full
+   gate: §3 partial, §7 execution owed,
+   usability/cosmetic/e2e gaps open, §11 not run.
+   §4–§6 PASS Linux bundle logic (Windows GUI untested),
+   §10 PASS Linux, §8 reconciled 14,383 collected /
+   14,269 passed / 1 failed (named TTFT flake, passes
+   isolated) / 113 skipped. Merge lanes 31–38 landed the
+   records (light seam each: secret rescan 0, first-load
+   454,502/455,000; `development` synced tree-equal after
+   each). Still not one green full-suite run.
+2. **Exact next step: PRE-OWNER-GATE R6 from §1 (checklist
+   §0–§12) on the exact merged HEAD**, incl. §4–§6/§8
+   rerun. R5 evidence does not carry over. Keep the
+   candidate frozen; do not merge R6 record lanes until
+   the gate closes (merging restarts it again).
+3. Owner Windows proof (§11) only after §1–§10 pass on
+   the exact candidate; the owner is not testing yet.
+   Local commits only, no push/ZIP.
 
 Then: TRUST-KERNEL-1 → beginner joins / Hindi floor → full
 backup → automation trust. After that, polish in this spirit:

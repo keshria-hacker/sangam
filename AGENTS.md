@@ -24,11 +24,10 @@ decisions/approvals (plain, one-tap), never technical choices.
 
 - **`development-one` — the working branch.** All new work
   starts and lands here (lane branches merged `--no-ff`).
-  HEAD before the 2026-12-25 Gate R4 docs commit:
-  `c04ff68b9` (merge lane 30).
+  Gate R5 records merged as lanes 31–38 (2026-12-25) from
+  candidate `2302fc8a8`, then the R5 close-out docs commit.
 - **`development` — full history + clean code, local only**
-  (4,219 commits at `c89ce8a16` before the Gate R4 docs
-  sync; tree exactly equal to `development-one`). After every `development-one` merge,
+  (tree exactly equal to `development-one`). After every `development-one` merge,
   append one commit:
   `git commit-tree <new development-one tree> -p <previous development> -p <new development-one>`,
   verify the tree equals the new `development-one` tree,
@@ -75,14 +74,17 @@ instruction; earlier push/delivery orders have expired.
   one model, three lenses); secret scrub rescan 0; 5+2 known
   failures fixed; frozen Linux proof on `d63fa024f` done,
   Windows legs untested.
-- PRE-OWNER-GATE R4 (`67e793b7b`) did **not** pass: §8 Q–Z
-  blocked awaiting the owner's yes, §11 owner Windows proof
-  not run (§4–§6/§10 PASS on Linux, 2 genuine defects fixed;
-  §8 A–P reconciled 12,996/12,881/3/112). Merge lanes 28–30
-  landed the R4 evidence/fixes, so the gate restarts.
-  Exact next step: PRE-OWNER-GATE R5 from §1 on the exact
-  new merged HEAD incl. §4–§6/§8 rerun, then owner Windows
-  proof after a pass. See CURRENT_STATE Exact next step.
+- PRE-OWNER-GATE R5 (`2302fc8a8`) did **not** pass as a
+  full gate: §3 partial, §7 PowerShell execution owed,
+  usability/cosmetic/e2e gaps open, §11 owner Windows
+  proof not run (§4–§6/§10 PASS on Linux; §8 reconciled
+  14,383/14,269/1 named TTFT flake/113, not a single
+  green run). Merge lanes 31–38 landed the R5 records,
+  so the gate restarts. Exact next step: PRE-OWNER-GATE
+  R6 from §1 on the exact merged HEAD incl. §4–§6/§8
+  rerun (candidate frozen; R6 records not merged until
+  the gate closes), then owner Windows proof only after
+  §1–§10 pass. See CURRENT_STATE Exact next step.
 - Programme order: GOV-FREEZE → SAFE-0 → PRE-OWNER-GATE →
   owner Windows proof → TRUST-KERNEL-1 → beginner joins /
   Hindi floor → full backup → automation trust.
