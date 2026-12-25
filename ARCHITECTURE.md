@@ -1,264 +1,274 @@
-# Sangam — Architecture & Implementation Guide
+# Sangam — Architecture
 
-**Canonical freeze 2026-12-23:** `development-one` at `c3ba7a53` plus the freeze commit is the only base for new work (`integration/full-program@a8b734eb6`, archive and `main` are historical). Registry 729 Implemented / 4 Partially / 0 Not implemented of 733; companion inventory 726 / 4 / 3 Not Verified; recount pending. Owner order 2026-12-23 14:46 IST: test the report, feasibility/requirements perfectly, test the requirements, then do everything; never claim perfect before full testing plus owner Windows/phone retest. Live state: [`docs/planning/CURRENT_STATE.md`](docs/planning/CURRENT_STATE.md) · definitions: [`docs/planning/STEP0_TK1_DEFINITIONS.md`](docs/planning/STEP0_TK1_DEFINITIONS.md) · handover: [`docs/planning/HANDOVER.md`](docs/planning/HANDOVER.md) · 122 numbered given entries (116 URL rows, 115 unique URLs, 6 name-only): [`docs/planning/ALL_GIVEN_LINKS.md`](docs/planning/ALL_GIVEN_LINKS.md). No push/ZIP without fresh owner instruction. Dated sections below keep their own numbers as history.
+**Updated 2026-12-25.** This document describes how Sangam is built
+today, on the `development` branch. It is a current-state document,
+not a history: the dated record of how it got here lives in
+[docs/planning/CURRENT_STATE.md](docs/planning/CURRENT_STATE.md),
+[CHANGELOG.md](CHANGELOG.md) and
+[docs/planning/HANDOVER.md](docs/planning/HANDOVER.md). If this
+document and CURRENT_STATE.md disagree about programme state,
+CURRENT_STATE.md wins.
 
-## Table of Contents
+Sangam is **not claimed perfect**. The owner's Windows laptop and
+phone retest is the real proof, and several live legs (real Windows
+GUI, real providers, real mailbox) remain unproven — see §10 and
+[SECURITY.md](SECURITY.md). Every count below is dated 2026-12-25
+and states what was counted, so it can be re-measured with
+`python scripts/count_docs_numbers.py`.
 
-1. [Project Overview](#1-project-overview)
-2. [Directory Structure](#2-directory-structure)
-3. [Backend Architecture](#3-backend-architecture)
-4. [Frontend Architecture](#4-frontend-architecture)
-5. [Data Flow](#5-data-flow)
-6. [Authentication System](#6-authentication-system)
-7. [Provider & Model System](#7-provider--model-system)
-8. [Chat Streaming](#8-chat-streaming)
-9. [Skills System](#9-skills-system)
-10. [Web Search](#10-web-search)
-11. [Document Processing](#11-document-processing)
-12. [Testing](#12-testing)
-13. [Configuration Reference](#13-configuration-reference)
-14. [Data Flow Diagram](#data-flow-diagram-complete)
-15. [Recent Additions (Phase 51 to Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-51-to-phase-6-onwards--dec-2026-programme-and-stabilisation)
+## Contents
 
----
-
-## 1. Project Overview
-
-**Sangam** is a privacy-first, universal AI chat platform that unifies multiple Large Language Models (LLMs) into a single interface. It connects to cloud provider APIs (OpenAI, Anthropic, Gemini, etc.) and local models (Ollama) simultaneously, allowing users to switch between providers mid-conversation.
-
-**Core Philosophy:** One interface, any model. No lock-in, no simulated responses — every chat is a real API call to a real provider. (Production chats, that is: the test suite runs against a mock/test provider — `mainfiles/backend/providers/mock_provider.py` — so "every chat" does not cover test runs.)
-
-### Key Features
-- Multi-provider chat with live model discovery
-- Real-time streaming responses (Server-Sent Events, canonical `response_event` protocol)
-- Document upload + text extraction (PDF, DOCX, XLSX, code, etc.)
-- Web search augmentation (DuckDuckGo out of the box, Tavily/Brave optional). DuckDuckGo tries the Lite POST first and falls back to the HTML endpoint (`html.duckduckgo.com/html/`, `result__a` + `uddg` redirect decoding) when Lite hangs, fails, or returns no parseable results, with a 10-minute per-process cooldown skipping Lite after a Lite failure; search errors chain the cause and name host + kind + status per endpoint attempted (never the query). The search client is proxy-safe (`trust_env=False` + explicit proxy — httpx 0.27.2 cannot parse `[::1]`/`[fd8b:…]` `no_proxy` entries) and honours the standard CA-bundle env vars (`SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`) as its TLS trust store; it sends browser navigation headers (no `br` — httpx cannot decode brotli) and retries DuckDuckGo's bot-check page (up to 3 attempts, backoff 1 s / 2 s) instead of reporting it as "no results" (OPT-6, 2026-12-08; measured live: research jobs that failed every run now complete with 8 sources / 8 learnings).
-- In-app API key management (no server restarts)
-- Conversation history with bucketed date grouping + rolling cross-session summaries
-- Response Intelligence: intent/style classification, clarification gate, uncertainty hedging; output-quality eval harness (`response_intelligence/output_eval.py`, fixture-only checkers for layout, assumption, debugging, refactoring, minimal-edit, preservation, verified-vs-inference behaviours, plus the response-quality cluster: citation grounding/accuracy, uncertainty communication, facts-vs-recommendations, minimal disclaimers, no-repetition, output consistency, format preservation, evidence status) — test-time only, no production output gate. Tool results are semantically validated (`tools/result_validation.py`: the original 12 builtin tools — calculator recompute, web-search relevance/completeness, file-result path match, write/edit size and replacement counts, code/bash return shapes, image URL/media shape, code-map shapes, chart title/rows), wired into the executor so an invalid result is an error, never a good result. Per-tool result shapes are validated first (`tools/result_schemas.py`: a JSON Schema per builtin tool's successful result, all 90 covered) — a shape failure is flagged with a warning and the raw result is used, never an error, never a crash (SG-0393). Tool necessity is judged by one labelled eval set (`response_intelligence/tool_necessity_eval.py`, 94 cases, test-time only): need accuracy, tool-selection accuracy and zero false positives on the no-tool slice; the chat provider path executes model tool calls through `ToolExecutor.execute_planned` (parallel within a group, sequential across `reads` dependencies), retries transient failures only for read-only tools (max 2), interrupts in-flight tools on cancellation, and appends a tailored fallback message when a tool's external integration is unavailable (`tools/fallbacks.py`: web_search, generate_image, code_map). Research curation ranks by credibility and recency as well as retrieved text; research reports carry an automatic Evidence status section for conflicting or thin evidence. Ordinary Chat searches the web automatically when the request needs current information (`response_intelligence/current_info.py`, 48-case labelled eval, test-time only: detection accuracy 48/48, 0 false positives on the no-search slice); the search is surfaced to the user as a `web_search_auto` SSE event plus a note on the reply, and the `webSearchEnabled` account setting opts out. Research ranking is explicit and inspectable (`research/deep_research.py`: relevance up to +0.15, credibility, recency, primary-source preference; `compare_sources` names the best source per dimension with per-source rank reasons; `research_eval.py` pairwise eval 13/13 plus comparison 13/13, test-time only). Research reports gain an integrated Synthesis section (`synthesize_learnings`, grouped by claim/topic with all sources cited, keyword-recombined so no paragraph copies a source sentence; `measure_copy` flags >= 8-word verbatim runs). Chat behaviour is deterministic where it can be: deictic follow-ups resolve against the most recent substantive prior user turn (`response_intelligence/reference_resolution.py`, 24-case labelled eval 24/24, test-time only), and a completed stream that yields no visible reply is classified before saving (`response_intelligence/refusal.py`: content_filter / reasoning-only / empty-length / empty-reply notices, provider refusal text preserved verbatim) instead of saving a blank reply
-- Paper / Ink theme system (light Paper default / dark Ink / system / high contrast / OLED black) — warm paper/chalk design tokens. Text contrast is WCAG AA (4.5:1 normal, 3:1 large/UI) in both themes, measured from computed styles: the light default accent is #8A4B12 (5.81:1 on chalk paper, computed from the token pair; earlier #96501A/#B8651B values are superseded), and small accent text on low-alpha accent tints (agent badge, reasoning-effort chip, active toggle pill) uses the darker `--accent-soft` step instead of the accent itself
-- Extensible Skills system + skill packs
-- Local authentication (scrypt password hashing, login lockout, forgot/reset flow)
-- Ollama auto-detection and auto-start (Sangam launches `ollama serve` in the background if installed but not running)
-- **Studio shell**: minimal sidebar (New chat, Search, profile), browser-style tabs, Inspector panel, Activity (run history)
-- **One Sangam key gateway**: provider/local keys added once inside Sangam; other tools use one Sangam key + base URL against `/v1/models`, `/v1/chat/completions`, `/v1/embeddings`, `/v1/responses`, `/v1/messages` (+ `count_tokens`) and `/v1beta/models…` (budget-checked, PAT-auth)
-- **Calendar / Email / Automations / Budgets**: recurrence + iCal/CalDAV calendar; IMAP inbox with drafts (never auto-sends); check-first automations; soft/hard spend caps with usage ledger
-- **Mobile QR pairing**: opt-in same-Wi-Fi pairing, host approval, revocable device tokens (TLS optional, `LAN_REQUIRE_TLS` off by default); QR carries the best-ranked real LAN address (virtual/VPN adapters last, never loopback), pairing start refuses with plain steps when provably unreachable, and LAN mode on makes the next normal start bind Wi-Fi via a machine-local marker (LanGate toggle still enforced per request)
-- **Knowledge graph**: unified graph of memories, docs, code, chats with provenance
-- **Agent Hub**: custom agents with tools, approval policies, cost budgets, run history
-- **Multi-agent Teams**: fan-out/fan-in with SSE streaming per specialist
-- **Create Hub**: typed artifacts (docs, diagrams, code, HTML) with version history
-- **Code Agent**: agentic coding (write_file/edit_file/run_bash) with approvals
-- **Design**: UI prototype generation with sandboxed preview
-- **Learning Mode**: teacher lessons + Socratic tutor
-- **Automations**: scheduled agent tasks and chat messages
-- **Routes & Combos**: keyword model routing, model chains, quotas
-- **Model Compare & Arena**: parallel comparison, voting, leaderboard
-- **Voice**: local-first TTS/STT with pluggable engines, plus deterministic local VAD, staged recording summarization, audio-language detection (engine-first, local stopword fallback), and voice->tool spoken answers; real-time two-way conversation needs a live real-time voice engine and is not implemented (SG-0676 BLOCKED)
-- **Vision** (P1 vision cluster, SG-0688/0689/0692/0694/0695/0696/0697/0699): deterministic local analysis only — `backend/vision/` holds image structural facts (Pillow), DOM UI inventory (stdlib), multimodal part validation against recorded model capabilities, and ffprobe/ffmpeg video probe + timestamped frame inventory; `POST /image/analyze` and `POST /image/edit` (small mapped instruction vocabulary, engine-free Pillow ops); mp4 video upload as media kind `video` with `video_frames` / `video_summary` media-job kinds; capability-aware routing via `POST /routing/select` `required_capabilities` plus `vision` / `multimodal` presets. Open-ended visual interpretation, OCR, semantic frame content, general instruction-driven editing and live-model narrative summaries need a live vision/generation provider and are not implemented (BLOCKED)
-- **Image Generation**: style presets with pluggable engines
+1. [What Sangam is](#1-what-sangam-is)
+2. [The three run modes](#2-the-three-run-modes)
+3. [Backend](#3-backend)
+4. [Frontend](#4-frontend-architecture)
+5. [Data](#5-data)
+6. [Chat and provider flow](#6-chat-and-provider-flow)
+7. [Agent and tool flow](#7-agent-and-tool-flow)
+8. [Desktop app](#8-desktop-app)
+9. [Configuration, environment and ports](#9-configuration-environment-and-ports)
+10. [Testing and gates](#10-testing-and-gates)
+11. [Feature architecture map](#11-feature-architecture-map)
+12. [Known limits](#12-known-limits)
+13. [Reference appendix](#13-reference-appendix)
 
 ---
 
-## 2. Directory Structure
+## 1. What Sangam is
 
-```
-<repo root>/
-├── Dockerfile / Dockerfile.all         # Docker builds
-├── docker-compose.yml / docker-compose.all.yml
-├── mainfiles/                  # Application code
-│   ├── backend/                # FastAPI Python backend (imported as `backend.*`)
-│   │   ├── main.py             # App entrypoint, lifespan, CORS, security headers, router mounts
-│   │   ├── config.py           # Typed settings from .env (pydantic-settings)
-│   │   ├── database.py         # Async SQLAlchemy engine + session factory (SQLite)
-│   │   ├── models.py           # SQLAlchemy ORM tables
-│   │   ├── schemas.py          # Pydantic request/response models
-│   │   ├── api.py              # API facade — mounts handlers from api_routes/
-│   │   ├── api_routes/         # 111 route modules (all listed in §3.4; 4 are helpers with no routes of their own: `chat_audio.py`, `chat_media.py`, `common.py`, `memory_access.py`)
-│   │   │   ├── chat_stream_routes.py   # /chat/stream SSE pipeline
-│   │   │   ├── code_agent_routes.py    # /agent/*, /code-agent/*
-│   │   │   ├── crew_routes.py          # /crew/* (P3-16)
-│   │   │   ├── learnings_routes.py     # /learnings/*, /code-graph/blast-radius (P3-15)
-│   │   │   ├── agent_templates_routes.py # /agent-templates, /team-templates, /teams/export + import (P3-13)
-│   │   │   ├── agent_mcp_routes.py     # POST /mcp/agents/{id} (P3-33)
-│   │   │   ├── agents_routes.py        # /agents CRUD + run
-│   │   │   ├── teams_routes.py         # /teams, /teams/run/stream SSE
-│   │   │   ├── team_mailbox_routes.py  # /api/teams/{id}/mailbox + board + monitor, /api/crew/runs/{id}/monitor (P3-31)
-│   │   │   ├── knowledge_routes.py     # /knowledge/graph, /knowledge/search, /knowledge/retrieve, /knowledge/ingest-url
-│   │   │   ├── artifacts_routes.py     # /artifacts + versions
-│   │   │   ├── automations_routes.py   # /automations CRUD + run-now
-│   │   │   ├── automation_integrations_routes.py   # /api/automation-integrations CRUD + test
-│   │   │   ├── compare_routes.py       # /compare, /arena/*
-│   │   │   ├── prompt_ide_routes.py    # /api/prompt-ide/*, /api/prompts/{id}/versions (P3-32)
-│   │   │   ├── voice_routes.py         # /voice/*
-│   │   │   ├── image_routes.py         # /image/*
-│   │   │   ├── learn_routes.py         # /learn/*
-│   │   │   ├── quality_routes.py       # /quality/preview
-│   │   │   ├── quality_loop_routes.py  # /api/quality-loop/* (P3-63)
-│   │   │   ├── run_memory_routes.py    # /api/runs/{id}/summary, /api/runs/approaches, /api/memory/embedding-* (P3-64)
-│   │   │   ├── team_pipeline_routes.py # /api/teams/pipeline/* (P3-65)
-│   │   │   ├── gotify_routes.py        # /api/notifications/gotify/* (P3-66)
-│   │   │   ├── hunt_campaign_routes.py # /api/hunt-campaigns/* + /api/memory/recall-with-mode (P3-67)
-│   │   │   ├── typed_decisions_routes.py # /api/decisions/* (P3-68)
-│   │   │   ├── spec_routes.py          # /spec/build, /spec/to-task
-│   │   │   ├── spec_workflow_routes.py   # /projects/{id}/specs, /engineering/{id}/chain/* (P3-12)
-│   │   │   ├── runs_routes.py          # /runs history
-│   │   │   ├── settings_routes.py      # /user/settings
-│   │   │   ├── memory_routes.py        # /memory*
-│   │   │   ├── gateway_routes.py     # /gateway/*
-│   │   │   ├── features_routes.py      # /features flags
-│   │   │   ├── extensions_routes.py    # /extensions
-│   │   │   ├── media_routes.py         # /media/*
-│   │   │   ├── analytics_routes.py     # /analytics/*
-│   │   │   ├── chats_routes.py         # chat CRUD, summary, feedback
-│   │   │   ├── models_routes.py        # model catalogue
-│   │   │   ├── providers_routes.py     # keys, refresh, /providers/status
-│   │   │   ├── files_routes.py         # document upload
-│   │   │   └── common.py               # SSE framing helpers
-│   │   ├── auth.py             # Local auth (register, login, logout, sessions, CSRF, lockout)
-│   │   ├── llm.py              # Provider facade — model resolution, streaming
-│   │   ├── code_agent.py       # Agentic coding loop (write_file/edit_file/run_bash, approvals)
-│   │   ├── code_graph.py       # AST code graph
-│   │   ├── knowledge_graph.py  # Unified knowledge graph builder
-│   │   ├── graph_provenance.py # Edge provenance (EXTRACTED/INFERRED/AMBIGUOUS)
-│   │   ├── automations.py      # Automation scheduler
-│   │   ├── spec_chain.py       # Spec → plan → tasks → coverage chain (the retired spec wizard.py retired)
-│   │   ├── instincts.py        # Learned coding patterns (confidence-scored)
-│   │   ├── gateway_config.py # smart gateway config
-│   │   ├── feature_flags.py    # Runtime feature flags (persisted)
-│   │   ├── domain.py / response_policy.py  # Response policy rules
-│   │   ├── capability_orchestration.py  # Clarification gate
-│   │   ├── response_events.py  # Canonical SSE event model
-│   │   ├── response_intelligence/  # Intent/style classification
-│   │   ├── response_quality/   # AI-slop cleanup + ADHD formatting
-│   │   ├── response_postprocessor.py   # Uncertainty hedging
-│   │   ├── context_manager.py  # Context truncation / token budgeting
-│   │   ├── memory/             # Typed memory store (episodic/semantic/procedural)
-│   │   ├── summarizer.py       # Rolling chat summarization
-│   │   ├── security.py         # Fernet encryption (MASTER_KEY) + CSRF
-│   │   ├── prompt_injection.py # Prompt-injection detection
-│   │   ├── document.py         # File text extraction
-│   │   ├── rag.py              # Document chunking + vector retrieval
-│   │   ├── websearch.py        # Web search (DuckDuckGo/Tavily/Brave)
-│   │   ├── analytics/          # Local-first analytics
-│   │   ├── learn/              # Learning mode (lessons, tutor)
-│   │   ├── image_gen/          # Image generation engines
-│   │   ├── voice/              # TTS/STT engines
-│   │   ├── mcp/                # MCP client
-│   │   ├── extensions/         # Extension registry + versioned public contract (docs/extensions/CONTRACT.md v1.0.0; contract.py allowlists the stable import roots, examples/hello_extension.py is the worked example)
-│   │   ├── skills/             # Skills registry, executor, packs
-│   │   ├── teams/              # Multi-agent teams (streaming.py)
-│   │   ├── tools/              # Tool-calling registry + executor
-│   │   ├── ratelimit.py        # Rate limiting (+ ratelimit_redis.py)
-│   │   ├── middleware/         # ASGI middleware
-│   │   ├── migrations/         # Alembic migration scripts (verified mirror of the startup schema — see §3.2)
-│   │   └── providers/          # Provider adapters + registry
-│   │       ├── __init__.py / base.py / registry.py
-│   │       ├── model_discovery.py / key_resolver.py
-│   │       ├── fallback_chain.py   # Circuit breakers + quotas + fallback
-│   │       ├── ollama.py / openai_compatible.py
-│   │       ├── anthropic.py / gemini.py / nvidia.py
-│   │       ├── litellm_fallback.py / compat.py / inaccessible.py
-│   │       └── enhanced/       # Intelligent routing layer
-│   ├── frontend/               # Static frontend (served via scripts/serve_frontend.py, gzip — OPT-8)
-│   │   ├── index.html          # Single-page application HTML
-│   │   ├── css/style.css       # Complete design system
-│   │   ├── js/
-│   │   │   ├── app.js          # Main bootstrap
-│   │   │   ├── core/           # state.js, nav.js, jobs.js
-│   │   │   ├── shared/         # 59 modules (http, markdown, settings_store, i18n, terminal, …)
-│   │   │   └── features/       # Feature areas (agents, knowledge, create, …)
-│   │   ├── assets/logo.png     # Sangam brand logo
-│   │   └── package.json        # {"type": "module"} for node --check
-│   ├── config/
-│   │   ├── providers.yaml      # Reference provider registry (docs only)
-│   │   └── skills/             # Skill definitions (SKILL.md files)
-│   ├── history/                # SQLite database (sangam.db)
-│   ├── uploads/                # Uploaded file storage
-│   └── logs/                   # Rotating application logs (loguru)
-├── tests/                      # Test suite (1,605 `test_*.py` files)
-│   ├── conftest.py             # Shared fixtures
-│   ├── integration/            # HTTP-level API tests
-│   ├── e2e/                    # Playwright golden paths
-│   └── test_*.py               # Unit tests per module
-├── scripts/                    # check_frontend_modules.mjs, quality.sh, e2e_walkthrough.py, …
-├── start.py                    # Launcher: venv, deps, env, then both servers
-├── start.bat / start.sh        # One-command start (Windows / Unix)
-├── .env / .env.example         # Environment configuration
-├── pyproject.toml              # Ruff, mypy, pytest, coverage, bandit config
-├── requirements.txt            # Python dependencies
-├── desktop/                    # Desktop app shell + Windows installer
-├── docs/                       # Documentation (index: docs/README.md)
-├── AGENTS.md                   # Entry point for AI agents (read first)
-├── DESIGN.md                   # Visual language
-├── README.md                   # Project README (short; depth via links)
-└── ARCHITECTURE.md             # This file
+Sangam is a local-first, all-in-one AI workspace for **one person**.
+Chat, agents, code, research, documents, design, voice, images,
+calendar, email drafts and automations live in one interface, on
+the owner's own computer. It works with a local model, with the
+owner's own provider keys, or with no model at all — the non-AI
+tools stay fully useful without one.
+
+Design commitments that shape the architecture:
+
+- **Install only Sangam, use everything.** One program, one data
+  folder, no required external services. Optional integrations
+  (provider APIs, a mailbox, a phone) are owner-configured.
+- **Single owner.** Accounts are local and owner-scoped. There is
+  no multi-tenant role system, no admin role, no team model as a
+  target. A paired phone is a scoped device, not a second owner
+  (see [SECURITY.md](SECURITY.md)).
+- **Visible work.** Chat shows real activity steps while a reply
+  streams; agent actions happen visibly inside Sangam, with undo
+  where the action supports it. No fake reasoning is presented.
+- **Safety by effect.** What an action *does* — delete, publish,
+  spend, send — decides whether approval is required, on every
+  path including restore, undo, resume and replay (§7).
+- **Never lose the prompt.** A failed send keeps the typed draft;
+  it is cleared only on success.
+
+### 1.1 Stack
+
+| Layer | Technology | Notes |
+|---|---|---|
+| Language | Python `>=3.11,<3.15` | Pinned in `pyproject.toml` |
+| Backend | FastAPI + Uvicorn | Async ASGI app built by `backend.main.create_app()` |
+| Validation / settings | Pydantic 2, pydantic-settings | Typed request models; settings from `.env` |
+| Database | SQLAlchemy 2 (async) + aiosqlite, SQLite | One local database file; see §5 |
+| Migrations | Alembic | 78 revisions, single head `sb08share1a2` (2026-12-25) |
+| Model access | LiteLLM + httpx | One routing layer over cloud providers and local runtimes (§6) |
+| Knowledge search | Chroma (embedded) | Local vector store; no external service |
+| Document stack | pypdf, python-docx, openpyxl, pandas, python-pptx, Pillow, OCR helpers | Read/write office formats, PDF text, images |
+| Browser automation | Playwright (headless Chromium) | Server-side render checks and browser tasks; needs its Chromium binary |
+| Frontend | Vanilla JavaScript, no build step | ES modules served as-is; §4 |
+| Vendored libraries | Pinned copies under `frontend/js/vendor/` | Markdown, highlighting, maths, diagrams, sanitising, QR — no CDN at runtime |
+| Offline shell | PWA manifest + service worker | `frontend/manifest.json`, `frontend/sw.js` |
+| Desktop shell | pywebview (`desktop/shell.py`) + PyInstaller | Native window; WebView2 on Windows; §8 |
+| Secrets at rest | Fernet (`cryptography`) | Provider keys encrypted with `MASTER_KEY`; see SECURITY.md |
+
+Exact dependency pins live in `requirements.txt` (backend) and
+`desktop/requirements-desktop.txt` (desktop shell). They are the
+source of truth; this table names the shape, not the versions.
+
+### 1.2 Directory map
+
+```text
+start.py                  source launcher (browser mode, §2.1)
+start.bat / start.sh      Windows / POSIX launch wrappers
+desktop/                  desktop shell, build + install scripts (§8)
+mainfiles/
+  backend/                FastAPI backend (package: backend)
+    api.py                facade re-exporting route handlers (§3.2)
+    api_routes/           111 route modules (§3.4)
+    main.py               app factory, middleware, startup workers
+    migrations/           Alembic environment + 78 revisions
+    providers/            model provider layer (§6)
+    agent_runtime/        agent loop and tool execution (§7)
+    tools/                built-in agent tools
+    middleware/           body limit, gzip, request id
+  frontend/               vanilla-JS app (§4)
+    index.html            single page shell
+    js/                   199 JS files (2026-12-25, see §4.1)
+    css/  assets/         styles, fonts, artwork
+    sw.js  manifest.json  service worker + PWA manifest
+  cli.py                  command-line client
+  acp_server.py           agent-client-protocol server entry
+  lsp_server.py           language-server entry for the code tools
+tests/                    1,631 test files (test_*.py, 2026-12-25)
+scripts/                  verification and counting scripts (§10)
+docs/                     guides and maps; docs/planning/ is state
 ```
 
-## 3. Backend Architecture
+---
 
-### 3.1 Technology Stack
+## 2. The three run modes
 
-| Layer | Technology | Purpose |
-|-------|-----------|---------|
-| Web Framework | **FastAPI** (0.141) | Async REST API with auto-docs |
-| ASGI Server | **Uvicorn** (0.34) | Production-grade Python ASGI server |
-| Database | **SQLite + aiosqlite** | Local persistence, zero config |
-| ORM | **SQLAlchemy 2.0** (async) | Type-safe database access |
-| Validation | **Pydantic v2** | Request/response validation |
-| LLM Client | **LiteLLM** (1.56) | Unified API for 100+ LLM providers |
-| HTTP Client | **httpx** (0.27) | Async HTTP for model APIs + web search |
-| Logging | **loguru** | Structured logs to stdout + rotating file (`mainfiles/logs/app.log`) |
+The same backend and frontend serve all three modes. What changes
+is who starts the backend, which address it binds, and where the
+data home is (§5.3).
 
-### 3.2 Application Lifespan (`main.py`)
+### 2.1 Browser mode (source)
 
-```python
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    (BASE_DIR / "history").mkdir(parents=True, exist_ok=True)
-    (BASE_DIR / "logs").mkdir(parents=True, exist_ok=True)
-    await init_db()       # Create all SQLAlchemy tables
-    yield
-    _cleanup_ollama()                  # Terminate auto-started Ollama, if any
-    await close_rate_limit_store()     # Close Redis connection, if any
+```bash
+python start.py        # Windows: double-click start.bat
 ```
 
-The lifespan handler runs on startup:
-1. Creates the `uploads/`, `history/`, and `logs/` directories if missing
-2. Runs `Base.metadata.create_all` to create all database tables, then applies the idempotent startup migrations (`_add_missing_columns`, `_rebuild_provider_keys_pk`) that bring existing databases up to the current schema
-3. Warms the FastAPI route materialisation (Phase 2B batch OPT-3, D-OPT3-2): iterates `app.router.routes` and calls `effective_candidates()` (+ `effective_low_priority_routes()`) on each `_IncludedRouter`, so the first request after startup no longer pays the ~1.8 s lazy materialisation of ~580 routes (FastAPI 0.141.1). Best-effort, guarded by `hasattr` checks so a future FastAPI version degrades to the old first-request behaviour instead of failing startup. Lifespan grows by the warm-up (~0.2 s → ~2.1 s); the work moves, it is not removed.
-4. Starts the Ollama status refresher (OPT-3, D-OPT3-3): a background task probes Ollama immediately and every 30 s, caching the status string; `/health` serves only the last-known cached value (initial `"unknown"`), never blocks on a probe — this also removes the blackhole tail-risk of a firewall that stalls the probe for the full 2 s timeout on every uncached call. The task is cancelled on shutdown.
+`start.py` prepares the environment, starts the backend, serves
+the frontend, and opens the browser when Sangam is ready.
 
-On shutdown it terminates an auto-started Ollama child process and closes the rate-limit store.
+| Service | Address |
+|---|---|
+| App (frontend) | `http://127.0.0.1:5500` |
+| Backend API | `http://127.0.0.1:8001` |
+| API docs | `http://127.0.0.1:8001/docs` (loopback only) |
 
-Startup imports are lazy (OPT-3, D-OPT3-1): `import backend.main` costs ~2.9 s, down from ~6.1 s — litellm is deferred inside `providers/{anthropic,gemini,litellm_fallback}.py` (function-level import at the single `acompletion` site + PEP 562 `__getattr__`, so existing `backend.providers.<module>.litellm.acompletion` patches keep working), chromadb is deferred in `rag.py` / `memory/store.py`, and the format libraries (pandas, openpyxl, docx, pptx, pypdf, pytesseract/PIL) are deferred in `document.py` via `__getattr__` + an explicit `_lazy()` helper that preserves the module's patchable surface (`OCR_AVAILABLE, PdfReader, PdfReadError, Image`-as-module, `Presentation, DocxDocument, pytesseract, pd, openpyxl`) — bare global lookups inside functions do NOT consult module `__getattr__`, which is why the helper exists. RSS at idle roughly halves (~340 MB → ~171 MB). The first chat turn after a restart used to be slower (deferred imports landed there, 2.5–4.2 s vs 1.5 s); WB-STARTUP (2026-12-16) prices the turn from the bundled table and warms LiteLLM/Chroma/tiktoken in the background, so the first chat no longer imports all of LiteLLM before the first token (measured 5–6 s → 0.6 s after warm). One side effect the lazy litellm import removed: importing litellm used to set `TIKTOKEN_CACHE_DIR` to its bundled tokenizers dir (which ships the cl100k_base BPE every model uses); `context_manager._ensure_tiktoken_cache_dir()` now restores that pointer without importing litellm (via `importlib.util.find_spec`), called first inside `_get_encoding_for_model` — without it the first turn would try an unbounded network download of the BPE and hang behind a blackholing firewall. Per-request, `user_preferences` is read once per chat turn via `get_user_preference()` in `api_routes/common.py` (cached on `request.state`, detached shallow copy — never `db.expunge`, which broke callers mutating the held row); project import is one Core executemany instead of 2,000 ORM appends (in-process 193 ms → 57 ms). Phase 4 P4-G7 (2026-12-11) deferred the last three single-use heavy imports the same way — tenacity (skill retry loop), PIL (OpenRouter image decode), numpy (voice VAD) are function-local, pinned by `tests/test_p4_g7_cold_start.py`; spawn-to-first-`/health` median ~5.15 s → ~4.80 s on the build machine, remaining cost being 904-route registration breadth. Phase 10 P10-PERF (2026-12-13) attacked that breadth without deferring route registration: cProfile showed ~46% of the ~5.3 s CPU `import backend.main` was FastAPI building 2,836 route/dependency `ModelField`s for only 817 distinct field definitions (the auth dependency's `authorization` header field alone was rebuilt 1,179 times, once per authenticated route), each with a fresh pydantic `TypeAdapter`. `backend/field_adapter_cache.py` (installed first thing in `backend/api.py`, guarded like the P9-PERF route-match cache, kill switch `SANGAM_FIELD_CACHE=0`) shares one stateless `TypeAdapter` per distinct (mode, config, annotation, metadata, attributes) definition — each field keeps its own `field_info` — and caches typed signatures per dependency callable. Measured interleaved A/B (5 fresh processes each, contended VM): import CPU median 5.35 s → 4.32 s (−19%), peak RSS 149.1 → 144.3 MB, spawn-to-`/health` wall median 6.34 s → 5.52 s; OpenAPI document byte-identical with the cache off vs on (2,367,112 bytes, same SHA-256), route count unchanged by the cache (1,294 on the P10-PERF branch base; 1,300 after the Phase 10 Wave 1 merges). Deferred route registration landed as a measured slice in Phase 27 P27-PERF (`backend/lazy_routes.py`): 30 route modules (271 routes) register on first request to their prefix plus background preload, leaving 987 eager routes at import (111 route modules and 182 SQLAlchemy tables at Phase 27 close); import CPU median 3.88 s → 3.29 s interleaved, OpenAPI canonical byte-identical, no shadowing proven, `SANGAM_LAZY_ROUTES=0` restores eager registration. Phase 28 P28-PERF extended lazy registration to 53 modules / 584 routes (674 eager; import CPU median 4.21 s → 3.63 s interleaved, OpenAPI byte-identical, no-shadow proven both orders). Phase 29 P29-PERF extended it to 72 modules / 789 routes (469 eager) by resolving re-exported handler names through a module-level `__getattr__` in `backend.api`, Phase 30 P30-PERF to 77 modules / 855 routes (405 eager; import CPU median 3.575 s → 3.380 s interleaved, OpenAPI byte-identical, no-shadow proven both orders), and Q3-QUALITY (2026-12-16) to 79 modules / 916 routes (notebooks + agents; 344 eager; import CPU median 2.50 s → 2.41 s interleaved, OpenAPI byte-identical). Phase 31 P31-PERF extended it to 84 modules / 1,037 routes (233 eager shared, 7 eager public; import CPU median 2.517 s → 2.450 s interleaved, OpenAPI byte-identical for the lazy slice), and Phase 32 P32-PERF to 90 modules / 1,132 routes (170 eager shared, 2 eager public; import CPU median 2.522 s → 2.176 s interleaved, OpenAPI byte-identical for the lazy slice), Phase 33 P33-PERF to 94 modules / 1,169 routes (147 eager shared, 2 eager public; import CPU median 2.244 s → 2.215 s interleaved, OpenAPI byte-identical), and Phase 34 P34-PERF to 98 modules / 1,220 routes (97 eager shared, 1 eager public; fit+models and run_memory+runs dependency-ordered pairs; import CPU median 2.238 s → 2.049 s interleaved, peak RSS −2.1 MB, OpenAPI byte-identical), Phase 35 P35-PERF to 100 modules / 1,267 routes (51 eager shared, 0 eager public; projects helpers in light `backend.project_access`, providers public `/api/health` is not the readiness probe; import CPU median 2.350 s → 2.152 s interleaved, peak RSS −2.3 MB, OpenAPI byte-identical), and Phase 36 P36-PERF to 102 modules / 1,281 routes (37 eager shared, 0 eager public; media helpers in light `backend.media_store`, media-job executor imported at call time by `tools.builtin`; import CPU median 2.249 s → 2.204 s interleaved, peak RSS −0.6 MB, OpenAPI byte-identical). Phase 37 P37-PERF kept the eager route set at that first-paint floor and deferred what table registration / package re-exports dragged in instead: the Habit tables moved from the 348 KB `backend.everyday` to light `backend.habit_models` (identical re-exports, both registration lists), and the `backend.learn` / `backend.memory` package inits resolve public names lazily (PEP 562, cached identical objects; memory's table-bearing submodules register explicitly, still 184 tables at import) — everyday, learn classmates/scenario/scoping/slides (+ `multimodal_rag`), and memory benchmark/consolidation/consolidate_observations/extract_llm/pinned/visibility no longer compile at import (import CPU median 2.254 s → 2.229 s interleaved over 15 pairs, noisy; peak RSS −1.0 MB, 15/15; OpenAPI byte-identical). Cold start is still breadth-bound on the 37 eager core routes, but the launcher now waits patiently (180 s readiness) and opens the browser by itself when ready (WB-STARTUP), so a slow cold start is messaged, not a failure. P30-PERF also swept every stored `*_json` blob reader: a deeply nested stored value now degrades like an unparseable one (RecursionError-guarded, AST-pinned) instead of 500ing the read. P22-PERF (2026-12-14) stripped the alias attributes pydantic drops for a standalone field from the adapter cache key (849 → 649 adapters at import, kill switch `SANGAM_ADAPTER_ALIAS_CACHE=0`) and cached `get_path_param_names` by path (`SANGAM_PATH_PARAM_CACHE=0`); import CPU median 3.98 s → 3.91 s interleaved, OpenAPI byte-identical.
+The frontend on 5500 calls the API on 8001 cross-origin (CORS is
+configured for exactly these loopback origins by default). The
+backend can also serve the frontend itself same-origin on 8001 —
+that dual serving is what the desktop and phone modes use (§4.4).
 
-#### Robustness: corrupt database-stored JSON (stabilisation batch 6, 2026-12-06)
+If Sangam is already running, launching again does not restart it
+or end a chat. If a *foreign* program holds a port, Sangam says so
+plainly instead of killing it.
 
-Database columns that hold JSON (`*_json`, `settings_json`, `tags`) are normally written by the app, but a corrupt, hand-edited or legacy row must never 500 a read. The one guarded pattern is `backend/jsonutil.py::loads_or(raw, default)` — `json.loads` wrapped in `try/except (ValueError, TypeError)`, returning the caller's default on corrupt input, on empty input, or when the parsed value is not the promised shape (dict vs list) — the same exception types and fallback shape as the older inline guards (`agents_routes.py`, `chat_stream_routes.py`). Degraded behaviour is decided per site: read/list views degrade to the empty default and the row stays visible; content-extraction endpoints where the corrupt blob *is* the content (data-analysis artifact/report/CSV download, media-job approve, a corrupt run spec in the background runner) fail that one read with a named 422 (or a failed run with a named error), never an unhandled 500 and never a fabricated empty artifact; the stream route skips a corrupt media listing and keeps streaming instead of killing the SSE stream mid-response. Uploads: a malformed (non-numeric or negative) `Content-Length` header is a client error — 400 — while an oversize declared length stays 413, both before any body bytes are read (the read-based `max_bytes + 1` cap is the backstop). `tests/test_stab6_robustness.py` pins the behaviour with rows corrupted directly in the scratch DB. Deliberately out of scope: `json.loads` on non-DB values (LLM output, provider SSE frames, request bodies, file reads) and the hook-queue/phone-store persistence — `_queue()`/`_phone_store()` in `deep_routes.py` still build a fresh in-memory store per call, so a phone token issued by one call is unknown to the next call's store (consume answers 400 "unknown token"); backing the stores with the now-existing `hook_approvals`/`phone_approval_tokens` tables is a separate batch.
+Data home in this mode: `mainfiles/history/sangam.db` plus the
+sibling stores under `mainfiles/`.
 
-#### Database schema and migrations
+### 2.2 Desktop mode (Windows app)
 
-There is one schema story. The live path is startup migration: `init_db` (`mainfiles/backend/database.py`) runs `Base.metadata.create_all` for fresh databases, then `_add_missing_columns` (ALTERs for columns added after a table already exists) and `_rebuild_provider_keys_pk` (composite `(provider_id, user_id)` PK) for existing databases. Every model change that affects an existing database needs its column in `_add_missing_columns` (or a rebuild) — `create_all` alone never alters an existing table.
+`desktop\build-desktop.bat` builds `dist\Sangam\Sangam.exe` with
+PyInstaller. Double-clicking it opens Sangam in its own native
+window (pywebview; WebView2 on Windows). **The browser does not
+open, and there is no browser fallback** — if the native webview
+is unavailable, Sangam shows a plain error instead of silently
+opening a browser tab.
 
-The Alembic chain (`mainfiles/backend/alembic.ini`, `migrations/env.py`, `migrations/versions/`, 78 revisions, single head `sb08share1a2` (fix round 17 speed indexes; fix round 16 speed indexes; fix round 7 model-benchmark owner scope; fix round 6 ToolPermission unique index with safest-first dedupe; fix round 5 secret-at-rest column widths; fix round 3 undo `updated_at`; Phase 48 P48-NIGHT night_items/night_reports + P48-UNDO undo_journal; Phase 47 P47-TELLING telling_events; Phase 32 P32-AUTO-AGENT idempotency claims; Phase 30 P30-AUTO-AGENT budget reservations; Phase 22 P22-AUTO-AGENT automation run-lease columns; Phase 19 P19-AUTO-AGENT automation idempotency indexes; Phase 17 P17-CAPABILITY habits table; Phase 15 P15-PERF email folder-count covering index; Phase 13 P13-PERF history/chat-list indexes + derived trigram `messages_fts` with sync triggers, mirrored from `database.ensure_perf_indexes`; the P15 opt-in files/email FTS derived tables exist only when `SANGAM_FILES_FTS`/`SANGAM_EMAIL_FTS` is on and are created/dropped by `ensure_perf_indexes`, never by a revision; Phase 8 P8-AGENT-2; Phase 7 P7-18 ledgers; Phase 5 P5-C added `engineering_pipelines.user_id`, nullable, legacy rows ownerless-readable)) is a verified mirror of the same schema, not a second live path: `alembic upgrade head` on an empty database must produce exactly the `create_all` schema — table/column sets, NOT NULL/PK flags, indexes and foreign keys — enforced by `tests/test_alembic_chain.py`. New schema changes must land in both places (model + startup handling, plus a new Alembic revision). `env.py` imports `backend.api` so its `target_metadata` is the full 188-table metadata (measured 2026-12-17 at Phase 48 close by `scripts/count_docs_numbers.py`; 133 at Phase 6 close, 162 at Phase 7 close, 180 at Phase 8 close — see §15); `alembic revision --autogenerate` against a fully upgraded database must be empty. Startup never runs Alembic, and no database is ever stamped automatically: for a database built by `create_all`, `alembic stamp head` is the documented way to adopt Alembic tracking. History: the chain was broken until stabilisation batch 1 (2026-12-06) — revision `d4e5f6a7b8c9` existed twice and the chain was forked with 3 heads; the arena revision was re-issued as `fa40fdcf16c8`, the chain linearized, and a catch-up revision (`ee0d4b2b6eb5`) closed the ~67-table gap to `create_all`. The rename was safe: no database had ever recorded a revision (the only database in the repo had an empty `alembic_version` table). Stabilisation batch 6 (2026-12-06) closed the last known gap of the same kind: `hook_approvals` and `phone_approval_tokens` were defined in `hook_monitor.py` / `phone_approval.py`, which `deep_routes.py` imported lazily inside handlers, so startup `create_all` never created them (80 tables, not 82) — both modules are now imported at the top of `deep_routes.py` and explicitly in `database.init_db`/`reset_db`, and revision `668a2ccbe121` creates the two tables in Alembic (including the `token_hash` unique index); the chain test's fresh-DB builder imports both modules too, so the 82-table set is the deterministic startup set.
+The shell starts the same backend on port 8001 (preferred, for
+phone-QR parity) and points every user store at a `SangamData`
+folder next to the executable, so data survives replacing the
+program folder. Keep `SangamData` and `.env` when updating.
 
-### 3.3 CORS Configuration
+`desktop\install\install-sangam.bat` installs it like other apps:
+Start-menu entry, desktop shortcut, uninstall entry, and Windows
+Search finds "Sangam". Full detail: [desktop/README.md](desktop/README.md)
+and §8 below.
 
-```python
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.ALLOWED_ORIGINS,  # ["http://localhost:5500", "http://127.0.0.1:5500", "http://localhost:3000"]
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-```
+Honest limit: PyInstaller does not cross-compile, so the `.exe`
+is built on Windows. The frozen bundle logic is proved on Linux;
+the Windows GUI itself is owner-retest territory (§10, §12).
 
-The CORS middleware allows the frontend (running on port 5500) to call the backend (port 8001). Additional middleware stacks on top of CORS (request order): `RequestIDMiddleware` → `RequestLoggingMiddleware` → `SecurityHeadersMiddleware` (CSP, `X-Frame-Options`, HSTS in production) → `RateLimitMiddleware` → CORS → CSRF validation. Phase 14 P14-STRESS added the global request-body cap (`middleware/body_limit.py`, innermost: ordinary routes 8 MiB, recorded large tier 40 MiB for imports/chat/gateway/office content, multipart at the upload cap + overhead; plain-language 413, chunked counted while streaming). Phase 5 P5-B added selective JSON gzip (`middleware/json_gzip.py`: materialised/streaming JSON ≥1 KB, SSE byte-for-byte untouched) and a shared SSL context (`backend/http_client.py`: one cached `httpx.create_ssl_context()` for all outbound clients — per-client CA-bundle reload cost ~27 ms per construction and dominated `/api/models`). LAN deployments add explicit origins via `SANGAM_EXTRA_ORIGINS`; `create_app()` deduplicates them and drops any entry containing `*` (2026-12-05, SG-0152) — a wildcard in the env var can never open CORS to every origin.
+### 2.3 LAN / phone mode
+
+With phone linking turned on in **Settings → Devices**, the owner
+scans a QR code with a phone on the same Wi-Fi and approves the
+device. The backend then also answers on the LAN address, and the
+phone gets the same frontend same-origin from port 8001.
+
+LAN access is **off by default and fail-closed**: non-loopback
+requests are refused until the owner enables it, and the paired
+phone receives a scoped device session — it is not the owner
+session and cannot mint credentials or widen its own scope
+(SECURITY.md). Turning phone linking on the first time needs one
+restart. QR pairing itself works on a real phone (first success
+2026-12-16); mobile quality is still being perfected, not claimed
+finished.
+
+LAN mode changes only the bind address. The data home is the same
+as whichever mode started the backend (§5.3 reconciles the two
+known layouts so switching modes never shows a silent empty
+Sangam).
+
+---
+
+## 3. Backend
+
+### 3.1 Shape
+
+The backend is one FastAPI application
+(`mainfiles/backend/main.py`, `create_app()`), organised as:
+
+- **Route modules** — HTTP surface, split by resource (§3.4).
+- **Domain modules** — the logic behind the routes (chat,
+  automations, knowledge, media, security, …), importable without
+  the web layer.
+- **Models** — SQLAlchemy tables, defined across `models.py` and
+  per-domain `*_models.py` modules (§5.1).
+- **Cross-cutting kernels** — the effect/approval kernel
+  (`effect_kernel.py`), permission policy
+  (`permission_policy.py`), data-home resolver (`data_home.py`),
+  restore quarantine (`restore_quarantine.py`). These are small,
+  dependency-light modules every surface can consult without
+  import cycles (§7).
+
+### 3.2 The `api.py` facade and lazy routes
+
+Route handlers live in `mainfiles/backend/api_routes/` —
+**111 modules** on 2026-12-25 (every `*.py` in that folder except
+`__init__.py`; four are helpers with no routes of their own).
+`backend/api.py` is a facade: it imports the route modules and
+re-exports every handler, so `backend.main` mounts routers from
+one stable import surface and tests can patch `backend.api.*`.
+Where handler names collide across modules, the historical
+unqualified binding is preserved and shadowed handlers are also
+exposed under qualified aliases. Route registration itself is by
+decorator side effect and is unaffected by the aliasing.
+
+Most route modules are **lazy**: they are not imported at startup.
+A lazy-route middleware loads a module on the first request to its
+prefix, which keeps cold start fast on a weak laptop. Two rules
+keep this safe:
+
+- The lazy loader sits **innermost** in the middleware stack, so
+  host validation, the LAN gate, rate limiting and CSRF all run
+  before an unauthenticated request can trigger a module import.
+- Domain modules that define tables are imported eagerly even when
+  their routes are lazy, so table creation and migrations always
+  see the full 188-table metadata (§5.1).
+
+`SANGAM_LAZY_ROUTES=0` forces eager loading (used by route audits
+and some tests).
+
+### 3.3 Middleware order
+
+Middleware is pure ASGI (no `BaseHTTPMiddleware`). In request
+order, outermost first:
+
+| # | Middleware | Job |
+|---|---|---|
+| 1 | Host validation | Refuses DNS-rebinding / unknown public hostnames before anything else; loopback, LAN and private-network shapes pass, custom public hostnames only when the operator named them |
+| 2 | CSRF | Double-submit cookie check on state-changing cookie-authenticated requests (SECURITY.md) |
+| 3 | LAN gate | Fail-closed: non-loopback requests refused unless LAN/phone access is on (and TLS when required) |
+| 4 | JSON gzip | Compresses JSON responses; server-sent events pass through byte-for-byte |
+| 5 | CORS | The configured origins only (the 5500 frontend by default) |
+| 6 | Rate limit | Per-client limits; in-memory by default, Redis-backed when configured |
+| 7 | Security headers | CSP and companion headers on every response (SECURITY.md) |
+| 8 | Request ID | Correlation id for logs and the error envelope |
+| 9 | Request logging | Structured log line; the generic 500 envelope |
+| 10 | Body limit | Request-body caps: ordinary routes, a recorded large tier (imports/chat/gateway/office), multipart uploads |
+| 11 | Lazy routes | Loads the route module for this prefix, innermost (§3.2) |
+
+Every HTTP error carries one pinned envelope (`detail` plus
+`error.code` and a correlation id). Validation errors report only
+location/type/message — never the submitted value. Storage
+failures (disk full, read-only, locked database) get plain
+recovery wording instead of a raw 500.
 
 ### 3.4 Router Mounting
+
 
 ```python
 app.include_router(public_router, prefix=settings.API_PREFIX)                # /api/health
@@ -395,1146 +405,499 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 
 ---
 
+
+### 3.5 Background workers
+
+Long-running work runs as asyncio tasks owned by the app lifespan,
+started after the readiness probe can answer, and stopped with
+the app:
+
+- **Workflow / automation scheduler** — fires due automations and
+  workflows. Disabled means disabled: a switched-off automation
+  never fires, including via its public webhook, and the
+  scheduler's real state is what the UI shows.
+- **Run-trigger scheduler** — budget and trigger guardrails for
+  agent runs.
+- **Calendar reminder loop** and **watched-folder poller** —
+  reminders and knowledge-folder sync.
+- **Router warm-up** — materialises lazy routers in the
+  background so first real requests stay fast.
+- **Local-model refresher / first-chat warm-up** — keeps the
+  local model list and first reply from paying cold-start cost.
+- **Extension registration** — loads owner-installed extensions
+  off the startup path.
+
+Workers are opt-in by environment where they could surprise
+(schedulers are off in tests), and a worker failure is recorded
+as a startup warning in plain words rather than crashing the app
+or failing silently.
+
+---
+
 ## 4. Frontend Architecture
 
-### 4.1 Single-Page Application
+### 4.1 Shape
 
-The frontend is a vanilla JS SPA served as static files. There is no build step, no framework — just HTML, CSS, and JS loaded directly.
+The frontend is **vanilla JavaScript with no build step**: ES
+modules served exactly as written, so what is in the repository
+is what runs. On 2026-12-25 there are **199 JS files under
+`mainfiles/frontend/js/`** — 1 entry (`app.js`), 3 core, 121
+feature, 67 shared, 7 vendored — plus `sw.js` at the frontend
+root. Third-party libraries are pinned, vendored copies under
+`js/vendor/`; the app loads nothing from a CDN at runtime.
 
-**Libraries (vendored — stabilisation batch 8, 2026-12-07, D-STAB8-2):** the app
-used to load its rendering libraries from cdnjs/jsdelivr at runtime, so an
-offline first load lost code highlighting, math, diagrams, and the DOMPurify
-sanitizer. The exact same versions are now vendored verbatim under
-`mainfiles/frontend/js/vendor/` and pinned by SHA-256 in
-`scripts/vendor_manifest.json` (verified by
-`scripts/vendor_frontend_libs.py --check` and
-`tests/test_stab8_vendor_libs.py`); there is no CDN dependency left in the
-shipped frontend. Fonts and icons were already self-hosted.
-
-| Library | Version | Purpose | Source |
-|---------|---------|---------|--------|
-| Font Awesome | 6.5.1 | Icons (free tier) | Self-hosted (`assets/fontawesome/`) |
-| Fonts (Sora / Inter / JetBrains Mono) | — | Display / body / code | Self-hosted (`assets/fonts/fonts.css`) |
-| Highlight.js | 11.11.0 | Code syntax highlighting | Vendored (`js/vendor/highlight.min.js` + `js/vendor/highlight/*.min.css`; themes github-dark/github at 11.11.0, atom-one-dark/nord at 11.9.0 — the versions the app used from CDN) |
-| Marked | 15.0.7 | Markdown → HTML rendering | Vendored (`js/vendor/marked.min.js`) |
-| DOMPurify | 3.2.4 | HTML sanitization | Vendored (`js/vendor/purify.min.js`) |
-| KaTeX | 0.16.9 | LaTeX math rendering (SRI integrity hashes kept — now on the dynamic loader, see below) | Vendored (`js/vendor/katex/` — JS + CSS + 60 font files; the CSS's relative `fonts/...` URLs are preserved) |
-| Mermaid | 10.6.1 | Diagram rendering (on-demand Preview button) | Vendored (`js/vendor/mermaid.min.js`) |
-
-**Frontend performance (Phase 2B batch OPT-8, 2026-12-08):** the static server
-is `scripts/serve_frontend.py` (stdlib-only `ThreadingHTTPServer` + gzip,
-brotli when installed; compressible types only, files ≥ 1 KB, `Vary:
-Accept-Encoding`, `no-store` on `index.html`, `Last-Modified`/304
-preserved), launched by `start.py` instead of plain `python -m http.server`
-— first load 6.37 MB → 0.78 MB static-only (60 requests), 6.55 MB → 0.86 MB
-full-stack. Mermaid and KaTeX are lazy: no eager tag in `index.html`;
-`shared/markdown.js` `ensureMermaid()` / `ensureKaTeX()` load them on first
-use (one shared in-flight promise each, SRI kept for KaTeX, CSS injected on
-first math use); `renderMermaidSvg` awaits the loader, `enhanceMath`
-upgrades equations in place once KaTeX lands (source text is the fallback).
-`auto-render.min.js` is not loaded at all — no `renderMathInElement`
-caller exists. `GET /api/features` is deduped by `shared/features.js`
-`getFeatures()` (one shared in-flight request + cache, 7× → 1 at startup;
-toggle POSTs seed the cache from their response). `assets/logo.png` is
-256×256 (20 KB, was 1024×1024 / 1.4 MB). The remaining first load is
-dominated by woff2 fonts (~430 KB of 862 KB, already compressed). No
-FastAPI `GZipMiddleware` (frontend is a separate static process; SSE +
-gzip is a flushing risk) and no brotli dependency (module not installed;
-gzip captures the win). DCL is contention-dominated on the dev VM and is
-not claimed as a win — transfer bytes, request count, and JS heap are the
-measured metrics (probe: `~/workspace/sangam-optimise/opt8/`).
-
-**Vendor update procedure** (D-STAB8-4): bump version + URL in
-`scripts/vendor_manifest.json`, run
-`scripts/vendor_frontend_libs.py --refresh` (downloads, writes the new hashes,
-prints them for review), commit manifest + files together; the test then pins
-the new hashes. `scripts/vendor_frontend_libs.py --download` restores the
-vendored tree from the pinned URLs — this is also the recovery path for the
-binary KaTeX fonts (`js/vendor/katex/fonts/*.woff2|*.woff|*.ttf`, 60 files,
-~1.0 MB), which the GitHub connector snapshot push cannot carry (UTF-8 only):
-a snapshot push must exclude them, like the e2e visual-baseline PNGs.
-**CSP:** the markdown pipeline CSP injected by `markdown.js`
-(`getMarkdownCSP`) is `script-src 'self' 'unsafe-inline'; style-src 'self'
-'unsafe-inline'; font-src 'self' data:` — no CDN origin remains. The server
-CSP in `main.py` still allows `cdnjs.cloudflare.com` deliberately (D-STAB8-5):
-that header also governs user-authored design previews served via
-`/api/designs`, which may legitimately load CDN libraries. **Service worker**
-(`sw.js`, cache `sangam-v3`): the old CDN URL patterns are gone — same-origin
-vendored files are cached by the origin branch like any other asset. Note the
-pre-batch-8 service worker never actually cached CDN responses (it only
-cached same-origin responses), so the CDN patterns bought no offline fallback
-at all. **Known dead theme:** highlight.js ships no top-level
-`dracula.min.css` at 11.9.0 or 11.11.0 (only `base16/dracula`), so the old
-`CODE_THEME_URLS['dracula']` URL 404'd on both CDNs and the theme never
-worked; the entry is removed, not vendored (the settings UI only offers
-auto/github/github-dark in any case).
-
-### 4.2 Layout Structure
-
-```
-┌──────────┬──────────────────────────────────────┬────────────┐
-│ SIDEBAR  │  TAB STRIP                            │ INSPECTOR  │
-│ (minimal,│  [Chat*] [Overview] [Work] ... [+]    │ (right,    │
-│ D-SB-12..│                                       │ Ctrl+Shift │
-│ 15)      │  ACTIVE TAB CONTENT                   │ +I)        │
-│ New chat │  (chat, destination page, feature     │ contextual │
-│ Search   │   tab, etc.)                          │ details    │
-│ History  │                                       │            │
-│ Profile  │                                       │            │
-│          │  COMPOSER (chat tab only)             │            │
-│          │  [Attach] [Textarea] [Send] [Mode]    │            │
-│          │  [Tools] [Tune]                       │            │
-└──────────┴──────────────────────────────────────┴────────────┘
+```text
+js/app.js          entry point, boot watchdog
+js/core/           navigation registry, shared state, jobs
+js/features/       one folder per feature area (chat, create, …)
+js/shared/         http/SSE client, markdown, settings, i18n, theme
+js/vendor/         pinned third-party libraries
+css/               design-token driven styles
+assets/            fonts, icons, welcome artwork
 ```
 
-The sidebar is minimal (sidebar minimal, D-SB-12..D-SB-15): brand (plain,
-non-interactive), New chat, the Search-chats field (Filters funnel docked
-in it), the chat history, and the profile row — three buttons total. The
-five top-level destinations (Overview first, then Work, Create, Knowledge,
-Library; `core/nav.js` `NAV_ITEMS` is still the registry) open from the
-command palette (`Ctrl+P`, "Open …") and the top-bar workspace tabs, not
-from the sidebar — the rail that rendered them is gone. Chat lives in the
-pinned tab. Settings lives in the palette (`Ctrl+,`) and the profile popup
-(Preferences, Account Settings — plus Usage and Keyboard shortcuts,
-D-SB-19), not in the sidebar. Notifications live in the palette ("Open
-notifications", D-SB-14); the mobile topbar keeps its own bell. The
-**chat-focused sidebar** provides searchable history, New Chat, profile
-actions, and width resize via the `#sidebarResize` separator. Since
-Phase 23 (P23-UI-COMPACT) one toggle button outside the sidebar
-(`#sidebarToggle`, "Close sidebar"/"Open sidebar", `aria-expanded`)
-opens/closes it on desktop — the choice is remembered, the old 60 px
-collapsed rail stays gone, and on phones the same system drives the
-drawer; the sidebar content law above is unchanged. The main chat tab is pinned and never
-closes. Clicking a destination sub-tab, palette action, or slash
-command for a surface that is already open focuses the existing tab instead of
-opening a second one (Phase 2C REF-10, D-REF-16: focus, never duplicate). The
-Inspector (right panel) shows contextual details. Runs tracks background jobs
-(live runs + run history).
+A boot watchdog guarantees first open never hangs on a white
+screen: if boot fails, the user gets a plain error and a Reload
+button. The service worker uses a version handshake — when the
+backend serves a newer frontend than the cached one, the user is
+shown a reload banner instead of a silent old/new mix.
 
-#### Information-architecture map (Phase 2C REF-14)
+### 4.2 Destinations
 
-One canonical home per job (Phase 2C §4 principle 1): every other appearance
-is a labelled link to it, never a second list. Counts below are all from
-`scripts/count_docs_numbers.py` (top-level destinations, destination sections,
-Settings categories/sections — the same pinning as the feature-tab count).
+The sidebar stays minimal — **New chat, Search, and the profile**.
+Everything else opens as tabs. The top-level destinations,
+registered in `js/core/nav.js`, are:
 
-| Top-level destination | Opens | Contains |
-|-----------------------|-------|----------|
-| **Overview** | `home` | Recent chats/jobs, suggestions, setup banner — the front door (Phase 2C REF-10, OQ-1). Polish round (2026-12-09, D-POL-14 variant B): one combined empty state when recent work and attention are both empty, plus an Explore Sangam row (Knowledge / Library / Settings) filling the page bottom. |
-| **Work** | `work.*` | 12 sections (plain-language labels, Phase 8 P8-UI-1; ids unchanged): Agents, Code, Workflows, Activity, Saved outputs, Security, Engineering, Calendar (P7-8), Email (P7-9), Automations (P9-EXIST), Quality & checks, Night work (P49-NIGHT). |
-| **Create** | `create.*` | 10 sub-views (P7-UI-2 de-nested Pipeline/Diagrams/Writing/Motion grouping; primary + More; P10-DESIGN added Poster): Documents, Image, Voice, Design, Poster, Media, Data, Diagrams, Writing, Motion. |
-| **Knowledge** | `knowledge.*` | 12 tabs, content first, utilities last (refine-other-tabs, D-TAB-2/3/4; P3-15 adds Learnings; P3-38 adds Watched folders): Graph, Memories, Learnings, Files, Research, Projects, Notebooks, Learn, Memory tools, Workspace pack, Crawl, Watched folders. |
-| **Library** | `library.*` | 5 tabs: Skills, Tool servers, Extensions, Prompts, Reference. |
-| **Chat** (pinned tab, not a destination) | `main` | Streaming chat with the composer, every provider, RAG, web search, voice, images, multi-model compare, Council mode, agent and team runs. |
+| Destination | What it holds |
+|---|---|
+| **Chat** | The pinned conversation tab; always available |
+| **Overview** | The front door: today at a glance, entry points |
+| **Work** | Calendar, email, automations, agents, runs and other work tools |
+| **Create** | Documents, sheets, slides, posters, diagrams, images, voice, design |
+| **Knowledge** | Notes, memory, files and retrieval over the owner's material |
+| **Library** | Saved work: artifacts, media, history |
+| **Settings** | Models and keys, devices, appearance ("Design your Sangam"), security, data |
 
-Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 35 custom sections (Provider API keys, Model catalog, Doctor, Usage, Budgets (P7-3), Security — tokens/2FA/Sangam key (P7-2/P7-4), Distribution (P7-14), Model Fit, Evaluation tasks, Telling you things (P47-TELLING), Push notifications, Backups, Privacy/Egress + Inspector ledgers (P7-18), …; P7-UI-2 decomposed Settings into grouped sections).
+Destinations open through the top-bar workspace tabs or the
+command palette (Ctrl+P), each as a singleton tab. Removing a
+destination from the sidebar never removes the feature: every
+destination keeps a verified surviving path. Measured shape on
+2026-12-25 (`scripts/count_docs_numbers.py`): 5 top-level
+destinations in the nav registry (Chat and Settings sit outside
+it), 30 feature tabs, 12 Work sections, 10 Create sub-views, 12
+Knowledge sections, 5 Library tabs, 12 Settings categories.
 
-One-router tab model (polish round, D-POL-6): every *feature* entry routes through `openToolTab` — palette, slash `/runs` `/agents` `/workflows`, home "Open Runs", inspector "Open Runs", palette "Open Runs". `showToolSection` is only for destination-*internal* sections (Settings categories, Knowledge Learn `study`, Usage). In-hub cross-links (e.g. Runs home "See X in Y", agents hub → Runs) stay `showToolSection` — destination-internal navigation.
+### 4.3 Streaming and the HTTP client
 
-**Feature tabs — 30** (`features/tabs/features.js`, one registry; a feature tab
-opened from inside a destination focuses that destination's section):
+`js/shared/http.js` is the one client every feature uses. Chat
+replies stream as **server-sent events**: the client reads the
+response body as a `ReadableStream` and parses SSE frames itself
+(so it can send headers and handle errors that `EventSource`
+cannot). Events drive the visible activity steps and the reply
+text as they arrive; the reply renders directly on the page
+background, with expandable Thinking showing the real steps.
 
-| Destination | Feature tabs |
-|-------------|--------------|
-| Work (12) | Agents, Code, Workflows, Activity, Saved outputs, Security, Engineering, Calendar, Email, Automations, Quality & checks, Night work |
-| Create (9) | Documents, Diagrams, Image, Voice, Design, Poster, Media, Multi-step media, Data |
-| Knowledge (3) | Files, Research, Projects |
-| Settings (1) | Models |
-| Library (5) | Skills, Tool servers, Extensions, Prompts, Reference |
+The client also owns: CSRF header attachment, the error envelope
+(plain message first, code/correlation id for support), draft
+preservation on failed sends, and the LAN-safe clipboard helper
+used for shown-once secrets.
 
-**Knowledge vs Library, stated once** (D-REF-10): Knowledge is the user's own
-material — "Your own material — memories, files, research, projects,
-notebooks." Library is reusable tools and reference — "Reusable tools — skills, MCP servers,
-extensions, prompts, reference catalogue." (D-TAB-4: the Reference catalogue moved from
-Knowledge to Library — it is reference documentation for MCP servers and AI app
-patterns, not the user's own material.) Each destination shows its one-line subtitle under its
-heading.
+### 4.4 Dual serving
 
-### 4.3 Module Organization
+The same frontend files are served two ways:
 
-The frontend uses a **feature-based module structure** under `frontend/js/` — each
-feature owns its own DOM, state, and logic. 199 modules total (verified by
-`scripts/check_frontend_modules.mjs` — every file parses + links; the table
-below names the feature areas, not every file). (History: FIN-2 added the
-112th, `shared/saved_themes.js`; Phase 3 P3-6 added the 113th,
-`features/create/writing_studio.js`; Phase 7 brought the total to 137 —
-1 `app.js` + 3 `core/` + 99 `features/` + 27 `shared/` + 7 `vendor/`, measured 2026-12-12 at the P7-19 milestone.)
+- **Split-origin (browser mode):** a static server on 5500, API
+  on 8001, CORS between them.
+- **Same-origin (desktop, phone, TLS):** the backend serves the
+  frontend itself on 8001, so the native window and the phone
+  need one origin and no CORS.
 
-**Core** (`js/core/`):
-| Module | Responsibility |
-|--------|----------------|
-| `state.js` | Central signal store — `[get, set]` pairs for providers, models, chats, messages, selectedModel, temperature, maxTokens, reasoningEffort, webSearchEnabled, settings, etc. Also `createComputed` / `createSyncedSignal` helpers |
-| `nav.js` | Compatibility hook for future tool navigation; the current UI keeps the sidebar focused on chat history |
-| `jobs.js` | Background job tracking for Runs |
-
-**Shared** (`js/shared/`):
-| Module | Responsibility |
-|--------|----------------|
-| `constants.js` | `DEFAULT_SETTINGS`, `CHAT_BUCKETS`, `STORAGE_KEYS`, provider color/label maps |
-| `http.js` | `apiFetch`, `apiGet/apiPost/apiPut/apiDelete`, `streamChatCompletion`, `parseSSE` |
-| `markdown.js` | Streaming-safe markdown → HTML (marked + highlight.js + KaTeX). `enhanceTables()` scopes single-row headers (`scope="col"`) and converts a first body column to `<th scope="row">` only when the table is conservatively label-like: single-row header, at least two columns and body rows, uniform grid, no spanning, non-empty non-numeric/date-like first column, non-numeric label header (all-or-nothing per table; single-row key-value, headerless and numeric-first-column tables stay unscoped). |
-| `toast.js` | Toast notifications |
-| `utils.js` | `escapeHtml`, `formatDate`, `debounce`, etc. |
-| `settings_schema.js` | Typed settings schema (12 categories, 175 settings); full labels/descriptions load lazily with the Settings page (Phase 43) |
-| `settings_core.js` | Generated eager slice of the schema (key/type/default/option values, `scripts/generate_settings_core.mjs`; do not edit by hand) so first load skips the full schema |
-| `settings_store.js` | Settings persistence (server-backed via `/api/user/settings`) |
-| `runlog.js` | Shared live execution log (agent steps, tool calls) |
-| `terminal.js` | Terminal viewer (`createTerminalViewer`): scrollable log region with per-line out/err kinds, ANSI + control-character stripping, error highlighting, search with match count, Copy visible, Clear, auto-scroll unless scrolled up, 2000-line cap with dropped-lines note; used by the Code Agent run log (2026-12-05) |
-| `focus_trap.js` | Focus trap utility for modals (a11y) |
-| `i18n.js` | `t()` + `setLang()` — all 22 scheduled Indian languages in the picker (12 + English full core catalogue, 10 core packs with English fallback; further i18n held by owner) |
-
-**Features** (`js/features/`):
-| Module | Responsibility |
-|--------|----------------|
-| `auth/` | Login, register, forgot/reset password, session check, logout |
-| `chat/` | SSE streaming orchestration, send/regenerate, file attachments, clarification cards, agent mode. `data_chart.js` renders bar/line chart artifacts: both kinds share a `chartControls()` helper (Highlight select, persistent selected state, `role="status"` selection announcement, data filter with "`<n> of <total> values`" announcement, CSV download); the line chart additionally scrolls the selected point into view, while the bar table does not overflow at 320 pixels so it has no scroll region. |
-| `models/` | Model selector dropdown, provider status badges |
-| `settings/` | `settings.js` (legacy modal: theme, API keys) + `settings_page.js` (schema-driven full page) |
-| `sidebar/` | Chat history list (bucketed by date), new chat, delete chat |
-| `tabs/` | Mount-once persistent tab manager (main chat pinned); a lazy tab shows a `role="status"` Loading state with `aria-busy` while its module loads, and a failed load shows an error with a Retry button that re-imports the module — re-showing a mounted tab never reloads it |
-| `agents/` | Agent Hub: custom agent CRUD, run with streaming, approval cards |
-| `teams/` | Multi-agent team UI |
-| `knowledge/` | Knowledge graph (SVG), search, MCP manager, memory browser |
-| `create/` | Artifact hub: docs, diagrams, code, HTML + version history |
-| `code-agent/` | Agentic coding UI with RunLog |
-| `design/` | Design: prototype gen + iframe preview |
-| `learn/` | Learning mode: lessons, skill importer |
-| `library/` | Skills, MCP servers, extensions, templates browser |
-| `automations/` | Scheduled task CRUD + run-now |
-| `routing/` | Model routing rules, combos, quota display |
-| `inspector/` | Right-panel contextual inspector (Ctrl+Shift+I) |
-| `home/` | Home dashboard |
-| `analytics/` | Insights dashboard |
-| `image/` | Image generation UI |
-| `voice/` | Voice controls (TTS/STT) |
-| `composer/` | Composer popovers (Mode, Tools, Tune) |
-| `palette/` | Command palette (Ctrl+P); commands are contributed through `features/palette/contributions.js` (`registerPaletteCommand`), never by editing `palette.js` — the built-in "Open Extensions" command is contributed from `builtin_contributions.js` |
-| `presets/` | UI presets (Minimal, Standard, Studio, etc.) |
-| `compare/` | Conversation/model comparison (side-by-side replies, arena leaderboard) |
-| `media/` | Media: create long audio/video jobs and track them (Create › Media / Multi-step media) |
-| `notifications/` | Notifications bell + inbox (unread items, automation briefings linked) |
-| `runs/` | Runs + Artifacts tabs: live runs, run history, saved-outputs list |
-| `setup/` | First-run setup wizard (provider keys, Ollama, account) |
-| `work/` | Work destination sections (Agents, Code, Workflows, Activity, Saved outputs, Security, Engineering, Calendar, Email, Quality & checks) |
-| `workflows/` | Workflow builder: step-by-step workflows, replay, per-workflow runs |
-
-**Extension contract (SG-0172, 2026-12-06, v1.0.0 — `docs/extensions/CONTRACT.md`).** The versioned public surface for extensions is `backend/extensions/contract.py`: `CONTRACT_VERSION = "1.0.0"` plus the `PUBLIC_SURFACE` allowlist (`backend.extensions`, `backend.contracts`, `backend.tools.schemas`, `backend.tools.registry`, `backend.skills.registry`, `backend.feature_flags`); everything else under `backend.*` is internal. `GET /api/extensions` declares the contract version it speaks as the additive `contract_version` field. The worked example is `backend/extensions/examples/hello_extension.py` (a read-only greeting tool registered through the public surface only); the guard test `tests/test_extension_contract.py` AST-scans it and fails on a hidden internal import. There is no plugin marketplace and no dynamic loading from untrusted sources. **Custom shortcuts, palette extensions, theme tokens (SG-0175, 2026-12-06).** The 11 rebindable keyboard actions live in `shared/shortcuts.js` (canonical binding strings, reserved-binding denylist, duplicate rejection; the `customShortcuts` setting stores overrides as JSON, validated server-side in `schema_migration.py`); the palette extension point is `features/palette/contributions.js`; the 49 overridable theme tokens live in `shared/theme_tokens.js` (grouped: Accent 3, Surfaces 11, Text 4, Borders 5, Semantic 12, Code chrome 5, Corner radius 9 — Phase 2D FIN-1 set of 41, expanded from the original 13 and to 49 in Phase 38 P38-CUSTOMIZE; the `customThemeTokens` setting, applied as inline custom properties by `appearance.js`, with accent auto-derivation + WCAG AA contrast guard — see §4.5 and `docs/extensions/CONTRACT.md`). Both settings surfaces are custom sections in Settings (Shortcuts under General, Theme Studio under Appearance — the section id stays `theme-tokens`).
-
-**Boot sequence (`app.js` `init()`):**
-1. Initialize DOM references
-2. Initialize global state — settings loaded from server (`/api/user/settings`)
-3. Initialize core: auth → nav → tabs → jobs
-4. Initialize feature modules
-5. `initializeAuth()` — validates session, then `startApplication()` on success
-6. Register service worker (PWA), apply i18n language
-
-### 4.4 State Management
-
-The frontend uses a central **signal-based reactive store** (`core/state.js`):
-
-```javascript
-// state.js — createSignal returns a [get, set, subscribe] tuple
-export function createSignal(initialValue) {
-  let value = initialValue;
-  const subscribers = new Set();
-
-  const get = () => value;
-
-  const set = (newValue) => {
-    const nextValue = typeof newValue === 'function' ? newValue(value) : newValue;
-    if (Object.is(nextValue, value)) return;
-    value = nextValue;
-    subscribers.forEach((fn) => fn(value));
-  };
-
-  const subscribe = (fn) => {
-    subscribers.add(fn);
-    return () => subscribers.delete(fn);
-  };
-
-  return [get, set, subscribe];
-}
-
-// State is exported as destructured [get, set] pairs
-export const [getProviders, setProviders] = createSignal([]);
-export const [getChats, setChats] = createSignal([]);
-export const [getMessages, setMessages] = createSignal([]);
-export const [getActiveChatId, setActiveChatId] = createSignal(null);
-export const [getSelectedModel, setSelectedModel] = createSignal(null);
-export const [getIsGenerating, setIsGenerating] = createSignal(false);
-export const [getTemperature, setTemperature] = createSignal(0.7);
-export const [getMaxTokens, setMaxTokens] = createSignal('1024');
-export const [getReasoningEffort, setReasoningEffort] = createSignal('medium');
-export const [getWebSearchEnabled, setWebSearchEnabled] = createSignal(false);
-export const [getSidebarCollapsed, setSidebarCollapsed] = createSignal(false);
-export const [getBackendReachable, setBackendReachable] = createSignal(null);
-```
-
-Components subscribe to signals they care about — when state changes, only dependent UI updates.
-
-Workspace draft and pending-action markers are DOM attributes, not store state: an editable surface calls `setWorkspaceDraftStatus(root, dirty)` (`shared/utils.js`), which sets `data-workspace-draft` on its mount and fires `sangam:workspace-draft-changed` so the tab strip shows the unsaved dot; a submitted request sets `data-workspace-pending-action` while it is in flight. `closeTabs()` (`features/tabs/tabs.js`) confirms before closing a tab with a draft, a registered client job, or a pending request, and distinguishes the two outcomes in its prompt: registered client jobs are stopped on confirm, while submitted server requests are left running. A surface whose work continues server-side after its response (for example a Media job after its 202) must keep the pending marker until the work reaches a terminal state, or the tab will close silently. The Pipeline does the same via `watchPipelineJob` (`features/media/studio.js`), which polls `GET /media-jobs/{id}` every 2s after a pipeline create (202) or an Approve until a terminal state (`succeeded`/`failed`); `awaiting_approval` keeps the marker while polling continues, and confirming the close never cancels the job (pipeline jobs are not registered in the client job store). When a Media job reaches its outcome, `watchJob` (`features/media/media.js`) announces it through both the `#mjCreateStatus` live region (`role=status`) and a toast, always naming the job id, kind and status ("tts job mj-one succeeded.", "tts job mj-one failed: \<error\>", "tts job mj-one is awaiting approval."); `awaiting_approval` is announced once while polling continues. Announcements come only from `watchJob`, never from a list reload. The Runs (`features/runs/runs.js`) announces live-run transitions the same way, in its persistent sr-only `#runsLiveStatus` region (`role=status`) plus a toast: `renderLive` diffs each 5s poll (and each local-job change) against the previous live list, so a run moving to needs-you, a local job reaching done/failed/stopped, and a server run leaving the live list (its durable status resolved with one `GET /runs/{id}` lookup; cancelled/finished fallback for runs with no durable row) are each announced once, naming run id and status, while a bare refresh announces nothing and focus never moves. A Media list refresh preserves keyboard focus: `loadJobs` stashes the focused row's job id and button index on `#mjList` before re-rendering, and `restoreListFocus()` restores focus by job id (same clamped index, then the create button as fallbacks) only when focus dropped to `document.body`.
-
-Chat composer drafts are preserved client-side (P4-G6, D-G01-1…4): `features/chat/draft_recovery.js` keeps an account- and API-scoped `localStorage` snapshot (legacy `sessionStorage` snapshots migrate on first read), **default ON** with an explicit Privacy & Data opt-out stored as a separate preference key; disabling deletes the snapshot and sign-out removes recoverable text while keeping the preference. The snapshot holds unsent per-chat drafts, extra Chat-workspace drafts, interrupted-reply transcripts, and *pending submitted drafts*: at submit, before the composer clears, the exact typed text is stored as pending for that chat/tab and cleared only when the turn completes successfully (including saved clarification); a plain provider/network error transitions it back into the composer, a reload mid-turn restores it into the composer (a partial reply also restores for Continue, and successful Continue clears the composer copy), and newer typed text is never overwritten — pending text is prepended. This is deliberately client-only: the server no-save contract is unchanged (failed/interrupted turns create no orphan chat/message rows and the last-failed-turn record contains no prompt), and no prompt text is sent to or stored by the server for preservation. Boundaries: text only (local `File` attachments cannot restore after reload); extra Chat tabs need workspace-memory recovery for unsent drafts, while submitted pending drafts save regardless.
-
-### 4.5 Design System
-
-*(Rewritten 2026-12-08, Phase 2D batch FIN-9, Pass 1 — D-FIN9-2; token values, theme modes and defaults re-read from `style.css` / `settings_schema.js` 2026-12-14, P17-DOCS-REFS. Values below are read from `style.css:141-270`.)*
-
-Sangam uses a **Paper / Ink** design language — warm chalk-paper chrome matching the welcome artwork. Five theme modes (`theme` setting, default Light/Paper): Light (Paper), Dark (Ink), System (resolves via `prefers-color-scheme`), High contrast (`data-theme="dark"` + `data-high-contrast`), OLED black (`data-theme="oled"`) — applied in `features/settings/appearance.js`, live with no reload; the header toggle cycles all five with a toast naming the new theme. The default accent is marigold, not a brand hue.
-
-Appearance settings (Settings → Appearance; `shared/settings_schema.js`, mirrored in `backend/schema_migration.py`): `theme` (light/dark/system/contrast/oled, default light), `accentColor` (amber/blue/teal, default amber — the 3 fixed accents as one-click swatches; a free colour picker (Phase 2D FIN-3) writes the `--accent` token instead), `fontFamily` (Sangam/system/serif, default Sangam), `fontSize` 11–20 (default 14, applied as `--font-scale = size/15`), `density` (comfortable/compact/roomy, default comfortable — three wired steps applied app-wide via `body[data-density]` spacing re-scale, Phase 8/9; the Phase 2D stored-but-unconsumed note is superseded), `codeTheme` (auto/github/github-dark, default auto), `reduceMotion` (boolean), `customThemeTokens` (JSON map of token overrides, default `'{}'`), `savedThemes` (JSON string of named saved themes, default `'{"version":1,"themes":[]}'`).
-
-| Token | INK (dark) | PAPER (light) |
-|-------|------------|---------------|
-| `--bg-base` (page ground) | `#1C1A17` | `#F3EDE0` |
-| `--bg-surface` (chrome) | `#23201B` | `#F8F3E8` |
-| `--bg-elevated` (raised cards) | `#2A2620` | `#FCF9F1` |
-| `--bg-elevated-2` (wells/insets) | `#353027` | `#E9DFCB` |
-| `--accent` | `#DFA66B` | `#8A4B12` |
-| `--accent-soft` | `#EBC08D` | `#74400F` |
-| `--on-accent` | `#241A12` | `#FFF9F0` |
-| `--text-primary` | `#EFE7D8` | `#262019` |
-| `--text-secondary` | `#B4AA97` | `#5C5344` |
-| `--text-tertiary` | `#B0A58F` | `#5C5344` |
-| `--font-display` | Sora | Sora |
-| `--font-body` | Inter | Inter |
-| `--font-mono` | JetBrains Mono | JetBrains Mono |
-
-**Overridable tokens: 49** (Phase 2D FIN-1, expanded from the original 13 to 41, then Phase 38 P38-CUSTOMIZE to 49 — `shared/theme_tokens.js`, contract `docs/extensions/CONTRACT.md`): Accent 3, Surfaces 11 (`--bg-base/surface/elevated/elevated-2/elevated-3/hover/active` + `--input-bg/user-bubble/composer-bg/glass-bg`), Text 4, Borders 5 (`--border/border-strong/border-soft/focus-ring/scrollbar`), Semantic 12 (5 base + 5 softs + `--danger-strong/on-danger`), Code chrome 5 (all `--code-block-*`), Corner radius 9. Overrides apply as inline custom properties on the document root and survive theme switches; the server validates the same rules and 422s invalid maps. An overridden `--accent` auto-derives `--accent-soft` (HSL lightness ±10 points away from the theme background, clamped [5%, 95%]) and `--on-accent` (`#FFFFFF` or `#000000`, whichever contrasts higher) unless explicitly overridden — the derived pair always clears WCAG AA (worst case 4.58:1); explicit overrides always win; opaque accents only. The editor is the visual Theme Studio (Phase 2D FIN-2, Settings → Appearance → Theme Studio): colour pickers with a hex field per colour token, px number + slider per radius token, plain-language labels, a live preview strip (button, card, chat bubble, code block, badge), named saved themes (per-account, up to 50, create/rename/delete/apply/duplicate), JSON import/export, and a labelled reset ladder (one token, one group, whole theme to its preset, everything to defaults — saved themes are kept). The `--accent` row lives in the Studio's dedicated Accent section (FIN-3): a free colour picker + hex/rgb input with the 3 fixed accents as one-click swatches; a saved theme also captures the optional `accent` preset name active at save time (FIN-3, D-FIN-3-4), and applying a theme without it leaves the current preset untouched. No arbitrary CSS injection is ever accepted (D-FIN-4); the syntax-highlight palette stays linked to the code theme (D-FIN-2); type/spacing/layout tokens stay internal. Roomy density has since landed (three wired steps, above); the line-height choice remains a documented open item (D-FIN9-F-3).
-
-Semantic surface aliases keep raised/sunken layering consistent across the chrome, cards, popovers and dialogs:
-
-| Alias | Maps to | Used for |
-|-------|---------|----------|
-| `--surface-page` | `--bg-base` | page ground |
-| `--surface-panel` | `--bg-surface` | sidebar, topbar, suggestion cards |
-| `--surface-raised` | `--bg-elevated` | modals, popovers, dialogs, dropdowns |
-| `--surface-sunken` | `--bg-elevated-2` | active rows, wells, inset fields |
-
-Design rules:
-
-- **No pure `#FFF` / `#000` in Paper/Ink** — surfaces are warm chalk papers and deep ink charcoals; the one deliberate exception is the OLED-black mode's true-black ground (`#000`).
-- **Color is rare and semantic** — `--success` / `--warning` / `--danger` / `--info` / `--reasoning` exist only for status/state, never for chrome.
-- **Typography** — Sora (display), Inter (body), JetBrains Mono (code); the Settings font size (11–20, default 14) maps to a `--font-scale` multiplier (`size/15`) applied to messages, composer, suggestion cards and welcome copy.
-- **Interaction states** — every control defines default / hover / focus-visible / active / disabled; micro-interactions run at 120 ms (fast) / 200 ms (medium) on `cubic-bezier(.4,0,.2,1)`.
-- **Motion & contrast** — `prefers-reduced-motion` collapses animation; `forced-colors` keeps focus rings visible under Windows High Contrast (P18-UI11: text fields get the same 3px focus ring as every other control — `input:focus` no longer suppresses it — and under forced colours focus plus selected/checked/pressed state are outlines, since shadows and background-only state are stripped). JS smooth scrolling honours the same preference through the shared `prefersReducedMotion()` helper (OS preference or the in-app reduce-motion setting), including chat autoscroll, which jumps instantly instead of animating while a reply streams.
-
-The full token reference lives in the design tokens section at the top of `frontend/css/style.css`.
+Both paths serve identical files with the same security headers;
+the frontend detects its API base from how it was served. After
+updating Sangam in browser mode, one hard refresh
+(Ctrl+Shift+R) picks up the new frontend; the service-worker
+handshake covers the same-origin modes.
 
 ---
 
-## 5. Data Flow
+## 5. Data
 
-### 5.1 Chat Flow (Complete Request Lifecycle)
+### 5.1 Database shape
 
-```
-USER                   FRONTEND                         BACKEND                       PROVIDER API
- │                        │                                │                              │
- │  Type message          │                                │                              │
- │───────────────────────>│                                │                              │
- │                        │  POST /api/chat/stream         │                              │
- │                        │───────────────────────────────>│                              │
- │                        │                                │  Validate auth token         │
- │                        │                                │  Validate message schema     │
- │                        │                                │  Resolve model (400 if unknown) │
- │                        │                                │                              │
- │                        │                                │  [Optional] Web search       │
- │                        │                                │  [Optional] File RAG context │
- │                        │                                │  [Optional] Response Intel:  │
- │                        │                                │   intent/style guidance,     │
- │                        │                                │   clarification gate,        │
- │                        │                                │   cross-session memory,      │
- │                        │                                │   context truncation         │
- │                        │                                │                              │
- │                        │                                │  If new chat:                │
- │                        │                                │    - Create Chat row in DB   │
- │                        │                                │                              │
- │                        │   SSE: chat_id frame           │                              │
- │                        │<───────────────────────────────│   Call LLM provider          │
- │                        │   SSE: response_event          │──────────────────────────────>│
- │                        │<───────────────────────────────│   (message_start, text_delta, │
- │                        │   SSE: response_event          │    reasoning_delta, …)        │
- │                        │<───────────────────────────────│<──────────────────────────────│
- │                        │   ...                         │                              │
- │                        │   SSE: response_event          │                              │
- │                        │   (message_end + usage)         │                              │
- │                        │<───────────────────────────────│                              │
- │                        │   SSE: data=[DONE]            │   Persist user+assistant      │
- │                        │<───────────────────────────────│   messages atomically         │
- │                        │                                │                              │
- │  See streaming text    │                                │                              │
- │<───────────────────────│                                │                              │
-```
+One SQLite database holds the owner's Sangam: accounts, chats,
+notes, artifacts, automations, settings, approvals, audit and
+the rest. On 2026-12-25 the schema is **188 tables** (the full
+188-table metadata is what migrations and table creation see,
+including tables whose routes load lazily) with **78 Alembic
+revisions, single head `sb08share1a2`**. The table inventory is
+in §13.3, regenerated by
+`python scripts/count_docs_numbers.py --arch-13-3`.
 
-### 5.2 SSE Event Protocol
+SQLite is a deliberate choice for a single-owner local app: one
+file to back up, no database server to install, and the async
+driver keeps the event loop free. Writes are serialised by
+SQLite itself; a locked/busy database answers with a plain,
+retryable message instead of hanging.
 
-The backend uses Server-Sent Events (text/event-stream) with two frame categories:
+Alongside the database sit file stores: uploads, generated media,
+the Chroma vector index for knowledge search, logs, and backups.
+All of them live under the data home (§5.3).
 
-**1. Legacy/plain frames** (compatibility + lifecycle):
+### 5.2 Ownership and legacy rows
 
-```
-event: chat_id
-data: abc123def456
+Rows that belong to a person carry an owner. Reads and writes are
+owner-scoped: one account cannot see or change another account's
+chats, files, media or settings, and owner checks are part of
+the query, not an afterthought filter.
 
-event: error
-data: Provider API key not linked
+Data created before owner scoping exists as **legacy rows** —
+unclaimed but claimable. The standing decision (by delegation,
+recorded in CURRENT_STATE.md) is:
 
-: heartbeat 1728153600        (SSE comment — sent during long silent stretches)
+- Single-owner is the target direction, not a deadline.
+- Legacy rows stay legacy-readable indefinitely; **reads never
+  claim** a row for the reader.
+- Retrieval (RAG) keeps owner-or-linked scoping.
+- Legacy artifact/notebook sources that cannot be attributed are
+  dropped honestly on import, never silently assigned.
 
-data: [DONE]
-```
+### 5.3 Data home: one home, no split-brain
 
-- `chat_id` (sent once): The database ID of the chat (useful when creating a new chat)
-- `error`: Fatal error — streaming terminated (also emitted alongside the canonical error event)
-- **Resilience contracts (2026-12-05, SG-0402/0403/0425/0426/0429)** — `providers/resilience.py` holds the single tables: `RETRY_POLICIES` (per-operation attempts/base_delay/max_delay + uniform 0–25% jitter; chat stream, response-events stream, catalog fetch, provider probe), `PROVIDER_RETRY_CONTRACTS` (per-provider retryable statuses, rate-limit statuses, transient error codes, Retry-After handling — all 11 registry providers), and `PROVIDER_TIMEOUTS` (per-provider stream per-read + connect timeouts; catalog 20s, probe 5s). Timeouts are per-read/idle, never total stream budgets, so a slow-but-alive stream is never cut off (D-R1). `response_events.normalize_error` consults the provider contract when the provider is known (501 is not retried for known providers; Anthropic 529 is); 408 and transient error codes (`overloaded`, `server_error`, `service_unavailable`, `temporarily_unavailable`, `internal_error`) are retryable for every provider including unknown ones; auth/quota/model-not-found are never retryable. A 429 with a usable `Retry-After` is surfaced, never silently waited: the `error` event carries `retryable: true` plus `retry_after_seconds` and the message states the wait (D-R2). Streams retry before the first chunk only, never after a chunk is yielded; media completion is never auto-retried (billed, non-idempotent, D-R3). The idempotent model-catalog fetch retries transient failures via `retry_async` per the catalog policy. Cancellation is cooperative and keeps partial results (D-R4): Chat SSE abort (frontend `AbortController`, backend task cancel), `POST /media-jobs/{job_id}/cancel` (stops after the current stage/span, keeps completed stages, job `cancelled`, Runs mirror `CANCELLED`), and `POST /knowledge/crawls/{job_id}/cancel` (stops before the next page fetch, keeps fetched pages, job `cancelled`). Both cancel endpoints are owner-only and return 409 when the job is not running.
-- `[DONE]` data: Signal that streaming completed successfully
-- Heartbeat comments (`: heartbeat <ts>`) keep the connection alive during long provider stalls
-- `suggestion` (sent at most once, before the reply streams): the route-level capability-escalation offer for this turn — `{"kind": "code"}` when `capability_decide` selected the Code path, `{"kind": "artifact"}` when it selected the artifact workspace. Chat renders it as a one-tap chip on the finalized reply ("Open in Code Agent" opens the Code tab prefilled with the user's request; "Open as artifact" reuses the message's Save-as-document action). It is an offer, never an auto-action: the reply streams normally either way, and a suggestion failure degrades to no chip without breaking the stream. Only `chat` task mode, never `reply_media` turns or clarified turns (the clarification gate returns before the stream generator runs).
+The two known install layouts put the database in different
+places:
 
-**2. Canonical `response_event` frames** (the primary protocol, built by `ResponseEventBuilder` in `response_events.py`):
+- Source / LAN: `<install>/mainfiles/history/sangam.db`
+- Frozen desktop: `<install>/SangamData/history/sangam.db`
 
-```
-event: response_event
-data: {"type": "message_start", "sequence": 0, "message_id": "…", "request_id": "…", "provider": "ollama", "model": "…"}
+Running the same install first one way, then the other, used to
+open a silent empty Sangam while the real data sat in the
+sibling folder. `backend/data_home.py` is the single resolver
+both modes share (launchers only name the home via
+`SANGAM_DATA_HOME`):
 
-event: response_event
-data: {"type": "text_delta", "sequence": 1, "message_id": "…", "content": "Hello"}
+1. **Chosen home empty, sibling populated** — the sibling
+   database is copied in with the SQLite backup API (original
+   untouched), authority in the copy is quarantined (§5.4), and
+   a plain notice is written next to the database and surfaced
+   in the app. No silent empty Sangam.
+2. **Both homes populated** — split-brain. Nothing is merged or
+   moved (merging two live histories is an owner decision); the
+   chosen home opens and a plain warning names both folders.
+3. **Database swapped or restored under a known home** — the
+   identity marker beside the database no longer matches: a
+   pre-quarantine snapshot is taken, authority is quarantined,
+   and a plain record is written. A genuine first run records
+   identity without quarantining the owner's existing data.
 
-event: response_event
-data: {"type": "message_end", "sequence": 9, "finish_reason": "stop", "usage": {…}}
-```
+A custom `DATABASE_URL` elsewhere is the operator's explicit
+choice and is left alone. `SANGAM_DATA_HOME_RECONCILE=0` disables
+adoption/quarantine (status is still reported).
 
-Every frame carries a monotonic `sequence` number plus `message_id`/`request_id` correlation IDs. Event types (`ResponseEventType`): `message_start`, `text_start`, `text_delta`, `text_end`, `reasoning_start/delta/end`, `tool_start/input_delta/end/result`, `citation`, `clarification_request`, `artifact_start/delta/end`, `usage`, `message_end`, `error`. The builder enforces lifecycle invariants (e.g. `message_start` must be first; the client controller enforces the same rule).
+### 5.4 Backup and restore format
 
-### 5.3 SSE Parsing in Frontend
+A backup is a **folder**, not a single opaque file: the database
+copy, the file stores that belong with it, and a `manifest.json`
+carrying a Sangam marker, per-file hashes, and table row counts.
+Backups are written to a work folder and renamed to their final
+name only once the manifest is complete, so a crash mid-backup
+never leaves a finished-looking folder. Verification re-opens
+the database copy, compares row counts to the manifest, and
+hash-verifies every manifest file; a hand-edited manifest cannot
+point verification outside the backup folder.
 
-The frontend parses frames with an async generator (`parseSSE()` in `shared/http.js`) that normalizes CRLF line endings, splits frames on blank lines, and yields `{ event, data }` objects. `features/chat/response_controller.js` consumes them: `response_event` payloads drive a client-side state machine (message/text/reasoning/tool/clarification/artifact lifecycle), while legacy `chat_id`/`error`/`[DONE]` frames are handled for compatibility. Text deltas are buffered and flushed via `requestAnimationFrame` (16ms batch window), so a burst of deltas produces one DOM update; smooth scrolling (`scrollToBottom(true)`, `features/chat/autoscroll.js`) reaches the bottom monotonically, while the per-token streaming path stays instant (`behavior: auto`) and a user scroll-up disengages follow until Jump-to-latest is used.
+Restore keeps **content** — chats, notes, files, the workflows
+themselves — and quarantines **authority** before the backend
+serves anything (full list in SECURITY.md): armed
+workflows/automations are switched off, tokens and paired
+devices revoked, sessions and pending approvals cleared,
+blanket approvals reset to "ask". A copied file must never
+revive live authority by itself.
 
 ---
 
-## 6. Authentication System
+## 6. Chat and provider flow
 
-### 6.1 Design
-
-Single-user, local-only authentication. No OAuth, no third-party identity providers. The first user to register creates the account (`registration_open` is true only while the `users` table is empty); subsequent visitors are prompted to sign in. Includes brute-force login lockout (sliding-window rate limit after consecutive failures) and a forgot-password / reset-token flow (single-use tokens, 30-minute expiry).
-
-### 6.2 Password Hashing
-
-```python
-def _hash_password(password: str, salt: str) -> str:
-    return hashlib.scrypt(
-        password.encode("utf-8"),
-        salt=bytes.fromhex(salt),
-        n=2**14, r=8, p=1
-    ).hex()  # 64 bytes → 128 hex chars
+```text
+composer → POST /api/... (SSE) → chat route
+        → context assembly (history, memory, knowledge, tools)
+        → provider layer (LiteLLM / httpx) → model
+        → streamed events back → visible steps + reply → saved
 ```
 
-Uses **scrypt** with N=16384, r=8, p=1 — memory-hard, resistant to GPU/ASIC attacks.
+- **Provider layer** (`backend/providers/`): one registry over
+  cloud providers and local runtimes. LiteLLM is the unified
+  client; httpx carries direct calls where a provider needs
+  them. Model discovery, key resolution, fallback chains,
+  pricing/budget telemetry and resilience (retry/backoff,
+  cooldowns) live here, so routes never talk to a provider SDK
+  directly.
+- **Keys** come from Settings → Provider API Keys (encrypted at
+  rest, SECURITY.md) or the environment. The owner pastes keys
+  into Sangam themselves; no key is needed to open Sangam or use
+  the no-AI tools, and a local model needs no key at all.
+- **Built-in commands first.** Plain commands Sangam can do
+  itself ("open calendar", arithmetic) are handled locally even
+  when a model is selected — fast, free, and honest about not
+  using the model.
+- **Context assembly** adds conversation history (with rolling
+  summaries for long chats), memory, knowledge retrieval and
+  tool definitions, within the selected model's budget. What
+  was included is inspectable; research answers must cite
+  sources or say they cannot.
+- **Streaming** returns canonical response events over SSE
+  (§4.3): activity steps, tool calls and results, then reply
+  text. A stream that yields no visible reply is classified and
+  explained, never saved as a blank answer. A reply cut at a
+  length limit says so and can be continued.
+- **One Sangam key for other tools:** the gateway exposes an
+  OpenAI-compatible surface (`/v1/models`,
+  `/v1/chat/completions`, `/v1/embeddings`) authenticated by a
+  personal API token and checked against the owner's budget, so
+  the owner's other tools can use Sangam's configured models.
 
-### 6.3 Session Tokens
-
-```python
-def _issue_token() -> str:
-    return secrets.token_urlsafe(32)  # 43 chars, cryptographically random
-
-def _hash_token(token: str) -> str:
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
-```
-
-- Token is issued to the client once (stored in `localStorage`)
-- Only the SHA-256 hash is stored in the database
-- Sessions expire after 30 days
-- CSRF protection via double-submit cookie (`sangam_csrf` cookie + `X-CSRF-Token` header) — enforced for cookie-based sessions; Bearer-token clients skip CSRF (they are not cookie-exposed)
-
-### 6.4 Auth Flow
-
-```
-┌─────────────────┐          ┌─────────────────┐          ┌──────────┐
-│                 │  GET      │                 │          │          │
-│   Frontend      │ ─────────>│   /auth/status  │ ───────> │  SQLite  │
-│                 │           │                 │          │          │
-│                 │<──────────│  registration   │<──────── │          │
-│                 │    open?  │                 │  count   │          │
-│                 │           │                 │          │          │
-│                 │  POST     │                 │          │          │
-│                 │ ─────────>│  /auth/register │ ───────> │  Create  │
-│                 │           │   or /login     │          │  user +  │
-│                 │<──────────│                 │<──────── │ session  │
-│                 │  token    │                 │  token   │          │
-│                 │           │                 │          │          │
-│                 │  GET      │                 │          │          │
-│                 │ ─────────>│  /auth/me       │ ───────> │  Verify  │
-│                 │           │                 │          │  token   │
-│                 │<──────────│  {username}     │<──────── │          │
-│                 │           │                 │          │          │
-└─────────────────┘          └─────────────────┘          └──────────┘
-```
-
-### 6.5 Design ownership
-
-Generated Design projects live on disk under `designs/<project_id>/`; ownership is recorded in the `design_projects` table (`backend/design_ownership.py`, `DesignProject` in `models.py`), not in the files. A project with a recorded owner is served only to that account: `GET /api/designs/{project_id}/{filename}` checks ownership before serving a preview, a download, or any linked asset, and the Code Agent denies a `read_file`, `list_files`, `write_file`, or `edit_file` call on another account's design before the tool runs. A project with no ownership row (or a NULL owner) is legacy and stays readable by any authenticated account, the same compatibility rule as legacy ownerless chats and uploads, so no historic file is rewritten. A legacy project is claimed by the first authenticated Code Agent write to it, or explicitly with `POST /api/designs/{project_id}/claim`; claiming never overwrites an existing owner. A real claim also writes a durable `security_audit` row (action `design.claim`, `run_id` carrying the project id) in the same commit as the owner write — the file/chat claim precedent — so no claim is silent; a no-op re-claim by the current owner and a refused claim by another account write nothing. CSS `@import`, JavaScript module imports, and dynamic asset requests are out of scope: the preview inliner leaves them untouched, so they are served, if at all, only through the same owner-checked route.
-
-### 6.6 Legacy ownership inventory
-
-Legacy ownership is inventoried, not guessed. `backend/legacy_inventory.py` opens a Sangam SQLite database read-only (SQLite `mode=ro`, SELECTs only) and counts legacy records per category as **known** (direct owner column non-NULL), **inferable** (no direct owner, but a foreign-key chain reaches an owned project or chat), or **unknown** (no owner and no inferable link, or unreferenced). Categories: `uploaded_files` (including URL-ingested placeholders with `stored_path=""` and rows whose disk file is gone), `Message.file_ids` chat attachments, `chat_generated_media` (no owner column and no timestamp column — the worst gap, attributable only via `chat_media_references` → `Message` → `Chat`), `uploads/media/` sidecars and orphan bytes, `design_projects` rows plus on-disk `designs/` directories with no row, ownerless `chats`/`messages`, `project_files`/`project_documents`/`project_saved_replies` link rows, and `provider_keys` (global keys with no owner column at all, counted only). Memories live in ChromaDB, not in this SQLite database, so they are out of scope here. The reversible migration plan is `docs/planning/LEGACY_OWNERSHIP_MIGRATION_PLAN.md`: inventory first, stop creating new ownerless rows, claim endpoints one category at a time following the Design pattern (§6.5), dry-run adoption of inferable rows with an audit record, quarantine (never delete or guess-owner) for unknown rows, and enforcement only last. No migration code, schema change, or enforcement change ships with the inventory. Phase 1 (2026-12-03, SG-0094/SG-0147) stops new ownerless rows: every URL/crawl-ingested `UploadedFile` row is now owned at creation — ingest-url and crawl set `owner_id` from the authenticated account (`knowledge_routes.py`), notebook URL ingest-on-add sets it from the caller (`notebooks_routes.py`), and project-import excerpts (files and webpages) set it from the importing project's owner (`projects_routes.py`). Unauthenticated creation is rejected by `get_current_user` before any row exists. Owner delete of a `stored_path=""` row skips the unlink (no original bytes exist); the non-empty-path safety check is unchanged. No historic row is touched; claim endpoints are Phase 2. Phase 2, first category (2026-12-03, SG-0094/SG-0147): `POST /api/files/{id}/claim` (`backend/file_ownership.py`, route in `api_routes/files_routes.py`) claims a legacy `UploadedFile` row for the signed-in account, mirroring the Design claim — a row owned by someone else returns 404 "Uploaded file not found" — indistinguishable from a missing row (stabilisation batch 7, D-STAB7-4) — and is never overwritten, a re-claim by the current owner is a 200 no-op, and the claim is recorded both on the row and as a durable `security_audit` row (action `file.claim`, run_id carrying the file id), since that is the codebase's only audit table. Claiming changes only what the existing gates key off `owner_id`: preview and the Files list (`visible_to`) admit only the claimer afterwards, and original download and delete go from available-to-no-one to available-to-the-claimer; a `stored_path=""` placeholder gains preview/list/delete but still has no original bytes to download. No enforcement change, no quarantine, no deletion, no guessed owners. Phase 2, second category (2026-12-03, SG-0094/SG-0147): `POST /api/media/{media_id}/claim` (`backend/media_ownership.py`, route in `api_routes/media_routes.py`) claims a legacy media sidecar for the signed-in account, writing `owner_id` into the sidecar JSON (`<UPLOAD_DIR>/media/<id>.json`) — the same shape as the file claim, since the sidecar is the media's ownership record and `load_media_attachment` already enforces an owner match. A sidecar owned by someone else returns 403 and is never overwritten, a re-claim by the current owner is a 200 no-op that does not rewrite the sidecar, and the claim is recorded both in the sidecar and as a durable `security_audit` row (action `media.claim`, run_id carrying the media id). After the claim the media is servable only by the claimer; there is no media list or delete route, so a claim proves servability only. A sidecar with no bytes is still claimable (serving then 404s for everyone); bytes with no sidecar and a malformed sidecar have no claimable ownership record and return 404. The sidecar write is atomic (temp file + rename), and a failed audit commit restores the original sidecar bytes. No enforcement change, no quarantine, no deletion, no guessed owners; chat-generated media and chats are later Phase 2 categories. Phase 2, third category (2026-12-03, SG-0094/SG-0147): `POST /api/chat-generated-media/{media_id}/claim` (`backend/generated_media_ownership.py`, route in `api_routes/chats_routes.py`) claims a legacy chat-generated media blob for the signed-in account. Audit first: a blob (`chat_generated_media` — binary bytes, no owner column, no timestamp) is attributable only via `chat_media_references` → `Message` → `Chat`, and one blob can be referenced by many chats after branching/forking, so the claim rule is exact — claimable only when the blob exists, has at least one referencing chat, and the caller effectively owns every referencing chat (`Chat.owner_id`, else the owning user of its project, the same ownership `Chat.visible_to` keys off). A blob referenced by another account's chat, or by chats of different owners, returns 403 and stays legacy; an unreferenced blob (no provenance — prunable only via `prune_generated_media`, never claimable) or one referenced only by an ownerless chat (claim the chat first) returns 409; a missing blob returns 404. There is no owner column to write and the blob bytes must never be altered, so the claim is recorded in a new table, `chat_generated_media_ownership` (`ChatGeneratedMediaOwnership` in `models.py`, created by `Base.metadata.create_all` on startup — the `DesignProject` precedent, no data migration), plus a durable `security_audit` row (action `generated_media.claim`, run_id carrying the media id); a re-claim by the recorded owner is a 200 no-op with no second audit row. Generated bytes serve only through `GET /chats/{chat_id}/messages/{message_id}/attachments/{attachment_id}`, gated by chat scope; the serve route also checks the ownership table before returning generated bytes, so a claimed blob serves only to its recorded owner even if a later fork/copy adds a reference from another account's chat, while an unclaimed blob serves exactly as before. No enforcement change, no quarantine, no deletion, no guessed owners; Phase 2, fourth and last category (2026-12-03, SG-0094/SG-0147): `POST /api/chats/{chat_id}/claim` (`backend/chat_ownership.py`, route in `api_routes/chats_routes.py`) claims a legacy (ownerless) chat for the signed-in account. Audit first: a chat's effective owner is `Chat.owner_id` when set, else the owning user of its project (`Project.user_id` where `Chat.project_id` is set) — the same ownership `Chat.visible_to` keys off — else None (ownerless legacy chat); messages and their attachments already inherit the chat owner for access via `visible_chat_scope` / `_chat_scope`, and the chat-generated-media claim uses the same effective-owner rule for its referencing chats. The claim rule is exact — a chat effectively owned by another account (directly, or via its project) returns 403 and is never overwritten; an ownerless chat in the claimer's own project is claimable and records the claimer as its direct owner; a chat already owned by the caller is a 200 no-op; a missing chat returns 404. The claim is recorded both on the row (`owner_id`) and as a durable `security_audit` row (action `chat.claim`, run_id carrying the chat id); a re-claim by the current owner is a 200 no-op with no second audit row. After the claim a chat with no project is listed, read and deleted only by the claimer (before the claim a legacy chat was deletable by any authenticated account); a chat-generated-media blob referenced only by the newly claimed chat becomes claimable afterwards, closing the previous category's 409 loop. No enforcement change, no quarantine, no deletion, no guessed owners; Phase 2 is complete. Phase 3 (2026-12-03, SG-0094/SG-0147): inferable auto-adoption, dry-run first, as an operator CLI only (`backend/legacy_adoption.py`) — there is no HTTP endpoint, since adoption writes ownership for other accounts and there is no admin role; the operator runs it against a copy of the database, never the live file (a path resolving to `history/sangam.db` is refused). `dry-run` opens the database read-only and reports exactly which rows would be adopted and by whom (row id, category, inferred owner, structured FK inference chain plus the same chain as a readable string), every legacy row considered and not adopted with its reason, and the inheritance counts (messages in adopted chats, attachments referencing adopted files). `adopt` is a separate explicit action requiring `--report` (the reviewed dry-run JSON) and `--confirm`, and refuses unless the recomputed adoptable set matches the report exactly. Adoption is one transaction: `security_audit` rows (action `legacy.adoption`, run_id carrying the row id) recording the pre-adoption NULL owner and the inference chain are written first, then the owner writes — `owner_id` for `uploaded_files` and `chats`, a `chat_generated_media_ownership` row for generated-media blobs, whose bytes are never altered. `rollback` restores `owner_id` to NULL for exactly the adopted rows (audit-first, action `legacy.adoption.rollback`) and skips — never blindly NULLs — any row whose owner changed since adoption. Adoption is stricter than the inventory counts: a file linked to projects of two owners and a blob whose referencing chats disagree, already have a direct owner, are ownerless, or do not exist are excluded, never adopted; messages, attachments, link rows, media sidecars and designs have no adoptable owner record and inherit or keep their Phase 2 claim path. No enforcement change, no quarantine, no deletion, no guessed owners; the next steps are Phase 4 (quarantine) and Phase 5 (enforcement). Phase 4 (2026-12-03, SG-0094/SG-0147): unknown rows quarantine, not deletion, as an operator CLI only (`backend/legacy_quarantine.py`) — there is no HTTP endpoint, since removal deletes rows other accounts can still read and there is no admin role; the operator runs it against a copy of the database, never the live file (a path resolving to `history/sangam.db` is refused). `review` opens the database read-only and lists exactly the inventory-unknown rows (uploaded files with no link to an owned project, chats with no project or an ownerless project, messages of unknown chats, unreferenced or ownerless-referenced generated-media blobs, ownerless media sidecars and bytes with no sidecar, ownerless design rows and disk dirs with no row) with category, label, `created_at` and `review_at` (`created_at` + the operator-set retention period, `--retention-days` required, no default) and eligibility; known and inferable rows never appear, including multi-owner files/blobs (inventory-inferable), and a blob with a `chat_generated_media_ownership` row is never listed (it has a recorded owner). Quarantine means listed in the report: listed rows stay legacy-readable, are not hidden, not deleted, and keep their (absent) owner; there is no quarantine column and no schema change. `remove` is a separate explicit per-row action requiring `--report`, `--category`, `--row-id`, `--retention-days` equal to the report's, and `--confirm`, and refuses unless the row is still listed and eligible in the reviewed report and on recompute; it runs as one transaction with a `security_audit` row (action `legacy.quarantine.remove`, pre-removal state) written first. Removable: `uploaded_files` (row, plus disk bytes only inside the review's `--uploads-dir`), `chats` (row plus its own messages; blobs survive as rows), ownerless media sidecars with a timestamp (sidecar plus same-stem bytes), and listed timestamp-less media_disk items (bytes with no sidecar, malformed sidecars, sidecars with no created_at field) once the operator sets a review date for them (operator-set review-date split, 2026-12-04, SG-0094/SG-0147: new set-review-date / clear-review-date operator subcommands record an effective created_at in an operator-side JSON dates file passed as --review-dates; the review then applies the normal retention clock and marks the item created_at_source "operator"; setting writes a security_audit row, action legacy.quarantine.set_review_date, before the dates file is written, and refuses a row that already has a clock, a future date, or a category outside the covered set (media_disk, uploads_disk, orphan design_projects); removal follows the existing discipline, refusing when the reviewed report applied dates but no --review-dates was given, or the reviewed operator date differs from the fresh recompute's). Plain uploads listing gap (2026-12-04, SG-0094/SG-0147): top-level `uploads/` files with no `uploaded_files` row are now listed as `uploads_disk` (row id the file's uploads-relative filename; a file matching any row's `stored_path` is that row's bytes and is never listed; subdirectories never enumerated, symlinks follow the `media_disk` pattern) in the inventory (unknown provenance, known/inferable always 0) and the review, and removable through the same operator-set review-date clock and remove discipline (disk file only, audit-first), and ownerless `design_projects` rows with a `created_at` clock (row plus its `designs/<project_id>/` directory under the review's `--designs-dir`, removed with `shutil.rmtree` after the commit; a row whose directory is already missing still succeeds with `disk_removed` True and the path reported — the missing-bytes precedent). Removing a file also deletes the `NotebookSource` rows backed by it (`kind="file"` via `ref`, `kind="url"` via `file_id`) and removing a chat deletes its `kind="chat"` sources — all accounts, in the same transaction (the operator CLI has no signed-in user to scope to, asymmetric with `DELETE /api/chats/{id}` which keeps other accounts' sources), reported as `notebook_sources_removed`; `ProjectWebpage` links on a deleted source cascade away. Never removable by this action: `messages` (with their parent chat), `chat_generated_media` blobs (prunable only via `prune_generated_media`; no timestamp, so they can never age out), disk directories with no `design_projects` row (no timestamp and no row to delete, so they are listed but never eligible without an operator-set review date — no clock is invented for them; see below), and anything else with no timestamp (chat_generated_media blobs stay prune-only; a timestamp-less media_disk item becomes removable only through an operator-set review date, above). Link rows are counted, not listed; provider keys are out of scope. No enforcement change, no auto-delete, no guessed owners; the next step is Phase 5 (enforcement). Phase 5 (2026-12-03, SG-0094/SG-0147), the last phase: the split gates are tightened with the legacy-allowance preserved for any row never claimed or adopted. Legacy original download/delete were already owner-only (`GET /files/{id}/download` and `DELETE /files/{id}` require `owner_id == user.id`; no other route serves `UploadedFile` original bytes), so no code change there — two-account tests lock in that legacy originals stay 404 for everyone while list/preview stay open. `GET /system/backup` is removed: it exported the whole DB + `uploads/` to any authenticated user, admin-only is unimplementable (no admin role), and an owner-scoped export is not feasible in a narrow slice; backup is the operator CLI (`python -m cli backup`), restore was already CLI-only. `load_media_attachment` and `media_file_response` now default to `require_owner=True`, so the unscoped `GET /media/{id}` no longer serves legacy sidecars to any account that knows an id; the legacy-allowance lives only in explicit `require_owner=False` opt-ins at already-scoped sites (the chat attachment route, `resolve_media_json` / `media_content_parts`, a media job's own audio transcription), and message media renders through the chat attachment route so legacy images/audio in old messages keep rendering. No rows deleted, quarantined or re-owned; claimed/adopted rows keep their Phase 2/3 access; the requirements stay Partially implemented — residual splits remain (legacy chat delete by any account, RAG retrieval of legacy chunks, exports dropping owner fields, `provider_keys`, single-owner legacy decision). Phase 1 follow-up (2026-12-03, SG-0094/SG-0147): owner delete of a URL-ingested file now also deletes the deleter's own `kind="url"` `NotebookSource` rows backed by that file (`NotebookSource.file_id == file_id`), in the same commit as the file delete and only after chunk/unlink cleanup succeeds — the URL source's whole retrievable content was the ingested document, so the row is deleted rather than left with `file_id` cleared; `ProjectWebpage` links on the deleted sources cascade away. Crawl rows are never referenced by `NotebookSource.file_id`, and a `kind="file"` source was already detached by the existing delete. RAG legacy-chunks split (2026-12-04, SG-0094/SG-0147): the last Phase 5 residual leg besides exports/`provider_keys`/single-owner-legacy — all four RAG call sites now select files through the shared RAG-only rule in `backend/rag_visibility.py` (owner, or ownerless-and-linked via the caller's project or a chat visible to them; `deletion_pending` excluded; filter before the global-sweep limit), so an unlinked legacy file returns no chunks to any account while staying listable/previewable, and the chat-stream and notebook extracted-text fallbacks close with the selection. The owner-only RAG variant was explicitly not adopted (it would cut RAG for legacy files legitimately used via the caller's own project/chat); keeping owner-or-linked is the decided final RAG rule (single-owner-legacy decision, 2026-12-04, migration plan §5). Dangling-links split (2026-12-04, SG-0094/SG-0147): deleting a file now also strips its id from every message's `file_ids` on both delete paths (owner delete and quarantine remove, all accounts, same transaction/commit, reported as `messages_updated` on the CLI) — the id is a pointer to the deleter's file, not the other account's content, so the HTTP deleter-only `NotebookSource` precedent does not apply; `ProjectFile` rows need no code change (their `ON DELETE CASCADE` FKs already remove every account's links on both paths, locked in by test); pre-existing dangling ids are not migrated and still degrade gracefully (404 preview). Quarantine designs-removal split (2026-12-04, SG-0094/SG-0147): an eligible ownerless `design_projects` row is now removable by the operator CLI (`remove_row()` `design_projects` branch, remove CLI `--designs-dir` mirroring `--uploads-dir`); the row is deleted in the audit-first transaction and its `designs/<project_id>/` directory is removed with `shutil.rmtree` after the commit, only when it resolves inside the review's designs directory, is a real directory, and the id matches the design id pattern; a row whose directory is already missing still succeeds (`disk_removed` True, path reported — the missing-bytes precedent); orphan disk dirs stay listed but never eligible without an operator-set review date (no clock invented for them — see the orphan-design-dirs sentence below); no `NotebookSource`/`Message`/`ProjectFile` cleanup applies, since no reference to a design project exists anywhere; owned rows are never removable by this path. Stale file pointers split (2026-12-04, SG-0094/SG-0147): deleting a file now also clears its id from every crawl page's `file_id` on both delete paths (owner delete and quarantine remove, same transaction/commit, reported as `crawl_pages_cleared` on the CLI, table-existence-guarded on both paths) — the page row is kept as crawl history and `""` is the table's existing "no indexed document" sentinel; the audit also found the crawl tables are never created on a fresh database (the `crawl_job` import lived only inside the two crawl endpoints, so `create_all` never saw the models — fixed by moving the import to the top of `knowledge_routes.py`, probe-verified). Workflow-JSON `file_ids` and the `NotebookNote` / `NotebookInsight` / `NotebookTransform` stale pointers are deliberately left (display-only provenance, or already filtered by `rag_visible_file_ids`), each locked in by test; pre-existing dangling pointers are not migrated. Orphan design dirs split (2026-12-04, SG-0094/SG-0147): a disk directory with no `design_projects` row now takes an operator-set review date (category `design_projects`, same dates-file format version 1 — no new category; the row leg never consults an operator date, so a record timestamp always wins) and removes through a row-less `rmtree` branch in `remove_row` (audit-only transaction, `shutil.rmtree` after the commit, no DB delete — the audit row is the record); a row appearing between set-date and removal ends the orphan leg (a claim unlists the id; an ownerless row flips it to the row leg on re-review). The same batch fixes a row-leg symlink hole found by probe: the symlink check ran on the resolved target and could never fire, so a symlinked row dir deleted its target's tree — the check now runs on the unresolved `designs/<id>` path, shared by both legs. Chroma orphan chunks split (2026-12-04, SG-0094/SG-0147): the HTTP owner delete already removes a file's chunks from the `document_chunks` collection inline and fails closed with 503 `file_cleanup_pending` when the store is down (the file stays `deletion_pending`, hence invisible to retrieval, and the delete is retryable); the quarantine operator CLI cannot reach Chroma (stdlib-only), so its removal result reports `chunks_removed: False` and names the operator sweep `scripts/prune_orphan_chunks.py`, which deletes only chunks whose `file_id` matches no `uploaded_files` row (dry run without `--confirm`, each candidate re-checked before deleting) and also removes pre-existing orphans. Retrieval needs no change: every retrieval call selects `file_ids` by SQL first through `rag_visibility.py`, so an orphan chunk can never reach a user.
-
-### 6.7 Browser-run safety boundaries
-
-The browser agent (`backend/browser_agent.py`, driver `backend/browser_driver.mjs`, route `POST /api/security/runs/{run_id}/browser` plus the review/cancel/live/download/judge routes in §13.2) is the only browser surface. Its safety boundaries, decided before any browser-automation capability is built, are:
-
-- **Run gates first.** A run must be `executed`, and each mode needs its own approval flag on the run (`browser_automation_approved` / `browser_security_approved`); the two modes are never merged. Scope is re-checked at browser time and the run is owner-checked (404 for another account). The driver is synchronous, subprocess Node, 120 s timeout, at most 50 actions, and only `navigate` / `click` / `type` / `submit` / `extract` / `screenshot`; the route runs it via `asyncio.to_thread` so the event loop is not blocked while it runs. Pause/resume (stop-after-current-action holding state, resume in the same profile) and cancel are covered below.
-- **Form review + per-action confirmation (SG-0650/SG-0657, implemented 2026-12-05).** A consequential action is a `submit` (`{selector, purpose}` — `form` / `purchase` / `message`, the driver executes it as a click on the selector plus the scope re-check) or a `click` whose selector matches a pinned pattern list (`type=submit`, `submit`, `checkout`, `place-order`, `buy-now`, `purchase`, `pay-now`, `send-message`, `send`, … — purpose inferred; a consequential control whose selector matches none of the patterns is not gated, and its selector is still in the `browser.<mode>` audit row). Before submitting, the caller reviews the fill plan via `POST /api/security/runs/{run_id}/browser/review` (same gates as the browser POST, executes nothing): filled values are shown, password-field values are redacted, and the response carries a `review_id` + `plan_hash` binding the review to that exact submission plan (any change to a filled value or the submit needs a new review). The browser POST requires the matching, unexpired (15 min) review for a consequential list, else 403 before anything runs; only the hash is stored (in-process, never a filled value). A confirmed execution writes a `browser.submit_confirmed` audit row (purpose + selector, never values); the review writes `browser.form_reviewed`. `extract` accepts an optional `fields` schema (1–20 `{name: selector}`) and returns structured records (`fields` + `missing`, per-field 2000-char cap); schemaless `extract` still returns page/element text.
-- **Downloads (SG-0652, implemented 2026-12-03; download UI added 2026-12-06, D-BR2-3).** Downloads inherit the run gates plus a per-URL allowlist check enforced by the route (`POST /api/security/runs/{run_id}/browser` validates every navigate and download URL with `validate_download_url()` — http/https only, no credentials in the URL, host on the allowlist — before anything runs; the first failure rejects the whole request with 403). The `download` action shape is validated by `browser_agent.validate_actions` but is never forwarded to the driver: the route fetches server-side via `security_guardrails.fetch_download()` into `<profile_root>/<run.id>/downloads/` (25 MB per-file cap from `MAX_UPLOAD_SIZE_MB`, Content-Length pre-check plus streamed cap, extension/MIME allowlist — pdf/txt/csv/json/md/xml/images/audio only, no executables, scripts, markup or archives — and a magic sniff that rejects HTML/script/executable/archive bytes whatever the extension claims; the run owner is always known, so there is no legacy-open rule). Saved files are listed (`GET /security/runs/{run_id}/downloads`) and served (`GET /security/runs/{run_id}/downloads/{filename}`) owner-checked only (404 for another account), as `octet-stream` with `no-store` + `nosniff`; saves and rejections are audited as `browser.download_saved` / `browser.download_rejected` (URL + reason only, ≤200 chars). Scope is port-aware since 2026-12-05 (D-BR-7): a bare host pattern admits only the scheme default port (443 https / 80 http), a pinned `host:port` pattern only its port, in Python `check_scope` and driver `isUrlInScope` alike. The driver itself still cannot download — only explicit `download` actions are fetched, server-side; the download UI (per-run Downloads on the Security page runs list — the durable home — plus a Downloads toggle on the Runs-centre live browser row, both reading the list endpoint with same-origin links to the serve endpoint) was added 2026-12-06. A 2026-12-05 real-driver experiment (local test server only: a click on a `Content-Disposition: attachment` PDF link) found the clicked file lands nowhere in the run profile — the driver takes no download action, so Chromium's temp download is discarded when the context closes and the profile keeps no copy.
-- **Live view (SG-0654, implemented 2026-12-03, snapshot slice; per-action progress added 2026-12-05).** The driver writes `browser.progress.json` into the run profile after each action (current action/URL + completed/total — never typed text, extracted text, or field values), so there IS a per-action progress signal to expose now. The live slice is: an in-process registry in `browser_agent.py` (`set/get/clear_browser_live`, thread-safe dict keyed by run id) holding mode + started_at while the driver runs, set before `run_browser_actions` and cleared in a `finally` block; `GET /api/security/runs/{run_id}/browser/live` (owner-checked only) returning the in-flight flag + mode + started_at, the whitelisted `progress` object while a run is in flight (omitted when the file is missing/corrupt, never a 500; never surfaced for a finished run), plus the `*.png` screenshots on disk under `<profile_root>/<run.id>/screenshots/` (filename + size + mtime + same-origin serve URL, oldest first, latest = newest by mtime); and `GET /api/security/runs/{run_id}/browser/screenshots/{filename}` serving one PNG to the run owner only as `image/png` with `no-store` + `nosniff` (.png only, bare name, resolved-under-dir, real file, not a symlink). Live payloads never carry extracted or typed text, results, or server paths. `GET /api/runs/live?active_only=true` includes a terminal security run while its run id is in the registry and enriches that record with `browser_running` / `browser_mode` / `browser_started_at` / `browser_latest_screenshot` / `browser_progress`; a paused run is included the same way (2026-12-06, D-BR2-4) and enriched with `browser_paused` / `browser_paused_remaining` / `browser_mode` from the paused session. The Runs centre shows a "Live — browser running (mode)" badge, a "Step N/M: action" line, and the latest screenshot image, refreshed by its existing 5 s poll. Limits: the registry is in-process only (does not survive a restart or span workers — making it durable via a disk marker was rejected: a stale marker after a crash would report a dead run as live forever, while the in-process flag correctly auto-clears on restart; the on-disk screenshots are the durable part); no live view exists before approval and there is no frontend trigger for the browser POST (a trigger without an action-composer UI cannot start a meaningful run, so it needs a product decision, not a button); a security run is already terminal SUCCEEDED before browsing, so the live flag is the only in-flight signal.
-- **Intervention (SG-0655, implemented 2026-12-03, cancel slice; pause/resume added 2026-12-06, D-BR2-4).** Cancel means stop after the current action, keep partial results, status `cancelled`, and cannot resume — that was the whole story until pause/resume landed: pause is the same stop-after-current-action boundary but HOLDING state. `POST /api/security/runs/{run_id}/browser/pause` (owner-checked only) returns 200 `{pause_requested: true}` while a browser run is in flight (idempotent) and 409 when none is in flight; it sets an in-process pause flag plus an on-disk `pause.requested` marker the driver polls at the top of each action iteration (cancel is checked first, so cancel wins when both are set). The route stores the remaining validated actions in an in-process paused session (same durability limit as the live/cancel registries — lost on restart; the durable record is the `browser.paused` audit row), returns `paused: true` + the remaining count, and SKIPS profile cleanup so resume continues in the same profile dir (cookies/storage survive). `POST /api/security/runs/{run_id}/browser/resume` (409 when no paused session) runs the remaining actions in the same profile; optional body `actions` are validated and APPENDED after the remaining plan — the bounded interactive steering at a pause boundary (full live mid-run action injection is out of scope: steering happens only at a pause boundary, never mid-action, and the current action always finishes first). A combined resumed list with a consequential action needs a matching `review_id` for that combined list (D-BR-2). A pause during the download phase stops the fetch loop and holds the unfetched downloads; `{"abandon": true}` drops the session, runs cleanup, and writes `browser.pause_abandoned`. A fresh browser POST supersedes a paused session (audited as `browser.pause_abandoned`). No new DB column: paused is transient and a column would go stale on restart; paused state is surfaced via `GET .../browser/live` (`browser_paused` + `browser_paused_remaining`) and `GET /api/runs/live` enrichment (paused records are included under `active_only=true` like live ones). The Runs centre shows a Pause button next to Cancel while a browser run is in flight, and a "Paused — N actions left" line with Resume + Abandon while paused. `POST /api/security/runs/{run_id}/browser/cancel` (owner-checked only: another account 404, unauthenticated 401) returns 200 `{cancelled_requested: true}` while a browser run is in flight (idempotent on repeat) and 409 when none is in flight (finished runs and pending runs). Download-only requests set the live flag too (2026-12-05), so they are cancellable while their fetches run. It sets an in-process cancel flag in `browser_agent.py` (same lock pattern as the live registry) and creates an on-disk marker `<profile_root>/<run.id>/cancel.requested`; the driver polls the marker at the top of each action iteration, breaks, appends a cancelled marker result, and falls through the existing `finally` + single `console.log`, so partial results and screenshots already on disk survive. No kill path, no signal handling — killing the driver would lose in-memory results and risk an orphaned Chromium / locked profile. The route checks the flag between download fetches (so a cancel during the download phase stops later downloads; already-saved files stay saved) and before the driver starts (pre-start cancel skips the driver), and reads it synchronously the moment the driver returns, with no `await` before the `finally` clears the live entry — so a cancel that arrives after the driver has returned is a 409, not a cancelled response for a completed run. The current action still finishes (up to its 30 s navigate / 15 s other timeout) before the break takes effect. The run itself is never cancelled: `run.status` is unchanged, no `mirror_runstore` call — durable cancelled state is the `browser.cancel_requested` / `browser.cancelled` audit rows plus the response's `cancelled: true` plus `SecurityRun.browser_cancelled` (added 2026-12-05, D-BR-6; model column + `_add_missing_columns` ALTER, exposed in the run list/detail), so the state is queryable from the run record itself. `GET /api/security/runs/{run_id}/browser/live` exposes `cancel_requested` (and `pause_requested`) while a run is in flight, `GET /api/runs/live` enriches the record with `browser_cancel_requested`, and the Runs centre shows a Cancel button next to the Live badge (only for a server record with a run in flight; it disables to "Cancelling…" once requested and disappears with the row on the next 5 s poll, with focus restored). Steering is a separate approved action list, never the unauthenticated agent-runtime `_STEERING` dict (`agent_runtime_routes.py` has no `get_current_user` / owner check — it must not be reused). Limits: the flag and the live registry are in-process only (do not survive a restart or span workers).
-- **Login / CAPTCHA / access detection (SG-0656, detection only).** `detect_access_barrier()` in `browser_agent.py` is a pure function over the existing driver output: it spots a login redirect (URL path/query tokens `login` / `signin` / `sign-in` / `auth` / `captcha` / `challenge`), a login title, a sign-in phrase together with a password prompt in extracted text, CAPTCHA markers (`recaptcha` / `hcaptcha` / `captcha`, "verify you are human"), access-denied markers, or HTTP 401/403 — since 2026-12-05 from the navigate response status directly, as well as in a driver error string. A lone "login" / "account" word in ordinary prose does not fire, and timeout / mechanical failures are errors, never barriers. The driver also stops early between actions (D-BR-8): after each navigate/click it checks the live URL + title with the same signal classes (`detectBarrierSignal` in the driver) and stops with a `barrier` marker result, so no further action runs after a barrier; text markers are still detected only at end of run (the Python detector covers them). On a barrier the route adds a `browser.barrier_detected` audit row (kind + URL only) and returns `{"barrier": {...}, "stopped": true}`; the run status is unchanged, there is no auto-retry, no bypass, no login attempt, and no credential storage. Evidence is a matched signal phrase, a page title, or a URL only (≤200 chars) — typed text, password-field values, and full page text are never echoed. Hard prohibitions: no CAPTCHA/WAF bypass tooling, no automated login, no agent-invented credentials, no retry past a barrier; the only response to a barrier is detect + stop + hand off to the user. The handoff UI (2026-12-06, D-BR2-5) is the Security page per-run "Access barrier" block, fed by `GET /security/runs/{run_id}/browser/barrier` — the latest `browser.barrier_detected` audit row as structured `{kind, url, detected_at}` (stored in the row's `poc_reference` as JSON; older rows fall back to parsing the human summary) — showing the barrier type + the blocked URL + what the user can do next: provide credentials through the review flow (a new browser run with a reviewed action list; credentials are never auto-filled, never typed past a barrier) or abandon the run (already terminal; nothing further runs). The barrier record is durable via the audit row, so the handoff survives a restart. Remaining gap: the password-field values in a form review are redacted by the review endpoint instead of a `validate_actions` guard.
-- **Continuous scope enforcement + profile cleanup (SG-0659/SG-0653, implemented 2026-12-05).** Scope is enforced twice: the driver receives the run allowlist (`allowedPatterns`; an empty allowlist denies everything), re-checks the live URL after every navigate, click and submit via `isUrlInScope` (mirrors Python `check_scope`: exact host or `*.example.com` subdomains only, never the apex; port-aware since 2026-12-05 — a bare host pattern admits only the scheme default port, a pinned `host:port` pattern only its port), and stops the run with an out-of-scope result; the Python side re-validates every result URL (`check_result_urls_in_scope`, catching mid-run redirects the pre-run check never saw), merges the driver and Python flags, writes a `browser.out_of_scope` audit row, and returns `stopped: true` plus `out_of_scope` / `out_of_scope_urls`. The route calls `cleanup_browser_profile(profile_dir)` after the audit commit (failure logged, never breaks the response): browser state (cookies, storage, caches) is removed while `screenshots/` and `downloads/` are kept; a missing profile is a no-op. Real-driver containment was verified 2026-12-05 (SG-0658, local test server only, 23/23 probes in `~/workspace/browser-driver-verify/run_real_driver_probes.mjs`): pages cannot `fetch()` a `file://` URL (including host credentials), storage set in one run's profile is invisible in another's, and out-of-scope network is stopped by the driver. Recorded boundary: the driver launches Chromium with `--no-sandbox` unconditionally, because the Chromium process sandbox cannot be enabled in this environment at all — as root Chromium refuses to run with it on, and as a non-root user the sandboxed browser process crashes on launch (SIGTRAP, this VM lacks the kernel support the sandbox needs; probed 2026-12-05 with `chromiumSandbox: true`). The sandbox is therefore a deployment-environment property, not a driver toggle: on a host where the agent runs non-root on a sandbox-capable kernel, the flag should be dropped. SG-0648 is Implemented (2026-12-06, D-BR2-1): the probes were re-run and extended (29/29 — cookie separation across profiles added to the storage/file/scope probes, `test-results/br2-real-driver.log`), the stale "no playwright-core" decision text corrected, and the sandbox limitation named explicitly in the row's decision text rather than claimed.
-
-### 6.8 Secret and PII redaction (2026-12-05, SG-0148/SG-0365/SG-0543/SG-0582)
-
-One redaction vocabulary lives in `backend/response_events.py` (`redact_secrets`, `redact_pii`, `redact_secrets_and_pii`) and is mirrored in `backend/contracts.py` (`_SECRET_PATTERNS`); a drift test pins the two pattern sets to parity. Since the 2026-12-06 stabilisation batch 3 (D-STAB3-1/D-STAB3-2) the `response_events` set is the CANONICAL one: `llm.sanitize_error` (used by the eval/compare/chat-stream routes, `[:500]` cap preserved at each call site) and the opt-in `hooks.redact_sensitive_hook` both delegate to `redact_secrets` instead of keeping private pattern lists — the old `sanitize_error` list missed GitHub/AWS/Slack/Hugging Face/GitLab tokens, JWTs and private keys (and its Bearer pattern never matched: a raw string with a doubled backslash), and the old hook list covered only 4 shapes. The old generic 40+-char catch-alls are dropped, not narrowed: a bare long base64/hex run is not attributable to a credential, and redacting it destroyed diagnostic value — git SHAs, SHA-256 and content hashes now survive redaction, pinned by test. `memory/defense.py` mirrors the full canonical coverage as named `block` entries (it keeps its own list because it needs `(name, severity)` metadata and block-vs-redact semantics) and now masks block matches in `redacted_text`, so a scan report cannot itself leak the secret. `contracts` keeps its own parity-guarded list deliberately — its marker contract differs (`[REDACTED]`, `Bearer ` prefix preserved) for the public error envelope. `cassette.py`'s `_SECRET_BODY_KEYS` is separate by purpose: it matches JSON key *names* in recorded cassettes, not secret values. Patterns cover GitHub/AWS/Slack/Hugging Face/GitLab tokens, generic `api_key`/`secret`/`password`/`token`/`client_secret` assignments (key name preserved, value replaced), private-key blocks and JWT-shaped tokens; PII covers e-mail, phone, SSN-like and card-like (15–16 digits only, so 13-digit millisecond timestamps are not redacted) numbers and IPv4. Redaction is applied at the logging boundary, not at call sites: `backend/log_redaction.py` provides a stdlib `RedactingFilter` (redacts `record.msg`/`record.args`, including nested values) installed once on the root logger and a loguru patcher, both wired in `main.py` — so all ~170 backend `logger.*` calls are covered instead of the two call sites `redact_secrets` originally had. Skill execution results/errors and script stdout/stderr are redacted before return (`skills/executor.py`, `skills_v2_routes.py`). Boundaries, recorded: free-form names are not pattern-matchable and are NOT claimed redacted; formatted exception tracebacks are produced after log filtering, so the redaction boundary for tracebacks is `normalize_error`; provider-key values are never logged (names-only presence checks).
-### 6.9 Ownership checks: which layer to use (2026-12-07, D-OPT9-6)
-
-Ownership is checked in three places because three different questions are being answered — they are layers, not competing implementations of one check, and unifying them was deliberately rejected (P2-5). A new route author picks by question: (1) **Row claim / row visibility** — the per-domain ownership modules (`backend/chat_ownership.py`, `file_ownership.py`, `design_ownership.py`, `generated_media_ownership.py`, `media_ownership.py`, plus `legacy_adoption.py` / `legacy_inventory.py` / `legacy_quarantine.py` for the operator CLIs). Each domain keeps its own claim flow because each domain's legacy shape differs (project-linked vs standalone, blobs with no owner column, sidecar JSON, on-disk design dirs); the claim rule is always row + durable `security_audit` row in one commit, never overwriting an existing owner. (2) **Visibility inside a query** — the SQL scope helpers (`api_routes/common.py::visible_chat_scope`, `Chat.visible_to` / `UploadedFile.visible_to` in `models.py`). These are the query-time projection of (1)'s visibility rule, not a second check — a route that lists or reads rows filters with them; a route that changes ownership calls (1). (3) **Agent tool-call permission** — `backend/permission_policy.py` (`RiskPolicy`, `PERMISSION_MATRIX`: blacklist > whitelist > tool default). This never decides row ownership; it decides whether an agent may run a (possibly destructive) tool call, and is imported only by `permissions_routes.py`, `code_agent.py` and `hooks.py`. No wrong-owner hole was found by the auth scan, and no facade module is provided — a facade nobody calls would be a fourth way, not a unification. See §6.5–§6.6 for the claim and legacy rules themselves.
----
-
-## 7. Provider & Model System
-
-### 7.1 Supported Providers
-
-| Provider | ID | Cloud/Local | Key Required | LiteLLM Prefix |
-|----------|-----|-------------|--------------|-----------------|
-| Anthropic | `anthropic` | Cloud | Yes | `anthropic/` |
-| OpenAI | `openai` | Cloud | Yes | `openai/` |
-| NVIDIA NIM | `nvidia` | Cloud | Yes | `nvidia_nim/` |
-| Together AI | `together` | Cloud | Yes | `together_ai/` |
-| Groq | `groq` | Cloud | Yes | (none) |
-| OpenRouter | `openrouter` | Cloud | Yes | (none) |
-| DeepSeek | `deepseek` | Cloud | Yes | `deepseek/` |
-| Mistral | `mistral` | Cloud | Yes | (none) |
-| Gemini | `gemini` | Cloud | Yes | `gemini/` |
-| Ollama | `ollama` | Local | No | `ollama/` |
-| Smart gateway | `gateway` | Local proxy | Optional | OpenAI-compatible base URL |
-
-### 7.2 Model Discovery — Two-Tier System
-
-**Tier 1: Live API Fetch** (`fetch_models_from_provider` in `providers/model_discovery.py`)
-
-For each provider with a linked API key, the backend queries the provider's actual model listing endpoint:
-
-| Provider | API Endpoint | Auth Method |
-|----------|-------------|-------------|
-| OpenAI | `GET /v1/models` | Bearer token |
-| Anthropic | `GET /v1/models` | x-api-key header |
-| Gemini | `GET /v1beta/models` | Query param (`key=`) |
-| NVIDIA NIM | `GET /v1/models` | Bearer token |
-| Together/Groq/OpenRouter | `GET /v1/models` | Bearer token |
-| DeepSeek/Mistral | `GET /v1/models` | Bearer token |
-
-Models are filtered to remove non-chat ones (embedding, vision, dall-e, whisper, moderation, rerank, etc.) using keyword matching against `_NON_CHAT_MARKERS`.
-
-**Tier 2: Curated Fallback** (`CURATED_MODELS`)
-
-If live fetch fails (offline, bad key), curated defaults are shown so the provider isn't invisible:
-
-```python
-CURATED_MODELS = {
-    "claude-sonnet-4":   ModelInfo(id="claude-sonnet-4", …, litellm_id="anthropic/claude-sonnet-4"),
-    "gpt-4o":            ModelInfo(id="gpt-4o", …, litellm_id="openai/gpt-4o"),
-    "nim-llama-3-3-70b": ModelInfo(id="nim-llama-3-3-70b", …, litellm_id="nvidia_nim/meta/llama-3.3-70b-instruct"),
-    # ... (full list in providers/compat.py)
-}
-```
-
-### 7.3 Ollama Integration
-
-Ollama gets special treatment:
-
-```python
-async def list_ollama_models():
-    # 1. Query local Ollama server: GET /api/tags
-    # 2. If unreachable, try to auto-start `ollama serve` in background
-    # 3. Query again after a delay
-    # 4. Return real pulled models only
-```
-
-The `_try_start_ollama()` function in `providers/ollama.py` **actually spawns** a detached `ollama serve` process (located via `shutil.which("ollama")`) when the server is unreachable and the binary is installed. It runs at most once per backend process; the child handle is tracked globally and terminated by `_cleanup_ollama()` on application shutdown (see the `main.py` lifespan). If Ollama is not installed, discovery simply returns no local models — you can still run `ollama serve` manually if you prefer.
-
-### 7.4 Model Resolution
-
-Model IDs flow through the system in this format:
-
-- **Ollama models:** `ollama:llama3.2` (accepted input) → resolved to `ollama::llama3.2` with `litellm_id="ollama/llama3.2"`
-- **Dynamic cloud models:** `openai::openai/gpt-4o` → `::` separator between provider_id and litellm_id (this is the format `/api/models` returns)
-- **Curated models:** `::`-prefixed IDs matched against `CURATED_MODELS` by litellm_id
-
-The `_resolve_model()` function in `llm.py` handles all three formats; unknown IDs make `/api/chat/stream` fail fast with a 400 `Unknown model`.
-
-### 7.5 Provider Key Management
-
-Users can link API keys entirely from the Settings UI — no `.env` editing required. Keys are **per-account** (2026-12-04, SG-0094/SG-0147): the `provider_keys` table has a nullable `user_id` FK to `users.id` and a composite PK `(provider_id, user_id)`, so each account holds at most one key per provider. Resolution for a user is their own DB key first, then the operator env key as an explicit fallback, then no key. Rows with `user_id = NULL` are legacy (pre-scoping, unattributed — provenance does not exist and must not be guessed): they are **never resolved**, are listed as legacy presence only with no masked fragment, are deletable by any authenticated account, and are replaced by an owned row when an account re-enters the key (re-entry, not silent re-assignment; there is no claim flow for legacy keys). Key set/delete writes a `security_audit` row (`provider_key.set` / `provider_key.delete`, no key material).
-
-- **PUT** `/api/settings/providers/{id}/key` — Save a new key for the signed-in account (stored in SQLite `provider_keys` table, encrypted with Fernet)
-- **DELETE** `/api/settings/providers/{id}/key` — Remove the signed-in account's key, or a legacy (ownerless) key
-- **GET** `/api/settings/providers` — List all providers with masked key status for the signed-in account (legacy rows show `legacy: true` with no masked fragment)
-
-The `resolve_api_key()` function checks the caller's own database key first (Fernet-encrypted `provider_keys` table), then falls back to `.env` values:
-
-```python
-async def resolve_api_key(provider_id: str, db: AsyncSession, user_id: str | None = None) -> str | None:
-    db_keys = await get_db_keys(db, user_id=user_id)
-    if provider_id in db_keys:
-        return db_keys[provider_id]
-    return get_static_env_key(provider_id)
-```
-
-With no user context at all (background work with no account in scope), `get_db_keys` returns `{}` and only the env fallback applies — never another account's key and never a legacy row. On request paths the resolver falls back to the `tool_owner_id` context variable `bind_tool_owner` sets, so call sites that do not thread the user explicitly still resolve as the requesting account. The OAuth callback stores the user id from the verified state token on the `oauth:<name>` row, and the gateway status/config routes resolve through the same user-scoped resolver.
+Provider behaviour is only as proven as its last live run: legs
+that need real keys or a real local model are marked unproven
+until exercised (§12), never claimed from fixtures.
 
 ---
 
-## 8. Chat Streaming
+## 7. Agent and tool flow
 
-### 8.1 Route Handler (`POST /api/chat/stream`)
+"Tell Sangam anything and it does it inside Sangam — visibly,
+with undo." The agent loop (`backend/agent_runtime/`) plans,
+calls tools (`backend/tools/` plus owner-approved external tool
+servers), shows each step, and records what it did so actions
+can be undone where the tool supports it.
 
-The request body (`ChatStreamRequest`) includes:
+Every tool call passes the same gate, in this order:
 
-```json
-{
-    "chat_id": null,         // null = create new chat
-    "model": "openai::openai/gpt-4o",
-    "messages": [{"role": "user", "content": "Hello"}],
-    "file_ids": [],
-    "temperature": 0.7,
-    "max_tokens": 1024,
-    "regenerate": false,
-    "web_search": false,
-    "reasoning_effort": "medium"
-}
-```
+1. **Blacklist** (`permission_policy.py`) — destructive targets
+   (filesystem roots, home directory, credential files, …) are
+   **denied outright**, with the rule that fired and a recovery
+   hint. A denial beats every approval policy, including
+   `automatic`: automatic may skip *asking*, never a *denial*.
+2. **Effect classification** (`effect_kernel.py`) — the call is
+   classified by what it does. **Delete, publish, spend and
+   send are the never-Always floor**: blanket `allow_always` /
+   `automatic` policies can never cover them, on any surface —
+   agent loop, chat, workflows, automations, restore, undo,
+   resume or replay. Unknown or unreadable effects fail closed
+   (ask). Dynamic tools (external tool servers, connectors) are
+   judged by the effect their name and arguments declare.
+3. **Approval** — a floor action needs the owner's explicit
+   approval for *that exact effect*: the approval carries a
+   server-computed, redacted summary and a hash binding it to
+   the recipient/amount/destination shown. An approval presented
+   for a different effect does not verify.
+4. **Exactly-once claim** — the intent is claimed before the
+   effect runs, so a retry or replay of the same intent cannot
+   apply it twice; the same key with a different effect is a
+   conflict, never a pass.
+5. **Execution + audit** — the tool runs, the result is
+   validated against its declared shape, and the call is
+   recorded in the tool journal / audit trail.
 
-Processing pipeline (implemented in `api_routes/chat_stream_routes.py`; in order, all best-effort steps fail open with a log warning):
-1. **Model validation** — unknown models are rejected with a fast 400 before any resources are allocated
-2. **Web search** (optional) — live results injected as a system message
-3. **Chat resolution** — find existing or create new `Chat` record
-4. **File context** — RAG retrieval over attached files, folded into the latest user message
-5. **Response Intelligence** — intent/style analysis → system-prompt guidance (including the output-quality behaviours: assumption checks, error detection/reconsideration, debugging diagnosis-first, behaviour-preserving refactoring, minimal edits, implementation summaries, preservation, separated explanation/code, verified-vs-inference, and content-driven layout selection — comparison requests get a comparison-table structure; plus the response-quality cluster: citation grounding (cite only retrieved ids), uncertainty communication, facts-vs-recommendations separation, minimal disclaimers, no-repetition, output consistency, and preservation of an explicitly requested format — JSON, table, numbered list, bullet list or code block — which is recorded in `constraints["structure"]` and wins over inferred layouts); user's stored preferences override detected style. A fixture-only output eval harness (`response_intelligence/output_eval.py`) pins these behaviours with good/degraded fixture replies; it runs in tests only and never gates a live reply. The calculator tool verifies bounded arithmetic exactly (four operations plus integer powers and modulo) and capability routing detects arithmetic anywhere in the message, with a date guard; tool results are semantically validated in the executor
-6. **Clarification gate** — ambiguous short requests short-circuit into a `clarification_request` event with interpretation options (no provider call)
-7. **Cross-session memory** — relevant past-chat summaries injected as context
-8. **Safe context truncation** — token budgeting before provider routing
-9. **Stream** — `llm.stream_response_events()` yields canonical response events; SSE heartbeats keep the connection alive
-10. **Persist atomically** — user + assistant messages saved in one commit (orphaned-chat cleanup on disconnect/error); rolling summarization fires in the background
-11. **Uncertainty post-processing** — hedges are applied to the *stored* text only, never the live stream
+Standing rules that follow from the kernel:
 
-Performance bounds on this path (P1 performance cluster, 2026-12-05). Concurrency is a separate concern from the per-minute rate limits in `ratelimit.py`: `backend/concurrency.py` caps in-flight work at per-user 4 / global 16 concurrent chat generations and per-user 2 / global 8 concurrent uploads; excess work is rejected fast with 429 + `Retry-After`, never queued silently. The generation guard sits after validation, so 400/413/415 fast failures never consume a slot, and the clarification short-circuit takes no slot. Stage timings come from `backend/stage_timing.py` (`StageTimer`): the streamed `generation_details` event carries `stage_timings_ms` (`retrieval_ms` when files are attached, `memory_recall_ms` when saved memory applies, `context_build_ms`, generation `first_text_ms` + total, `tool_execution_ms`, `persistence_ms`) plus a `Stage timings | …` log line; the stored `generation_json` is re-serialised after persistence so it matches the streamed event. `first_text_ms` is measured from route entry, so it includes auth, chat creation, memory recall and context build; memory recall skips the embedding query entirely when the collection is empty (an empty collection has no records for any scope), and since stabilisation batch 4 (2026-12-06) also when the calling account has no in-scope memories — a cheap scoped existence probe (`collection.get`, ids only, limit 1, same `where` as the query) runs before the embedding, so an empty account costs ~1 ms instead of ~350 ms (measured: 343.7 ms -> 0.9 ms median on a 300/200-memory fixture). The recall keyword pool is bounded by term relevance, not by an insertion-ordered cap: a `where_document` prefilter (`hybrid_retrieval.keyword_where_document`, at most 32 terms x 3 case variants) fetches full documents only for records containing a query term (6 rows fetched of 300 for a rare-term query; the 500 cap stays as the degenerate-case bound, with a zero-match fallback to the unfiltered pool); a stopwords-only query skips the pool fetch. The document-RAG hybrid path (`rag.retrieve_hybrid_chunks`) uses the same prefilter. Recall performs no Chroma writes in steady state: `touch_memory` touches a record on its first recall and at most once an hour after that (`TOUCH_MIN_INTERVAL_SECONDS = 3600`), so `access_count` / `last_accessed` are hour-granular, not per-turn exact (steady-state recall 400.7 ms -> 375.0 ms mean over 10 repeated turns; the top record's access_count goes 10 -> 1). Populated-account recall and hybrid RAG latencies are embedding-dominated (~300-400 ms) and flat within run-to-run jitter on the fixture; recall quality is unchanged — before/after top_k identical on all 8 memory + 4 RAG fixture queries. Known limit: ChromaDB 1.5.9 `$contains` is case-sensitive (`PRAGMA case_sensitive_like = ON`), so a mixed-case-only term occurrence (`GitHub`, `iPhone`) can be missed by the keyword side; the vector side is case-insensitive and still finds such records semantically. All tool-output and log bounds live in one table, `backend/resource_limits.py` (26 entries: tool result 8000 chars, skill stdout/stderr 8000, upload 25 MB, chat messages ≤ 200, `max_tokens` ≤ 128 000, and the rest). On the frontend, `response_controller.js` coalesces text deltas through a 16 ms rAF flush and exposes `destroy()` (cancels pending rAF, clears all three buffers, marks finalized) and `getRenderStats()` (flush count, total/max flush ms); `chat.js` destroys the controller after each stream. The generating indicator is set only once generation is committed — after the routing evaluation — so a routing abort never flashes a false "Generating" state; measured 97–114 ms after Send in the real app. Measured budgets: TTFT median ~100 ms / p95 ~150 ms on the isolated suite with the deterministic provider fixture (43 ms median in the real app with the mock provider); 500 streamed deltas render with p95 frame gap 33.3 ms; a 1000-message history load is a single indexed query (~30 ms focused). Chat history is paged since stabilisation batch 5 (2026-12-06): `GET /api/chats/{id}` returns the latest 200 messages by default (`limit` 1–200, `before` cursor for older pages, `has_more` + total `message_count`), still streamed in 64 KiB chunks, and the history revision is one aggregate query (`SELECT COUNT(*), group_concat(id, char(0) ORDER BY id) FROM messages WHERE chat_id = ?`, hashed exactly like the old id-list hash, so the digest is byte-identical) instead of loading every message id into Python — measured on 1,000/25,000-message fixtures: revision read 17.2/221.9 ms → 8.8/44.2 ms, 275 KB/5.8 MB traced peak → 50 KB/674 KB; full history read 201/3,931 ms → 64/105 ms for the 200-message tail page, 3.1/72 MB traced peak → 0.8 MB, 0.53/13.2 MB response → 0.11 MB; a stream turn on the 25k chat 807.6 ms → 262.4 ms (the three per-turn revision scans were ~666 ms of it, now ~133 ms). The first GET to the route costs ~1,030 ms even on the pre-batch code (first-call warm-up, measured 1,081 ms baseline) while steady state is ~21–26 ms for the page, so the hot-path test warms the route before timing it. The frontend opens on the latest page and offers an explicit "Load older messages" button (scroll position preserved across prepends); Find searches loaded messages only and says so. Comparison pages through the whole history deliberately. The buffered 25,000-message case still exceeds a 512 MiB cap (SG-0159) — the streaming JSON export remains the whole-history path. Stabilisation batch 12 (2026-12-07, D-STAB12-1/D-STAB12-2) adds a pure-function temporal factor to recall scoring (`memory/retrieval.py::score_memory_candidates` + `temporal_factors`): candidates whose content-word Jaccard similarity is ≥ 0.25 form a near-duplicate fact group, the newest member is the current instance and older members are demoted ×0.5 for current/neutral queries (only when ≥ 60 s older than the newest member — records created within the same minute are effectively simultaneous, so no member is "superseded" among them; this guard was added after the full suite caught a real regression in the batch-4 recall fixture, see the batch-12 VERIFIED section), never for past-intent queries (markers: before / previously / used to / earlier / in the past / former / history / what was / did i / was my / was the); the current instance gets no boost (×1.0). The entity signal as a parallel third fused rank was tried and REJECTED on Sangam's own fixtures (0.5 vector / 0.3 keyword / 0.2 entity blend: MRR 0.762 vs 0.786 baseline; a third RRF rank is vacuous because the rerank blend ignores RRF scores) — the pre-existing additive entity boost stays. Fixture evidence (`tests/data/memory_recall_eval.json`, 10 memories / 7 queries, simulated vector rankings, no model calls): baseline recall@3 7/7, recall@5 7/7, top-1 4/7, MRR 0.786; shipped recall@3 7/7, recall@5 7/7, top-1 6/7, MRR 0.929, with no recall regression. The batch-4 bounds (keyword pool cap 500, embedding skipped when the account has no memories, touch throttled) are untouched.
+- **Email never auto-sends.** Agents create drafts; sending is
+  the owner's explicit, confirmed action (reconciled with
+  owner-configured notification channels in SECURITY.md).
+- **AI-drafted automations are never auto-activated.** Creating
+  or editing an automation/workflow is itself a floor action
+  (it can plant send/spend steps); arming one is another.
+- **Web egress is confirmed.** A model-chosen search query or
+  page URL leaves the machine and can carry private text, so
+  agent web tools show the exact query/URL for approval. The
+  owner's own manual search toggle is separate consent.
+- **A paired phone is not the owner session** (§2.3): it cannot
+  mint credentials or widen its own scope, whatever a tool asks.
 
-### 8.2 Provider Routing (`stream_response_events`)
-
-`llm.py` is a facade over the `providers/` package. `stream_response_events()` (and the chunk-level `stream_completion()`) delegate to `providers/__init__.py`, where the enhanced routing layer (`providers/enhanced/`) scores providers on cost/latency/capability before dispatching:
-
-```python
-async def stream_response_events(model_id, messages, db, temperature, max_tokens, reasoning_effort, message_id, request_id):
-    model = _resolve_model(model_id)  # Convert app model_id → ModelInfo
-    if model.provider_id == "ollama":
-        async for event in ollama_provider.stream_response_events(...):
-            yield event
-        return
-
-    # Cloud provider: OpenAI-compatible adapter or LiteLLM fallback
-    api_key = await resolve_api_key(model.provider_id, db)
-    async for event in provider.stream_response_events(...):
-        yield event
-```
-
-Events are built by `ResponseEventBuilder` (`response_events.py`), which normalizes provider-specific chunks (including reasoning content) into the canonical event stream. Unknown/inaccessible models are filtered through `inaccessible.py` markers.
-
-**Ollama streaming** uses its native `/api/chat` endpoint with SSE parsing for better support of reasoning models:
-
-```python
-payload = {"model": model.name, "messages": messages, "stream": True, "options": {...}}
-async with client.stream("POST", endpoint, json=payload) as response:
-    async for line in response.aiter_lines():
-        chunk = json.loads(line)
-        content = chunk.get("message", {}).get("content", "")
-        if content:
-            yield content
-```
-
-### 8.3 Agent tool behaviour (2026-12-05, SG-0264/0265/0268/0269/0273/0277/0278/0282/0284)
-
-**Tool necessity (SG-0264/0265/0278).** One decision judges all three rows: `capability_decide` over the Phase 6 `tool_need`/`capability_hint` from `classify_query_mode` + `detect_intent_signals`. The offered tool set is `decision.filtered_tools`, which the chat provider path uses directly as the tools the model may call — narrowing it genuinely narrows what the model can call. The fall-through offers no tools with `tool_requirement="none"` (previously it offered all 12 while claiming none were needed); code/artifact escalation branches and analysis+filesystem context deliberately keep all tools (pinned by existing tests). The no-tool branches offer nothing from the builtin vocabulary but pass through any enabled non-builtin tool — the heuristic cannot judge a tool outside its vocabulary, and the provider loop drops model calls for unoffered tools (a custom `test_tool` in `tests/test_e2e.py` proved it: with only that tool registered, a signalless message offered [] and the model call was dropped). A labelled eval set (`response_intelligence/tool_necessity_eval.py`, 58 cases: 19 no-tool, 13 file, 9 web, 5 code-exec, 6 calc incl. the "March 3/4" date-guard negative, 2 charts, 5 code/artifact with selection N/A) scores the real pipeline: need accuracy 58/58, tool-selection accuracy 53/53, 0 false positives on the no-tool slice (thresholds ≥ 0.90 / ≥ 0.90 / 0). The eval is test-time only; live-model quality is never claimed from it. Heuristics that make the thresholds: explicit edit/write keywords, a filename/path token implying filesystem context, "weather" as a current-information web trigger, and the direct-answer branch running after the explicit and web-context branches.
-
-**Parallel / sequential execution (SG-0268/0269).** `ToolExecutor.execute_planned(calls)` plans groups via `agent_runtime/loop.py::plan_tool_calls` (`reads` edges → later groups; duplicate/unknown-dep/cycle → ValueError), runs groups in order with `execute_multiple` inside a group, and returns results in input order. The chat provider path calls `execute_planned` (model calls carry no `reads`, so they land in one group — behaviour unchanged, the planner is now the execution mechanism). Runtime matrix: Chat provider path — parallel within a turn, sequential across turns; ToolExecutor — `execute_planned` honours `reads`; Code agent loop — SEQUENTIAL BY DESIGN (per-call approval gates block on user decisions, budget/loop-detection are per-call; parallelising would change approval UX); Workflows — DAG topological order, a node sees only earlier nodes' outputs via `{{nodes.x}}` templates, tool nodes read-only allowlisted (web_search, code_map); Skills — `execute_chain` runs steps sequentially, each step receiving accumulated context; agent_runtime `/plan` endpoint — planning only, no execution.
-
-**Chat tool retries (SG-0273).** Bounded retry inside `ToolExecutor._execute_inner` around the handler invocation only: max 2 retries (3 attempts), backoff `retry_backoff_base * (attempt+1)` (default 0.1 s, injectable for tests). Retried only when the tool is read-only (`tool_def.read_only`) AND the failure is transient (`TimeoutError`, `ConnectionError`, `OSError` raised by the handler). NEVER retried: validation errors, unknown/disabled tools, hook blocks, semantic-validation failures, handler error dicts (already classified errors), any mutating tool (write_file, edit_file, run_bash, execute_code, generate_image — a failed write may have partially applied; retry could double-apply). Retry attempts are logged. Workflow node retries and skill retries are unchanged (already verified).
-
-**Cancellation (SG-0277).** `ToolExecutor.cancel_all()` interrupts in-flight tools: `execute_multiple` tracks its in-flight tasks in `_active_tasks` (removed on completion), and `cancel_all()` cancels them; a child `CancelledError` becomes an error ToolResult (`error="cancelled"`), while cancellation of the gather itself (stream Stop) still propagates `CancelledError`. Matrix: ToolExecutor (chat provider path, clarification) — in-flight tools ARE interrupted via task cancellation, proven by test; Chat stream Stop — closing the SSE stream cancels the stream task and `CancelledError` propagates through the provider loop (executor re-raises it), plus the existing browser check that Stop cancels an Agent initialisation; Code agent `run_agent` — abort is step-boundary only BY DESIGN (never kills a tool mid-call — half-written files); Workflows — `should_stop` checked between nodes only, in-flight node runs to its timeout; Skills executor — task cancellation propagates (tenacity retries only `RETRYABLE_EXCEPTIONS`; `CancelledError` is not retried), proven by test; Media jobs / crawls — cancel flags checked between steps, in-flight step runs to completion (existing flag tests); Browser agent — driver early-stop between actions.
-
-**Semantic result validation (SG-0282).** `tools/result_validation.py` now validates all 12 builtin tools: calculate_arithmetic (recompute), web_search (relevance/completeness), read_file (path match), list_files (entry shapes), write_file (`ok` + path matches requested + `size == len(content)`), edit_file (`ok` + path matches + `replacements == 1`), execute_code (`returncode` is int, `stdout`/`stderr` are strings — a non-zero returncode is legitimate, not invalid), run_bash (`ok` is bool + `returncode` int + `stdout`/`stderr` strings + `command` matches requested command), generate_image (`image_url` + `media_id` non-empty strings, `mime_type` starts with `image/`, `markdown` contains the URL), code_map (shape of explain/path results), bar_chart/line_chart (non-empty title matching the request, rows list of {label non-empty str, value finite number}, `kind` matches for line). Relative returned paths are resolved in workspace terms (the same as relative requested paths), not against the process CWD. An invalid result becomes an error ToolResult, never a good result; handler error dicts are never validated.
-
-**Connector tools (2026-12-06, SG-0671, connector programme).** A connected connector's capabilities become tools named `connector_<name>_<search|read|action>` in the same global tool registry and the same `ToolExecutor` path as builtins and MCP tools (`mcp_<server>_<tool>`). They are registered on OAuth connect and unregistered on disconnect; the handler runs the capability through `backend/connector_service.py`, so the same server-side permission enforcement applies — a tool call without the permission returns an executor error result, never a silent empty result. See `docs/connectors/CUSTOM_CONNECTOR.md` for the manifest, permission model, and boundaries.
-
-**Mock provider through the agent loop (OPT-2, Phase 2B, 2026-12-07, F-OPT2).** The mock provider (`providers/mock_provider.py`, enabled only by `TEST_MODE=1` + `SANGAM_MOCK_PROVIDER=1`) used to be wired only into the chat-stream path; the agent loop (`code_agent.run_agent` → `_llm_with_tools`) went straight to litellm and failed every mock run with `No API key configured for provider 'mock'`. `_llm_with_tools` now branches first: when the resolved provider is `mock` and the test flags are on, it delegates to `MockProvider.complete_with_tools` and returns a duck-typed litellm `ModelResponse` (`.choices[0].message.{content, tool_calls}`, `.finish_reason`, `.usage=None` — usage unknown, never estimated); `_resolve_model` still raises for the mock when the flags are off, so the mock is unreachable in production, and the live-provider path (key resolution order, litellm call) is untouched. The mock's tool behaviour is scripted and deterministic, in priority order: after a tool observation it returns a final answer (runs terminate in at most 2 model calls); an explicit JSON directive `{"tool": ..., "arguments": {...}}` in the task is emitted verbatim; the Design Studio task shape `Save the entry page at <path>` emits `write_file` with a canned responsive HTML page embedding the brief; verb heuristics cover `list_files` / `read_file` / `write_file` / `code_map` (arguments parsed from the task); otherwise a final text answer echoing the task. `web_search` is deliberately not a heuristic (the live search path is dead in this environment — F-OPT7); a chosen tool is emitted only if the run offers it. This unlocks local agent runs, Code Agent file writes (which park on the existing durable approval gate — `write_file` is approval-gated by default — and resume via `POST /agent/approve/{id}`), and Design Studio generation without a live key. There is no server-side pause endpoint for agent runs: Cancel is the client-side SSE abort (the UI Stop button), Pause is the approval park, Resume is approving or re-running; an abandoned parked run resolves as `timeout` after the 120 s approval window, never hangs, and the server stays healthy. Measured live (fresh server, mock on): agent `list_files` run 0.03 s, code-agent write with approval 0.47 s, design generate 0.54 s, live-provider model with no key still fails with the exact old error in 0.01 s (before: all three mock surfaces failed in ~0.02 s with the key error).
-
-**Per-integration fallbacks (SG-0284).** `tools/fallbacks.py` maps a tool to the markers of its integration being unavailable and a tailored message (what is unavailable + the alternative); the executor appends the message to the result content when a handler error dict or handler exception matches, so the model can relay it and the turn continues as ordinary chat (never crash/hang). Matrix: web_search (DuckDuckGo via httpx/bs4 — deps missing / network failure / non-200), generate_image (image-gen engine — flag off / no account / engine failure), code_map (code graph — build failure), provider-level unsupported model tool use → ordinary chat (existing, fixture-tested), Ollama without tools → `allow_tools=False` (existing). File tools and calculator/charts have no external integration — errors already specific, no fallback entry. `execute_code` has no entry: its schema enum (`language: ["python"]`) rejects other languages in argument validation before the handler runs, so its "Unsupported language" branch is unreachable through the executor (pinned by test). `run_bash` has no entry (local shell as the user, NOT sandboxed — SAFE-0 14a; a timeout is a failure, not an unavailable integration).
-
-### 8.4 Automatic web search + research ranking and synthesis (2026-12-05, SG-0286/0287/0291/0292/0293/0294/0295)
-
-**Automatic current-information detection (SG-0286/SG-0287).** Ordinary Chat previously searched the web only when the user asked — Research mode or the per-reply Web search toggle. The chat route now also searches automatically: `response_intelligence/current_info.py::needs_current_info` (pure, deterministic) fires on recency language ("latest", "today", "current", "recent", "yesterday", "breaking", "up to date", "news", "what happened", "who won", "this week/month/morning", "right now", "just announced", "what's new"), explicit web-search verbs ("search the web/for/online", "web search", "look up", "google", "find information", "browse the web") and "weather" (inherently current, per D-AB-1). Suppressors always win: negation ("without/no/don't/do not/never search", "no web", "offline", "from memory"), file scope ("search my files", "in this project/codebase", "recent files", "current project/account/file/directory/balance/code") and first-person history ("what did/have i", "my schedule/calendar"). A bare "search" alone does not fire ("the history of search engines" stays a plain question); a bare "google" does (matches the existing explicit web-search keyword). The route applies it only when the client did not request search, the turn carries no audio input (the audio contract forbids web search on those turns), and the account allows web search (`webSearchEnabled` is the opt-out for both paths); the manual `web_search: true` path is unchanged. The auto-trigger is visible: `web_search_auto: true` in the run details and a `web_search_auto` SSE event (reason) rendered by the frontend as a small "Searched the web automatically — {reason}" note on the reply (`chat-auto-search`, plain text, not a chip — the search already happened). A labelled eval (`response_intelligence/current_info_eval.py`, 48 cases: 24 search / 24 no-search, test-time only) scores the real detector: detection accuracy 48/48, 0 false positives, 0 false negatives (thresholds ≥ 0.90 / 0). Live web-search results are never claimed from the eval — the browser check uses the fixture search.
-
-**Research ranking (SG-0291/0292/0293/0294).** `research/deep_research.py` ranks retrieved sources by a recorded rule set (not tuned to any live corpus): base URL 0.3 + retrieved text 0.5 + length up to 0.2; semantic relevance to the question up to +0.15 (weighted keyword recall, title counts double); credibility authoritative +0.15 / low −0.2; recency ≤1y +0.15, ≤3y +0.05, >10y −0.1; primary source +0.15 / tertiary −0.05; capped at 1.0. The relevance weight is 0.15 by design: a retrieved source's base is already ~0.8, so a 0.25 term saturated the cap for every fully-relevant source and left credibility/recency/primary with nothing to differentiate (the ranking eval caught it: 7/13 pairs at 0.25, 13/13 at 0.15). Credibility (`assess_credibility`: explicit field wins, else .gov/.edu/.ac.* domain, else "standard") and source kind (`assess_source_kind`: explicit `source_kind` wins, else a `source_type` mapping — official-statement/research-paper/dataset/documentation/press-release/law → primary; news/blog/review/summary/commentary → secondary; encyclopaedia/aggregator/directory → tertiary — else "unknown", never guessed primary) are explicit assessments attached to every curated source (`credibility_level`, `source_kind`, `relevance_score`), not hidden score terms. `compare_sources` returns the ranked list with a `rank_reasons` list per source plus a `comparison` summary (best per dimension, counts by credibility and kind). `run_job` passes `job.question` as the ranking query. A pairwise eval (`research/research_eval.py`, 13 pairs, test-time only, fixed "now" 2026-12-05) proves each dimension moves the ranking in isolation (identical text, differing only in that dimension) and the comparison view agrees with the scores (13/13). No live credibility lookup is invented.
-
-**Research synthesis (SG-0295).** `write_report` gains a "## Synthesis" section: `synthesize_learnings` groups learnings by `claim_key` when present (otherwise by first-keyword topic) and writes one integrated paragraph per group citing ALL of its sources, built by keyword-level recombination (distinctive content words in first-appearance order, capped at 12) — never by copying a source sentence. `measure_copy` flags a paragraph whose longest verbatim word-run with any single source is ≥ 8 words or ≥ half its words. The synthesis eval (`research_eval.py`, fixture learnings: two two-source claims + one singleton, test-time only) requires every multi-source group to yield one paragraph citing ≥ 2 sources with no paragraph a copy (measured longest runs 1 word, ratios ≤ 0.09); the stitched-quotes baseline (one paragraph per source, quoting its text) fails both checks, proving the section adds integration rather than restating the Evidence notes. Findings / Evidence status / Sources / Evidence notes and the uncited-claim 422 are unchanged. Live-model synthesis quality (the model writing integrated prose) stays out of scope — only the deterministic structure and its measurement close here.
-
-**Research verification (SG-0300/0301/0302/0303).** Date-aware ranking now works end-to-end, not only in the eval: `websearch.SearchResult` carries `published_at` (Tavily `published_date`, Brave `page_age` passed through — `_recency_bonus` only credits ISO-parseable dates; DuckDuckGo Lite supplies none, so on the default provider date-aware ranking degrades to credibility-only and a dateless source earns no bonus and no penalty), propagated by `_default_search` and `run_job` into sources and learnings, so a fresh authoritative source ranks above a stale weak one in a real job. `run_job` spends a depth level only while `assess_evidence` says the evidence is insufficient (fewer than 2 sources or fewer than 40 words) and stops as soon as it is sufficient; the per-round assessments are recorded on the job (`ResearchJob.evidence_json`, surfaced as `evidence` in the job output) — a job whose evidence stays thin after depth is exhausted still completes `done` and its report labels the findings provisional. Report claims are checked semantically as well as structurally: `assess_claim_support` requires at least two shared content words (≥ 5 letters) between a claim and each cited source — the threshold is two, not one, because a single shared word let a pasta recipe "support" a Mars claim via "water" — and unknown ids count as unsupported; unsupported claims are flagged in the report's "## Evidence status" section and returned as `claim_support` by the report route, never silently dropped. Ordinary provider replies are now covered by a citation-grounding check too: `response_intelligence/output_eval.py::check_reply_url_grounding` verifies every URL a reply cites against the turn's retrieved web-result URLs (normalised: trailing punctuation and one trailing slash stripped, scheme+host lowercased); the chat route runs it when the turn used web search and stores the result additively in `generation_details` as `citation_grounding` (`{passed, note, unknown_urls}`), yielding a `citation_grounding` SSE event on failure — the reply is never rewritten or blocked, and the Inspector shows a "Citations ungrounded" row only when the check failed. This is the one production-called checker in `output_eval.py` (its "Test-time only" note records the exception); bracket-id grounding stays with the research-report path, because the provider is never shown system ids and hyphenated bracket tokens in free text are ambiguous (a date like `[2024-06-01]` would false-positive). Live web-search results and their dates, live-model claim quality, and live-provider citation behaviour stay out of scope.
-
-### 8.5 Chat behaviour (2026-12-05, SG-0351/0352/0353/0356/0363/0477/0502)
-
-**Reference resolution (SG-0352/SG-0353).** Deictic follow-ups ("Explain that", "Summarize the previous one", "Do the same thing again") resolve against the most recent substantive prior USER turn: `response_intelligence/reference_resolution.py::find_antecedent` skips deictic follow-ups and turns under 3 words, extracts the topic (a `what is`/`explain`/`tell me about`/`describe`/`define X` question → X, an imperative `write`/`build`/`create` … X → X, else the first sentence, truncated to 120 chars), and `expand_followup_reference` appends ` [referring to: {topic}]` to the provider-bound message only — the stored user message keeps the original words. A message is a deictic follow-up only when it is ≤ 140 chars, contains a deictic word or phrase (`it`, `that`, `this`, `them`, `those`, `he`, `she`, `they`, possessives, "the previous one", "the previous", "same thing", "the same"), and is in follow-up shape; complementizer "that" ("I think that …") and expletive "it" ("It is raining") are excluded, as are follow-ups with no deictic ("why?") and messages that already name their topic. `derive_interpretations` names the resolved antecedent in clarification options when one exists. A labelled eval (`response_intelligence/reference_resolution_eval.py`, 24 cases: 13 expect expansion, 11 expect unchanged, test-time only) scores the real resolver: accuracy 24/24, 0 false expansions, 0 false negatives (thresholds ≥ 0.90 / 0). General anaphora in live replies stays out of scope.
-
-**Context budget and instructions (SG-0351).** The chat route sends the current transcript and saved instructions (chat + project instructions + stored response-style preferences) within the configured context budget; truncation drops the oldest history first and keeps essential system messages (including chat instructions), the last user message and complete tool interactions, reporting the drop in a `context_budget` SSE event. Chat (conversation-scoped) instructions are sent after project (project-scoped) instructions, so conversation scope wins on conflict, and chat instructions survive truncation. Live-model obedience to the instructions stays out of scope.
-
-**Rolling summary (SG-0356).** The summariser stores the rolling summary on `Chat.summary`, and the route now reads it: when the provider-bound transcript exceeds the context budget and a summary exists, the route inserts it as an essential system message `[Conversation summary so far]` before truncation (`context_manager.py` classifies the marker essential), so decisions recorded in dropped turns stay in context. When the transcript fits, no summary is injected. Decisions honoured in live replies stay out of scope.
-
-**Memory and preferences (SG-0363).** Stored memory is injected only when authorized (`use_saved_memory` on, not a regenerate, not a project chat, not `disable_saved_memory`); the route-level test drives the real recall path and proves another account's stored memory never reaches the provider prompt. The route's preference block reads `formality`/`expertise` from the `settings_json` blob — the store the live Settings UI writes — with the legacy `UserPreference` columns as fallback (those columns are never written since the `/user/preferences` endpoint was removed in Phase 8 B3, so reading them alone had no effect). Provider acceptance of personalization stays out of scope.
-
-**Per-turn recall cost (Phase 2B batch OPT-4, 2026-12-07, F-OPT6).** `memory/retrieval.py::recall` no longer pays ChromaDB's per-call embedding-function cost: all product embedding goes through `backend/embeddings.py`, one process-wide tuned `ONNXMiniLM_L6_V2` subclass (session created once — the stock `DefaultEmbeddingFunction` rebuilt it per call, ~290 ms — dynamic batch-max padding instead of fixed 256 tokens, `intra_op_num_threads=2`, per-text LRU cache of 1024 entries; env `SANGAM_EMBED_THREADS` / `SANGAM_EMBED_CACHE_SIZE`, 0 disables the cache). Queries use precomputed vectors (`query_embeddings=`), saves/indexing use `add(..., embeddings=...)`; if the tuned embedding fails or a collection rejects the precomputed vector for any reason (e.g. a custom-EF collection with a different dimension), the call falls back to the stock `query_texts` / plain `add` path — the collection's own embedding function is authoritative, and a failure of the fallback propagates exactly as before. The vectors are the same model and math (max |stock − tuned| = 6.3e-09), so top-k results are unchanged. Touches are deferred, not removed: `recall()` stages due records via `store.queue_touch()` (the batch-4 throttle — first recall, else ≥1 h — factored into pure `_touch_due()`) and one batched `col.update` flushes them 5 s after the turn, off the `memory_recall_ms` stage and past TTFT; `touch_memory` stays the immediate-write API and `flush_pending_touches()` is awaitable. The access signal is preserved (`scoring.access_boost` and the `should_prune` "never recalled" guard still feed on it); a process exit inside the 5 s window loses that hour's touches (best-effort by design). Measured on the survey fixtures: steady-state recall 398.2 ms → 9.4 ms, live server first-text 466 ms → 52 ms plain / 823 ms → 57 ms file-attached.
-
-**Feedback (SG-0477).** The reloaded assistant renderer renders thumbs up/down only when the message has an id; an interrupted in-session reply (`msg.id === null`) keeps Copy/Regenerate/Continue and renders no feedback buttons (its POST would otherwise go to `/messages/null/feedback` → 404). A failed turn has no message row at all — the UI shows the retry card, so feedback is N/A by design. The browser matrix `verify_chat_feedback_matrix` covers plain, artifact, code, research, tool-call and media replies (each posts `{"value": "up"}` to `/messages/{id}/feedback`, flips active, toggles off on re-click), saved feedback rendering active on load, and the interrupted case. Server-side persistence is proven by `tests/test_message_feedback.py` (8 tests).
-
-**Refusal classification (SG-0502).** The route captures the stream's finish reason (`MESSAGE_END`) and whether any reasoning deltas arrived, and classifies a completed stream before saving (`response_intelligence/refusal.py::classify_completed_reply`): `content_filter` with no answer text → "The provider declined to generate a reply for this request." (`refusal: "content_filter"`); reasoning with no answer → the reasoning-only notice; an empty `length` finish → the output-limit notice; a bare empty `stop` → the generic empty-reply notice; provider refusal text (deterministic phrase match) is preserved verbatim and flagged `provider_text`. Reasoning stays on its own field and never enters the saved text or a notice; normal replies and tool/media/artifact turns never get a notice. The notice renders as ordinary assistant text and the Inspector already maps `content_filter` to "The provider filtered the reply", so no frontend change was needed. Live-provider refusal behaviour stays out of scope.
+External tool definitions (tool servers, connector/OpenAPI
+definitions, skills) are untrusted input: they are disabled by
+default, hash-pinned to the exact command/URL the owner
+approved, and their secrets are encrypted and never returned.
 
 ---
 
-## 9. Skills System
+## 8. Desktop app
 
-### 9.1 Skill Definition Format
+`desktop/shell.py` is the whole shell; `desktop/sangam_desktop.py`
+is the frozen entry point. The shell:
 
-Skills are defined as `SKILL.md` files in `mainfiles/config/skills/<skill-name>/SKILL.md` using YAML front matter:
+- creates the `SangamData` layout next to the executable
+  (database under `SangamData/history/`, logs under
+  `SangamData/logs/`, the LAN marker under `SangamData/config/`)
+  and points every env-overridable store at it, anchoring
+  relative overrides inside `SangamData` instead of the program
+  folder;
+- starts the backend on the preferred port 8001 — and refuses
+  plainly if a foreign app holds it, rather than killing it or
+  silently picking a port the phone QR would not match;
+- waits for backend readiness, then opens the frameless native
+  window (pywebview; WebView2 on Windows) on the same-origin
+  frontend, with the current Sangam logo as the taskbar/window
+  icon and window controls merged into the tab row;
+- on second launch, attaches to the already-running Sangam
+  instead of starting a second backend;
+- **never falls back to a browser.** Missing pywebview, a
+  missing GUI backend, or a busy port each produce a plain,
+  honest message naming the log file to look at.
 
-```markdown
----
-id: api-design
-name: API Design Assistant
-category: engineering
-invocation: both
-parameters:
-  - name: spec_type
-    type: string
-    description: Type of API specification needed
-    required: true
-  - name: model
-    type: string
-    description: Specific model to use
-    required: false
-    default: default
-tags: [api, design, rest]
----
+The backend inside the frozen build is the same code as source
+mode; only the data home and the window differ, and §5.3
+reconciles the two homes if the owner switches modes. The
+installer (`desktop/install/`) adds the Start-menu entry,
+desktop shortcut and uninstall entry; updating means replacing
+the program folder and keeping `SangamData` + `.env`.
 
-You are an API design expert. Given the following requirements...
-```
-
-### 9.2 Skill Categories
-
-| Category | Example |
-|----------|---------|
-| `engineering` | Code review, architecture, API design, debugging |
-| `design` | UI/UX feedback |
-| `behavioral` | Interview coaching |
-| `productivity` | Task planning, web search assistant |
-| `knowledge` | Research assistant |
-| `system` | DevOps, deployment |
-| `personal` | Career advice |
-| `misc` | Other |
-
-### 9.3 Skill Registry
-
-The `SkillRegistry` class:
-1. Scans `mainfiles/config/skills/` for `SKILL.md` files
-2. Parses YAML front matter + body
-3. Validates parameters, categories, invocation types
-4. Supports dependency resolution (`resolve()` — DFS traversal with cycle detection)
-5. Supports parameterized prompt building (`build_prompt()` — `{{param}}` placeholders in the body are substituted with the typed values after the `str.format` pass, so braces inside a value are never re-interpreted as format fields; unknown placeholders are left untouched)
-6. Cross-runtime tool acceptance (`check_runtime_tools()` / `default_runtime_tools()`): a skill's declared `allowed_tools` are checked against the tools the runtime offers (the 12 pinned builtin names unioned with the live tool-registry names); a skill declaring no tools is unconstrained. `run_skill_checks` fails a skill whose declared tools the runtime cannot offer ("runtime-tools" check).
-7. Spec-identifier dialect (stabilisation batch 11, D-STAB11-4): Sangam follows the agentskills.io spec with one systematic dialect — the spec's `name` (slug matching the parent directory, `^[a-z0-9]+(-[a-z0-9]+)*$`, 1–64 chars) lives in Sangam's `id`; `name` holds the human display title. `run_skill_checks` enforces it ("spec-identifier" check: a present `id` must satisfy the spec name rule and equal the parent dir name; an absent `id` is tolerated — the registry falls back to a slugified name, `registry.py:415`). The check also enforces `compatibility` (1–500 chars when declared) and `metadata` (string→string map when declared). Descriptions carry a "Use when …" clause per the spec's SHOULD (all 24 pack skills; the 5 installed user skills are lock-hashed and untouched).
-
-Agent task templates live in `skills/templates.py` (`AGENT_TASK_TEMPLATES`): code review → `code-review`, research → `literature-review`, debugging → `debugging`, testing → `tdd`, docs → `docs-writing`, project planning → `sdd-workflow`. Each template maps to one bundled skill with typed inputs plus default budgets (`max_iterations`, `max_tools_per_run`, `timeout_seconds`); `resolve_template()` validates params against the skill's declared schema with the executor's validation model and renders the prompt.
-
-### 9.4 Skill Router
-
-The `SkillRouter` handles execution:
-1. **Resolve dependencies** — run dependent skills first (DFS order)
-2. **Build prompt** — substitute parameters into the template
-3. **Execute** — call the model with the skill prompt (uses default model from `default_model_id()`)
-4. **Chain** — run multiple skills sequentially, passing context between them
-
-Runtime limits (enforced in `SkillExecutor`, not merely declared): dependency depth cap 5 (a deeper nesting — including a dependency cycle — returns a structured depth error without calling the model); at most 4 concurrent model calls (semaphore around the model call only, so a parent can never deadlock on a child); at most 3 attempts for transient model failures (tenacity retry); at most 20 steps per chain (longer chains are refused up front and execute nothing). Tool budget (`max_tools_per_run`) and the per-run injection budget live in the code-agent loop and `progressive_injection`. A skill whose declared tools are not offered by the runtime is refused before any model call, with the missing tools named; `/skills/execute` and `/skills/chain` accept an optional `available_tools` to narrow the runtime universe.
-
-### 9.5 Skill API Endpoints
-
-| Endpoint | Method | Purpose |
-|----------|--------|---------|
-| `/api/skills/` | GET | List all skills (filterable by category, invocation, search) |
-| `/api/skills/discover` | GET | Discover supported skills already present in the repository — every SKILL.md under the config + pack sources with its load status (loaded / discovered / unparseable), the provenance license per skill, and the external cooking reference workspace record (D:/projects/cooking, absent in this checkout) |
-| `/api/skills/provenance` | GET | Complete per-skill provenance review — one record per discovered skill (source, author, license, attribution requirement) |
-| `/api/skills/categories` | GET | List available categories |
-| `/api/skills/{id}` | GET | Get skill detail with params, dependencies, prompt preview |
-| `/api/skills/execute` | POST | Execute a skill with parameters |
-| `/api/skills/auto-suggest` | POST | Suggest skills based on context |
-| `/api/skills/chain` | POST | Execute a chain of skills sequentially |
-| `/api/skills/{name}/update` | POST | Update an installed skill in place from a source dir (403 when the installed hash mismatches the lock, 409 when the source names a different skill; pending approval-gated runs for the skill are invalidated) |
-| `/api/skills/{name}` | DELETE | Remove an installed skill (409 for bundled pack skills — disable the pack instead — and while another installed skill depends on it, naming the dependents; deletes the dir + lock entry and invalidates pending runs) |
-
-Workflows have a `skill` node type (`config.skill`, `config.params` rendered as templates, `config.output_type` in `string|integer|number|boolean|object|array`): params are validated against the skill's declared schema by the executor, and a result that cannot coerce to the declared output type fails the node with a dead letter.
-
-### 9.6 Frontend Skills Browser
-
-Skills are browsed in the **Library tab** (`features/library/`), which provides:
-- **Search** — filter by name, description, tags
-- **Category filters** — engineering, design, behavioral, productivity, knowledge, system, personal, misc
-- **Detail panel** — parameters with validation, dependencies, execute button
-- **Execution** — runs `/api/skills/execute`, shows result
-- **Skill packs** — enable/disable bundled packs (spec-driven, diagramming, science, agent-loop)
-- **Discovered in this repository (SG-0099/SG-0109)** — the Library Skills tab lists every SKILL.md found in the repo with its status (Loaded, Available in a disabled pack with an Enable button, or Unparseable with the reason), its provenance license, and the external cooking reference workspace record (`D:/projects/cooking`, identified in the Oct 2026 research docs, not present in this checkout — 0 skills scanned). Discovery never enables packs and never changes what the registry loads; the per-skill provenance review (source, author UNKNOWN where unrecorded, MIT project license, attribution requirement, upstream inspiration with UNKNOWN upstream license where not legally assessed) is published at `GET /skills/provenance` and in `THIRD_PARTY_CREDITS.md`.
-
-The legacy skills modal (`features/skills/skills.js`) is deprecated in favor of the Library tab.
-- `loadSkills()` moved from `init()` to `openSkillsModal()` so it runs after authentication (fixes 401 on first load)
-- Category filter buttons now match backend `SkillCategory` enum values
+Build and install steps: [desktop/README.md](desktop/README.md).
 
 ---
 
-## 10. Web Search
+## 9. Configuration, environment and ports
 
-### 10.1 Architecture
+Configuration is environment-first: a `.env` file beside the
+install (template: [`.env.example`](.env.example)), typed and
+validated by pydantic-settings (`backend/config.py`). The
+settings that matter most:
 
-```
-┌──────────┐    POST /api/chat/stream     ┌──────────┐
-│ Frontend │  (web_search: true)           │ Backend  │
-│          │ ─────────────────────────────>│          │
-│          │                               │          │
-│          │                               │  websearch.web_search(query)
-│          │                               │          │
-│          │                               │  ┌──────┴──────┐
-│          │                               │  │ DuckDuckGo  │ (free, no key)
-│          │                               │  │ Tavily      │ (if configured)
-│          │                               │  │ Brave       │ (if configured)
-│          │                               │  └──────┬──────┘
-│          │                               │          │
-│          │                               │  Inject results as system message
-│          │                               │          │
-│          │  SSE: stream + web results    │          │
-│          │<──────────────────────────────│          │
-└──────────┘                               └──────────┘
-```
+| Setting | Meaning |
+|---|---|
+| `MASTER_KEY` | Fernet key encrypting stored provider keys. Required for key storage; a bad/missing key is a named 503, never a silent failure. Keep it with the data it protects |
+| `ENV` | `development` locally; `production` for any exposed deployment (enables HSTS, stricter defaults) |
+| `ALLOWED_ORIGINS` | CORS origins; the loopback 5500 pair by default, no `null` origin |
+| `SANGAM_ALLOWED_HOSTS` / `SANGAM_EXTRA_ORIGINS` | Public hostnames/origins the operator explicitly allows (host validation refuses others) |
+| `DATABASE_URL` | Custom database location; default is the data-home layout (§5.3) |
+| `SANGAM_DATA_HOME` | Names the data home for a launcher (§5.3) |
+| `MAX_UPLOAD_SIZE_MB` | Upload cap (25 by default) |
+| Provider keys / base URLs | Optional; keys are normally pasted in Settings instead. Local runtimes default to their loopback endpoints |
+| `REDIS_URL` | Optional Redis-backed rate limiting; in-memory when unset |
+| `SANGAM_LAZY_ROUTES=0` | Force eager route loading (§3.2) |
 
-### 10.2 DuckDuckGo Integration (Default)
-
-No API key required. Uses the DuckDuckGo Lite HTML endpoint:
-
-```python
-response = await client.post(
-    "https://lite.duckduckgo.com/lite/",
-    data={"q": query, "kl": ""},
-    headers={"User-Agent": "Mozilla/5.0 ..."}
-)
-```
-
-The HTML response is parsed with regex to extract:
-- **Anchors** with `class='result-link'` → title + URL
-- **Cells** with `class='result-snippet'` → snippet text
-
-### 10.3 Tavily / Brave Integration (Optional)
-
-Set in `.env`:
-```dotenv
-WEB_SEARCH_PROVIDER=tavily   # or "brave"
-WEB_SEARCH_API_KEY=tvly-xxx  # or your Brave API key
-```
-
-Both use JSON APIs for structured, higher-quality results.
-
-### 10.4 Context Format
-
-Search results are formatted as a system message injected into the model's context:
-
-```
-Web search results for the user's question (query):
-- Title (URL): Snippet text
-- ...
-
-Use the sources above to answer when relevant. Cite the source URL
-when you base a claim on a search result.
-```
+Ports: **5500** frontend (browser mode), **8001** backend API
+(all modes; also serves the frontend same-origin), plus whatever
+the owner's local model runtime uses. Nothing else needs to be
+open. LAN/phone mode additionally binds 8001 on the LAN address,
+only while the owner has it enabled.
 
 ---
 
-## 11. Document Processing
+## 10. Testing and gates
 
-### 11.1 Supported Formats
+Testing is layered, and the layers are not interchangeable:
 
-| Extension | Library | Method |
-|-----------|---------|--------|
-| `.txt`, `.md` | — | `read_text()` |
-| `.json`, `.html`, `.xml` | — | `read_text()` |
-| `.py`, `.java`, `.js`, `.c`, ... | — | `read_text()` (source code) |
-| `.pdf` | pypdf | `PdfReader().pages` |
-| `.docx` | python-docx | Paragraph text extraction |
-| `.csv` | pandas | `read_csv()` → `to_string()` |
-| `.xlsx` | openpyxl | Cell-by-cell iteration |
-| `.pptx` | python-pptx | Slide + shape text extraction |
+- **Unit + integration suite** — 1,631 test files on 2026-12-25
+  (`tests/test_*.py`), run with pytest. Unit tests are written
+  alongside the program; the suite covers routes, kernels,
+  ownership, migrations, frontend contracts and doc pins
+  (including this document's §3.4/§13.2 tables, which are
+  diffed against the live routes and modules).
+- **White-box and black-box end-to-end** — customer journeys
+  through the real app: first open, welcome → login, chat,
+  settings, phone pairing, backup/restore. A release claim needs
+  the built/frozen app's first open and main journeys tested,
+  not only the source tree — passing tests have hidden a broken
+  first experience before, and that lesson is standing policy.
+- **Frozen proof** — the PyInstaller bundle is built, extracted,
+  and run with a clean environment and the source off the path:
+  cold/warm start, old data preserved, second-launch attach,
+  browser never invoked. Proved on Linux; the Windows GUI,
+  WebView2, installer, Search/taskbar and microphone legs are
+  **not** proved by it.
+- **Pre-owner gate** — the full checklist (secret scan, static
+  checks, frozen proof, full suite, backup/restore, usability)
+  run on one exact candidate. Any merge restarts the gate.
+  Gate history and the current position live in
+  [docs/planning/CURRENT_STATE.md](docs/planning/CURRENT_STATE.md);
+  no gate pass is claimed here.
+- **Owner proof** — the owner's Windows laptop and phone retest.
+  Only that earns a dated, build-specific "works" claim. It
+  never earns "perfect" or "bug-free".
 
-### 11.2 File Upload Flow
-
-```
-1. User selects file(s) in frontend
-2. Frontend sends POST /api/files with multipart form data
-3. Backend validates:
-   - Filename is not empty
-   - Extension is in ALLOWED_UPLOAD_EXTENSIONS
-   - File size < MAX_UPLOAD_SIZE_MB
-4. File is saved to uploads/ directory with UUID prefix
-5. Text is extracted via extract_text()
-6. UploadedFile record is created in database
-7. Response includes file_id, filename, extension, size, preview (first 300 chars)
-8. Frontend stores file_id for use in chat messages
-```
-
-### 11.3 File Attachment in Chat (RAG)
-
-When a message is sent with `file_ids`, the backend uses **Retrieval-Augmented Generation (RAG)** instead of full-text concatenation:
-
-1. The user's latest message text is embedded using the tuned ONNX model (`all-MiniLM-L6-v2`, Phase 2B batch OPT-4, 2026-12-07 — `backend/embeddings.py`: one process-wide session, dynamic padding, per-text cache; precomputed vectors passed as `query_embeddings=`, stock `query_texts` path as fallback)
-2. The top-5 most similar chunks are retrieved from the vector index (filtered by `file_ids`)
-3. Only those relevant chunks are injected into the prompt, prefixed with their source filenames
-4. If RAG fails (e.g., vector index unavailable), the system falls back to full extracted text from the database
-
-```
-[User's original message]
-
-[Attached files]
---- From document.pdf ---
-[relevant chunk 1]
---- From document.pdf ---
-[relevant chunk 2]
---- From data.csv ---
-[relevant chunk]
-```
-
-**RAG Pipeline (backend/rag.py):**
-
-| Step | Function | Description |
-|------|----------|-------------|
-| Chunk | `chunk_text()` | Paragraph-aware splitting (~500 tokens, 100-token overlap) |
-| Index | `index_document()` | Chunk → embed → store in ChromaDB collection |
-| Retrieve | `retrieve_relevant_chunks()` | Embed query → top-k L2 distance search |
-| Cleanup | `delete_document_chunks()` | Remove all chunks for a deleted file |
-
-**Key properties:**
-- Keyword search folds spelling variants before BM25 scoring and spells them back in the Chroma `where_document` prefilter (`backend/hybrid_retrieval.py`): accents, compound/digraph spellings, Indic anusvara/chillu, kana variants, Ethiopic/Georgian/Urdu variant letters, tech names (cpp/C++), grouped numbers/fractions/units, amount phrases (lakh/crore/compound cardinals) and clock times (canonical tokens, coverage counted once) meet in both directions; a fold the prefilter cannot spell is treated as a defect. Extraction dispatch routes a mislabelled body (HTML/CSV/JSON/SVG served as text/plain or octet-stream) by its shape/extension, SVG stated text is read never rendered, and published/modified dates are handed out only when they name a real date (first valid candidate wins). Fetched bodies decode through one shared decoder (`backend/ingest_url.py::decode_body`) with superset codecs for gbk/euc-kr/big5 labels, ISO-2022 signature detection, and scored recovery when a legacy declaration lies. Extraction reads embedded app-state payloads (including Nuxt devalue) as published and states that in warnings; it never runs JavaScript. P35-EXTRACT-RAG adds spoken-year, STD-landline, frequency-phrase and night/noon-time canonicals (prefilter-spelled, citation-folded; biweekly and unit conversions stay unfolded as ambiguous/arithmetic), published form controls as labelled lines (hidden/password values never surface, chrome forms stay boilerplate), plain-text metadata descriptions, cap warnings that coexist with true totals, list-intro/blockquote/tiny-unit chunk context, and inline-HTML-to-markdown conversion outside code fences. P36-EXTRACT-RAG adds glued-unit, duration-fraction, form-abbreviation, trunk-0-mobile, military-time and spoken half-amount canonicals (prefilter-spelled, citation-folded), HTML-table-in-markdown rendering and recording with cap totals, meter/progress/data values and media/svg labels as published, structured unit/contact facts, and nested-heading parent chains on oversized subsection chunks. P37-EXTRACT-RAG adds period-adverb (every day/daily, hourly), glued-rs/litre, degree/country-acronym, address-shortening, compass/pincode/cannot-compound, kWh, cubic-unit and serial/reference-number folding (prefilter-spelled, citation-folded; canonical prefilter spellings are no longer starved by variant terms), markdown autolinks and reference link/image titles, lettered/roman ordered-list labels as published, datalist options and input constraints/help as stated lines, structured rating scales and dropped published fields, headed code-fence chunk context, and WHATWG charset label aliases. P38-EXTRACT-RAG adds calendar-date canonicals (16/12/2026 = 16 December 2026, day-first, impossible dates emit nothing), renamed-city/festival/title aliases, unit-plural shortenings, glued watt/volt, kmph/mbps phrases, finance acronyms (ITR/TDS/PF/SIP/BHK), form phrases (ph no, email id, std + class, hall ticket/admit card) and online/upto/payslip compounds (prefilter-spelled, citation-folded), optgroup/output/del-ins-date extraction honesty, markdown image titles, cancelled-event status and structured dropped fields, and headed blockquote/table + setext chunk context.
-- ChromaDB runs in embedded mode — no external service required
-- Vector index stored on disk at `mainfiles/.chromadb/` (overridable via `CHROMA_DB_PATH`; `TEST_MODE=1` without an explicit path uses a temp-dir store instead, so test/probe backends never write fixture data into the real index — P4-G8)
-- All RAG operations catch exceptions and log warnings; chat never breaks
-- Configurable chunk size (`CHUNK_SIZE`), overlap (`CHUNK_OVERLAP`), and top-k (`TOP_K`)
-- **Retrieval grade floor (Phase 2B batch OPT-4, 2026-12-07, D-OPT4-5).** `GET /knowledge/retrieve` grades evidence with `grade_results(results, threshold, query)` (`api_routes/knowledge_routes.py`): `strong` requires the top hybrid score ≥ threshold AND the top-scored result to cover a strict majority (> 0.5) of the query's content terms (`hybrid_retrieval.query_term_coverage`, same tokenizer as BM25). The hybrid score's keyword component is BM25 max-normalised per call, so one generic shared term maxed it and unrelated queries graded `strong` ("zebra-striped quantum widgets" 0.6365 on a teal-widgets doc); with the floor it grades `weak` while on-topic queries (coverage 1.0) still grade `strong` with unchanged scores. The floor changes only the grade label — ranking, returned results, and the corrective-retry inputs are untouched; stopwords-only queries skip the floor (grade by score); the `llm_grade` override path is untouched. The grade does not filter results.
-- **Indexing is precomputed too (OPT-4).** `index_document()` embeds chunks with the same tuned function and passes `embeddings=` to `collection.add` (was ~484 ms per 2-chunk doc via the stock path, now ~4.9 ms after the one-time model load); a collection that rejects the precomputed vectors falls back to a plain `add` through its own embedding function.
-- **RAG-only visibility (SG-0094/SG-0147, 2026-12-04):** chunk metadata carries no owner, so retrieval authorization lives entirely in the SQL file-selection step, not in Chroma. `backend/rag_visibility.py` (`rag_visible_to()` / `rag_visible_file_ids()`) is the single shared rule used by all four call sites — `GET /knowledge/retrieve`, chat streaming, notebook retrieve, and the workflow retrieve node: a file's chunks are retrievable iff `owner_id` is the caller, or the file is ownerless *and* linked to the caller via one of their projects (`project_files` → `projects.user_id`) or referenced in `Message.file_ids` of a chat visible to them (`Chat.visible_to`, delimiter-matched, never a bare substring match). `deletion_pending` rows are excluded, and the filter runs *before* the `limit(200)` global sweep so legacy rows cannot crowd owned ones out. This is deliberately stricter than list/preview (`UploadedFile.visible_to` is untouched — a legacy file stays listable/previewable while returning no chunks), and filtering the selection also closes the chat-stream and notebook extracted-text fallbacks, which operate on the same selected files. The stricter owner-only variant (no legacy file in RAG at all) was not adopted: it would cut RAG for legacy files a user legitimately uses via their own project or a visible chat, and that is now the decided final RAG rule (single-owner-legacy decision, 2026-12-04, migration plan §5).
-
-### 11.4 Data-analysis workspace (2026-12-05, SG-0701–SG-0710)
-
-The **Data workbench** (`mainfiles/frontend/js/features/create/data_analysis.js`, the `data` subview of `features/create/hub.js`, promoted to registry tab `create.data` in Phase 2C REF-10 (OQ-3) so it is palette/slash-reachable — the SG-0017 audit covers 25 tabs from there) works over an owner-scoped dataset created from pasted CSV. The engine (`mainfiles/backend/data_analysis.py`) is pure stdlib with no I/O: `parse_csv` (header row, numeric-vs-text type inference, caps 1 MB / 10,000 rows / 50 columns), declarative cleaning ops (`trim`, `dedup`, `drop_empty`, `fill_missing` mean/median/mode/constant, `normalize_numbers` with re-typing), per-column statistics + Pearson correlation + `verify_claim` recompute, a deterministic bar/line chart recommender (the existing `renderDataChart` supports only bar/line, so scatter is never recommended), and a stepwise runner (`preview → cleaning → statistics → chart → report`) that yields `running`/`done` events with partial results. Runs execute as FastAPI background tasks (the media-jobs pattern) and persist per-step status + partials so the frontend's 1 s poll renders the artifact pane live (SG-0710). Every run stores method, parameters, assumptions, dataset SHA-256 and a deterministic result hash; `POST /runs/{id}/rerun` replays the same spec and must return the identical hash (SG-0707). Reports (Markdown) and transformed datasets (CSV) download from the finished run (SG-0708); "Insert results into a document" creates a doc artifact via `POST /api/artifacts` (SG-0709). Large datasets (rows > 5,000 or cells > 25,000) need `confirmed: true` on the run, otherwise 409 + preview (SG-0706). **Sandboxing boundary (D-DA2): there is no arbitrary Python execution.** User code runs only as declarative ops or as a whitelisted expression subset (`ast`: literals, column names, arithmetic/comparison/boolean/conditional, calls to `abs`/`min`/`max`/`round` only; no Attribute, Subscript, Import, Lambda, comprehension, assignment or dunders; 200-node cap; no builtins/globals/I/O). Full arbitrary Python is out of scope, blocked on a containment proof — no Docker exists in this environment, so `run_isolated_command` would fall back to a host subprocess. Persistence: `data_analysis_datasets` (owner, name, CSV text, SHA-256, row count, columns JSON) and `data_analysis_runs` (owner, dataset, spec/method JSON, status, steps JSON, result JSON + hash, error). File-backed datasets (pick an owned uploaded CSV) are the recorded follow-up, not built here.
-
-### 11.5 Document/artifact capability (2026-12-05, SG-0316–SG-0328, SG-0335–SG-0345, SG-0376)
-
-The document engine (`mainfiles/backend/document_capability.py`) is deterministic and provider-free: extractive summarization (TF-scored sentences, short/medium/long + bullets, every sentence verbatim from the source), schema-driven structured extraction (regex for email/date/money/percent/number + keyword-anchored text fields, validated JSON with evidence excerpts, absent fields null), document comparison (similarity + common/only-in-A/only-in-B sentences + per-section Jaccard overlap; P18-PERF: exact difflib char ratio for small pairs, linear word-3-gram Dice above 16,000 combined chars because the char ratio hung >60 s at 100 KB — `similarity_method` states which, `SANGAM_DOC_COMPARE_EXACT=1` forces exact), report generation (executive summary + per-document sourced sections + key-facts table + comparison for 2+ documents), and cross-file synthesis (keyword retrieval per file, answer with per-file citations). Provenance is section headings + PDF page numbers: `segment_document` splits PDFs per page (via `PdfReader`), DOCX by heading styles, and plain text by Markdown/numbered/ALL-CAPS headings; chunks carry `{page, section}` and citations read `filename · p.N · §Section` (SG-0324). Large documents are accepted to 2,000,000 characters, processed in 200,000-character chunks, and refused with 422 + a bounded preview above that (SG-0328). P19-PERF: sentence pieces are capped at 2,000 chars (a break-less document previously hung summarisation and produced unbounded summaries/answers); section overlap is exact under a work budget and bounded-candidate above it (`section_overlap_method` states which, rows capped with a count); report executive summaries come from per-document summaries when the concatenation exceeds the cap, key facts are capped per kind with counts, synthesis enforces the cap, extraction precomputes lines and caches whole-text matches per field type, all six document routes run off the event loop, and `segment_document` enforces the PDF page/char caps and DOCX zip guard. **Follow-up file retention (SG-0325, D-DOC-3):** within one conversation, attached files are reused on follow-ups with no new attachment regardless of provider/model — the old provider-prefix gate on the chat-stream fallback was removed; reuse is bounded to the 10 most recent user messages' attachments, owner-scoped and RAG-visible only, and recorded through provenance so the Inspector shows it. API: `POST /api/documents/summarize|extract-structured|compare|report|synthesize` and `GET /api/documents/{id}/segments`, all owner-scoped (another account's file is 404).
-
-Artifacts gain a seventh type, `react`, executed in the existing sandboxed iframe (`sandbox="allow-scripts"`, no `allow-same-origin`) through a dependency-free bundled mini-React runtime (`mainfiles/frontend/js/shared/react_artifact.js`): a documented subset — one `App` functional component, JSX elements, `{expressions}`, `useState`, `onClick`, `.map`, conditionals, `className`/`style` — transpiled to `h()` calls in the browser; the backend rejects imports, fetch, effects, and DOM/window access with 422. Full React (other hooks, effects, libraries) is out of scope. The structured visualization pipeline is rows/CSV in → the existing `recommend_chart` (bar/line only) → chart artifact via `POST /api/artifacts/from-data` (SG-0338); data-analysis run outputs become artifacts via `POST /api/data-analysis/runs/{id}/artifact` — a chart artifact from the run's recommended chart, or a doc artifact with the run report when there is no chart (SG-0340). `POST /api/artifacts/{id}/regenerate` deterministically regenerates every artifact type (with caller-supplied source it re-derives from that source; without it, it re-validates and canonically re-serializes the current content), always creating a new version with a 409 guard on stale `expected_version`; model-driven regeneration stays out, blocked on live provider acceptance (SG-0345). External binary artifacts arrive via `POST /api/artifacts/import-external`: http(s) only, SSRF guard (hostname resolved once, private/loopback/link-local/reserved/multicast addresses refused, connection pinned to a validated address with TLS verified against the hostname — P15-STRESS; redirects refused), ≤ 5 MB, content-type allowlist (png/jpeg/webp/gif/wav/mp3/pdf); bytes are stored as an owner-scoped `UploadedFile` and opened in Documents, never inlined into artifact text and never executed as code (SG-0376). Generated React artifacts also open in Documents (`chats_routes` allowlist). The single-owner-legacy residual is untouched: the imported file is owned by the importing account, and notebooks/artifacts still drop legacy sources on import with no migration and no nullable `user_id` (2026-12-04, migration plan §5).
-
-### 11.6 Workflow task controls + permission matrix (2026-12-05, SG-0634–SG-0645)
-
-Workflow runs are cross-workspace tasks (`mainfiles/backend/workflows.py`, routes in `api_routes/workflows_routes.py`). A run started from any tab surface executes in the background: `POST /workflows/{id}/run`, replay and resume return 202 with the run row and execute via Starlette `BackgroundTasks` (the media-job pattern), so a slow node never blocks the response; webhook runs stay synchronous because external callers need the result. The run row is created before the response, so the run is pollable from any workspace via `GET /workflows/{id}/runs/{run_id}` and the Activity feed (`GET /api/workflow-runs`, with a `?status=` filter — `awaiting_input` lists blocked runs). Node results + outputs persist after every node (the engine awaits an async-capable `on_node_done` callback), so the checkpoint is durable mid-run and live status reads the same rows restart recovery reads. **Controls (D-WF-4):** in-process pause/cancel flags (the media-job cancel pattern) are checked between nodes — a pause or cancel takes effect at the next node boundary and keeps completed outputs; `POST .../runs/{id}/pause` (running only) and `.../cancel` (running/paused) return 202. `POST .../runs/{id}/resume` resumes a `paused` / `awaiting_input` / `failed` / `interrupted` run from its checkpoint — succeeded nodes are reused, never re-executed; it accepts `human_input` (only the values the blocked node asked for) and an optional `input_patch`. `POST .../runs/{id}/redirect` is resume-with-patch for a paused/awaiting run (a running run must be paused first — redirecting mid-node would change the input of a node already executing). Resumes create a new run row linked via `replay_of`; replay still re-runs the whole workflow from its original input. **Restart recovery (D-WF-5):** on startup, runs left `running` are marked `interrupted` with their checkpoint preserved, and resume from there. **Audit trail (D-WF-6):** every lifecycle transition and human decision is a `WorkflowRunEvent` row (`workflow_run_events`: run/workflow/user, event, detail, timestamp) readable via `GET .../runs/{run_id}/events`; per-node outcomes live in `node_results_json`. **Summary (D-WF-8):** the run detail carries a derived `summary` (total/completed/failed/skipped/awaiting_input/pending + `blocked: {node_id, prompt}`), computed from node results + definition, never stored separately. All run endpoints are owner-scoped (another account gets 404); wrong-state transitions are 409 (pause/cancel/redirect) or 422 (resume). The frontend (`features/workflows/workflows.js`) polls a running run every 2 s, auto-refreshes the runs list while a run executes, and shows Pause/Resume/Cancel/Redirect + a human-input field + a redirect-input field per run state. **Step idempotency (P15-AUTO-AGENT):** every internal save step (note/calendar/task/email draft/inbox notify/memory/file append, sub-workflow children) carries a stable intent key — a hash of logical-run scope + step id + rendered payload — used as (part of) the row's primary key or existing dedup column (calendar `external_uid`, notification `dedup_key`, a tiny `.sangam-intents/` ledger for file appends), so a retry or resume that re-runs a step whose effect already landed recognises it instead of duplicating; a new run, replay, re-run-from-step, or edited step is a new intent and creates anew. Resume inherits the original run's scope (recorded in the resumed row's `idempotency_key` under a `sangam-resume-scope:` prefix); external `http_request`/webhook/ntfy steps send the key as an `Idempotency-Key` header (the author's own header wins) — dedupe there is the other server's choice, and model/image/voice spend and Gotify pushes stay honestly unpreventable. The devqa resume endpoint (`POST /api/devqa/workflows/{id}/runs/{run_id}/resume`) is untouched: it replays from scratch with the limitation stated. **Run idempotency (P19-AUTO-AGENT):** a partial unique index on `(workflow_id, idempotency_key)` covers exactly the dedupe-eligible rows (pending/running/paused/awaiting_input/succeeded/succeeded_with_errors/failed), excluding resume-scope keys (reused by every resume of one logical run) and cancelled/interrupted rows (a retry frees the key); a losing concurrent insert returns the winner's run instead of executing twice, user keys may not use the reserved `sangam-resume-scope:`/`sched:` prefixes, and a second partial index allows one live resume per parent run. Existing databases gain both indexes at startup in guarded savepoints (a legacy database with pre-existing duplicates keeps the check-then-insert fallback); Alembic revision `p19auto1a2b3` mirrors them. **Client-intent claims (P32/P33-AUTO-AGENT):** automation run-now, agent delegate, crew start, foreground agent/chat-agent/code-agent streaming runs, team run/stream/retry and crew review-notes rerun claim one durable `run_idempotency_claims` row per client intent (hashed key, scoped per operation+target) before any spend; exactly one execution wins a double-click/retry/concurrent replay, a replay returns the original run (streaming paths re-stream the recorded steps, secret-scrubbed, with a plain deduplicated marker), pre-effect refusals release the claim, and an undecidable claim fails closed (503). Team paths also reserve the global budget worst case and record a `kind="team"` run row.
-
-**Permission matrix (D-WF-9, SG-0638/0639):** `PERMISSION_MATRIX` in `permission_policy.py` maps every registered built-in tool to a tier — `ask` for mutating/irreversible tools (`write_file`, `edit_file`, `run_bash`, `execute_code`, `generate_image`), `allow` for read-only/pure-compute tools (`web_search`, `read_file`, `list_files`, `code_map`, `calculate_arithmetic`, `create_bar_chart`, `create_line_chart`), `deny` reserved to the blacklist rules — pinned by a drift test (matrix keys == registry tools). Persisted per-tool choices live in `tool_permissions` (`user_id`, `tool`, `choice` ∈ `ask` / `allow_always` / `deny_always`) with `GET /api/permissions/tools` + `PUT /api/permissions/tools/{tool}`; "allow once" is the per-call approval decision, not a stored choice. Precedence in `RiskPolicy.evaluate`: blacklist deny > stored `deny_always` > stored `allow_always` > stored `ask` > whitelist > policy default; a stored allow never skips a blacklist denial. `code_agent.run_agent` (which already takes `user_id` + `db`) loads the stored choice and passes it to `evaluate`; a missing session degrades to the matrix default, never to a grant. P18-AUTO-AGENT: the loop-intercepted tools (`ask_user` / `wait_timer` / `diary_write`) evaluate the same policy — a stored `deny_always` blocks all three, a stored ask gates `wait_timer`/`diary_write` (`ask_user`'s question is its own gate) — and approval gates are owned by the run's user, not the request context. One tool call's arguments are bounded (1 MiB serialised, 64 nesting levels; `tools/schemas.py`) before repair, hooks or handlers. The exactly-once journal treats a reused call id with a different tool/arguments as a new intent claiming a derived key, never as a replay of the first call.
-
-### 11.7 Export/import + settings upgrade path (2026-12-05, SG-0097/SG-0168/SG-0169/SG-0171)
-
-Every export/download surface is non-overwriting by construction in exactly one of four ways (D-EX-1): (a) browser download — the download never writes in-app state, and the browser owns the file-collision decision; (b) versioned save — artifact/document updates append a new `ArtifactVersion` and reject a stale `expected_version` with 409; (c) review-dialog import — settings import lists the changes and applies them only on Apply; (d) create-new import — project/chat/memory/artifact imports create fresh rows and ids. No surface silently overwrites existing in-app content, so no new confirmation dialog was added — a confirm on every browser download would be theatre. The one genuine pre-export confirm is the Projects export sharing warning ("Export …? Review the downloaded file before sharing it."). The full inventory, with the per-surface check, is `docs/planning/EXPORT_DOWNLOAD_SURFACES.md`; the browser check is `verify_export_download_surfaces` in `tests/e2e/verify_workspace_tabs.py`. Out of scope by design (D-EX-2): in-place edit saves are not export/download surfaces — notebook note update (in-place content replace, no version check), the design-system transform (overwrites the contract file in place), and design-studio saves.
-
-Project portability (D-EX-4/D-EX-5): project export v2 carries config + conversations + linked documents/notes/files/webpages + plan as text (exports exclude local file paths by design); import creates fresh ids, so round-trip equality is by content. Whole-DB bytes round-trip via the CLI — `cli.backup_zip` → `cli.restore_zip` into a clean data dir, verified by row/value + byte equality and `integrity_check`. HTTP `/api/system/backup` stays removed (404) — the deliberate Phase 5 decision: a whole-DB export to any authenticated user would bypass per-file ownership, and no admin role exists. Standalone user-owned artifacts not linked to a project round-trip via the CLI backup (whole DB), not via project export. The single-owner-legacy rules are untouched: legacy documents/notes/webpages still drop on import with counts, no migration, no nullable `user_id`.
-
-Versioned migration utilities (D-EX-7/D-EX-8) live in the pure module `mainfiles/backend/schema_migration.py`: `migrate_project_snapshot(data)` (v1→v2 carries project + conversations verbatim, defaults the five v2 sections `documents/notes/files/webpages/plan` to `[]`, stamps version 2; v2 passes through after a structural check; missing/unknown/non-integer version → `ValueError`, never guess forward) and `migrate_settings(raw)` (the version marker is the `settingsVersion` key inside the stored blob, absent = version 0; v0→v1 drops unknown keys and resets invalid values to schema defaults, stamping `settingsVersion: 1`; an unknown future version → `ValueError`). Both return a report `{from_version, to_version, dropped_keys, reset_keys, changed}`. Deep validation stays at the import boundary (`POST /projects/import` via `_IMPORT_SCHEMA`); migration is a shape upgrade. Frontend `settings_schema.js` is the source of truth for keys/defaults; the Python module carries a hand-written 179-entry `SETTINGS_TABLE` of the same schema, pinned by a drift test that parses the JS file (the backend must not depend on frontend file layout at import time). CLI: `python -m cli migrate-project <in.json> <out.json>`.
-
-Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored legacy blob on read and persists the migrated form (a one-time upgrade write derived from the user's own values); the response gains additive `migrated: bool` + `migration: {from_version, to_version, dropped_keys, reset_keys}` (empty/None when nothing changed) and the frontend reads only `data.settings`. A corrupt (non-JSON) stored blob still returns `{}` as before; a blob whose version is newer than the build (or a non-integer marker) serves `{}` with a migration error and the stored blob is left untouched — never guess, never destroy. `PUT /user/settings` validates every known key against the schema — wrong-typed value, out-of-range number, unknown select option, or non-list/bad-entry multiselect → 422 listing the bad keys, and nothing is stored. Unknown keys on PUT are dropped (migration) and reported as `dropped_keys`, not a 422, so old clients sending retired keys are not bricked. Boundary (D-EX-12): SG-0171 closes only the config/settings upgrade path; SG-0172–SG-0175 are untouched. No DB/alembic migration — settings live in the `user_preferences` blob, so there is no schema change.
-
----
-
-## 12. Testing
-
-### 12.1 Test Suite Overview
-
-The test suite is a single unified tree at `tests/` (693 `test_*.py` files after Phase 51 complete: 687 top-level; 686 (680) at Phase 50 complete; 679 (673) at Phase 49 complete; 671 (665) at Phase 48 complete; 663 (657) at Phase 47 complete; 655 (649) at Phase 46 complete; 648 (642) at Phase 45 complete; 642 (636) at Phase 44 complete; 636 (630) at Phase 43 complete; 630 (624) at Phase 42 complete; 624 (618) at Phase 41 complete; 618 (612) at Phase 40 complete; 616 (610) at the Phase 40 seam; 610 (604) after the Phase 39 late defect fixes; 608 (602) at the Phase 39 milestone, incl. the Phase 38 post-milestone local-model fix,
-4 in `integration/`, plus 1 in `manual/` and 1 fixture project, both excluded
-from collection by `norecursedirs`). P36-CREATIVE-EVERYDAY (2026-12-16) adds eight no-AI everyday text actions (newspaper bill, parking charge, cricket run rate, SMS segments, candle batch, bread hydration, slow motion, subnet) on the existing `POST /everyday/text` route and `everyday_tool` agent tool — no new route, tool or table; see `docs/planning/phase36/P36-CREATIVE-EVERYDAY.md`.
-Latest milestone (fix-and-perfect round 7 FINAL, 2026-12-18): **Fix-and-perfect round 7 FINAL (2026-12-18; phases stopped, no push, no new features): 102 numbered defect/fix groups total (83 milestone + UIUX 10 + submission 7 + customer 2, records docs/planning/fix7/FIX7-UIUX.md, FIX7-SUBMIT.md, FIX7-CUSTOMER.md); UIUX measured WCAG AA on all 36 screens light+dark (worst text leaf 4.65:1 light / 5.02:1 dark; placeholder + field-boundary contrast, 44px first-screen/composer targets, skip link, named landmarks, label-in-name, theme-color, plain voice words; probe 9/9); submission first-open/demo/startup stabilized (clean console, calm banner+logs, Python detection, honest README quick-start + demo script; probe 30/30); customer journeys end-to-end 48/48 (exact-name tool never narrowed away, quick-note content alias); final seam fixes (README stale push state corrected — Phase 50 pushed bf07a074 and retested, post-Phase-50 local only; ruff 21 errors in the new probes/test fixed, tests clean; tabs heap check symmetric two-batch min-of-samples, standalone 0.5MB; /auth/status definite HTTP error now reaches the saved-session retry dialog after 3 quick attempts instead of 90s still-starting, smoke fixture moved /auth/me -> /auth/status); delta verification 191 passed (test_fix7_uiux/submit/customer + auth/startup/tool-selection/deferred/screens/design-tokens/docs-drift/jarvis neighbours, isolated --cached-embeddings /dev/shm/f7d); browser tabs 406 + smoke 155 PASS (561) rerun on the merged frontend; gates green (slop 0 FAIL/1 WARN, icons clean, skills 46, reference 95, ruff tests clean, frontend 186 modules parse + link, duplication route duplicates=0); shape 1,352 endpoint rows / 111 route modules / 1,282 protected + 18 public router routes / 2,374 OpenAPI paths / 188 tables / Alembic 75 (head f7sec1a2b3c4) / 186 JS / 733 test files (727 top-level) / 30 tabs / 94 tools / 181 settings / first-load 453,064 B gz source (budget 455,000, 1,936 B headroom) / 2,024 commits incl. final commit; suite 9,752 passed-equivalent / 0 genuine / 112 skipped of 9,889 = milestone 9,731/0/112 of 9,868 + 21 new tests delta-verified on top (no full rerun claimed, no single green full run claimed); counts 729/4/0; honest remaining: owner laptop/phone/Windows retest pending after a push he instructs (nothing post-Phase-50 on his laptop, no push made), 4 Partials stay Partial (SG-0095, SG-0184, SG-0189, SG-0676), wake word not shipped, cold local-model first reply seconds-scale, QR lifecycle not exercisable in this VM, desktop-density/semantic-colour/code-palette notes in FIX7-UIUX.md; no zero-defect claim**. Milestone before UIUX/submission/customer merge: **Fix-and-perfect round 7 COMPLETE (2026-12-18; phases stopped, 83 numbered defects/fix groups merged (chat/voice 33, Jarvis 19, screens 7, speed 5, reliability 4, security 12, blackbox 3) + seam fixes (advisor providers user_id NameError, undo workflow-definition RecursionError guard, doctor router include idempotent under module reload, parseSSE final-frame acceptance opt-in for chat only so agent/team truncation detection stays strict, pasted-file upload keeps placeholder name, shape/first-load/OpenAPI pins re-based to measured truth), milestone 9,731 passed-equivalent / 0 genuine / 112 skipped of 9,868 collected (24 round-robin sections over 726 top-level files + integration reconciled: raw 9,701 passed / 55 failed / 112 skipped — 25 known virtual-adapter LAN environment failures (batch6 17 + p7-qr 6 + p23-link 2), 30 seam/shape failures fixed and delta-verified; no single green full run claimed), browser tabs 406 + smoke 155 PASS (561), gates green (slop 0 FAIL/1 WARN, icons, skills 46, reference 95, ruff tests clean, frontend 186 modules parse + link, duplication route duplicates=0), shape 1,352 endpoint rows / 111 route modules / 1,282 protected + 18 public router routes / 2,374 OpenAPI paths / 188 tables / Alembic 75 (head `f7sec1a2b3c4`) / 186 JS / 730 test files (726 top-level) / 30 tabs / 94 tools / 181 settings / first-load 452,280 B gz source (319,548 B served wire; budget 455,000), counts 729/4/0, local only, no push, owner retest pending; UIUX + submission + customer-requirements batches pending merge by coordinator, who will amend final numbers)** (records `docs/planning/fix7/*.md`).
-
-Previous milestone (fix-and-perfect round 6 complete, 2026-12-18): **Fix-and-perfect round 6 COMPLETE (2026-12-18; phases stopped, 79 numbered defects/fix groups merged (chat/voice 27, Jarvis 18, screens 13 CLS groups, speed 4, reliability 4, security 10, blackbox 3) + seam fixes (lazy tools registry empty-read autoload + registry-instance shadowing, providers.executor lazy attr, 6 tables dropped by deferred hooks/security imports restored at api/main/alembic registration, /models cache incomplete-never-fresh + explicit-refresh force + refresh-failed notice, draft-privacy empty-snapshot keys), milestone 9,604 passed-equivalent / 0 genuine / 112 skipped of 9,741 collected (24 round-robin sections over 717 top-level files reconciled: raw 9,541 passed / 88 failed / 112 skipped — 25 known virtual-adapter LAN environment failures (batch6 17 + p7-qr 6 + p23-link 2), 63 seam/shape failures fixed and delta-verified incl. 4 disk-full split-run artifacts proven green standalone; no single green full run claimed), browser tabs 406 + smoke 155 PASS (561), gates green (slop 0 FAIL/1 WARN, icons, skills 46, reference 95, ruff tests clean), shape 188 tables / Alembic 74 (head `f6rel1a2b3c4`) / 186 JS / 723 test files (717 top-level) / 30 tabs / 94 tools / 181 settings / first-load 449,361 B gz source (318,429 B served wire; budget 455,000), counts 729/4/0, local only, no push, owner retest pending** (records `docs/planning/fix6/*.md`).
-
-Previous milestone (fix-and-perfect round 4 complete, 2026-12-18): **9,443 passed-equivalent / 0 genuine / 112 skipped of 9,580 collected (24 round-robin sections over 703 top-level files + integration 42/42 reconciled: raw 9,397 passed / 39 failed / 31 errors / 112 skipped of 9,579 — 25 known virtual-adapter LAN environment failures (batch6 17 + p7-qr 6 + p23-link 2), 14 seam/shape failures fixed and delta-verified, 31 disk-full split-run errors in section 7 proven green standalone in the delta set, +1 seam regression test after the raw run; no single green full run claimed)**; tabs 406 PASS + smoke 155 PASS; shape 1,352 routes / 111 modules / 188 tables / Alembic 72 (head `f3undo1a2b3`) / 186 JS / 709 test files (703 top-level) / 30 tabs / 94 tools / 46 step types / 181 settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,303 / first-load 436,313 B gz source (325,270 B served wire after JS/HTML/CSS comment-strip, -20% vs round 3 wire 406,568; budget 455,000, 18,687 B headroom); counts 729/4/0, local only, no push, owner retest pending. Previous: round 3 complete 9,346 passed-equivalent / 0 genuine / 112 skipped of 9,483.
-Latest milestone (Phase 51 close, 2026-12-17): **9,219 passed-equivalent / 0 genuine / 112 skipped of 9,356 collected (24 round-robin sections over 687 top-level files + integration 42/42 reconciled: raw 9,202 passed / 38 failed / 112 skipped — 25 known virtual-adapter LAN environment failures, 2 vision disk-full environment failures, 11 shape/genuine seam failures fixed and delta-verified; +4 fix tests after the milestone, affected files re-run; no single green full run claimed)**; smoke 155 PASS, tabs 406 PASS, fresh-DB desktop+mobile zero page errors. The Phase 50 milestone was 9,150 passed-equivalent of 9,287. (Phase 50 close,
-2026-12-17): **9,150 passed-equivalent / 0 genuine / 112 skipped of 9,287 collected** (reconciled in
-24 round-robin sections over 680 top-level files + integration 42/42: raw 9,135 passed / 40 failed /
-112 skipped — 25 known virtual-adapter LAN environment failures, 15 shape/genuine seam failures fixed and
-delta-verified over the previously-failing non-LAN files; no
-single green full run claimed); smoke 155 PASS, tabs 406 PASS, fresh-DB
-desktop+mobile zero page errors. The Phase 49 milestone was 9,078 passed-equivalent of 9,215. The Phase 48 milestone was 9,002 passed-equivalent of 9,139. The Phase 47 milestone was 8,900 passed-equivalent of 9,037. The Phase 46 milestone was 8,796 passed-equivalent of 8,933. The Phase 45 milestone was 8,727 passed-equivalent of 8,864; the Phase 44 milestone was 8,634 passed-equivalent of 8,771; the Phase 43 milestone was 8,576 passed-equivalent of 8,713; the Phase 42 milestone was 8,563 passed-equivalent of 8,700; the Phase 41 milestone was 8,501 passed-equivalent of 8,640; the Phase 40 milestone was 8,429 passed-equivalent of 8,568 (whole-night A-to-Z + live tiny-local-model testing followed it; reports `docs/planning/phase40/P40-NIGHT-TESTING.md` and `P40-LOCAL-MODEL-LIVE-TEST.md`); the Phase 39 milestone was 8,344 passed-equivalent of 8,481; the Phase 38 milestone was 8,267 passed-equivalent of 8,404. The white-box/black-box verification + Q1–Q3 refinement that
-followed Phase 30, before Phase 31 (2026-12-16, `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`)
-is not a new full-suite milestone claim: its final regression was tabs 406 PASS
-+ smoke 155 PASS, delta suite 58 passed + neighbours 23 passed, and the Q3
-full-suite coverage run measured **86.39% union** (100,319/116,118 statements;
-7,617 passed / 39 failed / 7 errors / 112 skipped under coverage, failures
-classified environmental/pin-rot/LAN-adapter, none Q3-caused). The Phase 37 milestone
-(8,202 passed-equivalent of 8,314), Phase 36 milestone
-(8,112 passed-equivalent of 8,249) and Phase 35 milestone
-(8,041 passed-equivalent of 8,178) are the prior records; the
-Phase 49 total above supersedes them. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
-**3,595 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
-reconciled in sixths + integration (`--cached-embeddings --timeout 2700
---scratch-dir /dev/shm/sangam-opt10-<part>`); 3,703 tests collected. The 5 in-split
-failures were all genuine OPT-7/OPT-8 regressions fixed in-batch (the design-slop
-gate broken by OPT-7 CSS, the duplication audit drifted by OPT-7's new module,
-the OPT-6 loop-yield test's timing floor, Alembic `fileConfig` disabling existing
-loggers, and stale e2e locators from OPT-7 labels plus the OPT-8 features cache
-— each re-proven in the clean re-runs, see `docs/planning/RESUME.md` OPT-10) — so the reconciled total is 3,595 in-split
-+ integration, all failures accounted for. Skipped count is unchanged at 108. No
-single green run is claimed. At Phase 2C batch REF-15 (final deep verification, 2026-12-08) the reconciled
-suite is **3,631 passed / 108 skipped / 0 unreconciled failures (3,739 collected)** — sixths + integration, logs
-`test-results/isolated-pytest-ref15-{s1,s2,s3,s4,s5,s6,s1r,s6r}.log`; the single in-split failure was the known OPT-3 timing artifact, re-proven 3/3 standalone. Caveat: splits S2–S5 ran on intermediate snapshots predating the last e2e-only fixes, so no single green run is claimed for REF-15 either (see `docs/planning/RESUME.md`, REF-15 section). At FIN-10 (final deep verification, 2026-12-08) the reconciled suite is **3,735 passed / 108 skipped / 75 subtests passed / 0 unreconciled failures (3,848 collected)** — sixths + integration, logs `~/workspace/sangam-final/logs/fin10/isolated-pytest-fin10-{s1..s6,int}.log`; the 5 in-split failures were all re-proven standalone 3/3 (known split-ordering/timing families, none a regression). No single green run is claimed (see `docs/planning/RESUME.md`, FIN-10 section). Later milestones supersede those counts: Phase 5 P5-D (2026-12-11) reconciled **5,619 passed-equivalent / 0 real failures / 112 skipped**; Phase 6 P6-G (2026-12-11) reconciled **5,656 passed-equivalent / 0 real failures / 112 skipped**. Phase 7 batches P7-1…P7-17 + P7-UI-1/2 each landed with their own new/neighbour tests and probes (evidence in `~/workspace/sangam-phase7/evidence/`); the Phase 7 milestone (P7-19) reconciled suite is **5,836 passed-equivalent / 0 real failures / 112 skipped** and Phase 8 closed at **5,944 passed-equivalent** (47 genuine failures found and fixed + delta-verified; see §15 / CHANGELOG). No single green full run is claimed for either. The backend package is importable via the path setup in
-`tests/conftest.py` (plus `PYTHONPATH=mainfiles` in CI).
-
-Representative modules:
-
-| Area | Files | Coverage |
-|-----------|-------|----------|
-| Authentication | `test_auth.py` | Password hashing, tokens, session lifecycle, brute-force lockout |
-| API surface | `test_api.py`, `tests/integration/test_api_*.py` | Route behavior, auth gates, chat/model/file endpoints |
-| Documents + RAG | `test_document.py`, `test_rag.py` | Extraction, truncation, chunking, retrieval |
-| Models/providers | `test_models.py`, `test_providers.py`, `test_provider_adapters.py`, `test_llm.py` | Live fetch, filtering, Ollama discovery, curated fallback, routing |
-| Enhanced routing | `test_enhanced_routing.py`, `test_standalone_routing.py` | Provider scoring, resilience, fallback dispatch |
-| Response intelligence | `test_response_intelligence.py`, `test_capability_orchestration.py`, `test_clarification.py`, `test_response_events.py` | Ambiguity triggers, clarification gate, canonical SSE events |
-| Policy + postprocessing | `test_policy_domain.py`, `test_policy_integration.py`, `test_policy_module.py`, `test_postprocessor.py` | Response policy rules, uncertainty hedging |
-| Web search | `test_websearch.py` | DuckDuckGo parser, format_context, providers |
-| Memory + feedback | `test_memory.py`, `test_message_feedback.py`, `test_preferences.py` | Cross-session memory, message feedback, user preferences |
-| Streaming + frontend contract | `test_streaming.py`, `test_frontend_response_controller.py` | SSE frame format, client state machine |
-| Phase 3: Knowledge + Agents | `test_phase3.py` | Knowledge graph, approval gate (approve/deny), run history |
-| Phase 4: Create + Learn | `test_phase4.py` | Artifacts, spec wizard, quality preview |
-| Phase 5: Automations | `test_phase5.py` | Automation CRUD, scheduler |
-| Phase 6: Behaviors | `test_phase6_behaviors.py` | Budget stop, settings roundtrip, 1k-node graph perf, routing |
-| Phase 6: Teams streaming | `test_teams_streaming.py` | SSE streaming, per-agent retry |
-| Phase 6: Graph provenance | `test_graph_provenance.py` | Edge provenance, memory wings |
-| Phase 6: Compare + Arena | `test_compare_arena.py` | Parallel compare, leaderboard |
-| Phase 6: Fallback chain | `test_fallback_chain.py` | Circuit breakers, quotas, fallback |
-| E2E (Playwright) | `tests/e2e/` | Smoke boot, authentication, composer popovers, Settings, chat, knowledge, and responsive layout flows |
-| Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
-
-**Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 199 frontend JS files (1 `app.js` + 3 `core/` + 121 `features/` + 67 `shared/` + 7
-`vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
-import/export errors that `node --check` misses.
-
-**UI gates (stabilisation batch 10):** a UI change counts as done only when it
-passes the thirteen-item finish gate in `docs/planning/UI_FINISH_GATE.md` (item 8, the Theme Studio contrast check, added by Phase 2D batch FIN-2; items 11–13 added by Phase 3 P3-44). Two
-checkers enforce the checkable parts. `scripts/design-slop-check.py` is a
-deterministic static checker over the frontend (rules SLOP-01…SLOP-09:
-hardcoded colours/spacing/px, static inline styles, `.style.display`
-assignments, purple-to-blue gradients, the deliberate 10px/12px card-radius
-split as a WARN); it exits 0 clean, 2 on findings, 1 on an unscannable target
-or stale waiver, and waivers live in `scripts/design-slop-waivers.json`
-(max 15, each with a reason). `tests/e2e/verify_responsive.py` renders 30
-surfaces plus the project-delete dialog at 1280/768/390 in real Chromium
-(dark theme, plus a fresh light-theme render for contrast — a mid-page theme
-flip measures the CSS transition mid-flight, not a real page load) and fails
-on page-level overflow, elements sticking out of the viewport, tap targets
-under 24px at 390px, below-AA contrast, or content missing at the narrow
-width. Design tokens live in `mainfiles/frontend/css/style.css` (`--space-*`,
-`--radius-*`, `--text-*`); visibility toggles use the `.hidden` class, never
-inline `display` styles (the one exception is the `utils.js` show/hide helper,
-which must restore `table-row`/`table-cell`).
-
-### 12.2 Running Tests
+Useful commands:
 
 ```bash
-# pytest (the runner — asyncio_mode=auto via pyproject.toml; fixtures in tests/conftest.py)
-# Windows: direct pytest is safe on a real install since P23-QA-WINDOWS —
-# root/tests conftest force an in-memory DATABASE_URL + temporary state
-# before any backend import and the session guard refuses to start if
-# anything still points at live data (QA-01/QA-06).
-venv\Scripts\python.exe -m pytest tests -v
-
-# Linux: plain `pytest tests` fails at collection in this shell — use the isolated runner
-.venv-linux/bin/python scripts/run_isolated_tests.py --cached-embeddings --scratch-dir /dev/shm/sangam-suite
-
-# with coverage (what CI runs)
-PYTHONPATH=mainfiles TEST_MODE=1 python -m pytest tests -q --cov=backend --cov-report=term-missing
+python -m pytest tests/ -q                 # full suite (long)
+python scripts/count_docs_numbers.py       # re-measure doc counts
+python scripts/count_docs_numbers.py --check-arch
+python scripts/preowner_gate_check.py      # secret-shaped scan etc.
 ```
 
-### 12.3 CI Pipeline (GitHub Actions)
-
-The `.github/workflows/ci.yml` has three jobs (`verify`, `browser-release`, `security` — counted by `scripts/count_docs_numbers.py`):
-
-**verify** — checkout, Python 3.13, Node 22, install deps (root `requirements.txt` + `mainfiles/backend/requirements-dev.txt`), `compileall` on `mainfiles/backend`/`start.py`/`scripts`/`tests`, run the unified pytest suite with pytest-cov (`PYTHONPATH=mainfiles`, `TEST_MODE=1`), enforce the coverage gate (66%, see `pyproject.toml`), `node --check` every file under `mainfiles/frontend/js`, and validate the frontend module graph with `scripts/check_frontend_modules.mjs`.
-
-**browser-release** — installs Playwright 1.64.0 + Chromium and runs `scripts/verify_browser_release.py --download-fixtures` (two isolated Chromium suites for streaming, state restoration, tabs, attachments and provider switching; the gate fails if either suite fails or skips a check).
-
-> **Note:** the coverage gate `fail_under=66` in `pyproject.toml` is unchanged. Its origin was the measured pytest baseline (66.27% on Linux/CI, 66.47% on Windows, as of 2026-10-07, 1148 passed / 100 skipped on the unified tree) rather than the historical 76%. The current measured coverage is the Q3 union **86.39%** (100,319/116,118 statements, full suite in 10 sections, 2026-12-16; see §12.1) — the gate was deliberately not raised yet (recorded follow-up decision), so 66 is a floor, not the measured value. Raise `fail_under` in `pyproject.toml` (and the workflow) when that decision is taken.
-
-**security** — Bandit static analysis and Safety dependency scan, uploaded as build artifacts (both non-blocking).
-
-### 12.4 Rollback
-
-The rollback plan for significant architecture changes is `docs/planning/ROLLBACK_PLAN.md` (SG-0137): schema-migration rollback (reverse table-rebuild, with the rehearsed `provider_keys` PK shape and its precondition), snapshot-push rollback via the sync record, configuration rollback, and per-batch release revert in a scratch worktree first. Rehearsals: `scripts/rehearse_provider_keys_rollback.py`.
+Test evidence, honestly kept:
+[docs/TEST_EVIDENCE.md](docs/TEST_EVIDENCE.md).
 
 ---
 
-## 13. Configuration Reference
+## 11. Feature architecture map
 
-### 13.1 Environment Variables (`.env`)
+Where each capability lives. Depth behind links:
+[docs/ALL_IN_ONE_COVERAGE.md](docs/ALL_IN_ONE_COVERAGE.md) is the
+full capability map; §13.2 is the endpoint reference.
 
-```dotenv
-# --- Application ---
-APP_NAME=Sangam                              # App title in API responses (configurable)
-ENV=development                                # development | production (enables HSTS)
-APP_DEBUG=false                                # FastAPI debug (maps to settings.DEBUG)
-API_PREFIX=/api                                # URL prefix for all routes
-ALLOWED_ORIGINS=["http://localhost:5500","http://127.0.0.1:5500","http://localhost:3000"]
+| Area | Frontend | Backend |
+|---|---|---|
+| Chat + streaming | `js/features/chat/`, `composer/` | chat routes, `providers/`, context assembly (§6) |
+| Agents + tools | `js/features/agents/`, `approvals/` | `agent_runtime/`, `tools/`, effect kernel (§7) |
+| Code | `js/features/code-agent/` | code workspace/agent routes, `lsp_server.py` |
+| Research | chat + `js/features/knowledge/` | research pipeline, cited reports, web search |
+| Create (docs/sheets/slides/design/media) | `js/features/create/`, `design/`, `image/`, `media/` | document stack, artifact routes, media generation |
+| Knowledge + memory | `js/features/knowledge/` | Chroma retrieval, memory, watched folders |
+| Work (calendar/email/automations) | `js/features/calendar/`, `email/`, `automations/`, `workflows/` | calendar/email/automation domains, schedulers (§3.5) |
+| Library | `js/features/library/` | artifacts, media history, exports |
+| Models + gateway | `js/features/models/`, `routing/` | `providers/`, gateway `/v1` surface (§6) |
+| Voice | `js/features/voice/` | speech routes; dictation to text, visible mic |
+| Phone / devices | Settings → Devices | `lan_pairing.py`, devices routes (§2.3) |
+| Security centre | `js/features/security/` | `security*.py`, permission policy, audit |
+| Settings + appearance | `js/features/settings/`, `design/` | settings routes, theme tokens |
+| Extensions / connectors | Settings sections | extension registry, connector service, tool servers (§7) |
 
-# --- Security ---
-MASTER_KEY=                                    # Fernet key for encrypting provider keys at rest
-                                               # (start.py generates this automatically on first run)
+Two architecture rules hold across the map: a feature's routes
+are thin (domain logic lives in importable modules), and any
+feature that can delete, publish, spend or send goes through
+the §7 kernel — there is no side door per feature.
 
-# --- Storage ---
-MAX_UPLOAD_SIZE_MB=25                          # File upload limit
+---
 
-# --- Provider API Keys (only set what you use) ---
-OPENAI_API_KEY=sk-...
-ANTHROPIC_API_KEY=sk-ant-...
-NVIDIA_NIM_API_KEY=nvapi-...
-TOGETHER_API_KEY=...
-GROQ_API_KEY=gsk_...
-OPENROUTER_API_KEY=sk-or-...
-DEEPSEEK_API_KEY=sk-...
-MISTRAL_API_KEY=...
-GEMINI_API_KEY=AIza...
-GATEWAY_API_KEY=...                          # optional (local proxy)
+## 12. Known limits
 
-# --- Local Runtimes ---
-OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_AUTO_START=true        # Set false when managing the Ollama server separately
-LM_STUDIO_BASE_URL=http://localhost:1234/v1
-VLLM_BASE_URL=http://localhost:8001/v1
+Stated plainly, as of 2026-12-25:
 
-# --- Web Search (optional, DuckDuckGo is default) ---
-WEB_SEARCH_PROVIDER=          # tavily, brave, or blank for DuckDuckGo
-WEB_SEARCH_API_KEY=           # Required for Tavily/Brave
-WEB_SEARCH_MAX_RESULTS=5
-```
+- **Not perfect, not gate-passed.** The pre-owner gate position
+  is in CURRENT_STATE.md; the owner's Windows/phone retest has
+  the final word.
+- **Windows legs unproven here:** native GUI/WebView2 behaviour,
+  installer, Search/taskbar integration and microphone capture
+  need the owner's machine. Linux frozen proof does not cover
+  them.
+- **Live legs unproven without keys/devices:** real provider
+  runs, a real mailbox, real-time voice. Four requirements stay
+  honestly Partial for exactly these reasons (CURRENT_STATE.md).
+- **Wake word is not shipped** and is not faked; voice is
+  dictation-to-text with a visible mic.
+- **Small local models are small.** A 1B-class local model's
+  answer and code quality is 1B-class, and a cold first reply
+  takes seconds. Sangam says so rather than dressing it up.
+- **Parked by owner decision:** voice cloning, face-swap,
+  analytics, OS tweaking and computer control stay flagged and
+  unbuilt until the owner decides (SECURITY.md).
+- **Single-owner by design.** No multi-tenant RBAC, OAuth/SCIM
+  or admin role; exposing Sangam to the public internet needs
+  the deployment checklist in SECURITY.md, and even then it
+  remains one person's workspace.
+
+---
+
+## 13. Reference appendix
+
+Machine-checked reference tables. §13.2 is diffed against the
+live FastAPI routes by `tests/test_docs_routes_drift.py`; §13.3
+is regenerated by `scripts/count_docs_numbers.py --arch-13-3`.
+Update the table and the test pin together when routes change.
+
+### 13.1 Environment variables
+
+See §9 and [`.env.example`](.env.example) — the template is the
+reference, so it cannot drift from this document.
 
 ### 13.2 API Endpoints Summary
 
@@ -2946,138 +2309,40 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | POST | `/api/auth/change-password` | Yes | Change the signed-in account password (Phase 7) |
 | POST | `/api/chats/{chat_id}/auto-title-tags` | Yes | System-model title + tags with heuristic fallback (Phase 7 P7-11b) |
 | POST | `/api/composer/complete` | Yes | Ghost Tab completion, model or heuristic (Phase 7 P7-11b) |
-### 13.3 Database Schema
 
-┌───────────────────┐       ┌───────────────────┐
-│       users       │       │   auth_sessions   │
-├───────────────────┤       ├───────────────────┤
-│ id (PK)           │──┐    │ id (PK)           │
-│ username (unique) │  └───>│ user_id (FK)      │
-│ password_salt     │       │ token_hash (uniq) │
-│ password_hash     │       │ expires_at (idx)  │
-│ created_at        │       │ created_at        │
-└───────────────────┘       └───────────────────┘
+### 13.3 Database schema
 
-┌────────────────────────────┐
-│  password_reset_tokens     │
-├────────────────────────────┤
-│ id (PK)                    │
-│ user_id (FK)               │
-│ token_hash (idx)           │
-│ used (single-use flag)     │
-│ expires_at (idx, 30 min)   │
-│ created_at                 │
-└────────────────────────────┘
-
-┌──────────────────────┐       ┌────────────────────────┐
-│       chats          │       │     messages           │
-├──────────────────────┤       ├────────────────────────┤
-│ id (PK)              │──┐    │ id (PK)                │
-│ title                │  └───>│ chat_id (FK)           │
-│ model                │       │ role                   │
-│ summary (rolling)    │       │ content (TEXT)         │
-│ key_topics           │       │ model                  │
-│ summarized_at        │       │ file_ids (comma-sep)   │
-│ created_at           │       │ response_time          │
-│ updated_at           │       │ feedback (up|down)     │
-└──────────────────────┘       │ feedback_note          │
-                               │ created_at             │
-┌───────────────────┐          └────────────────────────┘
-│   uploaded_files  │
-├───────────────────┤       ┌───────────────────┐
-│ id (PK)           │       │  provider_keys    │
-│ filename          │       ├───────────────────┤
-│ stored_path       │       │ provider_id (PK)  │
-│ extension         │       │ api_key_encrypted │
-│ size_bytes        │       │   (LargeBinary)   │
-│ extracted_text    │       │ updated_at        │
-│ created_at        │       └───────────────────┘
-└───────────────────┘
-
-┌───────────────────────────────┐
-│      user_preferences         │
-├───────────────────────────────┤
-│ user_id (PK, FK → users)      │
-│ response_style (concise|      │
-│   balanced|detailed)          │
-│ formality (casual|neutral|    │
-│   formal)                     │
-│ expertise_level (beginner|    │
-│   general|expert)             │
-│ settings_json (TEXT)          │  ← Phase 2: typed settings
-│ updated_at                    │
-└───────────────────────────────┘
-
-┌───────────────────┐       ┌───────────────────┐
-│   custom_agents   │       │    agent_runs     │
-├───────────────────┤       ├───────────────────┤
-│ id (PK)           │       │ id (PK)           │
-│ user_id (FK)      │       │ user_id (FK)      │
-│ name              │       │ agent_id (FK)     │
-│ system_prompt     │       │ status            │
-│ tools_json        │       │ created_at        │
-│ created_at        │       └───────────────────┘
-└───────────────────┘          ↑ Phase 3: Agent Hub
-
-┌───────────────────┐       ┌───────────────────┐
-│    artifacts      │       │ artifact_versions │
-├───────────────────┤       ├───────────────────┤
-│ id (PK)           │──┐    │ id (PK)           │
-│ user_id (FK)      │  └──>│ artifact_id (FK)  │
-│ title             │       │ version           │
-│ type              │       │ content           │
-│ content           │       │ created_at        │
-│ created_at        │       └───────────────────┘
-└───────────────────┘          ↑ Phase 4: Create Hub
-
-┌───────────────────┐       ┌───────────────────┐
-│   automations     │       │  arena_results    │
-├───────────────────┤       ├───────────────────┤
-│ id (PK)           │       │ id (PK)           │
-│ user_id (FK)      │       │ user_id (FK)      │
-│ name              │       │ prompt            │
-│ trigger           │       │ winner_model      │
-│ action            │       │ loser_model       │
-│ config_json       │       │ models_compared   │
-│ enabled           │       │ created_at        │
-│ last_run          │       └───────────────────┘
-│ next_run          │          ↑ Phase 6: Arena
-│ created_at        │
-└───────────────────┘
-   ↑ Phase 5: Automations
-```
-
-
-> The diagram above is the Phase-0 core subset (12 tables), kept for orientation — it is NOT the whole schema. The full inventory below is generated from the tree (`python scripts/count_docs_numbers.py --arch-13-3`, which greps `__tablename__` across `mainfiles/backend/`): 188 tables.
+188 tables on 2026-12-25. Regenerate with
+`python scripts/count_docs_numbers.py --arch-13-3`.
 
 | Table | Defined in |
 | --- | --- |
-| `abstention_decisions` | `mainfiles/backend/ledgers.py` |
-| `account_budgets` | `mainfiles/backend/budgets.py` |
-| `agent_approvals` | `mainfiles/backend/hooks.py` |
+| `abstention_decisions` | `mainfiles/backend/ledger_models.py` |
+| `account_budgets` | `mainfiles/backend/budget_models.py` |
+| `agent_approvals` | `mainfiles/backend/agent_approval_models.py` |
 | `agent_runs` | `mainfiles/backend/models.py` |
 | `analytics_events` | `mainfiles/backend/models.py` |
-| `annotation_eval_cases` | `mainfiles/backend/distribution.py` |
-| `annotation_eval_datasets` | `mainfiles/backend/distribution.py` |
-| `annotation_eval_results` | `mainfiles/backend/distribution.py` |
-| `approach_reuses` | `mainfiles/backend/run_memory.py` |
+| `annotation_eval_cases` | `mainfiles/backend/distribution_models.py` |
+| `annotation_eval_datasets` | `mainfiles/backend/distribution_models.py` |
+| `annotation_eval_results` | `mainfiles/backend/distribution_models.py` |
+| `approach_reuses` | `mainfiles/backend/run_memory_models.py` |
 | `arena_results` | `mainfiles/backend/models.py` |
 | `artifact_kv_entries` | `mainfiles/backend/models.py` |
 | `artifact_versions` | `mainfiles/backend/models.py` |
 | `artifacts` | `mainfiles/backend/models.py` |
 | `auth_sessions` | `mainfiles/backend/models.py` |
-| `automation_integrations` | `mainfiles/backend/automation_integrations.py` |
+| `automation_integrations` | `mainfiles/backend/automation_integration_models.py` |
 | `automation_runs` | `mainfiles/backend/models.py` |
 | `automations` | `mainfiles/backend/models.py` |
 | `background_turns` | `mainfiles/backend/models.py` |
-| `backup_runs` | `mainfiles/backend/backup_jobs.py` |
+| `backup_runs` | `mainfiles/backend/backup_models.py` |
 | `blind_preferences` | `mainfiles/backend/models.py` |
 | `briefing_deliveries` | `mainfiles/backend/models.py` |
-| `budget_reservations` | `mainfiles/backend/run_guardrails.py` |
-| `caldav_accounts` | `mainfiles/backend/caldav_sync.py` |
-| `caldav_links` | `mainfiles/backend/caldav_sync.py` |
-| `calendar_events` | `mainfiles/backend/calendar_events.py` |
-| `calendar_subscriptions` | `mainfiles/backend/calendar_events.py` |
+| `budget_reservations` | `mainfiles/backend/run_guardrail_models.py` |
+| `caldav_accounts` | `mainfiles/backend/caldav_models.py` |
+| `caldav_links` | `mainfiles/backend/caldav_models.py` |
+| `calendar_events` | `mainfiles/backend/calendar_models.py` |
+| `calendar_subscriptions` | `mainfiles/backend/calendar_models.py` |
 | `chat_generated_media` | `mainfiles/backend/models.py` |
 | `chat_generated_media_ownership` | `mainfiles/backend/models.py` |
 | `chat_media_references` | `mainfiles/backend/models.py` |
@@ -3087,73 +2352,73 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `chat_shares` | `mainfiles/backend/models.py` |
 | `chat_turn_failures` | `mainfiles/backend/models.py` |
 | `chats` | `mainfiles/backend/models.py` |
-| `crawl_jobs` | `mainfiles/backend/crawl_job.py` |
-| `crawl_pages` | `mainfiles/backend/crawl_job.py` |
-| `crawl_resume_states` | `mainfiles/backend/crawl_job.py` |
-| `crew_runs` | `mainfiles/backend/crew.py` |
+| `crawl_jobs` | `mainfiles/backend/crawl_models.py` |
+| `crawl_pages` | `mainfiles/backend/crawl_models.py` |
+| `crawl_resume_states` | `mainfiles/backend/crawl_models.py` |
+| `crew_runs` | `mainfiles/backend/crew_models.py` |
 | `custom_agent_diary_entries` | `mainfiles/backend/models.py` |
 | `custom_agent_knowledge_sources` | `mainfiles/backend/models.py` |
 | `custom_agent_versions` | `mainfiles/backend/models.py` |
 | `custom_agents` | `mainfiles/backend/models.py` |
 | `data_analysis_datasets` | `mainfiles/backend/models.py` |
 | `data_analysis_runs` | `mainfiles/backend/models.py` |
-| `decision_records` | `mainfiles/backend/typed_decisions.py` |
+| `decision_records` | `mainfiles/backend/typed_decision_models.py` |
 | `design_projects` | `mainfiles/backend/models.py` |
-| `diagram_brands` | `mainfiles/backend/diagrams.py` |
-| `durable_conversations` | `mainfiles/backend/durable_conversations.py` |
-| `durable_tasks` | `mainfiles/backend/durable_tasks.py` |
-| `egress_events` | `mainfiles/backend/ledgers.py` |
-| `email_accounts` | `mainfiles/backend/email_inbox.py` |
-| `email_attachments` | `mainfiles/backend/email_inbox.py` |
-| `email_drafts` | `mainfiles/backend/email_inbox.py` |
-| `email_messages` | `mainfiles/backend/email_inbox.py` |
-| `embed_usage` | `mainfiles/backend/distribution.py` |
-| `embed_widgets` | `mainfiles/backend/distribution.py` |
-| `embedding_consistency` | `mainfiles/backend/embedding_guard.py` |
-| `engineering_pipelines` | `mainfiles/backend/engineering_pipeline.py` |
-| `engineering_stages` | `mainfiles/backend/engineering_pipeline.py` |
+| `diagram_brands` | `mainfiles/backend/diagram_models.py` |
+| `durable_conversations` | `mainfiles/backend/durable_conversation_models.py` |
+| `durable_tasks` | `mainfiles/backend/durable_task_models.py` |
+| `egress_events` | `mainfiles/backend/ledger_models.py` |
+| `email_accounts` | `mainfiles/backend/email_models.py` |
+| `email_attachments` | `mainfiles/backend/email_models.py` |
+| `email_drafts` | `mainfiles/backend/email_models.py` |
+| `email_messages` | `mainfiles/backend/email_models.py` |
+| `embed_usage` | `mainfiles/backend/distribution_models.py` |
+| `embed_widgets` | `mainfiles/backend/distribution_models.py` |
+| `embedding_consistency` | `mainfiles/backend/embedding_guard_models.py` |
+| `engineering_pipelines` | `mainfiles/backend/engineering_models.py` |
+| `engineering_stages` | `mainfiles/backend/engineering_models.py` |
 | `eval_results` | `mainfiles/backend/models.py` |
-| `eval_suite_cases` | `mainfiles/backend/eval_suites.py` |
-| `eval_suite_gates` | `mainfiles/backend/eval_suites.py` |
-| `eval_suite_proposals` | `mainfiles/backend/eval_suites.py` |
-| `eval_suite_results` | `mainfiles/backend/eval_suites.py` |
-| `eval_suite_runs` | `mainfiles/backend/eval_suites.py` |
-| `eval_suites` | `mainfiles/backend/eval_suites.py` |
+| `eval_suite_cases` | `mainfiles/backend/eval_suite_models.py` |
+| `eval_suite_gates` | `mainfiles/backend/eval_suite_models.py` |
+| `eval_suite_proposals` | `mainfiles/backend/eval_suite_models.py` |
+| `eval_suite_results` | `mainfiles/backend/eval_suite_models.py` |
+| `eval_suite_runs` | `mainfiles/backend/eval_suite_models.py` |
+| `eval_suites` | `mainfiles/backend/eval_suite_models.py` |
 | `eval_tasks` | `mainfiles/backend/models.py` |
 | `goals` | `mainfiles/backend/goal_models.py` |
-| `gotify_channels` | `mainfiles/backend/gotify.py` |
-| `gotify_delivery_attempts` | `mainfiles/backend/gotify.py` |
-| `group_conversations` | `mainfiles/backend/polish_cluster.py` |
-| `group_messages` | `mainfiles/backend/polish_cluster.py` |
-| `habit_checkins` | `mainfiles/backend/everyday.py` |
-| `habits` | `mainfiles/backend/everyday.py` |
-| `hook_approvals` | `mainfiles/backend/hook_monitor.py` |
-| `hunt_brain_endpoints` | `mainfiles/backend/hunt_campaign.py` |
-| `hunt_campaign_findings` | `mainfiles/backend/hunt_campaign.py` |
-| `hunt_campaign_stages` | `mainfiles/backend/hunt_campaign.py` |
-| `hunt_campaigns` | `mainfiles/backend/hunt_campaign.py` |
-| `hunt_chains` | `mainfiles/backend/hunt_campaign.py` |
-| `hunt_dry_run_plans` | `mainfiles/backend/hunt_campaign.py` |
-| `hunt_learn_records` | `mainfiles/backend/hunt_campaign.py` |
-| `improvement_proposals` | `mainfiles/backend/ledgers.py` |
-| `integration_post_attempts` | `mainfiles/backend/automation_integrations.py` |
-| `learner_progress` | `mainfiles/backend/learn/progress.py` |
-| `ledger_state` | `mainfiles/backend/ledgers.py` |
-| `life_entries` | `mainfiles/backend/life_data.py` |
-| `mcp_servers` | `mainfiles/backend/mcp_catalogue.py` |
+| `gotify_channels` | `mainfiles/backend/gotify_models.py` |
+| `gotify_delivery_attempts` | `mainfiles/backend/gotify_models.py` |
+| `group_conversations` | `mainfiles/backend/polish_models.py` |
+| `group_messages` | `mainfiles/backend/polish_models.py` |
+| `habit_checkins` | `mainfiles/backend/habit_models.py` |
+| `habits` | `mainfiles/backend/habit_models.py` |
+| `hook_approvals` | `mainfiles/backend/hook_models.py` |
+| `hunt_brain_endpoints` | `mainfiles/backend/hunt_models.py` |
+| `hunt_campaign_findings` | `mainfiles/backend/hunt_models.py` |
+| `hunt_campaign_stages` | `mainfiles/backend/hunt_models.py` |
+| `hunt_campaigns` | `mainfiles/backend/hunt_models.py` |
+| `hunt_chains` | `mainfiles/backend/hunt_models.py` |
+| `hunt_dry_run_plans` | `mainfiles/backend/hunt_models.py` |
+| `hunt_learn_records` | `mainfiles/backend/hunt_models.py` |
+| `improvement_proposals` | `mainfiles/backend/ledger_models.py` |
+| `integration_post_attempts` | `mainfiles/backend/automation_integration_models.py` |
+| `learner_progress` | `mainfiles/backend/learn/progress_models.py` |
+| `ledger_state` | `mainfiles/backend/ledger_models.py` |
+| `life_entries` | `mainfiles/backend/life_models.py` |
+| `mcp_servers` | `mainfiles/backend/mcp_catalogue_models.py` |
 | `media_jobs` | `mainfiles/backend/models.py` |
-| `memory_entities` | `mainfiles/backend/memory/graph.py` |
-| `memory_entity_aliases` | `mainfiles/backend/memory/graph.py` |
-| `memory_entity_links` | `mainfiles/backend/memory/entities.py` |
-| `memory_log` | `mainfiles/backend/memory/log.py` |
-| `memory_relations` | `mainfiles/backend/memory/graph.py` |
-| `memory_transcripts` | `mainfiles/backend/memory/transcripts.py` |
+| `memory_entities` | `mainfiles/backend/memory/graph_models.py` |
+| `memory_entity_aliases` | `mainfiles/backend/memory/graph_models.py` |
+| `memory_entity_links` | `mainfiles/backend/memory/entity_models.py` |
+| `memory_log` | `mainfiles/backend/memory/log_models.py` |
+| `memory_relations` | `mainfiles/backend/memory/graph_models.py` |
+| `memory_transcripts` | `mainfiles/backend/memory/transcript_models.py` |
 | `messages` | `mainfiles/backend/models.py` |
-| `model_benchmarks` | `mainfiles/backend/model_fit.py` |
+| `model_benchmarks` | `mainfiles/backend/model_fit_models.py` |
 | `model_skill_bindings` | `mainfiles/backend/models.py` |
 | `night_items` | `mainfiles/backend/night_models.py` |
 | `night_reports` | `mainfiles/backend/night_models.py` |
-| `note_link_index` | `mainfiles/backend/note_graph.py` |
+| `note_link_index` | `mainfiles/backend/note_graph_models.py` |
 | `notebook_insights` | `mainfiles/backend/models.py` |
 | `notebook_notes` | `mainfiles/backend/models.py` |
 | `notebook_saved_transforms` | `mainfiles/backend/models.py` |
@@ -3161,20 +2426,20 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `notebook_transforms` | `mainfiles/backend/models.py` |
 | `notebooks` | `mainfiles/backend/models.py` |
 | `notifications` | `mainfiles/backend/models.py` |
-| `notify_channels` | `mainfiles/backend/notify_channels.py` |
-| `notify_delivery_attempts` | `mainfiles/backend/notify_channels.py` |
-| `observations` | `mainfiles/backend/memory/observations.py` |
+| `notify_channels` | `mainfiles/backend/notify_models.py` |
+| `notify_delivery_attempts` | `mainfiles/backend/notify_models.py` |
+| `observations` | `mainfiles/backend/memory/observation_models.py` |
 | `openapi_tool_servers` | `mainfiles/backend/models.py` |
 | `paired_devices` | `mainfiles/backend/lan_pairing.py` |
 | `password_reset_tokens` | `mainfiles/backend/models.py` |
-| `pbl_sessions` | `mainfiles/backend/learn/pbl.py` |
+| `pbl_sessions` | `mainfiles/backend/learn/pbl_models.py` |
 | `pending_pairings` | `mainfiles/backend/lan_pairing.py` |
-| `personal_api_tokens` | `mainfiles/backend/account_security.py` |
-| `phone_approval_tokens` | `mainfiles/backend/phone_approval.py` |
-| `pipeline_chain_reviews` | `mainfiles/backend/spec_chain.py` |
-| `pipeline_review_packages` | `mainfiles/backend/spec_chain.py` |
-| `pipeline_task_runs` | `mainfiles/backend/spec_chain.py` |
-| `podcast_episodes` | `mainfiles/backend/polish_cluster.py` |
+| `personal_api_tokens` | `mainfiles/backend/account_security_models.py` |
+| `phone_approval_tokens` | `mainfiles/backend/phone_approval_models.py` |
+| `pipeline_chain_reviews` | `mainfiles/backend/spec_chain_models.py` |
+| `pipeline_review_packages` | `mainfiles/backend/spec_chain_models.py` |
+| `pipeline_task_runs` | `mainfiles/backend/spec_chain_models.py` |
+| `podcast_episodes` | `mainfiles/backend/polish_models.py` |
 | `project_documents` | `mainfiles/backend/models.py` |
 | `project_files` | `mainfiles/backend/models.py` |
 | `project_members` | `mainfiles/backend/models.py` |
@@ -3187,1184 +2452,88 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `provider_keys` | `mainfiles/backend/models.py` |
 | `provider_model_lockouts` | `mainfiles/backend/models.py` |
 | `provider_role_defaults` | `mainfiles/backend/models.py` |
-| `published_pages` | `mainfiles/backend/distribution.py` |
-| `quality_criteria` | `mainfiles/backend/quality_loop.py` |
-| `quality_datasets` | `mainfiles/backend/quality_loop.py` |
-| `quality_measurements` | `mainfiles/backend/quality_loop.py` |
-| `quick_notes` | `mainfiles/backend/quick_notes.py` |
-| `research_jobs` | `mainfiles/backend/research/deep_research.py` |
-| `research_run_ledger` | `mainfiles/backend/research/deep_research.py` |
+| `published_pages` | `mainfiles/backend/distribution_models.py` |
+| `quality_criteria` | `mainfiles/backend/quality_loop_models.py` |
+| `quality_datasets` | `mainfiles/backend/quality_loop_models.py` |
+| `quality_measurements` | `mainfiles/backend/quality_loop_models.py` |
+| `quick_notes` | `mainfiles/backend/quick_note_models.py` |
+| `research_jobs` | `mainfiles/backend/research/deep_research_models.py` |
+| `research_run_ledger` | `mainfiles/backend/research/deep_research_models.py` |
 | `run_annotations` | `mainfiles/backend/models.py` |
-| `run_approaches` | `mainfiles/backend/run_memory.py` |
-| `run_budgets` | `mainfiles/backend/run_guardrails.py` |
-| `run_file_snapshots` | `mainfiles/backend/run_file_snapshots.py` |
-| `run_idempotency_claims` | `mainfiles/backend/run_guardrails.py` |
-| `run_resume_links` | `mainfiles/backend/run_guardrails.py` |
-| `run_summaries` | `mainfiles/backend/run_memory.py` |
-| `run_triggers` | `mainfiles/backend/run_guardrails.py` |
+| `run_approaches` | `mainfiles/backend/run_memory_models.py` |
+| `run_budgets` | `mainfiles/backend/run_guardrail_models.py` |
+| `run_file_snapshots` | `mainfiles/backend/run_snapshot_models.py` |
+| `run_idempotency_claims` | `mainfiles/backend/run_guardrail_models.py` |
+| `run_resume_links` | `mainfiles/backend/run_guardrail_models.py` |
+| `run_summaries` | `mainfiles/backend/run_memory_models.py` |
+| `run_triggers` | `mainfiles/backend/run_guardrail_models.py` |
 | `saved_chat_artifacts` | `mainfiles/backend/models.py` |
 | `saved_chat_code` | `mainfiles/backend/models.py` |
 | `saved_prompts` | `mainfiles/backend/models.py` |
-| `security_allowlist_targets` | `mainfiles/backend/security_guardrails.py` |
-| `security_audit` | `mainfiles/backend/security_guardrails.py` |
-| `security_catalog_settings` | `mainfiles/backend/security_guardrails.py` |
-| `security_findings` | `mainfiles/backend/security_guardrails.py` |
-| `security_runs` | `mainfiles/backend/security_guardrails.py` |
-| `spec_chain_artifacts` | `mainfiles/backend/spec_chain.py` |
-| `standing_answers` | `mainfiles/backend/memory/standing.py` |
+| `security_allowlist_targets` | `mainfiles/backend/security_models.py` |
+| `security_audit` | `mainfiles/backend/security_models.py` |
+| `security_catalog_settings` | `mainfiles/backend/security_models.py` |
+| `security_findings` | `mainfiles/backend/security_models.py` |
+| `security_runs` | `mainfiles/backend/security_models.py` |
+| `spec_chain_artifacts` | `mainfiles/backend/spec_chain_models.py` |
+| `standing_answers` | `mainfiles/backend/memory/standing_models.py` |
 | `tasks` | `mainfiles/backend/goal_models.py` |
-| `team_agent_models` | `mainfiles/backend/team_mailbox.py` |
-| `team_goal_artifacts` | `mainfiles/backend/team_pipeline.py` |
-| `team_lookout_scans` | `mainfiles/backend/team_pipeline.py` |
-| `team_messages` | `mainfiles/backend/team_mailbox.py` |
-| `team_pipeline_runs` | `mainfiles/backend/team_pipeline.py` |
-| `team_skill_proposals` | `mainfiles/backend/team_pipeline.py` |
-| `team_tasks` | `mainfiles/backend/team_mailbox.py` |
-| `team_verdicts` | `mainfiles/backend/team_pipeline.py` |
-| `telemetry_configs` | `mainfiles/backend/telemetry_export.py` |
+| `team_agent_models` | `mainfiles/backend/team_mailbox_models.py` |
+| `team_goal_artifacts` | `mainfiles/backend/team_pipeline_models.py` |
+| `team_lookout_scans` | `mainfiles/backend/team_pipeline_models.py` |
+| `team_messages` | `mainfiles/backend/team_mailbox_models.py` |
+| `team_pipeline_runs` | `mainfiles/backend/team_pipeline_models.py` |
+| `team_skill_proposals` | `mainfiles/backend/team_pipeline_models.py` |
+| `team_tasks` | `mainfiles/backend/team_mailbox_models.py` |
+| `team_verdicts` | `mainfiles/backend/team_pipeline_models.py` |
+| `telemetry_configs` | `mainfiles/backend/telemetry_models.py` |
 | `telling_events` | `mainfiles/backend/telling_models.py` |
-| `tool_call_journal` | `mainfiles/backend/run_guardrails.py` |
+| `tool_call_journal` | `mainfiles/backend/run_guardrail_models.py` |
 | `tool_permissions` | `mainfiles/backend/models.py` |
-| `totp_credentials` | `mainfiles/backend/account_security.py` |
-| `totp_recovery_codes` | `mainfiles/backend/account_security.py` |
-| `trained_models` | `mainfiles/backend/eval_depth.py` |
+| `totp_credentials` | `mainfiles/backend/account_security_models.py` |
+| `totp_recovery_codes` | `mainfiles/backend/account_security_models.py` |
+| `trained_models` | `mainfiles/backend/eval_depth_models.py` |
 | `undo_journal` | `mainfiles/backend/undo_journal_models.py` |
 | `uploaded_files` | `mainfiles/backend/models.py` |
-| `usage_ledger` | `mainfiles/backend/budgets.py` |
+| `usage_ledger` | `mainfiles/backend/budget_models.py` |
 | `user_preferences` | `mainfiles/backend/models.py` |
 | `users` | `mainfiles/backend/models.py` |
-| `watched_files` | `mainfiles/backend/kb_sync.py` |
-| `watched_folders` | `mainfiles/backend/kb_sync.py` |
+| `watched_files` | `mainfiles/backend/kb_sync_models.py` |
+| `watched_folders` | `mainfiles/backend/kb_sync_models.py` |
 | `workbench_runs` | `mainfiles/backend/models.py` |
 | `workflow_run_events` | `mainfiles/backend/models.py` |
 | `workflow_runs` | `mainfiles/backend/models.py` |
-| `workflow_versions` | `mainfiles/backend/workflows.py` |
+| `workflow_versions` | `mainfiles/backend/workflow_models.py` |
 | `workflows` | `mainfiles/backend/models.py` |
 
 <!-- 188 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
 
+### 13.4 Startup sequence
 
-### 13.4 Startup Sequence
-
-The `start.py` launcher:
-1. **Ensure virtual environment** — creates `venv/` if missing
-2. **Install dependencies** — `pip install -r requirements.txt` (with SHA-256 caching)
-3. **Bootstrap `.env`** — creates `.env` from `.env.example` if missing and fills in a valid `MASTER_KEY` when the value is blank
-4. **Free stale ports** — clears only a stale Sangam process holding port 8001 or 5500; a foreign application on either port is never killed and is reported in plain words instead (WB-STARTUP)
-5. **Start frontend first** — `python scripts/serve_frontend.py --port 5500` serving `mainfiles/frontend/` with gzip (OPT-8; was plain `python -m http.server`, which served the 6.37 MB first load uncompressed) (started before the backend so the backend's stdout pipe is not inherited)
-6. **Start backend** — `uvicorn backend.main:app --host 127.0.0.1 --port 8001` with `mainfiles/` on `PYTHONPATH`, stdout piped through the launcher (LAN mode binds Wi-Fi on the next normal start after it is enabled)
-7. **Wait and open the browser** — waits patiently for readiness (180 s, plain progress; a cold backend can need 13–22 s) and opens the browser by itself when Sangam is ready, with one calm "Sangam is running — open this address" line; JS/CSS are served `no-cache` (revalidate) so a pull cannot leave stale modules, and a user updating from a pre-fix copy should hard-refresh once (`Ctrl+Shift+R`)
-8. **Monitor** — watches both processes; terminates both on Ctrl+C
-
-The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exists solely to surface a Windows AppLocker/Application-Control DLL block; off Windows it cost ~0.94 s and ~50 MB idle RSS for a check that can never fire there). This bootstrap behavior is intentional: first-time setup is friction-free, and the generated `MASTER_KEY` is required to encrypt provider API keys safely at rest.
+1. Launcher (`start.py` or the desktop shell) names the data
+   home and starts the backend; a foreign process on the port is
+   reported, never killed.
+2. Backend resolves/reconciles the data home (§5.3), quarantining
+   authority if the database was adopted or swapped (§5.4).
+3. Migrations run to head; table metadata is complete before any
+   lazy route loads (§3.2).
+4. `/health` answers as soon as the app can serve; background
+   workers and router warm-up start behind it (§3.5).
+5. Frontend boots behind the watchdog (§4.1): welcome first, then
+   login, then the workspace. A newer served frontend than the
+   cached one triggers the reload banner, never a silent mix.
 
 ### 13.5 Ports
 
-| Service | URL | Description |
-|---------|-----|-------------|
-| Frontend | http://127.0.0.1:5500 | Chat interface |
-| Backend API | http://127.0.0.1:8001 | REST API |
-| API Docs | http://127.0.0.1:8001/docs | Swagger UI |
-| Ollama | http://localhost:11434 | Local LLM runtime (if installed) |
-
----
-
-## Data Flow Diagram (Complete)
-
-```
-┌─────────────────────────────────────────────────────────────────────────┐
-│                           FRONTEND (port 5500)                          │
-│                                                                         │
-│  ┌──────────────────────────────────────────────────────────────────┐   │
-│  │  app.js → nav.js (destination registry) → state.js (signals)     │   │
-│  │  ┌──────────┐┌──────────┐┌──────────┐┌──────────┐┌──────────┐  │   │
-│  │  │ Chat     ││ Agents   ││Knowledge ││ Create   ││ Learn    │  │   │
-│  │  │ (pinned) ││ Hub+Teams││ Graph    ││ Hub      ││ Mode     │  │   │
-│  │  └──────────┘└──────────┘└──────────┘└──────────┘└──────────┘  │   │
-│  │  ┌──────────┐┌──────────┐┌──────────┐┌──────────────────┐     │   │
-│  │  │ Code     ││ Library  ││ Insights ││ Automations etc. │     │   │
-│  │  │ Agent    ││ (skills) ││          ││                    │     │   │
-│  │  └──────────┘└──────────┘└──────────┘└──────────────────┘     │   │
-│  │  tabs/ (mount-once) │ inspector/ │ tray/ (jobs)                │   │
-│  └──────────────────────────────────────────────────────────────────┘   │
-│                            │                                            │
-│              apiFetch() / streamChatCompletion() / parseSSE()            │
-│                            │                                            │
-└────────────────────────────┼───────────────────────────────────────────┘
-                             │
-┌────────────────────────────┼───────────────────────────────────────────┐
-│                    BACKEND (port 8001)                                  │
-│                            │                                            │
-│  ┌─────────────────────────┴─────────────────────────────────────────┐ │
-│  │  main.py — FastAPI app + CORS + lifespan                          │ │
-│  │  ├── /api/auth/* — auth.py (register, login, logout, session)     │ │
-│  │  ├── /api/* — handlers in api_routes/                          │ │
-│  │  └── /api/skills/* — skills/api_skills.py (skills CRUD + execute) │ │
-│  └─────────────────────────┬─────────────────────────────────────────┘ │
-│                            │                                            │
-│  ┌─────────────────────────┴─────────────────────────────────────────┐ │
-│  │  LLM Layer (llm.py)                                               │ │
-│  │  ├── list_models() → live API fetch + curated fallback            │ │
-│  │  ├── list_provider_status() → online/offline/needs_key per provider│ │
-│  │  ├── stream_response_events() → provider adapters or LiteLLM     │ │
-│  │  └── resolve_api_key() → DB keys (Fernet) or .env fallback       │ │
-│  └─────────────────────────┬─────────────────────────────────────────┘ │
-│                            │                                            │
-│  ┌──────────┐  ┌──────────┴──────────┐  ┌───────────────────────────┐  │
-│  │ SQLite   │  │ Document Extraction  │  │ Web Search                │  │
-│  │(mainfiles│  │ (document.py)        │  │ (websearch.py)            │  │
-│  │/history/ │  │ PDF  DOCX  XLSX     │  │ DuckDuckGo  Tavily  Brave │  │
-│  │sangam.db)│  │ CSV  PPTX  Code     │  │                           │  │
-│  └──────────┘  └─────────────────────┘  └───────────────────────────┘  │
-│                            │                                            │
-└────────────────────────────┼───────────────────────────────────────────┘
-                             │
-              ┌──────────────┴──────────────┐
-              │                              │
-       ┌────────┴────────┐          ┌─────────┴────────┐
-       │  Ollama Server  │          │  Cloud Provider  │
-       │  (localhost:    │          │  APIs            │
-       │   11434)        │          │  (OpenAI,        │
-       │  Local models   │          │   Anthropic,     │
-       │                 │          │   Gemini, etc.)  │
-       └─────────────────┘          └──────────────────┘
-```
----
-
-## 15. Recent Additions (Phase 51 to Phase 6 onwards — Dec 2026 programme and stabilisation)
-
-> The Phase-6 heading used to carry the date 2026-10-09. The section now also holds the Dec-2026 programme additions (SG-0248/0260/0262, SG-0712–0716, SG-0699, eval/routing work) and the stabilisation batches, so the heading is renamed rather than the history rewritten.
-
-### Drag Slide Editor (Phase 10 P10-SLIDES, `c2ffc0d5`)
-- `backend/slide_deck.py`: deck model — validated JSON (`sangam_slides: 1`) stored in the existing owner-scoped `slides` artifact (no new table/route); percent-positioned text/picture/shape/table blocks (picture crop fractions, table rows/header), layouts, paper/chalk/plain themes, speaker notes; markdown decks convert in and back out. Save path refuses a broken deck (422) before touching the saved version.
-- `backend/document_export.py`: deck PowerPoint (positioned boxes/shapes/pictures with native crop/tables/notes, theme background); document footnotes export as real Word footnotes / linked HTML notes / numbered PDF-text notes (P14-OFFICE) and landscape PDF (one 960x540 page per slide; JPEG embeds directly, 8-bit PNG decoded stdlib-only; remote pictures never fetched, skipped with a note). Other formats use the deck's markdown form. P21-OFFICE adds OpenDocument export (ODT/ODS/ODP, stdlib zip/XML via `backend/odf.py`; ODS in `spreadsheet.export_ods` with translated formulas + cached values; ODP positioned like PowerPoint) so files move both ways with LibreOffice, plus inline bold/italic/code/links in Word/HTML/ODT export and markdown speaker notes as real presentation notes; anything a format cannot carry is named in the export note. P22-OFFICE completes the ODS shape: charts embed as OpenDocument chart objects over the live cells (shared `_chart_layout` with the Excel exporter), the saved filter writes a database range with filter-hidden rows, print areas write print ranges, and `import_ods` reads charts/filter/print areas/column widths/frozen panes back; ODP picture crop writes native `fo:clip` measured in the picture's natural size (proven against LibreOffice rendering) and alt text travels into ODP/PPTX.
-- `frontend/js/features/create/slide_editor.js`: slide list with drag reorder (+ arrow buttons), draggable/resizable blocks, double-click text editing, picture upload resized in-browser, Present mode (keyboard/fullscreen). No AI needed.
-
-### Teams Streaming
-- `backend/teams/streaming.py`: `stream_team_run()` yields SSE events per specialist
-- `POST /api/teams/run/stream`: SSE endpoint with disconnect handling
-- `POST /api/teams/retry-agent`: Retry single specialist
-
-### Knowledge Graph Provenance
-- Edges have `provenance`: EXTRACTED (from data), INFERRED (heuristic), AMBIGUOUS (uncertain)
-- Memory wings: `wing:{kind}` hub nodes group memories by type
-- `backend/graph_provenance.py`: `AnswerProvenance` tracks "used in this answer"
-
-### Code Graph Per-Ecosystem Coverage (2026-12-05, SG-0248/0260/0262)
-
-- Supported ecosystems are exactly Python (stdlib `ast`) and JavaScript/TypeScript (pure-Python scanner, `JS_EXTRACTOR_ID py-js-regex-v1`); `discover_files` indexes only `.py` `.js` `.jsx` `.mjs` `.cjs` `.ts` `.tsx`. No other ecosystem is claimed.
-- **Build off the event loop (OPT-1, Phase 2B, D-OPT1-1/D-OPT1-2).** The graph is built in a threadpool/background daemon thread, never synchronously inside an async route handler: `ensure_fresh_graph_async()` serves a cached fresh graph at once, serves a stale graph at once while a single-flight background rebuild runs, and builds a cold graph in `asyncio.to_thread` (concurrent cold callers share one build). Build state + progress is `GET /code-graph/status`; startup kicks off a background warm-up build (off when `TEST_MODE=1`). The graph maps Sangam's own code only: any directory named `vendor` is pruned, `*.min.*` files, files over 1 MiB, and files with a line over 100,000 chars are skipped (thresholds ~6x/100x above the largest/longest first-party source; the vendored 2.9 MB single-line `mermaid.min.js` used to cost ~78–97 s in the extractor alone). Skips are counted in `stats` (`skipped_minified` / `skipped_long_line` / `skipped_oversize` / `skipped_dirs` / `skipped_files`), never silent. A cold build of the whole tree takes ~8 s. Chat render no longer fetches the 7.3 MB export for file-linking — it fetches `GET /code-graph/files` (~16 KB, `building` + empty list while the graph builds).
-
-| Capability | Python | JavaScript / TypeScript |
+| Port | Service | Modes |
 |---|---|---|
-| Discovery | `.py` files, `ast` parse | `.js` `.jsx` `.mjs` `.cjs` `.ts` `.tsx`, regex scanner |
-| Symbols | functions, classes, methods, module-level names | functions, methods, classes, `const` arrow functions, TS `interface`/`type` (kind `type`) |
-| `calls` edges | extracted from `ast` calls | extracted from call expressions; cross-file resolved by `resolve_symbol` (unique → INFERRED, ambiguous → dropped + counted, never guessed) |
-| `imports` edges | `import` / `from` (absolute + relative) | `import` / `require`, incl. explicit-extension relative imports (`./utils.js`) |
-| `extends` edges | class bases | not recorded — the scanner records no bases (honest gap) |
-| TS `interface`/`type` | n/a | kind `type`, no members, no `calls` edges (honest gap) |
-| JSX markup | n/a | ignored (honest gap) |
-| Refresh | stat-based freshness (`refresh_if_stale`) + rebuild; impact re-derived | same |
-| Impact analysis | `impact_analysis` / `affected` span files via `calls` + `imports` | same |
+| 5500 | Frontend static server | Browser mode |
+| 8001 | Backend API; also serves the frontend same-origin | All modes (LAN address too, only while phone linking is on) |
 
-- "Semantic" search over the graph is BM25 + PageRank over symbol text (`code_graph_queries.find_code`); the graph stores no definition bodies (only `body_hash`), so there is no embedding-based semantic search over code.
-- Change-aware test selection (stabilisation batch 11, D-STAB11-2): `scripts/select-affected-tests.py` maps changed files to affected tests over the same graph — changed test → itself; every symbol defined in a changed Python file through `impact_analysis` (test callers selected, ambiguous/unresolvable symbols reported, never guessed); test files importing the changed file; JS modules by rule to the e2e files whose text references them (JS does not cross the Python/JS call boundary — proven by probe); CSS/docs/scripts by a documented rule table; anything else is listed unmapped. Output is deterministic (sorted tests, `--json` with per-test reasons); `--graph` loads/saves a graph JSON validated with `check_freshness` (a full-tree build takes ~8 s since OPT-1, Phase 2B — vendored/minified files are no longer indexed and the build runs off the event loop; it was ~3 minutes before that, dominated by the vendored `mermaid.min.js`). The selector supplements, never replaces, full-suite verification per batch.
-- Context gathering before edits (SG-0260): `ToolExecutor.execute_planned` gathers context for every mutating target (`write_file` / `edit_file`) before its group executes — `code_graph_queries.gather_edit_context` (outline ≤ 20 symbols, imports, importer files, caller files ≤ 10, freshness note) — and prefixes it onto the first mutating call's result content plus `result.data["context_gathered"]`. The write still executes (gather, never refuse); a graph failure yields a note and execution proceeds. No synthetic tool result is emitted (an orphan `tool_call_id` would break strict providers).
-- Complete-file generation (SG-0246): `response_intelligence/completeness.py` `assess_code_completeness` checks a generated file (parses in its language, no truncation/placeholder marker) and `POST /chats/{id}/messages/{mid}/code-document` returns the additive `completeness` assessment; the file is always saved verbatim (never blocked, never silently fixed) and the UI warns in `.code-document-status`. A `length`-finished chat reply with text gets `generation_details.truncated: true`, surfaced as a "Reply truncated" row in the Inspector.
-- File-path links (SG-0249): the shared Markdown renderer (`shared/markdown.js` `linkFilePaths`) wraps workspace-relative paths in prose as `.md-file-link` anchors only when the path is in the known-files registry (populated from a code-included Knowledge graph load or `/code-graph/export`); paths inside code fences/inline code and paths outside the graph index stay plain text. Clicking a link opens Knowledge on the file's first code symbol (`knowledge.js` `openCodeFile`).
+---
 
-### Model Compare & Arena
-- `POST /api/compare`: Parallel execution across 2-4 models
-- `POST /api/arena/vote`, `GET /api/arena/leaderboard`: Win rate tracking
-- `ArenaResult` model
-- Blind comparison (SG-0712, 2026-12-05): the Compare tab shuffles the selected models into Model A/B/C/D slots per run; names/providers stay hidden from cards, status, and recipient note until an Arena vote, which reveals the mapping. The vote posts the real model ids from the client-side map. The `data-model` attributes still carry real ids (needed for stream routing + voting) — they are not visible text.
-- Ensemble synthesis (SG-0713, 2026-12-05): `POST /api/compare/synthesize` runs one synthesis-model call over the already-streamed replies (no model re-run); a failed synthesis is a 502 envelope, never a stitched fallback (stabilisation batch 7, D-STAB7-3). Attribution lists the contributing models.
-- Independent review (SG-0714, 2026-12-05): `POST /api/compare/review` sends a reply to a second model; the verdict is parsed deterministically from the `Verdict: sound|issues|uncertain` first line (unparseable → `uncertain`); reviewer failure is a 502.
-- Latency/cost-aware routing (SG-0715/0716, 2026-12-05): `backend/model_routing.py` ranks candidates by capability-match count, then latency (recorded per-model average reply time from `MESSAGE_SENT` analytics events via `GET /routing/performance`), cost (LiteLLM table via `providers/pricing.model_prices`, unknown stays unknown), or context window. `POST /routing/select` excludes candidates whose estimated cost (default 1000 in / 500 out tokens) exceeds the caller's `routingCostCapUsd` per-run cap and refuses when none fit. Named presets (`GET /routing/presets`): coding (tools+reasoning, latency), research (citations+documents, latency), writing (structured_output, cost), learning (largest context, then cost), vision (chat_image_input, latency) and multimodal (chat_image_input+chat_audio_input, latency) (P1 vision cluster, SG-0699). `POST /routing/select` also takes `required_capabilities`, unioned with the preset's needs and validated against the `ModelCapabilities` flag names. Capability needs are a soft score, never a hard filter. The cap governs selection only — there is no server-side enforcement on chat sends. `POST /routing/multimodal` (P1 vision cluster, SG-0695) pre-flights a multimodal message against one model's recorded capabilities (per-part support + routable + missing flags).
-- Evaluation tasks (SG-0718, 2026-12-05): `EvalTask`/`EvalResult` models; tasks are created unapproved and only run after an explicit approve (`POST /evals/tasks/{id}/approve`; run refuses 409 otherwise). `backend/eval_scoring.py` scores deterministically (expected-contains + `output_eval` no-repetition + minimal-disclaimers; empty reply scores 0). `GET /evals/results` aggregates per-model pass rate / average score. All endpoints owner-scoped (404 for another user's task). Live-model quality is never claimed from these scores.
-
-### Provider Resilience
-- `backend/providers/fallback_chain.py`: `FallbackChain` with circuit breakers + quotas
-- `GET /api/providers/status`: Expose breaker states + quota usage
-
-### Automations
-- `backend/automations.py`: Scheduler (hourly/daily/weekly/cron)
-- `Automation` model, `/api/automations` CRUD
-- Briefing action (SG-0724): a `briefing` automation delivers a deterministic monitored-updates digest (open tasks, workflow runs needing attention, new files, new chats since the last run) as a `Briefing: <name>` chat + a `BriefingDelivery` row; a model-written narrative summary would need a live provider and is out of scope
-- Proactive suggestions (SG-0733): `backend/suggestions.py` computes `GET /suggestions` read-only from the caller's own state (workflow runs failed/paused/awaiting_input/interrupted, unapproved eval tasks, started-but-unfinished tasks); the Home "Suggested next steps" section renders it with client-side dismissal
-
-### Frontend Module Validation
-- `scripts/check_frontend_modules.mjs`: Validates ES module imports/exports via V8
-- Run: `node --experimental-vm-modules scripts/check_frontend_modules.mjs`
-- Catches bugs that `node --check` misses (e.g. wrong relative import paths)
-
-### Phase 6 — Refine deeper (2026-12-11; complete)
-
-Phase 6 is a refinement pass, not a feature phase: counts stay 729/4/0 and no
-route, table, or migration was added (904 routes, 133 tables, 37 Alembic
-revisions, 124 frontend modules). Milestone verification (P6-G) reconciled
-5,656 passed-equivalent / 0 real failures / 112 skipped; smoke 154/0/1,
-tabs 368/0, gates 7, frontend 124/124, slop 0 FAIL, fresh-DB 30/30.
-White-box/black-box verification and click-to-run remain gated.
-
-- **P6-A backend quality:** `api.py` facade name collisions resolved with
-  qualified aliases (see §3.4); four dead `import httpx` leftovers removed;
-  the ~3,169-finding ruff backlog classified (convention/lazy-import/complexity/
-  style — kept deliberately, no mass churn).
-- **P6-B accessibility + UX micro-polish:** focus-ring contrast raised above
-  the 3:1 non-text minimum in both themes; graph-node/hint-link/tab-close hit
-  areas enlarged (26/27/24 px); checkboxes/radios 16 px with `accent-color`;
-  dimmed-but-operable text no longer opacity-reduced; automation card controls
-  named with their item; auth errors tied to fields (`aria-invalid` +
-  `aria-describedby`, focus to first); profile popup is a labelled dialog with
-  arrow keys; mode popover arrows/Home/End; Agents/Automations lists announce
-  specific loading (`role=status`) and load errors (`role=alert`); the
-  high-contrast token set completed (black page ground); Theme Studio warns on
-  the accent-vs-ground pair too. Physical screen-reader validation remains
-  not possible in this environment (unchanged).
-- **P6-C stress/edge resilience (error contracts):** memory-recall ladder
-  term-prefilters its pool, so exact-term memories stay findable past 10k rows
-  when the semantic rung serves nothing (owner filter applies to both fetches);
-  malformed provider streams fail honestly — final SSE frame flushed at EOF,
-  4 MiB/frame cap, mistyped Anthropic/Ollama/NVIDIA frames raise a named
-  `RuntimeError` instead of leaking `KeyError`/`JSONDecodeError`; a corrupt
-  (non-dict) settings blob reads as LAN-off (fail-closed) instead of 500ing
-  device-token checks; upload storage failure (disk full / not writable) is an
-  honest **507** naming storage, with no partial file or row left behind.
-  Known limits recorded, not hidden: projects list is unbounded by contract
-  (2,000 rows ≈ 569 KB), a 20,000-message chat page read is ~700–800 ms warm.
-- **P6-D performance margins:** launcher `pandas` import is Windows-only
-  (see §13.4); `tiktoken` is deferred to first token count in
-  `context_manager.py` (first chat turn pays ~0.05 s once; a fresh
-  `import backend.main` loads no tiktoken). Idle RSS and first-load wire
-  re-measured with no change needed; long cache headers for unversioned
-  vendor/font filenames were rejected (stale-code risk on upgrade).
-- **P6-E documentation accuracy:** this audit — naming drift fixed to Sangam
-  in current-facing docs and the `APP_NAME` code default (P6-F,
-  still configurable), stale counts corrected against
-  `scripts/count_docs_numbers.py`, §3.4 completed to all 88 route modules,
-  §13.3 regenerated at 133 tables, historical logs left historical.
-- **P6-F naming + P6-G milestone:** `APP_NAME` default aligned to Sangam;
-  profile dialog completed with `aria-modal`; reconciled verification as
-  above, with split-run artifacts proven standalone and no single green
-  full run claimed.
-
-### Phase 7 — Full extraction of the big ones (2026-12-12; P7-1…P7-18 + P7-11b + P7-UI-1/2 landed, P7-19 surfaces verified)
-
-Goal (Abhishek): **install only Sangam, use everything** — no other software
-needed for any feature. Target set (ideas only unless licence allows adapt,
-credits in `THIRD_PARTY_NOTICES.md` + ADAPTED_CODE_REGISTER.md, no
-names/branding in product): open-webui, odysseus, OmniRoute (MIT),
-locally-uncensored, LibreChat (MIT), AnythingLLM, Dify, ComfyUI (scoped:
-graph-authoring UX only), plus big chat products (ChatGPT/Codex/Claude/
-Gemini/Grok/Copilot) as feature research. Same-feature variants were
-compared and the best picked or combined. Single-person shape throughout;
-team/multi-user deprioritised (owner-scoping stays as security).
-Counts stay **729/4/0**; local only, no push. Current shape measured
-2026-12-16 at verification + Q1–Q3 refinement close (base `eff22c31`; latest
-full-suite milestone Phase 30 close: suite 7,654 passed-equivalent / 0 genuine / 112 skipped of 7,766 collected,
-full reconciliation in 24 sections round-robin, no single green full run
-claimed; verification final regression smoke 155 PASS, tabs 406 PASS, coverage
-86.39% union — see §12.1; Phase 29 close was suite 7,582 passed-equivalent of
-7,694, Phase 28 close was suite
-7,481 passed of 7,593, Phase 27 close was suite
-7,409 passed-equivalent of 7,521, Phase 26 close was suite
-7,326 passed-equivalent of 7,438, Phase 25 close was suite
-7,202 passed-equivalent of 7,314, Phase 24 close was suite
-7,182 passed-equivalent of 7,294, Phase 23 close was suite
-7,101 passed-equivalent of 7,213, Phase 22 close was suite
-7,027 passed-equivalent of 7,139, Phase 21 close was suite
-6,944 passed-equivalent of 7,056, Phase 20 close was suite
-6,882 passed-equivalent of 6,994, Phase 19 close was suite
-6,852 passed-equivalent of 6,964, Phase 18 close was suite
-6,794 passed-equivalent of 6,906, Phase 17 close was suite 6,728
-passed-equivalent of 6,840, Phase 16 close was suite 6,642
-passed-equivalent of 6,754, Phase 15 close 6,601 of 6,713,
-Phase 14 close 6,533 of 6,645, Phase 13 close 6,478 of 6,590)
-(`scripts/count_docs_numbers.py` + live-route walk; Phase 9 close was
-1294 routes / 109 modules / 397 test files / 151 JS / 28 tabs / Create 9):
-**1,329 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
-P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
-(P13-CAPABILITY +2: research-job delete, draft duplicate) → 1303
-(P14-CAPABILITY +1: artifact duplicate/save-as-new) → 1305
-(P15-OFFICE +2: document change review/apply) → 1306
-(P16-LEFTOVERS +1: owner-only media delete) → 1307
-(P16-CAPABILITY +1: local media-edit capabilities) → 1308
-(P17-PLAN +1: inline plan annotation decide) → 1309
-(P17-EXTRACT +1: structured web page read) → 1317
-(P17-CAPABILITY +8: everyday PDF/format/password/split/habits) → 1318
-(P18-PLAN +1: research plan annotation decide) → 1323
-(P18-EVERYDAY +5: everyday money/dates/text/colour/image) → 1324
-(P19-PLAN +1: chat Agent Plan first decide) → 1327
-(P19-EVERYDAY +3: life import, quick-notes export/import) → 1329
-(P29-REF +2: design-guide import-markdown + token export), 0 stale;
-`/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **111 route
-modules**, **184 tables**, **68 Alembic revisions** (single head
-`p32auto1a2b3`), **608 test files** (602 top-level), **156 frontend JS
-modules**, 29 feature tabs, Work 11 sections, Create 10 sub-views,
-Knowledge 12, Library 5, Settings 12 categories × 33 custom sections,
-168 schema settings, 49 Theme Studio tokens, 65 agent tools (P17 extract_web_page +
-everyday_tool), 46 automation step types (47-entry catalogue, P17
-web_extract), 20 artwork images / 68 variants, 179 named subset icons,
-46 indexed skills, lazy routes 102 modules / 1,281 routes (37 eager shared, 0 eager public),
-first-load text wire 449,895 B gzipped at Phase 39 close
-(budget <455,000 B, 5,105 B headroom; pinned by `tests/test_p12_perf.py`,
-`tests/test_p14_perf.py` and `tests/test_p26_perf_stress.py`).
-After the Phase 39 late defect fixes (same evening): **610 test
-files** (604 top-level), **169 schema settings** (`backgroundScope`),
-first-load 453,796 B gz (1,204 B headroom) — Auto routing falls
-back to a working/local model for virtual selections, the model
-box is one plain line per row, secondary composer controls live
-behind More, background artwork can show everywhere, phone
-touch/form floors are 44px/16px with conditional static
-revalidation (ETag/304, `X-Sangam-If-None-Match` through the
-service worker), and the desktop-app end-stage requirement is
-recorded in `docs/planning/DESKTOP_APP_REQUIREMENT.md` (gate
-stands, not started).
-Phase 40 complete (2026-12-17; office/extract/auto/UI33/creative/
-perf/docs, seam `ae10675a`, milestone `d622a842`, night testing
-`93600248`, live local model `faa48faf`): **618 test
-files** (612 top-level; 616 (610) at the seam), **170 schema settings** (`inspectorWidth`),
-first-load 452,364 B gz (2,636 B headroom; P40-PERF chart lazy-load
-reclaimed ~3.1 KB, P40-UI33 eager settings/CSS added back ~0.6 KB),
-OpenAPI paths unchanged at 2,334 (P40-AUTO `idempotency_key`
-schema fields re-based the hash pin). Milestone 8,429
-passed-equivalent / 0 genuine / 112 skipped of 8,568, tabs 406 +
-smoke 155. Counts 729/4/0; Phase 39–40 local only (Phase 38 pushed
-`5152b7be` and pulled).
-Phase 41 complete (2026-12-17; office/extract/auto/UI34/creative/
-perf/docs, seam `fdb80b59`, milestone fixes `b184e55a`): **624 test
-files** (618 top-level), **171 schema settings** (`messageSpacing`),
-first-load 452,594 B gz (2,406 B headroom), OpenAPI paths unchanged
-at 2,334 (P41-AUTO `idempotency_key` fields re-based the hash pin).
-Milestone 8,501 passed-equivalent / 0 genuine / 112 skipped of
-8,640, tabs 406 + smoke 155. Counts 729/4/0; Phase 39–41 local
-only (Phase 38 pushed `5152b7be` and pulled).
-Phase 42 complete (2026-12-17; office/extract/auto/UI35/creative/
-perf/docs, seam `cd235825`, milestone fix `22abf64b`): **630 test
-files** (624 top-level), **172 schema settings** (`codeLinesWrap`),
-first-load 452,886 B gz (2,114 B headroom), OpenAPI paths unchanged
-at 2,334 (P42-AUTO `idempotency_key` fields re-based the hash pin;
-P42-PERF cached OpenAPI bytes byte-identical alone).
-Milestone 8,563 passed-equivalent / 0 genuine / 112 skipped of
-8,700, tabs 406 + smoke 155. Counts 729/4/0; Phase 39–42 local
-only (Phase 38 pushed `5152b7be` and pulled).
-Phase 43 complete (2026-12-17; office/extract/auto/UI36/creative/
-perf/docs, seams `1d729069`/`80f1f34d`/`d429dcab`): **636 test
-files** (630 top-level), **173 schema settings**
-(`analyticsDefaultRange`), **157 frontend JS**, first-load
-440,908 B gz (14,092 B headroom), OpenAPI paths unchanged
-at 2,334 (P43-AUTO `idempotency_key` fields re-based the hash
-pin; cached 2,331,709 B).
-Milestone 8,576 passed-equivalent / 0 genuine / 112 skipped of
-8,713, tabs 406 + smoke 155. Counts 729/4/0; Phase 39–43 local
-only (Phase 38 pushed `5152b7be` and pulled).
-Phase 44 complete (2026-12-17; office/extract/auto/UI37/creative/
-perf/docs, seam `ec7db2e9`): **642 test
-files** (636 top-level), **174 schema settings**
-(`calendarDefaultView`), **157 frontend JS**, first-load
-441,144 B gz (13,856 B headroom), OpenAPI paths unchanged
-at 2,334 (P44-AUTO `idempotency_key` fields re-based the hash
-pin).
-Milestone 8,634 passed-equivalent / 0 genuine / 112 skipped of
-8,771, tabs 406 + smoke 155. Counts 729/4/0; Phase 39–44 local
-only (Phase 38 pushed `5152b7be` and pulled).
-Phase 45 complete (2026-12-17; office/extract/auto/UI38/creative/
-perf/docs, seams `eaa56c58`/`1735f1fc`): **648 test files**
-(642 top-level), **175 schema settings**
-(`filesDefaultSort`), **157 frontend JS**, first-load
-441,473 B gz (13,527 B headroom), OpenAPI paths unchanged
-at 2,334, lazy 102 modules / 1,281 routes, coverage 86.39%
-last measured.
-Milestone 8,727 passed-equivalent / 0 genuine / 112 skipped of
-8,864, tabs 406 + smoke 155. Counts 729/4/0; Phase 39–45 local
-only in this tree (Phase 38 pushed `5152b7be` and pulled;
-push till Phase 44 instructed 2026-12-17 and running separately, its result not claimed here).
-Phase 46 complete (2026-12-17; chat streaming/Thinking/composer,
-office/extract/auto/UI39/creative/perf/docs, Jarvis requirements
-REQ-A..REQ-K, seams `7b3274d3`/`174ccb5d`/`2c66f77c`/`799427d6`/
-`36ddbe20`): **655 test files** (649 top-level), **176 settings**
-(schema, `designPreviewWidth`), **157 frontend JS**, first-load
-444,427 B gz (10,573 B headroom under the 455,000 budget), OpenAPI
-paths unchanged at 2,334 (P46-AUTO `idempotency_key` fields
-re-based the hash pin, served 2,344,061 B), lazy 102 modules /
-1,281 routes, 178 icons, coverage 86.39% last measured.
-Milestone 8,796 passed-equivalent / 0 genuine / 112 skipped of
-8,933, tabs 406 + smoke 155. Counts 729/4/0; Phase 44 pushed
-`805c5ee4` and pulled/retested, Phase 45–46 local only; chat not
-claimed fixed for the owner until his laptop retest.
-Phase 47 complete (2026-12-17; Jarvis core workflow/surface/telling/voice
-slices in code, REQ-L, UI40, office 471 functions/everyday/perf, seams
-`b2a775fa`/`cc81cfee`/`2a16090f`): **663 test files** (657 top-level),
-**177 settings** (schema, `messageActionsVisibility`), **160 frontend JS**,
-first-load 448,426 B gz (6,574 B headroom under the 455,000 budget), OpenAPI
-paths 2,352 (telling +8 routes, voice +2; served 2,359,608 B), lazy 102
-modules / 1,291 routes, 178 icons, 78 tools, 185 tables, Alembic 69
-(single head `p47tell1a2b3`), coverage 86.39% last measured.
-Milestone 8,900 passed-equivalent / 0 genuine / 112 skipped of
-9,037, tabs 406 + smoke 155. Counts 729/4/0; Phase 44 pushed
-`805c5ee4` and pulled/retested, Phase 45–47 local only; chat not
-claimed fixed for the owner until his laptop retest, workflow/surface/
-telling/voice retest pending.
-Phase 48 complete (2026-12-17; undo journal/delegation/night/wake-instant/UI41/office 477 functions/perf, seams
-`f0ca8d17`/`eb991000`/`c3cd5132`): **671 test files** (665 top-level),
-**178 settings** (schema, `homeRecentChats`), **161 frontend JS**,
-first-load 450,075 B gz (4,925 B headroom under the 455,000 budget), OpenAPI
-paths 2,372 (undo +3, night +7, voice +2; served 2,378,564 B), lazy 102
-modules / 1,303 routes, 178 icons, 86 tools, 188 tables, Alembic 71
-(single head `p48night1a2b3`), coverage 86.39% last measured.
-Milestone 9,002 passed-equivalent / 0 genuine / 112 skipped of
-9,139, tabs 406 + smoke 155. Counts 729/4/0; Phase 44 pushed
-`805c5ee4` and pulled/retested, Phase 45–48 local only; owner retest
-pending, wake word honestly not shipped.
-Phase 49 complete (2026-12-17; undo coverage/night mining+Night work/wake-detector-lab/UI42/office 488 functions/perf/docs, seam
-`7b0e9ab4`): **679 test files** (673 top-level),
-**179 settings** (schema, `copyMessageFormat`), **162 frontend JS**,
-first-load 452,642 B gz (2,358 B headroom under the 455,000 budget), OpenAPI
-paths 2,374 (night suggestions +1 eager route; served 2,380,618 B), lazy 102
-modules / 1,303 routes, 178 icons, 86 tools, 188 tables, Alembic 71
-(single head `p48night1a2b3`), coverage 86.39% last measured.
-Milestone 9,078 passed-equivalent / 0 genuine / 112 skipped of
-9,215, tabs 406 + smoke 155. Counts 729/4/0; Phase 44 pushed
-`805c5ee4` and pulled/retested, Phase 45–49 local only; owner retest
-pending, wake word honestly not shipped.
-Phase 51 complete (2026-12-17; Jarvis automation/extensions tools 90→94/UI44 chat parity+quoteStyle 181 settings/office 502 functions/perf-mobile first-load 426,415 B gz, JS 162→186/extract-RAG/auto-agent exactly-once/docs; then stop-phases fix-and-perfect: owner Phase 50 laptop photo fixes first (local-model 47 s "hi": warm on select + keep-alive 30m + stable tiny context + plain-chat tool-loop skip + tool-description embedding cache + trivial-turn extraction skip/cap — measured qwen2.5:0.5b raw cold TTFT 4.68 s, warm 0.09 s; Sangam warm "hi" TTFT 0.11–0.48 s, select-warm 1.17 s, cold 15.7 s incl. first-chat warm-up overlap, not claimed fixed for the owner until his retest; composer More compact grouped menu with counters in a quiet meta line, on-screen clamp, closes on send/outside/Escape; stale "Why did the last reply fail?" hidden during a live reply; plain elapsed progress with fallback offer; calm single-opacity Thinking pulse)): **693 test files** (687 top-level), **181 settings**, **186 frontend JS**, first-load 426,415 B gz (28,585 B headroom under the 455,000 budget), OpenAPI paths 2,374 (served 2,384,876 B), lazy 102 modules / 1,303 routes, 178 icons, 94 tools, 188 tables, Alembic 71 (single head `p48night1a2b3`), coverage 86.39% last measured. Milestone 9,219 passed-equivalent / 0 genuine / 112 skipped of 9,356 collected (24 round-robin sections over 687 top-level files + integration 42/42 reconciled: raw 9,202 passed / 38 failed / 112 skipped — 25 known virtual-adapter LAN environment failures, 2 vision disk-full environment failures, 11 shape/genuine seam failures fixed and delta-verified; +4 fix tests after the milestone, affected files re-run; no single green full run claimed), tabs 406 + smoke 155. Counts 729/4/0; Phase 44 pushed `805c5ee4` and pulled/retested, Phase 45–51 local only; owner retest pending, wake word honestly not shipped.
-Phase 50 complete (2026-12-17; Jarvis night/telling tools 86→90/UI43 chat parity+messageActionLabels 180 settings/office GROUPBY-PIVOTBY 492 functions/perf conditional chat detail+exactly-once siblings/extract-search depth/workflow playground budget+exactly-once/docs): **686 test files** (680 top-level),
-**180 settings**, **162 frontend JS**,
-first-load 454,510 B gz (490 B headroom under the 455,000 budget), OpenAPI
-paths 2,374 (served 2,382,867 B), lazy 102
-modules / 1,303 routes, 178 icons, 90 tools, 188 tables, Alembic 71
-(single head `p48night1a2b3`), coverage 86.39% last measured.
-Milestone 9,150 passed-equivalent / 0 genuine / 112 skipped of
-9,287, tabs 406 + smoke 155. Counts 729/4/0; Phase 44 pushed
-`805c5ee4` and pulled/retested, Phase 45–50 local only; owner retest
-pending, wake word honestly not shipped. (Historical
-P7-19 part B
-surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
-frontend 146/146, fresh-DB 30/30, isolated gates/Alembic/drift/
-preferences/ledgers 47 passed. No Phase 7 full-suite total is claimed
-here (part A separate). Remaining ~116 WEAKER/LACKS checklist rows +
-deferred items were closed in Phase 8 (CalDAV, OTEL/MCP Apps shapes,
-prompt/skill proposals landed; egress beyond chat remains catalogued, not
-recorded). Phase 8 (2026-12-12, complete) closed all 2,136 analysed rows
-(808 built · 777 already perfect · 504 closed with recorded reason · 0
-remaining; 27 flagged for the owner, 20 blocked) and did the inside-tabs UI
-perfection pass. Phase 9 "Refine more" is complete (UI/STRESS/BACKEND/PERF/FUNC/DOCS +
-I18N/WELCOME/FLOW/EXIST/AUTO/AGENT-LIVE/FIX; milestone at `a9d5d81c`
-6,073 passed-equivalent, delta-verified at close: smoke 155, tabs 406,
-fresh-DB 31/31, sweep 52/52+8/8). Welcome-first chalk Krishna artwork,
-paper theme, empty-scene backgrounds default / devotional secondary,
-all 22 scheduled languages (12 + English full core catalogue, 10 core packs; further i18n held by owner),
-n8n-class automation builder (ideas only), agent-does-everything-live
-(48 tools, any model), non-AI completeness. No packaging — Sangam runs
-from code. Phase 10 P10-AGENT deepens agent-live to **62 tools**: every
-artifact type (sheet/slides/chart/react/figure included), read/update/
-delete existing work, automation on/off, projects/goals/tasks; deletes
-and automation on/off join publish/spend behind the chat approval gate
-(email still has no send tool); weaker-model repair (malformed
-directives/arguments repaired syntactically, one bounded repair round
-on the structured fallback, validation errors teach the retry);
-id-taking tools are offered with their list companion; every mutating
-tool carries a server undo descriptor (delete / restore / honest
-cannot-undo, `tools/undo.py`) and long runs show elapsed progress.
-White-box/black-box verification and push remain gated on the owner's
-explicit instruction.
-Phase 10 P10-AUTO (automation builder depth, branch `p10-auto`):
-44 engine step types (+10: data_transform, date_time, file_list/
-file_append, calendar_list, note_search, email_list, email_draft
-draft-never-send, task_create/task_list — all owner-scoped),
-per-step retry with exponential backoff (attempt errors + delays in
-history), continue-on-error and error-branch wires
-(`on: "error"|"success"`), run-history step inspection
-(input/output/attempts/duration) + re-run-from-step, 16-template
-plain-language gallery (category + needs-AI flag; templates and
-imports start paused/manual), bundle export scrubbing literal
-credentials + plain-JSON import. n8n mechanisms ideas only (A122).
-Counts stay **729/4/0**; local only, no push. (Historical, measured at
-the Phase 7 consolidation, base `6ede22c9`: **1082 `/api` routes**,
-**158 tables**, **50 Alembic revisions** (single head `p717a1b2c3d4`),
-**362 test files**, **137 frontend JS modules**, Library 5, Settings
-12 categories × 29 custom sections — superseded by the Phase 10 Wave 1
-shape above.) P7-18 (new
-ideas: Proof/Egress ledgers, calibrated abstention extension,
-self-improvement loop) landed at `4120a6a0`. P7-19 milestone suite
-(part A, reconciled 16 isolated sections, 362 files exactly once):
-5,768 passed / 68 failed / 112 skipped as-run; 2 failures proven
-split-run artifacts standalone, the other 66 genuine (tool-selection
-leak, privacy wiring, design/docs drift, stale pins) fixed and every
-affected file re-run green — 5,836 passed-equivalent / 0 failed /
-112 skipped effective (file-level re-runs, not a fresh full run;
-evidence `~/workspace/sangam-phase7/evidence/P7-19-suite.md`).
-White-box/black-box, click-to-run and push remain gated.
-
-New subsystems, by batch (landed hashes on `integration/full-program`;
-per-batch evidence `~/workspace/sangam-phase7/evidence/P7-*.md`):
-
-- **P7-1 `7375b7f3` foreign chat import + temporary chat + message queue:**
-  ChatGPT/Claude/Gemini export parsers (visible branch only, skipped parts
-  counted), preview-before-import, no-save temporary stream, queue during
-  streaming.
-- **P7-2 `aeb8cf87` security foundation:** scoped personal API tokens
-  (hashed, revocable) + stdlib TOTP 2FA with recovery codes
-  (`account_security.py`, 3 tables) — prerequisite for LAN/API exposure.
-- **P7-2b `abe37d9b` mobile QR pairing:** same-origin frontend serving,
-  LanGate, request-bound host approval, cookie device token; phone on the
-  same LAN pairs by QR (`POST /api/devices/pairing/request`, public).
-- **P7-3 `db4b06cd` budgets + usage ledger:** soft/hard daily+monthly caps
-  enforced on sends, worst-case preflight, all-modality `usage_ledger`
-  with p95/cache/savings analytics + CSV (`budgets.py`).
-- **P7-4 `924d8f7c` ONE SANGAM KEY:** inbound OpenAI-compatible `/v1`
-  gateway (`/v1/models`, `/v1/chat/completions`, `/v1/embeddings`) over
-  Sangam models/agents/combos/aliases, PAT-auth, budget-checked; user adds
-  provider/local keys once inside Sangam and uses one Sangam key + base
-  URL everywhere (`gateway_v1_routes.py`; `GET /api/gateway/info`,
-  `PUT /api/gateway/aliases`).
-- **P7-5 `a72b937a` routing resilience:** multi-key pool per provider
-  (priority + LRU rotation), per-connection cooldown, per-model lockout,
-  terminal states with manual re-enable.
-- **P7-6 `b39d996b` auto models + quota telemetry:** selectable
-  `auto/cheap|fast|coding|thrifty`, combo strategies, model aliases,
-  routing decision shown, live provider quota (honest "unknown").
-- **P7-7 `d3f84cce` context efficiency:** lossless-only compression
-  (dedup, tabular JSON, command-aware truncation + raw-retrieve marker),
-  opt-in and fidelity-measured; exact-match response cache, prompt-cache
-  affinity, context-relay handoff on fallback. Lossy engines skipped.
-- **P7-8 `5c11634d` calendar core:** events/recurrence (DST-correct,
-  exdates), reminders, iCal import/subscribe/export, model tools
-  (`calendar_events.py`, stdlib only). CalDAV deferred.
-- **P7-9 `98cd3559` email:** IMAP inbox, triage, reply drafts, explicit
-  confirmed send — never auto-sends (`email_inbox.py`, stdlib only,
-  encrypted app passwords, SSRF-validated hosts).
-- **P7-10 `0e73a841` programmable automations:** check-first actions
-  (URL/file/internal), model only on change, persisted state, expiry,
-  weekday/weekend schedules, run history with state diffs.
-- **P7-11 `2de4a3b6` artifact KV + notes:** scoped artifact key-value
-  storage + JS bridge (atomic batch, caps), attach-note-to-chat, note
-  AI-rewrite, prompt `{{variables}}` rendering.
-- **P7-12 `f5a77f65` programmatic tools:** sandboxed Python calling
-  approved tools (AST allowlist, isolated process, rlimits) + OpenAPI
-  tool-server import (spec → approved operations).
-- **P7-13 `4dc69177` chat depth:** background turns (detached, steer,
-  cancel, queue), conversation fork tree, context meter, manual
-  compaction, follow-up suggestions, deferred tool search. OTEL/Langfuse
-  export and MCP Apps shape deferred honestly.
-- **P7-14 `e7371835` personal distribution:** published pages and embed
-  widgets (token-gated public routes, revocation kills the link),
-  export/import packages, annotation → dataset → approved eval loop.
-  Publish-as-API is the P7-4 gateway (agent-as-model).
-- **P7-15 `e496c958` graph canvas:** port-drag connect, typed config
-  forms, subgraphs, templates gallery, playground step, rerun-plan
-  preview over the existing workflow engine; user-run graph-server lane
-  (no bundled engine, no model zoo).
-- **P7-16 `6ede22c9` local engines:** 10-engine detection (fingerprint-
-  verified, never guessed), model linking, fit marks, HF quant
-  inspect → confirm → fit-checked download, llama.cpp serve lifecycle
-  for a binary already present. No bundled/installed engines.
-- **P7-17 `bceac74e` polish cluster:** topic-push/notify ingress,
-  OpenSearch description + focus search presets, conversational group
-  chat (speaking order, per-speaker redo), multi-speaker podcast studio.
-- **P7-11b `034e1d0c` Open WebUI depth:** 64 new preference keys (110
-  total, `preferences.py` + `preferences_routes.py`), composer triggers,
-  ghost completion, system-model title/tags, profile/password, retrieval
-  tuning. Checklist 209 rows; ~116 WEAKER/LACKS remain (next queue).
-- **P7-18 `4120a6a0` ledgers + abstention:** Proof Ledger, Egress Ledger
-  (chat turns recorded; other paths catalogued in Privacy), calibrated
-  abstention gates (RAG + memory-write), self-improvement threshold
-  proposals (`ledger_routes.py`, Alembic `p718a1b2c3d4`).
-- **P7-UI-1 `4ff9e8cc` + P7-UI-2 `73c9ec51` inside-tabs UI:** panel
-  hierarchy composition system, prose cut, density wired, Knowledge
-  landing/grouping (12 → 6 + More), Create de-nested, Settings
-  decomposed, card catalogues. UI inside tabs was the named weakness;
-  tab structure itself unchanged.
-- Merge fixes between batches: `eb35fad9`, `cc1096c0` (Alembic chain
-  linearised P7-1>5>2>10>8>3>9), `59a7afa9`, `577ab79c` (LanGate static
-  passthrough for `/v1`).
-
-Explicit skips honoured: SSO/RBAC empire, Postgres/Redis scaling,
-subscription-as-API/stealth/proxies, lossy compression, bundled engines,
-diffusion model zoo, marketplace hosting. Deferred honestly per batch
-evidence (CalDAV, OTEL export, OpenSearch suggestions, quick-notes/
-activity-feed/GitHub-KB-sync follow-ups, podcast music beds).
-
-### Spreadsheet grid + formulas (Phase 10 P10-SHEET)
-
-A `sheet` artifact's content is a JSON workbook (`{"sangam_sheet": 1,
-"sheets": [{name, cells: {A1: {v, fmt}}, col_widths, rows, cols}]}`) or
-legacy Phase 9 CSV text, which opens as a one-sheet workbook and is
-upgraded on first edit. Persistence, versions, drafts and owner scoping
-are the existing artifact flow — no new table. `backend/spreadsheet.py`
-owns the model, a hand-written tokenizer/parser/evaluator (arithmetic,
-comparisons, concatenation, cell/range/cross-sheet refs, SUM/AVERAGE/
-MIN/MAX/COUNT/COUNTA/IF/IFERROR/AND/OR/NOT/ROUND/ABS/SQRT/POWER/MOD/
-INT/LEN/UPPER/LOWER/TRIM/CONCAT/LEFT/RIGHT/MID/DATE/YEAR/MONTH/DAY/
-TODAY, plus P30-OFFICE daily-driver families — COUNTIF/COUNTIFS/
-SUMIF/SUMIFS/AVERAGEIF/AVERAGEIFS/MAXIFS/MINIFS, VLOOKUP/HLOOKUP/
-INDEX/MATCH/XLOOKUP/IFNA/ISNA, MEDIAN/LARGE/SMALL/COUNTBLANK/
-SUMPRODUCT, TEXTJOIN/SUBSTITUTE/REPT/EXACT/PROPER/VALUE, EDATE/
-EOMONTH/WEEKDAY/DATEVALUE — with Excel semantics for ROUND halves,
-SEARCH/criteria wildcards and DATE/TIME overflow, and `_xlfn.`/
-`COM.MICROSOFT.` file spellings written and read; errors are values
-— `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#N/A`, `#NUM!`,
-`#CIRC!` — and arbitrary code is never evaluated), number/currency (₹,
-Indian digit grouping)/percent/date formatting, structural edits with
-reference shifting (insert/delete row/column, fill with relative-ref
-adjustment), and CSV/XLSX import+export (XLSX keeps real formulas,
-formats, widths and every sheet via openpyxl; CSV writes computed
-values, formula-injection-guarded). The browser grid
-(`frontend/js/features/create/spreadsheet.js` + `spreadsheet_core.js`,
-a mirror of the Python engine kept in agreement by a shared test) is
-the sheet editor in Create › Documents: keyboard navigation, in-cell
-and formula-bar editing, copy/paste (internal copies adjust relative
-refs), fill handle + Ctrl+D/Ctrl+R, row/column insert/delete, column
-width drag, formats, multiple sheets with rename, undo, selection
-sum/average, and CSV/Excel import via `POST /api/artifacts/import-sheet`
-(owner-scoped, 5 MB cap). Document export of a workbook never emits
-raw JSON: XLSX/CSV go through the spreadsheet module, other formats
-render computed values. Works fully with no AI provider. Counts stay
-729/4/0. P33-OFFICE makes defined names authorable (Named ranges
-panel; `defined_name_from_spec`/`upsert_defined_name`/
-`delete_defined_name` mirrored in the JS core), lets a list
-validation rule take `source: "name"` and a chart take `"name"`
-(+ `"sheet"` source sheet), both resolved live with the stored
-range as fallback, and evaluates bounded `LAMBDA`/`ISOMITTED`
-(depth 64, 200k calls, `#CALC!` past the caps) in both engines.
-P35-OFFICE writes Excel's `_xlpm.` LET/LAMBDA variable spelling
-on XLSX export (scope-aware in `_xlsx_formula`, rule formulas
-included; ODS keeps LibreOffice's bare spelling), round-trips
-hidden cell names through ODS (`range-usable-as="hidden"`;
-hidden formula names are named in the export note), separates
-dotted workbook names from sheet-local names in ODS validation/
-chart sources against the workbook's real sheets/names, and
-re-links a chart to a named heading table when a literal series
-title (XLSX `title.v`, ODS `loext:label-string`) matches the
-heading words — no match, no guess. P23-OFFICE adds optional cell `link` (http/https/mailto
-(depth 64, 200k calls, `#CALC!` past the caps) in both engines. P34-OFFICE adds the LAMBDA helpers MAP/REDUCE/SCAN/BYROW/BYCOL/MAKEARRAY in both engines (bounded, honest errors; LibreOffice cannot calculate them, so ODS export says so and preserves the spelling) and re-links a name-fed chart to its named range on XLSX/ODS import when exactly one name points at the exported cells (never guessing between two names). P23-OFFICE adds optional cell `link` (http/https/mailto
-only) and `note` plus sheet `hidden` to the workbook JSON, carried
-through XLSX/ODS import+export in both engines; leading-zero codes
-stay text while aggregates still read them as numbers. Phase 11
-P11-OFFICE extends the sheet model with
-`freeze_rows`/`freeze_cols` and `charts` (see the Phase 11 wave-1
-bullet below). P10-STRESS abuse bounds: computed strings/integers and cell
-text are capped (power-tower and concat-doubling formulas are
-`#VALUE!`, never hangs, in both engines), XLSX imports check declared
-uncompressed size before expansion, CSV imports refuse over-cap files
-instead of truncating, poster PNG export budgets layer-overlay
-pixels, deck/markdown/PPTX/PDF-image exports are size-bounded, and
-workflow bundle scrubbing covers credentials inside URLs, header
-lines and JSON bodies.
-
-### Phase 10 — existence gaps (2026-12-13; complete)
-
-- **P10-DESIGN canvas/poster design-by-hand:** Create → Poster
-  (`features/design/poster-canvas.js`) — poster/social/print sizes +
-  custom, text/shape/image layers (own files or bundled chalk
-  artwork; no remote URLs), drag/resize/rotate, layer list + reorder,
-  theme-token colours/fonts stored as concrete values, undo/redo,
-  starter layouts, save/load as owner-scoped versioned `poster`
-  artifacts (design JSON content, validated/canonicalised on
-  create/update/regenerate and in the agent `create_artifact` tool),
-  standalone SVG + Pillow PNG/JPG (1×/2×/3×) export via
-  `backend/poster_design.py` + `posters_routes.py`. No AI needed;
-  no new table/migration. Counts stay **729/4/0**; i18n expansion
-  still held (new strings follow the feature-UI English house style).
-- **Phase 11 (2026-12-13; complete):** wave 1 — P11-ART adds Shiv ji,
-  Ganesh ji, Maa Durga, Maa Lakshmi and Vishnu Bhagawan chalk artwork
-  to the Devotional secondary set (19 manifest images, 64 responsive
-  variants; empty scenes stay the default, artwork stays lazy).
-  P11-DESIGN gives poster raster export the real vendored fonts
-  (Sora/Inter/JetBrains Mono + serif), wrap/line-spacing controls,
-  festival/birthday/sale/minimal starter layouts, 3× + JPG export and
-  an agent layout shortcut. P11-OFFICE adds sheet charts
-  (bar/line/pie, native Excel charts on XLSX export, best-effort
-  import), freeze panes, sort (formula references follow moved cells;
-  other-sheet references never move), view-only filter, print view +
-  print-ready sheet PDF, budget/marks/inventory templates, slide
-  section/quote/comparison/picture-left layouts, Sangam-artwork slide
-  insert, a two-slides-per-page PDF handout with speaker notes, and
-  letter/leave/notice/resume document templates with insert tools and
-  print page setup. P11-PALETTE rebuilds the automation step palette
-  as grouped (Start/Do/Think (AI)/Decide/Data/Send), collapsible,
-  plain-language searchable rows with recently-used, keyboard
-  navigation and drag-to-canvas. P11-STRESS-DOCS stress-hardens these
-  surfaces (bounded poster overlays/source images, stable sort,
-  formula-injection-guarded CSV/Excel text, bounded sparse-sheet
-  rectangle exports, honest malformed-XLSX/layout-shortcut errors).
-  Wave 2: P11-AUTO-AGENT timeout/partial-failure honesty
-  (`succeeded_with_errors`), resume/idempotency, trigger fingerprints,
-  wait-until, weaker-model argument repair, approval audit;
-  P11-PERF SQLite connection pooling (`SANGAM_DB_POOL=0` kill switch),
-  lazy highlight.js, gzip-9 (first-load 462,045 B gz, budget-pinned);
-  P11-UI4 modal welcome/login inert shell, artwork focal/clamp,
-  plain-first copy. No new routes/tables; counts stay **729/4/0**;
-  i18n held; milestone record in RESUME.md.
-- **Phase 12 (2026-12-13; complete):** daily-driver depth, no new
-  routes/tables/migrations (1,300 `/api` routes, 110 route modules,
-  180 tables, Alembic 61, 155 frontend JS, 29 feature tabs).
-  P12-OFFICE: opt-in multi-series sheet charts (`"multi": true`,
-  max 8 series, gaps never zero, pie/legacy single; grid/print/
-  HTML/PDF legends, native XLSX multi-series round-trip), saved
-  filter + print area on the sheet (structural-edit follow, print
-  hides filtered rows with a note, data exports keep every row,
-  XLSX auto-filter/print-area round-trip), document Contents
-  (editor outline + HTML `#part-N` anchors). P12-AUTO-AGENT:
-  `execute_definition` gains a non-consuming `stop_probe` polled
-  every 50 ms mid-step and in retry backoff — pause/cancel interrupt
-  promptly, the step stays `pending`/`interrupted` with
-  `may_have_applied` on side-effecting node types, resume re-runs
-  it; paused/awaiting cancel finalizes in the route; synchronous
-  runs commit + checkpoint live and honour their own run id;
-  email/chat trigger fingerprints key on newest creation stamp +
-  count (fire on new, not delete/read); argument repair renames
-  hyphen/camelCase spellings when unambiguous. P12-DESIGN: bundled
-  Noto Sans/Serif Devanagari subsets (SIL OFL 1.1, full licence
-  beside the files; TTF export + unicode-range-lazy woff2, never
-  first-load), per-run mixed-script raster rendering with
-  conjunct-safe breaking, snap/alignment guides, place-on-page,
-  fit-words-to-box. P12-UI5: roving-tabindex history (one Tab stop,
-  36 px rows), `content-visibility` on rows/messages, truthful
-  loopback offline banner, honest capped-count chips. P12-PERF:
-  Font Awesome subset on first load (182 icons, 23,310 B raw /
-  4,245 B gz; `ensureFullFontAwesome()` lazy-loads the full sheet
-  when message HTML names an fa-* class; drift-pinned generator
-  `scripts/subset_fontawesome.py`), first-load text wire 447,330 B
-  gz measured, budget-pinned <455,000 B; BM25 counts query terms
-  only (~1.9x, identical scores pinned). P12-STRESS: honest import
-  bounds (diagram 1,000 nodes/2M chars/64 MP export, extraction
-  2M chars/64 MB zip/64 MP OCR, calendar 2,000-event whole refusal
-  + non-iCalendar refusal, settings data-import caps, distribution
-  drops reported), deep-nesting JSON guards, backup-manifest path
-  safety, streaming long-history data export. P12-CAPABILITY:
-  search semantics through existing routes (notes SQL filter before
-  cap, calendar `q=` all-time, email syntax parse with 422 on
-  malformed dates, files `kind=`), multi-file upload with per-file
-  results, quick-notes edit/search/undo, calendar overflow/
-  duplicate, email load-more/bulk mark (never auto-sends), human
-  coding unsaved/truncated-save guards. Counts stay **729/4/0**;
-  i18n held; milestone record in RESUME.md.
-- **Phase 13 (2026-12-13; complete):** refine more (1,302 `/api`
-  routes, 110 route modules, 180 tables, Alembic 62 head
-  `p13perf1a2b3`, 155 frontend JS, 29 feature tabs).
-  P13-OFFICE: picked chart columns (`"cols"`, XLSX native series
-  round-trip), multi-column saved filter (list shape, P12 dict
-  still reads), multiple print areas (`print_area` re-derived as
-  first), sheet find & replace (typed values only, formulas never
-  rewritten). P13-PERF: covering indexes
-  `ix_messages_chat_history` (chat_id, created_at, id) +
-  `ix_chats_updated_id`, upgraded in place at startup; chat search
-  trigram FTS candidate filter verified by the exact LIKE
-  predicate (semantics byte-identical, `SANGAM_CHAT_FTS=0` kill
-  switch drops the derived index). P13-AUTO-AGENT: missed schedule
-  slots counted into run history (skipped, never burst-run),
-  unresolved template refs recorded per step, `workflow`
-  sub-workflow step (45 step types / 46-entry catalogue,
-  owner-scoped, disabled child stays off, cycles refused, nesting
-  cap 3), weaker-model argument repair (wrapper unwrap,
-  `"null"`-for-optional, `minItems`). P13-CAPABILITY: files sort,
-  research search/delete, email draft copy, calendar next
-  occurrence, memory edit with defense scan (routes +2).
-  P13-UI6: surface promotion only when no authored primary,
-  roving tabindex (calendar grid, Library switches, Settings
-  nav), plain connection copy. P13-STRESS: sheet-name hang, MIME
-  abuse skipped-and-counted, bounded user regex, bundle/history
-  credential scrub, template/loop caps, SSRF/backup/calendar
-  edges. Milestone genuine fixes: export same-timestamp tie order
-  (created_at, rowid), devqa catalogue `workflow` entry. Counts
-  stay **729/4/0**; i18n held; milestone record in RESUME.md.
-- **P10-UI round 3 (2026-12-13):** fresh-eyes audit of every surface
-  (29 features + 6 destinations + chat/welcome/auth, empty + filled +
-  error, desktop + mobile, keyboard). P0: Calendar/Email/pairing base
-  styles sat inside a `max-width:760px` block for want of one closing
-  brace (since P7-8) — desktop month grid collapsed to a vertical list;
-  brace restored, stray close removed, depth pinned by test. Surface
-  layer duplicate-title check now also matches the active sub-tab.
-  Comfort/overlap fixes (hub header, empty-in-grid, briefing checkbox
-  rows, 36px disclosure rows, calendar/slide/forgot-password targets),
-  plain names first on Saved outputs + Extensions (exact name kept one
-  line deeper), poster/sheet intro de-duplication, poster Open disabled
-  when nothing saved, phone poster canvas before open-row. No routes,
-  tables or counts change (729/4/0); i18n held; sidebar unchanged.
-- **P19-PLAN chat Agent Plan first (2026-12-14):** opt-in `plan_first`
-  on `POST /api/agent/run`. The planning call is offered no tools, so
-  nothing runs before approval; the run waits on an owner-scoped plan
-  gate (`POST /api/agent/plan/decide`, steps validated against the
-  recorded proposal, exactly-once, invalid annotations leave the plan
-  open). Approved annotations become authoritative direction for the
-  existing loop; per-tool approval is unchanged. Unparseable plan /
-  model acting first / cut-off reply / reject / review timeout all
-  end the run with nothing done. Routes 1,324; counts 729/4/0.
-
-P19-OFFICE: file extraction (`backend/document.py`) preserves office
-structure on import — DOCX body order with Markdown table rows,
-headers/footers/footnotes; PPTX tables/charts/groups/speaker notes;
-CSV/TSV delimiter and encoding sniffing with values as written;
-XLSX unpadded rows; aligned PDF tables reconstructed as Markdown.
-Caps stay bounded and truncation is stated in the extracted text.
-
-P35-UI28 (2026-12-16, UI round 28, canvas editors): poster canvas,
-slide editor and diagrams unseen-state honesty — snapshot-exact
-saves (edits during a save stay unsaved), one file operation at a
-time with siblings disabled, re-ask/keep-words when the page
-changes during open/import, slide layout changes keep every block,
-table edits never silently truncate and Escape cancels, diagram
-source download no longer marks the diagram saved, stale preview
-export blocked, dead-end loads retry in place, backend caps
-(100 layers / 200 slides / 100 blocks) refused early in plain
-words, focus restored across canvas re-renders. No routes, tables
-or counts change (729/4/0); all three modules lazy, first-load
-unchanged (measured 448,751 B gz < 455,000; the recorded
-448,154 B seam was resolved by P35-DOCS — 448,751 B is the
-Phase 34/35-close value). Record:
-`docs/planning/phase35/P35-UI28.md`.
-
-P36-OFFICE (2026-12-16, everyday formulas): 70 functions
-that read `#NAME?` now evaluate identically in
-`backend/spreadsheet.py` (`_everyday_call`) and the JS
-core (`everydayCall`) — rounding variants, PRODUCT/SUMSQ,
-sample/population spread statistics, trig/log/exp,
-GCD/LCM/FACT/COMBIN/PERMUT, XOR and the IS/TYPE/N/T info
-family, CHAR/CODE/CLEAN, TEXTBEFORE/TEXTAFTER, clock
-parts, DATEDIF/DAYS/NETWORKDAYS/WORKDAY/WEEKNUM/
-ISOWEEKNUM, XMATCH/LOOKUP, and CHOOSECOLS/CHOOSEROWS/
-WRAPROWS/WRAPCOLS spilling like the P31 array family.
-Newer names ride Excel's `_xlfn.` spelling in XLSX and
-ODS (LibreOffice-verified: XOR/ISOWEEKNUM/DAYS then
-calculate there, the XMATCH family is preserved and
-named in the ODS export note); CEILING/FLOOR ride ODS
-`COM.MICROSOFT.*`. A pre-existing defined name or LET
-variable with one of these spellings (Fact the LAMBDA)
-keeps its meaning and wins at call time. No routes,
-tables or counts change (729/4/0). Record:
-`docs/planning/phase36/P36-OFFICE.md`.
-P37-OFFICE (2026-12-16, recorded leftovers): dotted
-spellings (STDEV.S … CEILING.MATH, NETWORKDAYS/
-WORKDAY.INTL), YEARFRAC all bases, TEXTSPLIT and
-REGEXTEST/REGEXEXTRACT/REGEXREPLACE evaluate in both
-engines; REGEX runs on a bounded Pike-VM written in
-Python and JS (never native backtracking regex — a
-user pattern cannot hang the grid; caps refuse
-#VALUE!). RAND/RANDBETWEEN are volatile: fresh per
-recalculation, stable within one pass. XLSX `_xlfn.`
-and ODS `COM.MICROSOFT.*` spellings LibreOffice-
-verified both ways. No routes, tables or counts change
-(729/4/0). Record: `docs/planning/phase37/P37-OFFICE.md`.
-P36-UI29 (2026-12-16, UI round 29, Create tools): Design studio,
-Writing studio and Data analysis unseen-state honesty —
-confirm-before-overwrite with dialog-edit recheck, stale guide
-export blocked and earlier-words labelling, fire-once submits
-with focus restore, polish suggestions cleared when the draft
-changes and accept keeping newer words, data Run blocked until
-reload after a CSV edit, Run/Load disabled for the whole run,
-large-run confirmation tied to the exact operations, bounded
-poll retry in place, per-run insert state across poll
-re-renders. No routes, tables or counts change (729/4/0); all
-three modules lazy, first-load unchanged (walk 448,422 B gz at
-base and branch omitted manifest.json 329 B; reconciled at
-Phase 36 close — recorded 448,751 B stands, < 455,000). Record:
-`docs/planning/phase36/P36-UI29.md`.
-P36-DOCS (2026-12-16, docs accuracy vs Phase 35-close tree):
-shape re-measured and confirmed (1,329 `/api` routes, 111 route
-modules, 184 tables, Alembic 68, 155 frontend JS, 578 test
-files (572 top-level), 29 tabs, 65 tools, 46 step types, 135
-settings, 179 icons, 46 skills, lazy 100/1,267 (51 eager
-shared, 0 eager public), first-load 448,751 B gz unchanged,
-counts 729/4/0, reference inventory 95, credits A1–A130, 1,544
-commits at base `684d0db5`). Stale current claims fixed:
-DESIGN.md round ranges now include UI28, §15 heading/TOC name
-Phase 35, §12.1 prior records are Phase 34/33/32 superseded by
-Phase 35, the P35-UI28 first-load seam reads resolved, notices
-§5 rows are in phase order, docs/DESIGN and credits re-verified.
-No code, routes, tables or counts change. Record:
-`docs/planning/phase36/P36-DOCS.md`.
-
-Phase 36 close (2026-12-16): lazy routes 102 modules / 1,281
-routes (37 eager shared, 0 eager public; media+media_jobs
-slice 12, OpenAPI byte-identical), shape 1,329 routes / 111
-modules / 184 tables / Alembic 68 / 584 test files (578
-top-level) / first-load 448,751 B gz; milestone 8,112
-passed-equivalent / 0 genuine / 112 skipped of 8,249, tabs
-406 + smoke 155. Counts 729/4/0. See RESUME Phase 36
-COMPLETE section.
-
-P37-CREATIVE-EVERYDAY (2026-12-16, branch `p37-creative`):
-eight no-AI everyday tools on existing surfaces (tiffin
-bill, coffee brew, resin mix, drip irrigation, library
-fine, excess baggage, barcode check, cron explainer); no
-new route/tool/table; 585 test files (579 top-level) in
-this worktree; first-load 448,751 B gz unchanged. Counts
-729/4/0. Record: `docs/planning/phase37/P37-CREATIVE-EVERYDAY.md`.
-
-P38-CREATIVE-EVERYDAY (2026-12-16, branch `p38-creative`):
-eight no-AI everyday tools on existing surfaces (room rent
-split by days stayed, maid/cook wage, water tanker, spray
-mix, poultry feed, tailor cloth, biogas yield, chit fund);
-no new route/tool/table; 591 test files (585 top-level) in
-this worktree; life.js stays out of the first-load graph.
-Counts 729/4/0. Record:
-`docs/planning/phase38/P38-CREATIVE-EVERYDAY.md`.
-Phase 37 close (2026-12-16): dotted/YEARFRAC/TEXTSPLIT/REGEX/
-RAND formula parity both engines, period-adverb/acronym
-search + metadata-honest extraction, Learn/PBL exactly-once,
-UI round 30, 8 no-AI tools, startup deferral, docs accuracy;
-shape 1,329 routes / 111 modules / 184 tables / Alembic 68 /
-590 test files (584 top-level) / lazy 102/1,281 (37 eager
-shared, 0 eager public) / first-load 448,751 B gz; milestone
-8,202 passed-equivalent / 0 genuine / 112 skipped of 8,314,
-tabs 406 + smoke 155. Counts 729/4/0. Phase 36 pushed to
-GitHub (remote `3f464983`); Phase 37 local only. See RESUME
-Phase 37 COMPLETE section.
-
-Phase 38 close (2026-12-16): A-variant/MIRR/EFFECT/
-DAYS360/omitted-argument formula parity both engines,
-date/renamed-city/finance search + cancelled-event
-extraction, single-call exactly-once family, UI round
-31, 8 no-AI tools, startup table-split deferral, docs
-accuracy, see-through tab bar default, customize set
-(164 settings, 49 tokens), composer customization,
-sidebar edge line, artifact side panel beside chat by
-default; shape 1,329 routes / 111 modules / 184 tables /
-Alembic 68 / 156 JS / 601 test files (595 top-level) at
-milestone, 602 (596) after the post-milestone local-model
-fix (proxy loopback bypass, plain local-model errors,
-Windows Ollama auto-start dirs, free local calls never
-budget-cap-refused; 9 delta tests, real Windows + Ollama
-retest pending) /
-lazy 102/1,281 (37 eager shared, 0 eager public) /
-first-load 448,665 B gz; milestone 8,267
-passed-equivalent / 0 genuine / 112 skipped of 8,404,
-tabs 406 + smoke 155. Counts 729/4/0. Phase 36 pushed
-to GitHub (remote `3f464983`); Phase 37–38 local only.
-See RESUME Phase 38 COMPLETE section.
-
-Phase 39 close (2026-12-16): classic
-financial/statistical tail + IPMT type-1 fix both
-engines, renamed-place/acronym search + upload/link/
-caption/frontmatter/structured-field extraction,
-image ops/generate/rerun exactly-once + budget gate,
-UI round 32 Email/Calendar honesty, picker
-Start-here/hidden per user + saved-theme tab bar +
-letter spacing + exact chat width (168 settings),
-laundry/generator/tent/crochet/pickle/tractor/flour-
-mill/borewell no-AI tools, table-split deferral +
-email/ledger/hunt/team/crawl exactly-once races,
-docs accuracy; shape 1,329 routes / 111 modules /
-184 tables / Alembic 68 / 156 JS / 608 test files
-(602 top-level) / lazy 102/1,281 (37 eager shared,
-0 eager public) / first-load 449,895 B gz; milestone
-8,344 passed-equivalent / 0 genuine / 112 skipped of
-8,481, tabs 406 + smoke 155. Counts 729/4/0. Phase 36
-pushed to GitHub (remote `3f464983`); Phase 37–39
-local only. See RESUME Phase 39 COMPLETE section.
-Late defect fixes followed the same evening (chatfix /
-mobile / desktop-record; QR pairing works on a real
-phone 2026-12-16, laptop + mobile-quality retests
-pending): 610 test files (604 top-level), 169 settings,
-first-load 453,796 B gz, delta new 20 + neighbours 356
-passed, tabs 406 + smoke 155. Push state: Phase 38 pushed
-2026-12-16 (remote `5152b7be`) and pulled by the owner;
-Phase 39+ local only. See RESUME Phase 39 late
-defect-fix addendum.
-
-Phase 40 close (2026-12-17): regression/hyperbolic/math-text
-spreadsheet tail both engines, extraction depth, automation/
-workflow exactly-once + AI-assist budget, UI round 33
-Voice/Media/Teams honesty + inspector width (170 settings), 8
-everyday tools, conditional polls + chart lazy-load, docs
-accuracy; milestone 8,429 passed-equivalent / 0 genuine / 112
-skipped of 8,568 (raw 8,418/38/112), tabs 406 + smoke 155.
-Whole-night A-to-Z testing (white 1,329 ops 0 5xx, black 15
-destinations 0 page errors; 3 defects fixed: rate-limiter
-double-count, limiter leak, search cap) and live tiny local
-model (Ollama 0.40.22 + qwen2.5:0.5b Q4_K_M, 54 checks 49 pass;
-agent/automation-on-local + budget known-zero defects fixed)
-merged after the milestone; consolidation delta 100 passed.
-Shape 1,329 routes / 111 modules / 184 tables / Alembic 68 /
-156 JS / 618 test files (612 top-level) / lazy 102/1,281 /
-first-load 452,364 B gz. Counts 729/4/0. Phase 38 pushed
-`5152b7be` and pulled; Phase 39–40 local only. QR pairing works
-on a real phone; laptop chat + mobile-quality retests pending.
-See RESUME Phase 40 COMPLETE section.
-
-Phase 41 close (2026-12-17): distribution/DOLLAR/FIXED
-spreadsheet family both engines, extraction/search depth,
-trigger/integration/budget exactly-once + spend gates, UI
-round 34 + message spacing (171 settings), 8 everyday
-tools, registry-fsync/startup/ETag-poll/crew-merge perf,
-docs accuracy; milestone 8,501 passed-equivalent / 0
-genuine / 112 skipped of 8,640 (raw 8,490/38/112), tabs
-406 + smoke 155. Shape 1,329 routes / 111 modules / 184
-tables / Alembic 68 / 156 JS / 624 test files (618
-top-level) / lazy 102/1,281 / first-load 452,594 B gz.
-Counts 729/4/0. Phase 38 pushed `5152b7be` and pulled;
-Phase 39–41 local only. QR pairing works on a real phone;
-laptop chat + mobile-quality retests pending. See RESUME
-Phase 41 COMPLETE section.
-
-Phase 42 close (2026-12-17): bond-coupon spreadsheet family
-both engines (ODDF* LibreOffice-unverified), extraction/search
-depth, group/podcast/typed/two-axis/media-graph/engineering
-exactly-once + local/free never cap-refused, UI round 35 +
-code-lines-wrap (172 settings), 8 everyday tools, bounded web
-search + cached OpenAPI + conditional polls, docs accuracy;
-milestone 8,563 passed-equivalent / 0 genuine / 112 skipped
-of 8,700 (raw 8,558/30/112), tabs 406 + smoke 155. Shape
-1,329 routes / 111 modules / 184 tables / Alembic 68 / 156
-JS / 630 test files (624 top-level) / lazy 102/1,281 /
-first-load 452,886 B gz. Counts 729/4/0. Phase 38 pushed
-`5152b7be` and pulled; Phase 39–42 local only. QR pairing
-works on a real phone; laptop chat + mobile-quality retests
-pending. See RESUME Phase 42 COMPLETE section.
-
-Phase 43 close (2026-12-17): SUBTOTAL/AGGREGATE/AMORDEGRC/
-AMORLINC/ISERR/ERROR.TYPE spreadsheet family both engines
-(397 functions, LibreOffice round-trip), renamed-place/food/
-acronym search + metadata-honest extraction, spec-workflow
-exactly-once + verified-bug terminal + Windows test-command
-paths, UI round 36 + usage-range setting (173 settings),
-samosa/kite/leaf-plate/broom/wick/jute/metro/filter-candle
-tools, settings-schema lazy first-load cut + single-flight
-mobile polls + crew-rerun exactly-once, docs accuracy;
-milestone 8,576 passed-equivalent / 0 genuine / 112 skipped
-of 8,713 (raw 8,559/36/6/112), tabs 406 + smoke 155. Shape
-1,329 routes / 111 modules / 184 tables / Alembic 68 / 157
-JS / 636 test files (630 top-level) / lazy 102/1,281 /
-first-load 440,908 B gz. Counts 729/4/0. Phase 38 pushed
-`5152b7be` and pulled; Phase 39–43 local only. QR pairing
-works on a real phone; laptop chat + mobile-quality retests
-pending. See RESUME Phase 43 COMPLETE section.
-
-Phase 44 close (2026-12-17): Phase 44 COMPLETE (2026-12-17): database+matrix spreadsheet functions both engines (413 functions, LibreOffice round-trip), renamed-place/food/acronym/compound search + DC/scholarly extraction honesty, agent create/import/duplicate/diary/share exactly-once + annotate/crew races closed, UI round 37 Calendar/Email/Automations honesty + calendar-default-view setting (174 settings), roti/chai/paneer/dung-cake/handloom/ration/cooler/dry-fruit no-AI tools, crew conditional poll + one-serialisation conditional answers + static gzip exactly-once, docs accuracy; milestone 8,634 passed-equivalent / 0 genuine / 112 skipped of 8,771 (raw 8,619 passed / 36 failed / 4 errors / 112 skipped reconciled in 24 sections + integration 42/42: 25 known virtual-adapter LAN environment failures, 9 seam failures fixed and delta-verified, 2 failures + 4 errors proven split-run artifacts standalone; no single green full run claimed), browser release tabs+smoke PASS, gates green (slop 0 FAIL/1 deliberate WARN, modules 157/157, icons/skills 46/reference 95). Shape 1,329 routes / 111 modules / 184 tables / Alembic 68 / 157 JS / 642 test files (636 top-level) / 29 tabs / 65 tools / 46 step types / 174 settings / 49 tokens / 20 artwork / 68 variants / 179 icons / 46 skills / lazy 102/1,281 / first-load 441,144 B gz. Counts 729/4/0. Phase 38 pushed `5152b7be` and pulled; Phase 39-44 local only, no push without fresh explicit instruction. QR pairing works on real phone; laptop chat + mobile-quality retests pending, chat/mobile not claimed fixed/perfect for him. Desktop-app requirement recorded only, packaging gate stands; language held, flagged untouched.
-
-Phase 45 close (2026-12-17): engineering conversion spreadsheet
-functions both engines (454 functions, LibreOffice round-trip),
-renamed-place/food/acronym/compound search + details/table/
-longdesc/FAQ extraction honesty, notebook create/source/note
-exactly-once + default-transform budget reserve, UI round 38
-Library/Files/Code honesty + files-default-sort setting (175
-settings) + Files stale-row inert/focus-restore seam fixes,
-clay-pot/notebook-bundle/cycle-repair/milk-packet/invitation/
-seed-packet/vegetable-crate/soap no-AI tools, ops-poll/skill-run
-off event loop + calendar SQL prefilter, docs accuracy;
-milestone 8,727 passed-equivalent / 0 genuine / 112 skipped of
-8,864 (24 sections + integration 42/42 reconciled: raw section
-runs hit /dev/shm disk-full under parallel workers, every
-failing file re-run standalone — 25 known virtual-adapter LAN
-environment failures, 7 OpenAPI-pin seam failures fixed and
-delta-verified, rest proven disk-full artifacts; no single
-green full run claimed), tabs 406 + smoke 155. Shape 1,329
-routes / 111 modules / 184 tables / Alembic 68 / 157 JS / 648
-test files (642 top-level) / 29 tabs / 65 tools / 46 step types
-/ 175 settings / 49 tokens / 20 artwork / 68 variants / 179
-icons / 46 skills / lazy 102/1,281 / first-load 441,473 B gz.
-Counts 729/4/0. Phase 38 pushed `5152b7be` and pulled; Phase
-39–45 local only in this tree (push till Phase 44 instructed 2026-12-17 and running separately, its result not claimed here).
-QR pairing works on a real phone; laptop chat
-+ mobile-quality retests pending, chat/mobile not claimed
-fixed/perfect for him. See RESUME Phase 45 COMPLETE section.
-
-Phase 46 close (2026-12-17): chat experience priority #1 (real
-streaming, one expandable Thinking panel, calm composer, honest
-benchmark), spreadsheet SUMX/RANDARRAY/ARRAYTOTEXT/
-VALUETOTEXT/NUMBERVALUE both engines (461 functions),
-extraction/search depth, project/task/member exactly-once, UI
-round 39 + design-preview-width (176 settings), 8 everyday
-tools, reminder/trigger perf, docs accuracy, Jarvis
-requirements REQ-A..REQ-K (114 given links); milestone 8,796
-passed-equivalent / 0 genuine / 112 skipped of 8,933 (24
-round-robin sections + integration 42/42: raw 8,779/42/112, 25
-known virtual-adapter LAN failures, 17 seam failures fixed and
-delta-verified; no single green full run claimed), tabs 406 +
-smoke 155. Shape 1,329 routes / 111 modules / 184 tables /
-Alembic 68 / 157 JS / 655 test files (649 top-level) / 29 tabs /
-65 tools / 46 step types / 176 settings / 49 tokens / 20
-artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,281 /
-first-load 444,427 B gz. Counts 729/4/0. Phase 44 pushed
-`805c5ee4` and pulled/retested; Phase 45–46 local only. Chat
-not claimed fixed for him until his laptop retest. See RESUME
-Phase 46 COMPLETE section.
-
-Phase 47 close (2026-12-17): Jarvis core slices in code — workflow
-graph tools, capability manifest + surface/settings/model tools
-with visible execution, proactive telling engine, voice = chat
-(same registry/approval; wake word + SG-0676 honestly open),
-REQ-L Open Ultron (116 given links), UI round 40 + message-actions
-setting (177 settings), spreadsheet BESSELI/J/K/Y/DELTA/GESTEP/
-FREQUENCY/REPLACE/EXPAND/ENCODEURL both engines (471 functions),
-8 everyday tools, formula parse cache; milestone 8,900
-passed-equivalent / 0 genuine / 112 skipped of 9,037 (24
-round-robin sections + integration 42/42: raw 8,796/87/112, 25
-known virtual-adapter LAN failures, 62 seam failures fixed and
-delta-verified; no single green full run claimed), tabs 406 +
-smoke 155, real local model qwen2.5:0.5b streaming probe (cold
-TTFT 4.30s/64 chunks, warm 0.23s). Shape 1,339 routes / 111
-modules / 185 tables / Alembic 69 / 160 JS / 663 test files (657
-top-level) / 29 tabs / 78 tools / 46 step types / 177 settings /
-49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills /
-lazy 102/1,291 / first-load 448,426 B gz. Counts 729/4/0. Phase
-44 pushed `805c5ee4` and pulled/retested; Phase 45–47 local only.
-Chat not claimed fixed for him until his laptop retest;
-workflow/surface/telling/voice retest pending. See RESUME
-Phase 47 COMPLETE section.
-
-Phase 48 close (2026-12-17): undo journal (persistent journal with real restore, soft-delete and file snapshots; list_undoable/undo_action tools 78→80, +3 routes), delegation x4 (list_agents/delegate_to_agent/get_delegation/cancel_delegation, →84), night queue + morning report (queue_for_night/night_report, →86 tools, +7 routes, night_items/night_reports, Alembic p48night1a2b3, explicit per-item/per-night caps, exactly-once runner, quiet-hours hold; nothing auto-activates/publishes/sends, no vendor-quota claim), wake-word feasibility verdict honestly not shipped (disabled setting + push-to-talk, SG-0676 stays Partial) + instant no-model commands + per-mode egress table (+2 voice routes), UI round 41 chat parity (Thinking Expand choice no longer overwritten by auto-collapse — the P1 fix, homeRecentChats setting 178, telling conditional poll), office reference-inspection HYPERLINK/AREAS/ISFORMULA/FORMULATEXT/SHEET/SHEETS in both engines (477 functions; CELL/INFO stay #NAME?, no faked platform identity) + 8 everyday tools, perf startup one-scan column upgrade (201→2 statements) + telling read-only conditional poll; milestone 9,002
-passed-equivalent / 0 genuine / 112 skipped of 9,139 (24
-round-robin sections + integration 42/42: raw 8,892/93/112, 25
-known virtual-adapter LAN failures, 1 artifact standalone-green,
-62 shape pins + 5 genuine fixed and delta-verified; no single
-green full run claimed), tabs 406 + smoke 155, gates green.
-Shape 1,351 routes / 111 modules / 188 tables / Alembic 71 / 161 JS /
-671 test files (665 top-level) / 29 tabs / 86 tools / 46 step types /
-178 settings / 49 tokens / 20 artwork / 68 variants / 178 icons /
-46 skills / lazy 102/1,303 / first-load 450,075 B gz. Counts
-729/4/0. Phase 44 pushed `805c5ee4` and pulled/retested; Phase
-45–48 local only, push offer pending his answer. Owner retest
-pending. See RESUME Phase 48 COMPLETE section.
-
-Phase 49 close (2026-12-17): undo coverage depth (calendar/automation/life/task/goal/project journal, conflict guards, bell-panel undo list), night idea mining (suggestion-only, no model/spend/write) + Night work surface (+1 route, tabs 30, surfaces 37), wake detector lab-proven (product wake word honestly not shipped, SG-0676 Partial), UI round 42 chat parity (LAN copy, draft never replaced, copyMessageFormat 179 settings), office DBCS/width family both engines (488 functions) + 8 everyday tools, perf init_db 210→11 + conditional chat-list + exactly-once creates, docs/search/extraction depth; milestone 9,078 passed-equivalent / 0 genuine / 112 skipped of 9,215 (24 round-robin sections + integration 42/42: raw 9,016/87/112, 25 known virtual-adapter LAN failures, 62 shape/genuine fixed and delta-verified; no single green full run claimed), tabs 406 + smoke 155, gates green. Shape 1,352 routes / 111 modules / 188 tables / Alembic 71 / 162 JS / 679 test files (673 top-level) / 30 tabs / 86 tools / 46 step types / 179 settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,303 / first-load 452,642 B gz. Counts 729/4/0. Phase 44 pushed `805c5ee4` and pulled/retested; Phase 45–49 local only, push offer pending his answer. Owner retest pending. See RESUME Phase 49 COMPLETE section.
-
-Phase 51 close (2026-12-17): Phase 51 COMPLETE (2026-12-17; Jarvis automation/extensions tools 90→94, UI44 chat parity + quoteStyle 181 settings, office 502 functions + 8 everyday tools, extract/RAG depth, auto-agent exactly-once/CAS depth, perf/mobile first-load 454,510→426,415 B gz with 24 lazy i18n packs (JS 162→186), docs accuracy; then STOP PHASES order 2026-12-17 23:24 IST — fix-and-perfect only, no new features/count growth, no next phase dispatched: owner Phase 50 laptop photo fixes first (local-model 47 s "hi": warm on select + keep-alive 30m + stable tiny context + plain-chat tool-loop skip + tool-description embedding cache + trivial-turn extraction skip/cap — measured qwen2.5:0.5b raw cold TTFT 4.68 s, warm 0.09 s; Sangam warm "hi" TTFT 0.11–0.48 s, select-warm 1.17 s, cold 15.7 s incl. first-chat warm-up overlap, not claimed fixed for the owner until his retest; composer More compact grouped menu with counters in a quiet meta line, on-screen clamp, closes on send/outside/Escape; stale "Why did the last reply fail?" hidden during a live reply; plain elapsed progress with fallback offer; calm single-opacity Thinking pulse)); milestone 9,219 passed-equivalent / 0 genuine / 112 skipped of 9,356 collected (24 round-robin sections over 687 top-level files + integration 42/42 reconciled: raw 9,202 passed / 38 failed / 112 skipped — 25 known virtual-adapter LAN environment failures, 2 vision disk-full environment failures, 11 shape/genuine seam failures fixed and delta-verified; +4 fix tests after the milestone, affected files re-run; no single green full run claimed), browser tabs 406 PASS + smoke 155 PASS, gates green. Shape 1,352 routes / 111 modules / 188 tables / Alembic 71 / 186 JS / 693 test files (687 top-level) / 30 tabs / 94 tools / 46 step types / 181 settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,303 / first-load 426,415 B gz (budget 455,000, 28,585 B headroom). Counts 729/4/0 (Partials SG-0095, SG-0184, SG-0189, SG-0676). Phase 44 pushed `805c5ee4` and pulled/retested on his laptop; Phase 45–51 local only, push offer pending his answer, no further push without fresh explicit instruction. Owner retest pending; QR pairing works on real phone, mobile-quality retest pending. Desktop-app requirement recorded only, packaging gate stands; language held, flagged untouched, wake word honestly not shipped (SG-0676 Partial). See RESUME Phase 51 COMPLETE section.
-Phase 50 close (2026-12-17): Jarvis depth (re-audit Have 9 /
-Partial 14 / Missing 6 of 29 sections; list_night_queue/
-cancel_night_item/get+set_telling_preferences tools 86→90,
-journaled undo, approval/voice tiers), UI round 43 chat parity
-(collapsed Thinking defers render, message-action honesty,
-messageActionLabels 180 settings), office GROUPBY/PIVOTBY/
-PERCENTOF/TRIMRANGE both engines (492 functions; CELL/INFO stay
-#NAME?) + 8 everyday tools, perf conditional chat-detail reload,
-workflow playground/test-node spend gate + exactly-once/CAS
-depth, extract/search depth, docs accuracy; milestone 9,150
-passed-equivalent / 0 genuine / 112 skipped of 9,287 (24
-round-robin sections + integration 42/42: raw 9,135/40/112, 25
-known virtual-adapter LAN failures, 15 shape/genuine seam
-failures fixed and delta-verified; no single green full run
-claimed), tabs 406 + smoke 155, gates green. Shape 1,352 routes /
-111 modules / 188 tables / Alembic 71 / 162 JS / 686 test files
-(680 top-level) / 30 tabs / 90 tools / 46 step types / 180
-settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46
-skills / lazy 102/1,303 / first-load 454,510 B gz. Counts
-729/4/0. Phase 44 pushed `805c5ee4` and pulled/retested; Phase
-45–50 local only, push offer pending his answer. Owner retest
-pending; wake word honestly not shipped. See RESUME Phase 50
-COMPLETE section.
-
-## Settings search
-
-The lazy Settings schema compiles prefix and exact synonym patterns once
-per query and reuses them across rows. Ranking shares the expanded terms.
-Keeping that work local to each query avoids a persistent cache of user input.
-
-## Chat and desktop reliability
-
-The shared thinking-display event updates mounted panels, including finished
-messages that receive no more tokens. Visibility is applied before the text
-cache check, so showing unchanged content works. Activity rows remain visible
-when expanded. A cancelled or failed recording releases its one-shot response
-handler to keep later dictation in the composer. WebView2 discovery escapes
-installation roots before applying a wildcard only to the version directory.
-
-## Local processing
-
-Instant replies carry an explicit marker because the selected model can
-change and never handles these commands. Workflow version labels use the
-successful save response after the canvas ownership check. Both Chroma
-and the local MiniLM path depend on the truncation API missing in
-tokenizers 1.0.0. The long-document regression compares both token streams.
+*History behind links, as promised: programme state in
+[docs/planning/CURRENT_STATE.md](docs/planning/CURRENT_STATE.md),
+changes in [CHANGELOG.md](CHANGELOG.md), handover in
+[docs/planning/HANDOVER.md](docs/planning/HANDOVER.md), security
+in [SECURITY.md](SECURITY.md).*

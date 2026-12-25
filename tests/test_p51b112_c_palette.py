@@ -73,4 +73,6 @@ def test_palette_geometry_css():
     assert ".palette-modes button.btn-sm{min-height:40px;}" in CSS
     assert ".palette-item>span{min-width:0;" in CSS
     assert ".palette-list{flex:1; max-height:none;}" in CSS
-    assert "P51B112-C" in DESIGN
+    assert "hints name the effective" in DESIGN
+    assert "multi-word search matches in any order" in DESIGN
+    assert "palette never opens under a modal" in DESIGN

@@ -1,5 +1,26 @@
 # Sangam changelog
 
+- Clean structure + design docs (2026-12-25, docs only; no push,
+  no ZIP): root `DESIGN.md` compressed from changelog-style round
+  paragraphs to standing principles (calm paper/chalk Krishna
+  welcome, plain-first, banned AI-slop patterns, sidebar law,
+  colour roles, Paper/Ink/System/High-contrast/OLED themes,
+  density, components and honest states, AA/44px/reduced-motion
+  accessibility, icons, responsive weak-laptop behaviour, plus
+  welcome/login, tabs/artifacts panel, Thinking display,
+  truthful approval-card wording, and the phone drawer);
+  `docs/DESIGN.md` kept as the token/component record with its
+  dated update header and CSS line pins removed. Both files now
+  state the two-file contract (root principles, docs
+  tokens/components, CSS wins on any value). Token count resolved
+  against the CSS on 2026-12-25: 50 overridable tokens, each
+  present in `style.css`; measured claims dated. Deleted two
+  proven-unreferenced files under `tests/e2e/` (a one-off UI
+  probe and a dead smoke-dir helper) — zero references before
+  and after deletion. No
+  perfect claim; live phone/provider/screen-reader/Windows legs
+  remain unproven.
+
 - Gate R6 close-out (2026-12-25, candidate `d25def2c1`;
   no push, no ZIP, owner not asked to test): **NOT PASSED**
   as a full gate. LOCAL PASS: §1 stamp (3,069 tracked,

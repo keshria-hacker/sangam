@@ -88,4 +88,5 @@ def test_mobile_floors_for_edit_and_clarify():
 
 
 def test_design_records_ui43():
-    assert "UI43" in DESIGN
+    assert "collapsed Thinking never re-renders unseen" in DESIGN
+    assert "empty replies never fake-copy or fake-save" in DESIGN

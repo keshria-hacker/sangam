@@ -58,7 +58,9 @@ def test_analyze_plain_words_stay():
 
 
 def test_pointercancel_reverts_and_sheet_recovers_focus():
-    assert "P51B126-C" in DESIGN
+    assert "cancelled drag reverts" in DESIGN
+    assert "PageUp/PageDown resize by 10" in DESIGN
+    assert "shrinking to the phone sheet lands focus" in DESIGN
     with shell(1280, 900) as page:
         mount(page)
         page.evaluate("""async () => {

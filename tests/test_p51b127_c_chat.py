@@ -52,7 +52,8 @@ def test_message_actions_keyboard_walk_and_menu_escape():
 
 @pytest.mark.parametrize("width,height", [(390, 844), (1280, 900)])
 def test_chat_recovery_queue_and_keyboard(width, height):
-    assert "P51B127-C" in DESIGN
+    assert "Send names its state" in DESIGN
+    assert "survives reload and failure, clears on success" in DESIGN
     with shell(width, height) as page:
         mount(page)
         prompt = page.locator('#messageInput')
