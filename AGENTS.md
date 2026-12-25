@@ -24,13 +24,11 @@ decisions/approvals (plain, one-tap), never technical choices.
 
 - **`development-one` — the working branch.** All new work
   starts and lands here (lane branches merged `--no-ff`).
-  Candidate HEAD before the 2026-12-24 docs change:
-  `d2ab71ff6` (tree `08a96d439`).
+  HEAD before the 2026-12-25 Gate R4 docs commit:
+  `c04ff68b9` (merge lane 30).
 - **`development` — full history + clean code, local only**
-  (`c1e352812`, 4,160 commits; parents
-  `integration/full-program` `a8b734eb6` +
-  `development-one` `d2ab71ff6`; tree exactly equal to
-  `development-one`). After every `development-one` merge,
+  (4,219 commits at `c89ce8a16` before the Gate R4 docs
+  sync; tree exactly equal to `development-one`). After every `development-one` merge,
   append one commit:
   `git commit-tree <new development-one tree> -p <previous development> -p <new development-one>`,
   verify the tree equals the new `development-one` tree,
@@ -77,13 +75,14 @@ instruction; earlier push/delivery orders have expired.
   one model, three lenses); secret scrub rescan 0; 5+2 known
   failures fixed; frozen Linux proof on `d63fa024f` done,
   Windows legs untested.
-- PRE-OWNER-GATE R2 (`8315e7d83`) did **not** pass: §8 full
-  suite X/Y owed, §4 owed then, owner Windows proof not run.
-  Exact next step: §8 suite + X/Y ledger delta on the exact
-  current HEAD, re-gate from §1, then owner Windows proof.
-  KF-08 (WAL backup) merged (merge lane 20), no longer
-  blocked; gate R3 on `db0cbb886` not passed. See
-  CURRENT_STATE Exact next step.
+- PRE-OWNER-GATE R4 (`67e793b7b`) did **not** pass: §8 Q–Z
+  blocked awaiting the owner's yes, §11 owner Windows proof
+  not run (§4–§6/§10 PASS on Linux, 2 genuine defects fixed;
+  §8 A–P reconciled 12,996/12,881/3/112). Merge lanes 28–30
+  landed the R4 evidence/fixes, so the gate restarts.
+  Exact next step: PRE-OWNER-GATE R5 from §1 on the exact
+  new merged HEAD incl. §4–§6/§8 rerun, then owner Windows
+  proof after a pass. See CURRENT_STATE Exact next step.
 - Programme order: GOV-FREEZE → SAFE-0 → PRE-OWNER-GATE →
   owner Windows proof → TRUST-KERNEL-1 → beginner joins /
   Hindi floor → full backup → automation trust.

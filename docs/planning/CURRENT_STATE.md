@@ -21,7 +21,19 @@ below still stand.
 
 - **`development-one` — the working branch.** All new work
   starts and lands here (via short-lived lane branches merged
-  `--no-ff`). Merge lane 27 merged `packet0/bfix-board`
+  `--no-ff`). Merge lanes 28–30 (2026-12-25) merged the
+  Gate R4 evidence/fixes from candidate `67e793b7b`:
+  lane 28 `packet0/gate-r4` `155914c2b` (§10 backup/restore
+  PASS on Linux, first-session backup-identity defect fixed;
+  seam 19 passed), lane 29 `packet0/gate-r4-frozen`
+  `40ddef2a6` (§4–§6 PASS Linux bundle logic, busy-port
+  frozen backend hang fixed, Windows GUI untested; seam
+  9 passed), lane 30 `packet0/gate-r4-docpin` `a99ab8004`
+  (§8 stale doc pin + catalog-retry test isolation; seam
+  43 passed). Each seam: secret rescan 0, first-load
+  454,502 / 455,000 B gz. Merging restarts the gate — see
+  Exact next step (Gate R5). Before that, merge lane 27
+  merged `packet0/bfix-board`
   `eb7ced899` (3 Suite B fixes: lifecycle shape pins
   corrupted by the Y1 blind replace restored, skills
   scaffold now uses the SB-07 preview-token flow; owner
@@ -125,6 +137,26 @@ pass** (ran on `db0cbb886`, record
 `docs/planning/packet0/PREOWNER_GATE_R3.md`, merged merge
 lane 21): §8 owed, §11 not run. No gate-pass claim exists.
 
+**PRE-OWNER-GATE R4 did not pass** (candidate `67e793b7b`;
+records `docs/planning/packet0/PREOWNER_GATE_R4.md` +
+`PREOWNER_GATE_R4_S46.md`, merged merge lanes 28–30):
+§4–§6 PASS on Linux bundle logic (busy-port frozen backend
+hang was a genuine defect, fixed; Windows GUI untested),
+§10 PASS on Linux (first-session backup-identity was a
+genuine defect, fixed; Windows legs untested), §8 A–P
+reconciled 12,996 collected / 12,881 passed / 3 failed /
+112 skipped (A–G 3,917/3,916/0/1, H–M 450/444/0/6,
+N–P 8,629/8,521/3/105) — the 3 failures were a stale
+doc pin (fixed lane 30), a performance TTFT timing flake
+(passes alone, recorded only, not weakened) and a catalog
+retry count 3-vs-2 under contention (production loop
+deterministic; test fake scoped to its own endpoint,
+lane 30). §8 Q–Z is **blocked awaiting the owner's yes**
+(folders not touched), §11 owner Windows proof not run.
+Merging lanes 28–30 changed the HEAD, so the gate restarts:
+**PRE-OWNER-GATE R5 from §1 on the exact new merged HEAD**,
+incl. §4–§6/§8 rerun. Still no single green full-suite run.
+
 **Suite Y lane Y1 merged** (merge lane 18,
 `packet0/suitefix-y1` `f3c125f9a` from `858e66e79` into
 `864948353`, no push, no ZIP): the 311 n–p ledger entries
@@ -148,30 +180,20 @@ exact merged HEAD.
 
 ## Exact next step
 
-1. Suite B n–z ledger has landed (merge lane 23,
-   `docs/planning/packet0/SUITE_LEDGER_B2.md`): reconciled
-   run on `db0cbb886` — 10,013 collected / 9,881 passed /
-   19 failed / 106 skipped / 7 errored; isolated rerun
-   reproduced 17 failures (the 7 errors and 2 contention
-   failures passed on rerun). This is a reconciled
-   stitched total, never one green full run.
-2. Merge lanes 24–27 fixed all 17 reproduced
-   (`packet0/bfix-settings` 3 + `packet0/bfix-dates` 7 +
-   `packet0/bfix-registry` 4 + `packet0/bfix-board` 3;
-   board owner go-ahead 2026-12-24 22:45 IST). No
-   reproduced Suite B failure remains open; this is still
-   not one green full-suite run.
-3. Gate R3 on `db0cbb886` did **not** pass (§8 full suite
-   owed, §11 owner Windows proof not run; record
-   `docs/planning/packet0/PREOWNER_GATE_R3.md`, merged
-   merge lane 21). KF-08 is merged and no longer blocked
-   (owner yes 2026-12-24 11:37 IST). **Exact next step:
-   PRE-OWNER-GATE rerun from §1 (checklist §0–§12,
-   `docs/planning/packet0/PREOWNER_GATE.md`) on the exact
-   merged HEAD** (identity stamp first; evidence from an
-   older HEAD does not carry over), incl. §8 full suite
-   with X/Y ledger delta vs R2/R3, runner numbers only.
-4. Owner Windows proof (§11) only after the gate passes on
+1. Gate R4 on `67e793b7b` did **not** pass (§8 Q–Z blocked
+   awaiting the owner's yes, §11 not run; §4–§6/§10 PASS on
+   Linux with 2 genuine defects fixed, §8 A–P reconciled
+   12,996/12,881/3/112 — detail above). Merge lanes 28–30
+   landed that evidence/fixes, so the gate restarts.
+2. **Exact next step: PRE-OWNER-GATE R5 from §1 (checklist
+   §0–§12, `docs/planning/packet0/PREOWNER_GATE.md`) on the
+   exact new merged HEAD** (identity stamp first; evidence
+   from `67e793b7b` does not carry over), incl. §4–§6 and
+   §8 rerun with ledger delta vs R4, runner numbers only.
+   §8 Q–Z stays blocked until the owner says yes — do not
+   touch those folders before then; keep unblocked work
+   running and tell him plainly what is blocked.
+3. Owner Windows proof (§11) only after the gate passes on
    the exact candidate — one simple line at a time. The
    owner is not testing yet; local commits only, no
    push/ZIP.
@@ -234,10 +256,11 @@ full backup, automation trust.
   mailbox, live providers, phone copy of shown-once secrets,
   real service-worker update cycle, mobile quality/latency.
 - No single green full-suite run exists yet — Suite B n–z
-  is a reconciled ledger (merge lane 23) and all 17
-  reproduced failures are fixed in merge lanes 24–27
-  (settings 3, dates 7, registry 4, board 3). Gate R3
-  not passed; PRE-OWNER-GATE rerun from §1 on the exact
+  is a reconciled ledger (merge lane 23), all 17 reproduced
+  failures fixed in merge lanes 24–27, and Gate R4 §8 A–P
+  is a reconciled total (12,996/12,881/3/112 on
+  `67e793b7b`; Q–Z blocked awaiting owner yes). Gates R3
+  and R4 not passed; PRE-OWNER-GATE R5 from §1 on the exact
   merged HEAD is next. Never claim perfect/zero defects.
 - **Suite A2 5 failures fixed and merged** (merge lane 19,
   `packet0/suitefix-a2` `9b4526b13` into `db0cbb886`;

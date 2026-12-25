@@ -48,12 +48,11 @@ decisions/approvals (plain, one-tap), never technical choices.
 ## Branches
 
 - `development-one` — **working branch**; all new work starts
-  and lands here. Candidate HEAD before the 2026-12-24 docs
-  change: `d2ab71ff6`.
-- `development` (`c1e352812`, local only) — full history
-  (4,160 commits; parents `integration/full-program`
-  `a8b734eb6` + `development-one` `d2ab71ff6`) with a tree
-  exactly equal to `development-one` (`08a96d439`). After
+  and lands here. HEAD before the 2026-12-25 Gate R4 docs
+  commit: `c04ff68b9` (merge lane 30).
+- `development` (local only) — full history (4,219 commits
+  at `c89ce8a16`, before the Gate R4 docs sync) with a tree
+  exactly equal to `development-one`. After
   every `development-one` merge, append one commit via
   `git commit-tree <new development-one tree> -p <previous development> -p <new development-one>`,
   verify tree equality, fast-forward the ref. Never rewrite,
@@ -80,32 +79,33 @@ three lenses, labelled so; LAN-safe clipboard;
 service-worker handshake; boot watchdog. Secret scrub rescan
 = 0. The 5+2 known failures are fixed and re-verified. Frozen
 Linux proof on exact candidate `d63fa024f` is done (Windows
-legs untested). PRE-OWNER-GATE R2 on `8315e7d83` did **not**
-pass: §8 full suite X/Y owed, §4 owed then, owner proof not
-run. Never claim perfect/zero defects; the owner's Windows
+legs untested). PRE-OWNER-GATE R2/R3 did not pass, and R4 on `67e793b7b`
+did **not** pass either (§8 Q–Z blocked awaiting owner yes,
+§11 not run; §4–§6/§10 PASS on Linux, §8 A–P reconciled
+12,996/12,881/3/112). Merging R4 evidence (lanes 28–30)
+restarts the gate: R5 from §1 on the new merged HEAD. Never claim perfect/zero defects; the owner's Windows
 and phone retest is the real proof.
 
 ## Exact next step
 
-1. Suite B n–z ledger has landed (merge lane 23,
-   `docs/planning/packet0/SUITE_LEDGER_B2.md`): reconciled
-   on `db0cbb886` — 10,013 collected / 9,881 passed /
-   19 failed / 106 skipped / 7 errored, 17 reproduced in
-   isolation. Merge lanes 24–27 fixed all 17 reproduced
-   (`packet0/bfix-settings` 3 + `packet0/bfix-dates` 7 +
-   `packet0/bfix-registry` 4 + `packet0/bfix-board` 3;
-   board owner go-ahead 2026-12-24 22:45 IST, seam
-   4 passed incl. first-load pin, secret rescan 0,
-   first-load 454,502/455,000). Still not one green
-   full-suite run.
-2. Gate R3 on `db0cbb886` did **not** pass (record merged
-   merge lane 21). KF-08 is merged, no longer blocked
-   (owner yes 2026-12-24 11:37 IST).
-3. **Exact next step: PRE-OWNER-GATE rerun from §1
-   (checklist §0–§12) on the exact merged HEAD**, incl.
-   §8 full suite + ledger delta. Gate not passed.
-4. Owner Windows proof only after the gate passes; the
-   owner is not testing yet. Local commits only.
+1. Gate R4 on `67e793b7b` did **not** pass: §8 Q–Z blocked
+   awaiting the owner's yes (folders untouched), §11 owner
+   Windows proof not run. §4–§6 PASS Linux bundle logic
+   (busy-port frozen hang fixed, Windows GUI untested),
+   §10 PASS Linux (first-session backup-identity fixed),
+   §8 A–P reconciled 12,996 collected / 12,881 passed /
+   3 failed / 112 skipped (stale doc pin + catalog-retry
+   test isolation fixed; TTFT timing flake recorded only).
+   Merge lanes 28–30 landed it (seams 19/9/43 passed,
+   secret rescan 0 each, first-load 454,502/455,000).
+   Still not one green full-suite run.
+2. **Exact next step: PRE-OWNER-GATE R5 from §1 (checklist
+   §0–§12) on the exact new merged HEAD**, incl. §4–§6/§8
+   rerun. Evidence from `67e793b7b` does not carry over.
+   §8 Q–Z stays blocked until the owner says yes.
+3. Owner Windows proof only after the gate passes; the
+   owner is not testing yet. Local commits only, no
+   push/ZIP.
 
 Then: TRUST-KERNEL-1 → beginner joins / Hindi floor → full
 backup → automation trust. After that, polish in this spirit:
