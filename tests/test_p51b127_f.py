@@ -23,14 +23,16 @@ def test_docs_current_requirement_map():
 def test_md_audit_and_structure_map():
     index = _read("docs/README.md")
     targets = set(re.findall(r"\]\(([^)]+)\)", index))
-    assert {"planning/CURRENT_STATE.md", "planning/HANDOVER.md",
+    assert {"planning/CURRENT_STATE.md", "planning/NEXT_AGENT.md",
             "planning/requirements/README.md", "planning/EPICS.md",
             "planning/FEATURE_TRACEABILITY.json", "planning/ALL_GIVEN_LINKS.md"} <= targets
     for target in targets:
         if "://" not in target:
             assert (_ROOT / "docs" / target.split("#")[0]).is_file(), target
     tree = index.split("## Where things live")[1].split("```text")[1].split("```")[0]
-    paths = [line.split()[0] for line in tree.splitlines() if line.strip()]
+    # Wrapped description lines are indented; path entries start at col 0.
+    paths = [line.split()[0] for line in tree.splitlines()
+             if line.strip() and not line[0].isspace()]
     assert {"mainfiles/backend/", "mainfiles/frontend/", "desktop/", "tests/"} <= set(paths)
     for path in paths:
         assert (_ROOT / path).exists(), path

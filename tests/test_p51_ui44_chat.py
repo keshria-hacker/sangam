@@ -92,7 +92,8 @@ def test_mobile_floors_for_chat_chips_and_rows():
 
 
 def test_design_records_ui44():
-    assert "UI44" in DESIGN
+    assert "actions use the version on screen" in DESIGN
+    assert "Touch targets at least **44px**" in DESIGN
 
 
 def test_more_menu_compact_grouped_counters_out():

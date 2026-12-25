@@ -82,4 +82,5 @@ def test_jump_button_says_new_reply_below():
 
 
 def test_design_records_ui42():
-    assert "UI42" in DESIGN
+    assert "Copy works on a phone over plain-HTTP LAN" in DESIGN
+    assert "Typed words are never lost or silently replaced" in DESIGN

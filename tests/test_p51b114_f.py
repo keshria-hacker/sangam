@@ -313,10 +313,15 @@ def test_docs_current_to_batch113():
     def read(rel):
         return (_ROOT / rel).read_text(encoding="utf-8")
     for rel in ("README.md", "docs/README.md",
-                "docs/planning/HANDOVER.md", "ARCHITECTURE.md"):
+                "docs/planning/HANDOVER.md"):
         text = read(rel)
         assert "729" in text and "4 Partial" in text, rel
         assert "CURRENT_STATE" in text, rel
+    # ARCHITECTURE.md no longer copies the count: it points at
+    # CURRENT_STATE.md (which wins) and states its own limits.
+    arch_text = read("ARCHITECTURE.md")
+    assert "CURRENT_STATE.md wins" in arch_text
+    assert "not claimed perfect" in arch_text
     for rel in ("docs/planning/HANDOVER.md",
                 "docs/planning/ALL_GIVEN_LINKS.md"):
         text = read(rel)
@@ -325,25 +330,28 @@ def test_docs_current_to_batch113():
     readme = read("README.md")
     assert "Version 1.0.0" in readme
     assert "729 Implemented / 4 Partially" in readme
-    assert "Phases 15–50 complete" in readme
-    assert "Phase 51" in readme and "development-one" in readme
-    assert "Not perfect yet" in readme
+    assert "`development` branch" in readme
+    assert "not perfect, and never claimed perfect" in readme
+    assert "122 given entries" in readme
     assert "31bcd7742" not in readme
     assert "d0802e031" not in readme
     index = read("docs/README.md")
-    assert "version 1.0.0" in index
-    assert "729 Implemented / 4 Partially / 0 Not implemented" in index
-    assert "Not claimed perfect" in index
-    assert "CURRENT_STATE wins" in index
+    assert "Version 1.0.0" in index
+    assert "729 Implemented / 4 Partially implemented /" in index
+    assert "0 Not implemented, of 733" in index
+    assert "not perfect, and never claimed perfect" in index
+    assert "that file wins" in index
     assert "122 given" in index
     assert "31bcd7742" not in index
     assert "d0802e031" not in index
     arch = read("ARCHITECTURE.md")
-    assert "Canonical freeze 2026-12-23" in arch
-    assert "`development-one` at `c3ba7a53`" in arch
-    assert "726 / 4 / 3 Not Verified" in arch
-    assert "No push/ZIP without fresh owner instruction" in arch
-    assert "Dated sections below keep their own numbers" in arch
+    assert "current-state document" in arch
+    assert "not a history" in arch
+    assert "`development` branch" in arch
+    assert "CURRENT_STATE.md wins" in arch
+    assert "Not perfect, not gate-passed" in arch
+    assert "31bcd7742" not in arch
+    assert "d0802e031" not in arch
     state = read("docs/planning/CURRENT_STATE.md")
     assert "729 Implemented / 4 Partially / 0 Not" in state
     # Gate R4 re-pin: the first-load figure moves with the

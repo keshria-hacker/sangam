@@ -73,5 +73,5 @@ def test_stale_recognition_result_cannot_resurrect_caption():
 
 
 def test_design_records_the_rules():
-    assert "P51B113-C" in DESIGN
     assert "More dot counts" in DESIGN
+    assert "Speak controls stay visible beside Send" in DESIGN
