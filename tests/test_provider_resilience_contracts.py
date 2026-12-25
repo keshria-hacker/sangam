@@ -432,9 +432,23 @@ class _CatalogClient:
 def _run_catalog_fetch(handler):
     from backend import llm
 
+    # Gate R4: patching httpx.AsyncClient is process-global, so
+    # under full-suite contention a leaked background catalog
+    # fetch from another test can land in this handler and
+    # inflate the attempt count (seen once: 3 vs 2, passes
+    # alone; the production retry loop itself is deterministic
+    # — one 503 then success is exactly 2 calls, no third-call
+    # path). Scope the fake to this test's own endpoint: foreign
+    # URLs get an empty catalog and never reach the handler, so
+    # the counts below pin this fetch's attempts only.
+    def scoped_handler(url, **kwargs):
+        if str(url) != "https://catalog.example.test/models":
+            return _CatalogResponse({"data": []})
+        return handler(url, **kwargs)
+
     with patch.object(
             httpx, "AsyncClient",
-            lambda *a, **kw: _CatalogClient(handler, *a, **kw)):
+            lambda *a, **kw: _CatalogClient(scoped_handler, *a, **kw)):
         return asyncio.run(llm.fetch_models_from_provider(
             api_key="<redacted>",
             endpoint_url="https://catalog.example.test/models",
