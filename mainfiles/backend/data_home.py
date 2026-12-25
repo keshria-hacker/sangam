@@ -375,6 +375,30 @@ def _record_identity(chosen: Path, report: dict) -> None:
                        exc_info=True)
 
 
+def ensure_identity_recorded(db_path: str | Path) -> None:
+    """Record this home's identity once the database exists.
+
+    ``reconcile_data_home`` runs before the engine creates a fresh
+    database, so a first session used to carry no identity: a backup
+    taken before the first restart, restored onto a clean install,
+    matched "no identity anywhere" and revived armed authority
+    unquarantined (gate R4 §10). Recording identity right after
+    schema creation closes that: every backup carries its home's
+    identity, so a clean-install restore is always recognised as
+    swapped and quarantined. Known layouts only; a custom
+    ``DATABASE_URL`` stays the operator's explicit choice, and
+    ``SANGAM_DATA_HOME_RECONCILE=0`` still disables the machinery.
+    """
+    chosen = Path(db_path)
+    if install_root_for(chosen) is None:
+        return
+    if os.environ.get("SANGAM_DATA_HOME_RECONCILE", "1").strip() == "0":
+        return
+    if not chosen.is_file():
+        return
+    _record_identity(chosen, {})
+
+
 def data_home_status() -> dict[str, Any]:
     """Last reconciliation report, for /ops/resources (owner-local)."""
     return dict(_last_report)
