@@ -31,8 +31,13 @@ below still stand.
   9 passed), lane 30 `packet0/gate-r4-docpin` `a99ab8004`
   (§8 stale doc pin + catalog-retry test isolation; seam
   43 passed). Each seam: secret rescan 0, first-load
-  454,502 / 455,000 B gz. Merging restarts the gate — see
-  Exact next step (Gate R5). Before that, merge lane 27
+  454,502 / 455,000 B gz. Merge lanes 31–38 (2026-12-25)
+  then merged the Gate R5 records-only lanes from candidate
+  `2302fc8a8` (static, §8 A–G/H–O/P1/P2/Q–S/T–Z, §4–§6
+  frozen; no code fix; light seam each: secret rescan 0,
+  first-load 454,502 / 455,000 B gz; `development` synced
+  tree-equal after every merge). Merging restarts the gate
+  — see Exact next step (Gate R6). Before that, merge lane 27
   merged `packet0/bfix-board`
   `eb7ced899` (3 Suite B fixes: lifecycle shape pins
   corrupted by the Y1 blind replace restored, skills
@@ -157,6 +162,27 @@ Merging lanes 28–30 changed the HEAD, so the gate restarts:
 **PRE-OWNER-GATE R5 from §1 on the exact new merged HEAD**,
 incl. §4–§6/§8 rerun. Still no single green full-suite run.
 
+**PRE-OWNER-GATE R5 did not pass as a full gate**
+(candidate `2302fc8a8`; records
+`docs/planning/packet0/PREOWNER_GATE_R5.md` close-out +
+`_S8_AG/_HO/_P1/_P2/_QS/_TZ` + `_S46`, merged merge lanes
+31–38, records only, no code fix): §0/§1/§2 pass (secret
+0 in 2,869 files), §3 partial (extraction rehearsal, no
+delivery archive; Settings/archive-size minors), §4–§6
+PASS on Linux bundle logic (fresh ready 20.61 s/16.79 s
+minor, second launch 2.94–4.49 s, browser trap zero, old
+data preserved, phone-width 390 no overflow; Windows/real
+provider/model/phone untested), §7 pass static with
+PowerShell 5.1 execution owed, §8 reconciled
+14,383 collected / 14,269 passed / 1 failed / 113 skipped
+(the 1 is the named TTFT timing flake, passes isolated,
+recorded only — not a single green full-suite run), §10
+PASS on Linux, usability/cosmetic/customer end-to-end
+gaps ledgered in the static record still open, §11 owner
+Windows proof not run. Merging lanes 31–38 changed the
+HEAD, so the gate restarts: **PRE-OWNER-GATE R6 from §1
+on the exact merged HEAD**, R5 evidence is history only.
+
 **Suite Y lane Y1 merged** (merge lane 18,
 `packet0/suitefix-y1` `f3c125f9a` from `858e66e79` into
 `864948353`, no push, no ZIP): the 311 n–p ledger entries
@@ -180,20 +206,22 @@ exact merged HEAD.
 
 ## Exact next step
 
-1. Gate R4 on `67e793b7b` did **not** pass (§8 Q–Z blocked
-   awaiting the owner's yes, §11 not run; §4–§6/§10 PASS on
-   Linux with 2 genuine defects fixed, §8 A–P reconciled
-   12,996/12,881/3/112 — detail above). Merge lanes 28–30
-   landed that evidence/fixes, so the gate restarts.
-2. **Exact next step: PRE-OWNER-GATE R5 from §1 (checklist
+1. Gate R5 on `2302fc8a8` did **not** pass as a full gate
+   (§3 partial, §7 PowerShell execution owed,
+   usability/cosmetic/e2e gaps open, §8 reconciled
+   14,383/14,269/1 named TTFT flake/113, §11 not run —
+   detail above). Merge lanes 31–38 landed those records,
+   so the gate restarts.
+2. **Exact next step: PRE-OWNER-GATE R6 from §1 (checklist
    §0–§12, `docs/planning/packet0/PREOWNER_GATE.md`) on the
-   exact new merged HEAD** (identity stamp first; evidence
-   from `67e793b7b` does not carry over), incl. §4–§6 and
-   §8 rerun with ledger delta vs R4, runner numbers only.
-   §8 Q–Z stays blocked until the owner says yes — do not
-   touch those folders before then; keep unblocked work
-   running and tell him plainly what is blocked.
-3. Owner Windows proof (§11) only after the gate passes on
+   exact merged HEAD** (identity stamp first; R5 evidence
+   does not carry over, history only), incl. §4–§6 and §8
+   rerun, runner numbers only. Keep the candidate frozen:
+   R6 lanes are records-only and are not merged until the
+   gate closes, because merging restarts the gate again.
+   If a folder is flagged needing the owner's yes, tell
+   him plainly and keep unblocked work running.
+3. Owner Windows proof (§11) only after §1–§10 pass on
    the exact candidate — one simple line at a time. The
    owner is not testing yet; local commits only, no
    push/ZIP.
@@ -259,9 +287,11 @@ full backup, automation trust.
   is a reconciled ledger (merge lane 23), all 17 reproduced
   failures fixed in merge lanes 24–27, and Gate R4 §8 A–P
   is a reconciled total (12,996/12,881/3/112 on
-  `67e793b7b`; Q–Z blocked awaiting owner yes). Gates R3
-  and R4 not passed; PRE-OWNER-GATE R5 from §1 on the exact
-  merged HEAD is next. Never claim perfect/zero defects.
+  `67e793b7b`; Q–Z blocked awaiting owner yes) and Gate
+  R5 §8 is a reconciled total (14,383/14,269/1 named TTFT
+  flake/113 on `2302fc8a8`). Gates R3, R4 and R5 not
+  passed; PRE-OWNER-GATE R6 from §1 on the exact merged
+  HEAD is next. Never claim perfect/zero defects.
 - **Suite A2 5 failures fixed and merged** (merge lane 19,
   `packet0/suitefix-a2` `9b4526b13` into `db0cbb886`;
   no push, no ZIP): rerun of

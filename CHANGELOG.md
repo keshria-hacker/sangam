@@ -1,5 +1,36 @@
 # Sangam changelog
 
+- Gate R5 close-out merge (2026-12-25, candidate
+  `2302fc8a8`; no push, no ZIP; owner not asked to test):
+  Gate R5 did **not** pass as a full gate — §3 partial
+  (extraction rehearsal, no delivery archive), §7 pass
+  static with PowerShell 5.1 execution owed,
+  usability/cosmetic/customer end-to-end gaps ledgered in
+  the static record still open, §11 owner Windows proof
+  not run. §0/§1/§2 pass (secret-shaped 0 in 2,869
+  files), §4–§6 PASS on Linux bundle logic (fresh ready
+  20.61 s/16.79 s minor, second launch 2.94–4.49 s,
+  browser trap zero, old data preserved, phone-width 390
+  no overflow; Windows/real provider/model/phone
+  untested; no code fix), §8 reconciled shard total
+  14,383 collected / 14,269 passed / 1 failed / 113
+  skipped (A–G 3,919/3,918/0/1, H–O 593/587/0/6,
+  P1 5,854/5,850/0/4, P2 2,633/2,531/1/101,
+  Q–S 1,098/1,098/0/0, T–Z 286/285/0/1; the 1 failure is
+  the named TTFT timing flake, passes isolated, recorded
+  only), §10 PASS on Linux. Merged serially `--no-ff`,
+  records only: lane 31 static `0a2db7f9b`, 32 §8 A–G
+  `9fbe0964f`, 33 H–O `4f3e787fb`, 34 P1 `d23475a2f`,
+  35 P2 `289f66815`, 36 Q–S `51604d752`, 37 T–Z
+  `ea5ce4bbc`, 38 §4–§6 frozen `d53b5ecee`; light seam
+  after each merge (secret rescan 0, first-load
+  454,502 / 455,000 B gz); `development` synced
+  tree-equal after every merge. Merging restarts the
+  gate: exact next step is PRE-OWNER-GATE R6 from §1 on
+  the exact merged HEAD, R5 as history only, candidate
+  frozen (R6 records not merged until the gate closes).
+  Still no single green full-suite run, never perfect.
+
 - Gate R4 batch merge (2026-12-25, candidate `67e793b7b`;
   no push, no ZIP; owner not asked to test): Gate R4 did
   **not** pass — §8 Q–Z blocked awaiting the owner's yes
