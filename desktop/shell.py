@@ -1448,6 +1448,22 @@ def run_backend_mode(argv: list[str]) -> int:
         os.environ.update(backend_env(
             app_root(), host=args.host, port=args.port, frozen=True))
     _apply_backend_mode_env(args.host, args.port)
+    # Gate R4 §5/§6 frozen proof 2026-12-25: a backend re-invoke on
+    # an already-busy port printed "Sangam is running", logged the
+    # uvicorn bind error, then hung forever instead of exiting —
+    # the shell supervisor could not tell it had failed. Probe the
+    # bind before importing the app (lifespan prints the running
+    # line before uvicorn binds) and refuse plainly. The shell
+    # normally picks a free port, so this is the race/manual path.
+    if "." in args.host and not port_free(args.port, args.host):
+        print(
+            f"Sangam could not start its background service: port "
+            f"{args.port} is already used by another application. "
+            f"Nothing was changed, and Sangam has NOT opened in a "
+            f"browser instead. Close the other application, then "
+            f"open Sangam again.",
+            file=sys.stderr)
+        return 1
     import uvicorn  # noqa: PLC0415 - lazy: shell stays light
 
     # Import the app object directly, never by string: PyInstaller's
