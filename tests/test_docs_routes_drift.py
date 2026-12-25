@@ -634,21 +634,25 @@ def test_current_shape_pointers_match_measured_tree():
     # passed-equivalent / first-load figures live in
     # CURRENT_STATE.md with date/HEAD, not in the README.
     for needle in ("729 Implemented / 4 Partially",
-                   "round 50 is complete",
-                   "development-one",
+                   "not perfect, and never claimed perfect",
+                   "`development` branch",
                    "docs/planning/CURRENT_STATE.md",
                    "desktop\\build-desktop.bat"):
         assert needle in readme, f"README current shape missing {needle!r}"
-    assert "Latest milestone (fix-and-perfect round 7 FINAL," in arch  # FIX7 seam
-    assert "Latest milestone (Phase 51 close," in arch
-    assert "9,219 passed-equivalent" in arch
+    # ARCHITECTURE.md is a current-state document, not a milestone
+    # history: programme state lives in CURRENT_STATE.md and wins.
+    assert "current-state document" in arch
+    assert "not a history" in arch
+    assert "CURRENT_STATE.md wins" in arch
+    assert "not claimed perfect" in arch
+    assert "states what was counted" in arch
     # Beginner cold-open truth (WB-STARTUP): browser auto-opens, one
     # hard refresh after a pull, QR states named; QR pairing works
     # on a real phone (2026-12-16), mobile-quality retest pending.
     for needle in ("Your browser opens by itself", "Ctrl+Shift+R",
-                   "Link your phone", "means one\nrestart needed",
-                   "QR pairing itself works on a real phone",
-                   "mobile-quality retest is still pending"):
+                   "Link your phone", "needs **one restart**",
+                   "QR pairing has worked on a real phone",
+                   "mobile quality and speed retest is still"):
         assert needle in readme, f"README Windows steps missing {needle!r}"
     # The stale pre-verification pointers must not come back as current.
     assert "sequenced immediately after Phase 30" not in readme
@@ -675,7 +679,9 @@ def test_current_shape_pointers_match_measured_tree():
     # development-one tree (do not re-add deleted docs); its
     # Phase-51-close pointer pin is retired with the file.
     design = _doc("DESIGN.md")
-    assert "UI rounds 17–44" in design
+    # Root DESIGN.md carries principles; history is CHANGELOG's job.
+    assert "History belongs in `CHANGELOG.md`" in design
+    assert "Plain language first, developer depth one click" in design
     notices = _doc("THIRD_PARTY_NOTICES.md")
     assert "rows A1–A136" in notices
     # P33-DOCS: the pointers the Phase 32 consolidation missed must
@@ -698,8 +704,10 @@ def test_current_shape_pointers_match_measured_tree():
         assert "Phase 51 complete" in _doc(rel), rel
     assert "Phase 3–51 + verification" in _doc("docs/REPO_COVERAGE.md")
     docs_design = _doc("docs/DESIGN.md")
-    assert "Phase 35 P35-DOCS" in docs_design
-    assert "OLED `--bg-base` moved `5242` → `5340`" in docs_design
+    # docs/DESIGN.md is the token record; no CSS line numbers pinned.
+    assert "Two-file contract" in docs_design
+    assert "No CSS line numbers are pinned here" in docs_design
+    assert "OLED black (`oled`) | True-black ground (`--bg-base: #000`)" in docs_design
     assert "| Phase 51 batches |" in notices
     assert "Phase 50 and Phase 51 added no new row" in notices
     register = _doc("docs/planning/ADAPTED_CODE_REGISTER.md")

@@ -92,4 +92,6 @@ def test_home_recent_count_is_a_setting():
 
 
 def test_design_records_ui41():
-    assert "UI41" in DESIGN
+    # DESIGN.md states principles, not round history.
+    assert "expand/collapse choice" in DESIGN
+    assert "malformed rows never crash" in DESIGN

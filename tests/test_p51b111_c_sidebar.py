@@ -59,4 +59,6 @@ def test_ime_and_short_query_and_empty_rename():
     assert "if (e.isComposing || e.keyCode === 229) return;" in JS
     assert "const shortQuery = Boolean(q && q.length < SEARCH_MIN_LENGTH);" in JS
     assert "Chat name cannot be empty" in JS
-    assert "P51B111-C" in DESIGN
+    assert "archived view is labelled" in DESIGN
+    assert "visible clear button" in DESIGN
+    assert "IME composing words are not a search" in DESIGN

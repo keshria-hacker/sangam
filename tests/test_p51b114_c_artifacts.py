@@ -62,4 +62,6 @@ def test_tab_truth_and_divider_value_text():
 
 
 def test_design_records_panel_rules():
-    assert "P51B114-C" in DESIGN
+    assert "never covered by the Close row" in DESIGN
+    assert "only when not typing" in DESIGN
+    assert "pane under it is inert" in DESIGN
