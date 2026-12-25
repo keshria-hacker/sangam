@@ -93,24 +93,19 @@ retest is the real proof.
 
 ## Exact next step
 
-1. Gate R5 on `2302fc8a8` did **not** pass as a full
-   gate: §3 partial, §7 execution owed,
-   usability/cosmetic/e2e gaps open, §11 not run.
-   §4–§6 PASS Linux bundle logic (Windows GUI untested),
-   §10 PASS Linux, §8 reconciled 14,383 collected /
-   14,269 passed / 1 failed (named TTFT flake, passes
-   isolated) / 113 skipped. Merge lanes 31–38 landed the
-   records (light seam each: secret rescan 0, first-load
-   454,502/455,000; `development` synced tree-equal after
-   each). Still not one green full-suite run.
-2. **Exact next step: PRE-OWNER-GATE R6 from §1 (checklist
-   §0–§12) on the exact merged HEAD**, incl. §4–§6/§8
-   rerun. R5 evidence does not carry over. Keep the
-   candidate frozen; do not merge R6 record lanes until
-   the gate closes (merging restarts it again).
-3. Owner Windows proof (§11) only after §1–§10 pass on
-   the exact candidate; the owner is not testing yet.
-   Local commits only, no push/ZIP.
+1. Gate R6 on `d25def2c1` closed **NOT PASSED**
+   (2026-12-25, `packet0/PREOWNER_GATE_R6_CLOSEOUT.md`):
+   LOCAL PASS §1/§2 (secret 0/2,877), §4–§6 frozen PASS
+   Linux, §7 static, §8 reconciled 14,383/14,270/0/113,
+   §10 sets 20+14; WINDOWS-OWED §3 archive, §7 execution,
+   §11 owner proof, real provider/model/phone. Merge
+   lanes 39–46 landed records, `development` tree-equal.
+2. **Exact next step: no identical local gate loop.**
+   Windows-proof leg when owner/main chat says proceed;
+   ready sequence `packet0/OWNER_WINDOWS_PROOF_READY.md`
+   (do not send yet). Code fix = new candidate, local
+   evidence restarts for touched sections.
+3. Owner not testing yet. Local commits only, no push/ZIP.
 
 Then: TRUST-KERNEL-1 → beginner joins / Hindi floor → full
 backup → automation trust. After that, polish in this spirit:

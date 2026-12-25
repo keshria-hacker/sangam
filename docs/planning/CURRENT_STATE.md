@@ -206,25 +206,30 @@ exact merged HEAD.
 
 ## Exact next step
 
-1. Gate R5 on `2302fc8a8` did **not** pass as a full gate
-   (§3 partial, §7 PowerShell execution owed,
-   usability/cosmetic/e2e gaps open, §8 reconciled
-   14,383/14,269/1 named TTFT flake/113, §11 not run —
-   detail above). Merge lanes 31–38 landed those records,
-   so the gate restarts.
-2. **Exact next step: PRE-OWNER-GATE R6 from §1 (checklist
-   §0–§12, `docs/planning/packet0/PREOWNER_GATE.md`) on the
-   exact merged HEAD** (identity stamp first; R5 evidence
-   does not carry over, history only), incl. §4–§6 and §8
-   rerun, runner numbers only. Keep the candidate frozen:
-   R6 lanes are records-only and are not merged until the
-   gate closes, because merging restarts the gate again.
-   If a folder is flagged needing the owner's yes, tell
-   him plainly and keep unblocked work running.
-3. Owner Windows proof (§11) only after §1–§10 pass on
-   the exact candidate — one simple line at a time. The
-   owner is not testing yet; local commits only, no
-   push/ZIP.
+1. Gate R6 on `d25def2c1` closed **NOT PASSED** as a full
+   gate (2026-12-25; close-out
+   `packet0/PREOWNER_GATE_R6_CLOSEOUT.md`). LOCAL PASS on
+   this computer: §1 stamp, §2 secret 0/2,877, §4–§6
+   frozen PASS Linux (fresh 8.20 s, browser trap zero),
+   §7 static pass, §8 reconciled shards 14,383 collected /
+   14,270 passed / 0 failed / 113 skipped (never one green
+   run), §10 sets 20+14 passed. WINDOWS-PROOF-OWED: §3
+   delivery archive (rehearsal only), §7 PowerShell
+   execution, §11 owner proof, real provider/model/phone,
+   service-worker cycle. Merge lanes 39–46 landed the R6
+   records; `development` synced tree-equal after each.
+2. **Exact next step (engineer decision, recorded in the
+   close-out): do not loop another identical local gate
+   round.** Next gate movement is the Windows-proof leg
+   once the owner/main chat says to proceed — ready
+   one-step sequence in
+   `packet0/OWNER_WINDOWS_PROOF_READY.md` (do not send
+   yet). Any code fix creates a new candidate and restarts
+   local evidence for touched sections. If a folder is
+   flagged needing the owner's yes, tell him plainly and
+   keep unblocked work running.
+3. Owner is not testing yet; local commits only, no
+   push/ZIP without his fresh word.
 
 Then, in order: TRUST-KERNEL-1, beginner joins / Hindi floor,
 full backup, automation trust.
