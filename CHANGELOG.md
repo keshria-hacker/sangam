@@ -1,5 +1,21 @@
 # Sangam changelog
 
+- Gate R6 close-out (2026-12-25, candidate `d25def2c1`;
+  no push, no ZIP, owner not asked to test): **NOT PASSED**
+  as a full gate. LOCAL PASS: §1 stamp (3,069 tracked,
+  1,626 test files, first-load 454,502/455,000 B gz), §2
+  secret 0/2,877, §4–§6 frozen PASS Linux (fresh 8.20 s,
+  browser trap zero), §7 static pass, §8 reconciled
+  shards 14,383/14,270/0/113 (A–G 3,918/0, H–O 587/0,
+  P1 5,850/0, P2 2,532/0, Q–S 1,098/0, T–Z 285/0; TTFT
+  flake passed in-chunk), §10 sets 20+14 passed.
+  WINDOWS-OWED: §3 archive, §7 execution, §11 owner
+  proof, real provider/model/phone, SW cycle. Lanes
+  39–46 merged records serially, seam each, `development`
+  tree-equal after each. Engineer decision: no identical
+  local gate loop; Windows-proof sequence ready in
+  `packet0/OWNER_WINDOWS_PROOF_READY.md`, not sent.
+
 - Gate R5 close-out merge (2026-12-25, candidate
   `2302fc8a8`; no push, no ZIP; owner not asked to test):
   Gate R5 did **not** pass as a full gate — §3 partial

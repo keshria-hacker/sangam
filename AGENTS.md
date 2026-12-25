@@ -24,8 +24,12 @@ decisions/approvals (plain, one-tap), never technical choices.
 
 - **`development-one` — the working branch.** All new work
   starts and lands here (lane branches merged `--no-ff`).
-  Gate R5 records merged as lanes 31–38 (2026-12-25) from
-  candidate `2302fc8a8`, then the R5 close-out docs commit.
+  Gate R6 records merged as lanes 39–46 (2026-12-25) from
+  candidate `d25def2c1`; R6 closed NOT PASSED — local
+  sections pass here, Windows legs owed (close-out in
+  `docs/planning/packet0/PREOWNER_GATE_R6_CLOSEOUT.md`).
+  No identical local gate loop; next is Windows proof
+  when the owner says proceed.
 - **`development` — full history + clean code, local only**
   (tree exactly equal to `development-one`). After every `development-one` merge,
   append one commit:
