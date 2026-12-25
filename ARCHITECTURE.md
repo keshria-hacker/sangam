@@ -1,13 +1,11 @@
 # Sangam — Architecture
 
-**Updated 2026-12-25.** This document describes how Sangam is built
-today, on the `development` branch. It is a current-state document,
-not a history: the dated record of how it got here lives in
+**Updated 2026-12-25.** This describes how Sangam is built today,
+on the `development` branch. Programme state lives in
 [docs/planning/CURRENT_STATE.md](docs/planning/CURRENT_STATE.md),
+which wins if records disagree. The dated history lives in
 [CHANGELOG.md](CHANGELOG.md) and
-[docs/planning/HANDOVER.md](docs/planning/HANDOVER.md). If this
-document and CURRENT_STATE.md disagree about programme state,
-CURRENT_STATE.md wins.
+[docs/planning/HANDOVER.md](docs/planning/HANDOVER.md).
 
 Sangam is **not claimed perfect**. The owner's Windows laptop and
 phone retest is the real proof, and several live legs (real Windows

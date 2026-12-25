@@ -18,6 +18,8 @@ jobs:
           node-version: '22'
       - name: Install Python dependencies
         run: python -m pip install --upgrade pip && pip install -r requirements.txt -r mainfiles/backend/requirements-dev.txt
+      - name: Install Chromium for browser tests
+        run: python -m playwright install --with-deps chromium
       - name: Validate Python sources
         run: python -m compileall -q mainfiles/backend start.py scripts tests
       - name: Validate skills (index + checks)

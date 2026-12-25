@@ -1849,6 +1849,7 @@ def verify_rich_chat_replies(page, url):
     code_view = page.get_by_role('region', name='Scrollable code sample')
     code_view.press('PageDown')
     expect(code_view).to_be_focused()
+    page.get_by_role('button', name='More code actions').click()
     line_numbers = page.get_by_role('button', name='Line numbers')
     line_numbers.press('Enter')
     expect(line_numbers).to_have_attribute('aria-pressed', 'true')
