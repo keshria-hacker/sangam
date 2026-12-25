@@ -1509,6 +1509,19 @@ async def init_db() -> None:
             await _rebuild_provider_keys_pk(conn)
             await _protect_legacy_secrets(conn)
             await ensure_perf_indexes(conn)
+        # Gate R4 §10: a fresh database now exists, so record the
+        # data-home identity in this first session too — otherwise a
+        # backup taken before the first restart carries no identity
+        # and a clean-install restore revives authority unquarantined.
+        try:
+            from .data_home import ensure_identity_recorded, sqlite_path_from_url  # noqa: PLC0415, E501
+            _db_path = sqlite_path_from_url(str(settings.DATABASE_URL))
+            if _db_path is not None:
+                ensure_identity_recorded(_db_path)
+        except Exception:  # noqa: BLE001 — next start re-records
+            import logging  # noqa: PLC0415
+            logging.getLogger(__name__).warning(
+                "Could not record data-home identity", exc_info=True)
     except Exception as exc:
         # FIX3-REL: a corrupt/non-database file at the DB path used
         # to surface as a raw sqlite traceback at startup. Plain
