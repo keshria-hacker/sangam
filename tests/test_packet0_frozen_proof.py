@@ -83,3 +83,21 @@ def test_backend_mode_applies_frozen_data_home_env():
     assert "ensure_data_dirs(app_root())" in body
     assert "backend_env(" in body and "frozen=True" in body
     assert body.index("backend_env(") < body.index("from backend.main import app")
+
+
+def test_backend_mode_busy_port_refuses_plainly(capsys):
+    # Gate R4 §5/§6 frozen proof 2026-12-25: a frozen backend
+    # re-invoke on a busy port printed "Sangam is running", logged
+    # the bind error, then hung instead of exiting. It must refuse
+    # in plain words before importing the app.
+    import socket
+    with socket.socket() as held:
+        held.bind(("127.0.0.1", 0))
+        held.listen(1)
+        port = held.getsockname()[1]
+        rc = shell.run_backend_mode(
+            ["--host", "127.0.0.1", "--port", str(port)])
+    assert rc == 1
+    err = capsys.readouterr().err
+    assert "already used by another application" in err
+    assert "NOT opened in a browser" in err
