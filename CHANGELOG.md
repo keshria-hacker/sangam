@@ -1,5 +1,29 @@
 # Sangam changelog
 
+- Gate R4 batch merge (2026-12-25, candidate `67e793b7b`;
+  no push, no ZIP; owner not asked to test): Gate R4 did
+  **not** pass — §8 Q–Z blocked awaiting the owner's yes
+  (folders untouched), §11 owner Windows proof not run.
+  §4–§6 PASS on Linux bundle logic (busy-port frozen
+  backend hang, genuine defect, fixed; Windows GUI
+  untested), §10 PASS on Linux (first-session
+  backup-identity, genuine defect, fixed), §8 A–P
+  reconciled 12,996 collected / 12,881 passed / 3 failed /
+  112 skipped (A–G 3,917/3,916/0/1, H–M 450/444/0/6,
+  N–P 8,629/8,521/3/105; failures: stale doc pin fixed,
+  TTFT timing flake recorded only, catalog retry 3-vs-2
+  contention — production loop deterministic, test fake
+  scoped to its own endpoint). Merged serially `--no-ff`:
+  lane 28 `packet0/gate-r4` `155914c2b` (seam 19 passed),
+  lane 29 `packet0/gate-r4-frozen` `40ddef2a6` (seam
+  9 passed), lane 30 `packet0/gate-r4-docpin` `a99ab8004`
+  (seam 43 passed); secret rescan 0 and first-load
+  454,502 / 455,000 B gz after each merge; `development`
+  synced tree-equal after each merge. Merging restarts
+  the gate: exact next step is PRE-OWNER-GATE R5 from §1
+  on the new merged HEAD incl. §4–§6/§8 rerun. Still no
+  single green full-suite run, never perfect.
+
 - Suite B board/skills fix lane (2026-12-24,
   `packet0/bfix-board` `eb7ced899` from `7e9390dcd`;
   owner go-ahead 22:45 IST; no push, no ZIP; merged
