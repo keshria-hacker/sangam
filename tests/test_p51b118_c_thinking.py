@@ -38,7 +38,7 @@ def test_continue_hidden_while_generating_beats_older_rule():
 
 def test_phone_keyboard_continue_focus_handed_to_box():
     assert "|| active.matches(':focus-visible'))) {" in CHAT
-    assert "active.matches('.continue-reply-btn, .regenerate-btn')" in CHAT
+    assert "active.closest('.msg-actions')" in CHAT
 
 
 def test_transparent_output_and_plain_suggestions_stand():

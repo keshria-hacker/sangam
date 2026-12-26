@@ -37,7 +37,7 @@ def test_generation_hands_focus_from_hidden_continue_to_composer():
         .split("function updateSendAvailability")[0]
     # Focus is captured and moved before data-generating hides the
     # Continue/Regenerate buttons; touch keeps its keyboard closed.
-    assert body.index("active.matches('.continue-reply-btn, .regenerate-btn')") \
+    assert body.index("active.closest('.msg-actions')") \
         < body.index("toggleAttribute('data-generating'")
     assert "elements.messages?.contains(active)" in body
     assert "(pointer: fine)" in body

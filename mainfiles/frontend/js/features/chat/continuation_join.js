@@ -55,19 +55,46 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
   const fenceLine = /^\s*(`{3,}|~{3,})\s*(.*?)\s*$/; // P51B76-G
   let openLang = null;
   let openFence = '';
+  let openAt = -1;
+  let pos = 0;
   for (const line of prefix.split('\n')) {
     const match = fenceLine.exec(line);
-    if (!match || match[2].includes(match[1][0])) continue;
-    // FIX43-B/FIX44-B
-    if (openLang === null) {
-      openLang = match[2] || '';
-      openFence = match[1];
-    } else if (match[1][0] === openFence[0]
-        && match[1].length >= openFence.length && !match[2]) {
-      openLang = null;
-      openFence = '';
+    if (match && !match[2].includes(match[1][0])) {
+      // FIX43-B/FIX44-B
+      if (openLang === null) {
+        openLang = match[2] || '';
+        openFence = match[1];
+        openAt = pos + line.length + 1;
+      } else if (match[1][0] === openFence[0]
+          && match[1].length >= openFence.length && !match[2]) {
+        openLang = null;
+        openFence = '';
+        openAt = -1;
+      }
     }
+    pos += line.length + 1;
   }
+  // Defect B mirror: preamble + reopened fence + restarted file
+  // drop to the missing remainder in the same block.
+  const preambleRe = /^\s*(?:here(?:'s| is)|continuing|continued|the (?:completed|complete|full|rest(?: of)?)|complete(?:d)? (?:code|reply|file)|full code|remaining (?:code|part))\b[^\n]{0,100}[:.]\s*\n/i;
+  const stripReopen = (value) => {
+    let text = value.replace(/^\n+/, '');
+    text = text.replace(preambleRe, '').replace(/^\n+/, '');
+    const [first, ...rest] = text.split('\n');
+    const match = fenceLine.exec(first);
+    if (match && match[2] && !match[2].includes(match[1][0])) {
+      text = rest.join('\n');
+    }
+    return text;
+  };
+  const restartTail = (code, text) => {
+    if (!code.trim() || !text.trim()) return null;
+    if (text.startsWith(code)) return text.slice(code.length);
+    if (code.startsWith(text)) return '';
+    return null;
+  };
+  const mergeSplit = (text) => text.replace(
+    /\n(`{3,}|~{3,})[ \t]*\n[ \t]*\n?[ \t]*\1[^\n]*\n/g, '\n');
   const dropRepeatedTail = (text) => { if (/^\[\^[^\]]+\]:/.test(text)) return text; // P51B14-A footnote def
     if (prefix.endsWith('\n')) {
       const prefixLines = prefix.replace(/\n+$/, '').split('\n');
@@ -172,17 +199,40 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
     return text;
   };
   if (openLang !== null) {
-    let text = continuation;
-    const stripped = text.replace(/^\n+/, '');
-    const [first, ...rest] = stripped.split('\n');
-    const match = fenceLine.exec(first);
-    if (match && match[2] && !match[2].includes(match[1][0])) text = rest.join('\n');
-    text = dropRepeatedTail(text);
+    let text = stripReopen(continuation);
+    const tail = restartTail(
+      openAt >= 0 ? prefix.slice(openAt) : '', text);
+    if (tail !== null) {
+      text = tail;
+      if (!text) return prefix;
+    }
+    text = mergeSplit(dropRepeatedTail(text));
     if (fenceLine.test(text.trim()) && !prefix.endsWith('\n')) return `${prefix}\n${text.trim()}`;
     if (/^\s{2,}\S/.test(text) && !prefix.endsWith('\n')) return `${prefix}\n${text}`;
     const opener = /(?:^|\n)([ \t]*)(?:def|class|if|elif|else|for|while|try|except|finally|with)\b[^\n]*:\s*$/.exec(prefix); if (opener && /^(?!(?:else|elif|except|finally)\b)[A-Za-z_#'"]/.test(text)) return `${prefix.trimEnd()}\n${opener[1]}    ${text}`; // P51B18-A colon block
     if (text && !/[\n \t]$/.test(prefix) && ((/[)\]};]$/.test(prefix) && /^[A-Za-z_#]/.test(text)) || (/\d$/.test(prefix) && /^(?:[A-Za-z_]\w*\s*=(?!=)|return\b|if\b|for\b|while\b|def\b|class\b|import\b|from\b|print\b)/.test(text)) || (/[A-Za-z0-9_'\"]$/.test(prefix) && /^(?:import|from|let|var|const)\s+\w/.test(text)) || /(?:^|\n)\s*(?:return\b.*|pass|break|continue)$/.test(prefix) && /^(?:[A-Za-z_]\w*\s*=(?!=)|return\b|if\b|for\b|while\b|def\b|class\b|import\b|from\b|print\b|let\b|var\b|const\b)/.test(text))) return `${prefix}\n${text}`; // P51B16-A complete statement, P51B17-A
     return prefix + text;
+  }
+  // Defect B mirror: cut after a closing fence + reopened block
+  // merges into the one block (see backend join_continuation).
+  const closed = /\n[ \t]*(`{3,}|~{3,})[ \t]*\n?$/.exec(prefix);
+  let reopened = continuation.replace(/^\n+/, '')
+    .replace(preambleRe, '').replace(/^\n+/, '');
+  const fence = fenceLine.exec(reopened.split('\n')[0]);
+  if (closed && fence && fence[2]
+      && !fence[2].includes(fence[1][0])) {
+    const stripped = stripReopen(continuation);
+    const body = prefix.slice(0, closed.index + 1);
+    const openers = [...body.matchAll(/^[ \t]*(`{3,}|~{3,})[^\n]*\n/gm)];
+    const code = openers.length
+      ? body.slice(openers.at(-1).index + openers.at(-1)[0].length) : '';
+    const tail = restartTail(code, stripped);
+    if (tail === '') return prefix;
+    prefix = body; // dropRepeatedTail reads the prefix
+    const merged = mergeSplit(dropRepeatedTail(
+      tail !== null ? tail : stripped));
+    return (body.endsWith('\n') ? body : `${body}\n`)
+      + merged.replace(/^\n+/, '');
   }
   const text = dropRepeatedTail(continuation);
   if (!text) return prefix;
