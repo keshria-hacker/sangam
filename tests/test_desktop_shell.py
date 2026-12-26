@@ -177,8 +177,13 @@ def test_splash_has_controls_and_status_hook():
     assert "pywebview-drag-region" in SPLASH_HTML
     assert "__sangamSplashStatus" in SPLASH_HTML
     assert "prefers-color-scheme: dark" in SPLASH_HTML
-    for label in ('aria-label="Minimize"', 'aria-label="Maximize"', 'aria-label="Close"'):
+    # Small fixed splash: minimize/close only, no maximize; the
+    # main window's title bar keeps all three controls.
+    for label in ('aria-label="Minimize"', 'aria-label="Close"'):
         assert label in SPLASH_HTML
+    assert 'aria-label="Maximize"' not in SPLASH_HTML
+    assert 'id="sg-retry-main"' in SPLASH_HTML
+    for label in ('aria-label="Minimize"', 'aria-label="Maximize"', 'aria-label="Close"'):
         assert label in TITLEBAR_JS
 
 

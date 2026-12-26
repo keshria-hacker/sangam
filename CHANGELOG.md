@@ -1,5 +1,30 @@
 # Sangam changelog
 
+- Desktop splash startup (2026-12-26, local lane
+  `splash-startup` from `development-one` `3d0f4f24d`; no push,
+  no merge, no ZIP): small fixed splash window first (current
+  logo, honest status steps, moving loading bar, no fake
+  percentage, reduced-motion respected), main window hidden
+  until the backend answers as Sangam, the frontend page
+  serves, and the loaded page acks the title bar. Lock/orphan/
+  port/backend resolution moved onto the bootstrap thread so
+  the splash paints first; busy-port and second-launch-conflict
+  words ride the splash instead of a modal dialog before any
+  window exists. Failure/timeout (180s) shows plain words with
+  Try again (Enter) / Close (Esc), the log path and its tail;
+  Try again respawns a dead owned backend, keeps waiting on a
+  live one, rechecks an attached one, or reloads the page.
+  First-run vs normal wording and slow-start reassurance;
+  second click brings the existing splash/main window to the
+  front (focus request/ack), attached second window only as
+  the no-ack fallback; dark-mode window background; startup
+  phase timings in the startup log. Engineer additions within
+  scope, recorded in CURRENT_STATE. Proof: desktop sweep
+  585 passed / 1 pre-existing failure (red on the base too),
+  new splash-startup tests, node --check on splash JS;
+  first-load unchanged (no frontend change). Windows
+  GUI/WebView2 splash paint remains owner-laptop proof only.
+
 - Refine round 2 merged (2026-12-26, local only; no push,
   no merge to main, no ZIP): lanes E/F/G/H merged serially
   `--no-ff` into the working branch (E `790ea22d9` chat
