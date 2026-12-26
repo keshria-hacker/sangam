@@ -412,8 +412,10 @@ if (location.protocol === 'file:') {
         <div class="error-state hidden" id="errorState" role="alert">
           <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
           <div>
-            <strong data-i18n="error_dropped">The connection dropped.</strong>
-            <p data-i18n="error_not_sent">Your message wasn't sent. Check the connection or try again.</p>
+            <!-- G1: no data-i18n — language repaint overwrote
+                 the real provider guidance written here. -->
+            <strong>The connection dropped.</strong>
+            <p>Your message wasn't sent. Check the connection or try again.</p>
             <span class="error-detail" id="errorDetailContent"></span>
             <button class="btn-secondary error-detail-toggle" id="errorDetailToggle" aria-expanded="false" aria-controls="errorDetailContent">
               <i class="fa-solid fa-chevron-down" aria-hidden="true"></i> Show details

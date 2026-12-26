@@ -3379,32 +3379,18 @@ async def temporary_chat_stream(
                     yield sse_event(json.dumps({"text": text}), event="token")
             yield sse_event(json.dumps({"temporary": True}), event="done")
         except Exception as exc:  # noqa: BLE001 — stream the honest error
-            # FIX5-CHAT-VOICE: plain words like the main stream, not
-            # raw provider/OS text in a toast.
-            raw = llm.sanitize_error(str(exc))[:500]
-            low = raw.lower()
-            if "connect" in low or "refused" in low:
-                plain = ("Sangam could not reach the model. Check your "
-                         "connection, or pick a model on this computer — "
-                         "it needs no connection.")
-            elif "timed out" in low or "timeout" in low:
-                plain = "The model took too long to respond. Try again, or pick a smaller model."
-            elif "not found" in low or "does not exist" in low:
-                plain = "That model is not available. Pick another model and send again."
-            elif "circuit breaker" in low:
-                # FIX20-BACKEND: breaker jargon is not plain words.
-                plain = ("That model kept failing, so Sangam is "
-                         "pausing it for a short while. Wait a "
-                         "moment, or pick another model and "
-                         "send again.")
-            elif "rate limit" in low or "429" in low:
-                plain = "The model provider is limiting requests. Wait a moment and send again."
-            else:
-                # P51B117-A: raw provider/OS text never reaches
-                # the person; known shapes above, plain generic
-                # for the rest.
-                plain = ("The model could not answer. Try "
-                         "again, or pick another model.")
+            # G1: the same plain words as the saved-chat stream.
+            # The hand-rolled mapping here knew connection/timeout/
+            # rate-limit but sent a bad key (401) and an empty
+            # balance (no credits) to the generic "could not
+            # answer" — the two failures where the next step
+            # matters most. normalize_error already classifies
+            # every shape and never leaks raw provider text.
+            plain = normalize_error(
+                exc,
+                provider=model_info.provider_id if model_info else None,
+                model=payload.model,
+            ).message
             yield sse_event(plain, event="error")
         finally:
             concurrency.release(generation_slot)
