@@ -36,10 +36,77 @@ function guardSubmit(ev) {
 
 
 const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-const DAY_MS = 86400000;
 
 function startOfDay(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
-function addDays(d, n) { return new Date(d.getTime() + n * DAY_MS); }
+// H3: calendar arithmetic, not +24h — across a DST change the
+// fixed-millisecond version drifted an hour and the window end
+// clipped events at the boundary.
+function addDays(d, n) {
+  const x = new Date(d);
+  x.setDate(x.getDate() + n);
+  return x;
+}
+// H3: an all-day event's date is a date in ITS timezone, not the
+// viewer's. A New York all-day Dec 28 shown in Kolkata used to
+// appear on both Dec 28 and Dec 29 (plain instant overlap).
+function dateKeyInZone(iso, timeZone) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: timeZone || TZ, year: 'numeric', month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date(iso));
+    const get = (type) => parts.find((p) => p.type === type)?.value;
+    return `${get('year')}-${get('month')}-${get('day')}`;
+  } catch {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? '' : localDateKey(d);
+  }
+}
+function localDateKey(d) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+function dateFromKey(key) {
+  const [y, m, day] = key.split('-').map(Number);
+  return new Date(y, m - 1, day);
+}
+function reminderLabel(minutes) {
+  if (minutes === 0) return 'At start';
+  if (minutes % 1440 === 0) {
+    const days = minutes / 1440;
+    return `${days} day${days === 1 ? '' : 's'} before`;
+  }
+  if (minutes % 60 === 0) {
+    const hours = minutes / 60;
+    return `${hours} hour${hours === 1 ? '' : 's'} before`;
+  }
+  return `${minutes} min before`;
+}
+// Wall time ("2026-12-28T00:00") in a named zone -> UTC instant.
+function zonedWallTimeToUtc(value, timeZone) {
+  const [datePart, timePart = '00:00'] = value.split('T');
+  const [y, m, day] = datePart.split('-').map(Number);
+  const [hh, mm] = timePart.split(':').map(Number);
+  let utc = Date.UTC(y, m - 1, day, hh, mm);
+  for (let i = 0; i < 2; i += 1) {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(new Date(utc));
+    const get = (type) => Number(parts.find((p) => p.type === type)?.value);
+    const seen = Date.UTC(get('year'), get('month') - 1, get('day'),
+      get('hour') % 24, get('minute'));
+    utc += Date.UTC(y, m - 1, day, hh, mm) - seen;
+  }
+  return new Date(utc).toISOString();
+}
+function remindersText(ev) {
+  const list = Array.isArray(ev.reminder_minutes)
+    ? ev.reminder_minutes : [];
+  return list.length
+    ? `· reminder ${list.map(reminderLabel).join(', ').toLowerCase()}`
+    : '';
+}
 function mondayOf(d) { const x = startOfDay(d); return addDays(x, -((x.getDay() + 6) % 7)); }
 function sameDay(a, b) {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth()
@@ -160,7 +227,13 @@ export async function renderCalendarPage(bodyEl) {
   }
 
   function eventsOn(day) {
+    const key = localDateKey(day);
     return state.events.filter((ev) => {
+      if (ev.all_day) {
+        // Whole dates in the event's timezone, end exclusive.
+        return dateKeyInZone(ev.occurrence_start, ev.timezone) <= key
+          && key < dateKeyInZone(ev.occurrence_end, ev.timezone);
+      }
       const s = new Date(ev.occurrence_start);
       const e = new Date(ev.occurrence_end);
       return s < addDays(startOfDay(day), 1) && e > startOfDay(day);
@@ -181,6 +254,9 @@ export async function renderCalendarPage(bodyEl) {
     bodyEl.querySelectorAll('[data-cal-view]').forEach((btn) => {
       const active = btn.dataset.calView === state.view;
       btn.setAttribute('aria-selected', String(active));
+      // H3: role=tab needs the tab keyboard pattern — one Tab
+      // stop, arrows/Home/End move and select.
+      btn.tabIndex = active ? 0 : -1;
       btn.classList.toggle('active', active);
     });
     if (state.view === 'agenda') {
@@ -190,13 +266,16 @@ export async function renderCalendarPage(bodyEl) {
       }
       let lastDay = '';
       body.innerHTML = `<div class="calendar-agenda">${state.events.map((ev) => {
-        const day = fmtDay(new Date(ev.occurrence_start));
+        const day = ev.all_day
+          ? fmtDay(dateFromKey(dateKeyInZone(ev.occurrence_start, ev.timezone)))
+          : fmtDay(new Date(ev.occurrence_start));
         const head = day !== lastDay ? `<h4>${escapeHtml(day)}</h4>` : '';
         lastDay = day;
         return `${head}<div class="calendar-agenda-row">${eventChip(ev)}
           <span class="settings-hint">${ev.all_day ? 'All day'
             : `${fmtTime(ev.occurrence_start)} – ${fmtTime(ev.occurrence_end)}`}
-            ${ev.location ? `· ${escapeHtml(ev.location)}` : ''}</span></div>`;
+            ${ev.location ? `· ${escapeHtml(ev.location)}` : ''}
+            ${escapeHtml(remindersText(ev))}</span></div>`;
       }).join('')}</div>`;
       syncRovingTabStops(body, '[data-cal-event]');
       return;
@@ -241,6 +320,25 @@ export async function renderCalendarPage(bodyEl) {
     }
     days.forEach((d) => { d.tabIndex = d === active ? 0 : -1; });
   }
+
+  bodyEl.addEventListener('keydown', async (e) => {
+    const tab = e.target.closest?.('[data-cal-view]');
+    if (!tab) return;
+    const tabs = [...bodyEl.querySelectorAll('[data-cal-view]')];
+    const index = tabs.indexOf(tab);
+    const rtl = getComputedStyle(bodyEl).direction === 'rtl' ? -1 : 1;
+    const target = e.key === 'ArrowRight'
+      ? tabs[(index + rtl + tabs.length) % tabs.length]
+      : e.key === 'ArrowLeft'
+        ? tabs[(index - rtl + tabs.length) % tabs.length]
+        : e.key === 'Home' ? tabs[0]
+          : e.key === 'End' ? tabs.at(-1) : null;
+    if (!target) return;
+    e.preventDefault();
+    state.view = target.dataset.calView;
+    await load();
+    bodyEl.querySelector(`[data-cal-view="${state.view}"]`)?.focus();
+  });
 
   body.addEventListener('keydown', (e) => {
     const current = e.target.closest?.('.calendar-daynum');
@@ -309,10 +407,19 @@ export async function renderCalendarPage(bodyEl) {
     render();
   }
 
-  function closeEditor() {
+  let editorOpener = null;
+  function closeEditor(focusBack = false) {
     state.editing = null;
     editorEl.innerHTML = '';
     editorOpenedSnapshot = null;
+    // H3: closing the editor dropped keyboard focus to <body>
+    // on save, cancel and delete alike.
+    if (focusBack) {
+      const target = (editorOpener?.isConnected ? editorOpener : null)
+        || bodyEl.querySelector('[data-cal="new"]');
+      target?.focus();
+    }
+    editorOpener = null;
   }
 
   // P39-UI32: typed event edits were silently replaced by opening
@@ -349,14 +456,31 @@ export async function renderCalendarPage(bodyEl) {
 
 
 
-  async function openEditor(ev, occurrenceStart, presetDay) {
+  async function openEditor(ev, occurrenceStart, presetDay, opener) {
     if (!(await confirmDiscardEditor())) return false;
     state.editing = ev;
+    editorOpener = opener || document.activeElement;
     const start = ev ? ev.starts_at
       : (presetDay ? new Date(new Date(presetDay).setHours(9, 0, 0, 0)).toISOString()
         : new Date(Date.now() + 3600000).toISOString());
     const end = ev ? ev.ends_at : new Date(new Date(start).getTime() + 3600000).toISOString();
     const rule = ev?.recurrence || {};
+    // H3: an existing event keeps its own timezone. Saving used
+    // to rewrite it to the viewer's zone, shifting all-day
+    // dates and recurring wall times after travel/import. For
+    // all-day events the editor shows the event-zone dates.
+    const eventZone = ev?.timezone || TZ;
+    const startValue = ev?.all_day
+      ? `${dateKeyInZone(start, eventZone)}T00:00`
+      : localInputValue(start);
+    const endValue = ev?.all_day
+      ? `${dateKeyInZone(end, eventZone)}T00:00`
+      : localInputValue(end);
+    const standardReminders = [0, 5, 15, 30, 60, 1440];
+    const currentReminders = Array.isArray(ev?.reminder_minutes)
+      ? ev.reminder_minutes : [];
+    const reminderOptions = [...new Set(
+      [...standardReminders, ...currentReminders])].sort((a, b) => a - b);
     editorEl.innerHTML = `
       <form class="calendar-panel calendar-editor" data-cal-form>
         <h4>${ev ? 'Edit event' : 'New event'}</h4>
@@ -364,11 +488,12 @@ export async function renderCalendarPage(bodyEl) {
           value="${escapeHtml(ev?.title || '')}"></label>
         <div class="calendar-io">
           <label>Starts <input type="datetime-local" name="starts_at" required
-            value="${localInputValue(start)}"></label>
+            value="${startValue}"></label>
           <label>Ends <input type="datetime-local" name="ends_at" required
-            value="${localInputValue(end)}"></label>
+            value="${endValue}"></label>
           <label><input type="checkbox" name="all_day" ${ev?.all_day ? 'checked' : ''}> All day</label>
         </div>
+        ${ev && eventZone !== TZ ? `<p class="settings-hint">This event keeps its own timezone (${escapeHtml(eventZone)}). ${ev.all_day ? 'The dates above are in that timezone.' : 'Times above are in your local time; repeats follow that timezone.'}</p>` : ''}
         <div class="calendar-io">
           <label>Location <input name="location" maxlength="200"
             value="${escapeHtml(ev?.location || '')}"></label>
@@ -383,14 +508,15 @@ export async function renderCalendarPage(bodyEl) {
           <label>Every <input type="number" name="interval" min="1" max="366"
             value="${rule.interval || 1}"></label>
           <label>Until <input type="date" name="until" value="${escapeHtml(rule.until || '')}"></label>
-          <label>Remind me
-            <select name="reminder">
-              <option value="">No reminder</option>
-              ${[0, 5, 15, 30, 60, 1440].map((m) => `
-                <option value="${m}" ${(ev?.reminder_minutes || []).includes(m) ? 'selected' : ''}>
-                  ${m === 0 ? 'At start' : m === 1440 ? '1 day before' : `${m} min before`}</option>`).join('')}
-            </select></label>
         </div>
+        <fieldset class="calendar-io">
+          <legend>Remind me</legend>
+          ${reminderOptions.map((m) => `
+            <label><input type="checkbox" name="reminder" value="${m}"
+              ${currentReminders.includes(m) ? 'checked' : ''}>
+              ${reminderLabel(m)}</label>`).join('')}
+          <span class="settings-hint">Tick none for no reminder. You can tick more than one.</span>
+        </fieldset>
         <label>Description <textarea name="description" rows="2">${escapeHtml(ev?.description || '')}</textarea></label>
         <div class="calendar-io">
           <button type="submit" class="btn-primary btn-sm">${ev ? 'Save' : 'Create'}</button>
@@ -424,19 +550,41 @@ export async function renderCalendarPage(bodyEl) {
         markInvalid(endsInput);
         return;
       }
+      const freqInput = e.target.querySelector('[name="freq"]');
+      const intervalInput = e.target.querySelector('[name="interval"]');
+      const untilInput = e.target.querySelector('[name="until"]');
+      if (freqInput.value) {
+        const interval = Number(intervalInput.value);
+        if (!Number.isInteger(interval) || interval < 1 || interval > 366) {
+          status.textContent = 'Repeat every 1 to 366 days, weeks, months or years.';
+          markInvalid(intervalInput);
+          return;
+        }
+        if (untilInput.value
+            && untilInput.value < startsInput.value.slice(0, 10)) {
+          status.textContent = 'The repeat cannot end before the event starts.';
+          markInvalid(untilInput);
+          return;
+        }
+      }
       const release = guardSubmit(e);
       if (!release) return;
       setEditorBusy(true);
       const submittedSnapshot = editorSnapshot();
       const form = new FormData(e.target);
       const freq = form.get('freq');
-      const reminder = form.get('reminder');
+      const allDay = form.get('all_day') === 'on';
+      // H3: all-day dates are read in the event's timezone;
+      // timed events keep their exact instant and zone.
+      const instant = (value) => (allDay
+        ? zonedWallTimeToUtc(String(value), eventZone)
+        : new Date(value).toISOString());
       const payload = {
-        title: form.get('title'),
-        starts_at: new Date(form.get('starts_at')).toISOString(),
-        ends_at: new Date(form.get('ends_at')).toISOString(),
-        timezone: TZ,
-        all_day: form.get('all_day') === 'on',
+        title: String(form.get('title') || '').trim(),
+        starts_at: instant(form.get('starts_at')),
+        ends_at: instant(form.get('ends_at')),
+        timezone: eventZone,
+        all_day: allDay,
         location: form.get('location') || '',
         description: form.get('description') || '',
         color: form.get('color') || '',
@@ -447,7 +595,10 @@ export async function renderCalendarPage(bodyEl) {
           ...(rule.exdates ? { exdates: rule.exdates } : {}),
           ...(rule.count ? { count: rule.count } : {}),
         } : null,
-        reminder_minutes: reminder === '' ? [] : [Number(reminder)],
+        // H3: every ticked reminder, including ones the old
+        // single-choice list could not show (saving used to
+        // silently drop all but one).
+        reminder_minutes: form.getAll('reminder').map(Number),
       };
       try {
         // state.editing, not the opened ev: after a save that kept
@@ -460,7 +611,8 @@ export async function renderCalendarPage(bodyEl) {
           body: JSON.stringify(payload),
         })).json().catch(() => null);
         showToast({ type: 'success', title: target ? 'Event saved' : 'Event created' });
-        if (editorSnapshot() !== submittedSnapshot) {
+        const keepOpen = editorSnapshot() !== submittedSnapshot;
+        if (keepOpen) {
           // Edits typed while saving are newer than what was saved:
           // keep the editor open on the saved event, named unsaved.
           if (saved?.id) state.editing = saved;
@@ -471,6 +623,12 @@ export async function renderCalendarPage(bodyEl) {
           closeEditor();
         }
         await load();
+        if (!keepOpen) {
+          const chip = saved?.id
+            ? bodyEl.querySelector(
+              `[data-cal-event="${CSS.escape(saved.id)}"]`) : null;
+          (chip || bodyEl.querySelector('[data-cal="new"]'))?.focus();
+        }
       } catch (err) {
         status.textContent = err?.message || String(err);
         setEditorBusy(false);
@@ -480,7 +638,7 @@ export async function renderCalendarPage(bodyEl) {
     });
 
     editorEl.querySelector('[data-cal="cancel"]').addEventListener('click', async () => {
-      if (await confirmDiscardEditor()) closeEditor();
+      if (await confirmDiscardEditor()) closeEditor(true);
     });
     const skipBtn = editorEl.querySelector('[data-cal="skip"]');
     if (skipBtn) skipBtn.addEventListener('click', async () => {
@@ -496,6 +654,7 @@ export async function renderCalendarPage(bodyEl) {
         showToast({ type: 'success', title: 'Occurrence skipped' });
         closeEditor();
         await load();
+        bodyEl.querySelector('[data-cal="new"]')?.focus();
       } catch (err) {
         showToast({ type: 'error', title: 'Could not skip that occurrence',
           message: err?.message || String(err) });
@@ -539,15 +698,40 @@ export async function renderCalendarPage(bodyEl) {
       if (!(await confirmDiscardEditor())) return;
       setEditorBusy(true);
       const ok = await showConfirmDialog({
-        title: 'Delete event?', message: `“${ev.title}” will be deleted.`,
+        title: 'Delete event?',
+        message: `“${ev.title}” will be deleted. You can undo straight after deleting.`,
         confirmLabel: 'Delete',
       });
       if (!ok) { setEditorBusy(false); return; }
       try {
-        await apiFetch(`/calendar/events/${encodeURIComponent(ev.id)}`, { method: 'DELETE' });
-        showToast({ type: 'success', title: 'Event deleted' });
+        const deleted = await (await apiFetch(
+          `/calendar/events/${encodeURIComponent(ev.id)}`,
+          { method: 'DELETE' })).json().catch(() => ({}));
         closeEditor();
         await load();
+        bodyEl.querySelector('[data-cal="new"]')?.focus();
+        // H3: the journal already supported Undo; the screen
+        // threw the handle away.
+        showToast({ type: 'success', title: 'Event deleted',
+          message: deleted.undo_journal_id
+            ? 'Undo brings it back.'
+            : 'It was too large to keep an undo copy.',
+          ...(deleted.undo_journal_id ? { action: {
+            label: 'Undo', run: async () => {
+              try {
+                const result = await (await apiFetch(
+                  `/undo/${encodeURIComponent(deleted.undo_journal_id)}`,
+                  { method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: '{}' })).json();
+                showToast({ type: 'success', title: 'Undone',
+                  message: result.message || '' });
+                await load();
+              } catch (err) {
+                showToast({ type: 'error', title: 'Could not undo',
+                  message: err?.message || '' });
+              }
+            } } } : {}) });
       } catch (err) {
         showToast({ type: 'error', title: 'Could not delete that event',
           message: err?.message || String(err) });
@@ -621,7 +805,7 @@ export async function renderCalendarPage(bodyEl) {
         const ev = await (await apiFetch(
           `/calendar/events/${encodeURIComponent(chip.dataset.calEvent)}`)).json();
         if (seq !== chipSeq) return;
-        await openEditor(ev, chip.dataset.calOccurrence);
+        await openEditor(ev, chip.dataset.calOccurrence, null, chip);
       } catch (err) {
         showToast({ type: 'error', title: 'Could not open that event',
           message: err?.message || String(err) });
@@ -629,7 +813,7 @@ export async function renderCalendarPage(bodyEl) {
       return;
     }
     const dayBtn = e.target.closest('[data-cal-day]');
-    if (dayBtn) { openEditor(null, null, dayBtn.dataset.calDay); return; }
+    if (dayBtn) { openEditor(null, null, dayBtn.dataset.calDay, dayBtn); return; }
     const syncBtn = e.target.closest('[data-cal-sync]');
     if (syncBtn) {
       if (syncBtn.disabled) return;
@@ -690,7 +874,7 @@ export async function renderCalendarPage(bodyEl) {
         state.anchor = addDays(state.anchor, dir * (state.view === 'week' ? 7 : 30));
       }
     }
-    if (action === 'new') { openEditor(null); return; }
+    if (action === 'new') { openEditor(null, null, null, e.target.closest('[data-cal="new"]')); return; }
     if (action === 'export') {
       // P12-STRESS: a failed export used to throw uncaught (no
       // feedback at all). Report it; never download an error body.
@@ -727,9 +911,12 @@ export async function renderCalendarPage(bodyEl) {
   let searchLoading = false;
   let searchSeq = 0;
   const searchRow = (ev) => `<div class="calendar-agenda-row">${eventChip(ev)}
-              <span class="settings-hint">${escapeHtml(fmtDay(new Date(ev.occurrence_start)))}
+              <span class="settings-hint">${escapeHtml(ev.all_day
+                ? fmtDay(dateFromKey(dateKeyInZone(ev.occurrence_start, ev.timezone)))
+                : fmtDay(new Date(ev.occurrence_start)))}
               ${ev.all_day ? '· All day' : `· ${fmtTime(ev.occurrence_start)}`}
               ${ev.location ? `· ${escapeHtml(ev.location)}` : ''}
+              ${escapeHtml(remindersText(ev))}
               ${ev.recurring ? '· repeats (next time shown)' : ''}</span></div>`;
   async function runSearch(append = false) {
     const q = append ? searchTerm

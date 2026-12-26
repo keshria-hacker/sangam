@@ -413,7 +413,11 @@ async def test_project_delete_detaches_tasks(auth_client):
         "DELETE", f"/api/projects/{project_id}",
         json={"confirmation_name": "Doomed project",
               "review_revision": review.json()["review_revision"]})
-    assert resp.status_code == 204, resp.text
+    # H3: 200 with the undo handle (was 204, so the screen could
+    # never offer Undo).
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["deleted"] == project_id
+    assert resp.json()["undo_journal_id"]
 
     # The task survives as an unscoped task — the project link is nulled,
     # never left dangling.
