@@ -93,7 +93,7 @@ def _drop_repeated_tail(prefix: str, continuation: str) -> str:
         # line repeat at a line boundary is the model
         # re-emitting its tail, whatever its length; a blank
         # line repeat is kept (it may be deliberate spacing).
-        if sep and last.strip() and first == last:
+        if sep and last.strip() and first.rstrip() == last.rstrip():
             return rest
         # FIX44-B: a reopened fence dropped above left the
         # whole repeated block ("x=1\ny=2\n" then new code) —
@@ -105,9 +105,10 @@ def _drop_repeated_tail(prefix: str, continuation: str) -> str:
         cont_lines = continuation.split("\n")
         for size in range(min(len(prefix_lines),
                               len(cont_lines) - 1), 0, -1):
-            if prefix_lines[-size:] == cont_lines[:size] and \
-                    any(line.strip()
-                        for line in cont_lines[:size]):
+            if [line.rstrip() for line in prefix_lines[-size:]] \
+                    == [line.rstrip() for line in cont_lines[:size]] \
+                    and any(line.strip()
+                            for line in cont_lines[:size]):
                 return "\n".join(cont_lines[size:])
     limit = min(len(prefix), len(continuation), 2000)
     for size in range(limit, 11, -1):
@@ -571,7 +572,14 @@ def _code_statement_join(prefix: str, text: str) -> bool:
 # the missing remainder joins the same block. JS mirror:
 # continuation_join.js, case for case.
 _PREAMBLE = re.compile(
-    r"(?i)^\s*(?:here(?:'s| is)|continuing|continued|"
+    # Refine A: "Sure! Here is…", "Of course — continuing…",
+    # "Sorry about that, here is the rest:" glued the preamble
+    # inside the code; a greeting/apology lead-in is the same
+    # preamble, never code.
+    r"(?i)^\s*(?:(?:sure|of course|certainly|great|okay|ok|"
+    r"absolutely|no problem)[!,.—–-]?\s+)?"
+    r"(?:sorry[^\n,]{0,40},\s*)?(?:\.\.\.|…)?\s*"
+    r"(?:here(?:'s| is)|continuing|continued|"
     r"the (?:completed|complete|full|rest(?: of)?)|"
     r"complete(?:d)? (?:code|reply|file)|full code|"
     r"remaining (?:code|part))\b[^\n]{0,100}[:.]\s*\n")
@@ -583,11 +591,35 @@ def _strip_reopen(text: str) -> str:
     preamble = _PREAMBLE.match(text)
     if preamble:
         text = text[preamble.end():].lstrip("\n")
+    # Refine A: a short plain line before a reopened fence is a
+    # preamble even without its colon ("Here is the rest of the
+    # code" / a Hindi lead-in) — code lines carry (){};=<> and a
+    # bare closing fence after a comment is never eaten.
+    lines = text.split("\n")
+    if len(lines) > 1:
+        fence = _FENCE_LINE.match(lines[1])
+        if fence and fence.group(2) \
+                and fence.group(1)[0] not in fence.group(2) \
+                and 0 < len(lines[0]) <= 100 \
+                and not re.search(r"[{}();=<>]", lines[0]) \
+                and (lines[0].rstrip().endswith((":", "."))
+                     or re.search(
+                         r"(?i)\b(?:here|continu\w*|rest|complete\w*|"
+                         r"full|remaining|code|reply|file)\b",
+                         lines[0])):
+            text = "\n".join(lines[1:])
     first, sep, rest = text.partition("\n")
     match = _FENCE_LINE.match(first)
-    if match and match.group(2) \
-            and match.group(1)[0] not in match.group(2):
-        text = rest if sep else ""
+    if match and match.group(1)[0] not in (match.group(2) or ""):
+        if match.group(2):
+            text = rest if sep else ""
+        elif sep and re.search(
+                r"(?m)^[ \t]*" + re.escape(match.group(1)[0])
+                + r"{3,}[ \t]*$", rest):
+            # Refine A: a bare reopened fence (``` remainder ```)
+            # is a reopen, not a close — a later bare fence closes
+            # the block. Close-then-prose keeps its fence.
+            text = rest
     return text
 
 
@@ -624,6 +656,32 @@ def _restart_tail(code: str, text: str) -> str | None:
         return text[len(code):]
     if code.startswith(text):
         return ""
+    # Refine A: a restarted file whose lines drifted only in
+    # trailing spaces / indent (or CRLF, normalised by the
+    # caller) duplicated the whole file. Lines match stripped;
+    # the cut last line must be a prefix of its restarted line,
+    # so only the true remainder joins. A changed line is not a
+    # restart and is never eaten.
+    code_lines = code.split("\n")
+    text_lines = text.split("\n")
+    n = len(code_lines)
+    if n >= 2 and len(text_lines) >= n and all(
+            code_lines[i].strip() == text_lines[i].strip()
+            for i in range(n - 1)):
+        last = code_lines[-1].strip()
+        restarted = text_lines[n - 1].lstrip()
+        if not last:
+            return "\n".join(text_lines[n - 1:])
+        if restarted.startswith(last):
+            rest = restarted[len(last):]
+            return "\n".join([rest, *text_lines[n:]]) \
+                if rest or len(text_lines) > n else ""
+    m = len(text_lines)
+    if 1 <= m <= n and text_lines[-1].strip() and all(
+            code_lines[i].strip() == text_lines[i].strip()
+            for i in range(m - 1)) and code_lines[m - 1].strip(
+            ).startswith(text_lines[-1].strip()):
+        return ""  # drifted restart still streaming
     return None
 
 
@@ -635,7 +693,10 @@ def _merge_split_fences(text: str) -> str:
 
 
 def _fence_join(prefix: str, continuation: str) -> str:
-    text = _strip_reopen(continuation)
+    # Refine A: CRLF continuations never matched the LF prefix,
+    # so a restarted file duplicated and saved mixed endings.
+    text = _strip_reopen(
+        continuation.replace("\r\n", "\n").replace("\r", "\n"))
     tail = _restart_tail(_open_code(prefix), text)
     if tail is not None:
         text = tail
@@ -717,6 +778,7 @@ def join_continuation(prefix: str, continuation: str) -> str:
     # a reopened block (preamble allowed); prose after code and a
     # plain-prose continuation keep the prose join below.
     closed = re.search(r"\n[ \t]*(`{3,}|~{3,})[ \t]*\n?$", prefix)
+    continuation = continuation.replace("\r\n", "\n").replace("\r", "\n")
     reopened = continuation.lstrip("\n")
     preamble = _PREAMBLE.match(reopened)
     if preamble:

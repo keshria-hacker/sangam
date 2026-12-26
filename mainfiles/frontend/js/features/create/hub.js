@@ -1194,7 +1194,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       const beforeRevision = revision;
       const approvedDelete = await showConfirmDialog({
         title: `Delete "${editing.title || 'artifact'}" and all its versions?`,
-        message: 'This document and all its versions will be permanently removed.',
+        message: 'You can undo this straight after deleting — the document and its versions come back.',
         confirmLabel: 'Delete',
       });
       if (!approvedDelete) return;
@@ -1205,9 +1205,23 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       deletingArtifact = true;
       deleteBtn.disabled = true;
       try {
-        await apiDelete(`/artifacts/${a.id}`);
+        const deleted = await (await apiDelete(`/artifacts/${a.id}`)).json().catch(() => ({}));
         discardDocumentDraft(workspace, a.id);
-        showToast({ type: 'success', title: 'Deleted' });
+        showToast({ type: 'success', title: 'Deleted',
+          ...(deleted.undo_journal_id ? { action: { label: 'Undo', run: async () => {
+            try {
+              const result = await (await apiFetch(
+                `/undo/${encodeURIComponent(deleted.undo_journal_id)}`,
+                { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                  body: '{}' })).json();
+              showToast({ type: 'success', title: 'Undone',
+                message: result.message || '' });
+              if (root.isConnected && !editing) void openEditor(a.id);
+            } catch (err) {
+              showToast({ type: 'error', title: 'Could not undo',
+                message: err?.message });
+            }
+          } } } : {}) });
         if (editing !== a || !root.isConnected) return;
         editing = null; viewVersion = null;
         navigationRequest += 1;

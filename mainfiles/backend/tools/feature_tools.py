@@ -569,7 +569,7 @@ async def create_automation_handler(name: str, trigger: str, task: str,
     result = {"ok": True, "automation": _automation_out(auto),
             "note": ("Saved as a draft (off) — automations created "
                      "by the agent never turn themselves on. The "
-                     "user can turn it on in Work > Agents."
+                     "user can turn it on in Work > Automations."
                      + (" (enabled=true was ignored.)" if enabled
                         else ""))}
     if entry is not None:

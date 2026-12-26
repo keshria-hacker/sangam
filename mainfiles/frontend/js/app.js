@@ -112,20 +112,11 @@ function initNavHandlers() {
 
 /**
  * Shortcuts modal with focus trap — module level, not nested in
- * initGlobalListeners.
- *
- * Genuine finding (sidebar-minimal probe, D-SB-19): the opener used to
- * live inside initGlobalListeners with a guarded
- * `if (window.sangamApp) window.sangamApp.openShortcuts = ...` — but
- * initGlobalListeners runs at page load in init(), while the namespace
- * is built later, after login, in startApplication's
- * setupGlobalNamespace() (which overwrites window.sangamApp with a
- * fresh literal). The guard always failed, so window.sangamApp
- * .openShortcuts was never set: the palette "Keyboard shortcuts"
- * action and the profile-popup row were both dead no-ops (only the
- * Ctrl+/ keybinding worked, via the action dispatch). The modal
- * functions are hoisted here so setupGlobalNamespace can name the
- * opener in its literal — one owner, assigned after login.
+ * initGlobalListeners (D-SB-19): the opener used to be assigned
+ * there, but the namespace is built later in setupGlobalNamespace()
+ * (fresh literal), so the guard always failed and openShortcuts was
+ * never set — palette/profile rows were dead. Hoisted here so
+ * setupGlobalNamespace names the opener in its literal.
  */
 // SG-0175 (D-EXT-5): the help modal shows the effective bindings, so a
 // rebind is visible here. Rows carry data-shortcut-action; rows without
@@ -353,8 +344,10 @@ function initGlobalListeners() {
         ? '#stopBtn:not(.hidden), [data-chat-field="stopBtn"]:not(.hidden)'
         : action === 'attach-file'
           ? '#attachBtn, [data-chat-field="attachBtn"]'
-          : '#micBtn:not(.hidden)';
-      const btn = document.querySelector(selector);
+          : '#micBtn:not(.hidden), [data-chat-field="micBtn"]';
+      // Refine A: the visible composer's mic, not always main.
+      const btn = [...document.querySelectorAll(selector)]
+        .find((el) => el.checkVisibility?.()) || null;
       if (btn) btn.click();
       else showToast({ type: 'info', message: action === 'stop-generation'
         ? 'Nothing is generating.' : 'That control is not available here.' });

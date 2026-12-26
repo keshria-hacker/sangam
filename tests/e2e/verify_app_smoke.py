@@ -1877,7 +1877,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             # status regions (provider keys, connectors, …).
             catalog = models_panel.locator('[data-settings-section="model-catalog"]')
             catalog.get_by_role('searchbox', name='Search models').fill('smoke-test')
-            expect(catalog.get_by_role('status')).to_have_text('1 available model')
+            expect(catalog.get_by_role('status')).to_have_text('1 listed model')
             catalog.get_by_text('Mock (smoke test)', exact=True).click()
             expect(catalog.get_by_text('mock::smoke-test', exact=False)).to_be_visible()
             page.locator('#mainTab').click()
@@ -2578,7 +2578,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 expect(settings.get_by_role('region', name='Provider API keys', exact=True)).to_be_focused()
                 settings_search.fill('gateway server address')
                 settings.get_by_role('button', name='Smart gateway server address', exact=True).press('Enter')
-                endpoint = settings.get_by_label('Smart gateway server address', exact=True)
+                endpoint = settings.get_by_label('Smart gateway server address (needed)', exact=True)
                 expect(endpoint).to_be_focused()
                 # FIN-6 (D-FIN-6-5): continue EVERY held catalog request,
                 # not just the first — one navigation can issue two (two
@@ -2592,7 +2592,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 page.unroute(provider_catalog_url)
             settings_search.fill('Gemini credential')
             direct_key.press('Enter')
-            expect(settings.get_by_label('Gemini API key', exact=True)).to_be_focused()
+            expect(settings.get_by_label('Gemini API key (needed to use Gemini)', exact=True)).to_be_focused()
             settings_search.fill('enable analytics')
             settings.get_by_role('button', name='Analytics feature', exact=True).press('Enter')
             # D-POL-16 (R-31): Features rows are switch checkboxes now, not
@@ -2674,8 +2674,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(provider_section.get_by_role('heading', name='Provider API keys')).to_be_in_viewport()
             expect(settings.locator('[data-cat="models"]')).to_have_attribute('aria-current', 'page')
             settings_tab = page.locator('[data-tab-id="tool-settings"]')
-            gemini_key = provider_section.get_by_label('Gemini API key', exact=True)
-            groq_key = provider_section.get_by_label('Groq API key', exact=True)
+            gemini_key = provider_section.get_by_label('Gemini API key (needed to use Gemini)', exact=True)
+            groq_key = provider_section.get_by_label('Groq API key (needed to use Groq)', exact=True)
             gemini_key.fill('synthetic-initial-gemini-draft')
             groq_key.fill('synthetic-unsaved-groq-draft')
             expect(settings_tab).to_have_attribute('data-unsaved-workspace', '')
@@ -4530,6 +4530,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#messages')).not_to_contain_text('Simulate provider rate limit')
             expect(failed_turn).to_be_hidden()
             print('PASS: editing an unsaved failed follow-up resends once in the same conversation', flush=True)
+            # A lingering "Closed …" toast sits over the tab picker and
+            # hover-pauses; let it clear before clicking through it.
+            expect(page.locator('#toastContainer [data-test-id="toast"]')).to_have_count(0, timeout=15000)
             for _ in range(2):
                 page.locator('#tabAdd').click()
                 page.get_by_role('button', name='New Chat tab').click()
@@ -5687,7 +5690,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             copy_editor = page.locator('[id="tabbody-feat-create.documents--1"]')
             expect(copy_tab).to_have_attribute('aria-selected', 'true')
             expect(copy_tab).to_be_focused()
-            expect(copy_tab).to_have_css('outline-offset', '-3px')
+            expect(copy_tab).to_have_css('outline-offset', '-2px')
             expect(copy_tab).not_to_have_attribute('data-unsaved-document', '')
             expect(source_tab).to_have_attribute('data-unsaved-document', '')
             expect(copy_editor.locator('#ceContent')).to_have_value('Saved through the real artifact API.')

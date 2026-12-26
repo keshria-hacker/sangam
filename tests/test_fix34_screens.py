@@ -123,6 +123,6 @@ def test_disabled_reasons():
 
 def test_gateway_plain_words():
     sec = _read("js/features/settings/sections.js")
-    assert 'placeholder="Gateway server address (https://…/v1)"' in sec
-    assert 'aria-label="Smart gateway server address"' in sec
+    assert 'placeholder="https://…/v1"' in sec
+    assert 'aria-label="Smart gateway server address (needed)"' in sec
     assert "Gateway endpoint" not in sec

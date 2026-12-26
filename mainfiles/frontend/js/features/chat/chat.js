@@ -3273,10 +3273,18 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           const chipKbd = document.activeElement?.matches(':focus-visible');
           box.querySelectorAll('button').forEach((b) => { b.disabled = true; });
           chip.disabled = true;
-          if (getSetting('keepFollowUpPrompts') !== true) box.hidden = true;
+          const keepChips = getSetting('keepFollowUpPrompts') === true;
+          if (!keepChips) box.hidden = true;
+          // Refine A: kept chips stayed visible but dead-disabled
+          // after insert/queue; keeping them means usable again.
+          const reviveChips = () => {
+            if (keepChips) box.querySelectorAll('button')
+              .forEach((b) => { b.disabled = false; });
+          };
           if (getSetting('insertFollowUpToInput') === true) {
             elements.messageInput.value = text;
             autoResizeTextarea();
+            reviveChips();
             elements.messageInput.focus();
             return;
           }
@@ -3287,7 +3295,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             if (!queueFollowUp(text, { clearComposer: false })) {
               box.hidden = false;
               box.querySelectorAll('button').forEach((b) => { b.disabled = false; });
-            }
+            } else reviveChips();
             return;
           }
           elements.messageInput.value = text;
@@ -3389,13 +3397,17 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   async function handleSendInner() {
     // P51B85-B: Send while dictating sent the draft without the
     // spoken words. Stop-and-keep first; next Send sends them.
-    if (elements.messageInput?.id === 'messageInput'
-        && !window.__sangamVoiceSession
+    // Refine A: the guard follows the dictation target, so a
+    // workspace composer's Send also waits for its own words.
+    if (!window.__sangamVoiceSession
         && window.__sangamDictComposer
+        && (!window.__sangamDictTarget
+          || window.__sangamDictTarget === elements.messageInput)
         && (window.__sangamDictState === 'recording'
           || window.__sangamDictState === 'transcribing')) {
       if (window.__sangamDictState === 'recording') {
-        document.getElementById('micBtn')?.click();
+        findRoot().querySelector(
+          '[data-chat-field="micBtn"], #micBtn')?.click();
         showToast({ type: 'info', title: 'Dictation stopped',
           message: 'Your words will appear in the box — check them, then press Send.' });
       } else {
@@ -6957,6 +6969,11 @@ export function mountChatWorkspace(container, {
     initialTaskMode: taskMode, onTaskModeChange,
   });
   const unsubscribe = state.subscribeActiveChatId(onConversationChange);
+  // Refine A: workspace composer mic beside Send, dictating
+  // into this tab's box (lazy voice chunk, as the main mic).
+  import('../voice/controller.js').then((m) => m.wirePushToTalk(
+    root.querySelector('[data-chat-field="micBtn"]'),
+    root.querySelector('[data-chat-field="messageInput"]'))).catch(() => {});
   workspace.initChatEvents({ openingConversation: Boolean(chatId) });
   if (chatId) workspace.openConversation(chatId, undefined, { preserveModel: Boolean(modelId) });
   if (restoreDrafts) workspace.recoverWorkspaceDrafts();

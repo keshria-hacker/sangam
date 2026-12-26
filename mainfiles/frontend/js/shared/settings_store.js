@@ -104,17 +104,8 @@ document.addEventListener('sangam:thinking-display-changed', (e) => {
   queueSettingsSave();
 });
 
-/**
- * REF-4 (D-REF-12): reconcile the server showThinking value with the live
- * thinking-display pref after a settings load. The pref is the control the
- * user actually used (Tune popover); when it exists it wins and is
- * persisted back to the server. When it does not exist, the server value
- * is adopted as the live pref (via the settings-changed event state.js
- * listens for). A stored boolean never reaches here: it fails select
- * validation in mergeServerSettings / migrate_settings and becomes the
- * 'collapse' default, which is also the behaviour the dead boolean
- * always produced.
- */
+// REF-4: live thinking pref (Tune popover) wins over server
+// showThinking and is persisted back; absent, server value is adopted.
 function syncThinkingDisplayPref() {
   let localPref = null;
   try { localPref = localStorage.getItem('sangam:thinking-display'); } catch {}
@@ -186,6 +177,18 @@ export function retrySettingsSave() {
   scheduleSave(0);
 }
 
+// A change inside the 800ms debounce was lost on close: server
+// truth overwrote the device cache next load. Flush on hide.
+function flushSettingsSave() {
+  if (!accountController || saving || revision === savedRevision || !loaded) return;
+  clearTimeout(saveTimer); saveTimer = null;
+  void saveNow(true);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flushSettingsSave();
+});
+window.addEventListener('pagehide', flushSettingsSave);
+
 function scheduleSave(delay = 800) {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
@@ -218,7 +221,7 @@ async function mergeAfterConflict(signal) {
   }
 }
 
-async function saveNow() {
+async function saveNow(keepalive = false) {
   if (!accountController || saving || savedRevision === revision) return;
   // FIX10-E2E: never PUT the pre-load defaults object over the
   // account's saved settings; loadSettings flushes once merged.
@@ -234,6 +237,9 @@ async function saveNow() {
       // SB-03: name the revision this save is based on; a stale
       // window conflicts (409) instead of reverting newer settings.
       body: JSON.stringify({ settings, base_revision: settingsRevision }),
+      // keepalive has a 64KB cap; a huge blob saves normally.
+      keepalive: keepalive
+        && JSON.stringify(settings).length < 60000,
       signal,
     });
     if (signal.aborted) return;
@@ -324,11 +330,11 @@ export async function refreshSettingsFromServer() {
       headers: settingsEtag ? { 'X-Sangam-If-None-Match': settingsEtag } : {},
     });
     if (res.status === 304) return false; // unchanged: no body shipped
-    settingsEtag = res.headers.get('etag') || settingsEtag;
     const data = await res.json();
+    if (accountController.signal.aborted || revision !== savedRevision) return false;
+    settingsEtag = res.headers.get('etag') || settingsEtag;
     if (data.revision) settingsRevision = data.revision;
     lastSavedSettings = { ...(data.settings || {}) };
-    if (accountController.signal.aborted || revision !== savedRevision) return false;
     const changed = mergeServerSettings(data.settings || {});
     if (!changed.length) return false;
     cacheSettings();

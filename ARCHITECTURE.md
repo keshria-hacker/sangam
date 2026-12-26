@@ -1,9 +1,8 @@
 # Sangam — Architecture
 
-**Updated 2026-12-25.** This document describes how Sangam is built
-today, on the `development` branch. It is a current-state document,
-not a history: the dated record of how it got here lives in
-[docs/planning/CURRENT_STATE.md](docs/planning/CURRENT_STATE.md),
+**Updated 2026-12-26** (counts re-measured). This is a
+current-state document, not a history, for `development`.
+Programme state: [CURRENT_STATE.md](docs/planning/CURRENT_STATE.md),
 [CHANGELOG.md](CHANGELOG.md) and
 [docs/planning/HANDOVER.md](docs/planning/HANDOVER.md). If this
 document and CURRENT_STATE.md disagree about programme state,
@@ -12,7 +11,7 @@ CURRENT_STATE.md wins.
 Sangam is **not claimed perfect**. The owner's Windows laptop and
 phone retest is the real proof, and several live legs (real Windows
 GUI, real providers, real mailbox) remain unproven — see §10 and
-[SECURITY.md](SECURITY.md). Every count below is dated 2026-12-25
+[SECURITY.md](SECURITY.md). Every count below is dated 2026-12-26 unless it says otherwise,
 and states what was counted, so it can be re-measured with
 `python scripts/count_docs_numbers.py`.
 
@@ -108,7 +107,7 @@ mainfiles/
   cli.py                  command-line client
   acp_server.py           agent-client-protocol server entry
   lsp_server.py           language-server entry for the code tools
-tests/                    1,631 test files (test_*.py, 2026-12-25)
+tests/                    1,642 test files (count_docs_numbers, 2026-12-26)
 scripts/                  verification and counting scripts (§10)
 docs/                     guides and maps; docs/planning/ is state
 ```
@@ -786,8 +785,9 @@ only while the owner has it enabled.
 
 Testing is layered, and the layers are not interchangeable:
 
-- **Unit + integration suite** — 1,631 test files on 2026-12-25
-  (`tests/test_*.py`), run with pytest. Unit tests are written
+- **Unit + integration suite** — 1,642 test files on 2026-12-26
+  (`scripts/count_docs_numbers.py`; 1,634 tracked
+  `tests/test_*.py`), run with pytest. Unit tests are written
   alongside the program; the suite covers routes, kernels,
   ownership, migrations, frontend contracts and doc pins
   (including this document's §3.4/§13.2 tables, which are
@@ -860,10 +860,13 @@ the §7 kernel — there is no side door per feature.
 
 ## 12. Known limits
 
-Stated plainly, as of 2026-12-25:
+Stated plainly, as of 2026-12-26:
 
-- **Not perfect, not gate-passed.** The pre-owner gate position
-  is in CURRENT_STATE.md; the owner's Windows/phone retest has
+- **Not perfect, not gate-passed.** Gate R6 (2026-12-25)
+  passed its local sections and closed NOT PASSED with the
+  Windows proof owed; defect/refine merges since restart
+  local evidence for touched sections. Position:
+  CURRENT_STATE.md; the owner's Windows/phone retest has
   the final word.
 - **Windows legs unproven here:** native GUI/WebView2 behaviour,
   installer, Search/taskbar integration and microphone capture

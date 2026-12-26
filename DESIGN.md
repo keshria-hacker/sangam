@@ -92,7 +92,10 @@ alone: the palettes separate by hue and lightness, toast edges gain
 a style cue (solid/double/dotted), invalid fields a dashed outline,
 and icons/words remain. It is an accessibility need, not a look:
 saved themes, ready looks and Reset design never switch it off, and
-a colour set by hand still wins over the palette.
+the palette wins over a hand-set custom colour while the mode is on
+(an accessibility need must not be silently defeated; turning the
+mode off restores the custom colour), and the focus ring follows
+the palette.
 
 Contrast is WCAG AA in both themes, measured from computed styles.
 A custom accent is derived/guarded so text on it stays readable

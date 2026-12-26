@@ -197,9 +197,11 @@ TITLEBAR_JS = r"""
     var spacer = document.createElement('div');
     spacer.className = 'sg-spacer pywebview-drag-region';
     spacer.setAttribute('aria-hidden', 'true');
-    // Before the + button: the drag space shrinks as tabs open and
-    // the + stays pinned at the row's right end (no layout shift).
-    tabStrip.insertBefore(spacer, tabStrip.querySelector('.tab-add'));
+    // After the + button (Chrome order: tabs, +, drag space,
+    // window controls) — refine B: + stranded at the far edge of
+    // an empty strip read as broken; it now follows the last tab
+    // and the drag space fills what is left.
+    tabStrip.appendChild(spacer);
     var syncTabs = function () {
       var shell = document.querySelector('.app-shell');
       var inApp = !!shell && !shell.hasAttribute('inert') &&

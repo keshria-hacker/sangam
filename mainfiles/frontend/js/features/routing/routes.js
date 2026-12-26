@@ -321,13 +321,13 @@ function loadFormModels(form) {
       if (!Array.isArray(models)) throw new Error('Invalid model catalog');
       const choices = models.filter((model) => typeof model?.id === 'string' && model.id);
       if (!choices.length) {
-        status.textContent = 'No models are connected. Link a provider, then reload models.';
+        status.textContent = 'No models are connected yet. Add a provider key in Keys, or start Ollama in Local models, then reload models.';
         retry.hidden = false;
         return;
       }
       options = '<option value="">Choose a model…</option>' + choices.map((model) => {
         const name = model.name || model.id;
-        const label = model.provider ? `${name} (${model.provider})` : name;
+        const label = model.provider ? `${name} (${model.provider === 'ollama' ? 'Ollama · on this computer' : model.provider})` : name;
         return `<option value="${escapeHtml(model.id)}">${escapeHtml(label)}</option>`;
       }).join('');
       form.querySelectorAll('select:not([data-combo-strategy])').forEach(fill);
@@ -367,8 +367,8 @@ function showRouteForm(bodyEl, selection) {
   form.className = 'route-row';
   form.dataset.routeForm = '';
   form.innerHTML = `
-    <input class="provider-key-input" data-route-kw placeholder="Comma-separated keywords" aria-label="Keywords" required>
-    <select class="provider-key-input" data-route-model aria-label="Model" required disabled></select>
+    <input class="provider-key-input" data-route-kw placeholder="Keywords * (comma-separated)" aria-label="Keywords (needed)" required>
+    <select class="provider-key-input" data-route-model aria-label="Model (needed)" required disabled></select>
     <fieldset data-requires-models disabled><button class="btn-primary btn-sm" type="submit" aria-label="Save routing rule">Save</button></fieldset>
     <button class="btn-secondary btn-sm" type="button" data-route-cancel aria-label="Cancel routing rule">Cancel</button>
     ${modelLoadStatus}
@@ -446,12 +446,12 @@ function showComboForm(bodyEl) {
   form.className = 'route-row';
   form.dataset.comboForm = '';
   form.innerHTML = `
-    <input class="provider-key-input" data-combo-name placeholder="Combo name" aria-label="Combo name" required>
+    <input class="provider-key-input" data-combo-name placeholder="Combo name *" aria-label="Combo name (needed)" required>
     <select class="provider-key-input" data-combo-strategy aria-label="Combo routing strategy">
       ${COMBO_STRATEGIES.map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}
     </select>
     <div data-combo-steps>
-      <select class="provider-key-input" data-combo-step aria-label="Model step 1" required disabled></select>
+      <select class="provider-key-input" data-combo-step aria-label="Model step 1 (needed)" required disabled></select>
     </div>
     <fieldset data-requires-models disabled>
       <button class="btn-secondary btn-sm" type="button" data-combo-add-step>Add step</button>
@@ -535,8 +535,8 @@ function showAliasForm(bodyEl) {
   form.className = 'route-row';
   form.dataset.aliasForm = '';
   form.innerHTML = `
-    <input class="provider-key-input" data-alias-name placeholder="Alias (e.g. fast)" aria-label="Alias name" required pattern="[a-z0-9][a-z0-9._-]{0,63}">
-    <select class="provider-key-input" data-alias-target aria-label="Alias target model" required disabled></select>
+    <input class="provider-key-input" data-alias-name placeholder="Alias * (e.g. fast)" aria-label="Alias name (needed)" required pattern="[a-z0-9][a-z0-9._-]{0,63}">
+    <select class="provider-key-input" data-alias-target aria-label="Alias target model (needed)" required disabled></select>
     <fieldset data-requires-models disabled><button class="btn-primary btn-sm" type="submit" aria-label="Save model alias">Save</button></fieldset>
     <button class="btn-secondary btn-sm" type="button" data-alias-cancel aria-label="Cancel model alias">Cancel</button>
     ${modelLoadStatus}`;
@@ -802,8 +802,8 @@ function showEvalTaskForm(bodyEl) {
   form.className = 'route-row';
   form.dataset.evalTaskForm = '';
   form.innerHTML = `
-    <input class="provider-key-input" data-eval-name placeholder="Task name" aria-label="Evaluation task name" required>
-    <input class="provider-key-input" data-eval-prompt placeholder="Prompt to run against each model" aria-label="Evaluation task prompt" required>
+    <input class="provider-key-input" data-eval-name placeholder="Task name *" aria-label="Evaluation task name (needed)" required>
+    <input class="provider-key-input" data-eval-prompt placeholder="Prompt to run against each model *" aria-label="Evaluation task prompt (needed)" required>
     <input class="provider-key-input" data-eval-expected placeholder="Expected text (optional)" aria-label="Expected text in the reply">
     <button class="btn-primary btn-sm" type="submit">Save task</button>
     <button class="btn-secondary btn-sm" type="button" data-eval-cancel>Cancel</button>`;

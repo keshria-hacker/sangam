@@ -1,5 +1,155 @@
 # Sangam changelog
 
+- Refine round 2 merged (2026-12-26, local only; no push,
+  no merge to main, no ZIP): lanes E/F/G/H merged serially
+  `--no-ff` into the working branch (E `790ea22d9` chat
+  journeys, F `b2acf3145` automation/scheduler honesty +
+  delete/slide Undo, G `0cfb8c34b` phone composer/mic/QR,
+  H `407dbda70` docs truth; CHANGELOG conflicts kept both
+  entries). Merge seam: stale design-slop waiver
+  `border-radius:11px` removed (0 matches; 12 -> 11
+  waivers), redundant toast reduce-motion rule dropped
+  (the one universal `.001ms` attribute rule already
+  covers it), Ollama dot colour now from PROVIDER_COLORS,
+  raw `z-index:1/2` tokenised, browser e2e expectations
+  updated to the intended "(needed)" labels and calm
+  2px focus ring. First load 454,959 / 455,000 B gz
+  (41 B headroom; merged 454,974 before seam fixes, no
+  comment trim needed; exact pins re-pinned). Proof:
+  browser release exact CI command EXIT 0, 561 PASS,
+  0 SKIP (local Python 3.12; CI 3.11 not green until
+  GitHub reruns); PoC gate whole-tree PASS, 2,648 files,
+  224 known baseline / 0 new; isolated seam (refine A-G
+  + H doc tests + stab10 + pin files) 156 passed / 1
+  pre-existing z-index failure, fixed and subset rerun
+  28 passed, fix34 7 passed; secret scan 0. Working
+  branch 4,309 commits; `development` synced tree-equal
+  (4,311 commits). Owner laptop/phone retest is the real
+  proof; not perfect.
+
+- Refine lane E, chat journeys polish (2026-12-26, local
+  lane `refine-e-journeys` from `development-one`
+  `2c1760ea1`; no push, no merge, no ZIP): welcome Tab
+  cycle no longer lands on the hidden language select or
+  escapes the overlay on Shift+Tab; model picker footer
+  (Connect a provider) stays inside the menu on desktop
+  and in short windows (menu holds its height, list
+  flexes); a catalogue that is only missing Ollama is no
+  longer labelled stale forever, and a genuinely stale
+  catalogue rechecks quietly until fresh, so "Showing the
+  last loaded models while they refresh" clears itself;
+  Settings category hover no longer sticks on phones
+  beside the active row; a reopened reply's bare "2.2s"
+  now explains itself on hover. First load 454,772 /
+  455,000 B gz (exact pins re-pinned). Chromium journeys
+  desktop + 390px, mock model; owner retest still owed.
+- Refine lane F, automation/workflows + artifacts/documents
+  (2026-12-26, local lane `refine-f-auto` from
+  `development-one` `2c1760ea1`; no push, no merge, no ZIP):
+  automation Edit no longer re-points an internal "check first"
+  count at unread email on save, and Edit saves keep check /
+  trigger config keys the form does not show; switched-on
+  automations, schedule triggers and workflows now say plainly
+  when scheduled runs are off in this Sangam instead of
+  promising a next run (trigger rows carry scheduler truth;
+  Run now still works while switched on); automation, workflow,
+  document and saved-output deletes offer Undo straight after
+  deleting (restored switched off where a schedule is involved,
+  workflow runs/automation history honestly do not return),
+  and slide/block delete gained the same Undo; AI-drafted
+  automation note names Work > Automations. First load
+  unchanged 454,349 / 455,000 B gz (lazy surfaces only).
+  Owner laptop retest is the real proof; not perfect.
+- Refine lane G, mobile/phone + voice/mic (2026-12-26, local
+  lane `refine-g-mobile` from `development-one` `2c1760ea1`;
+  no push, no merge, no ZIP): phone composer meta now shrinks
+  instead of pushing mic/Send off a 390px screen (usage pills
+  + token warning had Send at x=630; usage pills hide on
+  phones like the provider name, token warning truncates);
+  workspace-tab mic sits beside Send on phones and its Mode
+  select meets the 44px touch floor; QR pairing finished
+  states (expired/denied/off) offer "Type a new code instead"
+  instead of a dead end. First load 454,550 / 455,000 B gz.
+  Owner phone retest is the real proof; not perfect.
+- Refine round 2 lane H, docs truth (2026-12-26, local lane
+  `refine-h-docs` from `development-one` `2c1760ea1`; no
+  push): CURRENT_STATE/AGENTS/NEXT_AGENT brought to
+  2026-12-26 truth — `development` is the owner-facing
+  branch (pushed by the owner at `769446cbb`, 4,277
+  commits; local `c3eefbe65`, 4,293; Copilot `1c8d91587`
+  reconciled, CI fixes local, not green until GitHub
+  reruns), defect lanes A/B/C + refine lanes A–D merged
+  (HEAD `2c1760ea1`, 4,300 commits), Gate R6 local pass /
+  Windows proof owed, 729/4/0 of 733, first-load
+  454,349/455,000 B gz, test files 1,639 re-measured.
+  README honest state, ARCHITECTURE/SECURITY dates and
+  counts, and DESIGN colour-vision precedence corrected
+  to current code. Owner docs contain zero
+  `development-one`; no perfect claim anywhere.
+
+- Refine lane A, chat box + Continue (2026-12-26, local lane
+  `refine-a-chat` from `development-one` `0af74eacc`; no push,
+  no merge, no ZIP): workspace (second/split chat tab) composer
+  gains its mic beside Send, dictating into its own box with
+  the send guard, recording state, placeholder and voice
+  shortcut following the visible composer; Continue drops
+  greeting/apology and colon-less preambles, CRLF and
+  whitespace-drifted restarted files, and bare reopened fences
+  to the missing remainder in the same reply (backend + JS
+  mirror); kept follow-up chips stay usable after insert/queue;
+  Thinking chevron only rotates, never pulses. First load
+  454,754 / 455,000 B gz. Owner laptop retest is the real
+  proof; not perfect.
+- Refine lane B, top bar/tabs + popup/toast feel (2026-12-26,
+  local lane `refine-b-topbar` from `development-one`
+  `0af74eacc`; no push, no merge, no ZIP): Chrome order in
+  the tab row — the list shrink-wraps, + follows the last tab
+  (was stranded at the far edge of an empty strip, desktop
+  x1396 with one Chat tab, now x373), tabs share one basis
+  and shrink evenly (12 tabs: 65-160px uneven -> 82px each),
+  close fades in on hover pointers, desktop drag spacer
+  moved after +; toast countdown line removed entirely
+  (owner: green line animation), pause/resume time tracked
+  in JS, calmer entrance/exit; profile/tab-picker/chat-tools/
+  notifications popups fade-rise in (popIn) like modals
+  instead of popping dead (no backdrop blur — slop law);
+  focus ring 3px bracket frame -> calm 2px (welcome Begin /
+  login fields); phone top row logo only, no written name.
+  First-load 454,285 / 455,000 B gz (was 454,333; exact pins
+  re-pinned). Chromium geometry desktop 1440 + 390px,
+  welcome->login->chat; owner laptop/phone retest owed.
+- Refine lane C, Settings/model clarity (2026-12-26, local
+  lane `refine-c-settings` from `development-one`
+  `0af74eacc`; no push, no merge, no ZIP): provider chips
+  wrap instead of hiding sideways, Connect-a-provider
+  footer under the model list, provider choice in the
+  workspace picker, catalogue plain "Can:" line with
+  developer Details deeper and Use-this-model, honest
+  key labels (needs a key */key saved not tested/could
+  not check; Ollama no-key row; gateway duplicate
+  removed; Azure probed + endpoint note), search leads
+  with the one place (ollama/api key/gateway/export
+  settings), system/image model boxes pick from
+  connected models, pinned sort first in the main
+  picker with pin search, unavailable default shown,
+  mandatory * on routing/setup fields, settings save
+  flushes on hide/close. First load 454,768 / 455,000
+  B gz. Owner laptop retest is the real proof.
+- Refine lane D, speed + accessibility + delete safety
+  (2026-12-26, local lane `refine-d-access` from
+  `development-one` `0af74eacc`; no push/merge/ZIP):
+  lazy-route preload now loads first-open modules first
+  with per-module import locks (first hits no longer queue
+  behind ~90 unrelated imports); colour-vision palette is
+  `!important` so inline custom theme tokens cannot defeat
+  it, and the focus ring follows the palette; four
+  keyboard focus rings that were border/background-only
+  restored; delete-account now purges the per-username
+  settings cache, dictation words and own pinned chat ids
+  from the device (other accounts untouched). First load
+  454,345 / 455,000 B gz (pins re-pinned). Chromium
+  journey + isolated tests green; owner retest still owed.
+
 - Owner defect list merged (2026-12-26, local only; no push,
   no merge to main, no ZIP): lanes A/B/C from `5f7e3dcf9`
   merged --no-ff. All 14 screenshot defects addressed:

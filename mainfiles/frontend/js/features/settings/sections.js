@@ -46,24 +46,29 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-key" aria-hidden="true"></i> Provider API keys</h3>
+    <p class="settings-hint">* A key is needed for each cloud provider you want to use — one provider is enough to start. Ollama needs no key (free, on this computer, in Local models). Saving a key does not test it; Connection check proves it works. Azure OpenAI also needs its endpoint set on the server, so a key alone cannot connect it.</p>
     <div class="sp-section-body" data-pk-list><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
   if (drafts.size) setWorkspaceDraftStatus(wrap, true);
   const list = wrap.querySelector('[data-pk-list]');
 
   let keys = [];
+  let loadFailed = false;
   try {
     keys = await (await apiFetch('/settings/providers')).json();
-    if (!Array.isArray(keys)) keys = [];
+    if (!Array.isArray(keys)) { keys = []; loadFailed = true; }
   } catch {
-    keys = [];
+    keys = []; loadFailed = true;
     showToast({ type: 'info', title: 'Provider keys', message: 'Sangam could not load your saved keys just now — you can still type a key below.' });
   }
   if (!wrap.isConnected) return;
 
-  const entries = keys.length ? keys : Object.entries(PROVIDER_KEY_LABELS).map(([pid, label]) => ({
-    provider_id: pid, label, linked: false, masked_key: null,
-  }));
+  // Gateway's one home is the Gateway section — listing it here too
+  // was a duplicate whose Save the backend refuses (local runtime).
+  const entries = keys.length ? keys : Object.entries(PROVIDER_KEY_LABELS)
+    .filter(([pid]) => pid !== 'gateway').map(([pid, label]) => ({
+      provider_id: pid, label, linked: false, masked_key: null,
+    }));
 
   list.innerHTML = entries.map((k) => {
     const pid = k.provider_id;
@@ -73,7 +78,9 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
     // resolved and never masked — the viewer re-enters a key to use
     // the provider. Refresh is hidden: there is no key to refresh with.
     const legacy = Boolean(k.legacy);
-    const state = legacy ? 'Old key — type it again to use it' : (linked ? (k.masked_key || 'Connected') : 'Not connected');
+    const state = legacy ? 'Old key — type it again to use it *'
+      : linked ? `${k.masked_key || 'Key saved'} · key saved`
+      : loadFailed ? 'Could not check — key needed *' : 'Needs a key *';
     // P7-5: the key pool — every key with its honest state. A 429
     // benches one key (cooldown), a bad/exhausted key goes terminal
     // until re-enabled or replaced; siblings keep serving.
@@ -103,15 +110,21 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
         <span class="provider-dot" style="--dot-color:${color}"></span>
         <span class="provider-label">${escapeHtml(k.label || providerLabel(pid))}</span>
         <span class="provider-state ${linked ? 'online' : 'offline'}" style="font-family:var(--font-mono);">${escapeHtml(state)}</span>
-        <input type="password" autocomplete="off" class="provider-key-input" placeholder="${linked ? 'Paste a new key to replace it…' : 'Paste API key…'}"
-               data-provider="${escapeHtml(pid)}" aria-label="${escapeHtml(providerLabel(pid))} API key">
+        <input type="password" autocomplete="off" class="provider-key-input" placeholder="${linked ? 'Paste a new key to replace it…' : 'Paste API key *'}"
+               data-provider="${escapeHtml(pid)}" ${linked ? '' : 'aria-required="true"'} aria-label="${escapeHtml(providerLabel(pid))} API key${linked ? '' : ' (needed to use ' + escapeHtml(providerLabel(pid)) + ')'}">
         <button class="btn-secondary btn-sm save-key-btn" title="${linked ? 'Replace primary key' : 'Save key'}" aria-label="${linked ? `Replace the main ${providerLabel(pid)} key` : `Save the ${providerLabel(pid)} key`}" data-provider="${escapeHtml(pid)}">${linked ? 'Replace' : 'Save'}</button>
         ${(linked && !legacy) ? `<button class="btn-secondary btn-sm add-key-btn" title="Keep this as an extra key — Sangam switches to it when the main key hits its limit" aria-label="Add key: an extra ${escapeHtml(providerLabel(pid))} key" data-provider="${escapeHtml(pid)}">Add key</button>` : ''}
         ${linked ? `<button class="icon-btn remove-key-btn" title="Remove key" aria-label="Remove the ${escapeHtml(providerLabel(pid))} key" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>` : ''}
         ${(linked && !legacy) ? `<button class="icon-btn refresh-models-btn" title="Ask ${escapeHtml(providerLabel(pid))} which models it offers" aria-label="Refresh ${escapeHtml(providerLabel(pid))} models" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-rotate" aria-hidden="true"></i></button>` : ''}
         ${(linked && !legacy) ? `<button class="icon-btn auto-assign-btn" title="Test this key and pick sensible default models for you" aria-label="Pick default models for ${escapeHtml(providerLabel(pid))}" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></button>` : ''}
       </div>${poolRows}`;
-  }).join('');
+  }).join('') + `
+      <div class="provider-status-row" data-provider="ollama">
+        <span class="provider-dot" style="--dot-color:${PROVIDER_COLORS.ollama}"></span>
+        <span class="provider-label">Ollama</span>
+        <span class="provider-state online">No key needed — free models on this computer</span>
+        <span class="settings-hint">Choose or download one in Models &amp; providers › Local models.</span>
+      </div>`;
   for (const input of list.querySelectorAll('input[data-provider]')) {
     if (drafts.has(input.dataset.provider)) input.value = drafts.get(input.dataset.provider);
   }
@@ -151,7 +164,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
         });
         if (input.value.trim() === value) input.value = '';
         updateDraftMarker();
-        showToast({ type: 'success', title: 'Provider linked', message: `${providerLabel(pid)} is ready to use.` });
+        showToast({ type: 'success', title: 'Key saved', message: `${providerLabel(pid)} key saved — not tested yet. Connection check proves it works.` });
         await refreshRows();
       } catch (err) {
         showToast({ type: 'error', title: 'Could not save key', message: err?.message || String(err) });
@@ -547,13 +560,15 @@ export function renderGatewaySection(container) {
     <h3 class="sp-section-title"><i class="fa-solid fa-cloud" aria-hidden="true"></i> Model gateway (optional)</h3>
     <div class="sp-section-body">
       <p class="settings-hint">One gateway account that reaches many providers' models — Sangam auto-discovers them. This is for models coming into Sangam; your Sangam key (Security) is for other tools reaching Sangam.</p>
+      <p class="settings-hint">* Both are needed before the gateway can answer. You can save one now and add the other later.</p>
       <div class="gateway-presets">
-        <button class="btn-secondary btn-sm" type="button" data-endpoint="http://localhost:8080/v1">Local</button>
-        <button class="btn-secondary btn-sm" type="button" data-endpoint="https://api.openai.com/v1">OpenAI</button>
+        <span class="settings-hint">Fill in address:</span>
+        <button class="btn-secondary btn-sm" type="button" data-endpoint="http://localhost:8080/v1" aria-label="Fill in a local gateway address">Local gateway</button>
+        <button class="btn-secondary btn-sm" type="button" data-endpoint="https://api.openai.com/v1" aria-label="Fill in the OpenAI address">OpenAI address</button>
       </div>
       <div class="flex-row-gap-wrap">
-        <input class="provider-key-input gateway-endpoint-input" data-or-endpoint placeholder="Gateway server address (https://…/v1)" aria-label="Smart gateway server address">
-        <input class="provider-key-input gateway-key-input" data-or-key type="password" autocomplete="off" placeholder="API key" aria-label="Smart gateway API key">
+        <label>Server address * <input class="provider-key-input gateway-endpoint-input" data-or-endpoint placeholder="https://…/v1" aria-label="Smart gateway server address (needed)"></label>
+        <label>Access key * <input class="provider-key-input gateway-key-input" data-or-key type="password" autocomplete="off" placeholder="Paste access key" aria-label="Smart gateway access key (needed)"></label>
       </div>
       <div class="gateway-actions">
         <button class="btn-primary btn-sm" type="button" data-or-save aria-label="Save smart gateway settings">Save</button>
@@ -654,10 +669,10 @@ export function renderGatewaySection(container) {
 // ---------------------------------------------------------------------------
 
 export const FEATURE_TOGGLES = [
-  ['voice', 'Voice', 'Dictate messages and listen to replies.'],
-  ['image_gen', 'Image generation', 'Create and edit images in Image.'],
-  ['multi_agent', 'Multi-agent teams', 'Use several assistants on one task.'],
-  ['learning', 'Learning mode', 'Open interactive lessons and a tutor.'],
+  ['voice', 'Voice', 'Dictate messages and listen to replies. Needs a microphone and a browser voice or a local speech engine (Voice & Output).'],
+  ['image_gen', 'Image generation', 'Create and edit images in Image. Needs an image model or provider connected.'],
+  ['multi_agent', 'Multi-agent teams', 'Use several assistants on one task. Needs a connected model that can use tools.'],
+  ['learning', 'Learning mode', 'Open interactive lessons and a tutor. Tutor replies need a connected model.'],
   ['analytics', 'Analytics', 'Show the Usage screen (requests, tokens, cost). Recording itself is the separate Usage analytics switch in Privacy & Data.'],
 ];
 

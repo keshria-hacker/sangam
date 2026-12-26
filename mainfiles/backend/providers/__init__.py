@@ -322,7 +322,7 @@ async def list_provider_status(db: Any, *, user_id: str | None = None) -> list[d
     ciphertexts = await chosen_key_ciphertexts(db, user_id=user_id)
     env_keys = {pid: _env_key(pid) for pid in (
         "openai", "anthropic", "nvidia", "together", "groq",
-        "openrouter", "deepseek", "mistral", "gemini", "gateway")}
+        "openrouter", "deepseek", "mistral", "gemini", "gateway", "azure")}
     material = repr((
         user_id, sorted(ciphertexts.items()),
         sorted((pid, key) for pid, key in env_keys.items() if key),
@@ -363,7 +363,7 @@ async def _probe_provider_status(keys: dict[str, str]) -> list[dict[str, Any]]:
 
     provider_ids = (
         "openai", "anthropic", "nvidia", "together", "groq",
-        "openrouter", "deepseek", "mistral", "gemini", "gateway",
+        "openrouter", "deepseek", "mistral", "gemini", "gateway", "azure",
     )
     local, *results = await asyncio.gather(
         _ollama_reachable(), *(probe(pid) for pid in provider_ids), return_exceptions=True,

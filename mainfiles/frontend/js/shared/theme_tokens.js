@@ -439,8 +439,9 @@ export function clearThemeTokens() {
  * Grounds, text and the user's accent choice stay as they are --
  * only the meaning colours move, plus two accent guards where the
  * chosen accent itself collides with the palette (leaf green under
- * red-green modes, blue/teal under blue-yellow). A colour the user
- * set by hand (inline custom token) still wins over the palette.
+ * red-green modes, blue/teal under blue-yellow). Palette vars are
+ * !important: an inline custom-theme token must not silently defeat
+ * the accessibility mode (turning the mode off restores it).
  *
  * Separation is never red-versus-green alone: red-green modes make
  * success blue/teal and danger vermillion-orange with info purple;
@@ -487,42 +488,50 @@ function _paletteCss(mode) {
       : `:root[data-theme="dark"][data-colour-vision="${mode}"],`
         + `:root[data-theme="oled"][data-colour-vision="${mode}"],`
         + `:root[data-high-contrast][data-colour-vision="${mode}"]`;
+    // !important throughout: custom theme tokens are inline vars
+    // on <html> and would otherwise beat this stylesheet, leaving
+    // the mode on but the colours unchanged. --focus-ring follows
+    // info so keyboard focus stays visible in the palette too.
+    const decl = (name, value) => `--${name}:${value}!important;`;
     rules.push(`${selector}{`
-      + `--success:${success};--success-soft:${soft(success)};`
-      + `--success-bg:${soft(success)};`
-      + `--warning:${warning};--warning-soft:${soft(warning)};`
-      + `--warning-bg:${soft(warning)};`
-      + `--danger:${danger};--danger-strong:${danger};`
-      + `--danger-rgb:${_rgb(danger).join(',')};`
-      + `--danger-soft:${soft(danger)};--danger-bg:${soft(danger)};`
-      + `--on-danger:${ground === 'light' ? '#FFF9F8' : '#241A12'};`
-      + `--info:${info};--info-soft:${soft(info)};`
-      + `--reasoning:${reasoning};--reasoning-soft:${soft(reasoning)};`
-      + `--hljs-keyword:${danger};--hljs-string:${success};`
-      + `--hljs-number:${info};--hljs-title:${reasoning};`
-      + `--hljs-type:${info};--hljs-attr:${info};`
-      + `--hljs-variable:${warning};}`);
+      + decl('success', success) + decl('success-soft', soft(success))
+      + decl('success-bg', soft(success))
+      + decl('warning', warning) + decl('warning-soft', soft(warning))
+      + decl('warning-bg', soft(warning))
+      + decl('danger', danger) + decl('danger-strong', danger)
+      + decl('danger-rgb', _rgb(danger).join(','))
+      + decl('danger-soft', soft(danger))
+      + decl('danger-bg', soft(danger))
+      + decl('on-danger', ground === 'light' ? '#FFF9F8' : '#241A12')
+      + decl('info', info) + decl('info-soft', soft(info))
+      + decl('reasoning', reasoning)
+      + decl('reasoning-soft', soft(reasoning))
+      + decl('focus-ring', info)
+      + decl('hljs-keyword', danger) + decl('hljs-string', success)
+      + decl('hljs-number', info) + decl('hljs-title', reasoning)
+      + decl('hljs-type', info) + decl('hljs-attr', info)
+      + decl('hljs-variable', warning) + '}');
   }
   // Accent guards: only where the chosen accent collides.
   if (mode !== 'tritanopia') {
     rules.push(`:root[data-colour-vision="${mode}"][data-accent="leaf"]{`
-      + '--accent:#255C9E;--accent-rgb:37,92,158;--accent-soft:#1F4A81;'
-      + '--on-accent:#FFFFFF;}'
+      + '--accent:#255C9E!important;--accent-rgb:37,92,158!important;--accent-soft:#1F4A81!important;'
+      + '--on-accent:#FFFFFF!important;}'
       + `:root[data-theme="dark"][data-colour-vision="${mode}"][data-accent="leaf"],`
       + `:root[data-theme="oled"][data-colour-vision="${mode}"][data-accent="leaf"]{`
-      + '--accent:#8EC0FF;--accent-rgb:142,192,255;--accent-soft:#B4D6FF;'
-      + '--on-accent:#101B2F;}');
+      + '--accent:#8EC0FF!important;--accent-rgb:142,192,255!important;--accent-soft:#B4D6FF!important;'
+      + '--on-accent:#101B2F!important;}');
   } else {
     rules.push(':root[data-colour-vision="tritanopia"][data-accent="blue"],'
       + ':root[data-colour-vision="tritanopia"][data-accent="teal"]{'
-      + '--accent:#5B3A6E;--accent-rgb:91,58,110;--accent-soft:#4C2F5C;'
-      + '--on-accent:#FFFFFF;}'
+      + '--accent:#5B3A6E!important;--accent-rgb:91,58,110!important;--accent-soft:#4C2F5C!important;'
+      + '--on-accent:#FFFFFF!important;}'
       + ':root[data-theme="dark"][data-colour-vision="tritanopia"][data-accent="blue"],'
       + ':root[data-theme="dark"][data-colour-vision="tritanopia"][data-accent="teal"],'
       + ':root[data-theme="oled"][data-colour-vision="tritanopia"][data-accent="blue"],'
       + ':root[data-theme="oled"][data-colour-vision="tritanopia"][data-accent="teal"]{'
-      + '--accent:#C9A8E0;--accent-rgb:201,168,224;--accent-soft:#DCC2EE;'
-      + '--on-accent:#241631;}');
+      + '--accent:#C9A8E0!important;--accent-rgb:201,168,224!important;--accent-soft:#DCC2EE!important;'
+      + '--on-accent:#241631!important;}');
   }
   // Non-colour status cues (edge style + dashed invalid outline).
   const scope = `:root[data-colour-vision="${mode}"]`;

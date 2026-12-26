@@ -50,6 +50,7 @@ import { PRESETS } from '../presets/presets.js';
 import { registerSectionActivator } from '../tabs/tabs.js';
 import { apiFetch } from '../../shared/http.js';
 import { getFeatures } from '../../shared/features.js';
+import { getModels } from '../../core/state.js';
 
 
 // D-P4-A2-2: the Models feature's own renderer is the model catalog, not
@@ -159,7 +160,7 @@ const CUSTOM_SECTIONS = [
   // P7-2: personal API tokens + TOTP two-factor authentication.
   { id: 'security', category: 'privacy', label: 'Security', render: renderSecuritySection,
     description: 'Create scoped API tokens for scripts and turn on two-factor authentication.',
-    terms: 'security secure encryption your sangam key gateway base url openai api tokens personal access token pat totp otp one time code two factor 2fa authenticator recovery codes model aliases' },
+    terms: 'security secure encryption your sangam key base url compatible api tokens personal access token pat totp otp one time code two factor 2fa authenticator recovery codes model aliases' },
   // P7-14: personal distribution — publish/embed/packages/annotation evals.
   { id: 'distribution', category: 'privacy', label: 'Sharing & distribution', render: renderDistributionSection,
     description: 'Publish pages, embed chat on your site, share agent/prompt/notebook packages, run annotation evals.',
@@ -259,11 +260,15 @@ const CUSTOM_CONTROLS = {
   // section below — listing it here too gave two results for one
   // key. The description also named provider/models/Chat, so every
   // key matched those three broad searches (and 'token').
-  'provider-keys': Object.entries(PROVIDER_KEY_LABELS)
-    .filter(([id]) => id !== 'gateway').map(([id, label]) => [
-    `${label} API key`, `API key for ${label}.`,
-    `input[data-provider="${id}"]`, 'credential',
-  ]),
+  'provider-keys': [
+    ['Ollama — no key needed', 'Free models on this computer. Choose or download one in Local models.',
+      '[data-provider="ollama"]', 'ollama local free no key on this computer'],
+    ...Object.entries(PROVIDER_KEY_LABELS)
+      .filter(([id]) => id !== 'gateway').map(([id, label]) => [
+      `${label} API key`, `API key for ${label} — needed to use ${label}.`,
+      `input[data-provider="${id}"]`, 'credential',
+    ]),
+  ],
   gateway: [
     ['Smart gateway server address', 'Set the server address Sangam uses to reach the gateway.', '[data-or-endpoint]', 'base URL server address endpoint'],
     ['Gateway access key', 'Set the key Sangam sends to the configured gateway.', '[data-or-key]', 'smart gateway API key credential'],
@@ -279,6 +284,7 @@ const CUSTOM_CONTROLS = {
     ['Review diagnostics', 'Review connection check results before copying or downloading.', '#docReviewDiag', 'copy download'],
   ],
   'model-fit': [
+    ['Ollama and local models', 'Free models on this computer — download one, or check a local server is running.', '[data-fit-engines]', 'ollama local free download on this computer'],
     ['Local model use case', 'Choose the kind of work a local model should handle.', '[data-fit-usecase]', 'task category'],
     ['Local model context limit', 'Filter recommendations by how much text the model can take in.', '[data-fit-context]', 'maximum context window'],
     ['Benchmark model', 'Measure the selected model’s response time on this Sangam instance.', '[data-fit-bench-model]', 'speed latency'],
@@ -362,8 +368,8 @@ const CUSTOM_CONTROLS = {
   // there read as a second generic result beside Export settings,
   // and location/css/variables only found the whole section.
   personalization: [
-    ['Export your data', 'Download my data: settings and personalization only.', '[data-p-export]', 'export your data download my data'],
-    ['Import your data', 'Import a my-data file to restore settings and personalization.', '[data-p-import]', 'import your data restore my data'],
+    ['Export your data', 'Download my data: settings and personalization only.', '[data-p-export]', 'export your data download my data', true],
+    ['Import your data', 'Import a my-data file to restore settings and personalization.', '[data-p-import]', 'import your data restore my data', true],
     ['Your variables', 'Reusable values for your prompts, like city and role.', '[data-p-vars]', 'variables reusable prompts uservariables'],
     ['Your words for buttons', 'Rename core buttons.', '[data-p-label]', 'words buttons rename labels labeloverrides'],
     ['Folder defaults', 'Default model and wording per chat folder.', '[data-p-folders]', 'folder defaults folders folderdefaults'],
@@ -679,6 +685,13 @@ function buildControl(def, onChange) {
   el.className = 'provider-key-input';
   el.value = val ?? '';
   if (def.placeholder) el.placeholder = def.placeholder;
+  const modelBox = ['systemModel', 'defaultImageModel'].includes(def.key);
+  if (modelBox) {
+    el.placeholder = def.key === 'systemModel'
+      ? 'Leave empty to use the chat model — or pick one'
+      : 'Leave empty for the image studio default — or pick one';
+    el.setAttribute('list', `sp-models-${def.key}`);
+  }
   el.setAttribute('aria-label', def.label);
   el.addEventListener('input', () =>
     setWorkspaceDraftStatus(el, el.value !== String(getSetting(def.key) ?? '')));
@@ -696,7 +709,18 @@ function buildControl(def, onChange) {
     if (!setSetting(def.key, el.value)) { el.value = getSetting(def.key); }
     else onChange();
   });
-  return el;
+  if (!modelBox) return el;
+  const wrap = document.createElement('span');
+  const list = document.createElement('datalist');
+  list.id = `sp-models-${def.key}`;
+  for (const m of getModels() || []) {
+    const opt = document.createElement('option');
+    opt.value = m.id;
+    opt.label = `${m.name || m.id} (${m.provider === 'ollama' ? 'Ollama · on this computer' : m.provider})`;
+    list.appendChild(opt);
+  }
+  wrap.append(el, list);
+  return wrap;
 }
 
 /** Build one setting row. */
@@ -1150,8 +1174,10 @@ export function renderSettingsPage(bodyEl) {
       // at" row and ArrowDown landed on its select.
       const controlSections = new Set(controls.map(({ section }) => section.id));
       const namedSection = (section) => {
-        const words = section.label.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-        return qwords.length && qwords.every((w, i) => words[i] === w);
+        const words = section.label.toLowerCase().split(/[^a-z0-9]+/)
+          .filter(Boolean).map((w) => w.replace(/s$/, ''));
+        const q = qwords.map((w) => w.replace(/s$/, ''));
+        return q.length && words.some((_, i) => q.every((w, j) => words[i + j] === w));
       };
       const sections = CUSTOM_SECTIONS.filter((section) =>
         (!controlSections.has(section.id) || namedSection(section))
@@ -1233,7 +1259,8 @@ export function renderSettingsPage(bodyEl) {
             + kind(section.category, 0.3) })),
         ...sections.map((section) => ({ el: sectionResult(section),
           s: score(section.label, section.terms, section.description,
-            section.category) + kind(section.category, 0.6) })),
+            section.category) + kind(section.category, 0.6)
+            + (namedSection(section) ? 1 : 0) })),
         ...defs.map((def) => ({
           el: settingRow(def, { showCategory: true }),
           s: score(def.label,

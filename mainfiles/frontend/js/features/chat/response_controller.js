@@ -1,37 +1,13 @@
 /**
- * Canonical Sangam response event boundary.
- *
- * Network SSE frames enter here and are normalized before chat UI state mutates.
- * Legacy token SSE frames are still supported for backward compatibility, but
- * provider-specific response parsing must not live in UI components.
- *
- * Phase 2: Stream buffer + render scheduler
- * - Buffers incoming deltas (text/reasoning) in a small accumulator
- * - Flushes via requestAnimationFrame to cap DOM mutations at ~60fps
- * - Coalesces rapid text_delta events before render
- * - Exposes flush() for forced finalization on message_end/abort
- *
- * Phase 4: Tool calls, citations, artifacts, reasoning support
- * - Handles TOOL_START, TOOL_INPUT_DELTA, TOOL_END, TOOL_RESULT
- * - Handles CITATION
- * - Handles ARTIFACT_START, ARTIFACT_DELTA, ARTIFACT_END
- * - Handles REASONING_START, REASONING_DELTA, REASONING_END
- * - Handles MEDIA_START, MEDIA_DELTA, MEDIA_END (streamed image/audio attachments)
- *
- * SG-0554 / SG-0560 (D-PERF-9/10): lifecycle + render-stage measurement.
- * - destroy() cancels any pending rAF flush, clears all three buffers and
- *   marks the controller finalized, so a discarded controller (aborted
- *   generation, superseded reply, chat switch) cannot emit into a dead
- *   view or hold buffered text past its lifetime. Before destroy() the
- *   only cleanup was flush(), which left the scheduled rAF callback
- *   alive to fire once more.
- * - getRenderStats() reports flush count + total/max flush-handler time
- *   (ms) and pending buffer sizes. It is the always-on local counterpart
- *   of the opt-in analytics path (features/analytics/stream_metrics.js,
- *   which reports render_updates / slow_render_updates / delayed_frames
- *   to /analytics/chat-stream only when analyticsOptIn is on): no
- *   network, no consent gate, readable by chat.js, tests and browser
- *   checks at any time.
+ * Canonical response event boundary: SSE frames (incl. legacy token
+ * frames) are normalized here before chat UI state mutates; provider
+ * parsing must not live in UI components. Deltas are buffered and
+ * flushed via requestAnimationFrame (~60fps cap, coalesced); flush()
+ * forces finalization. Handles tool/citation/artifact/reasoning/media
+ * events. SG-0554 / SG-0560 (D-PERF-9/10): destroy() cancels any
+ * pending rAF flush and clears buffers so a discarded controller
+ * cannot emit into a dead view; getRenderStats() reports flush
+ * count/timing and buffer sizes locally (no network/consent gate).
  */
 
 export const RESPONSE_EVENT_TYPES = Object.freeze({

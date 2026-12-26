@@ -78,5 +78,5 @@ def test_first_load_budget_unchanged():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 454_333, source_gz  # CI-fix re-pin: settings-409/combo/automation JS, budget 455,000, headroom 667 B
+    assert source_gz == 454_959, source_gz  # Merge-seam re-pin (refine A-H): comment trims paid for lane JS, budget 455,000, headroom 41 B
     # in FIX46-K: later FIX46 merges shrank first load; budget 455k

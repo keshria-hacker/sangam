@@ -369,6 +369,7 @@ let dictStartToken = 0;
 let dictToken = 0; // FIX3-CHAT: transcription generation
 const MAX_RECORD_SECONDS = 300; // FIX5-CHAT-VOICE
 let transcribingPlaceholder = '';
+let transcribingInput = null; // Refine A: its placeholder owner
 
 export function getDictState() { return dictState; }
 
@@ -553,15 +554,19 @@ function setDictState(s) {
   // sending the draft without them. Callback/other-field
   // dictation is not the composer's and never blocks its Send.
   window.__sangamDictState = s;
-  window.__sangamDictComposer = !dictCallback
-    && (!dictTarget || dictTarget === document.getElementById('messageInput'));
+  // Refine A: every composer (main + workspace tabs) has a mic;
+  // the target decides whose Send waits and where words land.
+  window.__sangamDictTarget = dictTarget;
+  window.__sangamDictComposer = !dictCallback && (!dictTarget
+    || dictTarget.id === 'messageInput'
+    || dictTarget.dataset?.chatField === 'messageInput');
   document.dispatchEvent(new CustomEvent('sangam:dict-state', { detail: { state: s } }));
-  const micBtn = document.getElementById('micBtn');
-  micBtn?.classList.toggle('recording', s === 'recording');
   // P51B5-A: the mic announced "Dictate message" while already
   // recording — a screen-reader user could not tell it was live
   // or that tapping again stops and keeps the words.
-  if (micBtn) {
+  for (const micBtn of document.querySelectorAll(
+      '#micBtn, [data-chat-field="micBtn"]')) {
+    micBtn.classList.toggle('recording', s === 'recording');
     micBtn.setAttribute('aria-pressed', String(s === 'recording'));
     micBtn.setAttribute('aria-label', s === 'recording'
       ? 'Stop dictation and keep the words'
@@ -570,19 +575,22 @@ function setDictState(s) {
     // P51B113-C: the tooltip kept teaching "Dictate" while live.
     micBtn.title = s === 'recording' ? 'Stop dictation and keep the words'
       : s === 'transcribing' ? 'Transcribing your dictation' : MIC_TITLE;
+    const icon = micBtn.querySelector('i');
+    icon?.classList.toggle('fa-microphone', s !== 'recording');
+    icon?.classList.toggle('fa-circle', s === 'recording');
   }
-  const icon = micBtn?.querySelector('i');
-  if (icon) {
-    icon.classList.toggle('fa-microphone', s !== 'recording');
-    icon.classList.toggle('fa-circle', s === 'recording');
-  }
+  // Timer/caption live in the main composer only; showing them
+  // there during a workspace dictation named the wrong box.
+  const mainDictation = !dictTarget
+    || dictTarget === document.getElementById('messageInput');
   const timerEl = document.getElementById('dictTimer');
   if (timerEl) {
-    timerEl.classList.toggle('hidden', s !== 'recording');
+    timerEl.classList.toggle('hidden',
+      s !== 'recording' || !mainDictation);
     // P51B109-C: a new take briefly showed the last take's time.
     if (s === 'recording') timerEl.textContent = '0s';
   }
-  setDictCaption(s === 'recording'
+  setDictCaption(!mainDictation ? '' : s === 'recording'
     ? 'Listening… speak now. Tap the microphone again to keep your words.'
     : s === 'transcribing' ? 'Writing your words…' : '');
 }
@@ -1249,7 +1257,10 @@ async function sendForTranscription(retryBlob = null) {
   }
   lastBlob = blob; // keep for retry
   setDictState('transcribing');
-  const input = document.getElementById('messageInput');
+  // Refine A: placeholder in the dictating composer, not main.
+  const input = (dictTarget?.tagName === 'TEXTAREA' ? dictTarget : null)
+    || document.getElementById('messageInput');
+  transcribingInput = input;
   const prevPlaceholder = input ? input.placeholder : '';
   transcribingPlaceholder = prevPlaceholder;
   if (input) input.placeholder = 'Transcribing…';
@@ -1335,7 +1346,8 @@ export function stopAllVoice() {
   // request returned, so the next tap did nothing and a restarted
   // voice session captioned 'Listening…' while deaf.
   if (dictState === 'transcribing') {
-    const input = document.getElementById('messageInput');
+    const input = transcribingInput
+      || document.getElementById('messageInput');
     if (input && input.placeholder === 'Transcribing…') {
       input.placeholder = transcribingPlaceholder;
     }
@@ -1369,18 +1381,27 @@ function recordDictationStats(text, seconds) {
   } catch { /* counters are best-effort, on-device only */ }
 }
 
-export function wirePushToTalk(micBtn) {
+export function wirePushToTalk(micBtn, target = null) {
   if (!micBtn || micBtn.dataset.pttWired) return;
   micBtn.dataset.pttWired = '1';
   micBtn.title = MIC_TITLE;
   let holdTimer = null;
   let pushToTalk = false;
   let suppressClickAt = 0; // FIX4-CHAT-VOICE: timestamp, not a latch
+  // Refine A: a workspace mic dictates into its own composer;
+  // only a fresh start retargets, a stop tap never does.
+  const start = () => {
+    if (dictState === 'idle' && !dictStarting) {
+      dictTarget = target;
+      dictCallback = null;
+    }
+    void toggleRecording();
+  };
   micBtn.addEventListener('pointerdown', (e) => {
     if (e.button !== undefined && e.button !== 0) return;
     holdTimer = window.setTimeout(() => {
       pushToTalk = true;
-      if (dictState === 'idle') void toggleRecording();
+      if (dictState === 'idle') start();
     }, 350);
   });
   const release = () => {
@@ -1406,6 +1427,6 @@ export function wirePushToTalk(micBtn) {
       e.preventDefault();
       return;
     }
-    void toggleRecording();
+    start();
   });
 }

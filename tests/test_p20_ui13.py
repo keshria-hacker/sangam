@@ -60,7 +60,7 @@ def test_warning_toast_is_a_warning():
     css = _read("css/style.css")
     assert ".toast.warning{border-color:color-mix(in srgb, var(--warning)" in css
     assert ".toast.warning .toast-icon{color:var(--warning); background:var(--warning-soft);}" in css
-    assert ".toast.warning .toast-bar{background:var(--warning);}" in css
+    assert "toast-bar" not in css  # refine B: no countdown line
 
 
 def test_blocked_windows_and_install_prompt_say_so():

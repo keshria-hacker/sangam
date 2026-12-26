@@ -86,7 +86,6 @@ export function showToast({ type = 'info', title = '', message = '', duration, a
     </div>
     ${hasAction ? `<button class="toast-action" type="button">${escapeHtml(action.label.trim())}</button>` : ''}
     <button class="toast-close" type="button" title="Dismiss notification" aria-label="Dismiss notification"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
-    <div class="toast-bar"></div>
   `);
 
   // FIX3-SCREENS-SMOOTH: dismissing a focused toast dropped keyboard
@@ -115,8 +114,6 @@ export function showToast({ type = 'info', title = '', message = '', duration, a
   const remove = () => {
     removeClass(toast, 'visible');
     addClass(toast, 'leaving');
-    const bar = toast.querySelector('.toast-bar');
-    if (bar) bar.style.animationPlayState = 'paused';
     setTimeout(() => {
       const hadFocus = toast.contains(document.activeElement);
       toast.remove();
@@ -128,14 +125,7 @@ export function showToast({ type = 'info', title = '', message = '', duration, a
     }, 180);
   };
 
-  // Animate progress bar
-  requestAnimationFrame(() => {
-    const bar = toast.querySelector('.toast-bar');
-    if (bar) {
-      bar.style.animation = `toastShrink ${duration}ms linear forwards`;
-    }
-    addClass(toast, 'visible');
-  });
+  requestAnimationFrame(() => addClass(toast, 'visible'));
 
   // Click to dismiss
   toast.querySelector('.toast-close').addEventListener('click', remove);
@@ -148,27 +138,27 @@ export function showToast({ type = 'info', title = '', message = '', duration, a
     });
   }
   // Store the dismiss timer on the element so dedup resets can re-arm it.
+  // No countdown line (owner refine 2026-12-26): the time left is
+  // tracked here so hover/focus pause still resumes honestly.
+  toast._remaining = duration;
+  toast._startedAt = Date.now();
   toast._dismissTimer = setTimeout(remove, duration);
   // P18-UI11: a long error must not vanish while it is being read.
   // Hovering or focusing the toast pauses dismissal; leaving re-arms
   // a short grace period instead of the full duration.
   const pause = () => {
+    if (toast._paused) return;
+    toast._paused = true;
     clearTimeout(toast._dismissTimer);
-    const bar = toast.querySelector('.toast-bar');
-    if (bar) bar.style.animationPlayState = 'paused';
+    toast._remaining = Math.max(600,
+      toast._remaining - (Date.now() - toast._startedAt));
   };
   const resume = () => {
+    if (!toast._paused) return;
+    toast._paused = false;
     clearTimeout(toast._dismissTimer);
-    const bar = toast.querySelector('.toast-bar');
-    // Unpause the progress line and dismiss when it runs out —
-    // it used to stay frozen while the toast vanished under it.
-    let remaining = 2500;
-    const anim = bar?.getAnimations?.()[0];
-    if (anim && Number.isFinite(anim.currentTime)) {
-      remaining = Math.max(600, duration - anim.currentTime);
-    }
-    if (bar) bar.style.animationPlayState = 'running';
-    toast._dismissTimer = setTimeout(remove, remaining);
+    toast._startedAt = Date.now();
+    toast._dismissTimer = setTimeout(remove, toast._remaining);
   };
   toast.addEventListener('mouseenter', pause);
   toast.addEventListener('mouseleave', resume);
@@ -183,15 +173,11 @@ export function showToast({ type = 'info', title = '', message = '', duration, a
  * Reset timer on existing toast (for deduplication).
  */
 function resetToastTimer(toast, duration) {
-  // Clear the original dismiss timer — otherwise the toast vanishes early
-  // while the progress bar refills.
+  // Clear the original dismiss timer — otherwise the toast vanishes
+  // early instead of getting its full new reading time.
   if (toast._dismissTimer) clearTimeout(toast._dismissTimer);
-  const bar = toast.querySelector('.toast-bar');
-  if (bar) {
-    bar.style.animation = 'none';
-    bar.offsetHeight; // force reflow
-    bar.style.animation = `toastShrink ${duration}ms linear forwards`;
-  }
+  toast._remaining = duration;
+  toast._startedAt = Date.now();
   // Re-arm dismissal for the full duration. Reuse the same remove path:
   // dispatch through the close button so animation + map cleanup run.
   toast._dismissTimer = setTimeout(() => {

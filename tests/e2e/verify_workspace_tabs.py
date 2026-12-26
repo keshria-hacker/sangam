@@ -2678,7 +2678,7 @@ def verify_ref9_empty_states(page, url):
 def verify_ref9_one_confirmation(page, url):
     # REF-9 (D-REF-20): the styled overlay is the ONLY delete
     # confirmation — no native dialog fires on any delete path, and the
-    # wording family ("permanently removed") is the same everywhere.
+    # wording family is plain everywhere; undoable deletes say so.
     # Non-vacuous: on the pre-REF-9 baseline the overlay never appears
     # and native dialogs fire, so every expect below fails there.
     dialogs = []
@@ -2718,10 +2718,10 @@ def verify_ref9_one_confirmation(page, url):
         expect(body.locator('[data-worksection="artifacts"]')).to_have_attribute('aria-selected', 'true', timeout=10000)
         page.wait_for_timeout(600)
         page.get_by_role('button', name='Delete artifact REF-9 probe document').click()
-        dismiss_overlay(['REF-9 probe document', 'permanently removed'])
+        dismiss_overlay(['REF-9 probe document', 'You can undo this'])
         assert page.evaluate('ref9Calls.filter(c => c.method === "DELETE").length') == 0
         page.get_by_role('button', name='Delete artifact REF-9 probe document').click()
-        confirm_overlay(['REF-9 probe document', 'permanently removed'], 'Delete')
+        confirm_overlay(['REF-9 probe document', 'You can undo this'], 'Delete')
         page.wait_for_function('ref9Calls.some(c => c.method === "DELETE" && c.path.includes("/artifacts/art-doc"))')
         page.get_by_role('spinbutton', name='Days before old saved outputs are deleted').fill('30')
         page.get_by_role('button', name='Delete old saved outputs').click()
@@ -2738,7 +2738,7 @@ def verify_ref9_one_confirmation(page, url):
         expect(body.get_by_role('tab', name='Workflows')).to_have_attribute('aria-selected', 'true', timeout=10000)
         page.wait_for_timeout(600)
         page.get_by_role('button', name='Delete workflow').first.click()
-        dismiss_overlay(['This workflow and its runs', 'permanently removed'])
+        dismiss_overlay(['You can undo this', 'runs will be permanently removed'])
         assert page.evaluate('ref9Calls.filter(c => c.method === "DELETE" && c.path.includes("/workflows/")).length') == 0
         assert dialogs == [], f'native dialogs fired: {dialogs}'
         print('PASS: REF-9 one confirmation — artifact, prune, agent and workflow deletes all use the styled overlay, no native dialog')
@@ -5742,8 +5742,8 @@ def verify_service_settings_actions(page, url):
     print('PASS: Connected services offer keyboard retry, track individual disconnects, and keep late redirects in their own view')
 
     gateway = page.locator('#gateway-test')
-    endpoint = gateway.get_by_role('textbox', name='Smart gateway server address')
-    key = gateway.get_by_label('Smart gateway API key')
+    endpoint = gateway.get_by_role('textbox', name='Smart gateway server address (needed)')
+    key = gateway.get_by_label('Smart gateway access key (needed)')
     endpoint.fill('https://example.test/v1')
     key.fill('first-fixture-key')
     gateway.get_by_role('button', name='Save smart gateway settings', exact=True).click()
@@ -8448,6 +8448,18 @@ def verify_chat_tool_selection(page, url):
     bar = workspace.get_by_role('checkbox', name='Bar chart')
     expect(bar).to_be_checked()
     expect(workspace.get_by_role('checkbox', name='Search web for next reply')).not_to_be_checked()
+    # Refine A: the workspace composer has its mic beside Send,
+    # visible and wired like the main composer (it had none).
+    mic = workspace.get_by_role('button', name='Dictate message')
+    expect(mic).to_be_visible()
+    page.wait_for_function(
+        "document.querySelector('#extraChat [data-chat-field=\"micBtn\"]')"
+        "?.dataset.pttWired === '1'")
+    mic_box = mic.bounding_box()
+    send_box = workspace.get_by_role(
+        'button', name='Send message').bounding_box()
+    assert mic_box['x'] + mic_box['width'] <= send_box['x'] + 1, (
+        mic_box, send_box)
     expect(workspace.get_by_role('textbox', name='Message Sangam')).to_have_value('Recovered Research draft')
     skip = workspace.get_by_role('checkbox', name='Skip model tools for next reply')
     skip.check()

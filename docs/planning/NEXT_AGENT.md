@@ -47,13 +47,16 @@ decisions/approvals (plain, one-tap), never technical choices.
 
 ## Branches
 
-- `development-one` — **working branch**; all new work starts
-  and lands here. Gate R5 records merged as lanes 31–38
-  (2026-12-25) from candidate `2302fc8a8`, then the R5
-  close-out docs commit (see CURRENT_STATE / git log for
-  the exact HEAD).
-- `development` (local only) — full history with a tree
-  exactly equal to `development-one`. After
+- `development` — **owner-facing branch** (only name in
+  owner docs). Owner pushed it himself 2026-12-26
+  (`769446cbb`, 4,277 commits); Copilot `1c8d91587` (PR #25)
+  reconciled locally; local `development` 4,311 commits,
+  synced tree-equal to the refine A–H merge seam
+  (previous tip `c3eefbe65`). He is not merging PR #25.
+- `development-one` — **internal working branch**; all new
+  work starts and lands here. 4,309 commits at the
+  refine A–H merge seam, incl. 2026-12-26 defect lanes
+  A/B/C and refine lanes A–H. After
   every `development-one` merge, append one commit via
   `git commit-tree <new development-one tree> -p <previous development> -p <new development-one>`,
   verify tree equality, fast-forward the ref. Never rewrite,
@@ -65,7 +68,8 @@ No push and no ZIP without a fresh explicit owner instruction.
 
 - After the work/gate — not now — the owner wants (2026-12-24
   00:38 IST) a full-history ZIP of `development` including
-  `.git` (all 4,160+ commits) so he can push it himself.
+  `.git` (4,311 commits on local `development`) so he can
+  push it himself; he already did once 2026-12-26.
   Do not make or send it until he says so.
 
 ## State in one paragraph
@@ -85,18 +89,17 @@ legs untested). PRE-OWNER-GATE R2/R3/R4 did not pass, and R5 on
 partial, §7 PowerShell execution owed,
 usability/cosmetic/e2e gaps open, §11 not run; §4–§6/§10
 PASS on Linux, §8 reconciled 14,383/14,269/1 named TTFT
-flake/113, never a single green run). Merging R5 records
-(lanes 31–38) restarts the gate: R6 from §1 on the exact
-merged HEAD, R5 as history only. Never claim
+flake/113, never a single green run). R6 then closed NOT
+PASSED (local pass, Windows owed; Exact next step 1).
+Never claim
 perfect/zero defects; the owner's Windows and phone
 retest is the real proof.
 
 ## Exact next step
 
-0. Defect lane C on branch `defect-c-account` (from
-   `5f7e3dcf9`, local only): delete account + colour-vision
-   mode done and verified; see CHANGELOG top entry.
-   Not merged, not pushed.
+0. Defect lanes A/B/C + refine lanes A–H merged
+   2026-12-26 (4,309 working-branch commits). Local only,
+   not pushed; `development` synced tree-equal (4,311).
 1. Gate R6 on `d25def2c1` closed **NOT PASSED**
    (2026-12-25, `packet0/PREOWNER_GATE_R6_CLOSEOUT.md`):
    LOCAL PASS §1/§2 (secret 0/2,877), §4–§6 frozen PASS
@@ -138,8 +141,8 @@ identity, no redesign, no AI slop.
   ```
 
 - Frozen first-open + main journeys before any ZIP/ready
-  claim. First-load budget 455,000 B gz (454,502 measured
-  merge lane 27).
+  claim. First-load budget 455,000 B gz (454,959 after
+  refine A–H merge seam, 41 B headroom).
 - Preserve existing work: no destructive resets, force
   pushes, or rebases. Never stage `.venv-linux/`, `.env`,
   databases, or `SangamData/`.

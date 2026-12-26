@@ -69,7 +69,7 @@ def test_popover_descriptions_two_line_rhythm():
 
 
 def test_model_menu_holds_height_while_searching():
-    assert ".model-list{min-height:min(300px,40dvh);}" in STYLE
+    assert ".model-list{min-height:0;}" in STYLE  # refine E: menu holds height, list flexes
     assert ".model-dropdown-search .search-clear{min-width:32px;" \
         "min-height:32px;" in STYLE
     assert ".model-provider-filters button{min-height:32px;}" in STYLE

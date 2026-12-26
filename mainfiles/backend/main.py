@@ -985,10 +985,10 @@ def create_app() -> FastAPI:
 
                 if (_os.environ.get("SANGAM_LAZY_PRELOAD") != "0"
                         and _os.environ.get("TEST_MODE") != "1"):
-                    from .lazy_routes import ensure_all, lazy_enabled
+                    from .lazy_routes import lazy_enabled, preload_all
 
                     if lazy_enabled():
-                        ensure_all()
+                        preload_all()
                         _warm_included_routers(app)
                         logger.debug("Lazy route modules preloaded")
             except Exception as exc:  # noqa: BLE001
