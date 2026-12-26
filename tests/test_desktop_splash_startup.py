@@ -316,3 +316,12 @@ def test_shell_shows_splash_before_resolving_launch():
     # --sangam-backend/sandbox child modes re-invoking the exe.
     spec = (_ROOT / "desktop/Sangam.spec").read_text(encoding="utf-8")
     assert "Splash(" not in spec
+
+
+def test_focus_file_stays_inside_state_dir(tmp_path):
+    """PoC gate seam: focus files resolve inside the state folder;
+    an escaping name is refused, never written elsewhere."""
+    inside = startup._focus_file(tmp_path, startup.FOCUS_REQUEST_NAME)
+    assert inside is not None and inside.parent == tmp_path.resolve()
+    assert startup._focus_file(tmp_path, "../escape.json") is None
+    assert startup._focus_file(tmp_path, "sub/dir.json") is None

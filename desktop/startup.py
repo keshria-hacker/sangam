@@ -323,6 +323,19 @@ FOCUS_ACK_TIMEOUT_SECONDS = 2.5
 _FOCUS_STALE_SECONDS = 30.0
 
 
+def _focus_file(state_dir: Path, name: str) -> Path | None:
+    """Focus file inside the state folder, or None if it would
+    escape it. The names are fixed constants, but resolve and
+    check containment anyway so a symlinked state folder or a
+    future caller can never turn this into a write elsewhere."""
+    try:
+        base = Path(state_dir).resolve()
+        target = (base / name).resolve()
+    except Exception:
+        return None
+    return target if target.parent == base else None
+
+
 def _write_json_atomic(path: Path, payload: dict) -> bool:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -350,7 +363,8 @@ def request_focus(state_dir: Path, *, now: float | None = None,
     token = secrets.token_hex(8)
     payload = {"token": token, "pid": os.getpid() if pid is None else pid,
                "at": time.time() if now is None else now}
-    if _write_json_atomic(Path(state_dir) / FOCUS_REQUEST_NAME, payload):
+    request_path = _focus_file(state_dir, FOCUS_REQUEST_NAME)
+    if request_path is not None and _write_json_atomic(request_path, payload):
         return token
     return None
 
@@ -362,10 +376,10 @@ def wait_for_focus_ack(state_dir: Path, token: str,
     """True when the running shell acked this exact request."""
     if not token:
         return False
-    ack_path = Path(state_dir) / FOCUS_ACK_NAME
+    ack_path = _focus_file(state_dir, FOCUS_ACK_NAME)
     deadline = clock() + max(0.0, timeout_s)
     while True:
-        ack = _read_json(ack_path)
+        ack = _read_json(ack_path) if ack_path is not None else None
         if ack is not None and ack.get("token") == token:
             return True
         if clock() >= deadline:
@@ -387,7 +401,8 @@ class FocusWatcher:
 
     def poll_once(self, *, now: float | None = None) -> bool:  # noqa: PLR0911
         """True when a fresh request was honoured and acked."""
-        request = _read_json(self._dir / FOCUS_REQUEST_NAME)
+        request_path = _focus_file(self._dir, FOCUS_REQUEST_NAME)
+        request = _read_json(request_path) if request_path else None
         if request is None:
             return False
         token = request.get("token")
@@ -408,6 +423,9 @@ class FocusWatcher:
             self._show()
         except Exception:
             return False  # no ack: the clicker falls back honestly
+        ack_path = _focus_file(self._dir, FOCUS_ACK_NAME)
+        if ack_path is None:
+            return False
         return _write_json_atomic(
-            self._dir / FOCUS_ACK_NAME,
+            ack_path,
             {"token": token, "at": time.time() if now is None else now})
