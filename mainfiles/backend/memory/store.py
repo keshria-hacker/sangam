@@ -350,30 +350,59 @@ async def list_memories(
         terms = split_search(text_query) if text_query else []
         document = ({"where_document": {"$regex": "(?i)" + re.escape(
             max(terms, key=len))}} if terms else {})
-        fetch = 200 if len(terms) > 1 else min(max(1, limit), 200)
-        result = col.get(
-            where=where,
-            limit=fetch,
-            include=["documents", "metadatas"],
-            **document,
-        )
-        records = _memory_records(result)
-        if len(terms) > 1:
-            lowered = [t.casefold() for t in terms]
-            records = [r for r in records
-                       if all(t in r.content.casefold() for t in lowered)]
-        # P8-MEM-1: scope/status are post-filters — legacy rows have
-        # no such metadata, so a Chroma `where` would drop them.
-        if scope is not None:
-            records = [r for r in records if r.scope == clean_scope(scope)]
-        if project_id is not None:
-            records = [r for r in records if r.project_id == project_id]
-        if status is not None:
-            records = [r for r in records if r.status == clean_status(status)]
+        # RK-A: the pool was silently capped at 200 whatever the
+        # caller asked for (knowledge search asks 500 when a
+        # graph link filter follows), and the post-filters below
+        # (extra search words, scope/project/status) shrank that
+        # capped pool further — matches past the first 200 simply
+        # never appeared. Page through the store in batches until
+        # the asked-for count is really filled or the pool runs
+        # out, with a generous scan bound so a starving filter
+        # cannot walk a huge store forever.
+        want = min(max(1, limit), 1000)
+        batch_size = 200
+        scan_cap = 5000
+        records: list[MemoryRecord] = []
+        offset = 0
+        scanned = 0
+        lowered = [t.casefold() for t in terms]
+        while len(records) < want and scanned < scan_cap:
+            kwargs: dict = {
+                "where": where,
+                "limit": batch_size,
+                "include": ["documents", "metadatas"],
+                **document,
+            }
+            if offset:
+                kwargs["offset"] = offset
+            result = col.get(**kwargs)
+            ids = result.get("ids") or []
+            if not ids:
+                break
+            scanned += len(ids)
+            offset += len(ids)
+            batch = _memory_records(result)
+            if len(terms) > 1:
+                batch = [r for r in batch
+                         if all(t in r.content.casefold()
+                                for t in lowered)]
+            # P8-MEM-1: scope/status are post-filters — legacy rows
+            # have no such metadata, so a Chroma `where` would
+            # drop them.
+            if scope is not None:
+                batch = [r for r in batch
+                         if r.scope == clean_scope(scope)]
+            if project_id is not None:
+                batch = [r for r in batch
+                         if r.project_id == project_id]
+            if status is not None:
+                batch = [r for r in batch
+                         if r.status == clean_status(status)]
+            records.extend(batch)
+            if len(ids) < batch_size:
+                break
         records.sort(key=lambda r: r.last_accessed, reverse=True)
-        if len(terms) > 1:
-            records = records[:max(1, limit)]
-        return records
+        return records[:want]
     except Exception as exc:  # noqa: BLE001
         logger.warning("list_memories failed: %s", exc)
         if strict:

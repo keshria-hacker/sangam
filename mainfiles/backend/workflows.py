@@ -213,6 +213,52 @@ def validate_workflow_trigger(trigger: Any) -> str | None:
     return validate_automation(value, "agent")
 
 
+def workflow_timezone(definition: Any) -> str | None:
+    """The workflow's schedule timezone, or None for world time.
+
+    RK-A: a daily workflow could only start at 9:00 world time
+    (UTC) — 2:30 in the afternoon in India — with no way to say
+    "9:00 my time", while automations already carry a timezone.
+    The choice lives in ``definition.settings.timezone`` (an IANA
+    name like ``Asia/Kolkata``); empty/absent keeps the old world
+    time (UTC) behaviour, labelled as such. A stored name Sangam
+    does not know raises plainly instead of silently falling
+    back to UTC and starting at the wrong hour.
+    """
+    settings_block = definition.get("settings") \
+        if isinstance(definition, dict) else None
+    name = settings_block.get("timezone") \
+        if isinstance(settings_block, dict) else None
+    if name is None or (isinstance(name, str) and not name.strip()):
+        return None
+    from .automations import automation_zone
+
+    if not isinstance(name, str) or automation_zone(name) is None:
+        raise WorkflowError(
+            "That timezone is not one Sangam knows, so this "
+            "workflow would start at the wrong time. Choose a "
+            "timezone like Asia/Kolkata (India time), or leave "
+            "it empty for world time (UTC).")
+    return name.strip()
+
+
+def workflow_next_run(trigger: Any, definition: Any,
+                      now: datetime | None = None) -> datetime | None:
+    """Next scheduled start (UTC instant), honouring the timezone.
+
+    Manual/event triggers have no scheduled start. An invalid
+    stored timezone raises via ``workflow_timezone`` — never a
+    silent UTC schedule.
+    """
+    if not isinstance(trigger, str) or trigger == "manual" \
+            or trigger.startswith("event:"):
+        return None
+    from .automations import parse_schedule
+
+    return parse_schedule(
+        trigger, now, tz_name=workflow_timezone(definition))
+
+
 class HumanInputNeeded(Exception):
     """Raised by a human_input node with no submitted value.
 
@@ -421,6 +467,9 @@ def validate_definition(definition: dict) -> list[str]:
                                 or not 1 <= cap <= 10_000):
             raise WorkflowError(
                 "The daily run limit must be a whole number from 1 to 10,000.")
+        # RK-A: refuse an unknown schedule timezone at save time
+        # in plain words, never silently schedule in UTC.
+        workflow_timezone(definition)
     edges = definition.get("edges", [])
     if not isinstance(edges, list):
         raise WorkflowError("The connections between steps could not be read. Open the workflow and save it again.")
@@ -5589,8 +5638,7 @@ async def run_due_workflows_once(db: Any,
     """
     from sqlalchemy import select
 
-    from .automations import (missed_runs_note, missed_schedule_slots,
-                              parse_schedule)
+    from .automations import missed_runs_note, missed_schedule_slots
     from .models import Workflow
 
     now = now or datetime.now(UTC)
@@ -5606,7 +5654,38 @@ async def run_due_workflows_once(db: Any,
     results: list[dict] = []
     for wf in rows:
         due_at = wf.next_run
-        missed = missed_schedule_slots(wf.trigger, due_at, now)
+        # RK-A: the schedule timezone lives in the definition; an
+        # unknown stored timezone must not silently become UTC.
+        # The due run does not start, the person is told plainly,
+        # and no next start is armed until they fix it and save.
+        try:
+            tz_name = workflow_timezone(
+                loads_or(wf.definition_json, {}))
+        except WorkflowError as exc:
+            try:
+                from .notifications import (
+                    dedup_key_for_workflow_slot, record_notification)
+
+                await record_notification(
+                    db, user_id=wf.user_id,
+                    dedup_key=dedup_key_for_workflow_slot(
+                        wf.id, due_at),
+                    kind="workflow_failed",
+                    title=f"Workflow {wf.name} did not start",
+                    body=(f"{exc} It did not run, and no next "
+                          "start is set until the timezone is "
+                          "fixed and saved."),
+                    source_type="workflow", source_id=wf.id)
+            except Exception:  # noqa: BLE001 — tick never dies
+                pass
+            wf.next_run = None
+            await db.commit()
+            results.append({"workflow_id": wf.id, "name": wf.name,
+                            "ok": False, "run_id": None,
+                            "missed_runs": 0})
+            continue
+        missed = missed_schedule_slots(
+            wf.trigger, due_at, now, tz_name=tz_name)
         run_id = None
         ok = True
         try:
@@ -5681,7 +5760,8 @@ async def run_due_workflows_once(db: Any,
                         source_type="workflow", source_id=wf.id)
             except Exception:  # noqa: BLE001 — the tick never dies
                 pass
-        wf.next_run = parse_schedule(wf.trigger, now)
+        wf.next_run = workflow_next_run(
+            wf.trigger, loads_or(wf.definition_json, {}), now)
         await db.commit()
         results.append({"workflow_id": wf.id, "name": wf.name,
                         "ok": ok, "run_id": run_id,

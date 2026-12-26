@@ -1,5 +1,26 @@
 # Sangam changelog
 
+- Round K lane A residuals backend (2026-12-27, local lane
+  branch `roundk-a` only; no merge/push/ZIP): project list/
+  search and notebook note search now find non-ASCII case
+  variants (café finds CAFÉ, CAFÉ finds "Café …"), and project
+  search results plus knowledge note results show the matched
+  snippet explaining a body-only match. A daily workflow can
+  start at 9:00 India time (IST) as well as 9:00 world time
+  (UTC) — the timezone is a validated workflow setting, shown
+  in the list/canvas, and an unknown stored timezone refuses
+  plainly instead of silently starting in UTC. The memory
+  list pool no longer silently caps at 200: it pages until
+  the asked-for count (up to 1,000) is really filled, so
+  search/scope post-filters cannot starve it. Document
+  search snippets for big texts locate the match in Python
+  over size-bounded fetches instead of SQLite lower() over
+  each megabyte (seeded 20 x 1.1 MB documents, needle at the
+  end: knowledge document search ~0.32-0.50 s before,
+  ~0.10-0.20 s after on the throttled VM; the remaining time
+  is the full-text scan itself, faster search stays the
+  opt-in Settings toggle). First-load unchanged (lazy
+  modules only), within the 455,000 B gz budget.
 - Round J lane A restore/import quarantine residual
   (2026-12-27, local lane branch `rj-a` only; no
   merge/push/ZIP): a restored/copied database revived

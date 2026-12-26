@@ -98,7 +98,7 @@ from backend.single_call_once import (
     model_is_local_or_free,
     run_create_once,
 )
-from .common import router, visible_chat_scope
+from .common import router, text_matches_any, visible_chat_scope
 
 __all__ = [
     "create_notebook", "list_notebooks", "get_notebook", "update_notebook",
@@ -1596,10 +1596,10 @@ async def list_notebook_notes(
                NotebookNote.source_message_id,
                NotebookNote.created_at)
         .where(NotebookNote.notebook_id == notebook.id,
-               *([or_(NotebookNote.title.icontains(
-                        needle, autoescape=True),
-                      NotebookNote.content.icontains(
-                        needle, autoescape=True))]
+               # RK-A: variant-OR (café must find CAFÉ).
+               *([text_matches_any(
+                        needle, (NotebookNote.title,
+                                 NotebookNote.content))]
                  if needle else []))
         .order_by(NotebookNote.created_at, NotebookNote.id)
     )).all()
@@ -1702,9 +1702,8 @@ async def list_all_notes(
     if q and q.strip():
         from sqlalchemy import or_
         needle = q.strip()
-        stmt = stmt.where(or_(
-            NotebookNote.title.icontains(needle, autoescape=True),
-            NotebookNote.content.icontains(needle, autoescape=True)))
+        stmt = stmt.where(text_matches_any(
+            needle, (NotebookNote.title, NotebookNote.content)))
     total = (await db.execute(
         stmt.with_only_columns(func.count()))).scalar() or 0
     rows = (await db.execute(stmt.order_by(

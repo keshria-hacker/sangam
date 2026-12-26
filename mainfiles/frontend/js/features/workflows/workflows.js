@@ -682,7 +682,7 @@ async function loadWorkflows(bodyEl) {
       ? `<p class="settings-hint">Showing the first ${shownItems.length} of ${items.length} workflows.</p>` : '')
       + shownItems.map((w) => `
       <div class="kn-mem wf-list-row" data-id="${escapeHtml(w.id)}" data-enabled="${w.enabled ? '1' : '0'}" role="group" aria-label="${escapeHtml(w.name)}">
-        <span class="kn-mem-content wf-row-title"><strong>${escapeHtml(w.name)}</strong> <span class="settings-hint">· starts ${escapeHtml(triggerLabel(w.trigger))} · ${w.enabled ? (w.scheduler_enabled === false && w.trigger !== 'manual' ? 'on, but scheduled runs are off in this Sangam — it will not run by itself' : 'on') : 'off'}</span></span>
+        <span class="kn-mem-content wf-row-title"><strong>${escapeHtml(w.name)}</strong> <span class="settings-hint">· starts ${escapeHtml(triggerLabel(w.trigger, w.timezone))} · ${w.enabled ? (w.scheduler_enabled === false && w.trigger !== 'manual' ? 'on, but scheduled runs are off in this Sangam — it will not run by itself' : 'on') : 'off'}</span></span>
         <label class="switch wf-toggle" title="${w.enabled ? 'Switch off' : 'Switch on'}">
           <input type="checkbox" class="wf-enabled-toggle"${w.enabled ? ' checked' : ''} aria-label="Workflow ${escapeHtml(w.name)} on">
           <span class="settings-hint">${w.enabled ? 'On' : 'Off'}</span>
@@ -924,7 +924,7 @@ function syncRunDrafts(state) {
 
 // H4: rows said "starts manual" / "starts daily@09:00" /
 // "starts event:email" — say it the way the canvas picker does.
-function triggerLabel(trigger) {
+function triggerLabel(trigger, timezone) {
   const known = {
     manual: 'when you run it', hourly: 'every hour',
     'event:email': 'when new email arrives',
@@ -936,7 +936,11 @@ function triggerLabel(trigger) {
   const day = /^(daily|weekdays|weekends)(?:@(\d{2}:\d{2}))?$/.exec(trigger || '');
   if (day) {
     const base = day[1] === 'daily' ? 'every day' : day[1];
-    return day[2] ? `${base} at ${day[2]} world time (UTC)` : base;
+    if (!day[2]) return base;
+    // RK-A: say the real timezone — India time is not world time.
+    const zone = timezone === 'Asia/Kolkata' ? 'India time (IST)'
+      : timezone ? `${timezone} time` : 'world time (UTC)';
+    return `${base} at ${day[2]} ${zone}`;
   }
   return trigger ? `on your schedule code (${trigger})` : 'when you run it';
 }
@@ -1671,6 +1675,10 @@ async function openCanvas(bodyEl, workflowId) {
     // AI + grouping as secondary rows below, playground last. On
     // narrow screens the work column comes first, palette after it,
     // so the canvas is never buried under the step list.
+    // RK-A: daily 9:00 can mean India time; the timezone lives
+    // in the definition settings, the trigger stays daily@09:00.
+    const startsValue = wf.trigger === 'daily@09:00' && def.settings?.timezone
+      ? `daily@09:00@${def.settings.timezone}` : (wf.trigger || 'manual');
     box.innerHTML = `
       <div class="wf-canvas-head">
         <div class="wf-canvas-title">
@@ -1679,10 +1687,10 @@ async function openCanvas(bodyEl, workflowId) {
         </div>
         <div class="wf-canvas-starts">
           <label>Starts <select id="wfCanvasTrigger" class="provider-key-input" aria-label="How this automation starts">
-            ${[['manual', 'When I run it'], ['daily@09:00', 'Every day at 9:00 world time (UTC)'], ['hourly', 'Every hour'], ['event:email', 'When new email arrives'], ['event:calendar', "When today's calendar changes"], ['event:file', 'When a file changes'], ['event:chat', 'When I send a chat message']]
-              .map(([v, label]) => `<option value="${v}"${(wf.trigger || 'manual') === v ? ' selected' : ''}>${label}</option>`).join('')}
-            ${wf.trigger && !['manual', 'daily@09:00', 'hourly', 'event:email', 'event:calendar', 'event:file', 'event:chat'].includes(wf.trigger)
-              ? `<option value="${escapeHtml(wf.trigger)}" selected>${escapeHtml(wf.trigger)}</option>` : ''}
+            ${[['manual', 'When I run it'], ['daily@09:00', 'Every day at 9:00 world time (UTC)'], ['daily@09:00@Asia/Kolkata', 'Every day at 9:00 India time (IST)'], ['hourly', 'Every hour'], ['event:email', 'When new email arrives'], ['event:calendar', "When today's calendar changes"], ['event:file', 'When a file changes'], ['event:chat', 'When I send a chat message']]
+              .map(([v, label]) => `<option value="${v}"${startsValue === v ? ' selected' : ''}>${label}</option>`).join('')}
+            ${!['manual', 'daily@09:00', 'daily@09:00@Asia/Kolkata', 'hourly', 'event:email', 'event:calendar', 'event:file', 'event:chat'].includes(startsValue)
+              ? `<option value="${escapeHtml(startsValue)}" selected>${escapeHtml(triggerLabel(wf.trigger, def.settings?.timezone))}</option>` : ''}
           </select></label>
           <span class="settings-hint">Also starts from a form or a web link (webhook).</span>
         </div>
@@ -2375,7 +2383,12 @@ async function openCanvas(bodyEl, workflowId) {
     box.querySelector('#wfAiExplainBtn')?.addEventListener('click', () => aiAsk('explain'));
     box.querySelector('#wfAiDebugBtn')?.addEventListener('click', () => aiAsk('debug'));
     box.querySelector('#wfCanvasTrigger')?.addEventListener('change', (e) => {
-      wf.trigger = e.target.value;
+      const [trigger, timezone] = e.target.value.split(/@(?=[A-Za-z]+\/)/);
+      wf.trigger = trigger;
+      def.settings = { ...(def.settings || {}) };
+      if (timezone) def.settings.timezone = timezone;
+      else delete def.settings.timezone;
+      if (!Object.keys(def.settings).length) delete def.settings;
       syncDraft();
       showStatus('Start changed — Save to keep it.');
     });

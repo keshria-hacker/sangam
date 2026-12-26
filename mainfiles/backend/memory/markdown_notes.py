@@ -234,7 +234,8 @@ def search_memory_notes(query: str, limit: int, *, fuzzy: bool = False,
     from the strict full read.
     """
     from ..search_depth import (frontmatter_matches, fuzzy_matches,
-                                parse_frontmatter, split_search)
+                                match_snippet, parse_frontmatter,
+                                split_search)
 
     directory = notes_dir()
     if not directory.exists():
@@ -273,10 +274,17 @@ def search_memory_notes(query: str, limit: int, *, fuzzy: bool = False,
         fields.pop("owner", None)
         if not frontmatter_matches(fields, note_type=note_type, tag=tag):
             continue
+        # RK-A: note results carried no snippet, so a body-only
+        # match (e.g. CAFÉ deep in the note) showed a bare title
+        # while documents/chats/memories explained themselves.
+        snippet = match_snippet(body, split_search(query))
+        if snippet and snippet.strip("…") in (title or ""):
+            snippet = None
         notes.append({
             "type": "note", "id": path.name,
             "label": title or path.name,
             "score": score(title or "") if score else 0,
+            "snippet": snippet,
             "frontmatter": fields})
         if len(notes) >= limit:
             break

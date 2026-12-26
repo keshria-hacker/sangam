@@ -1581,31 +1581,24 @@ export async function renderProjectsWorkspace(body) {
       const response = await apiGet(`/projects/${encodeURIComponent(projectId)}/search?${params}`);
       const { chats, files, documents, notes, webpages, truncated } = await response.json();
       if (!isCurrent()) return;
-      for (const chat of chats) {
+      // RK-A: show the matched window under a body-only match,
+      // so the result explains itself (knowledge-search rule).
+      const addResult = (kind, label, open, snippet) => {
         const item = document.createElement('li');
-        item.append('Conversation · ', action(chat.title, () => openConversation(chat.id)));
+        item.append(`${kind} · `, action(label, open));
+        if (snippet) {
+          const line = document.createElement('span');
+          line.className = 'settings-hint';
+          line.textContent = ` — ${snippet}`;
+          item.append(line);
+        }
         searchList.append(item);
-      }
-      for (const file of files) {
-        const item = document.createElement('li');
-        item.append('File · ', action(file.filename, () => previewFile(file.id)));
-        searchList.append(item);
-      }
-      for (const artifact of documents) {
-        const item = document.createElement('li');
-        item.append('Document · ', action(artifact.title, () => openDocument(artifact.id)));
-        searchList.append(item);
-      }
-      for (const note of notes) {
-        const item = document.createElement('li');
-        item.append('Note · ', action(note.title, (event) => previewNote(note, event.currentTarget)));
-        searchList.append(item);
-      }
-      for (const page of webpages) {
-        const item = document.createElement('li');
-        item.append('Webpage · ', action(page.url, () => previewFile(page.file_id)));
-        searchList.append(item);
-      }
+      };
+      for (const chat of chats) addResult('Conversation', chat.title, () => openConversation(chat.id), chat.snippet);
+      for (const file of files) addResult('File', file.filename, () => previewFile(file.id), file.snippet);
+      for (const artifact of documents) addResult('Document', artifact.title, () => openDocument(artifact.id), artifact.snippet);
+      for (const note of notes) addResult('Note', note.title, (event) => previewNote(note, event.currentTarget), note.snippet);
+      for (const page of webpages) addResult('Webpage', page.url, () => previewFile(page.file_id), page.snippet);
       const count = chats.length + files.length + documents.length + notes.length + webpages.length;
       searchStatus.textContent = count
         ? `${count} ${count === 1 ? 'match' : 'matches'}${truncated ? ' shown. Refine your search for more.' : '.'}`
