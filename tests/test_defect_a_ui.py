@@ -52,7 +52,7 @@ def test_toast_entrance_bar_and_reduced_motion():
 
 def test_model_picker_chips_pinned_group_label_sticky():
     # Refine C: chips wrap in their pinned lane instead of hiding sideways.
-    assert ".model-provider-filters{display:flex;flex:none;flex-wrap:wrap;position:relative;z-index:2" in CSS
+    assert ".model-provider-filters{display:flex;flex:none;flex-wrap:wrap;position:relative;z-index:var(--z-raised-2)" in CSS
     assert ".model-group-label{position:sticky" in CSS
     assert ".model-list{flex:1 1 auto;min-height:0" in CSS
 
@@ -83,7 +83,7 @@ def test_tab_bar_slim_stable_plus_hidden_scrollbar():
     # + follows the last tab, drag spacer fills after it.
     assert ".tab-list{display:flex; align-items:flex-end; gap:var(--space-2); flex:0 1 auto" in CSS
     assert "scrollbar-width:none" in CSS
-    assert "max-width:220px; min-height:32px" in CSS
+    assert "max-width:200px; min-height:32px" in CSS
     assert "--sangam-titlebar-h:36px" in TITLEBAR
     assert "tabStrip.appendChild(spacer)" in TITLEBAR
 

@@ -1124,7 +1124,15 @@ export function renderThemeTokensSection(container) {
   // (the duplicate schema rows in Appearance/Chat/General are gone;
   // see FRIENDLY_EDITOR_ONLY_KEYS).
   const DESIGN_GROUPS = [
-    ['Mode', [['theme', 'Theme', [['light', 'Paper'], ['dark', 'Ink'], ['system', 'System'], ['contrast', 'High contrast'], ['oled', 'OLED']]]]],
+    ['Mode', [
+      ['theme', 'Theme', [['light', 'Paper'], ['dark', 'Ink'], ['system', 'System'], ['contrast', 'High contrast'], ['oled', 'OLED']]],
+      // PPT-C slide 15: colour-blind mode sits with Mode, where the
+      // owner looked for it in Appearance — not at the page bottom.
+      ['colourVision', 'Colour vision (colour-blind)', [['off', 'Off'],
+        ['deuteranopia', 'Red-green · deuteranopia'],
+        ['protanopia', 'Red-green · protanopia'],
+        ['tritanopia', 'Blue-yellow · tritanopia']]],
+    ]],
     ['Text', [
       ['fontFamily', 'Font', [['default', 'Sangam'], ['system', 'System'], ['serif', 'Serif']]],
       ['lineHeight', 'Line spacing', [['compact', 'Compact'], ['comfortable', 'Comfortable'], ['roomy', 'Roomy'], ['extra', 'Extra']]],
@@ -1190,12 +1198,6 @@ export function renderThemeTokensSection(container) {
     ['Motion & comfort', [
       ['reduceMotion', 'Reduce motion', [[true, 'Calm'], [false, 'Normal']]],
       ['accessibilityMode', 'Larger touch areas', [[true, 'On'], [false, 'Off']]],
-      // Defect 14: colour-blind friendly palettes; labels name the
-      // kind in plain words first, the medical name second.
-      ['colourVision', 'Colour vision', [['off', 'Off'],
-        ['deuteranopia', 'Red-green · deuteranopia'],
-        ['protanopia', 'Red-green · protanopia'],
-        ['tritanopia', 'Blue-yellow · tritanopia']]],
       ['fadeStreamingText', 'Reply text fades in', [[true, 'Fade'], [false, 'Plain']]],
     ]],
   ];
@@ -1219,7 +1221,7 @@ export function renderThemeTokensSection(container) {
         <span class="design-control"><label class="design-control-name" for="design-ui-scale">Interface size</label>
         <input type="range" id="design-ui-scale" data-design-ui-scale min="0.9" max="1.5" step="0.05" value="${uiScale}" class="studio-range" aria-label="Interface size">
         <span class="settings-hint" data-design-ui-scale-value>${Math.round(uiScale * 100)}%</span></span>` : ''}
-      ${label === 'Motion & comfort' ? `<span class="design-control" data-colour-vision-preview><span class="design-control-name">Status colours</span>
+      ${label === 'Mode' ? `<span class="design-control" data-colour-vision-preview><span class="design-control-name">Status colours</span>
         <span class="settings-hint">${['success', 'warning', 'danger', 'info'].map((k) => `<span style="color:var(--${k});font-weight:650">● ${k[0].toUpperCase() + k.slice(1)}</span>`).join(' · ')}</span>
         <span class="settings-hint">Colour vision keeps these tellable apart without red versus green alone; icons and words stay too. Saved themes and Reset design never switch it off.</span></span>` : ''}
       ${label === 'Background' ? `<span class="design-control"><label class="design-control-name" for="design-bg-strength">Background strength</label>

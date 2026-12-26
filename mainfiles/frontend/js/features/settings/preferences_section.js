@@ -53,6 +53,11 @@ export async function renderProfileSection(container, preserved = null) {
     : escapeHtml(avatarText || (profile.displayName || profile.username || '?').slice(0, 1).toUpperCase());
   container.innerHTML = `
     <h3 class="sp-section-title">Profile &amp; password</h3>
+    <nav class="sp-jump-links" aria-label="In this section">
+      <button type="button" class="btn-secondary btn-sm" data-profile-jump="sp-change-password">Change password</button>
+      <button type="button" class="btn-secondary btn-sm" data-profile-jump="sp-sign-out">Sign out</button>
+      <button type="button" class="btn-secondary btn-sm" data-profile-jump="sp-delete-account">Delete account</button>
+    </nav>
     <div class="sp-profile-head">
       <span class="sp-profile-avatar" data-avatar-preview aria-hidden="true">${previewInner}</span>
       <p class="settings-note">Signed in as <strong>${escapeHtml(profile.username || '')}</strong>.<br>
@@ -69,7 +74,7 @@ export async function renderProfileSection(container, preserved = null) {
     ${profile.profileAvatar === 'photo' ? '<button type="button" class="btn-secondary" data-avatar-remove>Remove photo</button>' : ''}
     ${field('Bio', `<textarea data-profile-bio rows="3" maxlength="500" placeholder="A short line about you">${escapeHtml(preserved?.profileBio ?? profile.profileBio ?? '')}</textarea>`)}
     <div class="sp-form-actions"><button type="button" class="btn-primary" data-profile-save>Save profile</button></div>
-    <h3 class="sp-subhead">Change password</h3>
+    <h3 class="sp-subhead" id="sp-change-password" tabindex="-1">Change password</h3>
     <p class="settings-note">Changing your password signs out every other session, unpairs phones and revokes API tokens.</p>
     <div class="sp-profile-grid">
     ${field('Current password', '<input type="password" data-pw-current autocomplete="current-password">')}
@@ -79,10 +84,10 @@ export async function renderProfileSection(container, preserved = null) {
     <p class="settings-note" id="sp-pw-note">Type the new password twice so a typing mistake cannot lock you out.</p>
     <div class="sp-form-actions"><button type="button" class="btn-secondary" data-pw-save>Change password</button></div>
     <p class="settings-note">Your default and pinned models live in Settings › Models &amp; providers › All models.</p>
-    <h3 class="sp-subhead">Sign out</h3>
+    <h3 class="sp-subhead" id="sp-sign-out" tabindex="-1">Sign out</h3>
     <p class="settings-note">Sign out of Sangam on this device. Your chats and settings stay saved.</p>
     <div class="sp-form-actions"><button type="button" class="btn-secondary" data-profile-signout>Sign out</button></div>
-    <h3 class="sp-subhead">Delete account</h3>
+    <h3 class="sp-subhead" id="sp-delete-account" tabindex="-1">Delete account</h3>
     <p class="settings-note" role="note"><strong>This cannot be undone.</strong>
     Deleting your account permanently deletes your chats, settings, provider keys,
     API tokens, paired phones and the other data this account owns, and signs you
@@ -101,6 +106,13 @@ export async function renderProfileSection(container, preserved = null) {
     displayName: container.querySelector('[data-profile-name]')?.value ?? '',
     profileAvatar: container.querySelector('[data-profile-avatar]')?.value ?? '',
     profileBio: container.querySelector('[data-profile-bio]')?.value ?? '',
+  });
+  container.querySelectorAll('[data-profile-jump]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = container.querySelector(`#${btn.dataset.profileJump}`);
+      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      target?.focus({ preventScroll: true });
+    });
   });
   container.querySelector('[data-profile-save]').addEventListener('click', async (ev) => {
     const btn = ev.currentTarget;

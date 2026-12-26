@@ -452,7 +452,6 @@ if (location.protocol === 'file:') {
             class="composer-textarea"
             aria-label="Message Sangam" data-i18n-aria="message_sangam"
             placeholder="Message Sangam…"
-            title="Enter to send. Shift+Enter makes a new line."
             enterkeyhint="send" autocapitalize="sentences" spellcheck="true"
             rows="1"
           ></textarea>
@@ -464,9 +463,7 @@ if (location.protocol === 'file:') {
              never a guessed offline state. -->
         <p class="composer-offline-line" id="offlineBoundaryLine" role="status" hidden></p>
 
-        <!-- P47-VOICE: voice-session caption bar. Hidden unless a
-             voice conversation is on; captions mirror what is
-             spoken, Interrupt is the tap barge-in. -->
+        <!-- P47-VOICE: voice-session caption bar. -->
         <div class="voice-caption" id="voiceCaption" hidden>
           <span class="voice-caption-text" data-voice-caption-text role="status" aria-live="polite">Voice on.</span>
           <span class="voice-caption-actions">
@@ -476,9 +473,7 @@ if (location.protocol === 'file:') {
           </span>
         </div>
 
-        <!-- P51B109-C: plain dictation caption. The interim words
-             only showed in a voice conversation; a composer
-             dictation showed a timer and nothing being heard. -->
+        <!-- P51B109-C: dictation caption. -->
         <p class="dict-caption" id="dictCaption" role="status" aria-live="polite" hidden></p>
 
         <div class="composer-controls">
@@ -635,8 +630,7 @@ if (location.protocol === 'file:') {
               <input type="file" data-chat-field="fileInput" multiple hidden>
               <textarea class="composer-textarea" data-chat-field="messageInput" rows="1"
                         aria-label="Message Sangam" data-i18n-aria="message_sangam" placeholder="Message Sangam…"
-                        title="Enter to send. Shift+Enter makes a new line."
-                        enterkeyhint="send" autocapitalize="sentences" spellcheck="true"></textarea>
+                                    enterkeyhint="send" autocapitalize="sentences" spellcheck="true"></textarea>
               <button type="button" class="icon-btn" data-chat-field="micBtn" aria-label="Dictate message" aria-pressed="false" data-i18n-aria="dictate"><i class="fa-solid fa-microphone" aria-hidden="true"></i></button>
               <button type="button" class="send-btn" data-chat-field="sendBtn" aria-label="Send message" data-i18n-aria="send">
                 <i class="fa-solid fa-arrow-up" aria-hidden="true"></i>
@@ -651,6 +645,10 @@ if (location.protocol === 'file:') {
                 <button type="button" class="btn-secondary" data-chat-field="chatWorkspaceModel"
                         aria-haspopup="dialog" disabled>Choose a model</button>
               </div>
+              <button type="button" class="pill-control composer-more-btn" data-chat-field="composerMoreBtn" aria-label="More message options" aria-expanded="false" title="More message options — web search, sources, tools, background, temporary chat and cost estimate">
+                <span class="pill-label">More</span><span class="composer-more-dot" aria-hidden="true" hidden></span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+              </button>
+              <div class="composer-more" data-chat-field="composerMore" hidden>
               <label class="settings-hint">Mode
                 <select class="provider-key-input" data-chat-field="chatWorkspaceMode" aria-label="Task mode">
                   <option value="chat">Chat</option>
@@ -663,10 +661,6 @@ if (location.protocol === 'file:') {
               </label>
               <span class="settings-hint" data-chat-field="chatWorkspaceModeStatus" role="status" hidden></span>
               <div data-chat-field="chatWorkspaceTune"></div>
-              <button type="button" class="pill-control composer-more-btn" data-chat-field="composerMoreBtn" aria-label="More message options" aria-expanded="false" title="More message options — web search, sources, tools, background, temporary chat and cost estimate">
-                <span class="pill-label">More</span><span class="composer-more-dot" aria-hidden="true" hidden></span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
-              </button>
-              <div class="composer-more" data-chat-field="composerMore" hidden>
               <label class="settings-hint">
                 <input type="checkbox" data-chat-field="chatWorkspaceWebSearch"> Search web for next reply
               </label>

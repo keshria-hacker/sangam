@@ -64,8 +64,8 @@ async function renderModelCatalogSection(host) {
 
 const CUSTOM_SECTIONS = [
   { id: 'profile', category: 'general', label: 'Profile & password', render: renderProfileSection,
-    description: 'Display name, avatar, bio and change password.',
-    terms: 'profile display name avatar photo bio password change account your name picture username' },
+    description: 'Display name, avatar, bio, change password, sign out and delete account.',
+    terms: 'profile display name avatar photo bio password change account delete account sign out your name picture username' },
   { id: 'language', category: 'general', label: 'Language', render: renderLanguageSection,
     description: 'Choose your language — all 22 scheduled languages of India, with honest translation coverage.',
     terms: 'language reply language answer language hindi bangla bengali tamil telugu marathi gujarati kannada malayalam punjabi odia assamese urdu sanskrit nepali sindhi konkani maithili dogri santali kashmiri manipuri bodo bhasha rtl direction translate translation' },
