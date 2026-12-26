@@ -37,23 +37,14 @@ TABS = (FRONTEND / "js/features/tabs/tabs.js").read_text(encoding="utf-8")
 
 
 def test_composer_44px_until_340_and_accessibility_always():
-    # Gaps close and the model pill may narrow at <=380px, but the
-    # 40px target step is confined to <=340px.
+    # Gaps close and the model pill may narrow at <=380px.
+    # RL-E superseded the <=340px 40px step: the row wraps at 44px
+    # for everyone there (see test_rl_e_phone_a11y_speed.py).
     assert "@media (max-width:380px){" in CSS
-    # The 380px block itself no longer shrinks targets.
     block380 = CSS.split("/* 2. <=380px:", 1)[1].split("/* 3.", 1)[0]
-    # The 40px step sits inside the <=340px block, after its opener.
-    assert block380.index("@media (max-width:340px){") \
-        < block380.index("width:40px")
-    assert "width:40px;min-width:40px;height:40px;min-height:40px;" \
-        in block380
-    # Accessibility mode never shrinks: 44px + wrap at <=340px.
-    assert 'body[data-pref-accessibility-mode="true"]' \
-        ' .composer-controls:has(>[data-format-toggle]){\n' \
-        '    flex-wrap:wrap;}' in block380
-    assert 'body[data-pref-accessibility-mode="true"]' \
-        ' .composer-controls:has(>[data-format-toggle])' \
-        ' :is(.icon-btn,.send-btn){' in block380
+    assert "width:40px" not in block380
+    assert ".composer-controls:has(>[data-format-toggle])" \
+        "{flex-wrap:wrap;}" in block380
     assert "width:44px;min-width:44px;height:44px;min-height:44px;" \
         in block380
 

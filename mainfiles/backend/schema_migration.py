@@ -245,8 +245,8 @@ SETTINGS_TABLE: dict[str, dict] = {
     "followUpPrompt": {"type": "string", "default": ""},
     "autocompletePrompt": {"type": "string", "default": ""},
     "webSearchProvider": {"type": "select", "default": "auto", "options": ["auto", "duckduckgo", "tavily", "brave", "searxng"]},
-    "browserVoiceInput": {"type": "boolean", "default": False},
-    "browserVoiceOutput": {"type": "boolean", "default": False},
+    "browserVoiceInput": {"type": "boolean", "default": True},
+    "browserVoiceOutput": {"type": "boolean", "default": True},
     "geolocationEnabled": {"type": "boolean", "default": False},
     "homeLocation": {"type": "string", "default": ""},
     "defaultImageModel": {"type": "string", "default": ""},
@@ -835,6 +835,7 @@ INTERNAL_SETTINGS_KEYS = frozenset({
     "teaching_profile",   # learn/teaching_profile
     "telling",            # P47-TELLING proactive telling prefs (backend.telling)
     "night",              # P48-NIGHT night queue caps (backend.night)
+    "scheduled_runs",     # Round L owner switch (backend.scheduled_runs)
 })
 
 

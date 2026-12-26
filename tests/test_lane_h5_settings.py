@@ -73,7 +73,7 @@ console.log(JSON.stringify({{ white, yellow, marigold }}));
     assert "links and selected words on the page background" in studio
     assert "accent marks (selected outlines and progress)" in studio
     # First custom colour applies via a lazy module: re-check after.
-    assert studio.count("setTimeout(updateWarnings, 350)") == 2
+    assert studio.count("setTimeout(updateWarnings, 350)") == 1  # RL seam: lazy first-apply only
 
 
 def test_authored_plain_503_reaches_the_person_raw_never_does():

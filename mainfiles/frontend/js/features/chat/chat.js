@@ -45,7 +45,9 @@ import {
   releaseInlineChatAudio, wireChatAttachments,
 } from './message_view.js';
 import { createAutoscroll } from './autoscroll.js';
-import { orderedProjectSources, SOURCE_PRIORITY } from '../knowledge/project_sources.js';
+import {
+  popOverlayHistory, pushOverlayHistory,
+} from '../../shared/focus_trap.js';
 
 const PREVIEW_BYTES = 4096;
 export function connectingStep(model) {
@@ -635,6 +637,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         ['files', 'File', 'filename'],
         ['webpages', 'Saved webpage', 'url'],
       ];
+      // RL-E speed: project_sources.js lazy-loads for this dialog.
+      const { orderedProjectSources, SOURCE_PRIORITY } =
+        await import('../knowledge/project_sources.js');
+      if (!isCurrent()) return;
       const items = orderedProjectSources(types.flatMap(([kind, type, field]) =>
         (project[kind] || []).map(({ id, [field]: title }) => ({
           project_id: projectId, kind, id, title, type,
@@ -1693,9 +1699,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   }
 
   function closeNotebookSourcePicker() {
+    popOverlayHistory(closeNotebookSourcePicker);
     notebookPickerSeq += 1;
+    const focusInside = chatNotebookPickerPanel
+      ?.contains(document.activeElement);
     if (chatNotebookPickerPanel) chatNotebookPickerPanel.hidden = true;
     updateSourcesButton();
+    if (focusInside) elements.sourcesBtn?.focus({ preventScroll: true });
   }
 
   // FIX23-UI: one composer surface at a time. Sources, More and the
@@ -1704,9 +1714,16 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   // More 736,389 320x393 under model 474,342 360x440) and Escape
   // closed only Sources, stealing focus under the remaining menus.
   function closeComposerMore() {
+    popOverlayHistory(closeComposerMore);
     composerMoreOpen = false;
+    // RL-E: Back/Escape close must not drop focus to <body>.
+    const focusInside = elements.composerMore
+      ?.contains(document.activeElement);
     if (elements.composerMore) elements.composerMore.hidden = true;
     elements.composerMoreBtn?.setAttribute('aria-expanded', 'false');
+    if (focusInside) {
+      elements.composerMoreBtn?.focus({ preventScroll: true });
+    }
   }
 
   async function renderNotebookPickerSources(panel, notebookId) {
@@ -1968,6 +1985,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     closeModelDropdown();
     const seq = ++notebookPickerSeq;
     panel.hidden = false;
+    pushOverlayHistory(closeNotebookSourcePicker); // RL-E: Back closes
     updateSourcesButton();
     // FIX37-A: the panel sits before the textarea in the DOM, so
     // Tab from the Sources button skipped its controls entirely
@@ -6237,6 +6255,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         !more.hidden && !subOpen());
       more.addEventListener('scroll', syncMoreFade, { passive: true, signal });
       const setMoreOpen = (open) => {
+        // RL-E: Back closes More (resize/re-render re-opens are
+        // deduped by the helper; manual closes consume the entry).
+        if (open) pushOverlayHistory(closeComposerMore);
+        else popOverlayHistory(closeComposerMore);
         if (open) { closeNotebookSourcePicker(); closeModelDropdown(); }
         composerMoreOpen = open;
         more.hidden = !open;

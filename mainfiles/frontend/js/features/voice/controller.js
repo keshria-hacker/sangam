@@ -96,7 +96,14 @@ export async function speak(text, node = null) {
   const speed = typeof speedSetting === 'number' && speedSetting > 0
     ? Math.min(2, Math.max(0.5, speedSetting)) : null;
   // G1: no server TTS — browser voice, no doomed 503.
+  // RL-B: unless Browser read-aloud is switched off — then say so
+  // plainly instead of speaking anyway or failing silently.
   if (window.__sangamServerTts === false) {
+    if (getSetting('browserVoiceOutput') === false) {
+      showToast({ type: 'info', title: 'Browser read-aloud is off',
+        message: 'Turn it on in Settings, Voice and Output, to hear replies in your browser voice.' });
+      return;
+    }
     browserSpeak(text, token, node);
     return;
   }
@@ -163,9 +170,13 @@ export async function speak(text, node = null) {
       });
     } catch (err) {
       if (err?.name === 'AbortError' || token !== speechToken) return;
-      if (index === 0) {
+      if (index === 0 && getSetting('browserVoiceOutput') !== false) {
         // Backend TTS unavailable — browser fallback for the whole text
         browserSpeak(text, token, node);
+      } else if (index === 0) {
+        showToast({ type: 'info', title: 'Browser read-aloud is off',
+          message: 'The local speech engine could not speak, and browser read-aloud is off in Settings, Voice and Output.' });
+        if (token === speechToken) setSpeechState('idle');
       } else {
         // Later chunk failed: say so plainly instead of restarting
         // the whole reply in another voice or stopping silently.
@@ -1153,6 +1164,16 @@ export async function toggleRecording() {
   // RK-C: still unknown after the wait (setup never answered) —
   // browser voice typing is the honest fallback, never a
   // recording posted to an engine that may not exist.
+  // RL-B: Browser voice typing switched off means off — explain
+  // instead of dictating through the browser anyway.
+  if (window.__sangamServerStt !== true
+      && getSetting('browserVoiceInput') === false
+      && (window.SpeechRecognition || window.webkitSpeechRecognition)) {
+    clearDictDestination();
+    showToast({ type: 'info', title: 'Browser voice typing is off',
+      message: 'Turn it on in Settings, Voice and Output, to dictate with your browser. Nothing was recorded or sent.' });
+    return;
+  }
   if (window.__sangamServerStt !== true && startBrowserDictation()) {
     return;
   }

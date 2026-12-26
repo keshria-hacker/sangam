@@ -248,14 +248,13 @@ class TriggerIn(KeyedIn):
     catchup_policy: str = "skip"
 
 
-def _scheduler_enabled() -> bool:
-    import os
+async def _scheduler_enabled(db) -> bool:
+    from ..scheduled_runs import enabled
 
-    return os.environ.get("SANGAM_RUN_TRIGGERS") == "1"
+    return await enabled(db)
 
 
-def _trigger_out(row: RunTrigger) -> dict:
-    scheduler = _scheduler_enabled()
+def _trigger_out(row: RunTrigger, scheduler: bool = False) -> dict:
     return {
         "id": row.id, "name": row.name, "kind": row.kind,
         "target_kind": row.target_kind, "target_id": row.target_id,
@@ -343,7 +342,7 @@ async def create_trigger(payload: TriggerIn, request: Request,
                 f"/api/run-triggers/{row.id}/webhook?token={raw_token}")
         db.add(row)
         await db.commit()
-        return _trigger_out(row)
+        return _trigger_out(row, await _scheduler_enabled(db))
 
     return await run_create_once(
         user.id, scope="run-trigger-create", label="trigger",
@@ -388,7 +387,7 @@ async def list_triggers(db: AsyncSession = Depends(get_db),
         .where(RunTrigger.user_id == user.id)
         .order_by(desc(RunTrigger.created_at))
     )).all()
-    scheduler = _scheduler_enabled()
+    scheduler = await _scheduler_enabled(db)
     return {"triggers": [{
         "id": r.id, "name": r.name, "kind": r.kind,
         "target_kind": r.target_kind, "target_id": r.target_id,
@@ -415,7 +414,7 @@ async def get_trigger(trigger_id: str, db: AsyncSession = Depends(get_db),
     row = await db.get(RunTrigger, trigger_id)
     if not row or row.user_id != user.id:
         raise HTTPException(status_code=404, detail="Trigger not found")
-    return _trigger_out(row)
+    return _trigger_out(row, await _scheduler_enabled(db))
 
 
 @router.put("/run-triggers/{trigger_id}")
@@ -460,7 +459,7 @@ async def update_trigger(trigger_id: str, payload: TriggerIn,
                    "reload and try again.")
     await db.commit()
     await db.refresh(row)
-    return _trigger_out(row)
+    return _trigger_out(row, await _scheduler_enabled(db))
 
 
 @router.delete("/run-triggers/{trigger_id}")

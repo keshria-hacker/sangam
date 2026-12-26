@@ -311,7 +311,15 @@ async def media_history(  # noqa: PLR0913,PLR0917 — filter params + deps
              if (not kind or i["kind"] == kind)
              and (not status or i["status"] == status)
              and (not needle or needle in i["title"].lower()
-                  or needle in i["kind"])]
+                  or needle in i["kind"]
+                  # RL-D: the search box promises "Prompt, kind, or
+                  # status" -- status (and the gallery code) must
+                  # actually match, in plain words too.
+                  or needle in i["status"]
+                  or needle in str(i["id"]).lower()
+                  or (needle == "done" and i["status"] == "succeeded")
+                  or (needle == "working"
+                      and i["status"] in ("pending", "running")))]
     items.sort(key=lambda i: i["created_at"] or "", reverse=True)
     return {"items": items[:limit], "count": len(items)}
 

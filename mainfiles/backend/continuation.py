@@ -110,6 +110,22 @@ def _drop_repeated_tail(prefix: str, continuation: str) -> str:
                     and any(line.strip()
                             for line in cont_lines[:size]):
                 return "\n".join(cont_lines[size:])
+    if not prefix.endswith("\n"):
+        # Round L-A: the FIX44-B short-line repeat, without the
+        # trailing newline — a cut after "x += 1" continued
+        # "x += 1\ny = 2" duplicated the line (the overlap
+        # floors below need 12+ chars), so the program ran the
+        # step twice; a repeated "}" glued as "}}". An exact
+        # whole last line re-emitted as the first continuation
+        # line is the same restart. Fence/rule lines are not
+        # eaten: a closing fence is structure, not a repeat.
+        last = prefix.rsplit("\n", 1)[-1]
+        first, sep, rest = continuation.partition("\n")
+        if (last.strip() and first.rstrip() == last.rstrip()
+                and not _FENCE_LINE.match(last)
+                and (any(ch.isalnum() for ch in last)
+                     or last.strip() in ("}", ")", "]", ";"))):
+            return "\n" + rest if sep else ""
     limit = min(len(prefix), len(continuation), 2000)
     for size in range(limit, 11, -1):
         overlap = continuation[:size]
@@ -596,8 +612,19 @@ def _prose_line(line: str) -> bool:
                      r"full|remaining|code|reply|file)\b", line)))
 
 
-def _strip_reopen(text: str) -> str:
-    """Drop a continuation preamble and/or reopened fence line."""
+def _strip_reopen(text: str, open_fence: str = "") -> str:
+    """Drop a continuation preamble and/or reopened fence line.
+
+    Round L-A: only a fence that could reopen the still-open
+    block (same character, at least as long) is a reopen. A
+    shorter or other-character fence inside a ````markdown /
+    ~~~ block is inner content — stripping it ate the inner
+    example's closing fence and left the block broken.
+    """
+    def _can_reopen(fence: str) -> bool:
+        return (not open_fence
+                or (fence[0] == open_fence[0]
+                    and len(fence) >= len(open_fence)))
     # PPT lane B: loop — "```\\nHere is the rest:\\n```html" hid its
     # preamble behind a bare fence, so one pass glued it into the
     # code and left a second block. Each pass drops one layer.
@@ -617,6 +644,7 @@ def _strip_reopen(text: str) -> str:
         for at in range(1, min(5, len(lines))):
             fence = _FENCE_LINE.match(lines[at])
             if fence and fence.group(2) \
+                    and _can_reopen(fence.group(1)) \
                     and fence.group(1)[0] not in fence.group(2) \
                     and all(_prose_line(line) or not line.strip()
                             for line in lines[:at]) \
@@ -627,7 +655,8 @@ def _strip_reopen(text: str) -> str:
                 break
         first, sep, rest = text.partition("\n")
         match = _FENCE_LINE.match(first)
-        if match and match.group(1)[0] not in (match.group(2) or ""):
+        if match and _can_reopen(match.group(1)) \
+                and match.group(1)[0] not in (match.group(2) or ""):
             if match.group(2):
                 text = rest if sep else ""
             elif sep and re.search(
@@ -661,6 +690,21 @@ def _open_code(prefix: str) -> str:
                 open_fence = ""
         pos += len(line) + 1
     return prefix[open_at:] if open_at is not None else ""
+
+
+def _open_fence(prefix: str) -> str:
+    """The still-open fence itself ('' when no fence is open)."""
+    open_fence = ""
+    for line in prefix.split("\n"):
+        match = _FENCE_LINE.match(line)
+        if match and match.group(1)[0] not in (match.group(2) or ""):
+            if not open_fence:
+                open_fence = match.group(1)
+            elif (match.group(1)[0] == open_fence[0]
+                    and len(match.group(1)) >= len(open_fence)
+                    and not match.group(2)):
+                open_fence = ""
+    return open_fence
 
 
 def _restart_tail(code: str, text: str) -> str | None:
@@ -731,7 +775,8 @@ def _fence_join(prefix: str, continuation: str) -> str:
     # Refine A: CRLF continuations never matched the LF prefix,
     # so a restarted file duplicated and saved mixed endings.
     text = _strip_reopen(
-        continuation.replace("\r\n", "\n").replace("\r", "\n"))
+        continuation.replace("\r\n", "\n").replace("\r", "\n"),
+        _open_fence(prefix))
     tail = _restart_tail(_open_code(prefix), text)
     if tail is not None:
         text = tail
@@ -745,6 +790,15 @@ def _fence_join(prefix: str, continuation: str) -> str:
     if _FENCE_LINE.match(text.strip()) \
             and not prefix.endswith("\n"):
         return prefix + "\n" + text.strip()
+    # Round L-A: a fence line that starts the continuation
+    # (the inner example's close inside a ````/~~~ block, or
+    # the block's own close before prose) glued onto the cut
+    # code line ("x = 1```") and never closed anything. A
+    # fence is its own line, whatever follows it.
+    _first = _FENCE_LINE.match(text.split("\n", 1)[0])
+    if _first and _first.group(1)[0] not in (_first.group(2) or "") \
+            and not prefix.endswith("\n"):
+        return prefix + "\n" + text
     # P51B13-A: an indented next code line glued onto the
     # cut line ("def f():" + "    return 1" in one line,
     # a syntax error) — indent proves a new line.

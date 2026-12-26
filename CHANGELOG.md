@@ -1,5 +1,124 @@
 # Sangam changelog
 
+- Round L lane A chat journeys (2026-12-27, local lane
+  branch `roundl-a` only; no merge/push/ZIP): deep chat
+  journeys in real Chromium desktop + 390px (long reply,
+  code copy/download/Run/more-menu, Analyze mode + numeric
+  Analyze, suggestion chips, plain errors) reproduced
+  three genuine defects. A complete ````markdown example
+  wrapping a ``` block got no suggestion chips — the chips
+  route counted fence lines (odd = "incomplete") while the
+  screen is fence-aware; it now uses the same fence-aware
+  check, which also catches a still-open ```` block with a
+  ``` line inside. Continue duplicated a short repeated
+  last code line when the cut had no trailing newline
+  ("x += 1" ran twice, a repeated "}" glued as "}}"), and
+  Continue inside a ````/~~~ block ate the inner example's
+  closing fence and glued a starting fence onto the cut
+  line ("x = 1```"); only a fence that could reopen the
+  open block is stripped now and a starting fence is its
+  own line, mirrored backend + lazy JS join so display ==
+  saved. One stale mirror pin in `test_fix44_backend`
+  (red on the base) follows the current trimEnd compare.
+  Proof: new `tests/test_roundl_a_chat.py` 4 passed
+  isolated; affected continuation/chips suites 143 passed
+  + that 1 stale pin, re-run green after the pin fix;
+  Chromium re-verified desktop + 390px (chips appear,
+  Continue joins one code block, no overflow/page
+  errors). First-load unchanged (lazy join module only),
+  within the 455,000 B gz budget. Windows/phone/owner
+  retest remain the real proof.
+- Round L lane B model + voice honesty (2026-12-27, local
+  lane branch `roundl-b` only; no merge/push/ZIP): reproduced
+  in real Chromium desktop + 390px (fresh beginner, no model /
+  mock model, Ollama absent). Auto/combo/alias picker entries
+  no longer claim reasoning/tools/documents/citations/
+  structured output no connected model has (thrifty claims
+  only from free/local models). Serve & test and download
+  verdicts name the real fix (free Ollama install at
+  ollama.com/download, model not downloaded) instead of
+  "try again in a moment". Keys settings: ten providers no
+  longer look mandatory ("No key yet (optional)"), each with
+  a Get-a-key link; wizard names free starter keys.
+  Connection check shows the real version, actually checks
+  Ollama, drops never-checked rows, and doctor fixes point
+  at Models & providers › Keys in plain speaking/listening
+  words. Browser voice typing/read-aloud switches default
+  on and really gate their lanes (off explains plainly);
+  wake-word help no longer promises release-to-send —
+  dictation lands editable. A local model marked "does not
+  fit" asks before downloading. First-load unchanged at
+  453,382 / 455,000 B gz (growth offset in the generated
+  settings-core header; no pin edits).
+- Round L lane C projects/automation/life/email (2026-12-27,
+  local lane branch `roundl-c` only; no merge/push/ZIP):
+  deep customer journeys in real Chromium (desktop + 390px)
+  over projects, automation builder canvas, calendar/life
+  and email compose were honest; the one genuine defect was
+  the scheduler-off residual — a switched-on automation said
+  "scheduled runs are off in this Sangam, so it will not run
+  by itself" with no way in the UI to turn them on (only a
+  launch environment variable). Now the Automations page
+  shows a plain Scheduled runs card with a Turn on/off
+  button (`GET/PUT /api/scheduled-runs`, backend-owned
+  settings-blob switch, env opt-in still honoured and named
+  as the source); scheduler truth on automations, triggers,
+  workflows and night work follows env OR the switch, and
+  both scheduler loops check it each tick so no restart is
+  needed. Safety floors unchanged: the switch alone runs
+  nothing (items still born off, each switched on itself),
+  send/spend/publish/delete still ask (never Always), a PAT
+  or paired phone cannot flip it, the agent cannot set it,
+  and restore quarantine switches it back off. Workflows
+  and Night screens now say where to turn it on in plain
+  words. Proof: reproduced before, verified after in
+  Chromium desktop + 390px (card, turn on, banner/badge
+  clear, next run shown, turn off restores the honest
+  banner; no overflow); lane + affected tests 48 passed
+  isolated; first-load unchanged 453,382 / 455,000 B gz.
+  Windows/phone/owner retest remain the real proof.
+- Round L lane D design/media/backup/settings (2026-12-27,
+  local lane branch `roundl-d` only; no merge/push/ZIP):
+  deep customer journeys in real Chromium (desktop +
+  390px) reproduced and fixed: gallery "Search history"
+  now filters the gallery cards (it said "No history
+  matches" above a full gallery) and status/code search
+  matches as its placeholder promises ("done", "failed",
+  the mj- code); Settings > Backups now says plainly how
+  restoring works (not a button yet: close Sangam, copy
+  the backup's sangam.db back, start again — send/sync/
+  spend connections come back switched off for review,
+  keys kept); Settings search "Export your data" now
+  matches the file (settings and chats; importing is
+  settings-only); the Design tab brief, refinement and
+  design guide survive a page reload (per-account draft,
+  cleared by New design). Proof: new lane tests +
+  media-history seam 6 passed isolated; affected
+  design/media/settings/backup set 33 passed with 2
+  pre-existing stale-pin failures in untouched files
+  (workflows triggerLabel, theme contrast debounce);
+  first-load unchanged 453,382 / 455,000 B gz (lazy
+  files only, no pin edits); secret scan 0. Windows/
+  phone/owner retest remain the real proof.
+
+- Round L lane E phone/accessibility/speed (2026-12-27,
+  local lane branch `roundl-e` only; no merge/push/ZIP):
+  phone Back no longer leaves Sangam from an open overlay
+  on the first history entry (drawer, tab picker, composer
+  More, model picker, sources picker, profile, notifications,
+  palette, sign-in — each pushes one history entry, Back
+  closes only the top one, focus returns to the trigger;
+  nested drawer+profile and picker-to-Settings verified in
+  real Chromium at 390px). Composer targets wrap at 44px
+  at <=340px for everyone instead of shrinking to 40px
+  (320px verified, no overflow). First open with setup owed
+  no longer probes /models and /providers 4x each (setup
+  trusts the boot catalogue, single-flight rechecks;
+  measured 2x). settings/open.js, artwork_core.js and
+  project_sources.js lazy-load on use, offsetting the new
+  wiring: first load stays exactly 453,382 / 455,000 B gz,
+  budget and pins unchanged. Windows/phone/owner retest
+  remain the real proof.
 - Round K merge seam (2026-12-27, local only; no
   push/merge-to-main/ZIP): lanes A-E (each one commit
   off `b7da9b426`) merged serially `--no-ff` into

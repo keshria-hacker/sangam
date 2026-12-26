@@ -11,6 +11,9 @@ import {
   getActiveProviderFilter, setActiveProviderFilter
 } from '../../core/state.js';
 import { PROVIDER_COLORS } from '../../shared/constants.js';
+import {
+  popOverlayHistory, pushOverlayHistory,
+} from '../../shared/focus_trap.js';
 
 
 let elements = {};
@@ -819,7 +822,9 @@ export function openModelDropdown() {
   // signal — re-warm the selected local model (expiry-gated in
   // warmLocalModel, single-flighted on the backend).
   warmLocalModel(getSelectedModel());
+  const wasOpen = elements.modelSelector.classList.contains('open');
   elements.modelSelector.classList.add('open');
+  if (!wasOpen) pushOverlayHistory(closeModelForBack); // RL-E
   fitModelDropdown();
   elements.modelSelectorBtn.setAttribute('aria-expanded', 'true');
   elements.modelSearch.value = '';
@@ -860,7 +865,12 @@ export function openModelDropdown() {
 /**
  * Close model dropdown.
  */
+const closeModelForBack = () => {
+  closeModelDropdown();
+  elements.modelSelectorBtn?.focus({ preventScroll: true });
+};
 export function closeModelDropdown() {
+  popOverlayHistory(closeModelForBack);
   if (!elements.modelSelector) return;
   elements.modelSelector.classList.remove('open');
   elements.modelSelectorBtn.setAttribute('aria-expanded', 'false');

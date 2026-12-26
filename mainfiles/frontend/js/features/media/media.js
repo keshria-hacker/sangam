@@ -308,6 +308,19 @@ function renderLocalEditPanel(bodyEl, panel, goTrack) {
 }
 
 
+// RL-D: hide gallery cards the history search did not match
+// (null = no search, show all). The matched set rides on the
+// list element so a gallery refresh re-applies it.
+function applyGalleryFilter(root, matchedIds) {
+  const list = root.querySelector('#mjList');
+  if (!list) return;
+  if (matchedIds) list.dataset.filterIds = JSON.stringify([...matchedIds]);
+  else delete list.dataset.filterIds;
+  list.querySelectorAll('[data-job-id].sg-card').forEach((card) => {
+    card.hidden = Boolean(matchedIds) && !matchedIds.has(card.dataset.jobId);
+  });
+}
+
 function renderTrackPanel(bodyEl, panel, goCreate) {
   panel.innerHTML = `
       <section class="sg-panel" data-mj-gallery>
@@ -330,13 +343,18 @@ function renderTrackPanel(bodyEl, panel, goCreate) {
     // P40-UI33: clearing stops any in-flight search resurrecting
     // results; a slow earlier search never overwrites a newer one.
     const seq = ++historySeq;
-    if (!q) { box.innerHTML = ''; return; }
+    if (!q) { box.innerHTML = ''; applyGalleryFilter(panel, null); return; }
     historyTimer = setTimeout(async () => {
       try {
         const data = await (await apiFetch(
           `/media-history?q=${encodeURIComponent(q)}`)).json();
         if (!panel.isConnected || seq !== historySeq) return;
         const items = data.items || [];
+        // RL-D: the search sits in the Gallery, so it filters the
+        // gallery cards too — "No history matches" above a full
+        // gallery read as broken. Matched ids come from the same
+        // history answer, so prompt/title matches stay visible.
+        applyGalleryFilter(panel, new Set(items.map((i) => i.id)));
         box.innerHTML = items.length
           ? `<p class="settings-hint">${data.count > items.length
               ? `Showing ${items.length} of ${plural(data.count, 'matching item')}:`
@@ -613,6 +631,10 @@ async function loadJobs(bodyEl) {
         }
       });
     });
+    if (box.dataset.filterIds) {
+      try { applyGalleryFilter(bodyEl, new Set(JSON.parse(box.dataset.filterIds))); }
+      catch { delete box.dataset.filterIds; }
+    }
     restoreListFocus(bodyEl, box);
   } catch {
     if (bodyEl.isConnected && box.dataset.loadVersion === current) {

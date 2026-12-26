@@ -136,7 +136,17 @@ def _zone(name: Any) -> ZoneInfo:
 
 
 def scheduler_enabled() -> bool:
-    return os.environ.get("SANGAM_RUN_TRIGGERS") == "1"
+    """Env-only check kept for sync callers; user-facing truth is
+    ``scheduler_enabled_async`` (env OR the owner's UI switch)."""
+    from .scheduled_runs import env_enabled
+
+    return env_enabled()
+
+
+async def scheduler_enabled_async(db: Any) -> bool:
+    from .scheduled_runs import enabled
+
+    return await enabled(db)
 
 
 # ---------------------------------------------------------------------------
@@ -945,7 +955,7 @@ async def run_due(db: Any, *, now: datetime | None = None, limit: int = 20,
     reports = await _tell_finished_nights(db, moment)
     return {"ran": results, "held_for_quiet_hours": held,
             "recovered_interrupted": recovered, "reports_told": reports,
-            "scheduler_enabled": scheduler_enabled()}
+            "scheduler_enabled": await scheduler_enabled_async(db)}
 
 
 # ---------------------------------------------------------------------------
@@ -1053,12 +1063,13 @@ async def morning_report(db: Any, *, user_id: str, night_date: str = "",
                              limit=200)
     payload = _report_payload(items, night_date)
     payload["signature"] = _report_signature(items)
-    payload["scheduler_enabled"] = scheduler_enabled()
-    if not scheduler_enabled():
+    sched = await scheduler_enabled_async(db)
+    payload["scheduler_enabled"] = sched
+    if not sched:
         payload["scheduler_note"] = (
-            "The background scheduler is off (SANGAM_RUN_TRIGGERS "
-            "is not 1), so queued night tasks only run when you "
-            "press run-due while Sangam is open.")
+            "Scheduled runs are off, so queued night tasks only "
+            "run when you press run-due while Sangam is open — "
+            "or turn scheduled runs on in Automations.")
     row = (await db.execute(select(NightReport).where(
         NightReport.user_id == user_id,
         NightReport.night_date == night_date))).scalars().first()

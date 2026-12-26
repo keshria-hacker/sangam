@@ -51,6 +51,8 @@ import { escapeHtml } from '../../shared/utils.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 import { WELCOME_LANGUAGES, applyWelcomeLang, storedWelcomeLang,
          firstPromptFor, greetingFor } from '../auth/welcome.js';
+import { getModels, getProviders } from '../../core/state.js';
+import { getModelCatalogState } from '../models/models.js';
 
 
 // P29-UI22: validation marks and focuses the blamed field, clearing
@@ -95,7 +97,34 @@ function keyLinkFor(providerId, label) {
  * checking /providers alone would keep the wizard pinned over a
  * working chat. Either signal means a working answer is possible.
  */
+function readyFromState() {
+  return getProviders().some(
+    (p) => p.state === 'online' || p.state === 'local')
+    || getModels().length > 0;
+}
 async function providerReady() {
+  // RL-E speed: boot already probes /providers + /models for the
+  // composer; setup re-probed both on every recheck trigger
+  // (catalogue state, model change, tab change — measured 4x each
+  // on first open, each probe hundreds of ms on a weak laptop).
+  // Trust that answer while it is loading or settled-ready; only a
+  // settled-empty catalogue earns one fresh probe (an Ollama that
+  // started outside Sangam since boot).
+  if (readyFromState()) return true;
+  if (getModelCatalogState() === 'loading') {
+    await new Promise((resolve) => {
+      const done = () => {
+        if (getModelCatalogState() !== 'loading') {
+          window.removeEventListener('sangam:model-catalog-state', done);
+          resolve();
+        }
+      };
+      window.addEventListener('sangam:model-catalog-state', done);
+      setTimeout(resolve, 10000); // never pin the panel on a stuck probe
+    });
+    if (readyFromState()) return true;
+    if (getModelCatalogState() !== 'loading') return false;
+  }
   // RJ-B: both probes together — in series they kept the first-run
   // panel waiting behind two round trips before it could appear.
   const [providers, catalog] = await Promise.all([
@@ -181,14 +210,22 @@ function skipSetup() {
  * If the wizard is absent, not dismissed, and no provider is ready,
  * it is shown — the same as the first run.
  */
-export async function recheckFirstRunSetup() {
-  try {
-    if (localStorage.getItem(DONE_KEY) || localStorage.getItem(DISMISSED_KEY)) return;
-  } catch { return; }
-  if (await providerReady()) { markDone(); return; }
-  if (!document.getElementById('firstRunSetup') && !document.getElementById('setupBanner')) {
-    await maybeShowFirstRunSetup();
-  }
+let _rechecking = null;
+export function recheckFirstRunSetup() {
+  // RL-E: catalogue-state + model-changed + tab-changed can fire
+  // together; one recheck at a time, not one probe pair per trigger.
+  _rechecking ??= (async () => {
+    try {
+      if (localStorage.getItem(DONE_KEY)
+          || localStorage.getItem(DISMISSED_KEY)) return;
+    } catch { return; }
+    if (await providerReady()) { markDone(); return; }
+    if (!document.getElementById('firstRunSetup')
+        && !document.getElementById('setupBanner')) {
+      await maybeShowFirstRunSetup();
+    }
+  })().finally(() => { _rechecking = null; });
+  return _rechecking;
 }
 
 let recheckWired = false;
@@ -383,7 +420,7 @@ async function showFirstRunSetup() {
       const labelFor = (pid) => providerOptions.find((k) => k.provider_id === pid)?.label || pid;
       body.innerHTML = `
         <p class="settings-hint">* Paste one API key for the provider you choose. Sangam tests it before saving it — a key the provider rejects is never stored.</p>
-        <p class="settings-hint">An API key is the provider's password for your account: it is stored encrypted on this server, never sent anywhere except to that provider, and using it may incur charges on the provider's side.</p>
+        <p class="settings-hint">An API key is the provider's password for your account: it is stored encrypted on this server, never sent anywhere except to that provider, and using it may incur charges on the provider's side. Some providers (for example Gemini and Groq) offer a free starter key; others charge from the first use — check the price on the provider's page before adding a card.</p>
         <label>Provider * <select id="setupProvider" class="provider-key-input" aria-label="Provider (needed)">
           ${providerOptions.map((k) => `<option value="${escapeHtml(k.provider_id)}">${escapeHtml(k.label || k.provider_id)}</option>`).join('')}
         </select></label>
@@ -480,7 +517,7 @@ async function showFirstRunSetup() {
     } else if (path === 'ollama') {
       body.innerHTML = `
         <p class="settings-hint">If Ollama is running on this machine with a downloaded model, Sangam uses it — no key, no cloud.</p>
-        <p class="settings-hint">No terminal needed: in Sangam, Settings → Models for this computer downloads a model for you, and Connection check checks the connection.</p>
+        <p class="settings-hint">No terminal needed: in Sangam, Settings → Models for this computer downloads a model for you, and Connection check checks the connection. If Ollama is not installed yet, get it free from <a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">ollama.com/download</a> and open it once — Sangam then finds it by itself.</p>
         <div class="setup-step-actions">
           ${backButton()}
           <button type="button" class="btn-primary" id="setupOllama">Check Ollama</button>
@@ -520,10 +557,10 @@ async function showFirstRunSetup() {
           } else if (res.ok && reachable === null) {
             status.textContent = 'No local models found yet. Download one in Sangam (Settings → Models for this computer), then check again.';
           } else {
-            status.textContent = 'Ollama is not reachable on this machine. Start it in Sangam via Settings → Models for this computer, check the connection in Connection check, or start it with `ollama serve` and download a model — or use a cloud key instead.';
+            status.textContent = 'Ollama is not reachable on this machine. If it is not installed yet, get it free from ollama.com/download and open it once. If it is installed, open the Ollama app (or start it with `ollama serve`), then check again — or use a cloud key instead.';
           }
         } catch {
-          status.textContent = 'Ollama is not reachable on this machine. Start it in Sangam via Settings → Models for this computer, check the connection in Connection check, or start it with `ollama serve` and download a model — or use a cloud key instead.';
+          status.textContent = 'Ollama is not reachable on this machine. If it is not installed yet, get it free from ollama.com/download and open it once. If it is installed, open the Ollama app (or start it with `ollama serve`), then check again — or use a cloud key instead.';
         } finally {
           ollamaBtn.disabled = false;
           const back = body.querySelector('#setupBack');

@@ -4881,24 +4881,25 @@ async def _execute_trigger_target(db: Any, trigger: RunTrigger,
 
 
 async def start_run_trigger_scheduler(app=None) -> None:
-    """Opt-in trigger scheduler loop (SANGAM_RUN_TRIGGERS=1).
+    """Trigger/automation/night scheduler loop (Round L switch).
 
-    Every 60 s, fires due cron triggers via ``fire_due_triggers``.
-    Off by default: without the env flag the loop returns at once,
-    so a stock Sangam never runs anything on a schedule the user did
-    not ask for. Mirrors the workflow scheduler's opt-in shape.
+    Every 60 s, if scheduled runs are on (the owner's in-app
+    switch or the operator env opt-in), fires due cron triggers
+    via ``fire_due_triggers``. Off by default, so a stock Sangam
+    never runs anything on a schedule the user did not ask for;
+    turning the switch on in the UI needs no restart.
     """
     import asyncio
-    import os
 
-    if os.environ.get("SANGAM_RUN_TRIGGERS") != "1":
-        return
     while True:
         await asyncio.sleep(60)
         try:
             from .database import AsyncSessionLocal
+            from .scheduled_runs import enabled
 
             async with AsyncSessionLocal() as db:
+                if not await enabled(db):
+                    continue
                 fired = await fire_due_triggers(db)
                 if fired:
                     logger.info("Run triggers fired: %s",

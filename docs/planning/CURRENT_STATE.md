@@ -1,6 +1,6 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round K merge seam; previously Round J; previously Round I;
+Updated 2026-12-27 (Round L merge seam; previously Round K; previously Round J; previously Round I;
 previously 2026-12-24 for a model switch (owner order 00:35 IST:
 maintain every document perfectly so another model can
 understand and continue; no unnecessary things). If any other
@@ -27,15 +27,55 @@ below still stand.
   gained Copilot commit `1c8d91587` on PR #25, reconciled
   locally best-of-both (see Exact next step 4). Local
   `development` is synced tree-equal to the
-  Round K merge seam below (tree-equal at the seam;
-  previous tip `b7da9b426`). Owner order 2026-12-26
+  Round L merge seam below (tree-equal at the seam;
+  previous tip `7f585eb9f`). Owner order 2026-12-26
   night: no file, no push, no merge — just fix
   everything; that order stands until he changes it. No push/merge without
   his fresh word; he said he is not merging PR #25.
 - **`development-one` — the internal working branch.** All new
   work starts and lands here (via short-lived lane branches
-  merged `--no-ff`); 4,407 commits at the Round K merge
-  seam (this commit). Round K lanes A-E, each one commit
+  merged `--no-ff`); 4,418 commits at the Round L merge
+  seam (this commit). Round L lanes A-E, each one commit
+  off `2a5054b67`, merged serially `--no-ff` (CHANGELOG
+  conflicts resolved keep-both): RL-A fence-aware
+  suggestion chips + Continue short-line/inner-fence
+  joins; RL-B truthful Auto/combo/alias capability
+  claims, Ollama install verdicts, optional keys with
+  get-a-key links, real connection check, voice
+  switches gate their lanes, does-not-fit download
+  confirm; RL-C scheduled-runs Turn on/off in the
+  Automations UI (scheduler-off residual closed;
+  safety floors intact, restore quarantine switches
+  it off, PAT/phone/agent cannot flip it); RL-D
+  media gallery search filters cards + status search,
+  backup restore honesty, export description, design
+  draft survives reload; RL-E phone Back closes top
+  overlay never leaves Sangam, 44px composer wrap
+  at <=340px, setup probe dedupe, lazy reclaim.
+  Seam: route pins re-based to measured truth
+  (live 1366 = base 1364 + 2 scheduled-runs, 4
+  missing ARCHITECTURE rows added; router 1293,
+  paths 2388, lazy 1259; h4/h5 stale pins to current
+  truth), e2e diagnostics fixture mocks /version
+  (api_version v1), smoke key labels optional-truth,
+  fixture goto retries once on ERR_ABORTED (overlay
+  history consumption race; no check weakened).
+  RL tests + first-load pin 38 passed isolated,
+  route/h4/h5 seam 26 passed + docs-drift green,
+  browser release exact CI command EXIT 0 (561 PASS;
+  one New-Chat smoke flake on the prior run, green
+  on rerun), PoC changed-files PASS no new HIGH
+  (65 files, 11 known baseline), secret scan 0 in
+  2,941 files, first-load exactly 453,382/455,000
+  B gz (1,618 B headroom, budget unchanged).
+  Residuals: in-app one-click restore still not
+  built (honest manual steps in UI; bigger piece,
+  owner/main decision), automatic-choice presets raw
+  slugs, wizard default provider still OpenAI,
+  nested-overlay dead Back entry, native dialog
+  Back not registered, existing accounts with saved
+  browser-voice off now get plain turn-it-on toast.
+  Before that, Round K lanes A-E, each one commit
   off `b7da9b426`, merged serially `--no-ff`: RK-A
   non-ASCII project/notebook snippets, workflow IST
   timezone, memory pool paging, document-search speed;
