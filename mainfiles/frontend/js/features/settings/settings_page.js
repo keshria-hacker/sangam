@@ -68,7 +68,7 @@ const CUSTOM_SECTIONS = [
     terms: 'profile display name avatar photo bio password change account delete account sign out your name picture username' },
   { id: 'language', category: 'general', label: 'Language', render: renderLanguageSection,
     description: 'Choose your language — all 22 scheduled languages of India, with honest translation coverage.',
-    terms: 'language reply language answer language hindi bangla bengali tamil telugu marathi gujarati kannada malayalam punjabi odia assamese urdu sanskrit nepali sindhi konkani maithili dogri santali kashmiri manipuri bodo bhasha rtl direction translate translation' },
+    terms: 'language reply language answer language english hindi bangla bengali tamil telugu marathi gujarati kannada malayalam punjabi odia assamese urdu sanskrit nepali sindhi konkani maithili dogri santali kashmiri manipuri bodo bhasha rtl direction translate translation' },
   { id: 'personalization', category: 'general', label: 'Make Sangam yours', render: renderPersonalizationSection,
     description: 'Your variables, button words, + menu, folder defaults, task wording, location, your own styling and your data.',
     terms: 'personalization make yours variables labels rename buttons plus menu start here hide features picker folder defaults custom css styling location geolocation follow-up autocomplete wording my data' },
@@ -1183,8 +1183,14 @@ export function renderSettingsPage(bodyEl) {
         const q = qwords.map((w) => w.replace(/s$/, ''));
         return q.length && words.some((_, i) => q.every((w, j) => words[i + j] === w));
       };
+      // G5: the named-section exemption must not duplicate a control
+      // that already carries the section's exact name — 'background'
+      // and 'about' each listed Background artwork / About Sangam
+      // twice, two results for the one place.
       const sections = CUSTOM_SECTIONS.filter((section) =>
-        (!controlSections.has(section.id) || namedSection(section))
+        (!controlSections.has(section.id) || (namedSection(section)
+          && !controls.some(({ section: s, control }) =>
+            s.id === section.id && control[0] === section.label)))
         && (section.category === namedCategory?.id
           || matchesSettingsQuery(query, [
             section.label, section.description, section.terms, catLabel(section.category),
