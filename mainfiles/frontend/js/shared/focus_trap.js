@@ -5,54 +5,52 @@ const FOCUSABLE =
   'textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const stack = [];
 
-/* RL-E: phone Back closes the top overlay calmly, never leaves Sangam.
-   Opening an overlay pushes one history entry (carrying the current
-   tab); Back pops it and closes only that overlay. Closing by tap /
-   Escape consumes the entry again, so Back afterwards behaves as it
-   did before the overlay opened. RI-E only handled Back when an
-   earlier in-app entry existed — on the first entry (fresh open)
-   Back exited Sangam with the drawer/picker/menu still open. */
+/* Phone Back closes the top overlay, never leaves Sangam (RL-E).
+   RM-E: ONE history entry represents the whole overlay stack, however
+   deeply nested (drawer > profile > native dialog). RL-E pushed an
+   entry per overlay but a manual close consumed only one, so closing
+   nested overlays by tap — or choosing a destination from one — left
+   a dead entry: the next Back did nothing visible. Now Back closes
+   the top overlay and re-pushes the entry while more remain; closing
+   the last by tap/Escape consumes the single entry; choosing a
+   destination replaces it (tabs.js), so no dead Back remains. */
 const overlays = [];
+let entryLive = false;
 let consumingPops = 0;
-let pendingConsumes = 0;
 let consumeTimer = null;
-let pendingPush = null;
+let pendingPush = false;
 function pushOverlayEntry() {
   const tab = history.state?.sangamTab || 'main';
   history.pushState({ sangamTab: tab, sangamOverlay: 1 }, '');
+  entryLive = true;
 }
 export function pushOverlayHistory(close) {
   if (overlays.includes(close)) return;
   overlays.push(close);
+  if (entryLive && history.state?.sangamOverlay) return;
+  entryLive = false;
   // A manual-close consumption traversal is still in flight: pushing
   // now would be truncated when it lands (measured in Chromium), so
   // the entry is pushed when that popstate arrives instead.
-  if (consumingPops > 0) { pendingPush = close; return; }
+  if (consumingPops > 0) { pendingPush = true; return; }
   pushOverlayEntry();
 }
 export function popOverlayHistory(close) {
   const at = overlays.indexOf(close);
   if (at < 0) return;
-  const wasTop = at === overlays.length - 1;
   overlays.splice(at, 1);
-  if (!wasTop) return;
+  if (overlays.length) return; // the entry now stands for the rest
   // Consume next tick, not now: choosing a destination closes the
-  // overlay and synchronously pushes a tab entry; a history.back()
-  // issued first would land after and truncate it (measured). If
-  // the current entry is no longer an overlay entry, it stays as
-  // the Back target under the new tab — exactly right.
-  pendingConsumes += 1;
+  // overlay and synchronously replaces this entry with its tab entry;
+  // a history.back() issued first would land after and undo it
+  // (measured). If the entry was replaced, there is nothing to eat.
   consumeTimer ??= setTimeout(() => {
     consumeTimer = null;
-    if (overlays.length || !history.state?.sangamOverlay) {
-      pendingConsumes = 0;
-      return;
-    }
-    while (pendingConsumes > 0) {
-      pendingConsumes -= 1;
-      consumingPops += 1;
-      history.back();
-    }
+    if (overlays.length) return; // reopened meanwhile: entry reused
+    entryLive = false;
+    if (!history.state?.sangamOverlay) return;
+    consumingPops += 1;
+    history.back();
   }, 0);
 }
 /* popstate owner (tabs.js): true when this Back was ours. */
@@ -60,16 +58,56 @@ export function overlayHistoryBack() {
   if (consumingPops > 0) {
     consumingPops -= 1;
     if (!consumingPops && pendingPush) {
-      const close = pendingPush;
-      pendingPush = null;
-      if (overlays.includes(close)) pushOverlayEntry();
+      pendingPush = false;
+      if (overlays.length && !history.state?.sangamOverlay) {
+        pushOverlayEntry();
+      }
     }
     return true;
   }
   const close = overlays.pop();
-  if (!close) return false;
+  if (!close) { entryLive = false; return false; }
+  entryLive = false;
   close();
+  // Nested overlays remain (or the close reopened one, or a busy
+  // dialog refused): they still need their Back entry.
+  if (overlays.length && !entryLive) {
+    if (consumingPops > 0) pendingPush = true;
+    else if (!history.state?.sangamOverlay) pushOverlayEntry();
+    else entryLive = true;
+  }
   return true;
+}
+
+/* RM-E: native modal <dialog>s (filters, share, import review, …)
+   were never registered, so phone Back switched the tab underneath
+   them and then left Sangam with the dialog still open. Register
+   every showModal() centrally: Back is the Escape twin, so a busy
+   dialog that prevents 'cancel' while saving also refuses Back and
+   keeps its entry; any other close path (button, Escape, backdrop,
+   form method=dialog) unregisters via the 'close' event. */
+if (typeof HTMLDialogElement !== 'undefined') {
+  const closers = new WeakMap();
+  const showModal = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function (...args) {
+    showModal.apply(this, args); // throws first if already open
+    let close = closers.get(this);
+    if (!close) {
+      const dialog = this;
+      close = () => {
+        if (!dialog.open) return;
+        if (!dialog.dispatchEvent(
+          new Event('cancel', { cancelable: true }))) {
+          pushOverlayHistory(close); // busy: Back refused, stay armed
+          return;
+        }
+        if (dialog.open) dialog.close();
+      };
+      closers.set(this, close);
+      this.addEventListener('close', () => popOverlayHistory(close));
+    }
+    pushOverlayHistory(close);
+  };
 }
 
 export function trapFocus(container, { focusOnOpen = true, restoreFocus = true } = {}) {

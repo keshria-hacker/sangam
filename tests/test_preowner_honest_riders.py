@@ -280,6 +280,7 @@ def test_first_load_within_budget():
     # re-measured 454,502 (498 B headroom); budget unchanged.
     assert source_gz <= 455_000, source_gz
     assert source_gz == 453_832, source_gz  # RM-A re-pin: chat plain labels (budget 455,000, headroom 1,168 B)
+    assert source_gz == 453_930, source_gz  # RM-E re-pin: nested-Back + native-dialog registration (budget 455,000, headroom 1,070 B)
 
 
 def test_docs_record_riders():

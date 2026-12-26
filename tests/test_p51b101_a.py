@@ -52,6 +52,7 @@ def test_first_load_reclaim_at_least_3000():
     total, names = _first_load()
     assert "js/shared/theme_tokens.js" not in names
     assert total == 453_832, total  # RM-A re-pin: chat plain labels (budget 455,000, headroom 1,168 B)
+    assert total == 453_930, total  # RM-E re-pin: nested-Back + native-dialog registration (budget 455,000, headroom 1,070 B)
     assert total <= 455_000
 
 

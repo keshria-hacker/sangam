@@ -81,3 +81,4 @@ def test_first_load_budget_unchanged():
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
     assert source_gz == 453_832, source_gz  # RM-A re-pin: chat plain labels (budget 455,000, headroom 1,168 B)
+    assert source_gz == 453_930, source_gz  # RM-E re-pin: nested-Back + native-dialog registration (budget 455,000, headroom 1,070 B)

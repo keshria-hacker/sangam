@@ -22,7 +22,9 @@
  * confirm.js, the eager shim that remembers the opener); first
  * load no longer ships it for a dialog most sessions never open.
  */
-import { trapFocus } from './focus_trap.js';
+import {
+  popOverlayHistory, pushOverlayHistory, trapFocus,
+} from './focus_trap.js';
 import { lockBodyScroll, unlockBodyScroll } from './utils.js';
 
 let confirmNumber = 0;
@@ -63,9 +65,13 @@ export function showConfirmDialog({ title, message, confirmLabel = 'Delete', can
     cancelButton.textContent = cancelLabel;
     okButton.textContent = confirmLabel;
     let settled = false;
+    // RM-E: phone Back cancels the confirm (the Escape twin) instead
+    // of switching the tab underneath it or leaving Sangam.
+    const backClose = () => close(false);
     const close = (value) => {
       if (settled) return;
       settled = true;
+      popOverlayHistory(backClose);
       releaseTrap();
       overlay.remove();
       unlockBodyScroll();
@@ -107,6 +113,7 @@ export function showConfirmDialog({ title, message, confirmLabel = 'Delete', can
     // through close(). The trap focuses the first control (Cancel) on
     // open; keep the explicit focus too so it lands synchronously.
     const releaseTrap = trapFocus(overlay);
+    pushOverlayHistory(backClose);
     cancelButton.focus();
   });
 }
