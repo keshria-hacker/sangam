@@ -681,7 +681,7 @@ async function loadWorkflows(bodyEl) {
       ? `<p class="settings-hint">Showing the first ${shownItems.length} of ${items.length} workflows.</p>` : '')
       + shownItems.map((w) => `
       <div class="kn-mem wf-list-row" data-id="${escapeHtml(w.id)}" role="group" aria-label="${escapeHtml(w.name)}">
-        <span class="kn-mem-content wf-row-title"><strong>${escapeHtml(w.name)}</strong> <span class="settings-hint">· starts ${escapeHtml(w.trigger)} · ${w.enabled ? 'on' : 'off'}</span></span>
+        <span class="kn-mem-content wf-row-title"><strong>${escapeHtml(w.name)}</strong> <span class="settings-hint">· starts ${escapeHtml(w.trigger)} · ${w.enabled ? (w.scheduler_enabled === false && w.trigger !== 'manual' ? 'on, but scheduled runs are off in this Sangam — it will not run by itself' : 'on') : 'off'}</span></span>
         <label class="switch wf-toggle" title="${w.enabled ? 'Switch off' : 'Switch on'}">
           <input type="checkbox" class="wf-enabled-toggle"${w.enabled ? ' checked' : ''} aria-label="Workflow ${escapeHtml(w.name)} on">
           <span class="settings-hint">${w.enabled ? 'On' : 'Off'}</span>
@@ -775,9 +775,11 @@ async function loadWorkflows(bodyEl) {
           const data = await res.json();
           if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
           workflow.enabled = data.enabled;
-          setRunStatus(state, id, data.enabled
-            ? 'Switched on. It will run on its trigger; send steps you confirmed may send then.'
-            : 'Switched off. It will not run or send.');
+          setRunStatus(state, id, !data.enabled
+            ? 'Switched off. It will not run or send.'
+            : data.scheduler_enabled === false && data.trigger !== 'manual'
+              ? 'Switched on, but scheduled runs are off in this Sangam, so it will not run by itself. Run still works while it is switched on.'
+              : 'Switched on. It will run on its trigger; send steps you confirmed may send then.');
           void loadWorkflows(bodyEl);
         } catch (err) {
           toggle.checked = !wantOn;
@@ -868,12 +870,27 @@ async function loadWorkflows(bodyEl) {
         deleteBtn.disabled = true;
         const approvedDelete = await showConfirmDialog({
           title: 'Delete this workflow?',
-          message: 'This workflow and its runs will be permanently removed.',
+          message: 'You can undo this straight after deleting — the workflow comes back switched off. Its runs will be permanently removed and do not come back.',
           confirmLabel: 'Delete',
         });
         if (!approvedDelete) { deleteBusy = false; deleteBtn.disabled = false; return; }
         try {
-          await apiFetch(`/workflows/${encodeURIComponent(id)}`, { method: 'DELETE' });
+          const deleted = await (await apiFetch(`/workflows/${encodeURIComponent(id)}`, { method: 'DELETE' })).json().catch(() => ({}));
+          showToast({ type: 'success', title: 'Workflow deleted',
+            ...(deleted.undo_journal_id ? { action: { label: 'Undo', run: async () => {
+              try {
+                const result = await (await apiFetch(
+                  `/undo/${encodeURIComponent(deleted.undo_journal_id)}`,
+                  { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: '{}' })).json();
+                showToast({ type: 'success', title: 'Undone',
+                  message: result.message || '' });
+                if (box.isConnected) void loadWorkflows(bodyEl);
+              } catch (err) {
+                showToast({ type: 'error', title: 'Could not undo',
+                  message: err?.message });
+              }
+            } } } : {}) });
           state.drafts.delete(id);
           state.status.delete(id);
           syncRunDrafts(state);
@@ -2367,7 +2384,7 @@ async function openCanvas(bodyEl, workflowId) {
         box.querySelector('[data-wf-version]').textContent = `Version ${wf.version}`;
         saved = submitted;
         syncDraft();
-        showStatus(`Saved (v${data.version}).`);
+        showStatus(`Saved (v${data.version}).${data.enabled && data.scheduler_enabled === false && data.trigger !== 'manual' ? ' Switched on, but scheduled runs are off in this Sangam, so it will not run by itself.' : ''}`);
         showToast({ type: 'success', title: 'Workflow saved' });
         void loadWorkflows(bodyEl);
       } catch (err) {

@@ -184,6 +184,33 @@ function humanizeLast(iso) {
   return `${months} month${months === 1 ? '' : 's'} ago`;
 }
 
+// Refine F: scheduled runs are opt-in and off by default in this
+// Sangam; a switched-on row must never promise a run that the
+// scheduler will not make. Run now still works when switched on.
+const SCHEDULER_OFF = 'scheduled runs are off in this Sangam, so '
+  + 'it will not run by itself. Run now still works while it is '
+  + 'switched on.';
+
+// Refine F undo visibility: deletes are journaled server-side and
+// return undo_journal_id — offer Undo where the user already is.
+function deletedToast(title, undoId, reload) {
+  showToast({ type: 'success', title,
+    ...(undoId ? { action: { label: 'Undo', run: async () => {
+      try {
+        const result = await (await apiFetch(
+          `/undo/${encodeURIComponent(undoId)}`,
+          { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: '{}' })).json();
+        showToast({ type: 'success', title: 'Undone',
+          message: result.message || '' });
+        await reload();
+      } catch (err) {
+        showToast({ type: 'error', title: 'Could not undo',
+          message: err?.message });
+      }
+    } } } : {}) });
+}
+
 export async function renderAutomations(bodyEl) {
   automationMounts.set(bodyEl, { listRevision: 0, running: new Set(), triggersRevision: 0, integrationsRevision: 0, deliveriesRevision: 0 });
   bodyEl.innerHTML = `
@@ -240,7 +267,9 @@ async function loadTriggers(bodyEl) {
       wrap.innerHTML = '<p class="settings-hint">No triggers yet. Create one to start an automation or an agent task on a schedule.</p>';
       return;
     }
-    wrap.innerHTML = (allTriggers.length > 50 ? `<p class="settings-hint">Showing the first 50 of ${allTriggers.length} triggers.</p>` : '') + triggers.map((t) => {
+    wrap.innerHTML = (triggers.some((t) => t.enabled && t.kind === 'cron' && t.scheduler_enabled === false)
+      ? `<p class="settings-hint" role="status">A switched-on schedule trigger below will not fire: ${SCHEDULER_OFF}</p>` : '')
+      + (allTriggers.length > 50 ? `<p class="settings-hint">Showing the first 50 of ${allTriggers.length} triggers.</p>` : '') + triggers.map((t) => {
       const target = t.target_kind === 'automation'
         ? `automation ${t.target_id || '—'}` : `agent task: ${(t.task_preview || '').slice(0, 60) || '—'}`;
       const schedule = t.kind === 'cron' ? (t.cron_expr || '—')
@@ -262,7 +291,7 @@ async function loadTriggers(bodyEl) {
         </div>
         <div class="auto-runs">
           <span title="Last run"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> ${escapeHtml(humanizeLast(t.last_fired_at))}</span>
-          <span title="Next run"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(humanizeNext(t.next_fire_at, t.enabled))}</span>
+          <span title="Next run"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(t.enabled && t.kind === 'cron' && t.scheduler_enabled === false ? 'Will not run — scheduled runs are off' : humanizeNext(t.next_fire_at, t.enabled))}</span>
         </div>
         <div class="hub-actions">
           <button class="btn-secondary btn-sm" data-act="fire" data-auto-action aria-label="Run now: trigger ${escapeHtml(t.name)}"><i class="fa-solid fa-play" aria-hidden="true"></i> Run now</button>
@@ -304,12 +333,14 @@ async function loadTriggers(bodyEl) {
           // toggle PUTs the whole trigger, so load it whole first.
           const whole = await (await apiFetch(
             `/run-triggers/${encodeURIComponent(id)}`)).json();
-          await apiFetch(`/run-triggers/${encodeURIComponent(id)}`, {
+          const saved = await (await apiFetch(`/run-triggers/${encodeURIComponent(id)}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ ...whole, enabled }),
-          });
-          showToast({ type: 'success', title: enabled ? 'Trigger enabled' : 'Trigger paused' });
+          })).json().catch(() => ({}));
+          showToast({ type: 'success', title: enabled ? 'Trigger enabled' : 'Trigger paused',
+            message: enabled && saved.kind === 'cron' && saved.scheduler_enabled === false
+              ? `But ${SCHEDULER_OFF}` : '' });
           await loadTriggers(bodyEl);
         } catch (err) {
           showToast({ type: 'error', title: 'Could not turn it on or off', message: err?.message });
@@ -358,6 +389,7 @@ async function openTriggerForm(bodyEl, trigger) {
   if (!wrap || wrap.querySelector('[aria-busy="true"]')) return;
   if (!(await confirmDiscardForm(wrap, 'trigger'))) return;
   let editId = trigger?.id;
+  let savedTriggerConfig = { ...(trigger?.config || {}) };
   const isEdit = !!trigger;
   let autos = [];
   let autosLoaded = true;
@@ -465,8 +497,11 @@ async function openTriggerForm(bodyEl, trigger) {
       loadRetry.focus(); return;
     }
     if (data.target_kind === 'automation' && !data.target_id) return fail('Choose the automation this trigger fires', form.elements.target_id);
-    const config = {};
+    // Refine F: keep config the form does not show (model,
+    // project) — an Edit save must not silently drop it.
+    const config = { ...savedTriggerConfig };
     if (data.target_kind === 'agent_task' && data.task) config.task = data.task;
+    else delete config.task;
     const payload = {
       name: data.name.trim(), kind: data.kind, target_kind: data.target_kind,
       target_id: data.target_kind === 'automation' ? (data.target_id || null) : null,
@@ -494,9 +529,11 @@ async function openTriggerForm(bodyEl, trigger) {
       const result = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(plainApiMessage(res.status, result.detail));
       if (result.id) editId = result.id;
+      savedTriggerConfig = config;
       const changed = form.isConnected && formFingerprint(form) !== submitted;
       showToast({ type: 'success', title: wasEdit ? 'Trigger saved' : 'Trigger created',
         message: [result.deduplicated ? 'This trigger already exists — its secret webhook code was shown once and is not shown again.' : '', result.webhook_token ? `Secret webhook code (shown once — copy it now): ${result.webhook_token}` : '',
+          payload.enabled && payload.kind === 'cron' && result.scheduler_enabled === false ? `But ${SCHEDULER_OFF}` : '',
           changed ? 'Words changed while saving are still unsaved.' : ''].filter(Boolean).join(' ') });
       await loadTriggers(bodyEl);
       if (!form.isConnected) return;
@@ -534,9 +571,11 @@ async function loadAutomations(bodyEl) {
     rememberCount('automations', autos.length);
     if (!autos.length) {
       wrap.innerHTML = '<p class="settings-hint">No automations yet. Create one to run tasks on a schedule.</p>';
-      return;
+      return allAutos;
     }
-    wrap.innerHTML = (allAutos.length > 50 ? `<p class="settings-hint">Showing the first 50 of ${allAutos.length} automations.</p>` : '') + autos.map((a) => {
+    wrap.innerHTML = (autos.some((a) => a.enabled && a.scheduler_enabled === false)
+      ? `<p class="settings-hint" role="status">A switched-on automation below will not run on its schedule: ${SCHEDULER_OFF}</p>` : '')
+      + (allAutos.length > 50 ? `<p class="settings-hint">Showing the first 50 of ${allAutos.length} automations.</p>` : '') + autos.map((a) => {
       const isCron = !['hourly', 'weekly'].includes(a.trigger) && !isDayTrigger(a.trigger);
       const icon = a.action === 'agent' ? 'fa-robot' : a.action === 'briefing' ? 'fa-newspaper' : a.action === 'backup' ? 'fa-box-archive' : 'fa-comment';
       return `
@@ -559,7 +598,7 @@ async function loadAutomations(bodyEl) {
         ${a.check_state?.excerpt ? `<div class="auto-runs"><span title="Last checked value">Last check: ${escapeHtml(String(a.check_state.excerpt).slice(0, 80))}</span></div>` : ''}
         <div class="auto-runs">
           <span title="Last run"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> ${escapeHtml(humanizeLast(a.last_run))}</span>
-          <span title="Next run"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(humanizeNext(a.next_run, a.enabled))}</span>
+          <span title="Next run"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(a.enabled && a.scheduler_enabled === false ? 'Will not run — scheduled runs are off' : humanizeNext(a.next_run, a.enabled))}</span>
         </div>
         <div class="hub-actions">
           <button class="btn-secondary btn-sm" data-act="run" data-auto-action aria-label="Run now: automation ${escapeHtml(a.name)}"${mount.running.has(a.id) ? ' disabled' : ''}><i class="fa-solid fa-play" aria-hidden="true"></i> Run now</button>
@@ -617,7 +656,7 @@ async function loadAutomations(bodyEl) {
         cardBusy(card, true);
         try {
           const path = `/automations/${encodeURIComponent(id)}`;
-          const { name, trigger, action, config, expires_at } = await (await apiFetch(path)).json();
+          const { name, trigger, action, config, expires_at, scheduler_enabled } = await (await apiFetch(path)).json();
           if (!config || typeof config !== 'object' || Array.isArray(config)) {
             throw new Error('The automation’s settings are unavailable.');
           }
@@ -626,7 +665,8 @@ async function loadAutomations(bodyEl) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ name, trigger, action, config, enabled, expires_at: expires_at || null }),
           });
-          showToast({ type: 'success', title: enabled ? 'Automation enabled' : 'Automation paused' });
+          showToast({ type: 'success', title: enabled ? 'Automation enabled' : 'Automation paused',
+            message: enabled && scheduler_enabled === false ? `But ${SCHEDULER_OFF}` : '' });
           await loadAutomations(bodyEl);
         } catch (err) {
           showToast({ type: 'error', title: 'Could not turn it on or off', message: err?.message });
@@ -650,13 +690,14 @@ async function loadAutomations(bodyEl) {
         card.dataset.busy = '1'; cardBusy(card, true);
         const approvedDelete = await showConfirmDialog({
           title: `Delete automation "${card.querySelector('strong').textContent}"?`,
-          message: 'This automation will be permanently removed.',
+          message: 'You can undo this straight after deleting. It comes back switched off; its run history does not come back.',
           confirmLabel: 'Delete',
         });
         if (!approvedDelete) { delete card.dataset.busy; cardBusy(card, false); return; }
         try {
-          await apiFetch(`/automations/${encodeURIComponent(id)}`, { method: 'DELETE' });
-          showToast({ type: 'success', title: 'Automation deleted' });
+          const deleted = await (await apiFetch(`/automations/${encodeURIComponent(id)}`, { method: 'DELETE' })).json().catch(() => ({}));
+          deletedToast('Automation deleted', deleted.undo_journal_id,
+            () => loadAutomations(bodyEl));
           await loadAutomations(bodyEl);
         } catch (err) {
           showToast({ type: 'error', title: 'Delete failed', message: err?.message });
@@ -670,6 +711,7 @@ async function loadAutomations(bodyEl) {
         void renderHistory(bodyEl, auto);
       });
     });
+    return allAutos;
   } catch (e) {
     if (ownsList()) loadError(wrap, 'automations', e, () => loadAutomations(bodyEl));
   }
@@ -1078,11 +1120,16 @@ async function openForm(bodyEl, auto) {
     if (checkKind) {
       const compare = fd.get('check_compare') || 'changed';
       const rawThreshold = (fd.get('check_threshold') || '').trim();
+      // Refine F: keep check keys the form does not show.
       const nextCheck = {
+        ...(savedConfig.check || {}),
         kind: checkKind, compare,
         fire_on_first: !!fd.get('check_fire_first'),
         notify_on_change: !!fd.get('check_notify'),
       };
+      delete nextCheck.url; delete nextCheck.path;
+      delete nextCheck.source; delete nextCheck.threshold;
+      delete nextCheck.extract_regex;
       if (checkKind === 'url') nextCheck.url = (fd.get('check_url') || '').trim();
       if (checkKind === 'file') nextCheck.path = (fd.get('check_path') || '').trim();
       if (checkKind === 'internal') nextCheck.source = fd.get('check_source');
@@ -1136,14 +1183,20 @@ async function openForm(bodyEl, auto) {
       savedAction = actionVal;
       savedConfig = config;
       baseline = submitted;
+      const listed = await loadAutomations(bodyEl);
+      const schedulerOff = listed?.some((a) => a.id === automationId
+        && a.scheduler_enabled === false);
       // P51B121-H: say plainly whether it will run — a new
       // automation is saved switched off, never auto-activated.
+      // Refine F: switched on is not enough when scheduled runs
+      // are off; never promise a schedule that will not fire.
       showToast({ type: 'success',
         title: updating ? 'Automation updated' : 'Automation created',
-        message: payload.enabled
-          ? 'It is switched on and will run on its schedule.'
-          : 'It is switched off, so it will not run. Switch it on in the list when you are ready.' });
-      await loadAutomations(bodyEl);
+        message: !payload.enabled
+          ? 'It is switched off, so it will not run. Switch it on in the list when you are ready.'
+          : schedulerOff
+            ? `It is switched on, but ${SCHEDULER_OFF}`
+            : 'It is switched on and will run on its schedule.' });
       if (!form.isConnected) return;
       if (fingerprint() === submitted) {
         closeForm();

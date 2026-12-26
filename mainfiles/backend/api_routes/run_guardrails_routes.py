@@ -248,12 +248,25 @@ class TriggerIn(KeyedIn):
     catchup_policy: str = "skip"
 
 
+def _scheduler_enabled() -> bool:
+    import os
+
+    return os.environ.get("SANGAM_RUN_TRIGGERS") == "1"
+
+
 def _trigger_out(row: RunTrigger) -> dict:
+    scheduler = _scheduler_enabled()
     return {
         "id": row.id, "name": row.name, "kind": row.kind,
         "target_kind": row.target_kind, "target_id": row.target_id,
         "config": loads_or(row.config_json, {}),
         "cron_expr": row.cron_expr, "enabled": row.enabled,
+        # Refine F scheduler truth: a cron trigger with the
+        # scheduler off will not fire; webhook/API triggers fire
+        # when called and need no scheduler.
+        "scheduler_enabled": scheduler,
+        "effectively_enabled": bool(row.enabled) and (
+            row.kind != "cron" or scheduler),
         "concurrency_policy": row.concurrency_policy,
         "catchup_policy": row.catchup_policy,
         "webhook_token_set": bool(row.webhook_token_hash),
@@ -369,11 +382,15 @@ async def list_triggers(db: AsyncSession = Depends(get_db),
         .where(RunTrigger.user_id == user.id)
         .order_by(desc(RunTrigger.created_at))
     )).all()
+    scheduler = _scheduler_enabled()
     return {"triggers": [{
         "id": r.id, "name": r.name, "kind": r.kind,
         "target_kind": r.target_kind, "target_id": r.target_id,
         "task_preview": r.task_preview or "",
         "cron_expr": r.cron_expr, "enabled": r.enabled,
+        "scheduler_enabled": scheduler,
+        "effectively_enabled": bool(r.enabled) and (
+            r.kind != "cron" or scheduler),
         "concurrency_policy": r.concurrency_policy,
         "catchup_policy": r.catchup_policy,
         "webhook_token_set": bool(r.webhook_token_set),

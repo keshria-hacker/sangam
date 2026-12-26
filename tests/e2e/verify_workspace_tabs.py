@@ -2678,7 +2678,7 @@ def verify_ref9_empty_states(page, url):
 def verify_ref9_one_confirmation(page, url):
     # REF-9 (D-REF-20): the styled overlay is the ONLY delete
     # confirmation — no native dialog fires on any delete path, and the
-    # wording family ("permanently removed") is the same everywhere.
+    # wording family is plain everywhere; undoable deletes say so.
     # Non-vacuous: on the pre-REF-9 baseline the overlay never appears
     # and native dialogs fire, so every expect below fails there.
     dialogs = []
@@ -2718,10 +2718,10 @@ def verify_ref9_one_confirmation(page, url):
         expect(body.locator('[data-worksection="artifacts"]')).to_have_attribute('aria-selected', 'true', timeout=10000)
         page.wait_for_timeout(600)
         page.get_by_role('button', name='Delete artifact REF-9 probe document').click()
-        dismiss_overlay(['REF-9 probe document', 'permanently removed'])
+        dismiss_overlay(['REF-9 probe document', 'You can undo this'])
         assert page.evaluate('ref9Calls.filter(c => c.method === "DELETE").length') == 0
         page.get_by_role('button', name='Delete artifact REF-9 probe document').click()
-        confirm_overlay(['REF-9 probe document', 'permanently removed'], 'Delete')
+        confirm_overlay(['REF-9 probe document', 'You can undo this'], 'Delete')
         page.wait_for_function('ref9Calls.some(c => c.method === "DELETE" && c.path.includes("/artifacts/art-doc"))')
         page.get_by_role('spinbutton', name='Days before old saved outputs are deleted').fill('30')
         page.get_by_role('button', name='Delete old saved outputs').click()
@@ -2738,7 +2738,7 @@ def verify_ref9_one_confirmation(page, url):
         expect(body.get_by_role('tab', name='Workflows')).to_have_attribute('aria-selected', 'true', timeout=10000)
         page.wait_for_timeout(600)
         page.get_by_role('button', name='Delete workflow').first.click()
-        dismiss_overlay(['This workflow and its runs', 'permanently removed'])
+        dismiss_overlay(['You can undo this', 'runs will be permanently removed'])
         assert page.evaluate('ref9Calls.filter(c => c.method === "DELETE" && c.path.includes("/workflows/")).length') == 0
         assert dialogs == [], f'native dialogs fired: {dialogs}'
         print('PASS: REF-9 one confirmation — artifact, prune, agent and workflow deletes all use the styled overlay, no native dialog')
