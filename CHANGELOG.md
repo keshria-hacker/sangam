@@ -44,6 +44,25 @@
   re-pinned). Residuals: phone composer model name still
   truncates ("Mock (s…", owner-okay layout protected); Windows
   GUI/installer/mic and owner retest still owed.
+- Fix-everything lane C automation/scheduler/approval safety
+  (2026-12-26, local lane `lane/automation-safety` off
+  `development` `6e058b833`; no push, no merge): customer
+  Chromium audit desktop+phone found scheduled workflows with
+  web-search/agent-team steps arming with no confirmation (the
+  effect preview said "no send steps"), and dynamic tool names
+  in camelCase/dotted spelling (`sendEmail`, `gmail.send`,
+  `deleteUser`, `payNow`) slipping past the never-Always floor
+  so the automatic policy allowed them unasked. Fixed:
+  tool-name tokens judged across spellings (read/draft names
+  stay off the floor), `git -C repo push` and shell HTTP writes
+  on the floor, web-egress (search,
+  header-carrying GET) and spend/opaque (model/agent/skill/
+  image/voice) workflow steps are acknowledged effects before
+  arming/running (pinned steps excluded), undo restore checks
+  send steps through subgraphs and clears the old ack when
+  quarantining. Verified: automations born off, scheduler-off
+  shown honestly, email-send ack refused, delete undo id
+  issued — desktop+phone, no page errors, no overflow.
 
 - PPT re-verification lanes merged (2026-12-26, local only;
   no push, no merge to main): owner re-verified his PPT
