@@ -580,32 +580,34 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
 
   function iconSvg(icon) {
     const at = icon.count > 1 ? icon.index / (icon.count - 1) : 1;
-    const colour = at < 0.34 ? '#c0392b'
-      : at < 0.67 ? '#d48806' : '#2e7d32';
+    // Meaning colours come from the theme tokens so the
+    // colour-vision palettes reach these icons too.
+    const colour = at < 0.34 ? 'var(--danger,#c0392b)'
+      : at < 0.67 ? 'var(--warning,#d48806)' : 'var(--success,#2e7d32)';
     const name = String(icon.set || '');
     let shape;
     if (/arrow/i.test(name)) {
       const turn = at < 0.34 ? 180 : at < 0.67 ? 90 : 0;
-      shape = `<path d="M7 1 L12 11 L2 11 Z" fill="${colour}" `
+      shape = `<path d="M7 1 L12 11 L2 11 Z" style="fill:${colour}" `
         + `transform="rotate(${turn} 7 7)"/>`;
     } else if (/rating|quarter/i.test(name)) {
       shape = `<circle cx="7" cy="7" r="5.5" fill="none" `
-        + `stroke="${colour}" stroke-width="1.6"/>`
+        + `style="stroke:${colour}" stroke-width="1.6"/>`
         + `<path d="M7 7 L7 1.5 A5.5 5.5 0 0 1 `
         + `${7 + 5.5 * Math.sin(at * 6.283)} `
-        + `${7 - 5.5 * Math.cos(at * 6.283)} Z" fill="${colour}"/>`;
+        + `${7 - 5.5 * Math.cos(at * 6.283)} Z" style="fill:${colour}"/>`;
     } else if (/flag/i.test(name)) {
-      shape = `<path d="M3 13 L3 1 L12 4 L3 7" fill="${colour}"/>`;
+      shape = `<path d="M3 13 L3 1 L12 4 L3 7" style="fill:${colour}"/>`;
     } else if (/star/i.test(name)) {
       shape = `<path d="M7 1 L9 5.5 L13.5 6 L10 9 L11 13.5 `
-        + `L7 11 L3 13.5 L4 9 L0.5 6 L5 5.5 Z" fill="${colour}"/>`;
+        + `L7 11 L3 13.5 L4 9 L0.5 6 L5 5.5 Z" style="fill:${colour}"/>`;
     } else if (/triangle/i.test(name)) {
-      shape = `<path d="M7 2 L13 12 L1 12 Z" fill="${colour}"/>`;
+      shape = `<path d="M7 2 L13 12 L1 12 Z" style="fill:${colour}"/>`;
     } else if (/box|sign|symbol/i.test(name)) {
       shape = `<rect x="2.5" y="2.5" width="9" height="9" `
-        + `fill="${colour}"/>`;
+        + `style="fill:${colour}"/>`;
     } else {
-      shape = `<circle cx="7" cy="7" r="5.5" fill="${colour}"/>`;
+      shape = `<circle cx="7" cy="7" r="5.5" style="fill:${colour}"/>`;
     }
     return `<svg width="14" height="14" viewBox="0 0 14 14" `
       + `aria-hidden="true" style="vertical-align:middle">${shape}</svg> `;

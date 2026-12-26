@@ -1251,7 +1251,9 @@ function layoutAndRender(bodyEl) {
   if (!nodes.length) {
     renderGraphText(bodyEl);
     svg.setAttribute('viewBox', `0 0 ${width} 96`);
-    svg.innerHTML = `<text x="50%" y="50%" text-anchor="middle" class="kn-loading">No knowledge yet — chat, upload files, or save memories.</text>`;
+    svg.innerHTML = '<text x="50%" y="50%" text-anchor="middle" class="kn-loading">'
+      + '<tspan x="50%" dy="-0.4em">No knowledge yet</tspan>'
+      + '<tspan x="50%" dy="1.4em">Chat, upload files, or save memories.</tspan></text>';
     if (emptyBox) {
       emptyBox.innerHTML = `<div class="sg-empty">
         <p>Your graph grows from chats, files and saved memories.</p>
