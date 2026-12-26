@@ -1198,8 +1198,10 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
       'SangamData/logs/desktop-backend.log (next to Sangam.exe) says why.';
     var close = document.getElementById('sg-close-main');
     if (close) close.hidden = false;
-    var retry = document.getElementById('sg-retry-main');
-    if (retry) retry.hidden = false;
+    /* No Try again here: Python has not declared a failure, so
+       there is nothing to retry yet — the button used to accept
+       the click, say "Trying again…", and do nothing. Try again
+       appears only with a real error from Python. */
   };
   setTimeout(function () {
     sgWatchdog();

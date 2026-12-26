@@ -97,11 +97,13 @@ try:  # package import (python -m desktop) and frozen entry both work
         STAGE_WAITING_BACKEND,
         FocusWatcher,
         SplashState,
+        allow_foreground,
         error_text,
         frontend_ready,
         is_first_run,
         request_focus,
         retry_action,
+        run_bootstrap_guarded,
         status_text,
         wait_for_focus_ack,
         wait_for_frontend,
@@ -123,11 +125,13 @@ except ImportError:  # pragma: no cover - direct script execution
         STAGE_WAITING_BACKEND,
         FocusWatcher,
         SplashState,
+        allow_foreground,
         error_text,
         frontend_ready,
         is_first_run,
         request_focus,
         retry_action,
+        run_bootstrap_guarded,
         status_text,
         wait_for_focus_ack,
         wait_for_frontend,
@@ -1397,6 +1401,58 @@ def _second_launch_conflict(argv, attached_port, record) -> str | None:
             "Use it, or close it "
             "first, then open Sangam again with your options.")
     return None
+
+
+def _focus_existing_before_window(  # noqa: PLR0913,PLR0911 - injectable seams
+        state_dir: Path, argv, *, lock=None,
+        ready_fn=None, pid_alive_fn=None,
+        request_fn=None, wait_fn=None, allow_fn=None,
+        log_fn=None) -> bool:
+    """Second click on a RUNNING Sangam: bring it to the front
+    before creating any window of our own.
+
+    The splash-first launch used to build a whole second splash +
+    hidden main window (WebView2 init included) and only then ask
+    the running Sangam to come forward, so the owner saw a splash
+    flash and waited seconds for the window they already had.
+    This fast path runs before pywebview is even imported, but
+    only when a running backend is proven quickly: no lock record
+    (normal first launch) costs one file read, a dead/hung backend
+    costs one short probe, and anything unproven falls through to
+    the splash-first launch unchanged — the splash still appears
+    immediately for every real start, and a still-starting Sangam
+    keeps the splash-then-focus path in bootstrap. Options that
+    conflict with the running Sangam never focus silently: the
+    splash explains them, as before."""
+    try:
+        lock = lock if lock is not None else InstanceLock(state_dir)
+        record = lock.record()
+        if record is None or record["pid"] == os.getpid():
+            return False
+        ready = ready_fn or (
+            lambda port: backend_ready(port, timeout=0.35))
+        if not ready(record["port"]):
+            return False
+        pid_alive = pid_alive_fn or _pid_alive
+        if not pid_alive(record["pid"]):
+            return False
+        if _second_launch_conflict(argv, record["port"], record):
+            return False
+        (allow_fn or allow_foreground)(record["pid"])
+        token = (request_fn or request_focus)(state_dir)
+        if not token:
+            return False
+        log = log_fn or (lambda phase: _startup_log(state_dir, phase))
+        if (wait_fn or wait_for_focus_ack)(state_dir, token,
+                                           timeout_s=1.5):
+            log("second launch focused the existing window "
+                "(before splash)")
+            return True
+        log("second launch: no focus ack before splash, "
+            "opening splash")
+        return False
+    except Exception:
+        return False  # never delay or break a real launch
 
 
 def _missing_webview_message(exc: BaseException) -> str:
@@ -3676,26 +3732,60 @@ def _preferred_background_color(reader=None) -> str:
         return "#F3EDE0"
 
 
-def _bring_window_to_front(window, *, minimized: bool = False) -> None:
-    """Show/restore a window and, on Windows, ask the OS to put it
-    in front. Best effort: pywebview show() alone does not raise a
-    window another process asked about, and Windows may refuse
-    foreground to a background process — the focus ack is only sent
-    when this returns without raising, and the clicker falls back
-    to an attached window when no ack comes back."""
+def _bring_window_to_front(window, *, minimized: bool = False,  # noqa: PLR0911 - proof cases
+                           user32=None,
+                           platform: str | None = None) -> bool:
+    """Show/restore a window and prove it reached the front.
+
+    True only when the window is in front: off Windows show/restore
+    is the proof available; on Windows the foreground window must
+    be this window (already, or after SetForegroundWindow — the
+    second launch hands us its foreground rights first, see
+    startup.allow_foreground). The old code ignored the
+    SetForegroundWindow result, so a refused foreground still
+    acked the focus request and the second click visibly did
+    nothing. False now means no ack: the clicker falls back to an
+    attached window the owner can actually see, and the taskbar
+    button flashes so this window is findable too."""
     window.show()
     if minimized:
         with contextlib.suppress(Exception):
             window.restore()
-    if os.name == "nt":
-        with contextlib.suppress(Exception):
+    if (platform or os.name) != "nt":
+        return True
+    try:
+        if user32 is None:
             import ctypes  # noqa: PLC0415 - Windows-only, lazy
 
-            native = getattr(window, "native", None)
-            handle = getattr(native, "Handle", None)
-            hwnd = int(handle.ToInt64()) if handle is not None else 0
-            if hwnd:
-                ctypes.windll.user32.SetForegroundWindow(hwnd)
+            user32 = ctypes.windll.user32
+        native = getattr(window, "native", None)
+        handle = getattr(native, "Handle", None)
+        hwnd = int(handle.ToInt64()) if handle is not None else 0
+        if not hwnd:
+            return False
+        if int(user32.GetForegroundWindow() or 0) == hwnd:
+            return True
+        if user32.SetForegroundWindow(hwnd):
+            return True
+        if int(user32.GetForegroundWindow() or 0) == hwnd:
+            return True
+    except Exception:
+        return False
+    with contextlib.suppress(Exception):
+        # FLASHW_ALL | FLASHW_TIMERNOFG: blink until the owner
+        # brings it forward themselves.
+        import ctypes  # noqa: PLC0415 - Windows-only, lazy
+
+        class _FlashInfo(ctypes.Structure):
+            _fields_ = [("cbSize", ctypes.c_uint),
+                        ("hwnd", ctypes.c_void_p),
+                        ("dwFlags", ctypes.c_uint),
+                        ("uCount", ctypes.c_uint),
+                        ("dwTimeout", ctypes.c_uint)]
+
+        info = _FlashInfo(ctypes.sizeof(_FlashInfo), hwnd, 0x3, 0, 0)
+        user32.FlashWindowEx(ctypes.byref(info))
+    return False
 
 
 def _ico_is_valid(path: Path) -> bool:
@@ -4087,6 +4177,12 @@ class _StartWatchdog:
         self._deadline: float | None = None
         self._acked = False
         self._done = threading.Event()
+        # Final stop (owner closing / session over) vs pause
+        # (error on the splash, owner deciding): the poll thread
+        # must survive a pause so a Try again reload is judged
+        # again — disarm used to kill it, and a retry whose
+        # load_url hung then froze the splash forever.
+        self._stopped = threading.Event()
         self._fired = False
 
     def _now(self, now: float | None) -> float:
@@ -4130,11 +4226,32 @@ class _StartWatchdog:
             self._deadline = None
         self._done.set()
 
+    def pause(self) -> None:
+        """Error on the splash: the owner is deciding Try again /
+        Close, so no hang deadline runs — but the watchdog stays
+        alive for the retry (see note_retry)."""
+        with self._lock:
+            self._deadline = None
+        self._done.set()
+
+    def note_retry(self) -> None:
+        """Try again chosen: judge the new attempt. Backend wait
+        owns the clock until note_loading_app arms the app stage
+        again, exactly like the first attempt."""
+        with self._lock:
+            if self._acked or self._stopped.is_set():
+                return
+            self._fired = False
+            self._stage = "backend"
+            self._deadline = None
+        self._done.clear()
+
     def disarm(self) -> None:
         with self._lock:
             self._stage = None
             self._deadline = None
         self._done.set()
+        self._stopped.set()
 
     def check(self, now: float | None = None) -> str | None:
         """Fire on_hang(stage) once when a stage deadline passes."""
@@ -4151,7 +4268,11 @@ class _StartWatchdog:
 
     def start(self) -> threading.Thread:
         def _run() -> None:
-            while not self._done.wait(self._poll):
+            # Survives pause (error shown) for the retry; ends on
+            # final disarm, title-bar ack, or firing once.
+            while not self._stopped.wait(self._poll):
+                if self._acked:
+                    return
                 if self.check() is not None:
                     return
 
@@ -5171,7 +5292,14 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
               "Sangam again"
               if runtime is False else "not applicable/unknown")
         print(f"Start watchdog: {_start_watchdog_seconds():.0f}s "
-              "per stage (splash load, then title-bar ack)")
+              "for the splash to load, then "
+              f"{max(_start_watchdog_seconds(), PAGE_READY_TIMEOUT_SECONDS + 15.0):.0f}s "
+              "for the page to answer (a failure shows Try again "
+              "/ Close on the splash; Try again is judged again)")
+        print("Opening Sangam again while it runs brings the "
+              "existing window to the front without a second "
+              "splash; only if it does not answer does a second "
+              "window open on the same background service.")
         _session_seconds = _session_watchdog_seconds()
         print("Session watchdog:", "disabled by owner"
               if _session_seconds is None else
@@ -5211,6 +5339,13 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                   "matters, use web mode with its certificate "
                   "for phone sessions, or open Sangam with "
                   "--no-lan for this computer only.")
+        return 0
+
+    # Second click on a running Sangam comes to the front now,
+    # before pywebview import or any window of ours exists (see
+    # _focus_existing_before_window). Unproven = fall through to
+    # the splash-first launch below, undelayed.
+    if _focus_existing_before_window(state_dir, argv):
         return 0
 
     # P51B121-D: window-package/runtime checks run BEFORE the
@@ -5305,7 +5440,13 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             return ok
 
         def _retry_from_splash() -> bool:
-            if window_closed.is_set() or revealed.is_set():
+            # Only a shown failure can be retried. Accepting a
+            # retry during a slow start (the page watchdog used
+            # to offer one) told the owner "Trying again…" while
+            # nothing retried, and the stale flag could swallow
+            # the real error's first Try again click.
+            if window_closed.is_set() or revealed.is_set() \
+                    or splash_state.stage != STAGE_ERROR:
                 return False
             retry_requested.set()
             return True
@@ -5743,6 +5884,23 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             already-running Sangam to the front instead."""
             nonlocal lock, attached_port, backend_proc, port, app_url
             nonlocal busy_note, focused_existing
+            if backend_proc is not None and lock.owned:
+                # Re-resolve after an unexpected bootstrap failure
+                # (Try again): our backend is still running and
+                # the lock is ours — reuse it. Falling through
+                # would reclaim our own lock and spawn a SECOND
+                # backend on the same data beside the first.
+                try:
+                    alive = backend_proc.poll() is None
+                except Exception:
+                    alive = False
+                if alive:
+                    app_url = f"http://127.0.0.1:{port}"
+                    bridge.app_port = port
+                    _startup_log(
+                        state_dir,
+                        f"retry reuses running backend port={port}")
+                    return None
             try:
                 _ensure_dir(state_dir)  # P51B83-D shape debris
                 if is_frozen():
@@ -5864,6 +6022,9 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                     splash_window,
                     "Sangam is already open. Bringing it to the "
                     "front…")
+                _record = lock.record()
+                if _record is not None:
+                    allow_foreground(_record["pid"])
                 token = request_focus(state_dir)
                 if token and wait_for_focus_ack(state_dir, token):
                     focused_existing = True
@@ -5881,6 +6042,48 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                          f"attached={backend_proc is None}")
             return None
 
+        # Shared by bootstrap and its exception guard below: one
+        # error surface, one elapsed clock for the splash words.
+        bootstrap_started = time.monotonic()
+        log_path = state_dir / "logs" / "desktop-backend.log"
+        log_shown = ("SangamData/logs/desktop-backend.log "
+                     "(next to Sangam)" if is_frozen()
+                     else str(log_path))
+
+        def elapsed() -> float:
+            return time.monotonic() - bootstrap_started
+
+        def show_error(kind: str, message: str = "") -> bool:
+            """Error on the splash; True when the owner chose
+            Try again, False when they closed Sangam."""
+            splash_state.move(STAGE_ERROR)
+            # Pause, not disarm: no hang deadline while the owner
+            # decides, but the retry attempt is judged again.
+            _watchdog_note("pause")
+            _startup_log(state_dir, f"startup error kind={kind}")
+            text = message or error_text(
+                kind, log_path=log_shown,
+                tail=_backend_log_tail(log_path),
+                elapsed_s=elapsed())
+            if message:
+                text += ("\nClosing Sangam now will not delete "
+                         "your chats or files.\n"
+                         f"The log {log_shown} says why.")
+            # Clear BEFORE the error (and its Try again button)
+            # reaches the page: clearing after dispatch could
+            # swallow a fast first click and leave Try again
+            # looking dead.
+            retry_requested.clear()
+            _splash_status(splash_window, text, "error")
+            while not window_closed.is_set():
+                if retry_requested.wait(0.25):
+                    retry_requested.clear()
+                    splash_state.move(STAGE_PREPARING)
+                    _watchdog_note("note_retry")
+                    _startup_log(state_dir, "startup retry")
+                    return True
+            return False
+
         def bootstrap():  # noqa: PLR0912,PLR0911,PLR0915 - one launch sequence
             """Resolve, wait, and reveal — all off the GUI thread.
 
@@ -5892,39 +6095,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             backend, keeps waiting on a live one, rechecks an
             attached one, or reloads the page — honestly, per
             startup.retry_action."""
-            bootstrap_started = time.monotonic()
-            log_path = state_dir / "logs" / "desktop-backend.log"
-            log_shown = ("SangamData/logs/desktop-backend.log "
-                         "(next to Sangam)" if is_frozen()
-                         else str(log_path))
             resolved = False
-
-            def elapsed() -> float:
-                return time.monotonic() - bootstrap_started
-
-            def show_error(kind: str, message: str = "") -> bool:
-                """Error on the splash; True when the owner chose
-                Try again, False when they closed Sangam."""
-                splash_state.move(STAGE_ERROR)
-                _watchdog_note("disarm")
-                _startup_log(state_dir, f"startup error kind={kind}")
-                text = message or error_text(
-                    kind, log_path=log_shown,
-                    tail=_backend_log_tail(log_path),
-                    elapsed_s=elapsed())
-                if message:
-                    text += ("\nClosing Sangam now will not delete "
-                             "your chats or files.\n"
-                             f"The log {log_shown} says why.")
-                _splash_status(splash_window, text, "error")
-                retry_requested.clear()
-                while not window_closed.is_set():
-                    if retry_requested.wait(0.25):
-                        retry_requested.clear()
-                        splash_state.move(STAGE_PREPARING)
-                        _startup_log(state_dir, "startup retry")
-                        return True
-                return False
 
             while not window_closed.is_set():
                 if not resolved:
@@ -6061,15 +6232,27 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                 if not splash_state.can_reveal:
                     _startup_log(state_dir,
                                  "page did not ack in time")
-                    if not show_error("frontend"):
+                    if not show_error("page_ack"):
+                        return
+                    continue
+                _startup_log(state_dir, "revealing main window")
+                try:
+                    window.show()
+                except Exception:
+                    # Showing failed: keep the splash (plain
+                    # Try again / Close) instead of destroying it
+                    # into a hidden process with nothing on
+                    # screen. Stage is still opening_workspace,
+                    # so the error move stays legal.
+                    _startup_log(state_dir,
+                                 "main window show failed")
+                    if not show_error("load_failed"):
                         return
                     continue
                 splash_state.move(STAGE_READY)
                 revealed.set()
-                _startup_log(state_dir, "revealing main window")
-                with contextlib.suppress(Exception):
-                    window.show()
-                    if bridge.maximized:
+                if bridge.maximized:
+                    with contextlib.suppress(Exception):
                         window.maximize()
                 with contextlib.suppress(Exception):
                     splash_window.destroy()
@@ -6099,7 +6282,11 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             # may have restarted the backend mid-session.
             backend_proc=backend_holder[0], lock=lock),
         splash_timeout=_watchdog_seconds,
-        app_timeout=_watchdog_seconds)
+        # The app stage must outlive the page-ack wait it guards:
+        # a 30s owner setting used to hard-relaunch at 30s while
+        # the splash would have offered Try again at 45s.
+        app_timeout=max(_watchdog_seconds,
+                        PAGE_READY_TIMEOUT_SECONDS + 15.0))
     watchdog_holder.append(watchdog)
     watchdog.arm()
     watchdog.start()
@@ -6120,9 +6307,12 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         target_name = "main" if revealed.is_set() else "splash"
         _startup_log(state_dir,
                      f"focus request: showing {target_name} window")
-        _bring_window_to_front(
-            windows[target_name],
-            minimized=minimized_flags.get(target_name, False))
+        if not _bring_window_to_front(
+                windows[target_name],
+                minimized=minimized_flags.get(target_name, False)):
+            # No ack: the clicker opens an attached window it can
+            # see instead of believing this one came forward.
+            raise RuntimeError("window did not come to the front")
 
     focus_watcher = FocusWatcher(state_dir, _show_for_focus)
 
@@ -6140,7 +6330,15 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         # customization (localStorage/cookies) must survive restarts,
         # like a real installed app.
         webview.start(
-            bootstrap,
+            lambda: run_bootstrap_guarded(
+                bootstrap,
+                is_closed=window_closed.is_set,
+                is_revealed=revealed.is_set,
+                show_error_fn=lambda exc: show_error(
+                    "load_failed",
+                    "Sangam hit a problem while starting. "
+                    f"{type(exc).__name__}: {exc}\n"
+                    "Try again, or close Sangam and open it again.")),
             private_mode=False,
             storage_path=str(profile_dir),
             icon=icon,

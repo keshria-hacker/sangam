@@ -262,6 +262,35 @@ exact merged HEAD.
 
 ## Exact next step
 
+0a. **Fix-everything lane E — desktop splash/startup hardening
+   (2026-12-26, local only, branch `lane/desktop-splash` from
+   `development` `6e058b833`; no push/merge/ZIP):** audit of the
+   splash lane below found and fixed: second click on a running
+   Sangam now focuses it before any second splash/pywebview import
+   (short proven-backend probe only; unproven falls through to
+   splash-first undelayed, conflicts still explained on the
+   splash), foreground rights handed over
+   (`AllowSetForegroundWindow`) and the focus ack sent only when
+   the window really is in front (refused = taskbar flash + no
+   ack, clicker falls back to a visible attached window); start
+   watchdog pauses on the error splash and judges the Try again
+   attempt again (disarm used to kill it), app-stage deadline
+   floored above the 45s page-ack wait; bootstrap exceptions
+   become plain Try again/Close instead of a dead thread behind
+   the splash (guarded retry reuses a live owned backend, never
+   a second one); main-window show failure keeps the splash
+   error instead of destroying it into a hidden process; page
+   watchdog offers Close only (its Try again did nothing), retry
+   accepted only in the error stage and cleared before dispatch
+   so a fast click cannot be swallowed; page-ack failure words
+   name the real leg. Proof: splash tests 24 passed isolated;
+   desktop subset (splash/shell/hang/frozen/watchdog/startup,
+   9 files) 135 passed isolated after one source-pin seam
+   update; splash JS `node --check` clean; full 55-file desktop
+   sweep timed out at the runner's 540s cap (~37%, 1 failure =
+   pre-existing README phrase pin, also absent on the base).
+   Windows GUI/WebView2/foreground behaviour remains
+   owner-laptop proof only — not claimed.
 0. **Desktop splash startup lane (2026-12-26, local only, branch
    `splash-startup` from `development-one` `3d0f4f24d`; no push/
    merge/ZIP):** owner requirement — small splash first like
