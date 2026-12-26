@@ -29,9 +29,7 @@ let _prevFocus = null;
 let _releasePopupTrap = null;
 /** P51B108-C: a finished reset makes the typed sign-in password stale. */
 let _resetDone = false;
-/** RJ-B: one auth submit at a time, without disabling the button —
- *  disabling the focused button dropped keyboard focus to <body>,
- *  so anything typed while signing in was lost. */
+/* RJ */
 let _authSubmitting = false;
 
 /**
@@ -126,15 +124,11 @@ function showAuthError(errorEl, fields, message) {
   }
   const target = fields.find(Boolean);
   target?.focus();
-  // RJ-B: select what is already there, so retyping replaces the
-  // wrong password/username instead of appending to it (the old
-  // focus-only landing made every retry longer and still wrong).
+  // RJ
   try { target?.select?.(); } catch { /* ok */ }
 }
 
-/** RJ-B: the same password rules the server enforces, checked
- *  before submit so a beginner is not sent on a round trip to
- *  learn them one at a time. Words match the server's. */
+/* RJ */
 function passwordRuleError(password) {
   const rules = [[password.length >= 10, 'at least 10 characters'],
     [/\p{Lu}/u.test(password), 'at least one uppercase letter'],
@@ -766,8 +760,7 @@ function showLoginForm() {
   // P51B117-C: Back landed on the already-filled username; the next
   if (!_resetDone && elements.authUsername.value.trim()) {
     elements.authPassword.focus();
-    // RJ-B: the password left here is the one that just failed;
-    // select it so retyping replaces it instead of appending.
+    // RJ
     try { elements.authPassword.select(); } catch { /* ok */ }
   }
   clearAuthError(elements.authResetError,

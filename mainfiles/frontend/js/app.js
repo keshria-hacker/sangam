@@ -509,10 +509,7 @@ export async function startApplication() {
   } catch (e) { console.warn('[settings] startup load failed', e); }
   // Apply saved appearance settings (theme/font/density from settings store)
   applyAppearance();
-  // RJ-B: first-run setup starts now, in parallel with the rest of
-  // boot — it used to wait behind chat/models/palette loading and
-  // appear many seconds after sign-up, pushing the chat down.
-  // Returning users (done/dismissed) pay nothing.
+  // RJ
   try {
     if (!localStorage.getItem('sangam:setup-done')
         && !localStorage.getItem('sangam:setup-dismissed')) {

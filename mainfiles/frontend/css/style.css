@@ -2,7 +2,7 @@
 
 /* Smooth theme transition on html element */
 html{transition:background var(--dur-med) var(--ease);-webkit-text-size-adjust:100%;text-size-adjust:100%;}
-/* RJ-E: sideways swipe must not become browser swipe-back. */
+/* RJ */
 html,body{overscroll-behavior-x:none;}
 
 /* ---------- Shared tokens ---------- */
@@ -4445,7 +4445,7 @@ body[data-pref-collapse-code-blocks="true"] .msg pre{max-height:180px;overflow:a
 body[data-pref-collapse-code-blocks="true"] .msg pre.pref-expanded{max-height:none;}
 body[data-pref-chat-direction="rtl"] .msg{direction:rtl;text-align:right;}
 body[data-pref-chat-direction="ltr"] .msg{direction:ltr;}
-/* RJ-E: larger touch areas = 44px everywhere (was 40 desktop). */
+/* RJ */
 body[data-pref-accessibility-mode="true"] button,body[data-pref-accessibility-mode="true"] input,body[data-pref-accessibility-mode="true"] select{min-height:44px;}
 body[data-pref-accessibility-mode="true"] :is(.icon-btn,.tab-add,.send-btn,.chat-item-menu-btn,.toast-close){min-width:44px;min-height:44px;}
 body[data-pref-accessibility-mode="true"] :is(.tab,.sp-cat,.sg-segment,.chat-item,summary){min-height:44px;}

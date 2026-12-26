@@ -435,10 +435,7 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
   const backBtn = root.querySelector('#authBackToWelcome');
   const overlay = root.closest('#authOverlay');
   let stage = 'auth';
-  // RJ-B: remember the sign-in field last typed in. Going Back to
-  // welcome and pressing Begin used to focus the (already filled)
-  // username, so the next characters meant for the password landed
-  // in the username. Return to the same field, caret at the end.
+  // RJ
   let lastAuthField = null;
   signinStage?.addEventListener('focusin', (e) => {
     if (e.target.matches?.('input')) lastAuthField = e.target;

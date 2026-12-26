@@ -150,44 +150,64 @@ _GOTIFY_TOGGLES = (
 )
 
 
-def _quarantine_notify_channels(conn: sqlite3.Connection,
-                                tables: set[str],
-                                counts: dict[str, int]) -> None:
+def _quarantine_notify_channels(conn, tables, counts):
     """Auto-disable live notification channels (RJ-A).
 
-    Column-adaptive like the rest of quarantine: an old backup
-    missing ``disabled_reason`` still gets switched off, and a
-    Gotify row is only counted when a toggle it actually has
-    was on.
+    Column-adaptive: old backups missing ``disabled_reason``
+    still switch off. Rows are judged in Python and updated by
+    id with literal SQL (no interpolated identifiers).
     """
-    off = "(auto_disabled IS NULL OR auto_disabled IN " \
-          "(0, '0', 'false', 'False'))"
+    def is_off(value):
+        return value is None or value in (0, "0", "false", "False")
     if "notify_channels" in tables:
         columns = _columns(conn, "notify_channels")
         if {"auto_disabled", "events_json"} <= columns:
-            reason = (", disabled_reason=:reason"
-                      if "disabled_reason" in columns else "")
-            cursor = conn.execute(
-                f"UPDATE notify_channels SET auto_disabled=1{reason} "
-                f"WHERE {off} AND events_json LIKE '%true%'",
-                {"reason": _RESTORE_DISABLED_REASON})
-            if cursor.rowcount and cursor.rowcount > 0:
-                counts["notify_channels_off"] = cursor.rowcount
+            rows = conn.execute(
+                "SELECT rowid, auto_disabled, events_json "
+                "FROM notify_channels").fetchall()
+            live = [r[0] for r in rows
+                    if is_off(r[1]) and "true" in (r[2] or "")]
+            for row_id in live:
+                if "disabled_reason" in columns:
+                    conn.execute(
+                        "UPDATE notify_channels SET auto_disabled=1, "
+                        "disabled_reason=:reason WHERE rowid=:id",
+                        {"reason": _RESTORE_DISABLED_REASON,
+                         "id": row_id})
+                else:
+                    conn.execute(
+                        "UPDATE notify_channels SET auto_disabled=1 "
+                        "WHERE rowid=:id", {"id": row_id})
+            if live:
+                counts["notify_channels_off"] = len(live)
     if "gotify_channels" in tables:
         columns = _columns(conn, "gotify_channels")
         toggles = [t for t in _GOTIFY_TOGGLES if t in columns]
         if "auto_disabled" in columns and toggles:
-            reason = (", disabled_reason=:reason"
-                      if "disabled_reason" in columns else "")
-            live = " OR ".join(
-                f"{t} NOT IN (0, '0', 'false', 'False')"
-                for t in toggles)
-            cursor = conn.execute(
-                f"UPDATE gotify_channels SET auto_disabled=1{reason} "
-                f"WHERE {off} AND ({live})",
-                {"reason": _RESTORE_DISABLED_REASON})
-            if cursor.rowcount and cursor.rowcount > 0:
-                counts["gotify_channels_off"] = cursor.rowcount
+            # Toggle names are module constants; select * and
+            # judge by name in Python, never interpolate SQL.
+            cursor = conn.execute("SELECT rowid, * FROM gotify_channels")
+            names = [d[0] for d in cursor.description]
+            live = []
+            for row in cursor.fetchall():
+                record = dict(zip(names, row))
+                if is_off(record.get("auto_disabled")) and any(
+                        not is_off(record.get(t)) for t in toggles):
+                    live.append(record["rowid"])
+            for row_id in live:
+                if "disabled_reason" in columns:
+                    conn.execute(
+                        "UPDATE gotify_channels SET auto_disabled=1, "
+                        "disabled_reason=:reason WHERE rowid=:id",
+                        {"reason": _RESTORE_DISABLED_REASON,
+                         "id": row_id})
+                else:
+                    conn.execute(
+                        "UPDATE gotify_channels SET auto_disabled=1 "
+                        "WHERE rowid=:id", {"id": row_id})
+            if live:
+                counts["gotify_channels_off"] = len(live)
+
 
 # Optional-column clears, applied only when the column exists.
 _OPTIONAL_CLEARS: tuple[tuple[str, str, str], ...] = (

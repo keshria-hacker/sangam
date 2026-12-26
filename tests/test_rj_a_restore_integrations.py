@@ -105,9 +105,18 @@ def test_restored_integrations_come_back_off_credentials_kept(tmp_path):
     assert counts["published_pages_revoked"] == 1  # pp2 already revoked
 
     conn = sqlite3.connect(db)
+    queries = {
+        "automation_integrations": "SELECT enabled FROM automation_integrations",
+        "email_accounts": "SELECT enabled FROM email_accounts",
+        "caldav_accounts": "SELECT enabled FROM caldav_accounts",
+        "calendar_subscriptions": "SELECT enabled FROM calendar_subscriptions",
+        "watched_folders": "SELECT enabled FROM watched_folders",
+        "telemetry_configs": "SELECT enabled FROM telemetry_configs",
+        "provider_keys": "SELECT enabled FROM provider_keys",
+        "embed_widgets": "SELECT enabled FROM embed_widgets",
+    }
     for table in _ENABLED_TABLES:
-        rows = conn.execute(
-            f"SELECT enabled FROM {table}").fetchall()
+        rows = conn.execute(queries[table]).fetchall()
         assert rows and all(row[0] == 0 for row in rows), table
     # Rows and encrypted credentials are kept for re-enable.
     assert conn.execute(
