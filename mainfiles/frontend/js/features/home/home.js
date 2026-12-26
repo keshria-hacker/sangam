@@ -471,32 +471,38 @@ export async function renderDoctor(bodyEl, { focusRecheck = false, embedded = fa
   const checks = [];
   let providerCounts = null;
 
-  // 1. Sangam is running
+  // 1. Sangam is running. RL-B: /api/health is liveness only
+  // ({status, app}) — the version lives on /version. Reading
+  // health.version printed "Sangam v?" and the database/Ollama
+  // rows below it were never checked at all.
   let health = null;
+  let versionInfo = null;
   try {
-    health = await (await apiFetch('/health')).json();
+    [health, versionInfo] = await Promise.all([
+      apiFetch('/health').then((r) => r.json()),
+      apiFetch('/version').then((r) => r.json()).catch(() => null),
+    ]);
+    const version = typeof versionInfo?.version === 'string'
+      && /^\d+(\.\d+)+$/.test(versionInfo.version)
+      ? ` version ${versionInfo.version}` : '';
     checks.push({ name: 'Sangam is running', status: 'ok',
-      detail: `${health.app || 'Sangam'} v${health.version || '?'} · API ${health.api_version || 'v1'}` });
+      detail: `${health.app || 'Sangam'}${version} is running on this computer.` });
   } catch {
     checks.push({ name: 'Sangam is running', status: 'fail',
       detail: 'Sangam itself could not be reached. Start Sangam the way you usually do, then check again.',
       fix: { label: 'Copy start command', cmd: './start.sh' } });
   }
 
-  // 2. Your saved data (from /health)
-  if (health?.database) {
-    const ok = health.database === 'connected';
-    checks.push({ name: 'Your saved data', status: ok ? 'ok' : 'fail',
-      detail: ok ? 'Connected — your chats and files are stored safely.' : 'Your saved data could not be reached. Restart Sangam, then check again.',
-      fix: null });
-  }
-
-  // 3. AI models + keys
+  // 2. AI models + keys, and Ollama's real state from /providers.
+  let ollamaState = null;
+  let providersChecked = false;
   try {
     const providers = await (await apiFetch('/providers')).json();
     if (!Array.isArray(providers)) throw new Error('Invalid provider catalog');
     const online = providers.filter((p) => p?.state === 'online');
     const local = providers.filter((p) => p?.state === 'local');
+    providersChecked = true;
+    ollamaState = providers.find((p) => p?.id === 'ollama')?.state || null;
     providerCounts = { online: online.length, local: local.length };
     if (online.length || local.length) {
       checks.push({ name: 'AI models', status: 'ok',
@@ -504,35 +510,23 @@ export async function renderDoctor(bodyEl, { focusRecheck = false, embedded = fa
     } else {
       checks.push({ name: 'AI models', status: 'warn',
         detail: 'No model connected yet. Quick commands work in chat. For AI replies, connect a provider or start a local model.',
-        fix: { label: 'Open Settings', settings: true } });
+        fix: { label: 'Add a key or local model', settings: 'provider-keys' } });
     }
   } catch {
     checks.push({ name: 'AI models', status: 'fail', detail: 'Could not check which models are connected. Check again in a moment.' });
   }
 
-  // 4. Ollama (from /health)
-  if (health?.ollama) {
-    const v = String(health.ollama);
-    checks.push({ name: 'Ollama (local models)', status: v === 'connected' ? 'ok' : 'warn',
-      detail: v === 'connected' ? 'Connected' : v === 'unreachable' ? 'Not running — local models unavailable.' : v,
-      fix: v === 'connected' ? null : { label: 'Copy start command', cmd: 'ollama serve' } });
-  } else {
-    checks.push({ name: 'Ollama (local models)', status: 'info',
-      detail: 'Not checked here. If you use models on this computer, make sure Ollama is running.',
+  // 3. Ollama (local models) — checked, not "not checked here".
+  if (ollamaState === 'local' || ollamaState === 'online') {
+    checks.push({ name: 'Ollama (local models)', status: 'ok',
+      detail: 'Ollama is running, so free models on this computer can answer.' });
+  } else if (providersChecked) {
+    // /providers lists Ollama only while it answers, so a checked
+    // list without it means local models cannot answer yet.
+    checks.push({ name: 'Ollama (local models)', status: 'warn',
+      detail: 'Ollama is not running, so local models cannot answer yet. If it is not installed, get it free from ollama.com/download and open it once; if it is installed, open the Ollama app, then check again.',
       fix: { label: 'Copy start command', cmd: 'ollama serve' } });
   }
-
-  // 5. Disk space — cannot check from the browser
-  checks.push({ name: 'Disk space', status: 'info',
-    detail: 'Not checked here. Sangam needs some free space where it is installed for chats, files and downloads.',
-    fix: null });
-
-  // 6. Migrations — via /health database check + alembic stamp hint
-  checks.push({ name: 'Saved-data format', status: health?.database === 'connected' ? 'ok' : 'info',
-    detail: health?.database === 'connected'
-      ? 'Your saved data is in the format this version of Sangam expects.'
-      : 'Not checked while your saved data cannot be reached.',
-    fix: null });
 
   // 7. Server readiness (P3-73): providers, engines, tools with
   // exact remediation from GET /system/doctor.
@@ -543,7 +537,8 @@ export async function renderDoctor(bodyEl, { focusRecheck = false, embedded = fa
       // faster_whisper) — say them in plain words.
       const plainName = String(c.name || '') === 'mcp_servers'
         ? 'Tool servers (MCP)'
-        : String(c.name || '').replace(/_/g, ' ');
+        : String(c.name || '').replace(/^voice:/, 'voice: ')
+          .replace(/_/g, ' ');
       checks.push({ name: `Sangam check: ${plainName}`,
         status: c.status === 'ok' ? 'ok' : c.status === 'error' ? 'fail' : 'warn',
         // A leaked Python import error names faster_whisper; the
@@ -568,14 +563,16 @@ export async function renderDoctor(bodyEl, { focusRecheck = false, embedded = fa
       </div>
       ${c.fix ? `<button type="button" class="btn-secondary btn-sm doc-fix"
           data-fix-cmd="${escapeHtml(c.fix.cmd || '')}"
-          data-fix-settings="${c.fix.settings ? '1' : ''}">${escapeHtml(c.fix.label)}</button>` : ''}
+          data-fix-settings="${escapeHtml(c.fix.settings || '')}">${escapeHtml(c.fix.label)}</button>` : ''}
     </div>`).join('') + (checks.length > 40 ? `<p class="settings-hint">Showing the first 40 of ${checks.length} checks.</p>` : '');
 
   checksEl.querySelectorAll('.doc-fix').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (btn.dataset.fixSettings) {
         // Batch 1: #settingsBtn does not exist; open Settings directly.
-        import('../tabs/tabs.js').then((m) => m.showTool('settings'));
+        import('../tabs/tabs.js').then((m) => (btn.dataset.fixSettings !== '1'
+          ? m.showToolSection('settings', btn.dataset.fixSettings)
+          : m.showTool('settings')));
       } else if (btn.dataset.fixCmd) {
         copyText(btn.dataset.fixCmd, 'Command');
       }
@@ -583,10 +580,9 @@ export async function renderDoctor(bodyEl, { focusRecheck = false, embedded = fa
   });
 
   // Export only fixed fields. Diagnostic details may contain private paths or response text.
-  const version = typeof health?.version === 'string' && /^\d{1,6}(\.\d{1,6}){1,3}$/.test(health.version)
-    ? health.version : 'unknown';
-  const apiVersion = typeof health?.api_version === 'string' && /^v\d{1,6}$/.test(health.api_version)
-    ? health.api_version : 'unknown';
+  const version = typeof versionInfo?.version === 'string' && /^\d{1,6}(\.\d{1,6}){1,3}$/.test(versionInfo.version)
+    ? versionInfo.version : 'unknown';
+  const apiVersion = 'v1';
   const report = {
     app: 'Sangam',
     version,

@@ -72,9 +72,14 @@ from .common import router
 
 logger = logging.getLogger(__name__)
 
+# RL-B: "start it with ollama serve" stranded a beginner who has
+# never installed Ollama — the command just fails. Name the free
+# install first, then the start command for people who have it.
 OLLAMA_UNREACHABLE = (
-    "Ollama is not reachable on this machine. Start it with `ollama serve` "
-    "and download a model, or use a cloud key instead."
+    "Ollama is not reachable on this machine. If it is not installed "
+    "yet, get it free from ollama.com/download and open it once. If "
+    "it is installed, start it with `ollama serve`, then try again — "
+    "or use a cloud key instead."
 )
 
 def _scrub_detail(text: str) -> str:
@@ -335,6 +340,29 @@ async def benchmark_model(
             status_code=422,
             detail="Benchmarking is for local models unless allow_remote=true is passed explicitly.",
         )
+    if is_local:
+        # RL-B: Serve & test on a machine without Ollama (or without
+        # the model downloaded) used to surface as the generic
+        # "Sangam is not ready for that yet. Try again in a moment."
+        # — retrying could never fix it. Say the real fix plainly,
+        # before any spend reservation is claimed.
+        try:
+            resp = await run_in_threadpool(
+                httpx.get, f"{_ollama_base()}/api/tags", timeout=5)
+            resp.raise_for_status()
+            tags = resp.json().get("models") or []
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(
+                status_code=503, detail=OLLAMA_UNREACHABLE) from exc
+        downloaded = {
+            str(tag.get("name") or tag.get("model") or "")
+            for tag in tags if isinstance(tag, dict)}
+        wanted = model_name.strip()
+        if wanted not in downloaded and f"{wanted}:latest" not in downloaded:
+            raise HTTPException(
+                status_code=503,
+                detail="That model is not downloaded in Ollama yet. "
+                       "Download it first, then choose Serve and test.")
     stream_model_id = f"ollama::{model_name}" if is_local else model_id
     messages = [{"role": "user", "content": payload.prompt}]
 

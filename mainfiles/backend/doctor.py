@@ -88,8 +88,8 @@ async def _db_checks(db: Any) -> list[dict[str, Any]]:
         if not key_providers:
             checks.append(_check(
                 "keys", "warn", "No provider keys configured.",
-                "Add a provider key in Settings > Providers so the agent "
-                "can call a model."))
+                "Add a provider key in Settings, Models and providers, "
+                "Keys — or use a free local model instead."))
         else:
             detail = f"{len(key_providers)} provider key(s) configured"
             if configured:
@@ -103,7 +103,7 @@ async def _db_checks(db: Any) -> list[dict[str, Any]]:
             f"{len(configured)} with a stored key."
             if known else f"{len(key_providers)} provider key(s) stored.",
             None if key_providers else
-            "Add a provider key in Settings > Providers."))
+            "Add a provider key in Settings, Models and providers, Keys."))
         checks.append(_check(
             "automations", "ok",
             f"{len(auto_rows)} automation(s), {enabled} enabled."))
@@ -226,12 +226,17 @@ def _engine_checks() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
                 "reason": status.detail or "",
                 "remediation": None if status.available else remediation,
             })
+            # RL-B: raw engine-kind shorthand is developer
+            # shorthand; a beginner reads speaking/listening.
+            kind_plain = {"tts": "Speaking", "stt": "Listening",
+                          "tts+stt": "Speaking and listening"}.get(
+                              status.kind, "Voice")
             checks.append(_check(
                 f"voice:{status.name}",
                 "ok" if status.available else "warn",
-                f"{status.kind} engine "
-                + ("available." if status.available
-                   else f"unavailable: {status.detail or 'not configured'}"),
+                f"{kind_plain} "
+                + ("is ready." if status.available
+                   else f"is not ready: {status.detail or 'not set up'}"),
                 None if status.available else remediation))
     except Exception:  # noqa: BLE001 — doctor never 500s
         checks.append(_check(

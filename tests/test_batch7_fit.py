@@ -218,6 +218,17 @@ def test_benchmark_api_stores_and_lists(client, monkeypatch):
         yield _Chunk("world", 4)
 
     monkeypatch.setattr(fit_routes.llm, "stream_completion", _fake_stream)
+    # RL-B: Serve & test pre-checks Ollama reachability + the model
+    # being downloaded, so the fixture answers /api/tags too.
+    class _Tags:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"models": [{"name": "llama3.1:latest"}]}
+
+    monkeypatch.setattr(fit_routes.httpx, "get",
+                        lambda *a, **k: _Tags())
     r = client.post("/api/models/benchmark",
                     json={"model_id": "ollama:llama3.1"}, headers=h)
     assert r.status_code == 200, r.text
