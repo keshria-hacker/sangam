@@ -1924,6 +1924,13 @@ async function renderAgentSubview(container, id) {
 // destination, no goal analytics.
 
 const TASK_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'blocked', 'done', 'cancelled'];
+// RI-A: plain words for stored status codes (values unchanged).
+const TASK_STATUS_LABELS = { backlog: 'Waiting to start', todo: 'To do',
+  in_progress: 'In progress', in_review: 'Being checked', blocked: 'Blocked',
+  done: 'Done', cancelled: 'Cancelled' };
+const GOAL_STATUSES = ['planned', 'active', 'done', 'cancelled'];
+const GOAL_STATUS_LABELS = { planned: 'Planned', active: 'Being worked on',
+  done: 'Done', cancelled: 'Cancelled' };
 
 async function renderTasksView(container) {
   container.innerHTML = `
@@ -2007,6 +2014,7 @@ async function renderTasksView(container) {
   let taskLimit = 100;
   let goalTotal = 0;
   let taskTotal = 0;
+  let hasProjects = true;
 
   function goalById(id) {
     return knownGoals.get(id) || goals.find((g) => g.id === id) || null;
@@ -2058,7 +2066,7 @@ async function renderTasksView(container) {
         goal.id === selectedGoalId ? null : goal.id));
       const badge = document.createElement('span');
       badge.className = 'lib-kind';
-      badge.textContent = goal.status;
+      badge.textContent = GOAL_STATUS_LABELS[goal.status] || goal.status;
       const counts = document.createElement('span');
       counts.className = 'settings-hint';
       const total = goal.task_count ?? 0;
@@ -2073,6 +2081,167 @@ async function renderTasksView(container) {
           + (goal.description_truncated ? '…' : '');
         item.append(' ', desc);
       }
+      // RI-A: a goal could be created and selected, never edited,
+      // completed or deleted from this screen (the API already
+      // supported all three, delete with a journaled Undo).
+      const mkBtn = (label, aria) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn-secondary btn-sm';
+        b.textContent = label;
+        b.setAttribute('aria-label', aria);
+        return b;
+      };
+      const patchGoal = async (body, doneTitle) => {
+        await (await apiFetch(`/goals/${encodeURIComponent(goal.id)}`, {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })).json();
+        showToast({ type: 'success', title: doneTitle });
+        await loadGoals();
+        renderGoalFilter();
+      };
+      const editBtn = mkBtn('Edit', `Edit goal ${goal.title}`);
+      editBtn.addEventListener('click', async () => {
+        if (item.querySelector('[data-goal-edit-form]')) return;
+        editBtn.disabled = true;
+        let full;
+        try {
+          // The list description is a preview; edit the full text
+          // so saving never truncates it.
+          full = await (await apiFetch(
+            `/goals/${encodeURIComponent(goal.id)}`)).json();
+        } catch (err) {
+          showToast({ type: 'error', title: 'Could not open this goal',
+            message: err?.message });
+          editBtn.disabled = false;
+          return;
+        }
+        const form = document.createElement('form');
+        form.className = 'lib-prompt-controls';
+        form.setAttribute('data-goal-edit-form', '');
+        const titleLabel = document.createElement('label');
+        titleLabel.textContent = 'Goal ';
+        const titleIn = document.createElement('input');
+        titleIn.className = 'provider-key-input';
+        titleIn.maxLength = 200;
+        titleIn.value = full.title || goal.title;
+        titleIn.setAttribute('aria-label', 'Goal title');
+        titleLabel.appendChild(titleIn);
+        const descLabel = document.createElement('label');
+        descLabel.textContent = 'Description ';
+        const descIn = document.createElement('input');
+        descIn.className = 'provider-key-input';
+        descIn.maxLength = 10000;
+        descIn.value = full.description || '';
+        descIn.setAttribute('aria-label', 'Goal description');
+        descLabel.appendChild(descIn);
+        const statusLabel = document.createElement('label');
+        statusLabel.textContent = 'Where it stands ';
+        const statusSel = document.createElement('select');
+        statusSel.className = 'provider-key-input';
+        statusSel.setAttribute('aria-label', 'Goal status');
+        statusSel.replaceChildren(...GOAL_STATUSES.map(
+          (st) => new Option(GOAL_STATUS_LABELS[st], st)));
+        statusSel.value = full.status || goal.status;
+        statusLabel.appendChild(statusSel);
+        const saveBtn = mkBtn('Save', `Save goal ${goal.title}`);
+        saveBtn.type = 'submit';
+        const cancelBtn = mkBtn('Cancel', 'Cancel editing goal');
+        cancelBtn.addEventListener('click', () => {
+          form.remove();
+          editBtn.disabled = false;
+          editBtn.focus();
+        });
+        form.append(titleLabel, descLabel, statusLabel, saveBtn, cancelBtn);
+        form.addEventListener('submit', async (event) => {
+          event.preventDefault();
+          const title = titleIn.value.trim();
+          if (!title) {
+            showToast({ type: 'error', title: 'Name the goal first.' });
+            markInvalid(titleIn);
+            return;
+          }
+          saveBtn.disabled = true;
+          try {
+            await patchGoal({ title, description: descIn.value.trim(),
+              status: statusSel.value }, 'Goal saved');
+          } catch (err) {
+            saveBtn.disabled = false;
+            showToast({ type: 'error', title: 'Could not save goal',
+              message: err?.message });
+          }
+        });
+        item.appendChild(form);
+        titleIn.focus();
+      });
+      item.append(' ', editBtn);
+      if (goal.status !== 'done' && goal.status !== 'cancelled') {
+        const doneBtn = mkBtn('Mark done', `Mark goal done: ${goal.title}`);
+        doneBtn.addEventListener('click', async () => {
+          doneBtn.disabled = true;
+          try { await patchGoal({ status: 'done' }, 'Goal done'); }
+          catch (err) {
+            doneBtn.disabled = false;
+            showToast({ type: 'error', title: 'Could not finish goal',
+              message: err?.message });
+          }
+        });
+        item.append(' ', doneBtn);
+      } else if (goal.status === 'done') {
+        const reopenBtn = mkBtn('Reopen', `Reopen goal: ${goal.title}`);
+        reopenBtn.addEventListener('click', async () => {
+          reopenBtn.disabled = true;
+          try { await patchGoal({ status: 'active' }, 'Goal reopened'); }
+          catch (err) {
+            reopenBtn.disabled = false;
+            showToast({ type: 'error', title: 'Could not reopen goal',
+              message: err?.message });
+          }
+        });
+        item.append(' ', reopenBtn);
+      }
+      const delBtn = mkBtn('Delete', `Delete goal ${goal.title}`);
+      delBtn.addEventListener('click', async () => {
+        const ok = await showConfirmDialog({
+          title: 'Delete this goal?',
+          message: `"${goal.title}" will be removed. Its tasks are kept, `
+            + 'just no longer grouped under it. You can undo straight after.',
+          confirmLabel: 'Delete',
+        });
+        if (!ok) return;
+        delBtn.disabled = true;
+        try {
+          const deleted = await (await apiFetch(
+            `/goals/${encodeURIComponent(goal.id)}`,
+            { method: 'DELETE' })).json();
+          if (selectedGoalId === goal.id) selectedGoalId = null;
+          knownGoals.delete(goal.id);
+          const refresh = async () => {
+            renderGoalFilter();
+            await loadGoals();
+            await loadTasks();
+          };
+          showToast({ type: 'success', title: 'Goal deleted',
+            message: deleted.undo_journal_id ? 'Undo brings it back.' : '',
+            ...(deleted.undo_journal_id ? { action: {
+              label: 'Undo', run: async () => {
+                await apiFetch(
+                  `/undo/${encodeURIComponent(deleted.undo_journal_id)}`,
+                  { method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: '{}' });
+                showToast({ type: 'success', title: 'Goal restored' });
+                await refresh();
+              } } } : {}) });
+          await refresh();
+        } catch (err) {
+          delBtn.disabled = false;
+          showToast({ type: 'error', title: 'Could not delete goal',
+            message: err?.message });
+        }
+      });
+      item.append(' ', delBtn);
       return item;
     }));
   }
@@ -2102,9 +2271,14 @@ async function renderTasksView(container) {
       statusEl.textContent = `Showing ${rows.length} of ${taskTotal} tasks.`;
     }
     if (!rows.length) {
+      // RI-A: one empty message, in the list. The status line used
+      // to repeat a second, different one above it.
+      statusEl.textContent = hasProjects ? ''
+        : 'Create a project first to add tasks here.';
       list.innerHTML = `<li><p class="settings-hint">${searchInput.value.trim()
         ? 'No tasks match that search.'
-        : 'No tasks match this filter.'}</p></li>`;
+        : selectedGoalId ? 'No tasks in this goal yet.'
+          : 'No tasks match this filter.'}</p></li>`;
       return;
     }
     list.replaceChildren(...rows.map((task) => {
@@ -2113,14 +2287,15 @@ async function renderTasksView(container) {
       title.textContent = task.title;
       const badge = document.createElement('span');
       badge.className = 'lib-kind';
-      badge.textContent = task.status;
+      badge.textContent = TASK_STATUS_LABELS[task.status] || task.status;
       const priority = document.createElement('span');
       priority.className = 'settings-hint';
       priority.textContent = task.priority || '';
       const select = document.createElement('select');
       select.className = 'provider-key-input';
       select.setAttribute('aria-label', `Status for ${task.title}`);
-      select.replaceChildren(...TASK_STATUSES.map((s) => new Option(s, s)));
+      select.replaceChildren(...TASK_STATUSES.map(
+        (s) => new Option(TASK_STATUS_LABELS[s] || s, s)));
       select.value = task.status;
       select.addEventListener('change', async () => {
         const next = select.value;
@@ -2132,8 +2307,9 @@ async function renderTasksView(container) {
             body: JSON.stringify({ status: next }),
           })).json();
           task.status = updated.status;
-          badge.textContent = updated.status;
-          showToast({ type: 'success', title: `Task ${updated.status.replaceAll('_', ' ')}` });
+          badge.textContent = TASK_STATUS_LABELS[updated.status] || updated.status;
+          showToast({ type: 'success',
+            title: `Task: ${TASK_STATUS_LABELS[updated.status] || updated.status}` });
           render();
         } catch (err) {
           select.value = previous;
@@ -2173,7 +2349,6 @@ async function renderTasksView(container) {
       if (current !== request || !container.isConnected) return;
       tasks = data.tasks || [];
       taskTotal = data.total ?? tasks.length;
-      statusEl.textContent = tasks.length ? '' : 'No tasks yet. Create a goal above to group tasks, or add one to a project below.';
       render();
     } catch (err) {
       if (current === request && container.isConnected) statusEl.textContent = `Could not load tasks: ${err?.message || err}`;
@@ -2184,9 +2359,9 @@ async function renderTasksView(container) {
     try {
       const data = await (await apiFetch('/projects')).json();
       const projects = data.projects || [];
+      hasProjects = projects.length > 0;
       projectSel.replaceChildren(...projects.map((p) => new Option(p.name, p.id)));
       createForm.querySelector('button[type="submit"]').disabled = !projects.length;
-      if (!projects.length) statusEl.textContent = 'Create a project first to add tasks here.';
     } catch {
       projectSel.replaceChildren(new Option('Could not load projects', ''));
       createForm.querySelector('button[type="submit"]').disabled = true;
@@ -2213,7 +2388,11 @@ async function renderTasksView(container) {
   goalCreateForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     const title = goalTitleInput.value.trim();
-    if (!title) return;
+    if (!title) {
+      showToast({ type: 'error', title: 'Name the goal first.' });
+      markInvalid(goalTitleInput);
+      return;
+    }
     const button = goalCreateForm.querySelector('button[type="submit"]');
     button.disabled = true;
     try {
@@ -2236,7 +2415,12 @@ async function renderTasksView(container) {
     event.preventDefault();
     const title = titleInput.value.trim();
     const projectId = projectSel.value;
-    if (!title || !projectId) return;
+    if (!title) {
+      showToast({ type: 'error', title: 'Name the task first.' });
+      markInvalid(titleInput);
+      return;
+    }
+    if (!projectId) return;
     const button = createForm.querySelector('button[type="submit"]');
     button.disabled = true;
     // P46 milestone seam: same per-intent idempotency key the

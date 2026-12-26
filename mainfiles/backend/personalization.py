@@ -20,7 +20,7 @@ _PLACEHOLDER = re.compile(r"\{\{\s*([a-z][a-z0-9_]*)\s*\}\}", re.I)
 
 # UI words a person may rename (keys of shared/i18n.js STRINGS).
 LABEL_KEYS = (
-    "new_chat", "settings", "send", "search", "home", "chat", "agents",
+    "new_chat", "settings", "send", "search", "home", "overview", "chat", "agents",
     "knowledge", "create", "code", "learn", "library", "insights",
     "message_sangam",
 )

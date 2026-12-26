@@ -1,5 +1,23 @@
 # Sangam changelog
 
+- Round I lane A memory/personalisation + goals/habits
+  (2026-12-27, local lane branch `ri-a` only; no
+  merge/push/ZIP): memory chips/counts plain
+  Fact/Event/How-to (was episodic/semantic/procedural);
+  forgetting a memory (Settings, Knowledge, pinned)
+  offers the journaled Undo instead of claiming
+  permanent; Knowledge rows label Importance; memory
+  rows wrap on a 390px phone; personalisation preview
+  uses the local (IST) date and only offers renames
+  that really show (Overview, not dead Search/Home);
+  memory toggle words say the on/off effect; goals
+  gain Edit/Mark done/Reopen/Delete with Undo and
+  plain status words; one empty-task message.
+  Undo-restored memories (naive-UTC stamps) no longer
+  crash the memory list sort and empty it silently.
+  Verified in real Chromium desktop + 390px, IST.
+  First-load unchanged 453,357 / 455,000 B gz.
+
 - H lanes H1–H5 merged (2026-12-27, local only; owner
   order: no file, no push, no merge, just fix
   everything): H1 first-open/QR plain auth errors and

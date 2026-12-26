@@ -19,8 +19,9 @@
 .memory-stats{display:flex; gap:var(--space-7); flex-wrap:wrap; margin:var(--space-1) 0 var(--space-5);}
 .memory-stat{font-size:var(--text-meta); color:var(--text-tertiary);}
 .memory-stat strong{color:var(--text-primary); font-weight:600; margin-right:var(--space-2);}
-.memory-controls{display:flex; gap:var(--space-4); margin:var(--space-4) 0;}
-.memory-controls .provider-key-input{flex:1;}
+/* RI-A: wrap on a 390px phone — the filter/search rows ran off-screen. */
+.memory-controls{display:flex; flex-wrap:wrap; gap:var(--space-4); margin:var(--space-4) 0;}
+.memory-controls .provider-key-input{flex:1; min-width:0;}
 .memory-list{display:flex; flex-direction:column; gap:var(--space-3); max-height:280px; overflow-y:auto;}
 .memory-row{display:flex; align-items:flex-start; gap:var(--space-5); padding:var(--space-4) var(--space-5); background:var(--surface-raised); border:1px solid var(--border-soft); border-radius:var(--radius-sm);}
 .memory-row .memory-kind{font-size:var(--text-label); text-transform:uppercase; letter-spacing:.05em; padding:var(--space-1) var(--space-4); border-radius:var(--radius-pill); background:var(--surface-raised); color:var(--text-tertiary); flex-shrink:0; margin-top:var(--space-1);}

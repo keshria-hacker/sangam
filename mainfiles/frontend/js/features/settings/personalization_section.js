@@ -23,9 +23,12 @@ function markInvalid(field) {
 }
 
 
+// RI-A: only words Sangam really shows. Search/Home renames changed
+// nothing anywhere (the home page is called Overview); Overview is
+// the word the + menu and tab actually use.
 const LABEL_WORDS = [
   ['new_chat', 'New chat'], ['settings', 'Settings'], ['send', 'Send'],
-  ['search', 'Search'], ['home', 'Home'], ['chat', 'Chat'],
+  ['overview', 'Overview'], ['chat', 'Chat'],
   ['knowledge', 'Knowledge'], ['library', 'Library'],
   ['message_sangam', 'Message Sangam…'],
 ];
@@ -80,7 +83,8 @@ export async function renderPersonalizationSection(container) {
     <p class="settings-note" data-p-preview-out aria-live="polite"></p>
 
     <h4>Your words for buttons</h4>
-    <p class="settings-note">Rename core buttons. Leave blank to keep the usual word.
+    <p class="settings-note">Rename core buttons and pages. Leave blank to keep the usual word.
+    Send is the spoken name of the arrow button in chat.
     Language — all 22 scheduled languages of India, with honest coverage — is in Settings › Language;
     anything not translated yet stays English.</p>
     ${LABEL_WORDS.map(([key, word]) => `<label class="settings-field"><span>${escapeHtml(word)}</span>
@@ -266,7 +270,10 @@ export async function renderPersonalizationSection(container) {
     const values = {
       name: getSetting('displayName') || '',
       location: q('[data-p-location]').value.trim(),
-      date: new Date().toISOString().slice(0, 10),
+      // RI-A: the person's own calendar day (IST after midnight is
+      // already tomorrow in UTC) — the UTC date previewed yesterday.
+      date: (() => { const d = new Date(); const pad = (n) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; })(),
       ...typed,
     };
     const missing = [];

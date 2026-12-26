@@ -1927,7 +1927,7 @@ async function loadMemories(bodyEl) {
         <span class="kn-chip" style="--chip-color:${TYPE_COLORS.memory}">${escapeHtml(kindLabel(m.kind))}</span>
         <span class="kn-mem-content">${escapeHtml((m.content || '').slice(0, 160))}</span>
         ${m.room && m.room !== 'default' ? `<span class="kn-mem-room" title="Group / folder">${escapeHtml(m.room)}/${escapeHtml(m.drawer || 'general')}</span>` : ''}
-        ${m.importance != null ? `<span class="kn-mem-imp" title="Importance">${Number(m.importance).toFixed(2)}</span>` : ''}
+        ${m.importance != null ? `<span class="kn-mem-imp" title="How important Sangam rates this memory (0 to 1)">Importance ${Number(m.importance).toFixed(2)}</span>` : ''}
         <button class="icon-btn kn-mem-edit" title="Edit" aria-label="Edit memory: ${escapeHtml((m.content || '').slice(0, 60))}"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
         <button class="icon-btn kn-mem-move" title="Move to group/folder" aria-label="Move memory: ${escapeHtml((m.content || '').slice(0, 60))}"><i class="fa-solid fa-folder-open" aria-hidden="true"></i></button>
         <button class="icon-btn kn-mem-del" title="Forget" aria-label="Forget memory: ${escapeHtml((m.content || '').slice(0, 60))}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
@@ -1987,15 +1987,20 @@ async function loadPinnedFacts(bodyEl) {
       btn.addEventListener('click', async () => {
         const approvedForget = await showConfirmDialog({
           title: 'Forget this pinned fact?',
-          message: 'This pinned fact will be permanently removed.',
+          message: 'Sangam will forget it. You can undo straight after.',
           confirmLabel: 'Forget',
         });
         if (!approvedForget) return;
         try {
-          await apiFetch(`/memory/${encodeURIComponent(items[i].id)}`, { method: 'DELETE' });
-          showToast({ type: 'success', title: 'Pinned fact forgotten' });
-          loadPinnedFacts(bodyEl);
-          loadMemories(bodyEl);
+          const deleted = await (await apiFetch(
+            `/memory/${encodeURIComponent(items[i].id)}`, { method: 'DELETE' }))
+            .json().catch(() => ({}));
+          const refresh = () => {
+            loadPinnedFacts(bodyEl);
+            loadMemories(bodyEl);
+          };
+          forgottenToast('Pinned fact forgotten', deleted, refresh);
+          refresh();
         } catch {
           showToast({ type: 'error', title: 'Delete failed' });
         }
@@ -2026,6 +2031,21 @@ async function runMemoryAction(bodyEl, key, button, run) {
   }
 }
 
+// RI-A: forgetting is journaled server-side — offer the Undo
+// instead of calling it permanent and throwing the handle away.
+function forgottenToast(title, deleted, reload) {
+  showToast({ type: 'success', title,
+    message: deleted?.undo_entry_id ? 'Undo brings it back.' : '',
+    ...(deleted?.undo_entry_id ? { action: {
+      label: 'Undo', run: async () => {
+        await apiFetch(`/undo/${encodeURIComponent(deleted.undo_entry_id)}`,
+          { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: '{}' });
+        showToast({ type: 'success', title: 'Memory restored' });
+        reload();
+      } } } : {}) });
+}
+
 function wireForgetButtons(bodyEl, box, reload) {
   const actions = knowledgeStates.get(bodyEl).memoryActions;
   box.querySelectorAll('.kn-mem-del').forEach((button) => {
@@ -2035,19 +2055,23 @@ function wireForgetButtons(bodyEl, box, reload) {
       if (actions.has(id)) return;
       const approvedForget = await showConfirmDialog({
         title: 'Forget this memory?',
-        message: 'This memory will be permanently removed.',
+        message: 'Sangam will forget it. You can undo straight after.',
         confirmLabel: 'Forget',
       });
       if (!approvedForget) return;
       return runMemoryAction(bodyEl, id, button, async () => {
         try {
-          await apiFetch(`/memory/${encodeURIComponent(id)}`, { method: 'DELETE' });
-          showToast({ type: 'success', title: 'Memory forgotten' });
-          if (bodyEl.isConnected) {
+          const deleted = await (await apiFetch(
+            `/memory/${encodeURIComponent(id)}`, { method: 'DELETE' }))
+            .json().catch(() => ({}));
+          const refresh = () => {
+            if (!bodyEl.isConnected) return;
             if (box.isConnected) reload();
             else loadMemories(bodyEl);
             loadGraph(bodyEl);
-          }
+          };
+          forgottenToast('Memory forgotten', deleted, refresh);
+          refresh();
         } catch {
           showToast({ type: 'error', title: 'Delete failed' });
         }
@@ -2153,7 +2177,12 @@ async function tidyMemories(bodyEl) {
   return runMemoryAction(bodyEl, memoryCleanup, button, async () => {
     try {
       const data = await (await apiFetch('/memory/consolidate', { method: 'POST' })).json();
-      showToast({ type: 'success', title: 'Memories cleaned up', message: data.removed != null ? `${data.removed} removed.` : 'Done.' });
+      // RI-A: consolidate returns pruned/decayed/kept — reading
+      // the old key always fell back to a bare "Done."
+      showToast({ type: 'success', title: 'Memories cleaned up',
+        message: data.pruned != null
+          ? `${data.pruned} old ${data.pruned === 1 ? 'memory' : 'memories'} removed.`
+          : 'Done.' });
       if (bodyEl.isConnected) {
         loadMemories(bodyEl);
         loadGraph(bodyEl);

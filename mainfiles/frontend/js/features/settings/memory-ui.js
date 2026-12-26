@@ -32,7 +32,10 @@ function markInvalid(field) {
   field.focus();
 }
 
-const KIND_LABEL = { episodic: 'episodic', semantic: 'semantic', procedural: 'procedural' };
+// RI-A: plain words, matching Knowledge and the Edit form below —
+// the row chip and counts used to say episodic/semantic/procedural.
+const KIND_LABEL = { episodic: 'Event', semantic: 'Fact', procedural: 'How-to' };
+const KIND_LABEL_PLURAL = { episodic: 'events', semantic: 'facts', procedural: 'how-tos' };
 const SCOPE_LABEL = { personal: 'Personal', project: 'Project', chat: 'One chat' };
 const FILTERS = [
   { id: 'all', label: 'All' },
@@ -110,7 +113,7 @@ export function renderMemorySection(host) {
          <button class="btn-secondary btn-sm" type="button" data-mem-reject data-mem-action aria-label="Not this: do not use memory ${snippet}">Not this</button>` : '';
     return `
       <div class="memory-row" data-id="${escapeHtml(m.id)}">
-        <span class="memory-kind ${escapeHtml(m.kind)}">${escapeHtml(m.kind)}</span>
+        <span class="memory-kind ${escapeHtml(m.kind)}">${escapeHtml(KIND_LABEL[m.kind] || 'Memory')}</span>
         ${scope}
         <span class="memory-text">${escapeHtml(m.content)}${quote}</span>
         ${review}
@@ -201,12 +204,13 @@ export function renderMemorySection(host) {
       if (!isCurrent()) return;
       const byKind = data.by_kind || {};
       const pending = (data.by_status || {}).pending || 0;
+      const total = data.total || 0;
       stats.innerHTML =
-        `<span class="memory-stat"><strong>${data.total || 0}</strong>memories</span>` +
-        Object.entries(KIND_LABEL).map(([kind]) =>
-          `<span class="memory-stat"><strong>${byKind[kind] || 0}</strong>${kind}</span>`
+        `<span class="memory-stat"><strong>${total}</strong> ${total === 1 ? 'memory' : 'memories'}</span>` +
+        Object.entries(KIND_LABEL_PLURAL).map(([kind, label]) =>
+          `<span class="memory-stat"><strong>${byKind[kind] || 0}</strong> ${label}</span>`
         ).join('') +
-        (pending ? `<span class="memory-stat"><strong>${pending}</strong>waiting for review</span>` : '');
+        (pending ? `<span class="memory-stat"><strong>${pending}</strong> waiting for review</span>` : '');
     } catch {
       if (isCurrent()) stats.innerHTML = '<span class="memory-stat">unavailable</span>';
     }
@@ -430,7 +434,10 @@ export function renderMemorySection(host) {
     if (!button || deletionIds.has(id)) return;
     const ok = await showConfirmDialog({
       title: 'Forget this memory?',
-      message: 'Sangam will permanently forget it. This cannot be undone.',
+      // RI-A: the delete is journaled server-side; the old
+      // permanent-forget wording was untrue and the Undo handle
+      // was thrown away.
+      message: 'Sangam will forget it. You can undo straight after.',
       confirmLabel: 'Forget',
     });
     if (!ok) return;
@@ -438,8 +445,16 @@ export function renderMemorySection(host) {
     button.disabled = true;
     updatePending();
     try {
-      await apiDelete(`/memory/${encodeURIComponent(id)}`);
-      showToast({ type: 'success', title: 'Memory forgotten' });
+      const deleted = await (await apiDelete(
+        `/memory/${encodeURIComponent(id)}`)).json().catch(() => ({}));
+      showToast({ type: 'success', title: 'Memory forgotten',
+        message: deleted.undo_entry_id ? 'Undo brings it back.' : '',
+        ...(deleted.undo_entry_id ? { action: {
+          label: 'Undo', run: async () => {
+            await apiPost(`/undo/${encodeURIComponent(deleted.undo_entry_id)}`, {});
+            showToast({ type: 'success', title: 'Memory restored' });
+            refresh();
+          } } } : {}) });
       refresh();
     } catch {
       showToast({ type: 'error', title: 'Could not delete memory' });
@@ -463,7 +478,8 @@ export function renderMemorySection(host) {
     try {
       const result = await (await apiPost('/memory/consolidate', {})).json();
       showToast({ type: 'success', title: 'Memory tidied',
-        message: `${result.pruned || 0} pruned, ${result.decayed || 0} decayed.` });
+        message: `${result.pruned || 0} old ${result.pruned === 1 ? 'memory' : 'memories'} removed, `
+          + `${result.decayed || 0} faded a little.` });
       refresh();
     } catch {
       showToast({ type: 'error', title: 'Could not tidy memories' });
