@@ -17,7 +17,7 @@ index in the same commit (guarded by `tests/test_p51_structure.py`).
 | `check_frontend_modules.mjs` | Frontend JS parse + module link check |
 | `check_test_anatomy.py` + `test_anatomy_allowlist.json` | Frontend-test anatomy gate and its pinned allowlist |
 | `mutation_sample.py` | Sample-based mutation testing pass |
-| `security_poc_gate.py` | PoC-validated security gate (CI) |
+| `security_poc_gate.py` + `security_poc_baseline.json` | PoC-validated security gate (CI) and its reviewed baseline of known findings (debt to shrink; new HIGH still fails) |
 | `skill_ci_gate.py` | Per-skill security + eval CI gate |
 | `check_skills.py` | Per-skill checks over every skill on disk |
 | `check_skill_index.py` | Regenerate / check the checked-in skill index |

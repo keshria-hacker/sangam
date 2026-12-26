@@ -261,6 +261,22 @@ exact merged HEAD.
    Playwright 1.64.0 — not green until GitHub reruns);
    unit seam 25 passed; secret scan 0/2,887; first-load
    454,883/455,000 B gz. `CI / verify` outcome unknown.
+   **Reconciled 2026-12-26 (owner approved):** GitHub
+   `development` had moved overnight with Copilot commit
+   `1c8d91587` (parent `769446cbb`). Merged into local
+   history (`26ef29842`) keeping best of both: kept its
+   Chromium install in the CI verify job and tabs
+   More-code-actions click (local fix already superset);
+   rejected README gutting into `USER_GUIDE.md`,
+   `docs/README.md` shrink and ARCHITECTURE intro rewrite
+   (owner ordered detailed README; they break pinned doc
+   tests). Real doc-test causes fixed instead: README
+   "Repository layout:" heading colon and
+   `security_poc_baseline.json` indexed in
+   `scripts/README.md`. Local `development` now contains
+   `1c8d91587`, so an owner push fast-forwards GitHub.
+   Still local only: no push, no merge to `main`, CI not
+   green until GitHub reruns.
 
 Then, in order: TRUST-KERNEL-1, beginner joins / Hindi floor,
 full backup, automation trust.
