@@ -11,7 +11,6 @@ import { initSettingsAccount, setSetting } from '../../shared/settings_store.js'
 import { t } from '../../shared/i18n.js';
 import { copyTextToClipboard } from '../../shared/utils.js';
 // FIX18-SPEED: the welcome panel lazy-loads (see initializeAuth);
-// only its tiny storage helpers are eager, via welcome_store.js.
 import { isReturningUser, markKnownUser, storedWelcomeLang } from './welcome_store.js';
 import { openSettings } from '../settings/open.js';
 import { restoreWorkspaceSession } from '../tabs/tabs.js';
@@ -47,6 +46,7 @@ export function initElements() {
     authTitle: $('#authTitle'),
     authDescription: $('#authDescription'),
     authUsername: $('#authUsername'),
+    authUsernameRules: $('#authUsernameRules'),
     authPassword: $('#authPassword'),
     authPasswordRules: $('#authPasswordRules'),
     authConfirmWrap: $('#authConfirmWrap'),
@@ -108,7 +108,6 @@ function showAuthError(errorEl, fields, message) {
     if (!field) continue;
     field.setAttribute('aria-invalid', 'true');
     // Keep any standing description (e.g. the password rules) and
-    // add the error beside it instead of replacing it.
     const described = (field.getAttribute('aria-describedby') || '')
       .split(/\s+/).filter(Boolean);
     if (!described.includes(errorEl.id)) described.push(errorEl.id);
@@ -148,7 +147,6 @@ function plainAuthMessage(err, status, detail) {
     return "Can't reach Sangam. Make sure it is still running, then try again.";
   }
   // apiFetch appends the browser's own wording in parentheses;
-  // beginners get the plain sentence without it.
   return raw.replace(/\s*\([^)]*\)\s*$/, '')
     || 'Something went wrong. Try again.';
 }
@@ -236,7 +234,6 @@ export function initProfilePopup() {
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp'
         || e.key === 'Home' || e.key === 'End') {
       // P6-B: the popup is a short action list — arrows move through
-      // it like the other menus, Tab still traps inside the dialog.
       const items = [...elements.profilePopup.querySelectorAll('button')];
       if (!items.length) return;
       e.preventDefault();
@@ -247,9 +244,6 @@ export function initProfilePopup() {
       items[next].focus();
     }
     // Tab trapping is the shared trapFocus registered in
-    // showProfilePopup: as the newest trap it supersedes the phone
-    // drawer's, which used to yank Tab out of this aria-modal popup
-    // to "Close menu" behind it (P51B100-C).
   }, { signal: sig });
 
   // Reposition on scroll/resize while open
@@ -275,9 +269,6 @@ export function initProfilePopup() {
   }, { signal: sig });
 
   // REF-5 (D-REF-5-A6): one Settings destination. Account Settings opens
-  // rail Settings at the most account-like home — Privacy & Data's Data
-  // overview (your data, connected services, draft retention). There is
-  // no account/profile editor anywhere to link to instead.
   elements.accountSettingsBtn?.addEventListener('click', () => {
     hideProfilePopup();
     import('../tabs/tabs.js').then((m) => m.showToolSection('settings', 'privacy-overview')).catch(() => {});
@@ -290,8 +281,6 @@ export function initProfilePopup() {
   }, { signal: sig });
 
   // D-SB-19: Usage and Keyboard shortcuts live behind the profile click
-  // too (Claude/ChatGPT pattern) — same targets as the palette actions,
-  // for mouse-only users. No new destinations.
   elements.usageBtn?.addEventListener('click', () => {
     hideProfilePopup();
     import('../tabs/tabs.js').then((m) => m.showToolSection('settings', 'usage')).catch(() => {});
@@ -311,9 +300,6 @@ function positionProfilePopup() {
   const viewportPad = 10;
 
   // Show momentarily to measure actual height (no paint flicker — synchronous JS).
-  // P51B117-C: preserve an already-open popup — resize/scroll
-  // repositioning removed 'show', leaving aria-expanded=true, the
-  // trap registered, and focus dropped to <body>.
   const wasShown = popup.classList.contains('show');
   popup.classList.add('show');
   const popupH = popup.offsetHeight;
@@ -333,9 +319,6 @@ function positionProfilePopup() {
   }
 
   // FIX13-UITABS: align the popup's left edge with the profile row's
-  // left edge (one deliberate column edge). The old centre formula
-  // subtracted a hard-coded 130px for a 232px card, landing the menu
-  // 14px off-centre at a random-looking offset.
   let left = Math.max(viewportPad, Math.min(rect.left,
     window.innerWidth - popup.offsetWidth - viewportPad));
 
@@ -446,10 +429,6 @@ export async function initializeAuth() {
   elements.authOverlay.setAttribute('aria-labelledby', 'authLoadingText');
   showAuthOverlay();
   // FIX18-SPEED: first-run / signed-out visitors will see the welcome
-  // panel — start its download now, in parallel with the status
-  // probe, so first paint is unchanged. A returning user (known-user
-  // mark set) most likely has a live session and never downloads it;
-  // if the session has expired it loads on demand below instead.
   const welcomePromise = isReturningUser()
     ? null
     : import('./welcome.js').catch(() => null);
@@ -464,11 +443,6 @@ export async function initializeAuth() {
 
 
   // WB-STARTUP: a cold backend takes 13-22 s to answer (measured;
-  // slower on a Windows laptop after an update). The old 3 quick
-  // attempts gave up in ~3 s when the page was opened or refreshed
-  // while Sangam was still starting, leaving a dead "Could not reach
-  // Sangam" screen. Keep trying patiently for 90 s with plain words;
-  // the manual Retry screen remains after that.
   if (!apiIsCrossOrigin()) localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
   const deadline = Date.now() + 90000;
   let attempt = 0;
@@ -497,7 +471,6 @@ export async function initializeAuth() {
         break;
       } else if (!response.ok || typeof response.data?.registration_open !== 'boolean') {
         // Backend answered with an error: not a cold start — a few
-        // quick retries, then the retry screen (FIX7 final seam).
         const httpError = new Error('Authentication service is unavailable');
         httpError.httpStatus = response.status;
         throw httpError;
@@ -527,9 +500,6 @@ export async function initializeAuth() {
   }
 
   // FIX7-SUBMIT: /auth/status already reports a valid session (stored
-  // token or paired-device cookie) in its 200 answer, so first open
-  // never probes /auth/me into a red 401 console error. An expired
-  // stored token is dropped; a device detail keeps its plain message.
   const token = localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN);
   if (status.authenticated && typeof status.username === 'string' && status.username) {
     const { username } = status;
@@ -556,9 +526,6 @@ export async function initializeAuth() {
   const registering = status.registration_open;
   const deviceDetail = window.__sangamDeviceAuthDetail;
   // P9-FLOW: first screen is pure welcome (artwork, Namaste/shloka,
-  // language, Begin — no fields); click/tap/Enter shows sign-in with
-  // the language carried through. Greeting off = plain sign-in. A
-  // device warning must be seen at once, so it starts at sign-in.
   const welcomeModule = await (welcomePromise
     ?? import('./welcome.js').catch(() => null));
   if (welcomeModule) {
@@ -583,16 +550,21 @@ export async function initializeAuth() {
   elements.authConfirmWrap.classList.toggle('hidden', !registering);
   elements.authConfirmPassword.required = registering;
   // P7-2: the code field starts hidden; it appears only when the
-  // server answers totp_required after a correct password.
   elements.authTotpWrap?.classList.add('hidden');
   if (elements.authTotp) elements.authTotp.value = '';
   // REF-3 (M-P22): the password rules are visible on the form before
-  // submit, not discovered from the first failed submit.
   elements.authPasswordRules?.classList.toggle('hidden', !registering);
+  elements.authUsernameRules?.classList.toggle('hidden', !registering);
   if (registering) {
     elements.authPassword.setAttribute('aria-describedby', 'authPasswordRules');
-  } else if (elements.authPassword.getAttribute('aria-describedby') === 'authPasswordRules') {
-    elements.authPassword.removeAttribute('aria-describedby');
+    elements.authUsername.setAttribute('aria-describedby', 'authUsernameRules');
+  } else {
+    if (elements.authPassword.getAttribute('aria-describedby') === 'authPasswordRules') {
+      elements.authPassword.removeAttribute('aria-describedby');
+    }
+    if (elements.authUsername.getAttribute('aria-describedby') === 'authUsernameRules') {
+      elements.authUsername.removeAttribute('aria-describedby');
+    }
   }
   elements.authPassword.autocomplete = registering ? 'new-password' : 'current-password';
   elements.authForm.dataset.mode = registering ? 'register' : 'login';
@@ -612,7 +584,6 @@ export async function initializeAuth() {
   }
   elements.authForm.classList.remove('hidden');
   // Focus lives with the stage (welcome.js): Begin on the welcome
-  // step, username once sign-in shows — never scroll past the art.
   _welcomeFlow?.present();
 }
 
@@ -662,6 +633,19 @@ async function submitAuthForm(event) {
     [elements.authUsername, elements.authPassword, elements.authConfirmPassword,
      elements.authTotp]);
 
+  // H1: the form is novalidate — a short/empty field used to get
+  if (!/^[A-Za-z0-9_.-]{3,64}$/.test(username)) {
+    showAuthError(elements.authError, [elements.authUsername],
+      'Username needs 3–64 characters: letters, numbers, dots, '
+      + 'hyphens or underscores — no spaces or @.');
+    return;
+  }
+  if (!password || (registering && password.length < 10)) {
+    showAuthError(elements.authError, [elements.authPassword],
+      password ? 'Password must be at least 10 characters.'
+        : 'Please enter your password.');
+    return;
+  }
   if (registering && password !== elements.authConfirmPassword.value) {
     showAuthError(elements.authError,
       [elements.authConfirmPassword, elements.authPassword],
@@ -706,13 +690,6 @@ async function submitAuthForm(event) {
     hideAuthOverlay();
     initSettingsAccount(data.username);
     // Carry the welcome language choice into a NEW account when the
-    // settings schema has that option; otherwise it stays stored on
-    // this device until its pack lands (honest, never dropped).
-    // FIX14-E2E: never on a returning login — the welcome default
-    // (navigator language, persisted on first paint) overwrote the
-    // account's saved language (hi -> en) on every fresh-device
-    // sign-in. The saved account language is the source of truth;
-    // Settings is where a returning user changes it.
     if (registering) setSetting('language', storedWelcomeLang());
     initDraftRecovery(data.username);
     initDocumentDraftRecovery(data.username);
@@ -722,18 +699,25 @@ async function submitAuthForm(event) {
     startApplication();
   } catch (err) {
     // Focus the field the person must change: a weak password is a
-    // password problem, not a username problem (measured: focus
-    // landed on Username and the password sat untouched).
-    // P51B108-C: mark only the field the message actually names.
-    // A weak-password error also marked the (fine) username
-    // aria-invalid; "Invalid username or password" names both.
     const msg = err.message || '';
-    const fields = /authentication code|totp|recovery code/i.test(msg)
+    // H1: told to sign in, the form stayed "Create account" with
+    const duplicate = registering && /already exists/i.test(msg);
+    if (duplicate) {
+      elements.authForm.dataset.mode = 'login';
+      elements.authConfirmWrap.classList.add('hidden');
+      elements.authConfirmPassword.required = false;
+      elements.authPasswordRules?.classList.add('hidden');
+      elements.authUsernameRules?.classList.add('hidden');
+      elements.authForgotLink.classList.remove('hidden');
+      elements.authPassword.autocomplete = 'current-password';
+      elements.authTitle.textContent = t('welcome_sign_in');
+      elements.authDescription.textContent = t('sign_in_desc');
+    }
+    const fields = duplicate ? [elements.authPassword] : /authentication code|totp|recovery code/i.test(msg)
       && !elements.authTotpWrap?.classList.contains('hidden')
       ? [elements.authTotp]
       : /username or password/i.test(msg)
       // P51B120-H: both marked, but focus the password — the username
-      // is visible to check, the password is the one to retype.
       ? [elements.authPassword, elements.authUsername]
       : /password/i.test(msg) ? [elements.authPassword]
       : /username/i.test(msg) ? [elements.authUsername]
@@ -743,7 +727,7 @@ async function submitAuthForm(event) {
   } finally {
     elements.authSubmit.disabled = false;
     elements.authSubmit.removeAttribute('aria-busy');
-    elements.authSubmit.textContent = t(registering ? 'welcome_create' : 'welcome_signin_btn');
+    elements.authSubmit.textContent = t(elements.authForm.dataset.mode === 'register' ? 'welcome_create' : 'welcome_signin_btn');
   }
 }
 
@@ -754,7 +738,6 @@ function showLoginForm() {
   elements.authForm.classList.remove('hidden');
   _welcomeFlow?.showSignin();
   // P51B117-C: Back landed on the already-filled username; the next
-  // word needed is the password (empty username still lands there).
   if (!_resetDone && elements.authUsername.value.trim()) {
     elements.authPassword.focus();
   }
@@ -763,8 +746,6 @@ function showLoginForm() {
      elements.authResetConfirm]);
   if (_resetDone) {
     // P51B108-C: the old (wrong) password sat in the sign-in field
-    // after a successful reset — typing the new one appended to it
-    // and failed. Clear it and land focus where the next word goes.
     _resetDone = false;
     elements.authPassword.value = '';
     if (elements.authConfirmPassword) elements.authConfirmPassword.value = '';
@@ -786,10 +767,6 @@ export function initAuth() {
   elements.authForm?.addEventListener('submit', submitAuthForm);
 
   // The overlay claims aria-modal="true" and the shell behind it is
-  // inert, but Tab still escaped to <body> (measured on the welcome
-  // step: Begin -> BODY -> Language). Cycle Tab inside the overlay.
-  // Refine E: tabIndex >= 0 — the hidden language select counted
-  // as "first", so Tab landed on an invisible control.
   elements.authOverlay?.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab') return;
     const focusable = [...elements.authOverlay.querySelectorAll(
@@ -819,7 +796,6 @@ export function initAuth() {
     elements.authForgotForm.classList.remove('hidden');
     elements.authOverlay.setAttribute('aria-labelledby', 'authForgotTitle');
     // P51B108-C: the username just typed on sign-in is the one to
-    // reset — carry it instead of making the person type it again.
     elements.authForgotUsername.value = elements.authUsername.value.trim();
     elements.authForgotUsername.disabled = false;
     clearAuthError(elements.authForgotError, [elements.authForgotUsername]);
@@ -858,8 +834,6 @@ export function initAuth() {
       const data = await res.json();
       if (data.reset_token) {
         // P51B124-C: a corrected username (the sign-in one was
-        // wrong) must carry back — Back/re-forgot restored the
-        // stale wrong name, and sign-in after the reset failed.
         if (elements.authUsername.value.trim() !== username) {
           elements.authUsername.value = username;
           clearAuthError(elements.authError,
@@ -869,16 +843,12 @@ export function initAuth() {
         elements.authTokenBox.classList.remove('hidden');
         elements.authForgotSubmit.classList.add('hidden');
         // P51B108-C: the code belongs to this username. Lock the
-        // field so editing it (or Enter, which re-clicked the
-        // hidden submit) cannot silently mint a new code, burn the
-        // 3-per-hour forgot limit, and invalidate the saved one.
         elements.authForgotUsername.disabled = true;
         clearAuthError(elements.authForgotError,
           [elements.authForgotUsername]);
         elements.authContinueReset?.focus();
       } else {
         // Username didn't exist — stay vague (no enumeration), but
-        // in plain words a beginner can act on.
         const vague = /would be issued/i.test(data.message || '');
         showAuthError(elements.authForgotError,
           [elements.authForgotUsername],
@@ -897,8 +867,6 @@ export function initAuth() {
   });
 
   // Copy reset token. P51B117-C: a second click captured the
-  // transient label as the "original" and restored to it forever
-  // ("Selected — long-press to copy" stuck). One timer, fixed label.
   let copyTimer;
   const copyLabel = elements.authCopyToken?.innerHTML;
   const flashCopy = (html, ms) => {
@@ -920,7 +888,6 @@ export function initAuth() {
       sel?.removeAllRanges();
       sel?.addRange(range);
       // P51B108-C: on a phone (LAN http has no clipboard API)
-      // there is no Ctrl+C — say the gesture that exists there.
       flashCopy(window.matchMedia?.('(pointer: coarse)').matches
         ? 'Selected — long-press to copy' : 'Selected — press Ctrl+C', 2500);
     }
@@ -935,8 +902,6 @@ export function initAuth() {
     elements.authResetPassword.value = '';
     elements.authResetConfirm.value = '';
     // P51B117-C: a finished reset disabled every field and hid the
-    // submit; a second reset in the same visit was a dead form
-    // (focus <body>, stale success text). Re-arm it whole.
     for (const el of [elements.authResetToken, elements.authResetPassword,
         elements.authResetConfirm]) el.disabled = false;
     elements.authResetSubmit.classList.remove('hidden');
@@ -995,7 +960,6 @@ export function initAuth() {
       elements.authResetBack?.focus();
     } catch (err) {
       // A weak new password belongs to the password field; a bad
-      // token belongs to the token field.
       const field = /password/i.test(err.message || '')
         ? elements.authResetPassword : elements.authResetToken;
       showAuthError(elements.authResetError, [field],
@@ -1007,14 +971,12 @@ export function initAuth() {
   });
 
   // FIX18-CONTENT: forgot/reset are not <form>s, so Enter in a
-  // field did nothing. Enter means the step's main button.
   for (const [form, submit] of [[elements.authForgotForm, elements.authForgotSubmit],
       [elements.authResetForm, elements.authResetSubmit]]) {
     form?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && e.target.matches('input')) {
         e.preventDefault();
         // P51B108-C: a hidden submit (code already issued, reset
-        // already done) must not fire again from Enter.
         if (submit && !submit.disabled
             && !submit.classList.contains('hidden')) submit.click();
       }

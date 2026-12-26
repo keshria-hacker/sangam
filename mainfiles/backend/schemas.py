@@ -502,7 +502,20 @@ class RefreshModelsOut(BaseModel):
 
 
 class AuthCredentialsIn(BaseModel):
-    username: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9_.-]+$")
+    username: str = Field(min_length=3, max_length=64)
+
+    @field_validator("username")
+    @classmethod
+    def _username_characters(cls, value: str) -> str:
+        # H1: the pattern form answered only "not in the right
+        # format" — a customer typing an email or a space was never
+        # told the format. Say it in plain words.
+        if not all(c.isascii() and (c.isalnum() or c in "_.-")
+                   for c in value):
+            raise ValueError(
+                "Username can use only letters, numbers, dots, "
+                "hyphens and underscores. No spaces or @ signs.")
+        return value
     password: str = Field(min_length=10, max_length=256)
     # P7-2: authenticator (TOTP) or recovery code, required at login
     # only when the account has two-factor authentication enabled.

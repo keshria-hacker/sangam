@@ -80,4 +80,4 @@ def test_first_load_budget_unchanged():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 454_837, source_gz  # G-lane seam re-pin (budget 455,000, headroom 163 B)
+    assert source_gz == 453_364, source_gz  # H1 first-open re-pin (budget 455,000, headroom 1,636 B)

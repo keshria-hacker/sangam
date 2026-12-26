@@ -35,8 +35,8 @@ const THREAT_HTML = `
     <li>Same-Wi-Fi strangers without the code + host approval — they get nothing.</li>
     <li>Code guessing or replay — codes are single-use, expire in 5 minutes, are rate-limited, and still need your approval.</li>
     <li>Passive eavesdropping on the Wi-Fi — defeated only when encrypted LAN (TLS) is actually serving with a valid certificate (see below); plain HTTP pairing is readable on the Wi-Fi.</li>
-    <li>A stolen phone — revoke that one device here and its token stops working immediately.</li>
-    <li>Token-database theft — only token hashes are stored, never raw tokens.</li>
+    <li>A stolen phone — revoke that one device here and it is signed out immediately.</li>
+    <li>Token-database theft — sign-in secrets are stored only as one-way hashes, never usable as-is.</li>
     <li>Raw provider-key readout — keys are encrypted at rest and never sent to clients.</li>
   </ul>
   <p class="settings-hint">NOT protected:</p>
@@ -635,7 +635,7 @@ export async function renderDevicesSection(container, options = {}) {
           <span class="settings-hint">paired ${escapeHtml(fmtTime(d.created_at))} · ${expired
             ? `access expired ${escapeHtml(fmtTime(d.expires_at))} — pair again to use this device`
             : `expires ${escapeHtml(fmtTime(d.expires_at))}`}
-          · last used ${d.last_used_at ? escapeHtml(fmtTime(d.last_used_at)) : 'never'}${d.revoked ? ' · revoked' : ''}</span></span>
+          · last used ${d.last_used_at ? escapeHtml(fmtTime(d.last_used_at)) : 'never'}${d.revoked ? ' · revoked — pair again to use this device' : ''}</span></span>
         ${d.revoked || expired ? '' : `<button type="button" class="btn-secondary btn-sm sp-danger" data-revoke-device="${escapeHtml(d.id)}" aria-label="Revoke device ${escapeHtml(d.device_name)}">Revoke</button>`}
       </div>`;
     }).join('')
@@ -651,7 +651,7 @@ export async function renderDevicesSection(container, options = {}) {
           const resp = await apiDelete(`/devices/${btn.dataset.revokeDevice}`, false);
           if (!resp.ok) throw new Error(plainApiMessage(resp.status));
           if (!wrap.isConnected) return;
-          showToast({ type: 'success', message: 'Device revoked. Its token stops working immediately.' });
+          showToast({ type: 'success', message: 'Device revoked. It is signed out now and must pair again to come back.' });
           const r = await fetchJson('/devices');
           if (r.ok && !r.unchanged && wrap.isConnected) renderPaired(r.data?.devices || []);
         } catch (e) {

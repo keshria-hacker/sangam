@@ -99,6 +99,7 @@ export const EN = {
   "reset_code": "Reset code",
   "new_password": "New password",
   "password_rules": "10+ characters, with uppercase, lowercase, and a digit.",
+  "username_rules": "3–64 characters: letters, numbers, dots, hyphens or underscores. No spaces or @.",
   "connecting": "Connecting to Sangam…",
   "language": "Language",
   "choose_language": "Choose your language",

@@ -71,7 +71,7 @@ export function renderPairPage() {
         ${fingerprint ? `<p class="auth-note">Laptop certificate fingerprint starts
           <code>${fingerprint.replace(/[^a-z0-9]/gi, '')}…</code> — if your browser warned
           about the certificate, check it matches before continuing.</p>` : ''}
-        <p class="auth-error hidden" data-pair-error role="alert"></p>
+        <p class="auth-error hidden" id="pairError" data-pair-error role="alert"></p>
         <button class="auth-submit" type="button" data-pair-connect>Request pairing</button>
         <p class="auth-note">Codes last 5 minutes from when they are shown on the
           laptop, and work once. Approval on the laptop is always required.</p>
@@ -98,8 +98,13 @@ export function renderPairPage() {
     // <body> — measured both widths), never strand the user.
     if (field) {
       field.setAttribute('aria-invalid', 'true');
-      field.addEventListener('input',
-        () => field.removeAttribute('aria-invalid'), { once: true });
+      // H1: the error must be the field's description, not only
+      // nearby text a screen reader may never join to it.
+      field.setAttribute('aria-describedby', 'pairError');
+      field.addEventListener('input', () => {
+        field.removeAttribute('aria-invalid');
+        field.removeAttribute('aria-describedby');
+      }, { once: true });
       field.focus();
     } else if (document.activeElement === document.body
         && connectBtn.isConnected && !connectBtn.disabled) {
@@ -321,6 +326,16 @@ export function renderPairPage() {
       'It expired (codes last 5 minutes) or was already used. '
       + 'Start a new pairing on the laptop and scan the fresh code.');
   }
+
+  // H1: Enter in either field means Request pairing — it used
+  // to do nothing at all (no form on this page).
+  overlay.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.matches('input')
+        && !connectBtn.disabled) {
+      e.preventDefault();
+      connectBtn.click();
+    }
+  });
 
   connectBtn.addEventListener('click', async () => {
     errorEl.classList.add('hidden');
