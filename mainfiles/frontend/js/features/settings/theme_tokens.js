@@ -323,9 +323,11 @@ export function renderThemeTokensSection(container) {
       p.pair === 'accent'
         ? `Contrast warning: text on the accent colour is ${p.ratio.toFixed(2)}:1, below the readable minimum of 4.5:1.`
         : p.pair === 'accent-text'
-          ? `Contrast warning: the accent colour as text (links, selected states) on the page background is ${p.ratio.toFixed(2)}:1, below the readable minimum of 4.5:1.`
-          : p.pair === 'focus-ring'
-            ? `Contrast warning: the keyboard focus outline on the page background is ${p.ratio.toFixed(2)}:1, below the 3:1 minimum for outlines.`
+          ? `Contrast warning: links and selected words on the page background are ${p.ratio.toFixed(2)}:1, below the readable minimum of 4.5:1.`
+          : p.pair === 'accent-mark'
+            ? `Contrast warning: accent marks (selected outlines and progress) on the page background are ${p.ratio.toFixed(2)}:1, below the 3:1 minimum for marks — they may be hard to see.`
+            : p.pair === 'focus-ring'
+              ? `Contrast warning: the keyboard focus outline on the page background is ${p.ratio.toFixed(2)}:1, below the 3:1 minimum for outlines.`
             : `Contrast warning: ${{ text: 'main text on the page background', 'input-text': 'text in typing boxes', 'bubble-text': 'text in your messages', 'composer-text': 'text in the message box', 'danger-text': 'text on the delete button' }[p.pair] || 'main text'} is ${p.ratio.toFixed(2)}:1, below the readable minimum of 4.5:1.`
     )).join(' ');
     for (const el of warningEls) { el.hidden = false; el.textContent = warningText; }
@@ -409,6 +411,11 @@ export function renderThemeTokensSection(container) {
     suppressRenderOnce = true;
     setSetting('customThemeTokens', JSON.stringify(checked.map));
     updateWarnings();
+    // H5: the first custom colour applies through a lazy module,
+    // after this synchronous read — re-check once it has landed,
+    // or the first pale accent showed no warning at all.
+    requestAnimationFrame(updateWarnings);
+    setTimeout(updateWarnings, 350);
     renderAccent();
     refreshCurrentMarks();
   });
@@ -906,6 +913,7 @@ export function renderThemeTokensSection(container) {
         suppressRenderOnce = true;
         setSetting('customThemeTokens', JSON.stringify(checked.map));
         updateWarnings();
+        requestAnimationFrame(updateWarnings); setTimeout(updateWarnings, 350); // H5 lazy first apply
         refreshCurrentMarks();
       });
     });
@@ -1374,7 +1382,7 @@ export function renderThemeTokensSection(container) {
   wrap.querySelector('[data-appearance-reset-all]').addEventListener('click', async () => {
     const ok = await showConfirmDialog({
       title: 'Reset design to the Sangam default?',
-      message: 'Resets mode, accent and your own colours, text, spacing and corners, messages, tab bar, sidebar and panels, background artwork, welcome screen, message box, announcement banner, motion and comfort choices to the Sangam default. Your saved themes and chats are kept.',
+      message: 'Resets mode, accent and your own colours, text, spacing and corners, messages, tab bar, sidebar and panels, background artwork, welcome screen, message box, announcement banner, motion and comfort choices to the Sangam default. Your colour-vision choice, saved themes and chats are kept.',
       confirmLabel: 'Reset design',
       danger: false,
     });

@@ -156,4 +156,7 @@ console.log(JSON.stringify({{yellow, amber}}));
     amber_text = [p for p in data["amber"] if p["pair"] == "accent-text"]
     assert amber_text and amber_text[0]["passes"] is True
     studio = _js("features/settings/theme_tokens.js")
-    assert "accent colour as text" in studio
+    # H5: links use the ink-mixed --accent-text, not the raw accent;
+    # the warning names links/selected words and accent marks.
+    assert "links and selected words on the page background" in studio
+    assert "accent marks (selected outlines and progress)" in studio
