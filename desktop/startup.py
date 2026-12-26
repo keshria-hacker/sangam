@@ -91,6 +91,13 @@ class SplashState:
     def move(self, stage: str) -> bool:
         """Move to *stage* if legal from here; True when moved."""
         if stage == self.stage:
+            if stage == STAGE_PREPARING:
+                # Re-entering preparing (a retry loop that never
+                # left it) still starts the gate over: ready flags
+                # from the failed attempt must not reveal early.
+                self.backend_ready = False
+                self.frontend_ready = False
+                self.page_ready = False
             return True
         if stage not in _TRANSITIONS.get(self.stage, set()):
             return False
@@ -101,22 +108,33 @@ class SplashState:
             self.page_ready = False
         return True
 
+    def _note(self, flag: str) -> None:
+        # A late callback (e.g. a title-bar ack from the previous
+        # attempt arriving while the error is shown, or after the
+        # owner closed Sangam) must not resurrect ready flags for
+        # an attempt that is no longer running.
+        if self.stage not in (STAGE_ERROR, STAGE_CLOSED):
+            setattr(self, flag, True)
+
     def note_backend_ready(self) -> None:
-        self.backend_ready = True
+        self._note("backend_ready")
 
     def note_frontend_ready(self) -> None:
-        self.frontend_ready = True
+        self._note("frontend_ready")
 
     def note_page_ready(self) -> None:
-        self.page_ready = True
+        self._note("page_ready")
 
     @property
     def can_reveal(self) -> bool:
         """Main window may open only when every leg proved ready:
         backend answering as Sangam, frontend page serving, and the
-        loaded page's own JavaScript acking (title bar)."""
+        loaded page's own JavaScript acking (title bar) — and only
+        from the opening-workspace stage. Flags alone in preparing
+        or error (a stale ack, a half-finished retry) never reveal."""
         return (self.backend_ready and self.frontend_ready
-                and self.page_ready and self.stage != STAGE_CLOSED)
+                and self.page_ready
+                and self.stage == STAGE_OPENING_WORKSPACE)
 
 
 def is_first_run(state_dir: Path) -> bool:
@@ -133,17 +151,24 @@ def is_first_run(state_dir: Path) -> bool:
         return True
 
 
+def _elapsed_seconds(value) -> int:
+    """Whole elapsed seconds; garbage (inf/nan/str/bool) is 0, never
+    an OverflowError on the splash's only wording path."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) \
+            or math.isnan(value) or math.isinf(value):
+        return 0
+    return max(0, int(value))
+
+
 def status_text(stage: str, *, elapsed_s: float = 0.0,
                 first_run: bool = False, attached: bool = False,
                 note: str = "") -> str:
     """Honest plain status for the splash. Never a fake percentage:
     the words name the real step, and slow starts say so with the
     elapsed time instead of pretending."""
-    try:
-        elapsed = max(0, int(elapsed_s))
-    except (TypeError, ValueError):
-        elapsed = 0
-    if attached:
+    elapsed = _elapsed_seconds(elapsed_s)
+    if attached and stage not in (STAGE_READY, STAGE_ERROR,
+                                  STAGE_CLOSED):
         base = ("Sangam is already starting in the other window. "
                 "This window will open as soon as it is ready.")
     elif stage == STAGE_PREPARING:
@@ -155,9 +180,14 @@ def status_text(stage: str, *, elapsed_s: float = 0.0,
         base = "Opening your workspace…"
     elif stage == STAGE_READY:
         base = "Sangam is ready."
+    elif stage == STAGE_ERROR:
+        base = "Sangam could not finish starting."
+    elif stage == STAGE_CLOSED:
+        base = "Sangam is closed."
     else:  # waiting_backend and anything unexpected
         base = "Starting Sangam…"
-    if elapsed >= 60 and stage not in (STAGE_READY, STAGE_ERROR):
+    if elapsed >= 60 and stage not in (STAGE_READY, STAGE_ERROR,
+                                       STAGE_CLOSED):
         base += (f" Still starting ({elapsed}s). "
                  + ("The first start can take a minute or two on a "
                     "slow computer — Sangam is setting things up. "
@@ -165,7 +195,8 @@ def status_text(stage: str, *, elapsed_s: float = 0.0,
                     "A slow disk can make this take a minute or two. ")
                  + "Keep this window open; Sangam opens by itself "
                    "when it is ready.")
-    elif elapsed >= 20 and stage not in (STAGE_READY, STAGE_ERROR):
+    elif elapsed >= 20 and stage not in (STAGE_READY, STAGE_ERROR,
+                                         STAGE_CLOSED):
         base += (f" Still starting ({elapsed}s) — "
                  + ("the first time can take longer. "
                     if first_run and not attached
@@ -181,10 +212,7 @@ def error_text(kind: str, *, log_path: str = "", tail: str = "",
     """Plain failure words for the splash, with Try again / Close
     offered by the page. Data-safe wording is used only where it is
     true: closing or retrying never deletes chats or files."""
-    try:
-        elapsed = max(0, int(elapsed_s))
-    except (TypeError, ValueError):
-        elapsed = 0
+    elapsed = _elapsed_seconds(elapsed_s)
     if kind == "backend_exited":
         head = ("Sangam stopped while starting. Try again, or close "
                 "Sangam and open it again.")
@@ -229,8 +257,10 @@ def retry_action(*, owned: bool, proc_alive: bool,
     - owned backend alive -> "keep_waiting" (it may yet answer);
     - attached window     -> "recheck" the other window's backend;
     - page/load failure   -> "reload" the app page in the hidden
-      main window (backend already proved ready)."""
-    if stage == STAGE_OPENING_WORKSPACE:
+      main window (backend already proved ready and still alive).
+    A dead backend in the opening stage is not a reload: the page
+    would only fail again, so respawn/recheck honestly instead."""
+    if stage == STAGE_OPENING_WORKSPACE and proc_alive:
         return "reload"
     if not owned:
         return "recheck"
@@ -248,16 +278,30 @@ def frontend_ready(port: int, timeout: float = 2.0,
     frontend the main window is about to show, so the reveal never
     lands on a connection-refused or foreign page. Bounded read."""
     if isinstance(timeout, bool) or not isinstance(
-            timeout, (int, float)) or not 0 < timeout <= 30:
+            timeout, (int, float)) or not 0 < timeout <= 30 \
+            or math.isnan(timeout) or math.isinf(timeout):
         timeout = 2.0
+    if isinstance(port, bool) or not isinstance(port, int) \
+            or not 1 <= port <= 65535:
+        return False
     try:
         with opener(f"http://127.0.0.1:{port}/", timeout=timeout) as resp:
             if resp.status != 200:
                 return False
-            body = resp.read(262144).decode("utf-8", "replace")
+            # The title sits in the first bytes of the index page;
+            # reading the whole 64 KB page on every 0.25 s probe
+            # only slowed the splash gate it feeds.
+            body = resp.read(8192).decode("utf-8", "replace")
     except Exception:
         return False
-    return "<title>Sangam" in body
+    # "Sangam" must be the whole first title word: a foreign page
+    # titled "SangamFake" is not Sangam's frontend.
+    marker = "<title>Sangam"
+    index = body.find(marker)
+    if index < 0:
+        return False
+    rest = body[index + len(marker):index + len(marker) + 1]
+    return rest in ("", " ", "—", "-", "<", "·", ":")
 
 
 def wait_for_frontend(  # noqa: PLR0913,PLR0917,PLR0912 - injectable seams
@@ -285,7 +329,22 @@ def wait_for_frontend(  # noqa: PLR0913,PLR0917,PLR0912 - injectable seams
         clock = time.monotonic
     if not callable(progress_fn):
         progress_fn = None
-    started = clock()
+    # A garbage clock (nan/raising) never elapsed, so the wait hung
+    # past its timeout; synthetic tick, like the backend wait.
+    _last = [None]
+
+    def _now() -> float:
+        try:
+            value = float(clock())
+        except Exception:
+            value = float("nan")
+        if math.isnan(value) or math.isinf(value):
+            _last[0] = 0.0 if _last[0] is None else _last[0] + 0.25
+            return _last[0]
+        _last[0] = value
+        return value
+
+    started = _now()
     last_progress = started
     while True:
         try:
@@ -298,11 +357,12 @@ def wait_for_frontend(  # noqa: PLR0913,PLR0917,PLR0912 - injectable seams
                 return "backend_exited"
         except Exception:
             pass
-        elapsed = clock() - started
+        now = _now()
+        elapsed = now - started
         if elapsed >= timeout_s:
             return "timeout"
-        if progress_fn is not None and clock() - last_progress >= 5:
-            last_progress = clock()
+        if progress_fn is not None and now - last_progress >= 5:
+            last_progress = now
             try:
                 progress_fn(elapsed)
             except Exception:
@@ -382,17 +442,43 @@ def wait_for_focus_ack(state_dir: Path, token: str,
                        sleep_fn: Callable[[float], None] = time.sleep,
                        clock: Callable[[], float] = time.monotonic) -> bool:
     """True when the running shell acked this exact request."""
-    if not token:
+    if not token or not isinstance(token, str):
         return False
+    if isinstance(timeout_s, bool) or not isinstance(
+            timeout_s, (int, float)) or math.isnan(timeout_s) \
+            or math.isinf(timeout_s) or timeout_s < 0:
+        timeout_s = FOCUS_ACK_TIMEOUT_SECONDS
+    if not callable(sleep_fn):
+        sleep_fn = time.sleep
+    if not callable(clock):
+        clock = time.monotonic
     ack_path = _focus_file(state_dir, FOCUS_ACK_NAME)
-    deadline = clock() + max(0.0, timeout_s)
+    # A garbage clock must not hang the second click forever:
+    # synthetic tick, same shape as the other waits.
+    _last = [None]
+
+    def _now() -> float:
+        try:
+            value = float(clock())
+        except Exception:
+            value = float("nan")
+        if math.isnan(value) or math.isinf(value):
+            _last[0] = 0.0 if _last[0] is None else _last[0] + 0.1
+            return _last[0]
+        _last[0] = value
+        return value
+
+    deadline = _now() + timeout_s
     while True:
         ack = _read_json(ack_path) if ack_path is not None else None
         if ack is not None and ack.get("token") == token:
             return True
-        if clock() >= deadline:
+        if _now() >= deadline:
             return False
-        sleep_fn(0.1)
+        try:
+            sleep_fn(0.05)
+        except Exception:
+            time.sleep(0.05)
 
 
 def allow_foreground(pid, *, user32=None,
@@ -458,6 +544,7 @@ class FocusWatcher:
         self._show = show_fn
         self._pid = os.getpid() if pid is None else pid
         self._seen: str | None = None
+        self._shown: str | None = None
 
     def poll_once(self, *, now: float | None = None) -> bool:  # noqa: PLR0911
         """True when a fresh request was honoured and acked."""
@@ -476,16 +563,27 @@ class FocusWatcher:
                 - float(request.get("at") or 0)
         except (TypeError, ValueError):
             return False
-        if age < -60 or age > _FOCUS_STALE_SECONDS:
+        if age < -60 or age > _FOCUS_STALE_SECONDS \
+                or math.isnan(age) or math.isinf(age):
             return False
-        self._seen = token
-        try:
-            self._show()
-        except Exception:
-            return False  # no ack: the clicker falls back honestly
+        # Mark seen only after show + ack both succeed. Marking it
+        # first meant one transient show/ack failure burned the
+        # request: the clicker waited out its deadline and opened
+        # a second window even though the next poll would have
+        # brought this one to the front. Show itself runs once
+        # per token; a failed ack retries the ack, not the raise.
+        if self._shown != token:
+            try:
+                self._show()
+            except Exception:
+                return False  # no ack: clicker falls back honestly
+            self._shown = token
         ack_path = _focus_file(self._dir, FOCUS_ACK_NAME)
         if ack_path is None:
             return False
-        return _write_json_atomic(
+        acked = _write_json_atomic(
             ack_path,
             {"token": token, "at": time.time() if now is None else now})
+        if acked:
+            self._seen = token
+        return acked

@@ -51,7 +51,7 @@ function renderProviderRows(models) {
   return `<div class="fit-ranked">${models.map((m) => `
     <div class="fit-row">
       <strong>${escapeHtml(m.name)}</strong>
-      <span>${escapeHtml(m.provider_label || m.provider)}${m.local ? ' · local' : ' · cloud'}</span>
+      <span>${escapeHtml(m.provider_label || m.provider)}${m.local === true ? ' · local' : m.local === false ? ' · cloud' : ' · via gateway'}</span>
       <span class="fit-label ${m.fits === true || m.fits === 'remote' ? 'fit-ok' : m.fits === null ? '' : 'fit-no'}">${escapeHtml(m.fits_label)}</span>
       ${m.est_memory_gb != null ? `<span>${escapeHtml(m.quant)} · ${escapeHtml(String(m.est_memory_gb))} GB est.</span>` : ''}
       ${m.measured_tok_s != null ? `<span>measured: ${escapeHtml(String(m.measured_tok_s))} tokens/s</span>`
