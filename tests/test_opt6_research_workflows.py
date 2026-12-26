@@ -168,7 +168,7 @@ class TestDuckDuckGoFallback:
         assert results[0].url == "https://example.com/first"
         html.assert_not_awaited()
 
-    async def test_both_endpoints_fail_names_causes_and_chains(self):
+    async def test_both_endpoints_fail_plain_words_and_chains(self):
         secret_query = "synthetic-private-query-7f3a"
         with (
             patch.object(websearch, "_fetch_ddg_lite", new_callable=AsyncMock) as lite,
@@ -183,10 +183,12 @@ class TestDuckDuckGoFallback:
             with pytest.raises(RuntimeError) as excinfo:
                 await _search_duckduckgo(secret_query, 5)
         message = str(excinfo.value)
-        assert "lite.duckduckgo.com" in message
-        assert "ConnectTimeout" in message
-        assert "html.duckduckgo.com" in message
-        assert "HTTP 403" in message
+        # H2: plain words for the customer; endpoint/cause detail is
+        # log-only (captured log shows both attempts, query-free).
+        assert "Web search could not run" in message
+        assert "duckduckgo.com" not in message
+        assert "ConnectTimeout" not in message
+        assert "HTTP 403" not in message
         assert secret_query not in message, "the query must not leak into the error"
         assert excinfo.value.__cause__ is not None, "the cause must be chained (H5)"
 
@@ -217,7 +219,7 @@ class TestDuckDuckGoFallback:
         assert lite.await_count == 3
         html.assert_not_awaited()
 
-    async def test_anomaly_on_both_endpoints_names_bot_check(self):
+    async def test_anomaly_on_both_endpoints_plain_human_check(self):
         anomaly = '<html><body><form id="challenge-form" action="//duckduckgo.com/anomaly.js"></form></body></html>'
         with (
             patch.object(websearch, "_fetch_ddg_lite", new_callable=AsyncMock) as lite,
@@ -229,10 +231,12 @@ class TestDuckDuckGoFallback:
             with pytest.raises(RuntimeError) as excinfo:
                 await _search_duckduckgo("some query", 5)
         message = str(excinfo.value)
-        assert "bot-check page (3 attempts)" in message
-        assert "lite.duckduckgo.com" in message
-        assert "html.duckduckgo.com" in message
-        assert "no results" not in message
+        # H2: plain words for the customer; endpoint/attempt detail
+        # is log-only, and it must not read as a zero-result answer.
+        assert "human check" in message
+        assert "bot-check" not in message
+        assert "duckduckgo.com" not in message
+        assert "no results for this query" not in message
 
     def test_is_ddg_anomaly_page_marker(self):
         from backend.websearch import _is_ddg_anomaly_page

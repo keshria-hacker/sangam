@@ -61,7 +61,7 @@ def _eager_files() -> list[Path]:
 def test_first_load_pin_unchanged():
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in _eager_files())
-    assert source_gz == 453_364, source_gz  # H1 first-open re-pin (budget 455,000, headroom 1,636 B)
+    assert source_gz == 453_361, source_gz  # H-lane merge re-pin (budget 455,000, headroom 1,639 B)
     assert source_gz <= 455_000             # budget unchanged
 
 

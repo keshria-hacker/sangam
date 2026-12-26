@@ -320,9 +320,12 @@ def test_upload_parity_same_file_same_verdict(tmp_path, monkeypatch):
     for post, noun in ((_upload_files, "file"), (_upload_media, "media")):
         r = post(client, h, "a.zip", b"PK\x03\x04" + b"\x00" * 100, "application/zip")
         assert r.status_code == 415, (post.__name__, r.text)
+        choose = ("Choose a different file, then try again."
+                  if noun == "file" else
+                  "Choose another option, then try again.")
         assert r.json()["detail"] == (
-            f"That {noun} type is not supported here. Choose another "
-            "option, then try again."), (post.__name__, r.text)
+            f"That {noun} type is not supported here. {choose}"
+        ), (post.__name__, r.text)
         assert ".png" not in r.json()["detail"]
     # Source-text uploads still pass the (now live) magic check.
     assert _upload_files(client, h, "notes.md", b"# Title\n\ntext\n", "text/plain").status_code == 200

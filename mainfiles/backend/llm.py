@@ -276,7 +276,8 @@ async def list_models(db: Any, *, incomplete: set[str] | None = None, user_id: s
 
             combos = await load_user_combos(db, user_id)
             aliases = await load_user_aliases(db, user_id)
-            entries = auto_model_entries() + virtual_model_entries(combos, aliases)
+            entries = (auto_model_entries(models)
+                       + virtual_model_entries(combos, aliases, models))
             models = [*models, *(
                 ModelInfo(
                     id=entry["id"], name=entry["name"],
