@@ -370,5 +370,5 @@ def test_first_load_unchanged_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 454_944, source_gz  # RJ-E re-pin (budget 455,000, headroom 56 B)
+    assert source_gz == 454_252, source_gz  # RK-E re-pin: lazy document-drafts reclaim (budget 455,000, headroom 748 B)
     assert source_gz <= 455_000

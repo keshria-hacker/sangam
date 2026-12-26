@@ -54,7 +54,7 @@ def _first_load():
 def test_first_load_reclaim_at_least_3000():
     total, names = _first_load()
     assert "js/features/chat/continuation_join.js" not in names
-    assert total == 454_944, total  # RJ-E re-pin (budget 455,000, headroom 56 B)
+    assert total == 454_252, total  # RK-E re-pin: lazy document-drafts reclaim (budget 455,000, headroom 748 B)
     assert total <= 455_000
 
 
