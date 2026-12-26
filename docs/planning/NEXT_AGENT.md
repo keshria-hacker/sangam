@@ -50,7 +50,7 @@ decisions/approvals (plain, one-tap), never technical choices.
 - `development` — **owner-facing branch** (only name in
   owner docs). Owner pushed it himself 2026-12-26
   (`769446cbb`, 4,277 commits); Copilot `1c8d91587` (PR #25)
-  reconciled locally; local `development` 4,363 commits,
+  reconciled locally; local `development` 4,364 commits at the seam,
   synced tree-equal to the H-lane merge seam
   (previous tip `cbc393d03`). He is not merging PR #25.
   Owner order 2026-12-26 night: no file, no push, no
@@ -120,7 +120,7 @@ retest is the real proof.
 1. Defect/refine/splash/PPT/fix-everything A–F/G/H lanes
    merged 2026-12-26/27 (4,361 working-branch commits;
    detail in CURRENT_STATE Branches). Local only, not
-   pushed; `development` synced tree-equal (4,363).
+   pushed; `development` synced tree-equal (4,364 at the seam).
    Owner order stands: no file/push/merge, just fix.
    H proof: lane tests isolated 47 passed, browser
    release EXIT 0, 561 PASS, PoC whole-tree PASS 2,668

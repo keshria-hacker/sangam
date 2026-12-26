@@ -27,7 +27,7 @@ below still stand.
   gained Copilot commit `1c8d91587` on PR #25, reconciled
   locally best-of-both (see Exact next step 4). Local
   `development` is synced tree-equal to the
-  H-lane merge seam below (4,363 commits;
+  H-lane merge seam below (4,364 commits at the seam;
   previous tip `cbc393d03`). Owner order 2026-12-26
   night: no file, no push, no merge — just fix
   everything; that order stands until he changes it. No push/merge without
