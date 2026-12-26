@@ -207,7 +207,9 @@ def test_continuation_repeated_tail_twins():
         "First.\n\nSecond"
     assert join_continuation("Hello, ", "world") == "Hello, world"
     # Frontend mirror carries the same rules.
-    assert "last.trim() && first === last" in CHAT_JS
+    # Round L-A: pin follows the trimEnd compare (stale since
+    # the mirror gained it; red on the base too).
+    assert "first.trimEnd() === last.trimEnd()" in CHAT_JS
     assert "openFence" in CHAT_JS
 
 

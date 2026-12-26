@@ -18,7 +18,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import re
 from datetime import UTC, datetime
 
 from fastapi import Depends, HTTPException, Query, Request
@@ -45,6 +44,7 @@ from ..chat_depth import (
     turn_out,
 )
 from ..conditional_json import conditional_json, presented_etags
+from ..continuation import unclosed_fence_language
 from ..database import get_db
 from ..models import BackgroundTurn, Chat, Message, User
 from .common import router, visible_chat_scope
@@ -535,8 +535,12 @@ async def follow_up_suggestions(chat_id: str, payload: FollowUpsIn,
     # FIX44-A: incomplete code (unclosed fence, no length flag) —
     # Continue/rewrite is the step; model/cached chips bypassed the
     # heuristic gate and suggested running unfinished code.
-    if len(re.findall(r"^\s*(?:```|~~~)", last_assistant.content or "",
-                      flags=re.M)) % 2:
+    # Round L-A: fence-aware, like the screen and the heuristic
+    # below — counting fence lines called a complete ````
+    # markdown example wrapping a ``` block "incomplete" (odd
+    # count) and withheld its chips, while a still-open ````
+    # block with a ``` line inside counted even and passed.
+    if unclosed_fence_language(last_assistant.content or "") is not None:
         return {"suggestions": [], "source": "incomplete",
                 "message_id": last_assistant.id, "cached": False}
     if generation.get("truncated") is True:

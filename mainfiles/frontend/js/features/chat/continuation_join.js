@@ -88,6 +88,10 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
     && (/[:.!।]$/.test(line.trimEnd())
       || /\b(?:here|continu\w*|rest|complete\w*|full|remaining|code|reply|file)\b/i
         .test(line));
+  // Round L-A mirror: only a fence that could reopen the open
+  // block is a reopen; a shorter/other fence is inner content.
+  const canReopen = (fence) => !openFence
+    || (fence[0] === openFence[0] && fence.length >= openFence.length);
   const stripReopen = (value) => {
     let text = value;
     for (let pass = 0; pass < 3; pass += 1) {
@@ -97,7 +101,8 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
       const lines = text.split('\n');
       for (let at = 1; at < Math.min(5, lines.length); at += 1) {
         const fence = fenceLine.exec(lines[at]);
-        if (fence && fence[2] && !fence[2].includes(fence[1][0])
+        if (fence && fence[2] && canReopen(fence[1])
+            && !fence[2].includes(fence[1][0])
             && lines.slice(0, at).every(
               (line) => proseLine(line) || !line.trim())
             && lines.slice(0, at).some((line) => line.trim())) {
@@ -108,7 +113,8 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
       }
       const [first, ...rest] = text.split('\n');
       const match = fenceLine.exec(first);
-      if (match && !match[2].includes(match[1][0])) {
+      if (match && canReopen(match[1])
+          && !match[2].includes(match[1][0])) {
         if (match[2]) text = rest.join('\n');
         else if (rest.length && new RegExp(
           `^[ \\t]*\\${match[1][0]}{3,}[ \\t]*$`, 'm')
@@ -172,6 +178,18 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
             && contLines.slice(0, size).some((l) => l.trim())) {
           return contLines.slice(size).join('\n');
         }
+      }
+    }
+    if (!prefix.endsWith('\n')) {
+      // Round L-A mirror: exact whole last line re-emitted
+      // first ("x += 1" twice, "}}" glue) is a restart.
+      const last = prefix.split('\n').at(-1);
+      const [first, ...rest] = text.split('\n');
+      if (last.trim() && first.trimEnd() === last.trimEnd()
+          && !fenceLine.test(last)
+          && (/[\p{L}\p{N}]/u.test(last)
+            || ['}', ')', ']', ';'].includes(last.trim()))) {
+        return rest.length ? `\n${rest.join('\n')}` : '';
       }
     }
     const limit = Math.min(prefix.length, text.length, 2000);
@@ -269,6 +287,10 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
     }
     text = mergeSplit(dropRepeatedTail(text));
     if (fenceLine.test(text.trim()) && !prefix.endsWith('\n')) return `${prefix}\n${text.trim()}`;
+    // Round L-A mirror: a starting fence line is its own line.
+    const firstFence = fenceLine.exec(text.split('\n')[0]);
+    if (firstFence && !firstFence[2].includes(firstFence[1][0])
+        && !prefix.endsWith('\n')) return `${prefix}\n${text}`;
     if (/^\s{2,}\S/.test(text) && !prefix.endsWith('\n')) return `${prefix}\n${text}`;
     const opener = /(?:^|\n)([ \t]*)(?:def|class|if|elif|else|for|while|try|except|finally|with)\b[^\n]*:\s*$/.exec(prefix); if (opener && /^(?!(?:else|elif|except|finally)\b)[A-Za-z_#'"]/.test(text)) return `${prefix.trimEnd()}\n${opener[1]}    ${text}`; // P51B18-A colon block
     if (text && !/[\n \t]$/.test(prefix) && ((/[)\]};]$/.test(prefix) && /^[A-Za-z_#]/.test(text)) || (/\d$/.test(prefix) && /^(?:[A-Za-z_]\w*\s*=(?!=)|return\b|if\b|for\b|while\b|def\b|class\b|import\b|from\b|print\b)/.test(text)) || (/[A-Za-z0-9_'\"]$/.test(prefix) && /^(?:import|from|let|var|const)\s+\w/.test(text)) || /(?:^|\n)\s*(?:return\b.*|pass|break|continue)$/.test(prefix) && /^(?:[A-Za-z_]\w*\s*=(?!=)|return\b|if\b|for\b|while\b|def\b|class\b|import\b|from\b|print\b|let\b|var\b|const\b)/.test(text))) return `${prefix}\n${text}`; // P51B16-A complete statement, P51B17-A

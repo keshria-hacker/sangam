@@ -1,5 +1,33 @@
 # Sangam changelog
 
+- Round L lane A chat journeys (2026-12-27, local lane
+  branch `roundl-a` only; no merge/push/ZIP): deep chat
+  journeys in real Chromium desktop + 390px (long reply,
+  code copy/download/Run/more-menu, Analyze mode + numeric
+  Analyze, suggestion chips, plain errors) reproduced
+  three genuine defects. A complete ````markdown example
+  wrapping a ``` block got no suggestion chips — the chips
+  route counted fence lines (odd = "incomplete") while the
+  screen is fence-aware; it now uses the same fence-aware
+  check, which also catches a still-open ```` block with a
+  ``` line inside. Continue duplicated a short repeated
+  last code line when the cut had no trailing newline
+  ("x += 1" ran twice, a repeated "}" glued as "}}"), and
+  Continue inside a ````/~~~ block ate the inner example's
+  closing fence and glued a starting fence onto the cut
+  line ("x = 1```"); only a fence that could reopen the
+  open block is stripped now and a starting fence is its
+  own line, mirrored backend + lazy JS join so display ==
+  saved. One stale mirror pin in `test_fix44_backend`
+  (red on the base) follows the current trimEnd compare.
+  Proof: new `tests/test_roundl_a_chat.py` 4 passed
+  isolated; affected continuation/chips suites 143 passed
+  + that 1 stale pin, re-run green after the pin fix;
+  Chromium re-verified desktop + 390px (chips appear,
+  Continue joins one code block, no overflow/page
+  errors). First-load unchanged (lazy join module only),
+  within the 455,000 B gz budget. Windows/phone/owner
+  retest remain the real proof.
 - Round K merge seam (2026-12-27, local only; no
   push/merge-to-main/ZIP): lanes A-E (each one commit
   off `b7da9b426`) merged serially `--no-ff` into
