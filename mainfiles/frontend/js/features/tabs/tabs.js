@@ -1416,10 +1416,7 @@ async function mountTab(tab) {
       if (typeof render !== 'function') throw new Error('This workspace is temporarily unavailable.');
       const options = tab.attachment
         || (tab.artifactId ? { artifactId: tab.artifactId, revisionId: tab.revisionId } : undefined);
-      // Keep the loading label until the render settles: renderers
-      // lazy-import first, and removing it before that await left a
-      // blank tab (measured Settings). Child-replacing renderers
-      // disconnect it themselves; remove() is then a no-op.
+      // Keep the label until render settles (lazy import = blank tab).
       const dispose = await render(container, options);
       loading.remove();
       if (typeof dispose === 'function') {

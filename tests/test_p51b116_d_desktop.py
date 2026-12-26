@@ -348,8 +348,9 @@ def test_start_scripts_and_readme_plain_states():
     sh = (ROOT / "start.sh").read_text(encoding="utf-8")
     assert sh.index("python3.12") < sh.index("python3 python")
     assert "Python 3.11 to 3.14" in sh
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "does not restart it or end a chat" in readme
+    readme = " ".join(
+        (ROOT / "README.md").read_text(encoding="utf-8").split())
+    assert "does not restart it or end your chat" in readme
     src = (ROOT / "start.py").read_text(encoding="utf-8")
     assert "nothing is lost" not in src
     assert "packages may be partly" in src

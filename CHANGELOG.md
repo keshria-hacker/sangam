@@ -1,5 +1,42 @@
 # Sangam changelog
 
+- Fix-everything lanes A–F merged (2026-12-26, local only;
+  no push, no merge to main, no ZIP): lanes A
+  `lane/chat-welcome` `283d318ba`, B `lane/shell`
+  `1c12dcb65`, C `lane/automation-safety` `6c6dd40c1`, D
+  `lane/create` `8a2cb746b`, E `lane/desktop-splash`
+  `7783775b9` and F `lane/ux-accessibility` `ae3b4ed17`,
+  each one commit off `development` `6e058b833`, merged
+  serially `--no-ff` into the working branch (entries
+  below). Seam: CHANGELOG conflicts kept every lane entry;
+  exact first-load pins re-measured once at the end —
+  merged lanes measured 455,087 B gz, over the unchanged
+  455,000 budget, so lane comments in first-load files
+  were trimmed back (no behaviour change) and pins
+  re-pinned to measured 454,782 / 455,000 B gz (218 B
+  headroom, budget unchanged). Lane C's ack contract:
+  tests arming/running llm/agent/skill workflows now use
+  the owner's exact-effect ack path (safety not weakened;
+  one lane-C test edit expecting refusal for a no-effect
+  workflow corrected). Browser e2e lazy-mount check now
+  expects lane B's visible loading label, not a blank
+  body. Stale README phrase pin in
+  `test_p51b116_d_desktop` (red on the base) updated to
+  current README wording. PoC gate whole-tree found one
+  new HIGH (`desktop/shell.py` InstanceLock path) — fixed
+  by resolve+containment inside the state folder, a
+  symlinked lock escaping it is refused, baseline not
+  grown. Proof: lane + affected tests isolated 171
+  passed; workflow/effect/undo seam 118 passed;
+  remaining execute-definition files 247 passed; desktop
+  splash subset 47 passed; browser release exact CI
+  command EXIT 0, 561 PASS, no SKIP (local Python 3.12; CI 3.11); PoC gate whole-tree PASS, 2,657 files, no new validated HIGH (224 known baseline, baseline not grown);
+  secret-shaped 0 in 2,907 scanned files; first-load
+  454,782 / 455,000 B gz. `development` synced tree-equal
+  (previous tip `6e058b833`). Windows
+  GUI/installer/Search/taskbar/mic and owner laptop/phone
+  retest remain the real proof — not claimed, not
+  gate-passed, not perfect.
 - Lane A welcome/login + chat fixes (2026-12-26, local lane
   `lane/chat-welcome` off `development` `6e058b833`; no push,
   no merge to main): deep Chromium audit (desktop + 390px)
@@ -87,6 +124,27 @@
   save/PNG, media honest no-engine failures, data statistics,
   exact code Copy, mobile no-overflow. First-load re-pinned
   454,421 / 455,000 B gz (579 B headroom, budget unchanged).
+- Desktop splash/startup hardening, fix-everything lane E
+  (2026-12-26, local lane `lane/desktop-splash` from
+  `development` `6e058b833`; no push, no merge, no ZIP):
+  second click on a running Sangam brings it to the front
+  before any second splash or window-package import (only on a
+  quickly proven running backend; anything unproven falls
+  through to the splash-first launch undelayed, and conflicting
+  options are still explained on the splash), with foreground
+  rights handed to the running shell and the focus ack sent
+  only when the window really reached the front. The start
+  watchdog now pauses while a failure waits on the splash and
+  judges the Try again attempt again; its page stage can no
+  longer fire before the page-ack wait it guards. Unexpected
+  bootstrap failures and main-window show failures stay on the
+  splash as plain Try again / Close instead of a frozen splash
+  or a hidden process; a guarded retry reuses a live owned
+  backend. The splash page watchdog offers Close only (its
+  Try again did nothing), retry is accepted only for a shown
+  failure, and page-ack failure words name the real leg.
+  Windows GUI/WebView2/foreground proof remains the owner's
+  laptop only.
 - Lane F usability/accessibility sweep (2026-12-26, local lane
   `lane/ux-accessibility` off `development` `6e058b833`; no push,
   no merge to main): main surfaces + welcome measured in real
@@ -197,27 +255,6 @@
   (colour-blind) moved into Appearance > Mode under Accent.
   First-load 454,980 B gz (budget 455,000).
 
-- Desktop splash/startup hardening, fix-everything lane E
-  (2026-12-26, local lane `lane/desktop-splash` from
-  `development` `6e058b833`; no push, no merge, no ZIP):
-  second click on a running Sangam brings it to the front
-  before any second splash or window-package import (only on a
-  quickly proven running backend; anything unproven falls
-  through to the splash-first launch undelayed, and conflicting
-  options are still explained on the splash), with foreground
-  rights handed to the running shell and the focus ack sent
-  only when the window really reached the front. The start
-  watchdog now pauses while a failure waits on the splash and
-  judges the Try again attempt again; its page stage can no
-  longer fire before the page-ack wait it guards. Unexpected
-  bootstrap failures and main-window show failures stay on the
-  splash as plain Try again / Close instead of a frozen splash
-  or a hidden process; a guarded retry reuses a live owned
-  backend. The splash page watchdog offers Close only (its
-  Try again did nothing), retry is accepted only for a shown
-  failure, and page-ack failure words name the real leg.
-  Windows GUI/WebView2/foreground proof remains the owner's
-  laptop only.
 
 - Desktop splash startup (2026-12-26, local lane
   `splash-startup` from `development-one` `3d0f4f24d`; no push,

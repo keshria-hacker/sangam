@@ -1,6 +1,6 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-26 (PPT re-verification merge seam;
+Updated 2026-12-26 (fix-everything A–F merge seam;
 previously 2026-12-24 for a model switch (owner order 00:35 IST:
 maintain every document perfectly so another model can
 understand and continue; no unnecessary things). If any other
@@ -26,14 +26,53 @@ below still stand.
   at `769446cbb` (4,277 commits, full history); GitHub then
   gained Copilot commit `1c8d91587` on PR #25, reconciled
   locally best-of-both (see Exact next step 4). Local
-  `development` is synced tree-equal to the PPT
-  re-verification merge seam below (4,324 commits;
-  previous tip `afcc80094`). No push/merge without
+  `development` is synced tree-equal to the
+  fix-everything A–F merge seam below (4,338 commits;
+  previous tip `6e058b833`). No push/merge without
   his fresh word; he said he is not merging PR #25.
 - **`development-one` — the internal working branch.** All new
   work starts and lands here (via short-lived lane branches
-  merged `--no-ff`); 4,323 commits at the PPT
-  re-verification merge seam (this commit). The owner was
+  merged `--no-ff`); 4,337 commits at the fix-everything
+  A–F merge seam (this commit). Lanes A `283d318ba`
+  (Hindi auth screens, reply fade once), B `1c12dcb65`
+  (toast pause/recreate/Undo-error, tab loading label +
+  tight title, Settings search landing + mandatory marks),
+  C `6c6dd40c1` (dynamic-tool floor across spellings,
+  web-egress/spend workflow steps need the owner's exact
+  ack before arming/running, undo subgraph quarantine),
+  D `8a2cb746b` (create basics: chart guidance, source
+  export, diagram honesty, analyze label), E `7783775b9`
+  (second click focuses running Sangam, watchdog judges
+  retry, honest splash error legs) and F `ae3b4ed17`
+  (knowledge empty-graph clip, colour-vision AA,
+  delete-account plain reasons), each off `development`
+  `6e058b833`, merged serially `--no-ff`. Seam: CHANGELOG
+  conflicts kept every lane entry; exact first-load pins
+  re-measured once at the end — merged lanes measured
+  455,087, over the unchanged 455,000 budget, so lane
+  comments in first-load files were trimmed (no behaviour
+  change) to 454,782 / 455,000 B gz (218 B headroom);
+  lane C's ack contract updated the tests that arm/run
+  llm/agent/skill workflows to the owner-ack path (safety
+  not weakened; one lane-C test edit that wrongly expected
+  refusal for a no-effect workflow corrected); browser e2e
+  lazy-mount check now expects lane B's visible loading
+  label instead of a blank body; stale README phrase pin
+  (`test_p51b116_d_desktop`, red on the base) updated to
+  the current README wording; PoC whole-tree found one
+  new HIGH in `desktop/shell.py` InstanceLock — fixed by
+  resolve+containment inside the state folder (symlinked
+  lock escaping it is refused), baseline not grown.
+  Proof: lane + affected tests isolated 171 passed;
+  workflow/effect/undo seam 118 passed; remaining
+  execute-definition files 247 passed; desktop splash
+  subset 47 passed; browser release exact CI command
+  EXIT 0, 561 PASS, no SKIP (local Python 3.12; CI 3.11); PoC gate whole-tree PASS, 2,657 files, no new validated HIGH (224 known baseline, baseline not grown); secret-shaped
+  0 in 2,907 scanned files; first-load 454,782 / 455,000
+  B gz. Windows GUI/installer/Search/taskbar/mic and
+  owner phone/laptop retest remain the real proof — not
+  claimed. Before that, the PPT re-verification seam:
+  the owner was
   right: re-checking his PPT slide by slide, many defects
   were still present. Lanes A `632376c81` (slides 1–5),
   B `ada5e9541` (6–10) and C `8c8b9d290` (11–15), each off
@@ -262,9 +301,11 @@ exact merged HEAD.
 
 ## Exact next step
 
-0a. **Fix-everything lane E — desktop splash/startup hardening
-   (2026-12-26, local only, branch `lane/desktop-splash` from
-   `development` `6e058b833`; no push/merge/ZIP):** audit of the
+0a. **Fix-everything lanes A–F merged (2026-12-26, local
+   only; no push/merge/ZIP)** — see Branches above and
+   CHANGELOG. Lane E detail: desktop splash/startup
+   hardening (branch `lane/desktop-splash` from
+   `development` `6e058b833`): audit of the
    splash lane below found and fixed: second click on a running
    Sangam now focuses it before any second splash/pywebview import
    (short proven-backend probe only; unproven falls through to
@@ -288,7 +329,8 @@ exact merged HEAD.
    9 files) 135 passed isolated after one source-pin seam
    update; splash JS `node --check` clean; full 55-file desktop
    sweep timed out at the runner's 540s cap (~37%, 1 failure =
-   pre-existing README phrase pin, also absent on the base).
+   pre-existing README phrase pin, also absent on the base;
+   that stale pin was fixed at the A–F merge seam).
    Windows GUI/WebView2/foreground behaviour remains
    owner-laptop proof only — not claimed.
 0. **Desktop splash startup lane (2026-12-26, local only, branch
@@ -436,11 +478,13 @@ full backup, automation trust.
 - Requirement registry `REQUIREMENT_REGISTRY.json` is
   generated by `scripts/build_requirement_registry.py` —
   regenerate, never hand-edit or hand-count.
-- First-load pin 454,736 / 455,000 B gz — 454,736 B gz used,
-  264 B headroom (lane A welcome/chat re-pin, 2026-12-26;
-  exact pins in tests). The budget is never raised to pass.
-- 1,640 tracked `tests/test_*.py` files, 3,094 tracked
-  files at the PPT merge seam (2026-12-26). Version 1.0.0.
+- First-load pin 454,782 / 455,000 B gz — 454,782 B gz used,
+  218 B headroom (fix-everything A–F seam re-pin,
+  2026-12-26; exact pins in tests). The budget is never
+  raised to pass.
+- 1,645 tracked `tests/test_*.py` files, 3,099 tracked
+  files at the fix-everything A–F merge seam (2026-12-26).
+  Version 1.0.0.
 
 ## Gates that stand until the owner overrides them
 

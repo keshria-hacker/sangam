@@ -561,3 +561,20 @@ def test_second_click_focuses_before_any_splash(tmp_path):
         < main.index("import webview")
     assert main.index("import webview") \
         < main.index("splash_window = webview.create_window(")
+
+
+def test_instance_lock_stays_inside_state_dir(tmp_path):
+    """PoC seam: a symlinked lock file escaping the state folder is
+    refused (never read/written outside it); the normal lock path
+    resolves inside the state folder."""
+    from desktop.shell import InstanceLock
+
+    lock = InstanceLock(tmp_path)
+    assert lock.path.parent == tmp_path.resolve()
+    assert lock.path.name == "desktop-instance.json"
+    outside = tmp_path.parent / "outside-instance.json"
+    outside.write_text("{}", encoding="utf-8")
+    (tmp_path / "desktop-instance.json").symlink_to(outside)
+    escaped = InstanceLock(tmp_path)
+    assert escaped.path != outside
+    assert escaped.record() is None

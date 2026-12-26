@@ -26,14 +26,17 @@ decisions/approvals (plain, one-tap), never technical choices.
   name in owner docs). Owner pushed it himself 2026-12-26
   (`769446cbb`, 4,277 commits); Copilot `1c8d91587` (PR #25)
   reconciled locally best-of-both; local `development`
-  4,311 commits, synced tree-equal to the refine A–H
-  merge seam (previous tip `c3eefbe65`). He is not
+  4,338 commits, synced tree-equal to the fix-everything
+  A–F merge seam (previous tip `6e058b833`). He is not
   merging PR #25; no push/merge without his fresh word.
 - **`development-one` — the internal working branch.** All
   new work starts and lands here (lane branches merged
-  `--no-ff`); 4,309 commits at the refine A–H merge
-  seam, incl. 2026-12-26 defect lanes A/B/C (14 owner
-  defects) and refine lanes A–H. Gate R6
+  `--no-ff`); 4,337 commits at the fix-everything A–F
+  merge seam, incl. 2026-12-26 defect lanes A/B/C (14
+  owner defects), refine lanes A–H, splash startup, PPT
+  re-verification A/B/C and fix-everything lanes A–F
+  (chat/welcome, shell, automation safety, create,
+  desktop splash, UX/accessibility). Gate R6
   closed NOT PASSED — local sections pass, Windows legs
   owed (`docs/planning/packet0/PREOWNER_GATE_R6_CLOSEOUT.md`).
   No identical local gate loop; next gate movement is
@@ -133,9 +136,9 @@ instruction; earlier push/delivery orders have expired.
 
    Test the built/frozen app first-open and main journeys
    before any ZIP or ready claim. First-load budget
-   455,000 B gz (454,736 B gz after lane A welcome/chat
-   fixes 2026-12-26, 264 B headroom; never raise it
-   to pass).
+   455,000 B gz (454,782 B gz after the fix-everything
+   A–F merge seam 2026-12-26, 218 B headroom; never
+   raise it to pass).
 5. Update CURRENT_STATE / NEXT_AGENT / this file / CHANGELOG
    when behaviour or evidence changes; scoped commit after
    verification.

@@ -1404,7 +1404,8 @@ def _second_launch_conflict(argv, attached_port, record) -> str | None:
 
 
 def _focus_existing_before_window(  # noqa: PLR0913,PLR0911 - injectable seams
-        state_dir: Path, argv, *, lock=None,
+        state_dir: Path,
+        argv, *, lock=None,
         ready_fn=None, pid_alive_fn=None,
         request_fn=None, wait_fn=None, allow_fn=None,
         log_fn=None) -> bool:
@@ -2078,11 +2079,17 @@ class InstanceLock:
         # torn bridge value) raised TypeError in __init__ itself;
         # a str path is honoured, anything else falls back to a
         # path whose record() simply finds nothing.
+        target = None
         try:
-            state_dir = Path(state_dir)
-        except (TypeError, ValueError):
-            state_dir = Path(os.devnull).parent
-        self.path = state_dir / "desktop-instance.json"
+            base = Path(state_dir).resolve()
+            candidate = (base / "desktop-instance.json").resolve()
+            # Containment: a symlinked lock file pointing outside
+            # the state folder is never read or written.
+            target = candidate if candidate.parent == base else None
+        except (TypeError, ValueError, OSError, RuntimeError):
+            target = None  # garbage state_dir: finds nothing
+        self.path = target if target is not None else (
+            Path(os.devnull).parent / "desktop-instance.json")
         self.owned = False
 
     def existing_backend_port(

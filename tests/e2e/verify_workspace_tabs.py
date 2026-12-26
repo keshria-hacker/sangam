@@ -13286,10 +13286,10 @@ def verify_ui_polish_lazy_mounts(page, url):
         }''', arg=[section_attr[dest], section], timeout=timeout_ms)
 
     # A delayed module fetch must show the loading state + aria-busy first.
-    # D-P4-A2-2: the tab-level "Loading…" status is removed before the
-    # lazy destination renderer runs (tabs.js renderTool), so during the
-    # delayed fetch the observable loading state is aria-busy on the
-    # destination body with the body still empty.
+    # Lane B: the tab-level "Loading…" status stays until the lazy
+    # destination renderer settles (removing it before the await left
+    # a blank tab), so during the delayed fetch the observable loading
+    # state is aria-busy plus the visible loading label.
     def delay_library(route):
         time.sleep(0.4)
         route.continue_()
@@ -13299,18 +13299,18 @@ def verify_ui_polish_lazy_mounts(page, url):
     # costs a CDP round-trip per read, which under full-run load can miss
     # the ~400ms busy window entirely and flake.
     page.evaluate('''() => {
-        window.__lazySeen = {empty: false, busy: false};
+        window.__lazySeen = {loading: false, busy: false};
         window.__lazyPoll = setInterval(() => {
             const el = document.getElementById('tabbody-tool-library');
             if (!el) return;
-            if (el.textContent.trim() === '') window.__lazySeen.empty = true;
+            if (el.textContent.includes('Loading')) window.__lazySeen.loading = true;
             if (el.getAttribute('aria-busy') === 'true') window.__lazySeen.busy = true;
         }, 10);
     }''')
     page.evaluate("tabs.openToolTab('library.templates')")
     wait_mounted('library.templates')
     seen = page.evaluate('''() => { clearInterval(window.__lazyPoll); return window.__lazySeen; }''')
-    assert seen['empty'], 'body never stayed empty while library.js was delayed'
+    assert seen['loading'], 'loading label never showed while library.js was delayed'
     assert seen['busy'], 'aria-busy never set while library.js was delayed'
     first_ms = int((time.time() - started) * 1000)
     assert first_ms < 1000, first_ms

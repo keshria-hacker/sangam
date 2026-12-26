@@ -86,8 +86,7 @@ export function showToast({ type = 'info', title = '', message = '', duration, a
   }
 
   const remove = () => {
-    // Leave the dedup map at once: the same message shown again
-    // during the exit animation is a new toast (measured: it vanished).
+    // Leave dedup at once: a repeat during exit is a new toast.
     if (toast._leaving) return;
     toast._leaving = true;
     clearTimeout(toast._dismissTimer);
@@ -115,7 +114,6 @@ export function showToast({ type = 'info', title = '', message = '', duration, a
       if (actionBtn.disabled) return;
       actionBtn.disabled = true;
       try { await action.run(); } catch {
-        // A failed Undo must say so, not vanish as an unhandled error.
         showToast({ type: 'error',
           title: `${action.label.trim()} did not work`,
           message: 'Try again.' });
@@ -161,9 +159,7 @@ function resetToastTimer(toast, duration) {
   toast._remaining = duration;
   toast._startedAt = Date.now();
   clearTimeout(toast._dismissTimer);
-  // Pause wins over a dedup refresh (the CSS countdown is paused;
-  // measured: the timer dismissed it under the pointer). Resume
-  // re-arms from _remaining; otherwise re-arm via the close button.
+  // Pause wins over a dedup refresh; resume re-arms _remaining.
   if (!toast._paused) {
     toast._dismissTimer = setTimeout(() => {
       toast.querySelector('.toast-close')?.click();
