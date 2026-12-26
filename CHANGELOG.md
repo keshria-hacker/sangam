@@ -1,5 +1,20 @@
 # Sangam changelog
 
+- PPT defect re-verification lane B, slides 6-10 (2026-12-26,
+  local lane `ppt-reverify-b` from `development` `afcc80094`;
+  no push): slide 6 (actions under Thinking) and the message
+  menu fade (slide 10) were already fixed — re-proven in the
+  real UI desktop + 390px, main + Temporary. Slides 7/8 brown
+  bracket was still present: `:focus-within` outlined the whole
+  Thought/code block on any mouse click; now keyboard focus
+  only (summary/buttons/links ring themselves). Slide 9
+  Continue still split when the model wrote a multi-line
+  preamble or close + lead-in + reopened fence; those now join
+  the one main code block (backend + JS mirror, real prose
+  after code preserved). Slide 10 code block had no scroll
+  fade; it now fades only the edge hiding more lines, like
+  the menu. First load 454,689/455,000 B gz.
+
 - Desktop splash startup (2026-12-26, local lane
   `splash-startup` from `development-one` `3d0f4f24d`; no push,
   no merge, no ZIP): small fixed splash window first (current
