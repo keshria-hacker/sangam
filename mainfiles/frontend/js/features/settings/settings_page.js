@@ -97,7 +97,7 @@ const CUSTOM_SECTIONS = [
     terms: 'backup restore snapshot retention schedule database chroma folder' },
   { id: 'theme-tokens', category: 'appearance', label: 'Design your Sangam', render: renderThemeTokensSection,
     description: 'The one place for how Sangam looks: ready looks, saved themes, colours, text, spacing, message box, bars and panels.',
-    terms: 'design appearance theme dark mode light paper ink colors colours accent font text size zoom density spacing corners radius buttons motion reduce accessibility saved themes presets look preview reset customize customise personalize personalise' },
+    terms: 'design appearance theme dark mode light paper ink colors colours accent font text size zoom density spacing corners radius buttons motion reduce accessibility colour blind color blind deuteranopia protanopia tritanopia saved themes presets look preview reset customize customise personalize personalise' },
   { id: 'background-artwork', category: 'appearance', label: 'Background artwork', render: renderArtworkSection,
     description: 'Hand-drawn chalk scenes (the main theme) and devotional images for the chat background.',
     terms: 'background artwork chalk scene lotus diya temple tulsi sandhya devotional hanuman kali saraswati ram krishna vishnu shiv ganesh durga lakshmi wallpaper gradient dots grid image none' },
@@ -330,6 +330,7 @@ const CUSTOM_CONTROLS = {
     // "word wrap" were measured dead ends.
     ['Text size', 'How large text is across Sangam — in Design your Sangam.', '[data-design-font-size]', 'font size text size larger increase decrease bigger smaller zoom fontsize'],
     ['Reduce motion', 'Calm the interface: fewer and gentler animations — in Design your Sangam.', '[data-design-key="reduceMotion"]', 'animation animations motion reduce calm accessibility'],
+    ['Colour vision (colour-blind friendly)', 'Red-green or blue-yellow friendly status colours — in Design your Sangam.', '[data-design-key="colourVision"]', 'colour vision color vision colour blind color blind colourblind colorblind deuteranopia protanopia tritanopia red green accessibility'],
     ['Code colours', 'Colour scheme for code and syntax highlighting — in Design your Sangam.', '[data-design-key="codeTheme"]', 'code theme syntax highlighting color colour colors colours'],
     ['Wrap long code lines', 'Wrap long code lines instead of scrolling sideways — in Design your Sangam.', '[data-design-key="codeLinesWrap"]', 'word wrap line wrap code lines long lines'],
     ['Reset design to Sangam default', 'Undo your design choices and return to the Sangam look — in Design your Sangam.', '[data-appearance-reset-all]', 'reset default look design undo'],
@@ -387,6 +388,7 @@ const CUSTOM_CONTROLS = {
     ['Change password', 'Change your password in Profile & password.', '[data-pw-current]', 'password change forgot password reset password'],
     ['Display name & avatar', 'Your name and picture on your messages.', '[data-profile-name]', 'profile display name avatar photo bio username change name'],
     ['Sign out', 'Sign out of Sangam on this device.', '[data-profile-signout]', 'sign out logout log out'],
+    ['Delete account', 'Permanently delete your account and its data, in Profile & password.', '[data-delete-account-password]', 'delete account remove account erase account close account deactivate'],
   ],
   backups: [
     ['Back up now', 'Save a copy of your data now, or check a copy can be restored.', '[data-backup-run]', 'backup now run snapshot restore'],

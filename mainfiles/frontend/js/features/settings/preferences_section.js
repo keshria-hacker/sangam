@@ -4,7 +4,8 @@
  * Values persist through the typed settings store / profile API.
  */
 import { apiDelete, apiFetch, apiPost, apiPostForm, apiPut, plainApiMessage } from '../../shared/http.js';
-import { getSetting, setSetting } from '../../shared/settings_store.js';
+import { getSetting, initSettingsAccount, setSetting } from '../../shared/settings_store.js';
+import { STORAGE_KEYS } from '../../shared/constants.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { escapeHtml, plural } from '../../shared/utils.js';
@@ -80,6 +81,18 @@ export async function renderProfileSection(container, preserved = null) {
     <h3 class="sp-subhead">Sign out</h3>
     <p class="settings-note">Sign out of Sangam on this device. Your chats and settings stay saved.</p>
     <div class="sp-form-actions"><button type="button" class="btn-secondary" data-profile-signout>Sign out</button></div>
+    <h3 class="sp-subhead">Delete account</h3>
+    <p class="settings-note" role="note"><strong>This cannot be undone.</strong>
+    Deleting your account permanently deletes your chats, settings, provider keys,
+    API tokens, paired phones and the other data this account owns, and signs you
+    out everywhere. Backups or exports you made yourself are not deleted.
+    Consider exporting your data first (Settings › Make Sangam yours).</p>
+    <div class="sp-profile-grid">
+    ${field('Your password', '<input type="password" data-delete-account-password autocomplete="current-password">')}
+    ${field(`Type your username (${profile.username || ''}) to confirm`, '<input data-delete-account-confirm autocomplete="off" autocapitalize="none" spellcheck="false">')}
+    </div>
+    <p class="settings-note" data-delete-account-status role="status"></p>
+    <div class="sp-form-actions"><button type="button" class="btn-danger" data-delete-account disabled>Delete my account permanently</button></div>
 `;
   // Avatar upload/remove re-renders this section; carry unsaved
   // name/avatar/bio edits across so they are not silently lost.
@@ -217,6 +230,58 @@ export async function renderProfileSection(container, preserved = null) {
     if (!approved) return;
     const { logout } = await import('../auth/auth.js');
     await logout();
+  });
+  // Defect 13: delete account. The button stays disabled until the
+  // password is typed and the username matches exactly; a danger
+  // confirm (approval style) is the last step. The server checks
+  // both again -- this gating is only to prevent accidents.
+  const deleteBtn = container.querySelector('[data-delete-account]');
+  const deletePw = container.querySelector('[data-delete-account-password]');
+  const deleteConfirm = container.querySelector('[data-delete-account-confirm]');
+  const deleteStatus = container.querySelector('[data-delete-account-status]');
+  const syncDeleteBtn = () => {
+    deleteBtn.disabled = !(deletePw.value
+      && deleteConfirm.value.trim() === (profile.username || ''));
+  };
+  deletePw.addEventListener('input', syncDeleteBtn);
+  deleteConfirm.addEventListener('input', syncDeleteBtn);
+  deleteBtn.addEventListener('click', async () => {
+    if (deleteBtn.disabled) return;
+    const approved = await showConfirmDialog({
+      title: 'Delete your account permanently?',
+      message: 'Your chats, settings, keys, tokens and paired phones '
+        + 'will be deleted and cannot be brought back. '
+        + 'This is the last step.',
+      confirmLabel: 'Delete my account',
+      danger: true,
+    });
+    if (!approved) return;
+    deleteBtn.disabled = true;
+    deleteStatus.textContent = 'Deleting your account…';
+    try {
+      const res = await apiPost('/auth/delete-account', {
+        password: deletePw.value,
+        confirmation: deleteConfirm.value.trim(),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
+      // Same local cleanup as sign out, then back to the welcome
+      // screen (registration reopens when no account remains).
+      initSettingsAccount(null);
+      try {
+        const drafts = await import('../chat/draft_recovery.js');
+        drafts.clearDraftRecoveryForLogout();
+        const docs = await import('../create/document_drafts.js');
+        docs.setDocumentDraftRecoveryEnabled(false);
+      } catch { /* reload still lands signed out */ }
+      localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
+      window.location.reload();
+    } catch (err) {
+      deleteStatus.textContent = `Account not deleted: ${err.message}`;
+      showToast({ type: 'error', title: 'Account not deleted', message: err.message });
+      syncDeleteBtn();
+      markInvalid(deletePw);
+    }
   });
   // Live avatar preview: what you type is what your messages show.
   const avatarInput = container.querySelector('[data-profile-avatar]');

@@ -380,7 +380,7 @@ SAFE_SETTINGS = frozenset({
     "chatBackground", "chatBackgroundOpacity", "chatBackgroundBlur",
     "backgroundScope", "welcomeArt", "welcomeGreeting",
     "welcomeShloka", "sidebarWidth", "sidebarStartsOpen",
-    "accessibilityMode", "hapticFeedback",
+    "accessibilityMode", "colourVision", "hapticFeedback",
     # Composer
     "composerSendKey", "composerSize", "composerTransparency",
     "composerTint", "composerDensity", "composerRadius",
@@ -448,6 +448,9 @@ SETTING_ALIASES: dict[str, str] = {
     "background": "chatBackground",
     "background opacity": "chatBackgroundOpacity",
     "reduce motion": "reduceMotion", "animations": "reduceMotion",
+    "colour vision": "colourVision", "color vision": "colourVision",
+    "colour blind": "colourVision", "color blind": "colourVision",
+    "colourblind": "colourVision", "colorblind": "colourVision",
     "thinking display": "showThinking", "show thinking": "showThinking",
     "reply style": "outputStyle", "output style": "outputStyle",
     "lan": "LAN_ENABLED", "phone pairing": "LAN_ENABLED",

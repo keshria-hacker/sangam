@@ -120,6 +120,7 @@ export const SETTINGS_CORE = [
   ["announcementBanner","string","",[]],
   ["announcementBannerType","select","info",["info","success","warning"]],
   ["accessibilityMode","boolean",false,[]],
+  ["colourVision","select","off",["off","deuteranopia","protanopia","tritanopia"]],
   ["hapticFeedback","boolean",false,[]],
   ["copyFormattedText","boolean",false,[]],
   ["whatsNewOnLogin","boolean",true,[]],

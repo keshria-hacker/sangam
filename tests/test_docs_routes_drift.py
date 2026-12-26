@@ -480,8 +480,10 @@ def test_docs_table_matches_live_routes():
     # SB-08 share POST shells — 1356 -> 1358, rows added too.
     # SB-07: +1 route (POST /api/tools/openapi/preview) — merged
     # pin 1358 -> 1359, row added too.
-    assert len(live) == 1359, f"expected 1359 live routes, found {len(live)}"
-    assert len(table) == 1359, f"expected 1359 §13.2 rows, found {len(table)}"
+    # Defect 13: +1 route (POST /api/auth/delete-account) — pin
+    # 1359 -> 1360, row added too.
+    assert len(live) == 1360, f"expected 1360 live routes, found {len(live)}"
+    assert len(table) == 1360, f"expected 1360 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

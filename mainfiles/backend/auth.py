@@ -683,6 +683,70 @@ async def change_password(payload: ChangePasswordIn, request: Request,
             "api_tokens_revoked": True}
 
 
+class DeleteAccountIn(BaseModel):
+    password: str = Field(min_length=1, max_length=256)
+    # Typed confirmation: the account's own username, exactly.
+    confirmation: str = Field(min_length=1, max_length=256)
+
+
+@router.post("/delete-account")
+async def delete_account(payload: DeleteAccountIn, request: Request,
+                         response: Response,
+                         db: AsyncSession = Depends(get_db),
+                         user: User = Depends(get_current_user)):
+    """Delete this account and the data it owns (defect 13).
+
+    Owner-session only: a paired phone or a personal API token can
+    never delete the account, even with the password. The password
+    and a typed username confirmation are both required; CSRF and
+    the strict rate-limit tier apply like change-password. Other
+    accounts and legacy ownerless rows are untouched (see
+    account_deletion.py). Signs this device out; registration
+    reopens only when no account remains.
+    """
+    if getattr(request.state, "auth_kind", None) != "session":
+        raise HTTPException(
+            403, "Delete your account from your signed-in computer, "
+                 "not from a paired phone or an API key.")
+    if not hmac.compare_digest(payload.confirmation.strip(),
+                               user.username):
+        raise HTTPException(
+            422, "Type your username exactly to confirm deletion.")
+    if not hmac.compare_digest(
+            user.password_hash,
+            await _hash_password_async(payload.password,
+                                       user.password_salt)):
+        raise HTTPException(401, "Password is incorrect.")
+
+    from .account_deletion import delete_account_data
+
+    username = user.username
+    result = await delete_account_data(db, user)
+    # Audit in the server log only: a database audit row owned by
+    # the account would be deleted with it, and an ownerless row
+    # would keep personal data the deletion was meant to remove.
+    logger.warning(
+        "Account '{username}' deleted by its owner: {rows} rows, "
+        "{files} files removed, {failed} file removals failed",
+        username=username, rows=result["total_rows_deleted"],
+        files=result["files_removed"], failed=result["files_failed"])
+    from .lan_pairing import tls_serving
+
+    secure_cookie = (
+        settings.ENV == "production" or tls_serving()
+        or request.url.scheme == "https")
+    response.delete_cookie(key=AUTH_COOKIE_NAME, path="/",
+                           httponly=True, secure=secure_cookie,
+                           samesite="strict")
+    response.delete_cookie(key=CSRF_COOKIE_NAME, path="/",
+                           httponly=False, secure=secure_cookie,
+                           samesite="strict")
+    remaining = await db.scalar(select(func.count()).select_from(User))
+    return {"message": "Your account and its data were deleted.",
+            "registration_open": not bool(remaining),
+            **result}
+
+
 @router.post("/forgot-password", response_model=ForgotPasswordOut)
 async def forgot_password(payload: ForgotPasswordIn, db: AsyncSession = Depends(get_db), request: Request = None):
     """Request a password reset token.
