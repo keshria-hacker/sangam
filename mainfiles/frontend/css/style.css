@@ -5517,9 +5517,10 @@ li.thinking-step-done .thinking-step-text{color:var(--text-tertiary);}
 /* FIX3: every history message ran fadeUp on chat open (and again as
    content-visibility rendered it during scroll-up) — the whole
    conversation shimmered instead of the one new message arriving.
-   Only the newest message animates. */
+   Lane A: :last-child replayed it on every reply rebuild (blink).
+   Only a new live message (.msg-enter) animates, once. */
 .msg{animation:none;}
-.messages .msg:last-child{animation:fadeUp var(--dur-med) var(--ease);}
+.messages .msg.msg-enter{animation:fadeUp var(--dur-med) var(--ease);}
 /* FIX3: Knowledge header async text (stats chips, tool-servers line)
    inserted above the open panel and pushed it 79px on phones
    (Files CLS 0.30-0.37). Reserve their settled height. */
