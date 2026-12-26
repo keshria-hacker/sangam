@@ -11,6 +11,13 @@ import { orderedProjectSources, SOURCE_PRIORITY } from './project_sources.js';
 // SG-0093 (D-WS2-6/8): the task lifecycle, shared with the Agents
 // Tasks view (hub.js) — keep in sync with backend/goal_models.py.
 const TASK_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'blocked', 'done', 'cancelled'];
+// RM-C: plain words on screen (the Agents Tasks view already had
+// them); the stored values above never change.
+const TASK_STATUS_LABELS = {
+  backlog: 'Backlog', todo: 'To do', in_progress: 'In progress',
+  in_review: 'Being checked', blocked: 'Blocked', done: 'Done',
+  cancelled: 'Cancelled',
+};
 
 // P46-AUTO-AGENT: one idempotency key per create intent, kept
 // while the outcome is unknown (a lost response retries the same
@@ -779,16 +786,16 @@ export async function renderProjectsWorkspace(body) {
         title.textContent = task.title;
         const badge = document.createElement('span');
         badge.className = 'lib-kind';
-        badge.textContent = task.status;
+        badge.textContent = TASK_STATUS_LABELS[task.status] || task.status;
         const priority = document.createElement('span');
         priority.className = 'settings-hint';
-        priority.textContent = task.priority || '';
+        priority.textContent = task.priority ? `${task.priority[0].toUpperCase()}${task.priority.slice(1)} priority` : '';
         item.append(title, ' ', badge, ' ', priority);
         if (currentRole === 'owner') {
           const select = document.createElement('select');
           select.className = 'provider-key-input';
           select.setAttribute('aria-label', `Status for ${task.title}`);
-          select.replaceChildren(...TASK_STATUSES.map((s) => new Option(s, s)));
+          select.replaceChildren(...TASK_STATUSES.map((s) => new Option(TASK_STATUS_LABELS[s] || s, s)));
           select.value = task.status;
           select.addEventListener('change', async () => {
             const next = select.value;

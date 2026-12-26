@@ -69,7 +69,10 @@ def test_learn_validation_marks_the_field_and_never_silent():
 
 def test_notebook_validation_marks_the_field():
     notebooks = _read("js/features/knowledge/notebooks.js")
-    for field in ("nameInput", "'nbSourceRef'", "'nbNoteTitle'",
+    # RM-C: the source field is the web-address box or the
+    # by-name picker, marked conditionally.
+    assert "markInvalid(kind === 'url' ? el(panel, 'nbSourceRef')" in notebooks
+    for field in ("nameInput", "'nbNoteTitle'",
                   "'nbFromChatId'", "'nbRetrieveQ'", "'nbRenameTitle'"):
         assert f"markInvalid({field}" in notebooks or \
             f"markInvalid(el(panel, {field}))" in notebooks or \

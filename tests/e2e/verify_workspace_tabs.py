@@ -15567,7 +15567,7 @@ def verify_project_tasks_knowledge(page, url):
                    and body.get('idempotency_key') for kind, body in calls), calls
         print('PASS: the owner creates a project task from the Projects workspace')
         tasks_section.locator('select[aria-label="Status for Draft the spec"]').select_option('in_progress')
-        expect(tasks_section).to_contain_text('in_progress')
+        expect(tasks_section).to_contain_text('In progress')  # RM-C plain label, stored value unchanged
         assert ('patch', {'status': 'in_progress'}) in calls, calls
         print('PASS: the owner advances a project task status from the Projects workspace')
     finally:

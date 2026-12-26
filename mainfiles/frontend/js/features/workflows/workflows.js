@@ -1126,7 +1126,7 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
         ? r.steps.map((st) => [st.node_id, st])
         : Object.entries(r.node_results || {});
       const nodes = stepRows.map(([nid, nr]) =>
-        `<details class="diag-group"><summary>${escapeHtml(nid)}: ${escapeHtml(runStatusLabel(nr.status))}${nr.pinned ? ' (pinned sample)' : ''}${nr.attempts > 1 ? ` · ${nr.attempts} attempts` : ''}${typeof nr.duration_ms === 'number' ? ` · ${Math.round(nr.duration_ms)} ms` : ''}${nr.error ? ` — ${escapeHtml(cut(nr.error, 120))}` : ''}</summary>`
+        `<details class="diag-group"><summary>${escapeHtml(nid)}: ${escapeHtml(runStatusLabel(nr.status))}${nr.pinned ? ' (saved sample)' : ''}${nr.attempts > 1 ? ` · ${nr.attempts} attempts` : ''}${typeof nr.duration_ms === 'number' ? ` · ${Math.round(nr.duration_ms)} ms` : ''}${nr.error ? ` — ${escapeHtml(cut(nr.error, 120))}` : ''}</summary>`
         + (nr.interrupted && nr.note ? `<span class="settings-hint">${escapeHtml(nr.note)}<br></span>` : '')
         + `<span class="settings-hint" style="overflow-wrap:anywhere">Saw: ${escapeHtml(cut(nr.input_preview ?? JSON.stringify(nr.input ?? {}), 400))}<br>Gave: ${escapeHtml(cut(nr.output_preview ?? JSON.stringify(nr.output ?? null), 400))}</span>`
         + ` <button class="btn-secondary btn-sm wf-rerun-from-btn" type="button" data-run="${escapeHtml(r.id)}" data-node="${escapeHtml(nid)}" title="Re-run this step and everything after it; earlier steps are reused">Re-run from this step</button></details>`).join('');
@@ -1766,11 +1766,11 @@ async function openCanvas(bodyEl, workflowId) {
           <button class="btn-secondary" id="wfAiDebugBtn" type="button">Debug</button>
         </div>
         <div class="kn-mem-controls wf-group-row">
-          <input type="text" id="wfGroupName" class="provider-key-input" placeholder="Subgraph name" aria-label="Subgraph name">
-          <button class="btn-secondary" id="wfGroupBtn" type="button">Group selected into subgraph</button>
+          <input type="text" id="wfGroupName" class="provider-key-input" placeholder="Name for the reusable group" aria-label="Name for the reusable group">
+          <button class="btn-secondary" id="wfGroupBtn" type="button">Group selected steps to reuse</button>
           <button class="btn-secondary" id="wfPlanBtn" type="button">Preview re-run plan</button>
           <button class="btn-secondary" id="wfRerunChangedBtn" type="button">Re-run changed</button>
-          ${subgraphNames.length ? `<span class="settings-hint">Subgraphs: ${subgraphNames.map(escapeHtml).join(', ')}</span>` : ''}
+          ${subgraphNames.length ? `<span class="settings-hint">Reusable groups: ${subgraphNames.map(escapeHtml).join(', ')}</span>` : ''}
         </div>
       </div>
       <section class="wf-playground" aria-labelledby="wfPlaygroundTitle">
@@ -1855,13 +1855,13 @@ async function openCanvas(bodyEl, workflowId) {
     const ids = multiSelected.size ? [...multiSelected] : (selectedId ? [selectedId] : []);
     const name = (box.querySelector('#wfGroupName')?.value || '').trim()
       .replace(/[^A-Za-z0-9_-]+/g, '_');
-    if (!ids.length) { showStatus('Select at least one node first (shift-click for several).'); return; }
-    if (!name) { showStatus('Give the subgraph a name first.'); return; }
+    if (!ids.length) { showStatus('Select at least one step first (shift-click for several).'); return; }
+    if (!name) { showStatus('Give the reusable group a name first.'); return; }
     def.subgraphs = def.subgraphs || {};
-    if (def.subgraphs[name]) { showStatus(`A subgraph named “${name}” already exists.`); return; }
+    if (def.subgraphs[name]) { showStatus(`A reusable group named “${name}” already exists.`); return; }
     const grouped = def.nodes.filter((n) => ids.includes(n.id));
     if (grouped.some((n) => n.type === 'subgraph')) {
-      showStatus('A subgraph instance cannot be grouped again here — expand it first.');
+      showStatus('A reusable group cannot be grouped again here — open it up first.');
       return;
     }
     def.subgraphs[name] = {
@@ -1901,14 +1901,14 @@ async function openCanvas(bodyEl, workflowId) {
       config: { subgraph: name, params: {} }, x: first.x, y: first.y });
     multiSelected.clear();
     selectedId = instance;
-    showStatus(`Grouped ${ids.join(', ')} into subgraph “${name}”. Save to keep it.`);
+    showStatus(`Grouped ${ids.join(', ')} into the reusable group “${name}”. Save to keep it.`);
     render();
   }
 
   function expandInstance(node) {
     const name = node.config?.subgraph;
     const inner = def.subgraphs?.[name];
-    if (!inner) { showStatus(`Subgraph “${name}” is not defined.`); return; }
+    if (!inner) { showStatus(`The reusable group “${name}” could not be found.`); return; }
     const prefix = `${node.id}_`;
     const innerNodes = (inner.nodes || []).map((n, idx) => ({
       ...JSON.parse(JSON.stringify(n)),
@@ -1959,13 +1959,13 @@ async function openCanvas(bodyEl, workflowId) {
         type="${f.kind === 'number' ? 'number' : 'text'}" value="${escapeHtml(value)}"></label>`;
     }).join('');
     ed.innerHTML = `
-      <h4>Node: ${escapeHtml(node.id)}${meta ? ` <span class="settings-hint">${escapeHtml(meta.description)}</span>` : ''}</h4>
+      <h4>Step: ${escapeHtml(node.id)}${meta ? ` <span class="settings-hint">${escapeHtml(meta.description)}</span>` : ''}</h4>
       <div class="kn-mem-controls">
         <label>Type <select id="wfEdType" class="provider-key-input">
           ${Object.keys(CANVAS_NODE_TYPES).map((t) => `<option value="${t}"${t === node.type ? ' selected' : ''}>${escapeHtml(catalog.get(t)?.label || t)}</option>`).join('')}
         </select></label>
         <label>Run only if <input type="text" id="wfEdRunIf" class="provider-key-input" placeholder="{{nodes.check.branch}}" value="${escapeHtml(node.run_if || '')}"></label>
-        ${node.type === 'subgraph' ? '<button class="btn-secondary" id="wfEdExpand" type="button">Expand subgraph</button>' : ''}
+        ${node.type === 'subgraph' ? '<button class="btn-secondary" id="wfEdExpand" type="button">Open up this group</button>' : ''}
         <button class="btn-secondary wf-ed-delete" id="wfEdDelete" type="button">Delete step</button>
       </div>
       <div class="field-stack" data-wf-fields>${fields}</div>
@@ -1981,26 +1981,26 @@ async function openCanvas(bodyEl, workflowId) {
         <span class="settings-hint" id="wfEdTestOut" role="status"></span>
       </div>
       <details class="diag-group"${invalidConfigs.has(node.id) ? ' open' : ''}>
-        <summary>Advanced: expressions, pinned sample data, JSON</summary>
-        <label><input type="checkbox" id="wfEdPinToggle"${'pinned_output' in node ? ' checked' : ''}> Pin sample data (step does not run; later steps use this)</label>
-        <textarea id="wfEdPin" class="provider-key-input w-full font-mono" rows="3" spellcheck="false" autocapitalize="off" aria-label="Pinned sample data (JSON)">${escapeHtml('pinned_output' in node ? JSON.stringify(node.pinned_output) : '{"sample": true}')}</textarea>
-        <label for="wfEdConfig">Config (JSON)</label>
+        <summary>Advanced: expressions, saved sample data, JSON</summary>
+        <label><input type="checkbox" id="wfEdPinToggle"${'pinned_output' in node ? ' checked' : ''}> Use saved sample data (this step does not run; later steps use this)</label>
+        <textarea id="wfEdPin" class="provider-key-input w-full font-mono" rows="3" spellcheck="false" autocapitalize="off" aria-label="Saved sample data (JSON)">${escapeHtml('pinned_output' in node ? JSON.stringify(node.pinned_output) : '{"sample": true}')}</textarea>
+        <label for="wfEdConfig">Settings (JSON)</label>
         <textarea id="wfEdConfig" spellcheck="false" autocapitalize="off" aria-invalid="${invalidConfigs.has(node.id)}" aria-describedby="wfConfigHint" class="provider-key-input w-full font-mono" rows="6">${escapeHtml(invalidConfigs.get(node.id) ?? JSON.stringify(node.config || {}, null, 2))}</textarea>
         <p id="wfConfigHint" class="settings-hint"${invalidConfigs.has(node.id) ? '' : ' hidden'}>Enter a valid JSON object to save this step.</p>
       </details>
-      ${last ? `<details class="diag-group"><summary>Last run: ${escapeHtml(runStatusLabel(last.status))}${last.pinned ? ' (pinned sample)' : ''}</summary>
+      ${last ? `<details class="diag-group"><summary>Last run: ${escapeHtml(runStatusLabel(last.status))}${last.pinned ? ' (saved sample)' : ''}</summary>
         ${last.error ? `<p class="settings-hint">${escapeHtml(last.error.slice(0, 300))}</p>` : ''}
         <p class="settings-hint">Saw: ${escapeHtml(JSON.stringify(last.input ?? {}).slice(0, 400))}</p>
         <p class="settings-hint">Gave: ${escapeHtml(JSON.stringify(last.output ?? null).slice(0, 400))}</p></details>` : ''}
       <div class="kn-mem-controls">
-        <label>Edge from <select id="wfEdFrom" class="provider-key-input" aria-label="Edge from step">${def.nodes.map((n) => `<option value="${escapeHtml(n.id)}">${escapeHtml(n.id)}</option>`).join('')}</select></label>
-        <label>to <select id="wfEdTo" class="provider-key-input" aria-label="Edge to step">${def.nodes.map((n) => `<option value="${escapeHtml(n.id)}">${escapeHtml(n.id)}</option>`).join('')}</select></label>
+        <label>Wire from <select id="wfEdFrom" class="provider-key-input" aria-label="Wire from step">${def.nodes.map((n) => `<option value="${escapeHtml(n.id)}">${escapeHtml(n.id)}</option>`).join('')}</select></label>
+        <label>to <select id="wfEdTo" class="provider-key-input" aria-label="Wire to step">${def.nodes.map((n) => `<option value="${escapeHtml(n.id)}">${escapeHtml(n.id)}</option>`).join('')}</select></label>
         <label>when <select id="wfEdEdgeOn" class="provider-key-input" aria-label="When this wire runs">
           <option value="">normally</option>
           <option value="success">only if it works</option>
           <option value="error">only if it fails (rescue path)</option>
         </select></label>
-        <button class="btn-secondary" id="wfEdAddEdge" type="button">Add edge</button>
+        <button class="btn-secondary" id="wfEdAddEdge" type="button">Add wire</button>
       </div>
       <div>${def.edges.map((e) => `<span class="lib-kind">${escapeHtml(e.from)} → ${escapeHtml(e.to)}${e.on === 'error' ? ' (if it fails)' : e.on === 'success' ? ' (if it works)' : ''} <button class="icon-btn wf-edge-del" data-from="${escapeHtml(e.from)}" data-to="${escapeHtml(e.to)}" data-on="${escapeHtml(e.on || '')}" aria-label="Delete wire ${escapeHtml(e.from)} to ${escapeHtml(e.to)}" title="Delete this wire">×</button></span> `).join('') || '<p class="settings-hint">No wires yet — connect two steps to pass work between them.</p>'}</div>`;
     ed.querySelectorAll('[data-wf-field]').forEach((field) => {
