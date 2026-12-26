@@ -2676,22 +2676,37 @@ async function loadArtifacts(bodyEl, { offset = 0, paging = false, filters = {} 
     wrap.querySelectorAll('[data-art-delete]').forEach((b) => b.addEventListener('click', async () => {
       const artifact = artifactById.get(b.dataset.artDelete);
       const approvedDelete = await showConfirmDialog({
-        title: `Permanently delete “${artifact.title}”?`,
-        message: 'This artifact will be permanently removed.',
+        title: `Delete “${artifact.title}”?`,
+        message: 'You can undo this straight after deleting — it comes back with its versions.',
         confirmLabel: 'Delete',
       });
       if (!approvedDelete) return;
       const restoreFocus = document.activeElement === b;
       let refreshedSelection;
       await trackArtifactWrite(wrap, state, async () => {
+        let deleted;
         try {
-          await apiDelete(`/artifacts/${encodeURIComponent(artifact.id)}`);
+          deleted = await (await apiDelete(`/artifacts/${encodeURIComponent(artifact.id)}`)).json().catch(() => ({}));
         } catch (err) {
           if (wrap.isConnected) showToast({ type: 'error', title: 'Delete failed', message: err?.message || String(err) });
           return;
         }
         if (!wrap.isConnected) return;
-        showToast({ type: 'info', title: 'Artifact deleted' });
+        showToast({ type: 'info', title: 'Artifact deleted',
+          ...(deleted.undo_journal_id ? { action: { label: 'Undo', run: async () => {
+            try {
+              const result = await (await apiFetch(
+                `/undo/${encodeURIComponent(deleted.undo_journal_id)}`,
+                { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                  body: '{}' })).json();
+              showToast({ type: 'success', title: 'Undone',
+                message: result.message || '' });
+              if (wrap.isConnected) void loadArtifacts(bodyEl, state.selection);
+            } catch (err) {
+              showToast({ type: 'error', title: 'Could not undo',
+                message: err?.message });
+            }
+          } } } : {}) });
         const next = state.selection === selection && arts.length === 1
           ? { ...selection, offset: Math.max(0, offset - 50) } : state.selection;
         const refresh = loadArtifacts(bodyEl, next);

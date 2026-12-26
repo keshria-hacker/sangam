@@ -1,5 +1,22 @@
 # Sangam changelog
 
+- Refine lane F, automation/workflows + artifacts/documents
+  (2026-12-26, local lane `refine-f-auto` from
+  `development-one` `2c1760ea1`; no push, no merge, no ZIP):
+  automation Edit no longer re-points an internal "check first"
+  count at unread email on save, and Edit saves keep check /
+  trigger config keys the form does not show; switched-on
+  automations, schedule triggers and workflows now say plainly
+  when scheduled runs are off in this Sangam instead of
+  promising a next run (trigger rows carry scheduler truth;
+  Run now still works while switched on); automation, workflow,
+  document and saved-output deletes offer Undo straight after
+  deleting (restored switched off where a schedule is involved,
+  workflow runs/automation history honestly do not return),
+  and slide/block delete gained the same Undo; AI-drafted
+  automation note names Work > Automations. First load
+  unchanged 454,349 / 455,000 B gz (lazy surfaces only).
+  Owner laptop retest is the real proof; not perfect.
 - Refine lane A, chat box + Continue (2026-12-26, local lane
   `refine-a-chat` from `development-one` `0af74eacc`; no push,
   no merge, no ZIP): workspace (second/split chat tab) composer

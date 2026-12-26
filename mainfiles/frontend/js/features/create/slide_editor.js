@@ -664,17 +664,32 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
           showToast({ type: 'info', title: 'A presentation needs at least one slide' });
           return;
         }
-        // No undo in the slide editor: deleting asks first.
         const approved = await showConfirmDialog({
           title: `Delete slide ${current + 1}?`,
-          message: 'This slide, its blocks and its speaker notes will be permanently removed.',
+          message: 'This slide, its blocks and its speaker notes will be removed. You can undo straight after deleting.',
           confirmLabel: 'Delete slide',
         });
         if (!approved || destroyed) return;
         focusAfterDelete = 'slide';
-        deck.slides.splice(current, 1);
+        const [removedSlide] = deck.slides.splice(current, 1);
+        const removedAt = current;
         current = clamp(current, 0, deck.slides.length - 1);
         selectedId = null;
+        render(); emit();
+        showToast({ type: 'success', title: 'Slide deleted',
+          action: { label: 'Undo', run: () => {
+            // Insert the exact slide back; edits made since the
+            // delete are kept, never overwritten by a snapshot.
+            if (destroyed || deck.slides.length >= 200
+                || deck.slides.some((s) => s.id === removedSlide.id)) return;
+            deck.slides.splice(Math.min(removedAt, deck.slides.length),
+              0, removedSlide);
+            current = Math.min(removedAt, deck.slides.length - 1);
+            selectedId = null;
+            render(); emit();
+            showToast({ type: 'success', title: 'Slide is back' });
+          } } });
+        return;
       } else if (['add-text', 'add-shape', 'add-table'].includes(act)
           && slide().blocks.length >= 100) {
         showToast({ type: 'info', title: 'This slide is full',
@@ -856,13 +871,28 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
       } else if (act === 'delete') {
         const approved = await showConfirmDialog({
           title: 'Delete this block?',
-          message: 'This block will be permanently removed from the slide. There is no undo here.',
+          message: 'This block will be removed from the slide. You can undo straight after deleting.',
           confirmLabel: 'Delete block',
         });
         if (!approved || destroyed) return;
-        slide().blocks = slide().blocks.filter((b) => b.id !== block.id);
+        const ownerSlide = slide();
+        const removedAt = ownerSlide.blocks.indexOf(block);
+        ownerSlide.blocks = ownerSlide.blocks.filter((b) => b.id !== block.id);
         selectedId = null;
         focusAfterDelete = 'block';
+        render(); emit();
+        showToast({ type: 'success', title: 'Block deleted',
+          action: { label: 'Undo', run: () => {
+            if (destroyed || ownerSlide.blocks.length >= 100
+                || ownerSlide.blocks.some((b) => b.id === block.id)
+                || !deck.slides.includes(ownerSlide)) return;
+            ownerSlide.blocks.splice(
+              Math.min(removedAt, ownerSlide.blocks.length), 0, block);
+            if (slide() === ownerSlide) selectedId = block.id;
+            render(); emit();
+            showToast({ type: 'success', title: 'Block is back' });
+          } } });
+        return;
       }
       render(); emit();
     });
