@@ -100,7 +100,16 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
       provider_id: pid, label, linked: false, masked_key: null,
     }));
 
-  list.innerHTML = entries.map((k) => {
+  // RM-B: the free, no-key option first — it was last, under
+  // ten paid-provider key boxes a beginner had to scroll past.
+  const ollamaRow = `
+      <div class="provider-status-row" data-provider="ollama">
+        <span class="provider-dot" style="--dot-color:${PROVIDER_COLORS.ollama}"></span>
+        <span class="provider-label">Ollama</span>
+        <span class="provider-state">No key needed — free models on this computer, when Ollama is running</span>
+        <span class="settings-hint">Choose or download one in Models &amp; providers › Local models.</span>
+      </div>`;
+  list.innerHTML = ollamaRow + entries.map((k) => {
     const pid = k.provider_id;
     const color = PROVIDER_COLORS[pid] || '#9AA1AC';
     const linked = Boolean(k.linked);
@@ -155,13 +164,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
         ${(linked && !legacy) ? `<button class="icon-btn refresh-models-btn" title="Ask ${escapeHtml(providerLabel(pid))} which models it offers" aria-label="Refresh ${escapeHtml(providerLabel(pid))} models" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-rotate" aria-hidden="true"></i></button>` : ''}
         ${(linked && !legacy) ? `<button class="icon-btn auto-assign-btn" title="Test this key and pick sensible default models for you" aria-label="Pick default models for ${escapeHtml(providerLabel(pid))}" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></button>` : ''}
       </div>${poolRows}`;
-  }).join('') + `
-      <div class="provider-status-row" data-provider="ollama">
-        <span class="provider-dot" style="--dot-color:${PROVIDER_COLORS.ollama}"></span>
-        <span class="provider-label">Ollama</span>
-        <span class="provider-state">No key needed — free models on this computer, when Ollama is running</span>
-        <span class="settings-hint">Choose or download one in Models &amp; providers › Local models.</span>
-      </div>`;
+  }).join('');
   for (const input of list.querySelectorAll('input[data-provider]')) {
     if (drafts.has(input.dataset.provider)) input.value = drafts.get(input.dataset.provider);
   }

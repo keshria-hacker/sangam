@@ -44,6 +44,43 @@
   the file ("Open attached file 1/2" after reload);
   Analyze of an attached CSV still needs a model.
   Windows/phone/owner retest remain the real proof.
+- Round M lane B beginner setup + residuals (2026-12-27,
+  local lane branch `roundm-b` only; no merge/push/ZIP):
+  fresh journey in real Chromium desktop + 390px (welcome ->
+  account -> setup -> model choice -> first chat, no-model and
+  mock-model) reproduced the two named residuals. Setup step 1
+  made the online path primary and its cloud step defaulted to
+  OpenAI (paid, key needed); the free on-this-computer path is
+  now first and primary (honestly "not ready until Sangam
+  checks"), a key is stated optional, and the cloud step lists
+  Gemini/Groq first labelled "free starter key" with Gemini
+  preselected. Settings Provider keys likewise puts the free
+  no-key Ollama row first instead of last. Automatic model
+  choice presets showed raw slugs ("mock::smoke-test" for every
+  task); presets, routing rules, combos (steps + strategy),
+  aliases, quota, performance and score-check rows now show
+  plain human model/provider names, with saved-but-not-connected
+  models labelled as such. Cold start measured honestly on the
+  shared VM under parallel-lane load (load avg up to 8.5):
+  before, fresh data home health 10.4-11.7 s wall and warm
+  restart 6.6-9.2 s; import+create_app ~1.6-1.9 s CPU spread
+  over ~974 modules with no single fixable hog. The one genuine
+  waste: fresh-database create_all ran checkfirst — 376 PRAGMA
+  table_info statements asking an empty database whether its
+  tables exist, after the one sqlite_master scan had proved it.
+  The scan-proven-empty path now skips checkfirst (939 -> 563
+  fresh init statements; upgrades keep the exact old path);
+  after, fresh health 6.5-9.6 s and warm 4.5-6.6 s wall under
+  heavier load — direction only, wall numbers are noisy here.
+  Proof: new `tests/test_rm_b_beginner_setup.py` plus affected
+  onboarding/provider/perf suites 55 passed isolated, and
+  routing/settings/welcome/first-load suites 64 passed
+  isolated; Chromium re-verified desktop + 390px (free path
+  primary, Gemini default, Ollama-absent honest, no-model
+  "10 + 5 = 15" first chat, mock first chat, presets human
+  names, no page errors). First-load unchanged 453,382 /
+  455,000 B gz. Windows/phone/owner retest remain the real
+  proof; not perfect, gate not passed.
 - Round L lane A chat journeys (2026-12-27, local lane
   branch `roundl-a` only; no merge/push/ZIP): deep chat
   journeys in real Chromium desktop + 390px (long reply,
