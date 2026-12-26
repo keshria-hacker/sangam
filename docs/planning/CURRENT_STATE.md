@@ -27,14 +27,14 @@ below still stand.
   gained Copilot commit `1c8d91587` on PR #25, reconciled
   locally best-of-both (see Exact next step 4). Local
   `development` is synced tree-equal to the
-  Round J merge seam below (4,392 commits at the seam;
+  Round J merge seam below (tree-equal at the seam;
   previous tip `982aa0a61`). Owner order 2026-12-26
   night: no file, no push, no merge — just fix
   everything; that order stands until he changes it. No push/merge without
   his fresh word; he said he is not merging PR #25.
 - **`development-one` — the internal working branch.** All new
   work starts and lands here (via short-lived lane branches
-  merged `--no-ff`); 4,391 commits at the Round J merge
+  merged `--no-ff`); 4,392 commits at the Round J merge
   seam (this commit). Round J (deep customer journeys,
   real Chromium desktop+390px): RJ-A restore quarantine
   switches off credential integrations/notify/email/
