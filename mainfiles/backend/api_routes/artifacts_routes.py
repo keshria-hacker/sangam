@@ -70,7 +70,7 @@ from backend.single_call_once import (
     run_create_once,
 )
 
-from .common import public_router, router
+from .common import case_variants, public_router, router
 from ..media_store import safe_media_filename
 
 # Phase 1: artifact type -> download file extension / media type.
@@ -590,9 +590,16 @@ async def list_artifacts(db: AsyncSession = Depends(get_db),
     if type:
         conditions.append(Artifact.type == _clean_artifact_type(type))
     if term := q.strip():
-        title_matches = Artifact.title.icontains(term, autoescape=True)
+        # RJ-C: SQLite LIKE folds ASCII case only, so searching
+        # CAFÉ found nothing titled "Café notes" while chat search
+        # (variant-OR) found it. Same variant-OR here.
+        variants = case_variants(term)
+        title_matches = or_(*(Artifact.title.icontains(v, autoescape=True)
+                               for v in variants))
         conditions.append(
-            or_(title_matches, current_artifact_text().icontains(term, autoescape=True))
+            or_(title_matches,
+                *(current_artifact_text().icontains(v, autoescape=True)
+                  for v in variants))
             if search_content else title_matches
         )
     total = (await db.execute(

@@ -51,6 +51,7 @@ from backend.artifact_staging import (
 )
 from .chat_media import prune_generated_media
 from .common import (
+    case_variants,
     chat_text_matches,
     content_disposition,
     get_user_preference,
@@ -533,8 +534,12 @@ async def list_chats(  # noqa: PLR0913, PLR0917 — FastAPI route: request + fil
         matched = (await db.execute(
             select(Message.chat_id, Message.content).where(
                 Message.chat_id.in_(page_ids),
-                or_(*(Message.content.icontains(t, autoescape=True)
-                      for t in terms)),
+                # RJ-C: variant-OR like chat_text_matches, else a
+                # non-ASCII search (CAFÉ) matched the chat but the
+                # snippet query missed the message, so the result
+                # showed no explanation.
+                or_(*(Message.content.icontains(v, autoescape=True)
+                      for t in terms for v in case_variants(t))),
             ).order_by(Message.chat_id, Message.created_at, Message.id)
         )).all()
         for chat_id, content in matched:

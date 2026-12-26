@@ -193,7 +193,7 @@ async def account_allows_pixel_rag(db: AsyncSession, user_id: str, request=None)
     return False
 
 
-def _case_variants(term: str) -> list[str]:
+def case_variants(term: str) -> list[str]:
     """Case forms of a search term for SQLite LIKE predicates.
 
     P22-RAG-EXTRACT: SQLite LIKE/icontains folds ASCII case only,
@@ -211,6 +211,9 @@ def _case_variants(term: str) -> list[str]:
     return list(dict.fromkeys(
         [term, term.lower(), term.upper(), term.capitalize(),
          term.title(), term.casefold()]))
+
+
+_case_variants = case_variants
 
 
 def search_terms(term: str) -> list[str]:
@@ -323,7 +326,7 @@ def chat_text_matches(term: str):
     return or_(*(or_(Chat.title.icontains(variant, autoescape=True),
                      Chat.messages.any(
                          Message.content.icontains(variant, autoescape=True)))
-                 for variant in _case_variants(term)))
+                 for variant in case_variants(term)))
 
 
 _fts_clause_counter = 0
@@ -343,7 +346,7 @@ def _substring_matches(term: str, columns, *, source: str, fts: str,
     Otherwise (default: opt-in off) it is exactly the old scan.
     """
     like = or_(*(c.icontains(variant, autoescape=True)
-                 for variant in _case_variants(term) for c in columns))
+                 for variant in case_variants(term) for c in columns))
     # P22: non-ASCII terms skip FTS narrowing (see chat_text_matches).
     if len(term) < 3 or not term.isascii() or not ready:
         return like

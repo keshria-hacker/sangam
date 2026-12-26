@@ -50,6 +50,20 @@
   real Chromium desktop + 390px, fresh no-model
   backend, overflow 0, no page errors. First-load
   source within the unchanged 455,000 B gz budget.
+- Round J lane C chat history/search + artifacts panel +
+  code runner (2026-12-27, local lane branch `rj-c` only;
+  no merge/push/ZIP): searching CAFÉ now shows the matched
+  snippet explaining the chat result (snippet query was
+  single-form; SQLite LIKE folds ASCII case only), and
+  artifact list search CAFÉ finds "Café notes" by title
+  and content (same variant-OR chat search already used,
+  now shared as `case_variants`). Verified in real
+  Chromium desktop 1280 + 390px: sidebar search/snippet/
+  no-results, open chat, Run Python (output/error/timeout/
+  truncation/non-Python refusal), Edit code -> version kept
+  -> Run edited, Open code in Documents panel, chat
+  delete -> Undo. No frontend change; first-load unchanged.
+
 - Round I lane A memory/personalisation + goals/habits
   (2026-12-27, local lane branch `ri-a` only; no
   merge/push/ZIP): memory chips/counts plain
