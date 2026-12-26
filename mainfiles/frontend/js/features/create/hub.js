@@ -53,14 +53,34 @@ const CODE_LANGUAGES = [
   'json', 'bash', 'sql', 'java', 'go', 'rust', 'cpp', 'yaml', 'markdown',
 ];
 
+// Lane D: a code file must download as its own file (hello.py),
+// not only as office documents. Source export is client-side from
+// the current editor text, unsaved drafts included.
+const SOURCE_EXTENSIONS = {
+  javascript: 'js', typescript: 'ts', python: 'py', html: 'html',
+  css: 'css', json: 'json', bash: 'sh', sql: 'sql', java: 'java',
+  go: 'go', rust: 'rs', cpp: 'cpp', yaml: 'yaml', markdown: 'md',
+  plaintext: 'txt',
+};
+function sourceExtension(a) {
+  if (a.type === 'code') return SOURCE_EXTENSIONS[a.language] || 'txt';
+  if (a.type === 'chart' || a.type === 'figure' || a.type === 'poster') return 'json';
+  if (a.type === 'react') return 'jsx';
+  if (a.type === 'design') return 'md';
+  return 'txt';
+}
+
 // REF-13 (M-P31/C11): the editor used to show raw markdown with no guidance.
 // One line per editable type that needs it, shown above the editor.
 const EDITOR_HINTS = {
   sheet: 'Spreadsheet — click a cell and type. Start with = for a formula, like =SUM(B2:B5). Export as Excel or CSV when done. No AI needed.',
   slides: 'Slides — drag slides to reorder (or use the arrow buttons), drag blocks to move them (arrow keys work too), double-click text to type (or press Enter on it). Present, or export as PowerPoint or PDF. No AI needed.',
-  doc: 'Document — write plainly; # makes a heading, - a list, - [ ] a checklist (Markdown). The preview on the right updates as you type.',
-  diagram: 'Flowchart lines — A[Start] for a box, A --> B for an arrow, C{Decision?} for a decision. The preview on the right updates as you type.',
-  spec: 'Spec document — the plan and task list for a piece of work, written in Markdown. The preview on the right updates as you type.',
+  doc: 'Document — write plainly; # makes a heading, - a list, - [ ] a checklist (Markdown). The preview updates as you type.',
+  diagram: 'Flowchart lines — A[Start] for a box, A --> B for an arrow, C{Decision?} for a decision. The preview updates as you type.',
+  spec: 'Spec document — the plan and task list for a piece of work, written in Markdown. The preview updates as you type.',
+  // Lane D: chart source is JSON; without the shape named here the
+  // blank editor was a dead end ("Chart data is unavailable.").
+  chart: 'Bar chart — write the data as JSON: a title, then rows of label and value, like {"title":"Fruit","rows":[{"label":"Apple","value":5}]}. The preview updates as you type. For spreadsheet-style data, Create → Data charts CSV for you.',
   // P3-23: figure models are JSON — state variables, box parts, readouts.
   // The preview audits the model: an intersecting part or a readout that
   // disagrees with the model fails here, before it can be saved.
@@ -74,6 +94,7 @@ const EDITOR_PLACEHOLDERS = {
   doc: 'Write in Markdown — # Heading, - list item, - [ ] checklist…',
   diagram: 'One line per step — A[Start], A --> B, C{Decision?}…',
   spec: 'Spec Markdown — # Title, ## Principles, - FR-001: …',
+  chart: '{"title": "Fruit", "rows": [{"label": "Apple", "value": 5}, {"label": "Banana", "value": 9}]}',
 };
 
 const TEMPLATES = [
@@ -687,6 +708,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           <div class="create-ver-wrap">
             <button type="button" class="btn-secondary btn-sm" id="ceExport" aria-label="Export this document" aria-expanded="false" aria-haspopup="menu" aria-controls="ceExportMenu"><i class="fa-solid fa-file-export" aria-hidden="true"></i> Export</button>
             <div class="create-new-menu hidden" id="ceExportMenu" role="menu" aria-label="Export as">
+              ${['code', 'chart', 'diagram', 'react', 'figure', 'poster', 'design'].includes(a.type) ? `<button type="button" role="menuitem" data-export-source>Source file (.${sourceExtension(a)})</button>` : ''}
               ${[['pdf','PDF'],['docx','Word (.docx)'],['xlsx','Excel (.xlsx)'],['pptx','PowerPoint (.pptx)'],['odt','OpenDocument text (.odt)'],['ods','OpenDocument sheet (.ods)'],['odp','OpenDocument slides (.odp)'],['html','Web page (.html)'],['md','Markdown (.md)'],['txt','Text (.txt)'],['csv','CSV (.csv)'],...(a.type === 'slides' ? [['handout','Handout (PDF, 2 slides a page)']] : [])].map(([f,l]) => `<button type="button" role="menuitem" data-export="${f}">${l}</button>`).join('')}
             </div>
           </div>
@@ -783,11 +805,36 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     const exportMenu = wrap.querySelector('#ceExportMenu');
     exportBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
+      // Lane D: the source label follows the language picked since
+      // the editor rendered (plaintext -> python means .txt -> .py).
+      const sourceBtn = exportMenu.querySelector('[data-export-source]');
+      if (sourceBtn) sourceBtn.textContent = `Source file (.${sourceExtension(
+        { ...a, language: wrap.querySelector('#ceLang')?.value || a.language })})`;
       const wasHidden = exportMenu.classList.contains('hidden');
       closeAllMenus();
       if (wasHidden) { exportMenu.classList.remove('hidden'); exportBtn.setAttribute('aria-expanded', 'true'); clampMenuToScreen(exportMenu); }
     });
-    wireMenuKeyboard(exportBtn, exportMenu, '[data-export]');
+    wireMenuKeyboard(exportBtn, exportMenu, '[data-export], [data-export-source]');
+    exportMenu?.querySelector('[data-export-source]')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      exportMenu.classList.add('hidden');
+      exportBtn.setAttribute('aria-expanded', 'false');
+      const ext = sourceExtension(
+        { ...a, language: wrap.querySelector('#ceLang')?.value || a.language });
+      const rawTitle = (wrap.querySelector('#ceTitle').value || a.title || 'source').trim();
+      const base = rawTitle.replace(new RegExp(`\\.${ext}$`, 'i'), '')
+        .replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '') || 'source';
+      const name = `${base}.${ext}`;
+      try {
+        const { downloadText } = await import('../../shared/downloads.js');
+        downloadText(textarea.value, name);
+        showToast({ type: 'success', title: `Exported ${name}` });
+      } catch {
+        showToast({ type: 'error', title: 'Export failed',
+          message: 'Nothing was downloaded.' });
+      }
+      exportBtn.focus();
+    });
     exportMenu?.querySelectorAll('[data-export]').forEach((b) => {
       b.addEventListener('click', async (e) => {
         e.stopPropagation();
@@ -1602,7 +1649,13 @@ function updatePreview(type, content, previewEl, language, artifactId = null) {
     } else if (type === 'diagram') {
       previewEl.innerHTML = renderDiagram(content, { tweaks: tweakValues });
     } else if (type === 'chart') {
-      renderDataChart(previewEl, content);
+      // Lane D: in the editor, empty/invalid source needs guidance,
+      // not the chat surface's bare "Chart data is unavailable."
+      if (!(content || '').trim()) {
+        previewEl.innerHTML = '<p class="settings-hint">Nothing to preview yet — add a title and rows, like {"title":"Fruit","rows":[{"label":"Apple","value":5}]}.</p>';
+      } else if (!renderDataChart(previewEl, content)) {
+        previewEl.innerHTML = '<p class="settings-hint">This could not be read as chart data. Use JSON with a title and rows of label and value, like {"title":"Fruit","rows":[{"label":"Apple","value":5}]}.</p>';
+      }
     } else if (type === 'code') {
       renderCodePreview(previewEl, content, language);
       applyTweaksToElement(previewEl, ARTIFACT_TWEAKS_MANIFEST, tweakValues);

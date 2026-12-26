@@ -111,7 +111,7 @@ export async function renderDataSection(container) {
         <label><input type="checkbox" id="daOpTrim"> Trim whitespace</label>
         <label><input type="checkbox" id="daOpDedup"> Drop duplicate rows</label>
         <label><input type="checkbox" id="daOpDropEmpty"> Drop empty rows</label>
-        <label><input type="checkbox" id="daOpNormalize"> Normalise numbers ($1,000 / 12% → 1200 / 0.12)</label>
+        <label><input type="checkbox" id="daOpNormalize"> Normalise numbers ($1,000 / 12% → 1000 / 0.12)</label>
         <fieldset class="data-fieldset">
           <legend>Fill missing values</legend>
           <label>Column <select id="daFillColumn" class="provider-key-input"></select></label>

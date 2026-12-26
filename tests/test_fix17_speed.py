@@ -370,5 +370,5 @@ def test_first_load_unchanged_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 454_375, source_gz  # PPT merge-seam re-pin: measured merged lanes A+B+C, budget 455,000, headroom 625 B
+    assert source_gz == 454_421, source_gz  # PPT merge-seam re-pin: measured merged lanes A+B+C, budget 455,000, headroom 579 B
     assert source_gz <= 455_000

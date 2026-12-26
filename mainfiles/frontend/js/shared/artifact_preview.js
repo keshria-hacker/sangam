@@ -95,6 +95,7 @@ export function renderDiagram(src, { showSyntax = true, tweaks = null } = {}) {
   const lines = (src || '').split('\n').map((l) => l.trim()).filter(Boolean);
   const nodes = new Map(); // id -> {label, shape}
   const edges = [];        // {from, to, label}
+  let ignored = 0;         // Lane D: lines not drawn must be named
 
   const nodeRe = /^([A-Za-z0-9_]+)\s*(?:\[([^\]]*)\]|\{([^}]*)\}|\(([^)]*)\))$/;
   const edgeRe = /^([A-Za-z0-9_]+)\s*-{1,2}\s*(?:([^-]+?)\s*-{1,2}\s*)?>\s*([A-Za-z0-9_]+)\s*$/;
@@ -114,6 +115,7 @@ export function renderDiagram(src, { showSyntax = true, tweaks = null } = {}) {
       edges.push({ from: m[1], to: m[3], label: (m[2] || '').trim() });
       continue;
     }
+    ignored += 1;
   }
 
   if (nodes.size > 500 || edges.length > 800) return oversized;
@@ -204,6 +206,7 @@ export function renderDiagram(src, { showSyntax = true, tweaks = null } = {}) {
   }
   svg += '</svg>';
   return `<div class="create-diagram-scroll" tabindex="0" role="region" aria-label="Scrollable diagram preview"${wrapperAttrs}>${svg}</div>
+    ${ignored ? `<p class="settings-hint" role="status">${ignored} line${ignored === 1 ? '' : 's'} could not be read and ${ignored === 1 ? 'was' : 'were'} not drawn. Check the syntax below.</p>` : ''}
     ${renderDiagramText(nodes, edges)}
     ${showSyntax ? `<p class="settings-hint create-diagram-hint">Syntax: <code>A[Box]</code> <code>A{Choice}</code> <code>A(Round)</code> · <code>A --> B</code> · <code>A -- yes --> B</code></p>` : ''}`;
 }

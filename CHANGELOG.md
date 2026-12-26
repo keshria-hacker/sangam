@@ -1,5 +1,30 @@
 # Sangam changelog
 
+- Fix-everything lane D, documents/code/design/media basics
+  (2026-12-26, local lane `lane/create` off `development`
+  `6e058b833`; no push, no merge to main): real-Chromium audit
+  (desktop 1440×900 + 390×844, mock model) of create/open/edit/
+  save/export for documents, spreadsheet, slides, diagram, code
+  file, HTML page and bar chart, plus Image/Design/Poster/
+  Media/Data subviews, code-block Copy/More, Analyze mode and
+  saved-outputs preview. Fixed: blank/invalid bar chart now
+  explains its JSON shape instead of "Chart data is
+  unavailable."; code/chart/diagram/react/figure/poster/design
+  Export gains "Source file" with the right extension (a Python
+  code file downloads as `.py`, label follows the language
+  picker); diagram lines that cannot be read are named as not
+  drawn instead of vanishing; Data "Normalise numbers" label
+  corrected ($1,000 → 1000, not 1200); editor hints no longer
+  claim the preview is "on the right" at phone width; disabled
+  Image Generate says why in its title; slides Present counter
+  is readable on the dark backdrop; Design preview note has
+  card padding. Verified clean: document save/export
+  (md/txt/pdf/docx) with unsaved guard, spreadsheet formulas
+  and error values, slides add/save/PowerPoint/present, poster
+  save/PNG, media honest no-engine failures, data statistics,
+  exact code Copy, mobile no-overflow. First-load re-pinned
+  454,421 / 455,000 B gz (579 B headroom, budget unchanged).
+
 - PPT re-verification lanes merged (2026-12-26, local only;
   no push, no merge to main): owner re-verified his PPT
   slide by slide and was right — many defects were still
