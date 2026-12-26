@@ -1,23 +1,13 @@
 /**
  * Feature registry — every tool section, grouped by destination.
- *
- * D-P4-A2-2 (F-P1-17) — ONE tab model: grouped sections. Each feature is a
- * section of its destination tab (Work, Create, Knowledge, Library,
- * Settings): opening one focuses the destination tab and activates the
- * section there. Sections are NOT their own tabs — the per-feature tabs
- * this registry used to open are gone, because the same action opened a
- * section inside the destination tab or a new tab depending on what
- * happened to be open. Each feature still reuses the SAME leaf renderer
- * the destination page uses, so there is exactly one implementation — this
- * module only wires navigation.
- *
- * Per-item tabs are the exception and stay: a document opened by artifact
- * gets its own tab (openArtifactWorkspace), as do chat workspaces and
- * attachments — those are instances of a thing, not sections.
- *
- * Renderer contract: load() resolves an async (container) => void that draws
- * a full tab body. Renderers are mounted once per feature and hidden/shown on
- * switch, so in-flight work survives tab switches.
+ * D-P4-A2-2 (F-P1-17) — ONE tab model: each feature is a section of
+ * its destination tab (Work, Create, Knowledge, Library, Settings),
+ * not its own tab; opening one focuses that tab and activates the
+ * section, reusing the destination page's leaf renderer (one
+ * implementation; this module only wires navigation). Per-item tabs
+ * stay the exception (artifact documents, chat workspaces,
+ * attachments). load() resolves an async (container) => void;
+ * renderers mount once and hide/show on switch.
  */
 
 export const FEATURES = [

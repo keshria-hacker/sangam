@@ -48,6 +48,20 @@
   mandatory * on routing/setup fields, settings save
   flushes on hide/close. First load 454,768 / 455,000
   B gz. Owner laptop retest is the real proof.
+- Refine lane D, speed + accessibility + delete safety
+  (2026-12-26, local lane `refine-d-access` from
+  `development-one` `0af74eacc`; no push/merge/ZIP):
+  lazy-route preload now loads first-open modules first
+  with per-module import locks (first hits no longer queue
+  behind ~90 unrelated imports); colour-vision palette is
+  `!important` so inline custom theme tokens cannot defeat
+  it, and the focus ring follows the palette; four
+  keyboard focus rings that were border/background-only
+  restored; delete-account now purges the per-username
+  settings cache, dictation words and own pinned chat ids
+  from the device (other accounts untouched). First load
+  454,345 / 455,000 B gz (pins re-pinned). Chromium
+  journey + isolated tests green; owner retest still owed.
 
 - Owner defect list merged (2026-12-26, local only; no push,
   no merge to main, no ZIP): lanes A/B/C from `5f7e3dcf9`

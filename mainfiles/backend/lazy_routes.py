@@ -114,8 +114,9 @@ and ``tests/test_p28_perf_stress.py``:
   for the measurements in the batch record).
 
 The import runs in a threadpool so the first hit to a prefix does
-not block the event loop for other requests; a lock serialises
-concurrent first hits so each module imports exactly once.
+not block the event loop for other requests; a per-module lock
+serialises concurrent first hits to the same module so each module
+imports exactly once, without queueing behind unrelated imports.
 """
 
 from __future__ import annotations
@@ -560,8 +561,40 @@ def dependency_order(names: list[str]) -> list[str]:
     return out
 
 
-_lock = threading.Lock()
+# Refine-D: modules the frontend auto-fetches on first open
+# (bell/telling, approvals/plan-usage, voice status, providers,
+# models, and the boot-init feature probes) preload first, so the
+# warm thread is not importing ~90 unrelated modules while the
+# first screen waits on these. Order only; LAZY_ROUTE_MODULES
+# order (and its no-shadow proofs) is unchanged.
+PRELOAD_PRIORITY: tuple[str, ...] = (
+    "notifications_routes", "ambient_routes", "voice_routes",
+    "providers_routes", "models_routes", "fit_routes",
+    "analytics_routes", "teams_routes", "learn_routes",
+    "image_routes",
+)
+
+
+def preload_order() -> list[str]:
+    names = [name for name, _ in LAZY_ROUTE_MODULES]
+    head = [n for n in PRELOAD_PRIORITY if n in names]
+    return head + [n for n in names if n not in head]
+
+
+# One lock per module: a single global lock made every first hit
+# queue behind whatever unrelated module the preload thread was
+# importing (measured seconds on first open). Each module still
+# imports exactly once; different modules may import concurrently
+# (Python's import lock + list-append route registration are
+# thread-safe, and the no-shadow proof covers reversed order).
+_locks_guard = threading.Lock()
+_module_locks: dict[str, threading.Lock] = {}
 _loaded: set[str] = set()
+
+
+def _module_lock(name: str) -> threading.Lock:
+    with _locks_guard:
+        return _module_locks.setdefault(name, threading.Lock())
 
 
 def lazy_enabled() -> bool:
@@ -576,7 +609,7 @@ def ensure_module(name: str) -> None:
     """Import one lazy route module exactly once (thread-safe)."""
     if name in _loaded:
         return
-    with _lock:
+    with _module_lock(name):
         if name in _loaded:
             return
         importlib.import_module(f"backend.api_routes.{name}")
@@ -586,6 +619,12 @@ def ensure_module(name: str) -> None:
 def ensure_all() -> None:
     """Load every lazy module (OpenAPI generation, route audits)."""
     for name, _prefixes in LAZY_ROUTE_MODULES:
+        ensure_module(name)
+
+
+def preload_all() -> None:
+    """Background warm-up: first-open modules first (see above)."""
+    for name in preload_order():
         ensure_module(name)
 
 
