@@ -2614,7 +2614,8 @@ def verify_ref9_canonical_lists(page, url):
     expect(body.get_by_role('heading', name='Gallery')).to_be_visible()
     assert 'Track all jobs in Work' not in body.inner_text()
     page.wait_for_timeout(600)
-    assert 'succeeded' in body.inner_text()
+    assert 'Done' in body.inner_text()  # H4: plain status labels, no raw codes
+    assert 'succeeded' not in body.inner_text()
     assert 'Fixture image failure' in body.inner_text()
     # Workflows: runs live per workflow.
     page.evaluate("tabs.openToolTab('work.workflows')")
@@ -2896,7 +2897,10 @@ def verify_project_deletion_review(page, url):
         nonlocal reviews
         path = route.request.url.split('/api', 1)[1]
         if path == '/projects?archived=false':
-            route.fulfill(json={'projects': [{'id': 'one', 'name': 'Review target'}]})
+            # H3: the list reloads after delete; a deleted project is
+            # gone from the real list, so the mock must drop it too.
+            gone = len(submissions) >= 2
+            route.fulfill(json={'projects': [] if gone else [{'id': 'one', 'name': 'Review target'}]})
         elif path == '/projects/one' and route.request.method == 'DELETE':
             submissions.append(route.request.post_data_json)
             if len(submissions) == 1:
@@ -3622,6 +3626,8 @@ def verify_workflow_drafts(page, url):
         elif request.url.split('?')[0].endswith('/wf-two/runs'):
             route.fulfill(json={'runs': [{'id': 'wfr-two', 'status': 'succeeded',
                                          'node_results': {'second-result': {'status': 'succeeded'}}}]})
+        elif request.url.endswith('/workflows/effect-preview'):
+            route.fulfill(json={'send_effects': [], 'effect_ack_hash': None})
         elif request.url.endswith('/workflows') and request.method == 'GET':
             route.fulfill(json={'workflows': items})
         elif request.url.endswith(('/wf-one', '/wf-two')):
@@ -3657,7 +3663,8 @@ def verify_workflow_drafts(page, url):
         # port inside is the real button); Enter selects the node.
         canvas.get_by_role('group', name=re.compile(r'^Step second')).press('Enter')
         canvas.get_by_role('group', name=re.compile(r'^Step first')).press('Enter')
-        canvas.get_by_text('Advanced: expressions, pinned sample data, JSON', exact=True).click()
+        # H seam: Advanced opens itself when the step's config is invalid,
+        # so the broken box is visible without another click.
         expect(config).to_have_value('{"template":')
         # REF-9 (D-REF-20): the canvas-discard confirm is the styled
         # overlay now — Cancel keeps the draft.
@@ -3668,7 +3675,7 @@ def verify_workflow_drafts(page, url):
         expect(config).to_have_value('{"template":')
         save = canvas.get_by_role('button', name='Save canvas')
         save.click()
-        expect(canvas.locator('#wfCanvasStatus')).to_contain_text('Fix the invalid node configuration')
+        expect(canvas.locator('#wfCanvasStatus')).to_contain_text('has settings that are not valid yet')
         assert not pending
         config.fill('{"template":"First save"}')
         with page.expect_request(lambda request: request.method == 'PUT' and request.url.endswith('/wf-one')):
@@ -3692,6 +3699,17 @@ def verify_workflow_drafts(page, url):
         run_input = first_row.get_by_role('textbox', name='Input for running First workflow')
         row_status = first_row.get_by_role('status')
         list_root = page.locator('#wfList')
+        # H4: Run is disabled while off — switch on first, like a customer.
+        expect(run_btn).to_be_disabled()
+        with page.expect_request(lambda request: request.method == 'PUT' and request.url.endswith('/wf-one')):
+            first_row.get_by_role('checkbox', name='Workflow First workflow on').click()
+        items[0]['enabled'] = True
+        for _ in range(100):
+            if len(pending) > 2:
+                break
+            page.wait_for_timeout(50)
+        pending[2].fulfill(json={'enabled': True, 'version': 3})
+        expect(run_btn).to_be_enabled()
         run_input.fill('[]')
         run_btn.click()
         expect(row_status).to_have_text('Type the input like {"name": "Ada"} — or leave it empty.')
@@ -8988,7 +9006,7 @@ def verify_media_job_completion_announced(page, url):
         toast = page.locator('#toastContainer [data-test-id="toast"].success', has_text='succeeded')
         expect(toast).to_have_count(1)
         expect(toast).to_contain_text('mj-one')
-        expect(body.locator('#mjList')).to_contain_text('succeeded')
+        expect(body.locator('#mjList')).to_contain_text('Done')  # H4 plain status
         print('PASS: a finished media job announces its success in the live region and a toast, and clears the pending marker')
     finally:
         page.unroute(route_pattern, route_media)
@@ -9297,7 +9315,8 @@ def verify_workflow_run_close(page, url):
             <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
         </div>''')
     pending_runs = []
-    items = [{'id': 'wf-one', 'name': 'First workflow', 'trigger': 'manual'}]
+    # H4: Run is disabled while off; this run journey is switched on.
+    items = [{'id': 'wf-one', 'name': 'First workflow', 'trigger': 'manual', 'enabled': True}]
     definition = {'nodes': [{'id': 'first', 'type': 'text', 'config': {'template': 'Initial'}}], 'edges': []}
 
     def route_workflows(route):

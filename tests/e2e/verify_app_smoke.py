@@ -2163,7 +2163,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             projects.get_by_role('button', name='Search project', exact=True).click()
             expect(search_results.get_by_role('button', name='https://example.com/project-brief')).to_be_visible()
             projects.get_by_role('button', name='Archive project', exact=True).click()
-            expect(projects.get_by_text('Project archived.', exact=True)).to_be_visible()
+            expect(projects.get_by_text('Project archived. Tick “Show archived projects” to bring it back.', exact=True)).to_be_visible()
             projects.get_by_role('checkbox', name='Show archived projects').check()
             projects.get_by_role('combobox', name='Open a project', exact=True).select_option(label='Browser project')
             expect(projects.get_by_role('button', name='Remove Saved project fixture')).to_be_visible()
@@ -2247,7 +2247,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             with page.expect_response(lambda response: response.url.endswith(f'/projects/{removal_project}')
                                       and response.request.method == 'DELETE') as project_deleted:
                 deletion.get_by_role('button', name='Permanently delete project').press('Enter')
-            assert project_deleted.value.status == 204
+            assert project_deleted.value.status == 200  # H3: undo handle in body
+            assert project_deleted.value.json().get('undo_journal_id')
             expect(deletion).to_have_count(0)
             expect(project_picker).to_be_focused()
             expect(project_picker.get_by_role('option', name='Project removal fixture')).to_have_count(0)

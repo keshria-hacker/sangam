@@ -78,5 +78,5 @@ def test_first_load_budget_unchanged():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 453_361, source_gz  # H-lane merge re-pin (budget 455,000, headroom 1,639 B)
+    assert source_gz == 453_357, source_gz  # H-lane merge re-pin (budget 455,000, headroom 1,643 B)
     # in FIX46-K: later FIX46 merges shrank first load; budget 455k

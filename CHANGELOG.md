@@ -1,5 +1,20 @@
 # Sangam changelog
 
+- H lanes H1–H5 merged (2026-12-27, local only; owner
+  order: no file, no push, no merge, just fix
+  everything): H1 first-open/QR plain auth errors and
+  duplicate-becomes-sign-in; H2 chat files/research
+  honesty (.doc not offered, image claim follows real
+  models, plain search failures); H3 projects/
+  notebooks/calendar real Undo, search/edit/delete,
+  multi-reminder + timezone-true calendar; H4
+  automation/design/media Run-while-off honesty,
+  delete Undo quarantined, gallery code resolves,
+  plain status; H5 settings honest contrast, plain
+  503s, search lookalikes. Seam: first-load
+  453,357 / 455,000 B gz, browser release 561 PASS,
+  PoC whole-tree PASS no new HIGH, secret grep 0.
+
 - Lane H5 settings/design/accessibility (2026-12-26,
   local lane branch only; no merge/push/ZIP): contrast
   warning now measures the ink-mixed link colour actually

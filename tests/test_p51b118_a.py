@@ -54,7 +54,7 @@ def _first_load():
 def test_first_load_reclaim_at_least_3000():
     total, names = _first_load()
     assert "js/features/chat/continuation_join.js" not in names
-    assert source_gz == 453_361, source_gz  # H-lane merge re-pin (budget 455,000, headroom 1,639 B)
+    assert source_gz == 453_357, source_gz  # H-lane merge re-pin (budget 455,000, headroom 1,643 B)
     assert total <= 455_000
 
 

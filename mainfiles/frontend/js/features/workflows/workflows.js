@@ -1959,7 +1959,7 @@ async function openCanvas(bodyEl, workflowId) {
         <button class="btn-secondary" id="wfEdTest" type="button">Test this step</button>
         <span class="settings-hint" id="wfEdTestOut" role="status"></span>
       </div>
-      <details class="diag-group">
+      <details class="diag-group"${invalidConfigs.has(node.id) ? ' open' : ''}>
         <summary>Advanced: expressions, pinned sample data, JSON</summary>
         <label><input type="checkbox" id="wfEdPinToggle"${'pinned_output' in node ? ' checked' : ''}> Pin sample data (step does not run; later steps use this)</label>
         <textarea id="wfEdPin" class="provider-key-input w-full font-mono" rows="3" spellcheck="false" autocapitalize="off" aria-label="Pinned sample data (JSON)">${escapeHtml('pinned_output' in node ? JSON.stringify(node.pinned_output) : '{"sample": true}')}</textarea>

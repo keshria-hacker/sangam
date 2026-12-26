@@ -50,12 +50,14 @@ decisions/approvals (plain, one-tap), never technical choices.
 - `development` — **owner-facing branch** (only name in
   owner docs). Owner pushed it himself 2026-12-26
   (`769446cbb`, 4,277 commits); Copilot `1c8d91587` (PR #25)
-  reconciled locally; local `development` 4,352 commits,
-  synced tree-equal to the G-lane merge seam
-  (previous tip `443178082`). He is not merging PR #25.
+  reconciled locally; local `development` 4,363 commits,
+  synced tree-equal to the H-lane merge seam
+  (previous tip `cbc393d03`). He is not merging PR #25.
+  Owner order 2026-12-26 night: no file, no push, no
+  merge — just fix everything, until he changes it.
 - `development-one` — **internal working branch**; all new
-  work starts and lands here. 4,350 commits at the
-  G-lane merge seam, incl. 2026-12-26 defect
+  work starts and lands here. 4,361 commits at the
+  H-lane merge seam, incl. 2026-12-26 defect
   lanes A/B/C, refine lanes A–H, splash startup, PPT
   lanes A/B/C, fix-everything lanes A–F and G lanes
   G1–G6 (chat/voice, search/library, life/email,
@@ -115,17 +117,17 @@ retest is the real proof.
    failure/timeout, second click focuses the existing window.
    Detail in CURRENT_STATE Exact next step 0. Windows splash
    paint still owner-laptop proof only.
-1. Defect/refine/splash/PPT/fix-everything A–F/G lanes
-   merged 2026-12-26 (4,350 working-branch commits;
+1. Defect/refine/splash/PPT/fix-everything A–F/G/H lanes
+   merged 2026-12-26/27 (4,361 working-branch commits;
    detail in CURRENT_STATE Branches). Local only, not
-   pushed; `development` synced tree-equal (4,352).
-   Proof: lane + modified + pin isolated 237 passed,
-   affected seam 83, browser release EXIT 0, 561 PASS,
-   no SKIP, PoC whole-tree PASS 2,642 files no new HIGH
-   (223 known baseline), secret 0/2,913, first-load
-   454,837/455,000 (163 B headroom, budget unchanged;
-   merged lanes first measured 455,130 and were trimmed
-   back). Windows + owner retest still owed.
+   pushed; `development` synced tree-equal (4,363).
+   Owner order stands: no file/push/merge, just fix.
+   H proof: lane tests isolated 47 passed, browser
+   release EXIT 0, 561 PASS, PoC whole-tree PASS 2,668
+   files no new HIGH (224 known baseline), secret grep
+   0 outside tests/docs, first-load 453,357/455,000
+   (1,643 B headroom, budget unchanged).
+   Windows + owner retest still owed.
 2. Gate R6 on `d25def2c1` closed **NOT PASSED**
    (2026-12-25, `packet0/PREOWNER_GATE_R6_CLOSEOUT.md`):
    LOCAL PASS §1/§2 (secret 0/2,877), §4–§6 frozen PASS
@@ -167,8 +169,8 @@ identity, no redesign, no AI slop.
   ```
 
 - Frozen first-open + main journeys before any ZIP/ready
-  claim. First-load budget 455,000 B gz (454,837 after
-  the G-lane seam, 163 B headroom).
+  claim. First-load budget 455,000 B gz (453,357 after
+  the H-lane seam, 1,643 B headroom).
 - Preserve existing work: no destructive resets, force
   pushes, or rebases. Never stage `.venv-linux/`, `.env`,
   databases, or `SangamData/`.
