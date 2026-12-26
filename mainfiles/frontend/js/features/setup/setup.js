@@ -283,6 +283,22 @@ async function showFirstRunSetup() {
     providerOptions = Object.entries(names)
       .map(([pid, label]) => ({ provider_id: pid, label }));
   }
+  // RM-B: beginner default — providers with a free starter key
+  // first (Gemini, then Groq), the rest in their listed order.
+  // The backend list starts with OpenAI (paid), which was the
+  // preselected provider a no-money beginner landed on.
+  const FREE_STARTER_PROVIDERS = ['gemini', 'groq'];
+  const freeRank = (pid) => {
+    const i = FREE_STARTER_PROVIDERS.indexOf(pid);
+    return i < 0 ? FREE_STARTER_PROVIDERS.length : i;
+  };
+  providerOptions = providerOptions
+    .map((k, i) => [freeRank(k.provider_id), i, k])
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1])
+    .map(([, , k]) => k);
+  const defaultProvider = providerOptions
+    .find((k) => FREE_STARTER_PROVIDERS.includes(k.provider_id))
+    || providerOptions[0];
 
   const panel = document.createElement('div');
   panel.id = 'firstRunSetup';
@@ -393,15 +409,17 @@ async function showFirstRunSetup() {
   }
 
   // --- Step 1: one choice, three buttons, each the only action on it.
+  // RM-B: free on this computer first (the no-money beginner path);
+  // online was primary and defaulted to a paid provider.
   function renderStep1() {
     setStep(1, 'Step 1 of 2 — choose how to connect');
     body.innerHTML = `
       <div class="setup-paths">
-        <button type="button" class="btn-primary setup-path" data-path="cloud">Use an online provider</button>
-        <button type="button" class="btn-secondary setup-path" data-path="ollama">Use a free model on this computer</button>
+        <button type="button" class="btn-primary setup-path" data-path="ollama">Use a free model on this computer</button>
+        <button type="button" class="btn-secondary setup-path" data-path="cloud">Use an online provider</button>
         <button type="button" class="btn-secondary setup-path" data-path="tour">Look around first</button>
       </div>
-      <p class="settings-hint">Online needs one API key (a password-like code from the provider). Free on this computer needs Ollama — a free app Sangam can download models through. Looking around needs nothing — chat won't answer until a model is connected, but notes, documents and automations already work without AI, and you can type a draft below.</p>`;
+      <p class="settings-hint">Free on this computer needs Ollama — a free app Sangam can download models through; it is not ready until Sangam checks it on the next step. Online needs one API key (a password-like code from the provider). A key is optional: you can start free here, or look around first — notes, documents and automations already work without AI, and chat answers once a model is connected.</p>`;
     body.querySelectorAll('[data-path]').forEach((btn) => {
       btn.addEventListener('click', () => { stepped = true; renderStep2(btn.dataset.path); });
     });
@@ -418,14 +436,17 @@ async function showFirstRunSetup() {
     setStep(2, `Step 2 of 2 — ${path === 'cloud' ? 'paste one API key' : path === 'ollama' ? 'check Ollama' : 'start exploring'}`);
     if (path === 'cloud') {
       const labelFor = (pid) => providerOptions.find((k) => k.provider_id === pid)?.label || pid;
+      const optionLabel = (k) => `${k.label || k.provider_id}`
+        + (FREE_STARTER_PROVIDERS.includes(k.provider_id)
+          ? ' — free starter key' : '');
       body.innerHTML = `
-        <p class="settings-hint">* Paste one API key for the provider you choose. Sangam tests it before saving it — a key the provider rejects is never stored.</p>
-        <p class="settings-hint">An API key is the provider's password for your account: it is stored encrypted on this server, never sent anywhere except to that provider, and using it may incur charges on the provider's side. Some providers (for example Gemini and Groq) offer a free starter key; others charge from the first use — check the price on the provider's page before adding a card.</p>
-        <label>Provider * <select id="setupProvider" class="provider-key-input" aria-label="Provider (needed)">
-          ${providerOptions.map((k) => `<option value="${escapeHtml(k.provider_id)}">${escapeHtml(k.label || k.provider_id)}</option>`).join('')}
+        <p class="settings-hint">Paste one API key for the provider you choose — only this online path needs one; go Back for the free model on this computer. Sangam tests the key before saving it — a key the provider rejects is never stored.</p>
+        <p class="settings-hint">An API key is the provider's password for your account: it is stored encrypted on this server, never sent anywhere except to that provider, and using it may incur charges on the provider's side. Gemini and Groq (listed first) offer a free starter key; others may charge from the first use — check the price on the provider's page before adding a card.</p>
+        <label>Provider <select id="setupProvider" class="provider-key-input" aria-label="Provider">
+          ${providerOptions.map((k) => `<option value="${escapeHtml(k.provider_id)}"${k.provider_id === defaultProvider?.provider_id ? ' selected' : ''}>${escapeHtml(optionLabel(k))}</option>`).join('')}
         </select></label>
-        <p class="settings-hint" id="setupKeyLink">${keyLinkFor(body.querySelector('#setupProvider')?.value || providerOptions[0]?.provider_id, labelFor(providerOptions[0]?.provider_id))}</p>
-        <label>API key * <input type="password" id="setupKey" class="provider-key-input setup-key-input" placeholder="Paste API key…" aria-label="API key (needed)" aria-required="true"></label>
+        <p class="settings-hint" id="setupKeyLink"></p>
+        <label>API key <input type="password" id="setupKey" class="provider-key-input setup-key-input" placeholder="Paste API key…" aria-label="API key (needed for this online path)" aria-required="true"></label>
         <div class="setup-step-actions">
           ${backButton()}
           <button type="button" class="btn-primary" id="setupSaveKey">Test key &amp; save it</button>
