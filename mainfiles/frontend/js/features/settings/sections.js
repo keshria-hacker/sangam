@@ -42,6 +42,21 @@ function providerLabel(pid) {
   return Object.hasOwn(PROVIDER_KEY_LABELS, pid) ? PROVIDER_KEY_LABELS[pid] : pid;
 }
 
+// RK-B: one plain sentence per key-test verdict (backend `reason`),
+// shared by refresh and auto-assign so neither invents its own shrug.
+function keyVerdictMessage(pid, data) {
+  const name = providerLabel(pid);
+  if (data?.key_invalid || data?.reason === 'key_invalid') {
+    return `The saved ${name} key was rejected — paste a fresh key and try again.`;
+  }
+  return {
+    no_credits: `The saved ${name} key has no credits left, or hit its billing limit — add credits there, or replace the key.`,
+    rate_limited: `${name} is limiting requests right now — wait a moment and try again.`,
+    unreachable: `Sangam couldn't reach ${name} — check your connection and try again.`,
+    empty: `${name} accepted the key but lists no models for it yet.`,
+  }[data?.reason] || `${name} had trouble answering — try again in a moment.`;
+}
+
 export async function renderProviderKeysSection(container, drafts = new Map()) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
@@ -91,9 +106,12 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
       // Sangam has not benched it, so the honest word is Saved
       // (Connection check / real use proves it works).
       let entryState = {healthy:'Saved',cooldown:'Resting',terminal:'Stopped'}[entry.state] || entry.state || 'Saved';
-      if (entryState === 'cooldown' && entry.cooldown_seconds_remaining != null) {
+      // RK-B: compare the raw state — the mapped label never equals
+      // 'cooldown'/'terminal', so the minutes and the stopped reason
+      // (often "no credits") never reached the person.
+      if (entry.state === 'cooldown' && entry.cooldown_seconds_remaining != null) {
         entryState = `Resting — this key hit its limit (${Math.ceil(entry.cooldown_seconds_remaining / 60)} min left)`;
-      } else if (entryState === 'terminal') {
+      } else if (entry.state === 'terminal') {
         entryState = `Stopped: ${entry.terminal_reason || 'this key cannot be used'} — turn it back on or replace it`;
       }
       const lockText = locks.length
@@ -237,7 +255,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
           body: JSON.stringify({ api_key: value }),
         });
         if (input.value.trim() === value) input.value = '';
-      }, `${providerLabel(pid)} key added to the pool.`);
+      }, `${providerLabel(pid)} key added to the pool — not tested yet. Connection check proves it works.`);
     });
   });
   list.querySelectorAll('.reenable-key-btn').forEach((btn) => {
@@ -257,7 +275,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
           { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ api_key: value }) });
         if (input.value.trim() === value) input.value = '';
-      }, 'Key replaced and re-enabled.');
+      }, 'Key replaced and re-enabled — not tested yet. Connection check proves it works.');
     });
   });
   list.querySelectorAll('.remove-pool-key-btn').forEach((btn) => {
@@ -283,8 +301,15 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
       try {
         const data = await (await apiFetch(`/settings/providers/${encodeURIComponent(pid)}/models/refresh`)).json();
         const count = data.count ?? 0;
-        showToast({ type: 'success', title: providerLabel(pid),
-          message: count === 1 ? 'Fetched 1 model from the API' : `Fetched ${count} models from the API` });
+        // RK-B: a rejected/unreachable/no-credits refresh used to
+        // toast success ("Fetched 0 models") — say what happened.
+        if (!data.success || !count) {
+          showToast({ type: data.success ? 'info' : 'error',
+            title: providerLabel(pid), message: keyVerdictMessage(pid, data) });
+        } else {
+          showToast({ type: 'success', title: providerLabel(pid),
+            message: count === 1 ? 'Fetched 1 model from the API' : `Fetched ${count} models from the API` });
+        }
         await loadProvidersAndModels();
       } catch (err) {
         showToast({ type: 'error', title: 'Could not refresh models', message: err?.message || String(err) });
@@ -307,7 +332,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
         const data = await (await apiFetch(`/settings/providers/${encodeURIComponent(pid)}/auto-assign`, { method: 'POST' })).json();
         if (!data.success) {
           showToast({ type: 'error', title: `Could not auto-assign ${providerLabel(pid)}`,
-            message: data.key_invalid ? 'The linked key was rejected — re-enter it and try again.' : 'The provider test failed, so nothing was assigned.' });
+            message: `${keyVerdictMessage(pid, data)} Nothing was assigned.` });
         } else {
           const assigned = data.assigned || {};
           const language = assigned.language_model || 'none';
