@@ -15,6 +15,7 @@ returning nothing or hiding the cause behind a bare message.
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import re
 import time
@@ -28,6 +29,8 @@ import httpx
 
 from .config import settings
 from .http_client import async_client, capped_response_text
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -255,7 +258,12 @@ def _request_failure(service: str, error: httpx.HTTPError) -> RuntimeError:
     # Single-attempt providers (Tavily/Brave): the established message
     # shape, but now with the cause chained (it was ``from None``, which
     # hid the cause — H5). Callers raise ``from exc``.
-    return RuntimeError(f"{service} search request failed ({_failure_cause(error)}).")
+    # H2: the customer gets a plain sentence; the diagnosable cause
+    # (status/exception kind, never the query) goes to the log.
+    logger.warning("%s search failed: %s", service, _failure_cause(error))
+    return RuntimeError(
+        f"{service} search could not run. Check your internet "
+        "connection and try again.")
 
 
 # --- DuckDuckGo endpoints (D-OPT6-1) ---------------------------------------
@@ -435,8 +443,20 @@ async def _search_duckduckgo(  # noqa: PLR0912,PLR0915 — two endpoints x three
             # the query genuinely has no results (same message).
             return RuntimeError(
                 "Web search returned no results for this query.")
+        # H2: plain words for the customer (the old message named
+        # endpoints and "bot-check page (3 attempts)"); the attempt
+        # detail stays diagnosable in the log, query-free as before.
+        logger.warning("DuckDuckGo search failed: %s", "; ".join(attempts))
+        if any("bot-check" in attempt for attempt in attempts):
+            return RuntimeError(
+                "Web search could not run: DuckDuckGo asked for a "
+                "human check, so it returned no results. Try again "
+                "in a few minutes, or add a search provider key in "
+                "Settings.")
         return RuntimeError(
-            "Web search request failed (" + "; ".join(attempts) + ").")
+            "Web search could not run: DuckDuckGo did not answer. "
+            "Check your internet connection and try again, or add a "
+            "search provider key in Settings.")
 
     if not _lite_in_cooldown():
         try:

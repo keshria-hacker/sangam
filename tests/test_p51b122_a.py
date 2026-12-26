@@ -90,8 +90,8 @@ def test_typed_echo_becomes_plain_thing_sentence():
          "That scope could not be recognised. Choose it again, "
          "then try once more. Valid scopes: read, write."),
         (422, "Unsupported file type: .exe",
-         "That file type is not supported here. Choose another "
-         "option, then try again."),
+         "That file type is not supported here. Choose a "
+         "different file, then try again."),
         (422, "Unknown auth_type: SECRETXYZ",
          "That sign-in type could not be recognised. Choose it "
          "again, then try once more."),
