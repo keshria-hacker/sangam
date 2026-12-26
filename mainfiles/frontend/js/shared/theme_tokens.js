@@ -444,7 +444,7 @@ export function clearThemeTokens() {
  * the accessibility mode (turning the mode off restores it).
  *
  * Separation is never red-versus-green alone: red-green modes make
- * success blue/teal and danger vermillion-orange with info purple;
+ * success blue/teal and danger crimson with info purple;
  * blue-yellow mode keeps green/red (tellable there) and moves info
  * to magenta. Status also gains a non-colour cue: toast edge style
  * (solid/double/dashed/dotted) and a dashed outline on invalid
@@ -460,15 +460,15 @@ export const COLOUR_VISION_MODES = [
 // [success, warning, danger, info, reasoning] per mode and ground.
 export const COLOUR_VISION_PALETTES = {
   deuteranopia: {
-    light: ['#0B3D91', '#5C6200', '#B34700', '#7B2D8B', '#00695F'],
+    light: ['#0B3D91', '#5C6200', '#A43450', '#7B2D8B', '#00695F'],
     dark: ['#4DA3FF', '#FFD166', '#FF8A5C', '#C9A8E0', '#5FD4C4'],
   },
   protanopia: {
-    light: ['#004D5E', '#5C6200', '#B34700', '#6A3FA0', '#0B3D91'],
+    light: ['#004D5E', '#5C6200', '#A43450', '#6A3FA0', '#0B3D91'],
     dark: ['#5FD4C4', '#FFE066', '#FF8A5C', '#D0A2F7', '#4DA3FF'],
   },
   tritanopia: {
-    light: ['#176324', '#A64B00', '#7F1D1D', '#C2187A', '#5B3A8E'],
+    light: ['#176324', '#78563C', '#7F1D1D', '#923A90', '#5B3A8E'],
     dark: ['#2FA84F', '#FFB26B', '#FF6B6B', '#E879C6', '#C9A8E0'],
   },
 };

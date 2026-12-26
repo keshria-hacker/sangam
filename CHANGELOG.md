@@ -1,5 +1,29 @@
 # Sangam changelog
 
+- Lane F usability/accessibility sweep (2026-12-26, local lane
+  `lane/ux-accessibility` off `development` `6e058b833`; no push,
+  no merge to main): main surfaces + welcome measured in real
+  Chromium at 1280 and 390 touch (44px targets, contrast, focus
+  walk, empty/error states). Fixed: Knowledge empty-graph line
+  clipped both sides at 390px (now two lines); colour-vision
+  light palettes below WCAG AA as text on soft tints (danger
+  4.16:1 measured) — shades re-chosen to pass AA on ground and
+  soft tint and stay apart under simulated deficiency;
+  spreadsheet conditional icons hard-coded red/green, now theme
+  meaning tokens so colour-vision reaches them; delete-account
+  disabled button now says why in plain words, a username
+  mismatch is named, an empty username can never enable it, and
+  only the refused field is marked invalid; Learn gains visible
+  empty-state guidance instead of placeholder-only. First load
+  unchanged 454,375 / 455,000 B gz (all changed files lazy).
+  Proof: new `tests/test_lane_ux_accessibility.py` 5 passed
+  isolated, colour-vision palette/first-load pins 3 passed,
+  responsive checker PASS chat/knowledge/settings/learn,
+  Chromium re-measure clean. Residual: responsive checker's
+  bare-host home sr-only file input flags 1x28 (label is the
+  tap/focus target in the real app); Windows/phone/screen-reader
+  proof still owed. Not perfect, not gate-passed.
+
 - PPT re-verification lanes merged (2026-12-26, local only;
   no push, no merge to main): owner re-verified his PPT
   slide by slide and was right — many defects were still

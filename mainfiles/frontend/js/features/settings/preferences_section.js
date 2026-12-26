@@ -253,11 +253,25 @@ export async function renderProfileSection(container, preserved = null) {
   const deleteConfirm = container.querySelector('[data-delete-account-confirm]');
   const deleteStatus = container.querySelector('[data-delete-account-status]');
   const syncDeleteBtn = () => {
-    deleteBtn.disabled = !(deletePw.value
-      && deleteConfirm.value.trim() === (profile.username || ''));
+    // A disabled danger button must say why it is disabled, in
+    // plain words, instead of leaving the person guessing.
+    const username = profile.username || '';
+    const ready = Boolean(username && deletePw.value
+      && deleteConfirm.value.trim() === username);
+    deleteBtn.disabled = !ready;
+    deleteStatus.textContent = ready
+      ? 'Ready. Pressing the button asks one last time before anything is deleted.'
+      : !deletePw.value && !deleteConfirm.value
+        ? 'Enter your password and type your username to enable the delete button.'
+        : !deletePw.value
+          ? 'Enter your password to enable the delete button.'
+          : deleteConfirm.value.trim() !== username
+            ? 'The username does not match yet. Type it exactly as shown above.'
+            : '';
   };
   deletePw.addEventListener('input', syncDeleteBtn);
   deleteConfirm.addEventListener('input', syncDeleteBtn);
+  syncDeleteBtn();
   deleteBtn.addEventListener('click', async () => {
     if (deleteBtn.disabled) return;
     const approved = await showConfirmDialog({
@@ -310,10 +324,11 @@ export async function renderProfileSection(container, preserved = null) {
       } catch { /* reload still lands signed out */ }
       window.location.reload();
     } catch (err) {
+      syncDeleteBtn();
       deleteStatus.textContent = `Account not deleted: ${err.message}`;
       showToast({ type: 'error', title: 'Account not deleted', message: err.message });
-      syncDeleteBtn();
-      markInvalid(deletePw);
+      if (err.status === 401) markInvalid(deletePw);
+      else if (err.status === 422) markInvalid(deleteConfirm);
     }
   });
   // Live avatar preview: what you type is what your messages show.
