@@ -59,15 +59,17 @@ export async function initVoice() {
   } catch {
     voiceStatus = null;
   }
-  // P8-GAP-2: browser-voice toggles gate the composer mic and
-  // read-aloud. A real server engine also enables each lane, so
-  // turning the browser toggle off never hides a working server lane.
-  // P51-B: browser lane readiness is capability, not a hidden
-  // toggle — tapping the always-visible mic is the consent.
+  // RL-B: the Browser voice typing / Browser read-aloud switches
+  // now tell the truth. They default on (tap mic / Speak is the
+  // consent for that one use, P51-B), and turning one off really
+  // stops that browser lane — before, both showed off while
+  // dictation and read-aloud worked anyway. A real server engine
+  // still enables its lane either way.
   const browserIn = !!(window.SpeechRecognition
-    || window.webkitSpeechRecognition);
-  // P51B89-B: capability, not the toggle — Speak tap is consent.
-  const browserOut = !!getSetting('browserVoiceOutput') || 'speechSynthesis' in window;
+    || window.webkitSpeechRecognition)
+    && getSetting('browserVoiceInput') !== false;
+  const browserOut = 'speechSynthesis' in window
+    && getSetting('browserVoiceOutput') !== false;
   const serverIn = !!(voiceStatus && voiceStatus.stt_engine);
   const serverOut = !!(voiceStatus && voiceStatus.tts_engine);
   window.__sangamVoice = browserOut || serverOut;
@@ -202,8 +204,8 @@ export async function renderVoiceSettings(host) {
   const engineUrl = getSetting('voiceEngineBaseUrl') || '';
   host.innerHTML = `
     <ul class="voice-status-list">
-      <li><strong>Text-to-speech:</strong> ${escapeHtml(ttsEngine || 'unavailable')}</li>
-      <li><strong>Speech-to-text:</strong> ${escapeHtml(sttEngine || 'unavailable')}</li>
+      <li><strong>Speaking (read aloud):</strong> ${ttsEngine ? escapeHtml(ttsEngine) : 'no local engine — your browser voice is used when Browser read-aloud below is on'}</li>
+      <li><strong>Listening (dictation):</strong> ${sttEngine ? escapeHtml(sttEngine) : 'no local engine — browser voice typing is used when it is on below'}</li>
     </ul>
     <div class="memory-controls">${voicesHtml}</div>
     <div class="voice-settings-row">
@@ -221,7 +223,7 @@ export async function renderVoiceSettings(host) {
         <span class="switch-track"><span class="switch-thumb"></span></span>
       </label>
     </div>
-    <p class="settings-hint">Not available yet — Sangam is not always listening, and this switch cannot turn a wake word on. The “hey Sangam” detector is proven in the lab on sample audio (small on-device model, checked on this computer only, never recorded or sent), but it is not bundled, there is no always-on microphone capture outside a browser tab, and it has not been measured with your voice on your laptop. If it ever ships it will be off by default, with a mic-live indicator that cannot be hidden and one-tap mute. Until then use push-to-talk: hold the microphone button to talk, release to send.</p>
+    <p class="settings-hint">Not available yet — Sangam is not always listening, and this switch cannot turn a wake word on. The “hey Sangam” detector is proven in the lab on sample audio (small on-device model, checked on this computer only, never recorded or sent), but it is not bundled, there is no always-on microphone capture outside a browser tab, and it has not been measured with your voice on your laptop. If it ever ships it will be off by default, with a mic-live indicator that cannot be hidden and one-tap mute. Until then tap the microphone beside Send, speak, and tap it again — your words land in the message box, editable, and nothing sends until you press Send.</p>
     <p class="settings-hint">Voice conversation lives in the chat composer's More menu: speak, and Sangam answers aloud with captions, using the same tools as typed chat. Ctrl+Shift+Space dictates into the field you are in. The microphone is only on while you speak. Instant commands need no model: try “what needs me”, “note: buy milk”, “remind me to call home in 2 hours”, or “instant help”.</p>
     <h4 class="sp-section-subtitle">Voice in this browser</h4>
     <p class="settings-hint">Simple speak-and-listen using your browser — not a live voice conversation. The Browser voice typing and Browser read-aloud switches are just below this section.</p>
@@ -240,7 +242,7 @@ export async function renderVoiceSettings(host) {
       <button type="button" class="btn-secondary btn-sm" data-voice-engine-test>Test connection</button>
     </div>
     <p class="settings-hint" data-voice-engine-status role="status">Checking engine…</p>
-    ${!ttsEngine && !sttEngine ? '<p class="settings-hint">No voice engine installed. Install <code>kokoro</code> + <code>faster-whisper</code>, or point VOICE_OPENAI_BASE_URL at an OpenAI-compatible voice server, or run a local speech engine and set its URL above.</p>' : ''}`;
+    ${!ttsEngine && !sttEngine ? '<p class="settings-hint">No local voice engine is installed, so the browser lanes above do the speaking and listening. A local engine (kokoro for speaking, faster-whisper for listening) keeps voice fully on this computer; it is an extra install, not required to use voice.</p>' : ''}`;
 
   const statusEl = host.querySelector('[data-voice-engine-status]');
   // P3-9 race guard (found by the P3-9 probe): the Test button and the
@@ -337,7 +339,11 @@ export async function renderVoiceSettings(host) {
       return;
     }
     window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(new SpeechSynthesisUtterance('Hello from Sangam. This is your browser reading aloud.'));
+    const utter = new SpeechSynthesisUtterance('Hello from Sangam. This is your browser reading aloud.');
+    if (browserOut) browserOut.textContent = 'Speaking the test sentence with your browser voice…';
+    utter.onend = () => { if (browserOut) browserOut.textContent = 'Test sentence finished. If you heard nothing, check this device\'s volume and browser sound permission.'; };
+    utter.onerror = () => { if (browserOut) browserOut.textContent = 'Your browser could not speak the test sentence. Check this device\'s volume and browser sound permission.'; };
+    window.speechSynthesis.speak(utter);
   });
   host.querySelector('[data-voice-stt-test]')?.addEventListener('click', () => {
     const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -346,9 +352,18 @@ export async function renderVoiceSettings(host) {
       return;
     }
     const rec = new Rec();
-    if (browserOut) browserOut.textContent = 'Listening… speak now.';
+    if (browserOut) browserOut.textContent = 'Listening… speak now. It stops by itself after a pause.';
     rec.onresult = (e) => { if (browserOut) browserOut.textContent = `Heard: ${e.results[0][0].transcript}`; };
-    rec.onerror = (e) => { if (browserOut) browserOut.textContent = `Voice typing stopped: ${e.error}. Nothing was saved.`; };
+    rec.onerror = (e) => {
+      const plain = { 'not-allowed': 'microphone permission was refused', 'no-speech': 'no speech was heard', 'audio-capture': 'no microphone was found', network: 'the browser speech service could not be reached' }[e.error]
+        || 'voice typing stopped';
+      if (browserOut) browserOut.textContent = `Voice typing stopped — ${plain}. Nothing was saved.`;
+    };
+    rec.onend = () => {
+      if (browserOut && browserOut.textContent.startsWith('Listening')) {
+        browserOut.textContent = 'Voice typing stopped. Nothing was heard, so nothing was saved.';
+      }
+    };
     rec.start();
   });
   host.querySelector('[data-voice-autospeak]')?.addEventListener('change', (e) => {

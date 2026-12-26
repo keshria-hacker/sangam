@@ -42,6 +42,21 @@ function providerLabel(pid) {
   return Object.hasOwn(PROVIDER_KEY_LABELS, pid) ? PROVIDER_KEY_LABELS[pid] : pid;
 }
 
+// RL-B: where each provider gives out keys (same public pages the
+// setup wizard links to). Settings used to show ten key boxes with
+// no way to get a key; a beginner had to guess the address.
+const PROVIDER_KEY_LINKS = {
+  openai: 'https://platform.openai.com/api-keys',
+  anthropic: 'https://console.anthropic.com/settings/keys',
+  gemini: 'https://aistudio.google.com/app/apikey',
+  deepseek: 'https://platform.deepseek.com/api_keys',
+  groq: 'https://console.groq.com/keys',
+  mistral: 'https://console.mistral.ai/api-keys',
+  openrouter: 'https://openrouter.ai/keys',
+  together: 'https://api.together.xyz/settings/api-keys',
+  nvidia: 'https://build.nvidia.com/account/api-keys',
+};
+
 // RK-B: one plain sentence per key-test verdict (backend `reason`),
 // shared by refresh and auto-assign so neither invents its own shrug.
 function keyVerdictMessage(pid, data) {
@@ -61,7 +76,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-key" aria-hidden="true"></i> Provider API keys</h3>
-    <p class="settings-hint">* A key is needed for each cloud provider you want to use — one provider is enough to start. Ollama needs no key (free, on this computer, in Local models). Saving a key does not test it; Connection check proves it works. Azure OpenAI also needs its endpoint set on the server, so a key alone cannot connect it.</p>
+    <p class="settings-hint">Add a key only for a cloud provider you want to use — one provider is enough to start, and the rest can stay empty. Ollama needs no key (free, on this computer, in Local models). Saving a key does not test it; Connection check proves it works. Azure OpenAI also needs its endpoint set on the server, so a key alone cannot connect it.</p>
     <div class="sp-section-body" data-pk-list><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
   if (drafts.size) setWorkspaceDraftStatus(wrap, true);
@@ -93,9 +108,9 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
     // resolved and never masked — the viewer re-enters a key to use
     // the provider. Refresh is hidden: there is no key to refresh with.
     const legacy = Boolean(k.legacy);
-    const state = legacy ? 'Old key — type it again to use it *'
+    const state = legacy ? 'Old key — type it again to use it'
       : linked ? `${k.masked_key || 'Key saved'} · key saved`
-      : loadFailed ? 'Could not check — key needed *' : 'Needs a key *';
+      : loadFailed ? 'Could not check for a saved key' : 'No key yet (optional)';
     // P7-5: the key pool — every key with its honest state. A 429
     // benches one key (cooldown), a bad/exhausted key goes terminal
     // until re-enabled or replaced; siblings keep serving.
@@ -131,8 +146,9 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
         <span class="provider-dot" style="--dot-color:${color}"></span>
         <span class="provider-label">${escapeHtml(k.label || providerLabel(pid))}</span>
         <span class="provider-state ${linked ? '' : 'offline'}" style="font-family:var(--font-mono);">${escapeHtml(state)}</span>
-        <input type="password" autocomplete="off" class="provider-key-input" placeholder="${linked ? 'Paste a new key to replace it…' : 'Paste API key *'}"
-               data-provider="${escapeHtml(pid)}" ${linked ? '' : 'aria-required="true"'} aria-label="${escapeHtml(providerLabel(pid))} API key${linked ? '' : ' (needed to use ' + escapeHtml(providerLabel(pid)) + ')'}">
+        <input type="password" autocomplete="off" class="provider-key-input" placeholder="${linked ? 'Paste a new key to replace it…' : 'Paste API key (optional)'}"
+               data-provider="${escapeHtml(pid)}" aria-label="${escapeHtml(providerLabel(pid))} API key">
+        ${(!linked && PROVIDER_KEY_LINKS[pid]) ? `<a class="settings-hint" href="${PROVIDER_KEY_LINKS[pid]}" target="_blank" rel="noopener noreferrer">Get ${/^[aeiou]/i.test(providerLabel(pid)) ? 'an' : 'a'} ${escapeHtml(providerLabel(pid))} key</a>` : ''}
         <button class="btn-secondary btn-sm save-key-btn" title="${linked ? 'Replace primary key' : 'Save key'}" aria-label="${linked ? `Replace the main ${providerLabel(pid)} key` : `Save the ${providerLabel(pid)} key`}" data-provider="${escapeHtml(pid)}">${linked ? 'Replace' : 'Save'}</button>
         ${(linked && !legacy) ? `<button class="btn-secondary btn-sm add-key-btn" title="Keep this as an extra key — Sangam switches to it when the main key hits its limit" aria-label="Add key: an extra ${escapeHtml(providerLabel(pid))} key" data-provider="${escapeHtml(pid)}">Add key</button>` : ''}
         ${linked ? `<button class="icon-btn remove-key-btn" title="Remove key" aria-label="Remove the ${escapeHtml(providerLabel(pid))} key" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>` : ''}

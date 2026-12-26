@@ -311,7 +311,10 @@ def test_frontend_voice_session_wiring():
     assert "'password'" not in controller.split("dictateIntoFocused")[1][:600]
     # P51-B owner: mic always visible; tapping it is explicit
     # consent for browser voice typing when no local STT exists.
-    assert "__sangamServerStt === false" in controller
+    # RK-C widened the lane to unknown-after-wait (!== true);
+    # RL-B gates it on the Browser voice typing switch.
+    assert "__sangamServerStt !== true" in controller
+    assert "Browser voice typing is off" in controller
     assert "explicit consent" in controller and "'en-IN'" in controller
     assert "sangam:dictation-interim" in controller
     # Approval by voice: card button, endpoint, sensitive tap rule.

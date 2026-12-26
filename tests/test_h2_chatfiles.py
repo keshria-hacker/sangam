@@ -61,7 +61,10 @@ def test_auto_claims_images_only_when_a_connected_model_can_see():
         assert entry["capabilities"]["chat_image_input"] is False
     with_vision = text_only + [_candidate("prov::vision", image=True)]
     for entry in auto_model_entries(with_vision):
-        assert entry["capabilities"]["chat_image_input"] is True
+        # RL-B: thrifty routes only to free/local models, and the
+        # vision model here is neither — it must not claim images.
+        expected = entry["id"] != "auto/thrifty"
+        assert entry["capabilities"]["chat_image_input"] is expected
 
 
 def test_combo_and_alias_image_claims_follow_their_models():

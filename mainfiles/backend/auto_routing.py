@@ -177,12 +177,61 @@ def _image_capable(candidates: Any) -> bool:
     )
 
 
+_CLAIM_FLAGS = ("tools", "reasoning", "vision", "chat_image_input",
+                "documents", "citations", "structured_output")
+_EFFORT_ORDER = ("minimal", "low", "medium", "high", "extra_high",
+                 "max", "on", "off")
+
+
+def _claimed_capabilities(cap_sets: Any, *, every: bool = False) -> dict[str, Any]:
+    """Honest virtual-model claims from real candidate capabilities.
+
+    RL-B: Auto/combo/alias entries used to claim reasoning, tools,
+    documents, citations and structured output unconditionally, so
+    the picker promised abilities no connected model had (only the
+    H2 image claim followed the candidates). A claim now needs a
+    real model behind it: Auto routes per request, so any eligible
+    candidate may claim (``every=False``); a combo may land on any
+    step, so every step must claim (``every=True``). Unknown means
+    not claimed. Reasoning efforts are the union/intersection of
+    the real lists, never invented."""
+    sets = [caps if isinstance(caps, dict) else {} for caps in cap_sets or []]
+    if not sets:
+        claimed = {flag: False for flag in _CLAIM_FLAGS}
+        claimed["reasoning_efforts"] = []
+        return claimed
+    pick = all if every else any
+    claimed = {flag: pick(caps.get(flag) is True for caps in sets)
+               for flag in _CLAIM_FLAGS}
+    # Vision without image input is not a chat claim (H2).
+    claimed["vision"] = claimed["vision"] and claimed["chat_image_input"]
+    effort_sets = [
+        {e for e in (caps.get("reasoning_efforts") or [])
+         if isinstance(e, str)}
+        for caps in sets]
+    efforts = (set.intersection(*effort_sets) if every
+               else set.union(*effort_sets))
+    claimed["reasoning_efforts"] = (
+        [e for e in _EFFORT_ORDER if e in efforts]
+        if claimed["reasoning"] else [])
+    return claimed
+
+
 def auto_model_entries(
         candidates: Any = None) -> list[dict[str, Any]]:
     """Picker entries for the auto variants (provider ``auto``)."""
-    image = _image_capable(candidates)
-    return [
-        {
+    pool = list(candidates or [])
+    # Thrifty is fail-closed to local / known-zero-cost models, so
+    # its claims come from that subset only — a paid model's
+    # abilities must not decorate the free-only entry.
+    thrifty_pool = [
+        c for c in pool
+        if (_field(c, "provider_id") or _field(c, "provider"))
+        in LOCAL_PROVIDERS or candidate_cost_usd(c) == 0]
+    entries = []
+    for model_id, spec in AUTO_MODELS.items():
+        eligible = thrifty_pool if spec.get("fail_closed") else pool
+        entries.append({
             "id": model_id,
             "name": spec["label"],
             "provider_id": "auto",
@@ -191,15 +240,12 @@ def auto_model_entries(
             "context_window": None,
             "description": spec["blurb"],
             "capabilities": {
-                "streaming": True, "tools": True, "reasoning": True,
-                "reasoning_efforts": ["low", "medium", "high"],
-                "vision": image, "chat_image_input": image,
-                "documents": True, "citations": True,
-                "structured_output": True,
+                "streaming": True,
+                **_claimed_capabilities(
+                    [_capabilities(c) for c in eligible]),
             },
-        }
-        for model_id, spec in AUTO_MODELS.items()
-    ]
+        })
+    return entries
 
 
 # ---------------------------------------------------------------------------
@@ -931,34 +977,34 @@ def virtual_model_entries(
 ) -> list[dict[str, Any]]:
     """Picker entries for the user's combos and aliases.
 
-    Image input is claimed only when a model the combo/alias can
-    actually route to accepts chat images (see ``_image_capable``).
+    Every capability is claimed only when a model the combo/alias
+    can actually route to has it (RL-B; image input since H2).
     """
     by_id = {_field(c, "id"): c for c in candidates or []}
     combo_steps = {c["name"]: c.get("steps") or [] for c in combos}
+    auto_caps = {e["id"]: e["capabilities"]
+                 for e in auto_model_entries(candidates)}
 
-    def image_for(model_id: Any, seen: frozenset = frozenset()) -> bool:
+    def caps_for(model_id: Any, seen: frozenset = frozenset()) -> dict:
         if not isinstance(model_id, str) or model_id in seen:
-            return False
+            return {}
         seen = seen | {model_id}
         if model_id in AUTO_MODELS:
-            return _image_capable(candidates)
+            return auto_caps[model_id]
         if model_id.startswith(COMBO_PREFIX):
-            return any(image_for(step, seen)
-                       for step in combo_steps.get(
-                           model_id[len(COMBO_PREFIX):], []))
+            steps = combo_steps.get(model_id[len(COMBO_PREFIX):], [])
+            return _claimed_capabilities(
+                [caps_for(step, seen) for step in steps], every=True)
         if model_id in aliases:
-            return image_for(aliases[model_id], seen)
+            return caps_for(aliases[model_id], seen)
         candidate = by_id.get(model_id)
-        return bool(candidate is not None
-                    and _capabilities(candidate).get("chat_image_input"))
+        return _capabilities(candidate) if candidate is not None else {}
 
     entries: list[dict[str, Any]] = []
     for combo in combos:
         # A combo may land on any step (strategy order, fallbacks),
-        # so image input is claimed only when every step can take it.
+        # so a capability is claimed only when every step has it.
         steps = combo.get("steps") or []
-        image = bool(steps) and all(image_for(step) for step in steps)
         entries.append({
             "id": f"{COMBO_PREFIX}{combo['name']}",
             "name": f"Combo · {combo['name']}",
@@ -970,13 +1016,12 @@ def virtual_model_entries(
                 f"{combo.get('strategy') or 'priority'} over "
                 + " → ".join(combo["steps"])),
             "capabilities": {
-                "streaming": True, "tools": True, "reasoning": True,
-                "reasoning_efforts": ["low", "medium", "high"],
-                "vision": image, "chat_image_input": image,
+                "streaming": True,
+                **_claimed_capabilities(
+                    [caps_for(step) for step in steps], every=True),
             },
         })
     for alias, target in sorted(aliases.items()):
-        image = image_for(target)
         entries.append({
             "id": alias,
             "name": f"Alias · {alias}",
@@ -986,9 +1031,8 @@ def virtual_model_entries(
             "context_window": None,
             "description": f"{alias} → {target}",
             "capabilities": {
-                "streaming": True, "tools": True, "reasoning": True,
-                "reasoning_efforts": ["low", "medium", "high"],
-                "vision": image, "chat_image_input": image,
+                "streaming": True,
+                **_claimed_capabilities([caps_for(target)]),
             },
         })
     return entries

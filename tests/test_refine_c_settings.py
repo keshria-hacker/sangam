@@ -60,14 +60,17 @@ def test_catalogue_plain_first_details_deeper_and_selectable():
 def test_provider_keys_honest_and_one_place():
     assert "is ready to use" not in SECTIONS
     assert "key saved — not tested yet" in SECTIONS
-    assert "Could not check — key needed *" in SECTIONS
-    assert "Needs a key *" in SECTIONS
+    # RL-B: ten optional alternatives must not look mandatory.
+    assert "Could not check for a saved key" in SECTIONS
+    assert "No key yet (optional)" in SECTIONS
+    assert "Needs a key *" not in SECTIONS
     assert "No key needed — free models on this computer, when Ollama is running" in SECTIONS
     assert "Azure OpenAI also needs its endpoint" in SECTIONS
-    # Gateway fallback duplicate gone; mandatory * explained.
+    # Gateway fallback duplicate gone; one provider is enough and
+    # the rest can stay empty (RL-B), with a get-a-key link each.
     assert ".filter(([pid]) => pid !== 'gateway')" in SECTIONS
-    assert "* A key is needed for each cloud provider" in SECTIONS
-    assert 'aria-required="true"' in SECTIONS
+    assert "one provider is enough to start, and the rest can stay empty" in SECTIONS
+    assert "https://console.groq.com/keys" in SECTIONS
     # Gateway: both-needed honesty, presets are address fillers.
     assert "* Both are needed before the gateway can answer" in SECTIONS
     assert "Fill in address:" in SECTIONS

@@ -28,6 +28,28 @@
   errors). First-load unchanged (lazy join module only),
   within the 455,000 B gz budget. Windows/phone/owner
   retest remain the real proof.
+- Round L lane B model + voice honesty (2026-12-27, local
+  lane branch `roundl-b` only; no merge/push/ZIP): reproduced
+  in real Chromium desktop + 390px (fresh beginner, no model /
+  mock model, Ollama absent). Auto/combo/alias picker entries
+  no longer claim reasoning/tools/documents/citations/
+  structured output no connected model has (thrifty claims
+  only from free/local models). Serve & test and download
+  verdicts name the real fix (free Ollama install at
+  ollama.com/download, model not downloaded) instead of
+  "try again in a moment". Keys settings: ten providers no
+  longer look mandatory ("No key yet (optional)"), each with
+  a Get-a-key link; wizard names free starter keys.
+  Connection check shows the real version, actually checks
+  Ollama, drops never-checked rows, and doctor fixes point
+  at Models & providers › Keys in plain speaking/listening
+  words. Browser voice typing/read-aloud switches default
+  on and really gate their lanes (off explains plainly);
+  wake-word help no longer promises release-to-send —
+  dictation lands editable. A local model marked "does not
+  fit" asks before downloading. First-load unchanged at
+  453,382 / 455,000 B gz (growth offset in the generated
+  settings-core header; no pin edits).
 - Round K merge seam (2026-12-27, local only; no
   push/merge-to-main/ZIP): lanes A-E (each one commit
   off `b7da9b426`) merged serially `--no-ff` into

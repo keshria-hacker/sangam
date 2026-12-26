@@ -383,7 +383,7 @@ async function showFirstRunSetup() {
       const labelFor = (pid) => providerOptions.find((k) => k.provider_id === pid)?.label || pid;
       body.innerHTML = `
         <p class="settings-hint">* Paste one API key for the provider you choose. Sangam tests it before saving it — a key the provider rejects is never stored.</p>
-        <p class="settings-hint">An API key is the provider's password for your account: it is stored encrypted on this server, never sent anywhere except to that provider, and using it may incur charges on the provider's side.</p>
+        <p class="settings-hint">An API key is the provider's password for your account: it is stored encrypted on this server, never sent anywhere except to that provider, and using it may incur charges on the provider's side. Some providers (for example Gemini and Groq) offer a free starter key; others charge from the first use — check the price on the provider's page before adding a card.</p>
         <label>Provider * <select id="setupProvider" class="provider-key-input" aria-label="Provider (needed)">
           ${providerOptions.map((k) => `<option value="${escapeHtml(k.provider_id)}">${escapeHtml(k.label || k.provider_id)}</option>`).join('')}
         </select></label>
@@ -480,7 +480,7 @@ async function showFirstRunSetup() {
     } else if (path === 'ollama') {
       body.innerHTML = `
         <p class="settings-hint">If Ollama is running on this machine with a downloaded model, Sangam uses it — no key, no cloud.</p>
-        <p class="settings-hint">No terminal needed: in Sangam, Settings → Models for this computer downloads a model for you, and Connection check checks the connection.</p>
+        <p class="settings-hint">No terminal needed: in Sangam, Settings → Models for this computer downloads a model for you, and Connection check checks the connection. If Ollama is not installed yet, get it free from <a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">ollama.com/download</a> and open it once — Sangam then finds it by itself.</p>
         <div class="setup-step-actions">
           ${backButton()}
           <button type="button" class="btn-primary" id="setupOllama">Check Ollama</button>
@@ -520,10 +520,10 @@ async function showFirstRunSetup() {
           } else if (res.ok && reachable === null) {
             status.textContent = 'No local models found yet. Download one in Sangam (Settings → Models for this computer), then check again.';
           } else {
-            status.textContent = 'Ollama is not reachable on this machine. Start it in Sangam via Settings → Models for this computer, check the connection in Connection check, or start it with `ollama serve` and download a model — or use a cloud key instead.';
+            status.textContent = 'Ollama is not reachable on this machine. If it is not installed yet, get it free from ollama.com/download and open it once. If it is installed, open the Ollama app (or start it with `ollama serve`), then check again — or use a cloud key instead.';
           }
         } catch {
-          status.textContent = 'Ollama is not reachable on this machine. Start it in Sangam via Settings → Models for this computer, check the connection in Connection check, or start it with `ollama serve` and download a model — or use a cloud key instead.';
+          status.textContent = 'Ollama is not reachable on this machine. If it is not installed yet, get it free from ollama.com/download and open it once. If it is installed, open the Ollama app (or start it with `ollama serve`), then check again — or use a cloud key instead.';
         } finally {
           ollamaBtn.disabled = false;
           const back = body.querySelector('#setupBack');

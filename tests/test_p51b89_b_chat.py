@@ -22,7 +22,9 @@ def test_speak_in_main_row_whenever_browser_can_speak():
 
 def test_voice_capability_not_toggle_and_autospeak_still_gated():
     src = read("features/voice/voice.js")
-    assert "browserOut = !!getSetting('browserVoiceOutput') || 'speechSynthesis' in window" in src
+    # RL-B: the switch defaults on and really gates the lane.
+    assert "getSetting('browserVoiceOutput') !== false" in src
+    assert "getSetting('browserVoiceInput') !== false" in src
     # Auto-speak remains setting/session gated; only the explicit
     # Speak tap gained the browser fallback discoverability.
     assert "getSetting('voiceAutoSpeak')" in src

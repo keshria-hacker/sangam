@@ -73,7 +73,7 @@ function renderCookbookRows(recs) {
       <span class="fit-label ${r.fits ? 'fit-ok' : 'fit-no'}">${escapeHtml(r.fits_label)}</span>
       ${r.runnable === false ? '<span>Search-matching model (embeddings) — it cannot chat.</span>'
         : r.ollama_model
-          ? `<button class="btn-secondary btn-sm" type="button" data-fit-action data-cookbook-download="${escapeHtml(r.ollama_model)}" aria-label="Download ${escapeHtml(r.name)}">Download</button>
+          ? `<button class="btn-secondary btn-sm" type="button" data-fit-action data-cookbook-download="${escapeHtml(r.ollama_model)}" data-cookbook-fits="${r.fits ? '1' : ''}" data-cookbook-name="${escapeHtml(r.name)}" data-cookbook-est="${escapeHtml(String(r.est_memory_gb))}" aria-label="Download ${escapeHtml(r.name)}">Download</button>
              <button class="btn-secondary btn-sm" type="button" data-fit-action data-cookbook-serve="${escapeHtml(r.ollama_model)}" aria-label="Serve &amp; test: ${escapeHtml(r.name)}">Serve &amp; test</button>
              <button class="btn-secondary btn-sm" type="button" data-fit-action data-cookbook-serve-engine="lm-studio" aria-label="Serve ${escapeHtml(r.name)} with LM Studio">LM Studio</button>
              <button class="btn-secondary btn-sm" type="button" data-fit-action data-cookbook-serve-engine="vllm" aria-label="Serve ${escapeHtml(r.name)} with vLLM">vLLM</button>`
@@ -160,7 +160,7 @@ export function renderModelFitSection(container) {
       <div data-fit-recommend-out></div>
       <hr>
       <h3 class="sp-section-title"><i class="fa-solid fa-book-open" aria-hidden="true"></i> Recommended for this computer</h3>
-      <p class="settings-hint">Recommended local models for this machine, with fit status. Download installs the model into Ollama; Serve &amp; test proves the installed model answers. LM Studio / vLLM buttons prove those local servers answer with their loaded model. A server that is not running says so honestly instead of pretending to succeed.</p>
+      <p class="settings-hint">Recommended local models for this machine, with fit status. These run through Ollama, a free app on this computer — if it is not installed yet, get it from ollama.com/download and open it once. Download installs the model into Ollama; Serve &amp; test proves the installed model answers. LM Studio / vLLM buttons prove those local servers answer with their loaded model. A server that is not running says so honestly instead of pretending to succeed.</p>
       <p role="status" data-fit-cookbook-status></p>
       <div data-fit-cookbook-out></div>
       <button class="btn-secondary btn-sm" type="button" data-fit-cookbook-retry hidden>Retry recommendations</button>
@@ -388,6 +388,23 @@ export function renderModelFitSection(container) {
     const status = row.querySelector('[data-cookbook-status]');
     const dlBtn = row.querySelector('[data-cookbook-download]');
     if (dlBtn.getAttribute('aria-disabled') === 'true') return;
+    // RL-B: a model marked "does not fit" downloaded with one
+    // click and no warning — a beginner could pull tens of GB
+    // that can never run here. Confirm first, in plain words;
+    // downloading anyway stays possible (another machine, later
+    // upgrade), it just cannot happen by accident.
+    if (!dlBtn.dataset.cookbookFits) {
+      const approved = await showConfirmDialog({
+        title: `${dlBtn.dataset.cookbookName} does not fit this computer`,
+        message: `It needs about ${dlBtn.dataset.cookbookEst} GB of memory, more than this computer has for it, so it will not run here even after downloading. Download it anyway?`,
+        confirmLabel: 'Download anyway',
+        danger: false,
+      });
+      if (!approved) {
+        status.textContent = 'Download cancelled — pick a model marked "fits on this machine" to chat locally.';
+        return;
+      }
+    }
     dlBtn.setAttribute('aria-disabled', 'true');
     status.textContent = `Starting download for ${ollamaModel}…`;
     try {
@@ -395,7 +412,7 @@ export function renderModelFitSection(container) {
       if (!id) throw new Error('The server did not return a download identifier.');
       await pollCookbookDownload(row, ollamaModel, id);
     } catch (error) {
-      status.textContent = `Could not download ${ollamaModel}. ${error.message}`;
+      status.textContent = `Could not download ${ollamaModel}. ${typeof error.detail === 'string' ? error.detail : error.message}`;
     } finally {
       dlBtn.removeAttribute('aria-disabled');
     }
@@ -418,7 +435,7 @@ export function renderModelFitSection(container) {
       status.textContent = `${ollamaModel} is served: ${tok_per_s} tokens/s · first text ${ttft_s}s.`;
     } catch (error) {
       intentSettled(`cookbook-${ollamaModel}`, error);
-      status.textContent = `Could not serve ${ollamaModel}. ${error.message}`;
+      status.textContent = `Could not serve ${ollamaModel}. ${typeof error.detail === 'string' ? error.detail : error.message}`;
     } finally {
       serveBtn.removeAttribute('aria-disabled');
     }
@@ -522,7 +539,7 @@ export function renderModelFitSection(container) {
       benchmarkStatus.textContent = `${model_id} · First text ${ttft_s}s · ${tok_per_s} tokens/s · ${tokens} tokens (${token_source_note || token_source})`;
     } catch (error) {
       intentSettled('benchmark', error);
-      benchmarkStatus.textContent = `Could not benchmark the model. ${error.message}`;
+      benchmarkStatus.textContent = `Could not benchmark the model. ${typeof error.detail === 'string' ? error.detail : error.message}`;
     } finally {
       benchmarking = false;
       syncActions();
@@ -611,7 +628,7 @@ export function renderModelFitSection(container) {
       }
     } catch (error) {
       modelAction = null;
-      ollamaStatus.textContent = `Could not ${deleting ? 'delete' : 'download'} ${model}. ${error.message}`;
+      ollamaStatus.textContent = `Could not ${deleting ? 'delete' : 'download'} ${model}. ${typeof error.detail === 'string' ? error.detail : error.message}`;
     } finally {
       syncActions();
     }
