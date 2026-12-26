@@ -84,12 +84,32 @@ function saveProjectId(key, id) {
   try { if (key) localStorage.setItem(key, id); } catch { /* Browser storage may be unavailable. */ }
 }
 
+// RL-D: typed words survive a reload — the brief, refinement and
+// guide used to vanish when the page refreshed, unlike chat drafts.
+function readDesignDraft(key) {
+  try {
+    const draft = JSON.parse(localStorage.getItem(key) || 'null');
+    if (draft && typeof draft === 'object') return draft;
+  } catch { /* Browser storage may be unavailable. */ }
+  return {};
+}
+
+function saveDesignDraft(key, draft) {
+  try {
+    if (!key) return;
+    if (draft.brief || draft.refine || draft.guide) {
+      localStorage.setItem(key, JSON.stringify(draft));
+    } else localStorage.removeItem(key);
+  } catch { /* Browser storage may be unavailable. */ }
+}
+
 /**
  * Render the Design tab into a tab body.
  */
 export function renderDesignTab(bodyEl) {
   const account = getSettingsAccount();
   const cacheKey = account ? `${projectKey}:${account.cacheKey}` : null;
+  const draftKey = account ? `sangam:design-draft:${account.cacheKey}` : null;
   const savedProject = readProjectId(cacheKey);
   let projectId = savedProject || newProjectId();
   const lifetime = new AbortController();
@@ -232,6 +252,12 @@ export function renderDesignTab(bodyEl) {
   const guideStatus = bodyEl.querySelector('#dsGuideStatus');
   const guideFindings = bodyEl.querySelector('#dsGuideFindings');
   const guideExport = bodyEl.querySelector('#dsGuideExport');
+  const savedDraft = readDesignDraft(draftKey);
+  if (typeof savedDraft.brief === 'string') briefEl.value = savedDraft.brief;
+  if (typeof savedDraft.refine === 'string') refineEl.value = savedDraft.refine;
+  if (typeof savedDraft.guide === 'string') guideEl.value = savedDraft.guide;
+  const persistDraft = () => saveDesignDraft(draftKey,
+    { brief: briefEl.value, refine: refineEl.value, guide: guideEl.value });
   let savedGuideId = null;
   let savedGuideText = '';
   let guideBusy = false;
@@ -365,9 +391,11 @@ export function renderDesignTab(bodyEl) {
   let refreshTimer;
   const syncDraft = () => setWorkspaceDraftStatus(bodyEl,
     (Boolean(briefEl.value.trim()) && briefEl.value.trim() !== completedBrief) || Boolean(refineEl.value.trim()) || Boolean(guideEl.value.trim()));
+  syncDraft();
   let briefStaleShown = false;
   briefEl.addEventListener('input', () => {
     syncDraft();
+    persistDraft();
     // P46-UI39: editing the brief after a generate leaves the old
     // preview on screen unlabelled — name it as the earlier brief's.
     const hasPreview = frame.hasAttribute('srcdoc')
@@ -380,8 +408,8 @@ export function renderDesignTab(bodyEl) {
       showPreviewStatus('');
     }
   });
-  refineEl.addEventListener('input', syncDraft);
-  guideEl.addEventListener('input', syncDraft);
+  refineEl.addEventListener('input', () => { syncDraft(); persistDraft(); });
+  guideEl.addEventListener('input', () => { syncDraft(); persistDraft(); });
 
   function syncPreviewScroll() {
     if (previewViewport.clientWidth > 0 && previewViewport.scrollWidth > previewViewport.clientWidth) {
@@ -628,6 +656,7 @@ export function renderDesignTab(bodyEl) {
     downloadBtn.removeAttribute('aria-disabled');
     projectId = newProjectId();
     completedBrief = briefEl.value = refineEl.value = '';
+    persistDraft();
     syncDraft();
     clearLog(logEl);
     clearPreview();
