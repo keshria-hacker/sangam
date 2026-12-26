@@ -1,5 +1,19 @@
 # Sangam changelog
 
+- Refine lane A, chat box + Continue (2026-12-26, local lane
+  `refine-a-chat` from `development-one` `0af74eacc`; no push,
+  no merge, no ZIP): workspace (second/split chat tab) composer
+  gains its mic beside Send, dictating into its own box with
+  the send guard, recording state, placeholder and voice
+  shortcut following the visible composer; Continue drops
+  greeting/apology and colon-less preambles, CRLF and
+  whitespace-drifted restarted files, and bare reopened fences
+  to the missing remainder in the same reply (backend + JS
+  mirror); kept follow-up chips stay usable after insert/queue;
+  Thinking chevron only rotates, never pulses. First load
+  454,754 / 455,000 B gz. Owner laptop retest is the real
+  proof; not perfect.
+
 - Owner defect list merged (2026-12-26, local only; no push,
   no merge to main, no ZIP): lanes A/B/C from `5f7e3dcf9`
   merged --no-ff. All 14 screenshot defects addressed:
