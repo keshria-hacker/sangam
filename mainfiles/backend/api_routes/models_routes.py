@@ -206,9 +206,17 @@ async def _cached_catalog_entry(db, user_id: str, force: bool = False):
     if cached is not None:
         fetched_at, models, incomplete = cached
         age = time.monotonic() - fetched_at
-        if age < _CATALOG_FRESH_SECONDS and not incomplete:
+        # Refine E: Ollama is optional. When it is simply not running
+        # and no Ollama models are listed, "incomplete" is the normal
+        # state — revalidating on every call labelled the catalogue
+        # stale forever, so the picker permanently said "Showing the
+        # last loaded models while they refresh." Only an incomplete
+        # provider with something to recover forces revalidation.
+        revalidate = incomplete if any(
+            m.provider == "ollama" for m in models) else incomplete - {"ollama"}
+        if age < _CATALOG_FRESH_SECONDS and not revalidate:
             return key, fetched_at, models, set(incomplete), False
-        if incomplete and age < _CATALOG_FRESH_SECONDS + _CATALOG_STALE_SECONDS:
+        if revalidate and age < _CATALOG_FRESH_SECONDS + _CATALOG_STALE_SECONDS:
             # A partial catalogue revalidates at once (labelled
             # stale) instead of sitting "fresh" while a provider
             # recovers or a key gets rejected.

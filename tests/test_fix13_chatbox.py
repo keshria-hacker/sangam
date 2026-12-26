@@ -40,7 +40,7 @@ def test_send_alone_and_model_name_capped():
 
 def test_menus_single_column_and_never_clip():
     # Model menu clipped off the top at 1024x480 (y=-25).
-    assert ".model-dropdown{max-height:min(440px," \
+    assert ".model-dropdown{max-height:min(500px," \
         "calc(100dvh - 120px));" in SECTION
     # More was a ragged two-column grid on desktop; phones keep two
     # columns (fix4 pin in test_fix4_chat_voice).

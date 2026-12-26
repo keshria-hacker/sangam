@@ -1,5 +1,21 @@
 # Sangam changelog
 
+- Refine lane E, chat journeys polish (2026-12-26, local
+  lane `refine-e-journeys` from `development-one`
+  `2c1760ea1`; no push, no merge, no ZIP): welcome Tab
+  cycle no longer lands on the hidden language select or
+  escapes the overlay on Shift+Tab; model picker footer
+  (Connect a provider) stays inside the menu on desktop
+  and in short windows (menu holds its height, list
+  flexes); a catalogue that is only missing Ollama is no
+  longer labelled stale forever, and a genuinely stale
+  catalogue rechecks quietly until fresh, so "Showing the
+  last loaded models while they refresh" clears itself;
+  Settings category hover no longer sticks on phones
+  beside the active row; a reopened reply's bare "2.2s"
+  now explains itself on hover. First load 454,772 /
+  455,000 B gz (exact pins re-pinned). Chromium journeys
+  desktop + 390px, mock model; owner retest still owed.
 - Refine lane A, chat box + Continue (2026-12-26, local lane
   `refine-a-chat` from `development-one` `0af74eacc`; no push,
   no merge, no ZIP): workspace (second/split chat tab) composer
