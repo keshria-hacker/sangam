@@ -1,5 +1,49 @@
 # Sangam changelog
 
+- Round M lane A chat journeys (2026-12-27, local lane
+  branch `roundm-a` only; no merge/push/ZIP): deep chat
+  journeys in real Chromium desktop + 390px (code
+  copy/run/more-actions, Analyze, suggestion chips,
+  Thinking expand/collapse, attachments
+  upload/preview/remove, Continue, plain errors, honest
+  labels) reproduced six genuine defects. c++/c#/f# code
+  blocks were labelled just "code" and downloaded as
+  `code.txt` (language pattern excluded `+`/`#`); common
+  languages (html, java, rust, go, ruby, php, markdown,
+  jsx/tsx) also downloaded `.txt` — labels and extensions
+  are real now (`code.cpp` verified). A fast reply settled
+  as "Thought for 0.0s"; it says "under a second". An
+  unreadable attachment said only "Unsupported file type —
+  1 file was skipped"; it names the file and what Sangam
+  can read. A picture sent to a text-only model said
+  "Choose a model that accepts Chat images"; it now says
+  the model cannot look at pictures, names the file, and
+  gives the next step (all four sites). "analyze 42" /
+  "analyze jan 100" fell through to a model or a no-model
+  dead end; one stated number now earns plain instant
+  guidance ("give at least two numbers", example shown),
+  while document references ("analyze chapter 5") and
+  prose look-alikes still fall through, and
+  median/mode/range of one number answer instantly. The
+  Thinking step "Read 1 attached/source file" is plain
+  file words now, and the "Summarize a document" card
+  says "Attach the document first" instead of leaving a
+  prompt about an attached document with nothing attached.
+  Verified working unchanged: code Copy/Run/More/Edit,
+  Run plain errors, chips + draft protection, Thinking
+  real steps, attachment preview/remove/re-add and
+  send-while-uploading queue, Continue (incomplete code
+  and length-truncated), plain stream error with draft
+  kept + Retry. Proof: new `tests/test_roundm_a_chat.py`
+  8 passed isolated; affected Analyze/stats suites 79
+  passed + 1 stale pin updated to the new guidance
+  (re-run green); first-load re-pinned 453,832/455,000 B
+  gz (1,168 B headroom, budget unchanged); Chromium
+  re-verified desktop + 390px, no overflow/page errors.
+  Residuals: sent-attachment buttons still do not name
+  the file ("Open attached file 1/2" after reload);
+  Analyze of an attached CSV still needs a model.
+  Windows/phone/owner retest remain the real proof.
 - Round L lane A chat journeys (2026-12-27, local lane
   branch `roundl-a` only; no merge/push/ZIP): deep chat
   journeys in real Chromium desktop + 390px (long reply,

@@ -1164,9 +1164,12 @@ export function enhanceCodeBlocks(container) {
       numbers.setAttribute('aria-pressed', 'false');
       numbers.hidden = lineCount < 2;
       block.style.setProperty('--code-gutter', `${String(lineCount).length + 2}ch`);
-      const language = block.className.match(/(?:^|\s)language-([a-zA-Z0-9-]+)(?:\s|$)/)?.[1]?.toLowerCase();
+      const language = block.className.match(/(?:^|\s)language-([a-zA-Z0-9+#.-]+)(?:\s|$)/)?.[1]?.toLowerCase();
       const extension = ({ javascript: 'js', python: 'py', typescript: 'ts', bash: 'sh',
-        js: 'js', ts: 'ts', py: 'py', sh: 'sh', json: 'json', css: 'css', sql: 'sql', yaml: 'yaml' })[language] || 'txt';
+        js: 'js', ts: 'ts', py: 'py', sh: 'sh', json: 'json', css: 'css', sql: 'sql', yaml: 'yaml',
+        'c++': 'cpp', cpp: 'cpp', c: 'c', 'c#': 'cs', csharp: 'cs', 'f#': 'fs', html: 'html',
+        jsx: 'jsx', tsx: 'tsx', java: 'java', kotlin: 'kt', swift: 'swift', rust: 'rs', go: 'go',
+        ruby: 'rb', php: 'php', markdown: 'md', md: 'md', toml: 'toml', xml: 'xml' })[language] || 'txt';
       moreMenu.append(wrap, numbers, expand, makeButton('Download code', () => { void import('./downloads.js').then(({ downloadText }) => downloadText(source, `code.${extension}`)); }));
       controls.append(moreWrap);
       // Measure once laid out (the node may not be inserted yet).
