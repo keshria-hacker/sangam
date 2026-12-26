@@ -325,6 +325,15 @@ async function renderCodeAgentView(bodyEl) {
   });
   bodyEl.querySelector('#caHumanRun').addEventListener('click', async () => {
     if (humanBusy) return;
+    // G4: the grey example in the empty box is only a hint, not
+    // code — running it created an empty file and said "Finished
+    // (exit code 0) (no output)", which reads as success.
+    if (!humanCode.value.trim()) {
+      humanStatus.textContent = 'Write some code first — the grey '
+        + 'example is only a hint. Then press Run file.';
+      humanCode.focus();
+      return;
+    }
     setHumanBusy(true);
     try {
       await humanSave();
@@ -336,8 +345,16 @@ async function renderCodeAgentView(bodyEl) {
         || '(no output)';
       humanStatus.textContent = run.timed_out
         ? 'Stopped — the program ran too long.'
-        : `Finished (exit code ${run.returncode})${run.truncated ? ' — output shortened' : ''}.`;
-    } catch (err) { humanStatus.textContent = `Could not run: ${err.message}`; }
+        : run.returncode === 0
+          ? `Finished — no errors${run.truncated ? ' (output shortened)' : ''}.`
+          : `Your code hit an error — the details are below (exit code ${run.returncode})${run.truncated ? ', output shortened' : ''}.`;
+    } catch (err) {
+      // G4: the previous run's output stayed on screen under a
+      // "Could not run" status, reading as this run's result.
+      humanOut.textContent = '';
+      humanOut.classList.add('hidden');
+      humanStatus.textContent = `Could not run: ${err.message}`;
+    }
     finally { setHumanBusy(false); }
   });
   // SG-0088 (D-WS2-2): unified file tree — the caller's uploads +
@@ -488,7 +505,11 @@ async function renderCodeAgentView(bodyEl) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       if (data.refused || !data.model_id) {
-        estimateOut.textContent = `No provider fits: ${data.reason || 'selection refused'}.`;
+        // G4: "No provider fits: No usable candidates were
+        // supplied.." told a beginner nothing. Name the fix.
+        estimateOut.textContent = /cost cap/i.test(data.reason || '')
+          ? 'Every connected model would cost more than your per-run cap, so there is no estimate. Raise the cap in Settings, or connect a cheaper or local model.'
+          : 'No model is connected yet, so there is no cost to estimate. Connect a model (or a free local one) in Settings, then try again.';
         return;
       }
       const cost = typeof data.estimated_cost_usd === 'number'

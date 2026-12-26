@@ -1,5 +1,29 @@
 # Sangam changelog
 
+- Lane G4 automation builder + code/design/media journeys
+  (2026-12-26, branch `lane/g4-auto-create` off `dde940aec`,
+  local only; no merge, no push, no ZIP): real-browser
+  desktop + 390px journeys (no model + mock model) verified
+  automation create/edit/enable/run honesty (off by default,
+  run-while-off refused plainly, agent no-model failure
+  recorded, briefing delivers with no AI), workflow AI draft
+  never auto-activates (draft shown first, open saves
+  disabled; mock draft failure honest, nothing saved),
+  poster PNG/JPG/SVG export, and media no-engine refusals.
+  Fixed: image Make-bigger local resize was unreachable
+  without an image engine; Describe/Generate missing-model
+  refusals were 503 whose plain next step the UI masks as
+  "try again in a moment" (now plain 422); design preview
+  empty-state words stayed above the finished preview and
+  example clicks filled the brief silently; code Run on the
+  empty editor created an empty file and claimed success,
+  run errors now say plainly the code hit an error, stale
+  output no longer survives "Could not run", and the cost
+  estimate no longer says "No provider fits: No usable
+  candidates were supplied.."; automation/media cards show
+  plain labels instead of raw codes, "1 run" not "1 runs",
+  and media failure messages are no longer truncated
+  mid-sentence. First-load unchanged 454,782 / 455,000 B gz.
 - Fix-everything lanes A–F merged (2026-12-26, local only;
   no push, no merge to main, no ZIP): lanes A
   `lane/chat-welcome` `283d318ba`, B `lane/shell`
