@@ -835,6 +835,7 @@ INTERNAL_SETTINGS_KEYS = frozenset({
     "teaching_profile",   # learn/teaching_profile
     "telling",            # P47-TELLING proactive telling prefs (backend.telling)
     "night",              # P48-NIGHT night queue caps (backend.night)
+    "scheduled_runs",     # Round L owner switch (backend.scheduled_runs)
 })
 
 

@@ -184,10 +184,10 @@ class _IdempotentIn(BaseModel):
         return _clean_idempotency_key(value)
 
 
-def _scheduler_enabled() -> bool:
-    import os
+async def _scheduler_enabled(db) -> bool:
+    from ..scheduled_runs import enabled
 
-    return os.environ.get("SANGAM_WORKFLOW_SCHEDULER") == "1"
+    return await enabled(db)
 
 
 def _expanded_or_422(definition: dict) -> dict:
@@ -239,11 +239,10 @@ def _require_enabled(wf: Workflow) -> None:
                    "any send steps to confirm — then run it.")
 
 
-def _wf_out(wf: Workflow) -> dict:
+def _wf_out(wf: Workflow, scheduler: bool = False) -> dict:
     # D-STAB6-3: a corrupt definition degrades to {} — the workflow
     # stays listed/readable; executing it fails honestly via
     # WorkflowError in run_workflow_row.
-    scheduler = _scheduler_enabled()
     definition = loads_or(wf.definition_json, {})
     try:
         timezone = workflow_timezone(definition)
@@ -561,7 +560,7 @@ async def instantiate_template(template_id: str, payload: TemplateIn,
         db.add(wf)
         await db.commit()
         await db.refresh(wf)
-        return _wf_out(wf)
+        return _wf_out(wf, await _scheduler_enabled(db))
 
     return await run_create_once(
         user.id, scope="workflow-template", label="template workflow",
@@ -993,7 +992,7 @@ async def create_workflow(payload: WorkflowCreateIn, request: Request,
         db.add(wf)
         await db.commit()
         await db.refresh(wf)
-        out = _wf_out(wf)
+        out = _wf_out(wf, await _scheduler_enabled(db))
         if not via_pat:
             shown_once["webhook_token"] = raw_token
             shown_once["webhook_secret"] = raw_secret
@@ -1032,7 +1031,7 @@ async def list_workflows(db: AsyncSession = Depends(get_db), user=Depends(get_cu
         .where(Workflow.user_id == user.id)
         .order_by(desc(Workflow.created_at))
     )).all()
-    scheduler = _scheduler_enabled()
+    scheduler = await _scheduler_enabled(db)
     return {"workflows": [{
         "id": row.id, "name": row.name,
         "version": row.version, "trigger": row.trigger,
@@ -1052,7 +1051,7 @@ async def list_workflows(db: AsyncSession = Depends(get_db), user=Depends(get_cu
 async def get_workflow(workflow_id: str, db: AsyncSession = Depends(get_db),
                        user=Depends(get_current_user)):
     wf = await _get_owned_workflow(db, user, workflow_id)
-    return _wf_out(wf)
+    return _wf_out(wf, await _scheduler_enabled(db))
 
 
 class EffectPreviewIn(BaseModel):
@@ -1173,7 +1172,7 @@ async def update_workflow(workflow_id: str, payload: WorkflowIn, request: Reques
                    "reload it and save again.")
     await db.commit()
     await db.refresh(wf)
-    return _wf_out(wf)
+    return _wf_out(wf, await _scheduler_enabled(db))
 
 
 @router.delete("/workflows/{workflow_id}")
@@ -2109,7 +2108,7 @@ async def restore_workflow_version(workflow_id: str, version_id: str,
     wf.updated_at = datetime.now(UTC)
     await db.commit()
     await db.refresh(wf)
-    return _wf_out(wf)
+    return _wf_out(wf, await _scheduler_enabled(db))
 
 
 @router.get("/workflows/{workflow_id}/bundle")
@@ -2148,7 +2147,7 @@ async def import_workflow_bundle(payload: BundleImportIn,
         db.add(wf)
         await db.commit()
         await db.refresh(wf)
-        return _wf_out(wf)
+        return _wf_out(wf, await _scheduler_enabled(db))
 
     return await run_create_once(
         user.id, scope="workflow-bundle-import", label="imported workflow",

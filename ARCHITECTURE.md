@@ -1564,6 +1564,8 @@ reference, so it cannot drift from this document.
 | POST | `/api/spec/to-task` | Yes | Convert spec to task |
 | POST | `/api/quality/preview` | Yes | Preview quality cleanup diff |
 | GET | `/api/automations` | Yes | List automations (Phase 5) |
+| GET | `/api/scheduled-runs` | Yes | Plain scheduled-runs state: on/off, whether the owner switched it on in the UI or it came from the launch environment, and how to turn it on (Round L) |
+| PUT | `/api/scheduled-runs` | Yes | Owner switch for scheduled runs (session-only; a PAT or paired phone cannot flip it). The switch alone runs nothing — each automation/workflow/trigger must still be switched on itself, and send/spend/publish/delete still ask (Round L) |
 | POST | `/api/automations` | Yes | Create automation |
 | GET | `/api/automations/{id}` | Yes | Get automation |
 | PUT | `/api/automations/{id}` | Yes | Update automation |

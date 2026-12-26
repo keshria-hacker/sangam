@@ -50,6 +50,34 @@
   fit" asks before downloading. First-load unchanged at
   453,382 / 455,000 B gz (growth offset in the generated
   settings-core header; no pin edits).
+- Round L lane C projects/automation/life/email (2026-12-27,
+  local lane branch `roundl-c` only; no merge/push/ZIP):
+  deep customer journeys in real Chromium (desktop + 390px)
+  over projects, automation builder canvas, calendar/life
+  and email compose were honest; the one genuine defect was
+  the scheduler-off residual — a switched-on automation said
+  "scheduled runs are off in this Sangam, so it will not run
+  by itself" with no way in the UI to turn them on (only a
+  launch environment variable). Now the Automations page
+  shows a plain Scheduled runs card with a Turn on/off
+  button (`GET/PUT /api/scheduled-runs`, backend-owned
+  settings-blob switch, env opt-in still honoured and named
+  as the source); scheduler truth on automations, triggers,
+  workflows and night work follows env OR the switch, and
+  both scheduler loops check it each tick so no restart is
+  needed. Safety floors unchanged: the switch alone runs
+  nothing (items still born off, each switched on itself),
+  send/spend/publish/delete still ask (never Always), a PAT
+  or paired phone cannot flip it, the agent cannot set it,
+  and restore quarantine switches it back off. Workflows
+  and Night screens now say where to turn it on in plain
+  words. Proof: reproduced before, verified after in
+  Chromium desktop + 390px (card, turn on, banner/badge
+  clear, next run shown, turn off restores the honest
+  banner; no overflow); lane + affected tests 48 passed
+  isolated; first-load unchanged 453,382 / 455,000 B gz.
+  Windows/phone/owner retest remain the real proof.
+
 - Round K merge seam (2026-12-27, local only; no
   push/merge-to-main/ZIP): lanes A-E (each one commit
   off `b7da9b426`) merged serially `--no-ff` into

@@ -529,6 +529,8 @@ _PAIRED_REFUSALS = (
      "reset spending budgets"),
     (_MUT, re.compile(r"^/(night|telling)/settings$"),
      "change overnight or telling settings"),
+    (_MUT, re.compile(r"^/scheduled-runs$"),
+     "turn scheduled runs on or off"),
     (_MUT, re.compile(r"^/gateway/(config|sync)$"),
      "change gateway settings"),
     # Publishing / sharing beyond the account.

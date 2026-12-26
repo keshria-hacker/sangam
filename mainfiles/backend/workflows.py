@@ -5770,21 +5770,24 @@ async def run_due_workflows_once(db: Any,
 
 
 async def start_workflow_scheduler(app=None) -> None:
-    """Opt-in scheduler loop (SANGAM_WORKFLOW_SCHEDULER=1).
+    """Scheduled workflow loop (Round L owner switch).
 
-    Every 30s, runs enabled workflows whose trigger is not manual and
-    whose next_run has passed, then recomputes next_run. Kept out of
-    the default path so tests and smoke runs never get surprise runs.
+    Every 30s, if scheduled runs are on (the owner's in-app
+    switch or the operator env opt-in), runs enabled workflows
+    whose trigger is not manual and whose next_run has passed.
+    Off by default; the loop itself only wakes to check the
+    switch, so turning it on in the UI needs no restart and a
+    stock Sangam never gets surprise runs.
     """
-    if os.environ.get("SANGAM_WORKFLOW_SCHEDULER") != "1":
-        return
     while True:
         await asyncio.sleep(30)
         try:
             from .database import AsyncSessionLocal
+            from .scheduled_runs import enabled
 
             async with AsyncSessionLocal() as db:
-                await run_due_workflows_once(db)
+                if await enabled(db):
+                    await run_due_workflows_once(db)
         except Exception:
             pass
 

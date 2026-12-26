@@ -379,7 +379,7 @@ async def night_queue(payload: _NightQueueIn,
     """Queue one task for tonight. Agent tasks need an explicit
     budget cap; deterministic kinds (briefing/backup/chat) spend
     nothing. Nothing runs until its time, inside the caps."""
-    from ..night import item_out, queue_item, scheduler_enabled
+    from ..night import item_out, queue_item, scheduler_enabled_async
 
     try:
         item, created = await queue_item(
@@ -390,25 +390,26 @@ async def night_queue(payload: _NightQueueIn,
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     await db.commit()
+    sched = await scheduler_enabled_async(db)
     return {"ok": True, "created": created, "item": item_out(item),
-            "scheduler_enabled": scheduler_enabled(),
+            "scheduler_enabled": sched,
             "note": ("Queued for tonight inside your caps."
-                     if scheduler_enabled() else
-                     "Queued. The background scheduler is off "
-                     "(SANGAM_RUN_TRIGGERS is not 1), so it runs when "
-                     "you press run-due while Sangam is open.")}
+                     if sched else
+                     "Queued. Scheduled runs are off, so it runs "
+                     "when you press run-due while Sangam is open — "
+                     "or turn scheduled runs on in Automations.")}
 
 
 @router.get("/night/queue")
 async def night_queue_list(night_date: str = "", limit: int = 50,
                            db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
-    from ..night import item_out, list_items, scheduler_enabled
+    from ..night import item_out, list_items, scheduler_enabled_async
 
     items = await list_items(db, user_id=user.id, night_date=night_date,
                              limit=limit)
     return {"items": [item_out(i) for i in items],
-            "scheduler_enabled": scheduler_enabled()}
+            "scheduler_enabled": await scheduler_enabled_async(db)}
 
 
 @router.post("/night/queue/{item_id}/cancel")
@@ -475,10 +476,10 @@ async def night_report(night_date: str = "",
 @router.get("/night/settings")
 async def night_settings(db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
-    from ..night import load_prefs, scheduler_enabled
+    from ..night import load_prefs, scheduler_enabled_async
 
     prefs, _blob = await load_prefs(db, user.id)
-    return {"settings": prefs, "scheduler_enabled": scheduler_enabled()}
+    return {"settings": prefs, "scheduler_enabled": await scheduler_enabled_async(db)}
 
 
 @router.put("/night/settings")
@@ -504,10 +505,10 @@ async def night_suggestions(lookback_days: int = 21, limit: int = 6,
     tasks/goals/notes/chat marker lines. Read-only — nothing is
     queued or spent until he confirms one via POST /night/queue
     with an explicit budget cap he typed."""
-    from ..night import scheduler_enabled
+    from ..night import scheduler_enabled_async
     from ..night_mining import mine_suggestions
 
     result = await mine_suggestions(
         db, user_id=user.id, lookback_days=lookback_days, limit=limit)
     return {"ok": True, **result,
-            "scheduler_enabled": scheduler_enabled()}
+            "scheduler_enabled": await scheduler_enabled_async(db)}

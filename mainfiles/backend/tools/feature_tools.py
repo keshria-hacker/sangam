@@ -757,7 +757,7 @@ async def queue_for_night_handler(title: str, task: str = "",
         return {"error": _OWNER_ERROR}
     if not all(isinstance(v, str) for v in (title, task, kind, model)):
         return {"error": "title, task, kind and model must be text"}
-    from ..night import item_out, queue_item, scheduler_enabled
+    from ..night import item_out, queue_item, scheduler_enabled_async
 
     async with AsyncSessionLocal() as db:
         try:
@@ -769,6 +769,7 @@ async def queue_for_night_handler(title: str, task: str = "",
             return {"error": str(exc)}
         await db.commit()
         out = item_out(item)
+        sched = await scheduler_enabled_async(db)
     if not created:
         # FIX5-JARVIS: a deduped existing item was reported as
         # freshly queued whatever its status (even cancelled).
@@ -786,9 +787,10 @@ async def queue_for_night_handler(title: str, task: str = "",
                      f"Queued for the night of {out['night_date']} "
                      "(no model call, no spend). Sangam will tell "
                      "you the result in the morning report.")
-            + ("" if scheduler_enabled() else
-               " The background scheduler is off, so it runs when "
-               "run-due is pressed while Sangam is open.")}
+            + ("" if sched else
+               " Scheduled runs are off, so it runs when run-due "
+               "is pressed while Sangam is open — or turn "
+               "scheduled runs on in Automations.")}
 
 
 queue_for_night_tool = ToolDefinition(
@@ -891,12 +893,13 @@ async def list_night_queue_handler(night_date: str = "",
         return {"error": "status must be one of "
                          f"{', '.join(_NIGHT_STATUSES)}, or empty "
                          "for all. Nothing was changed."}
-    from ..night import item_out, list_items, scheduler_enabled
+    from ..night import item_out, list_items, scheduler_enabled_async
 
     async with AsyncSessionLocal() as db:
         items = await list_items(
             db, user_id=owner_id, night_date=night_date.strip(),
             limit=_cap(limit, 50, 200), status=wanted)
+        sched = await scheduler_enabled_async(db)
     out = [_night_item_brief(item_out(item)) for item in items]
     queued = [i for i in out if i["status"] == "queued"]
     summary = (
@@ -908,7 +911,7 @@ async def list_night_queue_handler(night_date: str = "",
         + (f" for {night_date.strip()}." if night_date.strip() else "."))
     return {"ok": True, "items": out, "count": len(out),
             "queued_count": len(queued), "summary": summary,
-            "scheduler_enabled": scheduler_enabled(),
+            "scheduler_enabled": sched,
             "visible_action": {"kind": "open_surface",
                                "surface_id": "work.night",
                                "title": "Night work",

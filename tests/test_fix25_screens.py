@@ -104,4 +104,7 @@ def test_muted_preview_uses_text_role_not_disabled():
 
 def test_night_scheduler_plain_words():
     assert "SANGAM_RUN_TRIGGERS is not 1" not in NIGHT
-    assert "nothing runs by itself in the background" in NIGHT
+    # Round L: off is no longer a dead end — the screen says how
+    # to turn scheduled runs on, in plain words.
+    assert "Scheduled runs are off" in NIGHT
+    assert "top of the Automations page" in NIGHT
