@@ -434,7 +434,19 @@ def test_run_workflow_outcome_and_exactly_once(tmp_path, monkeypatch):
     # SB-02: disabled means disabled — switch it on to run it.
     from backend.tools.feature_tools import set_workflow_enabled_handler
 
-    _run_as(owner, set_workflow_enabled_handler(wf_id, True))
+    # Lane C: a model step is a spend effect, so the agent cannot
+    # arm it (an agent approval is not the owner's exact-effect
+    # acknowledgement); the owner arms it in the UI with the ack.
+    refused = _run_as(owner, set_workflow_enabled_handler(wf_id, True))
+    assert "error" in refused, refused
+    preview = client.get(f"/api/workflows/{wf_id}/effect-preview",
+                         headers=headers).json()
+    armed = client.put(f"/api/workflows/{wf_id}", headers=headers,
+                       json={"name": "Spendy", "definition": spend_defn,
+                             "trigger": "manual", "enabled": True,
+                             "effect_ack_hash":
+                                 preview["effect_ack_hash"]})
+    assert armed.status_code == 200, armed.text
 
     out = _run_as(owner, run_workflow_handler(
         workflow_id=wf_id, input={"name": "Abhi"},
@@ -473,7 +485,19 @@ def test_run_budget_refusal_spends_nothing(tmp_path, monkeypatch):
     wf_id = created["workflow"]["id"]
     from backend.tools.feature_tools import set_workflow_enabled_handler
 
-    _run_as(owner, set_workflow_enabled_handler(wf_id, True))
+    # Lane C: a model step is a spend effect, so the agent cannot
+    # arm it (an agent approval is not the owner's exact-effect
+    # acknowledgement); the owner arms it in the UI with the ack.
+    refused = _run_as(owner, set_workflow_enabled_handler(wf_id, True))
+    assert "error" in refused, refused
+    preview = client.get(f"/api/workflows/{wf_id}/effect-preview",
+                         headers=headers).json()
+    armed = client.put(f"/api/workflows/{wf_id}", headers=headers,
+                       json={"name": "Spendy", "definition": spend_defn,
+                             "trigger": "manual", "enabled": True,
+                             "effect_ack_hash":
+                                 preview["effect_ack_hash"]})
+    assert armed.status_code == 200, armed.text
 
     async def refuse(*args, **kwargs):
         return SimpleNamespace(

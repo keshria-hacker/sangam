@@ -1012,6 +1012,22 @@ def _merge_redacted(snapshot: Any, current: Any) -> Any:
     return snapshot
 
 
+def _definition_send_effects(definition: Any) -> list:
+    """Send effects with subgraphs expanded (lane C): a send step
+    nested in a subgraph must quarantine a restore exactly like a
+    top-level one; an unexpandable definition fails closed."""
+    from .effect_kernel import workflow_send_effects
+    from .workflows import WorkflowError, _expanded
+
+    if not isinstance(definition, dict):
+        return workflow_send_effects(definition)
+    try:
+        return workflow_send_effects(_expanded(definition))
+    except WorkflowError:
+        return [{"node": "<unreadable>", "kind": "send",
+                 "detail": "workflow definition could not be read"}]
+
+
 async def _restore_workflow(db: AsyncSession, user_id: str,
                             payload: dict[str, Any]) -> str:
     from .automations import parse_schedule
@@ -1071,12 +1087,12 @@ async def _restore_workflow(db: AsyncSession, user_id: str,
         # steps without the effect acknowledgement the enable
         # toggle requires (the definition may have changed while
         # it was off). It comes back off, plainly.
-        from .effect_kernel import workflow_send_effects
         try:
             _definition = json.loads(wf.definition_json or "{}")
         except (ValueError, RecursionError):
             _definition = {}
-        if bool(snap.get("enabled")) and workflow_send_effects(_definition):
+        if bool(snap.get("enabled")) and \
+                _definition_send_effects(_definition):
             wf.enabled = False
             wf.next_run = None
             wf.updated_at = _now()
@@ -1152,15 +1168,15 @@ async def _restore_workflow(db: AsyncSession, user_id: str,
     wf.version = int(wf.version or 1) + 1
     # SAFE-0 restore quarantine: a restored definition with send
     # steps never stays armed on the old acknowledgement.
-    from .effect_kernel import workflow_send_effects
     try:
         _restored_def = json.loads(previous_definition or "{}")
     except (ValueError, RecursionError):
         _restored_def = {}
     _quarantined = bool(wf.enabled
-                        and workflow_send_effects(_restored_def))
+                        and _definition_send_effects(_restored_def))
     if _quarantined:
         wf.enabled = False
+        wf.effect_ack_hash = None
     # FIX4-JARVIS: a manual/event trigger has no next run — keeping
     # the stale scheduled instant could fire it on the old schedule.
     wf.next_run = (parse_schedule(wf.trigger)
