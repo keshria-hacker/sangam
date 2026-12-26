@@ -66,7 +66,9 @@ def test_tab_strip_stays_slim_with_destination_tabs_open():
     # space-3 vertical tab padding made destination tabs 41px tall.
     css = (ROOT / "mainfiles" / "frontend" / "css" / "style.css").read_text(encoding="utf-8")
     tab_rule = css[css.index(".tab{"):css.index(".tab span{")]
-    assert "padding:var(--space-1) var(--space-6)" in tab_rule
+    # Refine B: inline padding space-6 -> space-5, label breathes.
+    assert "padding:var(--space-1) var(--space-5)" in tab_rule
     assert "min-height:32px" in tab_rule
-    # The comfort floor itself stays: close button 28px, hit overlay kept.
-    assert ".tab .tab-close{width:28px; height:28px;}" in css
+    # Close button is 24px now (28px pin was stale at HEAD;
+    # refine B verified), hit overlay kept via ::after inset.
+    assert ".tab .tab-close{width:24px; height:24px;}" in css

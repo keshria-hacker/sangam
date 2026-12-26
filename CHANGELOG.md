@@ -1,5 +1,24 @@
 # Sangam changelog
 
+- Refine lane B, top bar/tabs + popup/toast feel (2026-12-26,
+  local lane `refine-b-topbar` from `development-one`
+  `0af74eacc`; no push, no merge, no ZIP): Chrome order in
+  the tab row — the list shrink-wraps, + follows the last tab
+  (was stranded at the far edge of an empty strip, desktop
+  x1396 with one Chat tab, now x373), tabs share one basis
+  and shrink evenly (12 tabs: 65-160px uneven -> 82px each),
+  close fades in on hover pointers, desktop drag spacer
+  moved after +; toast countdown line removed entirely
+  (owner: green line animation), pause/resume time tracked
+  in JS, calmer entrance/exit; profile/tab-picker/chat-tools/
+  notifications popups fade-rise in (popIn) like modals
+  instead of popping dead (no backdrop blur — slop law);
+  focus ring 3px bracket frame -> calm 2px (welcome Begin /
+  login fields); phone top row logo only, no written name.
+  First-load 454,285 / 455,000 B gz (was 454,333; exact pins
+  re-pinned). Chromium geometry desktop 1440 + 390px,
+  welcome->login->chat; owner laptop/phone retest owed.
+
 - Owner defect list merged (2026-12-26, local only; no push,
   no merge to main, no ZIP): lanes A/B/C from `5f7e3dcf9`
   merged --no-ff. All 14 screenshot defects addressed:

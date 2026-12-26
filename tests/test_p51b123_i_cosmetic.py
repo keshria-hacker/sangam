@@ -51,7 +51,6 @@ def test_lone_state_marks_and_strokes_take_accent_text():
                  "background:var(--accent-text);",
                  ".switch input:checked + .switch-track{"
                  "background:var(--accent-text);}",
-                 ".toast.info .toast-bar{background:var(--accent-text);}",
                  ".composer-textarea{caret-color:var(--accent-text);}"):
         assert rule in ALL, rule
     assert ".sp-changed-dot{width:8px; height:8px; border-radius:var(--radius-pill); " \
