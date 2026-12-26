@@ -1,5 +1,32 @@
 # Sangam changelog
 
+- Refine round 2 merged (2026-12-26, local only; no push,
+  no merge to main, no ZIP): lanes E/F/G/H merged serially
+  `--no-ff` into the working branch (E `790ea22d9` chat
+  journeys, F `b2acf3145` automation/scheduler honesty +
+  delete/slide Undo, G `0cfb8c34b` phone composer/mic/QR,
+  H `407dbda70` docs truth; CHANGELOG conflicts kept both
+  entries). Merge seam: stale design-slop waiver
+  `border-radius:11px` removed (0 matches; 12 -> 11
+  waivers), redundant toast reduce-motion rule dropped
+  (the one universal `.001ms` attribute rule already
+  covers it), Ollama dot colour now from PROVIDER_COLORS,
+  raw `z-index:1/2` tokenised, browser e2e expectations
+  updated to the intended "(needed)" labels and calm
+  2px focus ring. First load 454,959 / 455,000 B gz
+  (41 B headroom; merged 454,974 before seam fixes, no
+  comment trim needed; exact pins re-pinned). Proof:
+  browser release exact CI command EXIT 0, 561 PASS,
+  0 SKIP (local Python 3.12; CI 3.11 not green until
+  GitHub reruns); PoC gate whole-tree PASS, 2,648 files,
+  224 known baseline / 0 new; isolated seam (refine A-G
+  + H doc tests + stab10 + pin files) 156 passed / 1
+  pre-existing z-index failure, fixed and subset rerun
+  28 passed, fix34 7 passed; secret scan 0. Working
+  branch 4,309 commits; `development` synced tree-equal
+  (4,311 commits). Owner laptop/phone retest is the real
+  proof; not perfect.
+
 - Refine lane E, chat journeys polish (2026-12-26, local
   lane `refine-e-journeys` from `development-one`
   `2c1760ea1`; no push, no merge, no ZIP): welcome Tab

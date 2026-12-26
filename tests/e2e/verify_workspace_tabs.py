@@ -5742,8 +5742,8 @@ def verify_service_settings_actions(page, url):
     print('PASS: Connected services offer keyboard retry, track individual disconnects, and keep late redirects in their own view')
 
     gateway = page.locator('#gateway-test')
-    endpoint = gateway.get_by_role('textbox', name='Smart gateway server address')
-    key = gateway.get_by_label('Smart gateway API key')
+    endpoint = gateway.get_by_role('textbox', name='Smart gateway server address (needed)')
+    key = gateway.get_by_label('Smart gateway access key (needed)')
     endpoint.fill('https://example.test/v1')
     key.fill('first-fixture-key')
     gateway.get_by_role('button', name='Save smart gateway settings', exact=True).click()

@@ -120,7 +120,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
       </div>${poolRows}`;
   }).join('') + `
       <div class="provider-status-row" data-provider="ollama">
-        <span class="provider-dot" style="--dot-color:#9A9A9A"></span>
+        <span class="provider-dot" style="--dot-color:${PROVIDER_COLORS.ollama}"></span>
         <span class="provider-label">Ollama</span>
         <span class="provider-state online">No key needed — free models on this computer</span>
         <span class="settings-hint">Choose or download one in Models &amp; providers › Local models.</span>

@@ -107,7 +107,7 @@ mainfiles/
   cli.py                  command-line client
   acp_server.py           agent-client-protocol server entry
   lsp_server.py           language-server entry for the code tools
-tests/                    1,639 test files (count_docs_numbers, 2026-12-26)
+tests/                    1,642 test files (count_docs_numbers, 2026-12-26)
 scripts/                  verification and counting scripts (§10)
 docs/                     guides and maps; docs/planning/ is state
 ```
@@ -785,7 +785,7 @@ only while the owner has it enabled.
 
 Testing is layered, and the layers are not interchangeable:
 
-- **Unit + integration suite** — 1,639 test files on 2026-12-26
+- **Unit + integration suite** — 1,642 test files on 2026-12-26
   (`scripts/count_docs_numbers.py`; 1,634 tracked
   `tests/test_*.py`), run with pytest. Unit tests are written
   alongside the program; the suite covers routes, kernels,
