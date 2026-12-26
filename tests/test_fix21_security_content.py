@@ -206,11 +206,10 @@ def test_plain_language_leftovers():
 
 def test_readme_latest_milestone_is_round_23():
     readme = _read("README.md")
-    # After-round-50 README: current state section, no milestone wall.
-    # Suite X: the short human README no longer carries
-    # milestone counts/sizes; current truth lives in
-    # CURRENT_STATE, linked from the README.
-    assert "fix-and-perfect round 50 is complete" in readme
+    # Detailed README (owner order 2026-12-25) superseded the
+    # short round-50 README; re-pinned 2026-12-26 (refine
+    # lane H) to the honest-state box it actually carries.
+    assert "not perfect, and never claimed perfect" in readme
     assert "729 Implemented / 4 Partially" in readme
     assert "docs/planning/CURRENT_STATE.md" in readme
-    assert "Not perfect yet" in readme
+    assert "Windows proof is still owed" in readme

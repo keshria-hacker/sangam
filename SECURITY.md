@@ -1,6 +1,6 @@
 # Sangam — Security Policy
 
-**Updated 2026-12-25.** This document describes how Sangam
+**Updated 2026-12-26** (state re-checked; first written 2026-12-25). This document describes how Sangam
 protects the owner's data and authority today, on the
 `development` branch, and — just as plainly — what it does not
 yet prove. Architecture background: [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -378,7 +378,7 @@ about everything beyond it.
   context; security events, egress and approval decisions are
   recorded owner-scoped and exportable. Audit records carry
   redacted summaries, never secret values.
-- **Known limits (2026-12-25):**
+- **Known limits (2026-12-26):**
   - Not perfect and not gate-passed; programme position is in
     [docs/planning/CURRENT_STATE.md](docs/planning/CURRENT_STATE.md).
   - **Windows legs unproven here:** native GUI/WebView2,

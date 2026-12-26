@@ -44,6 +44,22 @@
   states (expired/denied/off) offer "Type a new code instead"
   instead of a dead end. First load 454,550 / 455,000 B gz.
   Owner phone retest is the real proof; not perfect.
+- Refine round 2 lane H, docs truth (2026-12-26, local lane
+  `refine-h-docs` from `development-one` `2c1760ea1`; no
+  push): CURRENT_STATE/AGENTS/NEXT_AGENT brought to
+  2026-12-26 truth — `development` is the owner-facing
+  branch (pushed by the owner at `769446cbb`, 4,277
+  commits; local `c3eefbe65`, 4,293; Copilot `1c8d91587`
+  reconciled, CI fixes local, not green until GitHub
+  reruns), defect lanes A/B/C + refine lanes A–D merged
+  (HEAD `2c1760ea1`, 4,300 commits), Gate R6 local pass /
+  Windows proof owed, 729/4/0 of 733, first-load
+  454,349/455,000 B gz, test files 1,639 re-measured.
+  README honest state, ARCHITECTURE/SECURITY dates and
+  counts, and DESIGN colour-vision precedence corrected
+  to current code. Owner docs contain zero
+  `development-one`; no perfect claim anywhere.
+
 - Refine lane A, chat box + Continue (2026-12-26, local lane
   `refine-a-chat` from `development-one` `0af74eacc`; no push,
   no merge, no ZIP): workspace (second/split chat tab) composer
