@@ -1,5 +1,40 @@
 # Sangam changelog
 
+- Round M lane E phone/accessibility/settings/Back
+  (2026-12-27, local lane branch `roundm-e` only; no
+  merge/push/ZIP): the two RL-E residuals are fixed.
+  Nested overlays (drawer > profile) pushed one history
+  entry each but a manual close consumed only one, so
+  tap-closing both — or choosing Settings from the
+  profile — left a dead entry (next Back did nothing
+  visible). One entry now represents the whole overlay
+  stack: Back closes the top overlay and re-pushes the
+  entry while more remain, closing the last by tap or
+  Escape consumes it, and a destination replaces it.
+  Native modal dialogs were never registered, so Back
+  switched the tab underneath (Settings import review)
+  and then left Sangam with the dialog open; every
+  `showModal()` now registers centrally in
+  `focus_trap.js` — Back is the Escape twin, so a busy
+  dialog preventing `cancel` while saving also refuses
+  Back — and the shared confirm dialog registers its
+  cancel close the same way. Fresh journeys verified in
+  real Chromium (390px + 320px): settings search finds
+  colour vision (both spellings) and delete account and
+  lands focused in view, colour-blind mode applies
+  whole-app and persists across reload, delete-account
+  wrong-password and bad-import/wrong-password errors
+  are plain, Design and Settings have no sub-44px or
+  unnamed targets and no horizontal overflow, keyboard
+  focus is visible and trapped in the drawer. Proof:
+  new `tests/test_rm_e_phone_back_dialogs.py` (node
+  harness, 17 sequence checks) + RL-E/RK-E and the ten
+  first-load pins green isolated; affected suites green
+  after one stale auth-import pin (red on the base)
+  followed current truth; frontend 199 modules
+  parse+link. First-load 453,930/455,000 B gz (1,070 B
+  headroom, budget unchanged; exact pins re-pinned).
+  Windows/phone/owner retest remain the real proof.
 - Round L lane A chat journeys (2026-12-27, local lane
   branch `roundl-a` only; no merge/push/ZIP): deep chat
   journeys in real Chromium desktop + 390px (long reply,

@@ -52,8 +52,9 @@ def test_overlay_history_helper_contract():
     # One entry per overlay, carrying the current tab.
     assert "sangamOverlay: 1" in TRAP
     # Manual close consumes on the next tick, never synchronously
-    # (a destination choice pushes its tab entry first).
-    assert "pendingConsumes += 1" in TRAP
+    # (a destination choice replaces the entry first). RM-E: one
+    # entry for the whole nested stack, so no dead Back remains.
+    assert "let entryLive = false;" in TRAP
     assert "consumeTimer ??= setTimeout" in TRAP
     # Tabs own popstate and ask the helper first.
     assert "if (overlayHistoryBack()) return;" in TABS

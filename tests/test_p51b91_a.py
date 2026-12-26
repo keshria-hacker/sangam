@@ -43,7 +43,7 @@ def _first_load_gz():
 
 def test_first_load_reclaimed_within_budget():
     # Was 454,841 (159 B headroom); reclaim must be real, not a repin.
-    assert _first_load_gz() == 453_382  # RK seam re-pin: merged lanes A-E (budget 455,000, headroom 1,618 B)
+    assert _first_load_gz() == 453_930  # RM-E re-pin: nested-Back + native-dialog registration (budget 455,000, headroom 1,070 B)
 
 
 def test_moved_surface_rules_live_in_deferred_sheet():
