@@ -80,5 +80,9 @@ def test_first_load_budget_unchanged():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
+<<<<<<< HEAD
     assert source_gz == 453_467, source_gz  # RI-B re-pin (budget 455,000, headroom 1,533 B)
+=======
+    assert source_gz == 453_749, source_gz  # RI-E re-pin (budget 455,000, headroom 1,251 B)
+>>>>>>> ri-e
     # (FIX46-F pin 454,874 went stale in later merges; budget 455k)
