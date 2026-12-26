@@ -208,7 +208,11 @@ credentials or act as the full account.
 ## Desktop app (Windows)
 
 Sangam can also open in **its own window**, like other desktop
-apps. The browser does not open.
+apps. The browser does not open. A small splash window shows
+first while Sangam starts; the main window appears only when
+Sangam is ready, so you never stare at a blank white window.
+(The splash paint itself still needs its proof on a real
+Windows laptop — see the Windows-unproven label below.)
 
 ### Build it — one line
 
