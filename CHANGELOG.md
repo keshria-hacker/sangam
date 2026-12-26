@@ -53,6 +53,22 @@
   desktop + 390px (overflow 0); first-load within the
   unchanged 455,000 B gz budget.
 
+- Round I lane D share/export/import + backup/restore
+  (2026-12-27, local lane branch `ri-d` only; no
+  push/merge/ZIP): restore quarantine now deletes public
+  chat/message snapshot links and switches off
+  scheduled/webhook run triggers (webhook secret
+  cleared) — a restored backup no longer revives a
+  revoked link or armed triggers. Copied public share
+  link is absolute (it was relative `/api/…` when Sangam
+  served its own page). Confirm dialogs mount inside an
+  open modal dialog, so revoking a public link can
+  actually be confirmed. Default backup folder follows
+  the one data home. Plain wording when a chat cannot
+  have a public link. Verified real Chromium desktop +
+  390px and API probes (expiry/revoke, corrupt/wrong
+  import and backup files, authority keys skipped).
+  First-load within the unchanged 455,000 B gz budget.
 - H lanes H1–H5 merged (2026-12-27, local only; owner
   order: no file, no push, no merge, just fix
   everything): H1 first-open/QR plain auth errors and

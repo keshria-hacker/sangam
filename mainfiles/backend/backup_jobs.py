@@ -35,7 +35,7 @@ from urllib.parse import unquote, urlparse
 
 from sqlalchemy import desc, select
 
-from .config import BASE_DIR, settings
+from .config import BASE_DIR, DATA_HOME, settings
 
 # P40-PERF: tables live in the light backup_models module (startup
 # registration must not compile this module); re-exported
@@ -66,8 +66,12 @@ def default_destination() -> Path:
     # Frozen desktop points this at SangamData/history/backups:
     # BASE_DIR is the bundle _internal folder there, so the default
     # put backups inside the program folder (lost on update).
+    # RI-D: otherwise follow the ONE data home — with a custom
+    # SANGAM_DATA_HOME the default still pointed into the program
+    # folder, away from the data it backs up. DATA_HOME equals
+    # BASE_DIR in the default layout, so nothing moves there.
     override = os.environ.get("SANGAM_BACKUP_DIR", "").strip()
-    return Path(override) if override else BASE_DIR / "history" / "backups"
+    return Path(override) if override else DATA_HOME / "history" / "backups"
 
 
 def live_db_path() -> Path | None:
