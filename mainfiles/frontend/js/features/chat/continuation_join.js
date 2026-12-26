@@ -76,14 +76,32 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
   }
   // Defect B mirror: preamble + reopened fence + restarted file
   // drop to the missing remainder in the same block.
-  const preambleRe = /^\s*(?:here(?:'s| is)|continuing|continued|the (?:completed|complete|full|rest(?: of)?)|complete(?:d)? (?:code|reply|file)|full code|remaining (?:code|part))\b[^\n]{0,100}[:.]\s*\n/i;
+  // Refine A mirror: greeting/apology preamble, colon-less
+  // preamble before a fence, bare reopened fence, CRLF and
+  // whitespace-drifted restart (see backend continuation.py).
+  const preambleRe = /^\s*(?:(?:sure|of course|certainly|great|okay|ok|absolutely|no problem)[!,.—–-]?\s+)?(?:sorry[^\n,]{0,40},\s*)?(?:\.\.\.|…)?\s*(?:here(?:'s| is)|continuing|continued|the (?:completed|complete|full|rest(?: of)?)|complete(?:d)? (?:code|reply|file)|full code|remaining (?:code|part))\b[^\n]{0,100}[:.]\s*\n/i;
   const stripReopen = (value) => {
     let text = value.replace(/^\n+/, '');
     text = text.replace(preambleRe, '').replace(/^\n+/, '');
+    const lines = text.split('\n');
+    if (lines.length > 1) {
+      const fence = fenceLine.exec(lines[1]);
+      if (fence && fence[2] && !fence[2].includes(fence[1][0])
+          && lines[0].length > 0 && lines[0].length <= 100
+          && !/[{}();=<>]/.test(lines[0])
+          && (/[:.]$/.test(lines[0].trimEnd())
+            || /\b(?:here|continu\w*|rest|complete\w*|full|remaining|code|reply|file)\b/i
+              .test(lines[0]))) {
+        text = lines.slice(1).join('\n');
+      }
+    }
     const [first, ...rest] = text.split('\n');
     const match = fenceLine.exec(first);
-    if (match && match[2] && !match[2].includes(match[1][0])) {
-      text = rest.join('\n');
+    if (match && !match[2].includes(match[1][0])) {
+      if (match[2]) text = rest.join('\n');
+      else if (rest.length && new RegExp(
+        `^[ \\t]*\\${match[1][0]}{3,}[ \\t]*$`, 'm')
+        .test(rest.join('\n'))) text = rest.join('\n');
     }
     return text;
   };
@@ -91,6 +109,27 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
     if (!code.trim() || !text.trim()) return null;
     if (text.startsWith(code)) return text.slice(code.length);
     if (code.startsWith(text)) return '';
+    const codeLines = code.split('\n');
+    const textLines = text.split('\n');
+    const n = codeLines.length;
+    const sameHead = (count) => Array.from({ length: count },
+      (_, i) => codeLines[i].trim() === textLines[i].trim())
+      .every(Boolean);
+    if (n >= 2 && textLines.length >= n && sameHead(n - 1)) {
+      const last = codeLines.at(-1).trim();
+      const restarted = textLines[n - 1].trimStart();
+      if (!last) return textLines.slice(n - 1).join('\n');
+      if (restarted.startsWith(last)) {
+        const rest = restarted.slice(last.length);
+        return rest || textLines.length > n
+          ? [rest, ...textLines.slice(n)].join('\n') : '';
+      }
+    }
+    const m = textLines.length;
+    if (m >= 1 && m <= n && textLines.at(-1).trim()
+        && sameHead(m - 1)
+        && codeLines[m - 1].trim()
+          .startsWith(textLines.at(-1).trim())) return '';
     return null;
   };
   const mergeSplit = (text) => text.replace(
@@ -102,13 +141,14 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
       const last = prefixLines.at(-1);
       const [first, ...rest] = contLines;
       // FIX44-B
-      if (rest.length && last.trim() && first === last) {
+      if (rest.length && last.trim()
+          && first.trimEnd() === last.trimEnd()) {
         return rest.join('\n');
       }
       for (let size = Math.min(prefixLines.length,
           contLines.length - 1); size > 0; size -= 1) {
-        if (prefixLines.slice(-size).join('\n')
-            === contLines.slice(0, size).join('\n')
+        if (prefixLines.slice(-size).map((l) => l.trimEnd()).join('\n')
+            === contLines.slice(0, size).map((l) => l.trimEnd()).join('\n')
             && contLines.slice(0, size).some((l) => l.trim())) {
           return contLines.slice(size).join('\n');
         }
@@ -199,7 +239,8 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
     return text;
   };
   if (openLang !== null) {
-    let text = stripReopen(continuation);
+    let text = stripReopen(
+      continuation.replace(/\r\n/g, '\n').replace(/\r/g, '\n'));
     const tail = restartTail(
       openAt >= 0 ? prefix.slice(openAt) : '', text);
     if (tail !== null) {
@@ -216,6 +257,7 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
   // Defect B mirror: cut after a closing fence + reopened block
   // merges into the one block (see backend join_continuation).
   const closed = /\n[ \t]*(`{3,}|~{3,})[ \t]*\n?$/.exec(prefix);
+  continuation = continuation.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   let reopened = continuation.replace(/^\n+/, '')
     .replace(preambleRe, '').replace(/^\n+/, '');
   const fence = fenceLine.exec(reopened.split('\n')[0]);

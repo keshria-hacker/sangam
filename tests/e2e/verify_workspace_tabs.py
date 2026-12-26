@@ -8448,6 +8448,18 @@ def verify_chat_tool_selection(page, url):
     bar = workspace.get_by_role('checkbox', name='Bar chart')
     expect(bar).to_be_checked()
     expect(workspace.get_by_role('checkbox', name='Search web for next reply')).not_to_be_checked()
+    # Refine A: the workspace composer has its mic beside Send,
+    # visible and wired like the main composer (it had none).
+    mic = workspace.get_by_role('button', name='Dictate message')
+    expect(mic).to_be_visible()
+    page.wait_for_function(
+        "document.querySelector('#extraChat [data-chat-field=\"micBtn\"]')"
+        "?.dataset.pttWired === '1'")
+    mic_box = mic.bounding_box()
+    send_box = workspace.get_by_role(
+        'button', name='Send message').bounding_box()
+    assert mic_box['x'] + mic_box['width'] <= send_box['x'] + 1, (
+        mic_box, send_box)
     expect(workspace.get_by_role('textbox', name='Message Sangam')).to_have_value('Recovered Research draft')
     skip = workspace.get_by_role('checkbox', name='Skip model tools for next reply')
     skip.check()

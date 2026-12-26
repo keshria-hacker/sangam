@@ -66,13 +66,14 @@ def test_send_while_dictating_stops_and_keeps_words():
     guard = guard.split("let history = getChatHistoryLoad();", 1)[0]
     assert "window.__sangamDictState === 'recording'" in guard
     assert "window.__sangamDictState === 'transcribing'" in guard
-    assert "document.getElementById('micBtn')?.click();" in guard
+    assert "'[data-chat-field=\"micBtn\"], #micBtn')?.click();" in guard
     assert "check them, then press Send" in guard
     # A voice session's own auto-send is never blocked by the guard
     # (server STT delivers before the state idles).
     assert "!window.__sangamVoiceSession" in guard
-    # Only the pinned composer (the mic's box) is guarded.
-    assert "elements.messageInput?.id === 'messageInput'" in guard
+    # Refine A: the dictating composer's own Send is guarded
+    # (main or workspace), never another tab's.
+    assert "window.__sangamDictTarget === elements.messageInput" in guard
 
 
 def test_thinking_insertion_toggle_not_a_user_choice():

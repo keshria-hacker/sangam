@@ -30,7 +30,9 @@ export async function initVoice() {
   const micBtn = document.getElementById('micBtn');
   if (micBtn && !micBtn.dataset.wired) {
     micBtn.dataset.wired = '1';
-    wirePushToTalk(micBtn); // click toggles; hold = push-to-talk
+    // Refine A: explicit target, so the send guard can tell the
+    // main composer from a workspace composer's dictation.
+    wirePushToTalk(micBtn, document.getElementById('messageInput'));
   }
   // OPT-8: shared getter — one /features request for the whole startup.
   voiceEnabled = !!(await getFeatures()).voice;

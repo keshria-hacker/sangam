@@ -353,8 +353,10 @@ function initGlobalListeners() {
         ? '#stopBtn:not(.hidden), [data-chat-field="stopBtn"]:not(.hidden)'
         : action === 'attach-file'
           ? '#attachBtn, [data-chat-field="attachBtn"]'
-          : '#micBtn:not(.hidden)';
-      const btn = document.querySelector(selector);
+          : '#micBtn:not(.hidden), [data-chat-field="micBtn"]';
+      // Refine A: the visible composer's mic, not always main.
+      const btn = [...document.querySelectorAll(selector)]
+        .find((el) => el.checkVisibility?.()) || null;
       if (btn) btn.click();
       else showToast({ type: 'info', message: action === 'stop-generation'
         ? 'Nothing is generating.' : 'That control is not available here.' });
