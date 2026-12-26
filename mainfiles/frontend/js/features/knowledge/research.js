@@ -249,7 +249,40 @@ export async function renderResearchWorkspace(body) {
         : `Plan: reviewed by you (${job.plan_status.replaceAll('_', ' ')}).`;
       results.append(planLine);
     }
-    if (job.adaptive_stop) {
+    // RK-C: citations must be checkable. The source list showed
+    // titles with no [S#] label, so a report's [S4] could not be
+    // matched to its source; and citation markers were plain
+    // text. Link a marker only when that source exists and its
+    // URL is a safe web link — an invented [S99] stays plain
+    // text, never a link dressed as evidence.
+    const sourceById = new Map((job.sources || [])
+      .map((source) => [String(source.source_id), source]));
+    const citationNode = (id) => {
+      const source = sourceById.get(String(id));
+      const url = source ? webLink(source.url) : '';
+      if (!url) return document.createTextNode(`[${id}]`);
+      const link = document.createElement('a');
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = `[${id}]`;
+      link.setAttribute('aria-label',
+        `Source ${id}: ${source.title || url} (opens in new tab)`);
+      return link;
+    };
+    const citedText = (text) => {
+      const frag = document.createDocumentFragment();
+      const parts = String(text || '').split(/\[([A-Za-z][\w-]*)\]/g);
+      parts.forEach((part, index) => {
+        if (index % 2) frag.append(citationNode(part));
+        else if (part) frag.append(document.createTextNode(part));
+      });
+      return frag;
+    };
+    // RK-C: a failed run also showed "Evidence is still thin —
+    // a deeper run may help", blaming depth when search itself
+    // was blocked. The evidence line is for finished runs only.
+    if (job.adaptive_stop && job.status === 'done') {
       const line = document.createElement('p');
       line.setAttribute('data-adaptive-stop', '');
       line.textContent = job.adaptive_stop.enough
@@ -291,8 +324,15 @@ export async function renderResearchWorkspace(body) {
         const summary = document.createElement('p');
         summary.textContent = section.summary;
         const cites = document.createElement('p');
-        cites.textContent = section.source_ids?.length
-          ? `Sources: ${section.source_ids.map((id) => `[${id}]`).join(' ')}` : 'No retrieved sources for this sub-question.';
+        if (section.source_ids?.length) {
+          cites.append(document.createTextNode('Sources: '));
+          section.source_ids.forEach((id, index) => {
+            if (index) cites.append(document.createTextNode(' '));
+            cites.append(citationNode(id));
+          });
+        } else {
+          cites.textContent = 'No retrieved sources for this sub-question.';
+        }
         item.append(heading, summary, cites);
         perQuestion.append(item);
       }
@@ -310,7 +350,9 @@ export async function renderResearchWorkspace(body) {
         const item = document.createElement('li');
         const url = webLink(source.url);
         const label = document.createElement(url ? 'a' : 'span');
-        label.textContent = source.title || source.source_id;
+        // RK-C: the [S#] label the report cites, beside the title.
+        label.textContent = source.title
+          ? `[${source.source_id}] ${source.title}` : `[${source.source_id}]`;
         if (url) {
           label.href = url;
           label.target = '_blank';
@@ -336,7 +378,7 @@ export async function renderResearchWorkspace(body) {
     ));
     if (job.report) {
       const report = document.createElement('pre');
-      report.textContent = job.report;
+      report.append(citedText(job.report));
       // Wide reports are keyboard-scrollable like the tool-call <pre> regions:
       // the <pre> itself is the focusable named scroll region, so a keyboard
       // user can reach lines that run past the viewport and scroll them with

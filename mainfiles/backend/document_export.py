@@ -550,17 +550,41 @@ def _rows(content: str, artifact_type: str) -> list[list[str]]:
         return [[format_value(values.get(make_ref(r, c)),
                                sheet["cells"].get(make_ref(r, c), {}).get("fmt", "general"))
                  for c in range(1, max_col + 1)] for r in range(1, max_row + 1)]
-    if artifact_type == "sheet" or ("," in content and "|" not in content):
+    # RK-C: any comma anywhere used to make prose "CSV" — a
+    # document headed "# Title" with one comma in a sentence
+    # exported to Excel/CSV with the literal "# Title" and the
+    # sentence split at its comma. Plain CSV text is every
+    # non-empty line carrying a comma, at least two lines, and
+    # no Markdown heading/bullet lines.
+    _lines = [line.strip() for line in content.splitlines() if line.strip()]
+    _csv_text = ("|" not in content and len(_lines) >= 2
+                 and all("," in line for line in _lines)
+                 and not any(line.startswith(("#", "- ", "* ", "> "))
+                             for line in _lines))
+    if artifact_type == "sheet" or _csv_text:
         try:
             rows = [r for r in csv.reader(io.StringIO(content)) if any(c.strip() for c in r)]
             if rows:
                 return rows
         except csv.Error:
             pass
+    # RK-C: a document exported to Excel/ODS/CSV kept only its
+    # first table — the heading, prose, bullets and any later
+    # table vanished with no note (measured in the browser: a
+    # letter with a marks table exported as the table alone).
+    # Keep every block in order: table rows stay multi-cell,
+    # other blocks become one-cell rows with their Markdown
+    # markers already cleaned by _blocks.
+    rows: list[list[str]] = []
     for kind, payload in _blocks(content):
         if kind == "table":
-            return payload  # type: ignore[return-value]
-    return [[_clean_inline(l)] for l in content.splitlines() if l.strip()]
+            rows.extend(payload)  # type: ignore[arg-type]
+        elif kind == "code":
+            rows.extend([[line] for line in str(payload).splitlines()
+                         if line.strip()])
+        elif kind != "rule" and str(payload).strip():
+            rows.append([str(payload)])
+    return rows or [[""]]
 
 
 def _split_speaker_notes(part: str) -> tuple[str, str]:
