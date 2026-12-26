@@ -5516,6 +5516,11 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.route(run_route, _route_collector(pending_run))
             try:
                 run_automation = automation_card.get_by_role('button', name='Run now: automation Draft reminder')
+                # H4: switched off means Run now is disabled with
+                # the reason, not a click that only then refuses.
+                expect(run_automation).to_be_disabled()
+                automation_card.locator('.auto-toggle').click()
+                expect(run_automation).to_be_enabled()
                 with page.expect_request(run_route):
                     run_automation.click()
                 expect(run_automation).to_be_disabled()

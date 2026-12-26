@@ -369,9 +369,12 @@ async def list_triggers(db: AsyncSession = Depends(get_db),
          case((func.json_type(_cfg, "$.task") == "text",
                func.json_extract(_cfg, "$.task")), else_=None)),
         else_=None), 1, 60).label("task_preview")
+    from ..models import Automation
+
     rows = (await db.execute(
         select(RunTrigger.id, RunTrigger.name, RunTrigger.kind,
                RunTrigger.target_kind, RunTrigger.target_id,
+               Automation.name.label("target_name"),
                task_preview, RunTrigger.cron_expr, RunTrigger.enabled,
                RunTrigger.concurrency_policy, RunTrigger.catchup_policy,
                (RunTrigger.webhook_token_hash.is_not(None)
@@ -379,6 +382,9 @@ async def list_triggers(db: AsyncSession = Depends(get_db),
                .label("webhook_token_set"),
                RunTrigger.last_fired_at, RunTrigger.next_fire_at,
                RunTrigger.created_at)
+        .outerjoin(Automation,
+                   (Automation.id == RunTrigger.target_id)
+                   & (Automation.user_id == user.id))
         .where(RunTrigger.user_id == user.id)
         .order_by(desc(RunTrigger.created_at))
     )).all()
@@ -386,6 +392,7 @@ async def list_triggers(db: AsyncSession = Depends(get_db),
     return {"triggers": [{
         "id": r.id, "name": r.name, "kind": r.kind,
         "target_kind": r.target_kind, "target_id": r.target_id,
+        "target_name": r.target_name,
         "task_preview": r.task_preview or "",
         "cron_expr": r.cron_expr, "enabled": r.enabled,
         "scheduler_enabled": scheduler,
@@ -461,10 +468,22 @@ async def delete_trigger(trigger_id: str, db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     row = await db.get(RunTrigger, trigger_id)
     if not row or row.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Trigger not found")
+        raise HTTPException(status_code=404, detail="That trigger could not be found. It may have been deleted.")
+    from ..undo_journal import journal_add, run_trigger_snapshot
+    entry = await journal_add(
+        db, user.id, action="delete_run_trigger",
+        surface="work.automations",
+        label=f"Deleted trigger '{row.name}'",
+        inverse_kind="run_trigger_restore",
+        payload={"mode": "recreate", "trigger_id": row.id,
+                 "trigger": run_trigger_snapshot(row)},
+        actor="user")
     await db.delete(row)
     await db.commit()
-    return {"ok": True}
+    out = {"ok": True}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 @router.post("/run-triggers/{trigger_id}/fire")

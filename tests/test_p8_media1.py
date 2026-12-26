@@ -93,7 +93,7 @@ def test_resolve_config_honest_unavailable(monkeypatch):
         raise AssertionError("expected unavailable")
     except media_gen.MediaGenUnavailable as exc:
         # P51B9-B: plain next step, no env-var jargon.
-        assert "Studio panel" in str(exc)
+        assert "Multi-step media" in str(exc)
         assert "_GEN_" not in str(exc)
     # http to a public host is refused (SSRF guard); https is fine;
     # http to loopback (user's own server) needs no key.

@@ -9110,7 +9110,7 @@ def verify_media_job_awaiting_approval_announced(page, url):
         status = body.locator('#mjCreateStatus')
         expect(status).to_contain_text('mj-one')
         expect(status).to_contain_text('awaiting approval')
-        expect(body.locator('#mjList')).to_contain_text('awaiting_approval')
+        expect(body.locator('#mjList')).to_contain_text('Waiting for your approval')  # H4 plain status
         # Still pending: the paused job needs the user, and polling continues.
         expect(section).to_have_attribute('data-workspace-pending-action', '')
         count_before = poll_count[0]

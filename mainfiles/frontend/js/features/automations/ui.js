@@ -72,7 +72,9 @@ async function confirmDiscardForm(wrap, label) {
 // integration equivalents) disable together, so contradictory
 // siblings cannot race the same record.
 function cardBusy(card, busy) {
-  card.querySelectorAll('[data-act]').forEach((el) => { el.disabled = busy; });
+  card.querySelectorAll('[data-act]').forEach((el) => {
+    el.disabled = busy || el.dataset.stayDisabled === '1';
+  });
 }
 // FIX13-UIAUTO: a list reload (toggle/run/test/delete) rebuilt every
 // card and dropped focus to <body>. Remember which card action held
@@ -146,6 +148,17 @@ function triggerLabel(trigger) {
     return day[2] ? `${base} at ${day[2]} UTC` : base;
   }
   return trigger; // cron expression
+}
+
+// H4: a cron code alone ("0 9 * * *") tells a beginner nothing;
+// keep the code visible for the person who wrote it, but lead
+// with plain words.
+function scheduleLabel(trigger) {
+  if (!trigger) return 'No schedule';
+  if (trigger === 'hourly' || trigger === 'weekly' || isDayTrigger(trigger)) {
+    return triggerLabel(trigger);
+  }
+  return `On your schedule code (${trigger})`;
 }
 
 function isDayTrigger(trigger) {
@@ -280,8 +293,8 @@ async function loadTriggers(bodyEl) {
       ? `<p class="settings-hint" role="status">A switched-on schedule trigger below will not fire: ${SCHEDULER_OFF}</p>` : '')
       + (allTriggers.length > 50 ? `<p class="settings-hint">Showing the first 50 of ${allTriggers.length} triggers.</p>` : '') + triggers.map((t) => {
       const target = t.target_kind === 'automation'
-        ? `automation ${t.target_id || '—'}` : `agent task: ${(t.task_preview || '').slice(0, 60) || '—'}`;
-      const schedule = t.kind === 'cron' ? (t.cron_expr || '—')
+        ? `automation “${t.target_name || 'deleted'}”` : `agent task: ${(t.task_preview || '').slice(0, 60) || '—'}`;
+      const schedule = t.kind === 'cron' ? `On your schedule code (${t.cron_expr || '—'})`
         : t.kind === 'webhook' ? `another app calls Sangam${t.webhook_token_set ? ' · secret set' : ' · no secret yet'}` : 'a program asks (API)';
       return `
       <div class="hub-card${t.enabled ? '' : ' auto-disabled'}" data-id="${escapeHtml(t.id)}">
@@ -303,7 +316,7 @@ async function loadTriggers(bodyEl) {
           <span title="Next run"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(t.enabled && t.kind === 'cron' && t.scheduler_enabled === false ? 'Will not run — scheduled runs are off' : humanizeNext(t.next_fire_at, t.enabled))}</span>
         </div>
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-act="fire" data-auto-action aria-label="Run now: trigger ${escapeHtml(t.name)}"><i class="fa-solid fa-play" aria-hidden="true"></i> Run now</button>
+          <button class="btn-secondary btn-sm" data-act="fire" data-auto-action aria-label="Run once now: trigger ${escapeHtml(t.name)}"${t.enabled ? '' : ' title="Runs it once, by hand. It stays switched off and will not run by itself."'}><i class="fa-solid fa-play" aria-hidden="true"></i> ${t.enabled ? 'Run now' : 'Run once now'}</button>
           <button class="btn-secondary btn-sm" data-act="edit" data-auto-action aria-label="Edit trigger ${escapeHtml(t.name)}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Edit</button>
           <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action title="Delete trigger" aria-label="Delete trigger ${escapeHtml(t.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         </div>
@@ -374,13 +387,14 @@ async function loadTriggers(bodyEl) {
         card.dataset.busy = '1'; cardBusy(card, true);
         const approvedDelete = await showConfirmDialog({
           title: `Delete trigger "${card.querySelector('strong').textContent}"?`,
-          message: 'This trigger will be permanently removed.',
+          message: 'You can undo this straight after deleting. It comes back switched off, and its old secret web address stays dead.',
           confirmLabel: 'Delete',
         });
         if (!approvedDelete) { delete card.dataset.busy; cardBusy(card, false); return; }
         try {
-          await apiFetch(`/run-triggers/${encodeURIComponent(id)}`, { method: 'DELETE' });
-          showToast({ type: 'success', title: 'Trigger deleted' });
+          const deleted = await (await apiFetch(`/run-triggers/${encodeURIComponent(id)}`, { method: 'DELETE' })).json().catch(() => ({}));
+          deletedToast('Trigger deleted', deleted.undo_journal_id,
+            () => loadTriggers(bodyEl));
           await loadTriggers(bodyEl);
         } catch (err) {
           showToast({ type: 'error', title: 'Delete failed', message: err?.message });
@@ -410,7 +424,7 @@ async function openTriggerForm(bodyEl, trigger) {
   }
   const t = trigger || {};
   wrap.innerHTML = `
-    <form class="hub-form" id="trgForm">
+    <form class="hub-form" id="trgForm" novalidate>
       <h4>${isEdit ? 'Edit trigger' : 'New trigger'}</h4>
       <p class="settings-hint" data-load-warning role="alert" hidden>Your automations could not be loaded, so the target list may be incomplete. A trigger aimed at an automation cannot be saved until the list loads.</p>
       <button type="button" class="btn-secondary btn-sm" data-load-retry hidden>Try loading automations again</button>
@@ -554,6 +568,12 @@ async function openTriggerForm(bodyEl, trigger) {
       } else wrap.innerHTML = '';
     } catch (err) {
       showToast({ type: 'error', title: 'Could not save trigger', message: err?.message });
+      // H4: point at the blamed field, not just a toast.
+      const msg = String(err?.message || '').toLowerCase();
+      if (msg.includes('schedule') || msg.includes('cron')) markInvalid(form.elements.cron_expr);
+      else if (msg.includes('name')) markInvalid(form.elements.name);
+      else if (msg.includes('task')) markInvalid(form.elements.task);
+      else if (msg.includes('automation')) markInvalid(form.elements.target_id);
     } finally {
       saving = false;
       if (form.isConnected) {
@@ -598,11 +618,11 @@ async function loadAutomations(bodyEl) {
           </label>
         </div>
         <div class="hub-tools">
-          <span class="auto-badge" title="${escapeHtml(triggerLabel(a.trigger))}"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(isCron ? a.trigger : triggerLabel(a.trigger))}</span>
+          <span class="auto-badge" title="${escapeHtml(scheduleLabel(a.trigger))}"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(scheduleLabel(a.trigger))}</span>
           <span class="auto-badge"><i class="fa-solid ${icon}" aria-hidden="true"></i> ${escapeHtml(actionLabel(a.action))}</span>
           ${a.config?.check ? `<span class="auto-badge" title="Cheap check first — the action runs only on change"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> check: ${escapeHtml(a.config.check.kind)}</span>` : ''}
           ${a.expires_at ? `<span class="auto-badge" title="End date"><i class="fa-solid fa-flag-checkered" aria-hidden="true"></i> ${a.expired ? 'expired' : 'ends'} ${escapeHtml(String(a.expires_at).slice(0, 10))}</span>` : ''}
-          <span class="auto-badge" title="Total runs / model runs">${plural(a.total_runs || 0, 'run')} · ${a.model_runs || 0} model</span>
+          <span class="auto-badge" title="Times it ran, and how many used a model">${plural(a.total_runs || 0, 'run')} · ${plural(a.model_runs || 0, 'model run')}</span>
         </div>
         ${a.check_state?.excerpt ? `<div class="auto-runs"><span title="Last checked value">Last check: ${escapeHtml(String(a.check_state.excerpt).slice(0, 80))}</span></div>` : ''}
         <div class="auto-runs">
@@ -610,7 +630,7 @@ async function loadAutomations(bodyEl) {
           <span title="Next run"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(a.enabled && a.scheduler_enabled === false ? 'Will not run — scheduled runs are off' : humanizeNext(a.next_run, a.enabled))}</span>
         </div>
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-act="run" data-auto-action aria-label="Run now: automation ${escapeHtml(a.name)}"${mount.running.has(a.id) ? ' disabled' : ''}><i class="fa-solid fa-play" aria-hidden="true"></i> Run now</button>
+          <button class="btn-secondary btn-sm" data-act="run" data-auto-action aria-label="Run now: automation ${escapeHtml(a.name)}"${mount.running.has(a.id) || !a.enabled ? ' disabled' : ''}${a.enabled ? '' : ' data-stay-disabled="1" title="Switch it on first, then run it."'}><i class="fa-solid fa-play" aria-hidden="true"></i> Run now</button>
           ${a.action === 'briefing' ? `<button class="btn-secondary btn-sm" data-act="briefings" data-auto-action aria-label="Deliveries for ${escapeHtml(a.name)}"><i class="fa-solid fa-newspaper" aria-hidden="true"></i> Deliveries</button>` : ''}
           <button class="btn-secondary btn-sm" data-act="history" data-auto-action aria-label="History for ${escapeHtml(a.name)}"><i class="fa-solid fa-list" aria-hidden="true"></i> History</button>
           <button class="btn-secondary btn-sm" data-act="edit" data-auto-action aria-label="Edit automation ${escapeHtml(a.name)}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Edit</button>
@@ -888,7 +908,7 @@ async function openForm(bodyEl, auto) {
   const check = cfg.check || {};
 
   wrap.innerHTML = `
-    <form class="hub-form" id="autoForm">
+    <form class="hub-form" id="autoForm" novalidate>
       <h4>${isEdit ? 'Edit automation' : 'New automation'}</h4>
       <label>Name<input type="text" name="name" required maxlength="200" value="${escapeHtml(auto?.name || '')}" class="provider-key-input" placeholder="e.g. Morning brief"></label>
       <label>Trigger
@@ -1080,7 +1100,7 @@ async function openForm(bodyEl, auto) {
     if (actionVal === 'agent') {
       const task = (fd.get('task') || '').trim();
       if (!task) {
-        showToast({ type: 'error', title: 'Task required for agent action' });
+        showToast({ type: 'error', title: 'Write what the agent should do' });
         markInvalid(form.elements['task']);
         return;
       }
@@ -1101,7 +1121,7 @@ async function openForm(bodyEl, auto) {
     } else {
       const message = (fd.get('message') || '').trim();
       if (!message) {
-        showToast({ type: 'error', title: 'Message required for chat action' });
+        showToast({ type: 'error', title: 'Write the message it should send you' });
         markInvalid(form.elements['message']);
         return;
       }
@@ -1214,7 +1234,28 @@ async function openForm(bodyEl, auto) {
         submit.textContent = 'Save';
       }
     } catch (err) {
-      if (form.isConnected) showToast({ type: 'error', title: 'Save failed', message: err?.message });
+      if (form.isConnected) {
+        showToast({ type: 'error', title: 'Save failed', message: err?.message });
+        // H4: a server refusal named the problem but left the
+        // person hunting through a long form for the field.
+        const msg = String(err?.message || '').toLowerCase();
+        const blame = msg.includes('time zone') || msg.includes('timezone') ? 'timezone'
+          : msg.includes('end date') ? 'expires_at'
+          : msg.includes('schedule') ? 'cron'
+          : msg.includes('name') ? 'name'
+          : msg.includes('message') ? 'message'
+          : msg.includes('task') ? 'task'
+          : msg.includes('briefing') ? 'briefing_include'
+          : msg.includes('web page') || msg.includes('url') ? 'check_url'
+          : msg.includes('file') ? 'check_path'
+          : msg.includes('backup') || msg.includes('folder') ? 'backup_destination'
+          : null;
+        if (blame === 'cron' && form.elements.trigger.value !== 'custom') {
+          markInvalid(form.elements.trigger);
+        } else if (blame) {
+          markInvalid(form.querySelector(`[name="${blame}"]`));
+        }
+      }
     } finally {
       if (form.isConnected) {
         saving = false;
@@ -1268,14 +1309,14 @@ async function loadIntegrations(bodyEl) {
           </label>
         </div>
         <div class="hub-tools">
-          <span class="auto-badge">${escapeHtml(it.type)}</span>
+          <span class="auto-badge">${escapeHtml({ slack: 'Slack', github: 'GitHub', webhook_out: 'Another app (web address)' }[it.type] || it.type)}</span>
           <span class="auto-badge" title="${escapeHtml(it.target || '')}">${escapeHtml(it.target || '—')}</span>
           <span class="auto-badge">${escapeHtml(scope)}</span>
           <span class="auto-badge">${escapeHtml(secret)}</span>
         </div>
         <div class="auto-runs" data-attempts><p class="settings-hint">Loading attempts…</p></div>
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-act="test" data-auto-action aria-label="Test connection ${escapeHtml(it.name)}"><i class="fa-solid fa-vial" aria-hidden="true"></i> Test</button>
+          <button class="btn-secondary btn-sm" data-act="test" data-auto-action aria-label="Test connection ${escapeHtml(it.name)}"${it.enabled ? '' : ' disabled data-stay-disabled="1" title="Switch it on first, then test it."'}><i class="fa-solid fa-vial" aria-hidden="true"></i> Test</button>
           <button class="btn-secondary btn-sm" data-act="edit" data-auto-action aria-label="Edit connection ${escapeHtml(it.name)}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Edit</button>
           <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action title="Delete connection" aria-label="Delete connection ${escapeHtml(it.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         </div>
@@ -1330,13 +1371,14 @@ async function loadIntegrations(bodyEl) {
         card.dataset.busy = '1'; cardBusy(card, true);
         const approvedDelete = await showConfirmDialog({
           title: `Delete connection "${card.querySelector('strong').textContent}"?`,
-          message: 'Its recorded post attempts are deleted with it.',
+          message: 'You can undo this straight after deleting. It comes back switched off without its secret, and its past send attempts do not come back.',
           confirmLabel: 'Delete',
         });
         if (!approvedDelete) { delete card.dataset.busy; cardBusy(card, false); return; }
         try {
-          await apiFetch(`/automation-integrations/${encodeURIComponent(id)}`, { method: 'DELETE' });
-          showToast({ type: 'success', title: 'Connection deleted' });
+          const deleted = await (await apiFetch(`/automation-integrations/${encodeURIComponent(id)}`, { method: 'DELETE' })).json().catch(() => ({}));
+          deletedToast('Connection deleted', deleted.undo_journal_id,
+            () => loadIntegrations(bodyEl));
           await loadIntegrations(bodyEl);
         } catch (err) {
           showToast({ type: 'error', title: 'Delete failed', message: err?.message });
@@ -1384,7 +1426,7 @@ async function loadIntegrationAttempts(card, integrationId) {
 async function openIntegrationForm(bodyEl, integration) {
   const wrap = bodyEl.querySelector('#intgFormWrap');
   if (!wrap || wrap.querySelector('[aria-busy="true"]')) return;
-  if (!(await confirmDiscardForm(wrap, 'integration'))) return;
+  if (!(await confirmDiscardForm(wrap, 'connection'))) return;
   let editId = integration?.id;
   const isEdit = !!integration;
   let triggers = [];
@@ -1402,20 +1444,20 @@ async function openIntegrationForm(bodyEl, integration) {
     webhook_out: 'Optional HMAC key for the X-Sangam-Signature header — leave blank for unsigned posts.',
   };
   wrap.innerHTML = `
-    <form class="hub-form" id="intgForm">
+    <form class="hub-form" id="intgForm" novalidate>
       <h4>${isEdit ? 'Edit connection' : 'New connection'}</h4>
       <p class="settings-hint" data-load-warning role="alert" hidden>Your triggers could not be loaded, so the scope list may be incomplete. Saving is held so the scope is not widened to all triggered runs by mistake.</p>
       <button type="button" class="btn-secondary btn-sm" data-load-retry hidden>Try loading triggers again</button>
       <label>Type
         <select name="type" class="provider-key-input" id="intgType">
-          <option value="slack"${it.type === 'slack' ? ' selected' : ''}>Slack (incoming webhook)</option>
-          <option value="github"${it.type === 'github' ? ' selected' : ''}>GitHub (issue per run)</option>
-          <option value="webhook_out"${it.type === 'webhook_out' ? ' selected' : ''}>Webhook out (JSON post)</option>
+          <option value="slack"${it.type === 'slack' ? ' selected' : ''}>Slack channel</option>
+          <option value="github"${it.type === 'github' ? ' selected' : ''}>GitHub (one issue per run)</option>
+          <option value="webhook_out"${it.type === 'webhook_out' ? ' selected' : ''}>Another app (web address)</option>
         </select>
       </label>
       <label>Name<input type="text" name="name" required maxlength="200" value="${escapeHtml(it.name || '')}" class="provider-key-input" placeholder="e.g. Reports channel"></label>
-      <label>Target<input type="text" name="target" required maxlength="500" value="${escapeHtml(it.target || '')}" class="provider-key-input" placeholder="Slack: #reports · GitHub: owner/repo · Webhook: https://example.com/hook"></label>
-      <label>Secret<input type="password" name="secret" maxlength="2000" value="" class="provider-key-input" placeholder="${isEdit ? 'Leave blank to keep the stored secret' : 'Required for Slack and GitHub'}" autocomplete="off"></label>
+      <label>Where results go<input type="text" name="target" required maxlength="500" value="${escapeHtml(it.target || '')}" class="provider-key-input" placeholder="Slack: #reports · GitHub: owner/repo · Webhook: https://example.com/hook"></label>
+      <label>Secret code<input type="password" name="secret" maxlength="2000" value="" class="provider-key-input" placeholder="${isEdit ? 'Leave blank to keep the stored secret' : 'Required for Slack and GitHub'}" autocomplete="off"></label>
       <p class="settings-hint" id="intgSecretHint">${escapeHtml(secretHint[it.type] || secretHint.slack)}</p>
       <label>Only for trigger
         <select name="trigger_id" class="provider-key-input">
@@ -1424,7 +1466,7 @@ async function openIntegrationForm(bodyEl, integration) {
           ${triggers.map((t) => `<option value="${escapeHtml(t.id)}"${it.trigger_id === t.id ? ' selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
         </select>
       </label>
-      <label><input type="checkbox" name="enabled"${it.enabled !== false ? ' checked' : ''}> Enabled</label>
+      <label><input type="checkbox" name="enabled"${isEdit && it.enabled ? ' checked' : ''}> Switched on <span class="settings-hint">(a new connection starts off — switch it on when you are ready)</span></label>
       <div class="hub-actions">
         <button type="submit" class="btn-primary btn-sm">${isEdit ? 'Save connection' : 'Create connection'}</button>
         <button type="button" class="btn-secondary btn-sm" data-cancel>Cancel</button>
@@ -1457,7 +1499,7 @@ async function openIntegrationForm(bodyEl, integration) {
     loadRetry.disabled = false; syncWarning();
   });
   wrap.querySelector('[data-cancel]').addEventListener('click', async () => {
-    if (await confirmDiscardForm(wrap, 'integration')) wrap.innerHTML = '';
+    if (await confirmDiscardForm(wrap, 'connection')) wrap.innerHTML = '';
   });
   let saving = false;
   form.addEventListener('submit', async (event) => {
@@ -1465,7 +1507,7 @@ async function openIntegrationForm(bodyEl, integration) {
     if (saving) return;
     const data = Object.fromEntries(new FormData(form).entries());
     const fail = (title, field) => { showToast({ type: 'error', title }); markInvalid(field); };
-    if (!(data.name || '').trim()) return fail('Give the integration a name', form.elements.name);
+    if (!(data.name || '').trim()) return fail('Give the connection a name', form.elements.name);
     if (!(data.target || '').trim()) return fail('Write where results should be posted', form.elements.target);
     if (!editId && data.type !== 'webhook_out' && !(data.secret || '').trim()) {
       return fail(data.type === 'slack' ? 'Paste the Slack incoming-webhook address as the secret' : 'Paste the GitHub token as the secret', form.elements.secret);
@@ -1501,19 +1543,23 @@ async function openIntegrationForm(bodyEl, integration) {
       if (!res.ok) throw new Error(plainApiMessage(res.status, result.detail));
       if (result.id) editId = result.id;
       const changed = form.isConnected && formFingerprint(form) !== submitted;
-      showToast({ type: 'success', title: wasEdit ? 'Integration saved' : 'Integration created',
+      showToast({ type: 'success', title: wasEdit ? 'Connection saved' : 'Connection created',
         message: changed ? 'Words changed while saving are still unsaved.' : '' });
       await loadIntegrations(bodyEl);
       if (!form.isConnected) return;
       if (changed) {
         formBaselines.set(form, submitted);
         form.dataset.dirty = 'true';
-        form.querySelector('h4').textContent = 'Edit integration';
-        form.querySelector('[type="submit"]').textContent = 'Save integration';
+        form.querySelector('h4').textContent = 'Edit connection';
+        form.querySelector('[type="submit"]').textContent = 'Save connection';
         form.elements.secret.value = '';
       } else wrap.innerHTML = '';
     } catch (err) {
-      showToast({ type: 'error', title: 'Could not save integration', message: err?.message });
+      showToast({ type: 'error', title: 'Could not save connection', message: err?.message });
+      const msg = String(err?.message || '').toLowerCase();
+      if (msg.includes('secret') || msg.includes('token') || msg.includes('webhook')) markInvalid(form.elements.secret);
+      else if (msg.includes('target') || msg.includes('where') || msg.includes('address') || msg.includes('repo')) markInvalid(form.elements.target);
+      else if (msg.includes('name')) markInvalid(form.elements.name);
     } finally {
       saving = false;
       if (form.isConnected) {
