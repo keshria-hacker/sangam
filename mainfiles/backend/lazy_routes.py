@@ -257,7 +257,8 @@ LAZY_ROUTE_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     # wildcard prefixes where core traffic shares the segment
     # (/agent, /chats, /memory, /notifications, /tools).
     ("analytics_routes", ("analytics", "telemetry")),
-    ("automations_routes", ("automations", "briefing")),
+    ("automations_routes", ("automations", "briefing",
+                            "scheduled-runs")),
     ("connectors_routes", ("connectors",)),
     ("crew_routes", ("crew",)),
     ("data_analysis_routes", ("data-analysis",)),

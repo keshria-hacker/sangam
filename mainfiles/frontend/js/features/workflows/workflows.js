@@ -682,7 +682,7 @@ async function loadWorkflows(bodyEl) {
       ? `<p class="settings-hint">Showing the first ${shownItems.length} of ${items.length} workflows.</p>` : '')
       + shownItems.map((w) => `
       <div class="kn-mem wf-list-row" data-id="${escapeHtml(w.id)}" data-enabled="${w.enabled ? '1' : '0'}" role="group" aria-label="${escapeHtml(w.name)}">
-        <span class="kn-mem-content wf-row-title"><strong>${escapeHtml(w.name)}</strong> <span class="settings-hint">· starts ${escapeHtml(triggerLabel(w.trigger, w.timezone))} · ${w.enabled ? (w.scheduler_enabled === false && w.trigger !== 'manual' ? 'on, but scheduled runs are off in this Sangam — it will not run by itself' : 'on') : 'off'}</span></span>
+        <span class="kn-mem-content wf-row-title"><strong>${escapeHtml(w.name)}</strong> <span class="settings-hint">· starts ${escapeHtml(triggerLabel(w.trigger, w.timezone))} · ${w.enabled ? (w.scheduler_enabled === false && w.trigger !== 'manual' ? 'on, but scheduled runs are off — turn them on at the top of the Automations page, or it will not run by itself' : 'on') : 'off'}</span></span>
         <label class="switch wf-toggle" title="${w.enabled ? 'Switch off' : 'Switch on'}">
           <input type="checkbox" class="wf-enabled-toggle"${w.enabled ? ' checked' : ''} aria-label="Workflow ${escapeHtml(w.name)} on">
           <span class="settings-hint">${w.enabled ? 'On' : 'Off'}</span>
@@ -779,7 +779,7 @@ async function loadWorkflows(bodyEl) {
           setRunStatus(state, id, !data.enabled
             ? 'Switched off. It will not run or send.'
             : data.scheduler_enabled === false && data.trigger !== 'manual'
-              ? 'Switched on, but scheduled runs are off in this Sangam, so it will not run by itself. Run still works while it is switched on.'
+              ? 'Switched on, but scheduled runs are off, so it will not run by itself. Turn scheduled runs on at the top of the Automations page. Run still works while it is switched on.'
               : data.trigger === 'manual'
                 ? 'Switched on. It runs only when you press Run — to make it run by itself, open its canvas and change Starts.'
                 : 'Switched on. It will run by itself when it starts; send steps you confirmed may send then.');
@@ -2443,7 +2443,7 @@ async function openCanvas(bodyEl, workflowId) {
         box.querySelector('[data-wf-version]').textContent = `Version ${wf.version}`;
         saved = submitted;
         syncDraft();
-        showStatus(`Saved (v${data.version}).${data.enabled && data.scheduler_enabled === false && data.trigger !== 'manual' ? ' Switched on, but scheduled runs are off in this Sangam, so it will not run by itself.' : ''}`);
+        showStatus(`Saved (v${data.version}).${data.enabled && data.scheduler_enabled === false && data.trigger !== 'manual' ? ' Switched on, but scheduled runs are off, so it will not run by itself. Turn scheduled runs on at the top of the Automations page.' : ''}`);
         showToast({ type: 'success', title: 'Workflow saved' });
         void loadWorkflows(bodyEl);
       } catch (err) {

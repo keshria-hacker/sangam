@@ -42,6 +42,7 @@ for the plain record the caller writes; no secret values are read.
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
@@ -245,6 +246,35 @@ _OPTIONAL_CLEARS: tuple[tuple[str, str, str], ...] = (
 )
 
 
+def _quarantine_scheduled_runs(conn, tables, counts):
+    """Round L: the owner's scheduled-runs switch is execution
+    authority in the settings blob; a restored backup must not
+    revive it (workflows/automations/triggers already come back
+    off above — this closes the switch itself). Only an explicit
+    on is counted/changed; damaged blobs are left untouched."""
+    if "user_preferences" not in tables:
+        return
+    if "settings_json" not in _columns(conn, "user_preferences"):
+        return
+    rows = conn.execute(
+        "SELECT user_id, settings_json FROM user_preferences").fetchall()
+    for user_id, raw in rows:
+        try:
+            blob = json.loads(raw) if raw else None
+        except (ValueError, TypeError, RecursionError):
+            continue
+        if not isinstance(blob, dict):
+            continue
+        stored = blob.get("scheduled_runs")
+        if isinstance(stored, dict) and stored.get("enabled") is True:
+            blob["scheduled_runs"] = {"enabled": False}
+            conn.execute(
+                "UPDATE user_preferences SET settings_json=? "
+                "WHERE user_id=?", (json.dumps(blob), user_id))
+            counts["scheduled_runs_off"] = \
+                counts.get("scheduled_runs_off", 0) + 1
+
+
 def _tables(conn: sqlite3.Connection) -> set[str]:
     return {row[0] for row in conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table'")}
@@ -304,6 +334,7 @@ def quarantine_authority_db(db_path: str | Path) -> dict[str, int]:
                     key = f"{table}_{column}_cleared"
                     counts[key] = counts.get(key, 0) + cursor.rowcount
             _quarantine_notify_channels(conn, tables, counts)
+            _quarantine_scheduled_runs(conn, tables, counts)
     finally:
         conn.close()
     return counts
@@ -346,6 +377,7 @@ def plain_quarantine_summary(counts: dict[str, int]) -> str:
         "embed_widgets_off": "public embed widget(s) switched off",
         "published_pages_revoked": "published page link(s) revoked",
         "notify_channels_off": "notification channel(s) switched off",
+        "scheduled_runs_off": "scheduled runs switched off",
         "gotify_channels_off": "Gotify channel(s) switched off",
     }
     parts = [f"{count} {labels[key]}" for key, count in counts.items()

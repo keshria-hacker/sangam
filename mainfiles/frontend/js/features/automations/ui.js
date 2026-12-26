@@ -210,7 +210,8 @@ function humanizeLast(iso) {
 // Sangam; a switched-on row must never promise a run that the
 // scheduler will not make. Run now still works when switched on.
 const SCHEDULER_OFF = 'scheduled runs are off in this Sangam, so '
-  + 'it will not run by itself. Run now still works while it is '
+  + 'it will not run by itself. Turn scheduled runs on at the top '
+  + 'of this Automations page. Run now still works while it is '
   + 'switched on.';
 
 // Refine F undo visibility: deletes are journaled server-side and
@@ -233,6 +234,53 @@ function deletedToast(title, undoId, reload) {
     } } } : {}) });
 }
 
+// Round L: scheduled runs used to be a dead end (an environment
+// variable set before launch). The owner turns them on here, in
+// plain words; the backend switch alone runs nothing — each
+// automation/workflow/trigger must still be switched on itself,
+// and send/spend/publish/delete still ask first.
+async function loadScheduledRuns(bodyEl) {
+  const wrap = bodyEl.querySelector('#schedRunsWrap');
+  if (!wrap) return;
+  try {
+    const data = await (await apiFetch('/scheduled-runs')).json();
+    if (!wrap.isConnected) return;
+    const on = data.enabled === true;
+    const envOn = data.on_from_environment === true && !data.switched_on_by_you;
+    wrap.innerHTML = `<div class="hub-card" role="status">
+      <div class="hub-card-head"><i class="fa-solid fa-clock" aria-hidden="true"></i>
+      <strong>Scheduled runs are ${on ? 'on' : 'off'}</strong></div>
+      <p class="settings-hint">${escapeHtml(data.message || '')}</p>
+      ${envOn ? '<p class="settings-hint">They were turned on when Sangam was started, so this page cannot turn them off.</p>'
+        : `<button class="btn-${on ? 'secondary' : 'primary'} btn-sm" data-sched-toggle>${on ? 'Turn scheduled runs off' : 'Turn scheduled runs on'}</button>`}
+    </div>`;
+    wrap.querySelector('[data-sched-toggle]')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        const res = await apiFetch('/scheduled-runs', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: !on }) });
+        const result = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(plainApiMessage(res.status, result.detail));
+        showToast({ type: 'success',
+          title: result.enabled ? 'Scheduled runs are on' : 'Scheduled runs are off',
+          message: result.message || '' });
+        await Promise.all([loadScheduledRuns(bodyEl),
+          loadAutomations(bodyEl), loadTriggers(bodyEl)]);
+      } catch (err) {
+        showToast({ type: 'error', title: 'Could not change scheduled runs',
+          message: err?.message });
+        btn.disabled = false;
+      }
+    });
+  } catch {
+    if (wrap.isConnected) {
+      wrap.innerHTML = '<p class="settings-hint" role="status">Could not check scheduled runs just now. Reload this page to try again.</p>';
+    }
+  }
+}
+
 export async function renderAutomations(bodyEl) {
   automationMounts.set(bodyEl, { listRevision: 0, running: new Set(), triggersRevision: 0, integrationsRevision: 0, deliveriesRevision: 0 });
   bodyEl.innerHTML = `
@@ -242,6 +290,7 @@ export async function renderAutomations(bodyEl) {
         <p class="settings-hint">Set it once and Sangam repeats it at the time you pick. Only agent tasks need a model.</p>
         <button class="btn-primary btn-sm" id="autoNew"><i class="fa-solid fa-plus" aria-hidden="true"></i> New automation</button>
       </div>
+      <div id="schedRunsWrap"><p class="settings-hint" role="status">Checking scheduled runs…</p></div>
       <div id="autoFormWrap"></div>
       <div class="hub-grid" id="autoList">${skeletonCards(rememberedCount('automations', 3), 'Loading automations…')}</div>
       <div id="autoDeliveries"></div>
@@ -264,7 +313,7 @@ export async function renderAutomations(bodyEl) {
   bodyEl.querySelector('#autoNew')?.addEventListener('click', () => openForm(bodyEl, null));
   bodyEl.querySelector('#trgNew')?.addEventListener('click', () => openTriggerForm(bodyEl, null));
   bodyEl.querySelector('#intgNew')?.addEventListener('click', () => openIntegrationForm(bodyEl, null));
-  await Promise.all([loadAutomations(bodyEl), loadTriggers(bodyEl), loadIntegrations(bodyEl)]);
+  await Promise.all([loadScheduledRuns(bodyEl), loadAutomations(bodyEl), loadTriggers(bodyEl), loadIntegrations(bodyEl)]);
 }
 
 // P3-3 scheduled triggers: cron / webhook / API, one layer, off by

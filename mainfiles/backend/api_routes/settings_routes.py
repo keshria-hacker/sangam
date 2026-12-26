@@ -211,7 +211,7 @@ _PAT_SENSITIVE_SETTINGS = frozenset({
     # spend routing (modelAliases precedent) and userVariables/
     # folderDefaults are substituted into the owner's prompts
     # (prompt-shaped precedent).
-    "telling", "night", "inletFilters", "messageActions",
+    "telling", "night", "scheduled_runs", "inletFilters", "messageActions",
     "userWordlist", "teaching_profile",
     "defaultModel", "systemModel", "defaultImageModel",
     "userVariables", "folderDefaults",

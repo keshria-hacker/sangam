@@ -320,6 +320,9 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     re.compile(r"^/automations/[^/]+/run$"),
     re.compile(r"^/run-triggers/[^/]+/fire$"),
     re.compile(r"^/night/(queue|run-due|settings)(/|$)"),
+    # Round L: turning scheduled runs on is execution authority
+    # that outlives the token (the night-settings precedent).
+    re.compile(r"^/scheduled-runs$"),
     re.compile(r"^/email/drafts/[^/]+/send$"),
     re.compile(r"^/(chats|agents|quick-notes)/[^/]+/share$"),
     re.compile(r"^/devqa/chat/presets/share$"),

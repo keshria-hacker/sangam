@@ -120,7 +120,7 @@ def _validate(payload: AutomationIn) -> datetime | None:
     return expires_at
 
 
-def _serialize(a: Automation) -> dict:
+def _serialize(a: Automation, scheduler: bool = False) -> dict:
     try:
         config = json.loads(a.config_json or "{}")
     except (ValueError, TypeError, RecursionError):
@@ -136,9 +136,6 @@ def _serialize(a: Automation) -> dict:
     expires_at = a.expires_at
     if expires_at is not None and expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=UTC)
-    import os
-
-    scheduler = os.environ.get("SANGAM_RUN_TRIGGERS") == "1"
     return {
         "id": a.id, "name": a.name, "trigger": a.trigger,
         "action": a.action, "enabled": a.enabled, "config": config,
@@ -167,6 +164,36 @@ def _pat_automation_guard(request: Request, payload: AutomationIn) -> None:
             detail="An API token cannot enable an automation — "
                    "save it disabled for the owner to review and "
                    "switch on.")
+
+
+class ScheduledRunsIn(BaseModel):
+    enabled: StrictBool
+
+
+@router.get("/scheduled-runs")
+async def get_scheduled_runs(db: AsyncSession = Depends(get_db),
+                             user=Depends(get_current_user)):
+    """Round L: plain scheduler state + how to turn it on."""
+    from ..scheduled_runs import state
+
+    return await state(db, user.id)
+
+
+@router.put("/scheduled-runs")
+async def put_scheduled_runs(payload: ScheduledRunsIn,
+                             db: AsyncSession = Depends(get_db),
+                             user=Depends(get_current_user)):
+    """Owner switch for scheduled runs. Session-only: PAT and
+    paired-phone mutations are refused by the account-security /
+    effect-kernel guards (execution authority). This alone runs
+    nothing — each automation/workflow/trigger must still be
+    switched on itself, and send/spend/publish/delete still ask."""
+    from ..scheduled_runs import save
+
+    try:
+        return await save(db, user.id, payload.enabled)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
 
 
 @router.post("/automations", status_code=201)
@@ -244,6 +271,9 @@ async def list_automations(db: AsyncSession = Depends(get_db),
         .where(Automation.user_id == user.id)
         .order_by(desc(Automation.created_at))
     )).all()
+    from ..scheduled_runs import enabled as _sched
+
+    scheduler = await _sched(db)
     out = []
     for row in rows:
         expires_at = row.expires_at
@@ -254,9 +284,6 @@ async def list_automations(db: AsyncSession = Depends(get_db),
         excerpt = row.check_excerpt
         check_state = ({"excerpt": excerpt}
                        if excerpt not in (None, "") else {})
-        import os
-
-        scheduler = os.environ.get("SANGAM_RUN_TRIGGERS") == "1"
         out.append({
             "id": row.id, "name": row.name, "trigger": row.trigger,
             "action": row.action, "enabled": row.enabled,
@@ -283,7 +310,9 @@ async def get_automation(automation_id: str, db: AsyncSession = Depends(get_db),
         raise HTTPException(status_code=404, detail="That automation could not be found. "
                             "It may have been deleted — reload "
                             "the automations list.")
-    return _serialize(auto)
+    from ..scheduled_runs import enabled as _sched
+
+    return _serialize(auto, await _sched(db))
 
 
 @router.put("/automations/{automation_id}")
