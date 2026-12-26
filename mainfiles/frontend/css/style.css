@@ -489,10 +489,10 @@ a{color:var(--accent-text);}
 .diagrams-editor-actions{display:flex; gap:var(--space-4); flex-wrap:wrap; margin:var(--space-4) 0;}
 .diagrams-editor-actions .provider-key-input{flex:0 1 auto; min-width:9rem;}
 .qp-actions{display:flex; gap:var(--space-4); margin-top:var(--space-4); flex-wrap:wrap;}
-:focus-visible{outline:3px solid var(--focus-ring); outline-offset:3px;}
+:focus-visible{outline:2px solid var(--focus-ring); outline-offset:2px;}
 /* P18-UI11: text fields suppressed the outline on :focus, which also
    outranked the global ring — keyboard focus was border-colour only. */
-:root :is(input,select,textarea):focus-visible{outline:3px solid var(--focus-ring); outline-offset:1px;}
+:root :is(input,select,textarea):focus-visible{outline:2px solid var(--focus-ring); outline-offset:1px;}
 .icon-btn:focus-visible,.model-option:focus-visible,.model-provider-filters button:focus-visible{outline-offset:-2px;}
 .kbd{
   font-family:var(--font-mono); font-size:var(--text-xs); background:var(--bg-elevated-2);
@@ -1044,7 +1044,7 @@ button[data-notifications-bell]{position:relative;}
    badge and a red "0" showed at zero unread. This restores [hidden]. */
 .notif-badge[hidden]{display:none;}
 /* OPT-7 (D-OPT7-6): notifications panel, on the profile-popup pattern. */
-.notifications-panel{position:fixed; z-index:var(--z-top); left:12px; bottom:132px; width:320px; max-width:calc(100vw - 24px);}
+.notifications-panel{animation:popIn var(--dur-fast) var(--ease); transform-origin:bottom left; position:fixed; z-index:var(--z-top); left:12px; bottom:132px; width:320px; max-width:calc(100vw - 24px);}
 .notifications-panel-card{
   background:var(--surface-raised); border-radius:var(--radius-12); border:1px solid var(--border);
   padding:var(--space-6); box-shadow:var(--shadow-2); max-height:min(480px, calc(100vh - 160px));
@@ -1084,6 +1084,8 @@ button[data-notifications-bell]{position:relative;}
 
 /* ===== Profile Popup ===== */
 .profile-popup{position:fixed; z-index:var(--z-top); width:232px; display:none;}
+@keyframes popIn{from{opacity:0; transform:translateY(4px) scale(.98);} to{opacity:1; transform:none;}}
+.profile-popup.show{animation:popIn var(--dur-fast) var(--ease); transform-origin:bottom left;}
 .profile-popup.show{display:block;}
 .profile-popup-card{
   background:var(--surface-raised); border-radius:var(--radius-12); border:1px solid var(--border);
@@ -1141,9 +1143,9 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
   background-image:linear-gradient(color-mix(in srgb, var(--accent) calc(var(--tab-bar-opacity,1) * 15%), transparent),color-mix(in srgb, var(--accent) calc(var(--tab-bar-opacity,1) * 15%), transparent)),linear-gradient(color-mix(in srgb, var(--bg-base) calc(var(--tab-bar-opacity,1) * 72%), transparent),color-mix(in srgb, var(--bg-base) calc(var(--tab-bar-opacity,1) * 72%), transparent));
 }
 .tab{
-  display:flex; align-items:center; gap:var(--space-3); flex:0 1 auto; min-width:64px; max-width:168px; min-height:32px;
-  padding:var(--space-1) var(--space-6); font-size:var(--text-meta); font-weight:500; color:var(--text-secondary);
-  background:transparent; border:none; border-radius:var(--radius-sm) var(--radius-sm) 0 0;
+  display:flex; align-items:center; gap:var(--space-3); flex:1 1 180px; min-width:72px; max-width:220px; min-height:32px;
+  padding:var(--space-1) var(--space-5); font-size:var(--text-meta); font-weight:500; color:var(--text-secondary);
+  background:transparent; border:none; border-radius:var(--radius-10) var(--radius-10) 0 0;
   cursor:pointer; white-space:nowrap; position:relative;
   border:1px solid transparent; border-bottom:none;
   transition:background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
@@ -1151,7 +1153,7 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
 .tab span{overflow:hidden; text-overflow:ellipsis; min-width:0;}
 .tab i{font-size:var(--text-meta); color:var(--text-tertiary);}
 .tab:hover{background:var(--bg-hover); color:var(--text-primary);}
-.tab:focus-visible{outline-offset:-3px;}
+.tab:focus-visible{outline-offset:-2px;}
 .tab-active{
   background:var(--surface-raised); color:var(--text-primary); font-weight:600;
   border-color:var(--border-soft);
@@ -1170,6 +1172,8 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
 }
 .tab .tab-close::after{content:""; position:absolute; inset:-2px; border-radius:50%;}
 .tab .tab-close:hover{background:var(--bg-hover); color:var(--text-primary);}
+@media (hover:hover){.tab:not(.tab-active) .tab-close{opacity:0; transition:opacity var(--dur-fast) var(--ease);}
+.tab:hover .tab-close,.tab:focus-within .tab-close{opacity:1;}}
 .tab-add{
   display:flex; align-items:center; justify-content:center;
   width:32px; height:32px; margin-bottom:var(--space-1); flex:0 0 auto;
@@ -1177,7 +1181,7 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
   color:var(--text-tertiary); cursor:pointer; font-size:var(--text-sm);
 }
 .tab-add:hover{background:var(--bg-hover); color:var(--text-primary);}
-.tab-list{display:flex; align-items:flex-end; gap:var(--space-2); flex:1 1 auto; min-width:0; overflow-x:auto; scrollbar-width:none;}
+.tab-list{display:flex; align-items:flex-end; gap:var(--space-2); flex:0 1 auto; min-width:0; overflow-x:auto; scrollbar-width:none;}
 .tab-list::-webkit-scrollbar{display:none}
 /* D-P4-A1-2: the overflow fade lives on the list itself — it is the */
 .tab-list[data-overflow-left="1"]{mask-image:linear-gradient(90deg, transparent, black 24px, black 100%);}
@@ -1196,6 +1200,7 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
 .tab-picker-group:first-child{padding-top:var(--space-2);}
 
 .tool-picker-menu{
+  animation:popIn var(--dur-fast) var(--ease); transform-origin:top left;
   background:var(--surface-raised); border:1px solid var(--border); border-radius:var(--radius-sm);
   box-shadow:var(--shadow-3); padding:var(--space-3); z-index:var(--z-auth); min-width:200px;
   display:flex; flex-direction:column; gap:var(--space-1);
@@ -3035,16 +3040,16 @@ input[type="file"]{min-height:28px;}
 }
 .toast{pointer-events:auto;
   display:flex; align-items:flex-start; gap:var(--space-4);
-  background:var(--surface-raised); border:1px solid var(--border); border-radius:11px; padding:var(--space-5) var(--space-5) var(--space-6);
-  box-shadow:var(--shadow-2); animation:toastIn 240ms var(--ease);
+  background:var(--surface-raised); border:1px solid var(--border); border-radius:var(--radius-12); padding:var(--space-5);
+  box-shadow:var(--shadow-2); animation:toastIn 260ms cubic-bezier(.21,1.02,.73,1);
   position:relative; overflow:hidden;
 }
 .toast.success{border-color:color-mix(in srgb, var(--success) 28%, var(--border));}
 .toast.error{border-color:color-mix(in srgb, var(--danger) 28%, var(--border));}
 .toast.info{border-color:color-mix(in srgb, var(--accent) 28%, var(--border));}
-@keyframes toastIn{from{opacity:0; transform:translateY(-8px) scale(.98);} to{opacity:1; transform:none;}}
-.toast.leaving{animation:toastOut var(--dur-fast) var(--ease) forwards;}
-@keyframes toastOut{to{opacity:0; transform:translateX(30px);}}
+@keyframes toastIn{from{opacity:0; transform:translateY(-10px) scale(.97);} to{opacity:1; transform:none;}}
+.toast.leaving{animation:toastOut 160ms var(--ease) forwards;}
+@keyframes toastOut{to{opacity:0; transform:translateY(-6px) scale(.98);}}
 .toast-icon{
   width:23px; height:23px; display:grid; place-items:center; flex:0 0 auto;
   border-radius:7px; font-size:var(--text-xs); margin-top:var(--space-px);
@@ -3071,14 +3076,7 @@ input[type="file"]{min-height:28px;}
 .toast-action:focus-visible{outline:2px solid var(--focus-ring); outline-offset:1px;}
 .toast-action:disabled{opacity:.55; cursor:default;}
 @media (pointer:coarse){.toast-action{min-height:44px;}}
-.toast-bar{position:absolute; bottom:0; left:0; height:3px; width:100%; opacity:.85; transform-origin:left;}
-@media (prefers-reduced-motion:reduce){.toast{animation:none}.toast-bar{animation:none!important;opacity:.35}}
 body[data-reduce-motion] .toast{animation:none}
-body[data-reduce-motion] .toast-bar{animation:none!important;opacity:.35}
-.toast.success .toast-bar{background:var(--success);}
-.toast.error .toast-bar{background:var(--danger);}
-.toast.info .toast-bar{background:var(--accent-text);}
-@keyframes toastShrink{from{transform:scaleX(1);} to{transform:scaleX(0);}}
 
 /* ---------- Chat width / font-size variants ---------- */
 body[data-chat-width="narrow"] .chat-column,
@@ -3437,7 +3435,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
      (measured white on Canvas).
      A ButtonText border restores the button edge. */
   .btn-primary,.btn-danger{border:1px solid ButtonText;}
-  .switch-track,.toast-bar,.sp-changed-dot{forced-color-adjust:none;}
+  .switch-track,.sp-changed-dot{forced-color-adjust:none;}
 }
 
 /* ---------- Artifacts ---------- */
@@ -5021,7 +5019,6 @@ input[type="color"]{min-width:32px;min-height:32px;}
    dynamic viewport; coarse pointers get comfortable targets. */
 .toast.warning{border-color:color-mix(in srgb, var(--warning) 28%, var(--border));}
 .toast.warning .toast-icon{color:var(--warning); background:var(--warning-soft);}
-.toast.warning .toast-bar{background:var(--warning);}
 .slide-present-bar{flex-wrap:wrap;justify-content:center;}
 @media (pointer:coarse){.toast-close,.tab .tab-close,.poster-layer-btn,.chat-group-export-btn{width:40px;height:40px;min-width:40px;min-height:40px;}}
 
@@ -5975,10 +5972,11 @@ input[type="range"]{accent-color:var(--accent);}
 }
 /* OLED composer follows the black ground, not ink-brown. */
 :root[data-theme="oled"]{--composer-bg:color-mix(in srgb,var(--bg-elevated) 96%,transparent);}
-/* FIX11 seam: a toast below the chrome must never block the tab
-   strip's + button (smoke-proven intercept). Clicks pass through
-   the toast body; only its dismiss button takes pointer events. */
-.toast{pointer-events:none;}
+/* Refine B: the container now sits below the chrome
+   (chrome-bottom), so the toast body takes pointer events
+   again — hover pause (P18-UI11) was dead while clicks passed
+   through the body. It still never covers the tab strip. */
+.toast{pointer-events:auto;}
 .toast .toast-close,.toast .toast-action{pointer-events:auto;}
 
 /* FIX12-CHATBOX: deep chat-box + UI perfection, round 12. */
@@ -6941,7 +6939,7 @@ input[type="range"]{accent-color:var(--accent);}
 .chat-tools-btn{min-height:32px;font-size:var(--text-meta);
   color:var(--text-secondary);opacity:1;}
 .chat-tools-btn i{font-size:var(--text-micro);}
-.chat-tools-menu{position:absolute;right:0;top:calc(100% + 6px);
+.chat-tools-menu{animation:popIn var(--dur-fast) var(--ease);transform-origin:top right;position:absolute;right:0;top:calc(100% + 6px);
   z-index:var(--z-menu);display:flex;flex-direction:column;
   gap:var(--space-1);width:min(264px,calc(100vw - 32px));
   padding:var(--space-3);background:var(--surface-raised);

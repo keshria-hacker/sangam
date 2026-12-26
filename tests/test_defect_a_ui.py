@@ -42,12 +42,12 @@ def test_required_asterisk_css_only():
 
 
 def test_toast_entrance_bar_and_reduced_motion():
-    assert "animation:toastIn 240ms" in CSS
-    assert ".toast-bar{position:absolute; bottom:0; left:0; height:3px" in CSS
-    assert "opacity:.85" in CSS
-    assert "@media (prefers-reduced-motion:reduce){.toast{animation:none}" in CSS
-    # Resume unpauses the line instead of leaving it frozen.
-    assert "bar.style.animationPlayState = 'running'" in TOAST
+    # Refine lane B (owner 2026-12-26): the countdown line itself
+    # was the defect — removed; pause/resume time is tracked in JS.
+    assert "animation:toastIn 260ms" in CSS
+    assert "toast-bar" not in CSS
+    assert "toast-bar" not in TOAST
+    assert "_remaining" in TOAST
 
 
 def test_model_picker_chips_pinned_group_label_sticky():
@@ -78,12 +78,13 @@ def test_scroll_fade_both_edges():
 
 def test_tab_bar_slim_stable_plus_hidden_scrollbar():
     assert "overflow:hidden; position:relative;" in CSS  # strip never scrolls
-    assert ".tab-list{display:flex; align-items:flex-end; gap:var(--space-2); flex:1 1 auto" in CSS
+    # Refine B (owner 2026-12-26): Chrome order — list shrink-wraps,
+    # + follows the last tab, drag spacer fills after it.
+    assert ".tab-list{display:flex; align-items:flex-end; gap:var(--space-2); flex:0 1 auto" in CSS
     assert "scrollbar-width:none" in CSS
-    assert "max-width:168px; min-height:32px" in CSS
+    assert "max-width:220px; min-height:32px" in CSS
     assert "--sangam-titlebar-h:36px" in TITLEBAR
-    # Drag spacer sits before +, so + stays pinned as tabs open.
-    assert "tabStrip.insertBefore(spacer, tabStrip.querySelector('.tab-add'))" in TITLEBAR
+    assert "tabStrip.appendChild(spacer)" in TITLEBAR
 
 
 def test_composer_polish_no_send_tooltip():
