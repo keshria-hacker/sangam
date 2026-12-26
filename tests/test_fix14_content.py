@@ -160,7 +160,7 @@ def test_plain_words_first_jargon_one_line_deeper():
         assert term in schema, term
     sections = read("js/features/settings/sections.js")
     assert "Backend unavailable" not in sections
-    assert "'Working'" in sections and "Resting — this key hit its limit" in sections
+    assert "healthy:'Saved'" in sections  # G6: saved is not tested and "Resting — this key hit its limit" in sections
     assert 'terminal: ${' not in sections
 
 

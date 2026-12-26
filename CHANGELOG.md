@@ -106,6 +106,46 @@
   settings category at 390px; drawer/menu Escape focus return.
   First-load 454,875 / 455,000 B gz (125 B headroom; budget
   unchanged, funded by trimming a first-load header comment).
+- Lane G6 speed + honest labels + desktop splash logic
+  (2026-12-26, local lane `lane/g6-speed-splash` off
+  `dde940aec`; no merge, no push, no package): measured
+  first-open/chat/search — backend import+create_app 6.47 s,
+  warm `/` and `/api/auth/status` ~20-100 ms, first-hit lazy
+  `/api/search` 599 ms and `/api/knowledge/search` 1,187 ms
+  (401s: import cost, not handler). Fixes: palette-search /
+  chat-open lazy modules (knowledge, artifacts,
+  chat_perfection, chat_depth, polish) preload at positions
+  1-5 instead of 76-92; `modules_for_path` first-segment
+  prefix index + all-loaded fast path (same-process A/B:
+  /api/chats 621→116 µs/call, /api/auth/status 720→45 µs,
+  /api/knowledge/search 503→77 µs; index equivalence pinned
+  against brute force over every prefix). Honest labels: a
+  saved pool key is "Saved", not "Working"/online; linked
+  provider, Ollama (now "when Ollama is running"), gotify
+  token and channel secret saved-states lose the green online
+  class; model fit labels mock as the built-in local test
+  model and gateway as "via gateway" (local=None), never
+  cloud. Splash: reveal only from opening-workspace stage;
+  late note_* after error/close cannot resurrect flags;
+  re-entering preparing resets the gate; garbage elapsed no
+  longer raises; attached wording no longer overrides
+  ready/error; dead-backend retry is respawn/recheck, not
+  reload; frontend probe rejects foreign "SangamFake" titles
+  and garbage ports and reads 8 KB, not the whole page;
+  transient focus-show failure retries on the next poll
+  instead of burning the second click; garbage focus-ack
+  timeout/clock cannot hang; watchdog judges an app load
+  after an error pause even without note_retry; stale
+  title-bar acks from a previous attempt (generation floor +
+  error/closed stage) cannot disarm the watchdog or reveal
+  early; focus poll 0.4 s→0.15 s. Proof: new
+  `tests/test_g6_speed_labels_splash.py` + splash suite
+  40 passed isolated; affected refine/fix14/refine-c/fix17/
+  desktop-hang 43 passed; model-advisor provider scoring
+  3 passed; first-load unchanged 454,782 / 455,000 B gz
+  (sections/fit are lazy, not first-load). Windows
+  GUI/WebView2 and owner laptop retest remain the real
+  proof — not claimed.
 - Fix-everything lanes A–F merged (2026-12-26, local only;
   no push, no merge to main, no ZIP): lanes A
   `lane/chat-welcome` `283d318ba`, B `lane/shell`

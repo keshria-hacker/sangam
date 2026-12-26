@@ -843,7 +843,12 @@ def recommend(
 # hardware, so local fit does not apply to them and their quality is
 # NOT scored from a context window (weighted_score stays null).
 
-LOCAL_PROVIDERS = {"ollama"}
+# G6 honest labels: "mock" is the built-in test provider running
+# on this computer (frontend provider info already says local) —
+# it was labelled cloud here. "gateway" is a server on this
+# computer that may itself route to a cloud model, so it is
+# neither honestly local nor honestly cloud (see below).
+LOCAL_PROVIDERS = {"ollama", "mock"}
 
 
 def _normalize_model_name(name: str) -> str:
@@ -912,7 +917,10 @@ def score_provider_models(
     rows: list[dict] = []
     for model in models:
         provider = str(model.get("provider") or "")
-        local = provider in LOCAL_PROVIDERS
+        # None = locality unknown (gateway): the UI must not
+        # collapse it to "cloud" or "local".
+        local = None if provider == "gateway" \
+            else provider in LOCAL_PROVIDERS
         label = model.get("provider_label") or provider
         base: dict = {
             "id": model.get("id"),
@@ -936,11 +944,28 @@ def score_provider_models(
             "speed_estimate_tok_s": None,
             "note": "",
         }
+        if provider == "mock":
+            base["fits"] = True
+            base["fits_label"] = ("Built-in test model on this computer — "
+                                  "no download or memory fit needed")
+            base["note"] = ("Test model: replies are canned, not a real "
+                            "AI model. Pick a local or cloud model for "
+                            "real answers.")
+            rows.append((2, 0.0, base))
+            continue
         if not local:
             base["fits"] = "remote"
-            base["fits_label"] = f"Runs on {label} hardware — no local memory needed"
-            base["note"] = ("Cloud model: fit is judged on the provider's hardware, "
-                            "not this machine. Quality is not scored from a context window.")
+            if provider == "gateway":
+                base["fits_label"] = ("Runs through your gateway — Sangam "
+                                      "cannot see if it runs on this "
+                                      "computer or online")
+                base["note"] = ("Gateway model: no local fit verdict, "
+                                "because the gateway decides where the "
+                                "model actually runs.")
+            else:
+                base["fits_label"] = f"Runs on {label} hardware — no local memory needed"
+                base["note"] = ("Cloud model: fit is judged on the provider's hardware, "
+                                "not this machine. Quality is not scored from a context window.")
             rows.append((3, 0.0, base))
             continue
         entry, match_type = match_catalogue_entry(str(model.get("name") or model.get("id") or ""))

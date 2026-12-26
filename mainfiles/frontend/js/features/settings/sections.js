@@ -87,7 +87,10 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
     const pool = Array.isArray(k.keys) ? k.keys : [];
     const poolRows = pool.map((entry) => {
       const locks = Array.isArray(entry.model_lockouts) ? entry.model_lockouts : [];
-      let entryState = {healthy:'Working',cooldown:'Resting',terminal:'Stopped'}[entry.state] || entry.state || 'Working';
+      // A saved key is not a tested key: "healthy" only means
+      // Sangam has not benched it, so the honest word is Saved
+      // (Connection check / real use proves it works).
+      let entryState = {healthy:'Saved',cooldown:'Resting',terminal:'Stopped'}[entry.state] || entry.state || 'Saved';
       if (entryState === 'cooldown' && entry.cooldown_seconds_remaining != null) {
         entryState = `Resting — this key hit its limit (${Math.ceil(entry.cooldown_seconds_remaining / 60)} min left)`;
       } else if (entryState === 'terminal') {
@@ -99,7 +102,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
       return `
       <div class="provider-status-row provider-pool-row" data-pool-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}">
         <span class="provider-label">${escapeHtml(name)}</span>
-        <span class="provider-state ${entry.state === 'healthy' ? 'online' : 'offline'}" style="font-family:var(--font-mono);">${escapeHtml(entryState + lockText)}</span>
+        <span class="provider-state ${entry.state === 'healthy' ? '' : 'offline'}" style="font-family:var(--font-mono);">${escapeHtml(entryState + lockText)}</span>
         ${(entry.state !== 'healthy' || locks.length) ? `<button class="btn-secondary btn-sm reenable-key-btn" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}">Turn back on</button>` : ''}
         <button class="btn-secondary btn-sm replace-pool-key-btn" title="Replace this key with the one you pasted" aria-label="Replace this ${escapeHtml(providerLabel(pid))} key with the one you pasted" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}">Replace</button>
         <button class="icon-btn remove-pool-key-btn" title="Remove this key" aria-label="Remove this ${escapeHtml(providerLabel(pid))} key" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
@@ -109,7 +112,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
       <div class="provider-status-row" data-provider="${escapeHtml(pid)}">
         <span class="provider-dot" style="--dot-color:${color}"></span>
         <span class="provider-label">${escapeHtml(k.label || providerLabel(pid))}</span>
-        <span class="provider-state ${linked ? 'online' : 'offline'}" style="font-family:var(--font-mono);">${escapeHtml(state)}</span>
+        <span class="provider-state ${linked ? '' : 'offline'}" style="font-family:var(--font-mono);">${escapeHtml(state)}</span>
         <input type="password" autocomplete="off" class="provider-key-input" placeholder="${linked ? 'Paste a new key to replace it…' : 'Paste API key *'}"
                data-provider="${escapeHtml(pid)}" ${linked ? '' : 'aria-required="true"'} aria-label="${escapeHtml(providerLabel(pid))} API key${linked ? '' : ' (needed to use ' + escapeHtml(providerLabel(pid)) + ')'}">
         <button class="btn-secondary btn-sm save-key-btn" title="${linked ? 'Replace primary key' : 'Save key'}" aria-label="${linked ? `Replace the main ${providerLabel(pid)} key` : `Save the ${providerLabel(pid)} key`}" data-provider="${escapeHtml(pid)}">${linked ? 'Replace' : 'Save'}</button>
@@ -122,7 +125,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
       <div class="provider-status-row" data-provider="ollama">
         <span class="provider-dot" style="--dot-color:${PROVIDER_COLORS.ollama}"></span>
         <span class="provider-label">Ollama</span>
-        <span class="provider-state online">No key needed — free models on this computer</span>
+        <span class="provider-state">No key needed — free models on this computer, when Ollama is running</span>
         <span class="settings-hint">Choose or download one in Models &amp; providers › Local models.</span>
       </div>`;
   for (const input of list.querySelectorAll('input[data-provider]')) {
@@ -1245,7 +1248,7 @@ export async function renderGotifySection(container) {
       <input type="password" id="gotify-token" class="provider-key-input" data-gotify-token
              placeholder="${settings.token_set ? 'Paste a new token to replace it…' : 'Paste application token…'}"
              autocomplete="off" aria-label="Gotify application token">
-      <span class="provider-state ${settings.token_set ? 'online' : 'offline'}" data-gotify-token-state style="font-family:var(--font-mono);">${escapeHtml(settings.token_set ? (settings.token_masked || 'Token saved') : 'No token saved')}</span>
+      <span class="provider-state ${settings.token_set ? '' : 'offline'}" data-gotify-token-state style="font-family:var(--font-mono);">${escapeHtml(settings.token_set ? (settings.token_masked || 'Token saved') : 'No token saved')}</span>
     </div>
     ${settings.auto_disabled ? `<p class="settings-hint" data-gotify-disabled role="alert">${escapeHtml(settings.disabled_reason || 'This channel was auto-disabled after repeated failed deliveries. Save settings or send a successful test to re-enable it.')}</p>` : ''}
     <fieldset data-gotify-events>
@@ -1428,7 +1431,7 @@ export async function renderNotifyChannelsSection(container) {
         const value = f.key === 'target' ? (ch.target || '')
           : f.key.startsWith('config.') ? (ch.config?.[f.key.slice(7)] ?? '') : '';
         const secretState = f.key === 'secret'
-          ? ` <span class="provider-state ${ch.secret_set ? 'online' : 'offline'}" style="font-family:var(--font-mono);">${escapeHtml(ch.secret_set ? (ch.secret_masked || 'Saved') : 'Not saved')}</span>` : '';
+          ? ` <span class="provider-state ${ch.secret_set ? '' : 'offline'}" style="font-family:var(--font-mono);">${escapeHtml(ch.secret_set ? (ch.secret_masked || 'Saved') : 'Not saved')}</span>` : '';
         return `<div class="provider-status-row"><label>${escapeHtml(f.label)}
           <input type="${f.type}" class="provider-key-input" data-field="${escapeHtml(f.key)}"
                  placeholder="${escapeHtml(f.placeholder)}" autocomplete="off"
