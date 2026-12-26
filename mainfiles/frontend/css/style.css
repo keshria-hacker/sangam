@@ -255,7 +255,7 @@ html{transition:background var(--dur-med) var(--ease);-webkit-text-size-adjust:1
   --warning-bg:rgba(226,161,62,.16);
   --info:#6EA8E6;
   --info-soft:rgba(110,168,230,.15);
-  --reasoning:#A78BFA;
+  --reasoning:#B094FC;
   --reasoning-soft:rgba(167,139,250,.14);
 
   /* Syntax highlighting (github-dark palette) */
@@ -5861,7 +5861,7 @@ body[data-code-theme="github-dark"]{
   --scrollbar:rgba(255,255,255,.16);
   --text-disabled:#847B6C;--border-soft:#2E2A22;--border-control:#978A72;
   --accent:#DFA66B;--accent-rgb:223,166,107;--on-accent:#241A12;
-  --info:#6EA8E6;--danger-strong:#F28A8A;--reasoning:#A78BFA;
+  --info:#6EA8E6;--danger-strong:#F28A8A;--reasoning:#B094FC;
   --on-danger:#3A1515;--danger-rgb:240,127,127;
   --bg-hover:#302B23;--bg-active:#353027;
   --bg-surface:#23201B;--bg-elevated:#2A2620;--input-bg:#2A2620;
@@ -5916,6 +5916,10 @@ input[type="range"]{accent-color:var(--accent);}
 .composer:hover{box-shadow:var(--shadow-2);}
 .composer:focus-within{box-shadow:var(--shadow-2),
   0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent);}
+/* RI-E: keyboard focus needs a ring that can be seen (the 18% tint
+   measures ~1.3:1); mouse focus keeps the quiet tint above. */
+.composer:has(.composer-textarea:focus-visible){box-shadow:var(--shadow-2),
+  0 0 0 2px var(--focus-ring);}
 /* One surface: the composer ring is the focus indicator, so the
    textarea carries no outline/border of its own (box-in-a-box). */
 .composer-row{min-height:0;background:transparent;}
@@ -6219,7 +6223,7 @@ input[type="range"]{accent-color:var(--accent);}
   .tab i{font-size:var(--text-sm);}
 }
 .tab-add{margin-bottom:0;}
-@media (pointer:coarse){.tab{min-height:44px;}.tab-add{width:44px;height:44px;}}
+@media (pointer:coarse){.tab{min-height:44px;}.td-tight .tab{min-width:44px;}.tab-add{width:44px;height:44px;}}
 /* Sidebar column: one inset axis (icon left edge 20px at 280px),
    primary action first in the hierarchy, search a field not a slab. */
 .sidebar-search{padding:var(--space-1) var(--space-2) var(--space-1) var(--space-5);

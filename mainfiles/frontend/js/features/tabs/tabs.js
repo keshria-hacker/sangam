@@ -578,6 +578,14 @@ async function openTabPicker(fromEnd = false) {
         ? focusable[(idx - 1 + focusable.length) % focusable.length]
         : focusable[(idx + 1) % focusable.length];
       next?.focus();
+    } else if (event.key.length === 1 && !event.ctrlKey
+        && !event.metaKey && !event.altKey) {
+      // RI-E: typing while a row is focused searches, instead of
+      // the letters vanishing (arrows move focus off the search box).
+      event.preventDefault();
+      searchInput.focus();
+      searchInput.value += event.key;
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }));
     } else {
       moveMenuFocus(event, visibleButtons(), closeTabPicker);
     }
@@ -1731,6 +1739,16 @@ export function initTabs() {
   // G5: seed root history entry.
   history.replaceState({ sangamTab: activeTabId }, '');
   addEventListener('popstate', (event) => {
+    // RI-E: Back closes an open picker/drawer first; it must not
+    // switch the tab underneath (or leave Sangam) while they cover it.
+    if ($('#tabPicker')
+        || document.querySelector('.sidebar.mobile-open')) {
+      if ($('#tabPicker')) closeTabPicker(true);
+      document.querySelector(
+        '.sidebar.mobile-open #sidebarDrawerClose')?.click();
+      history.pushState({ sangamTab: activeTabId }, '');
+      return;
+    }
     const id = event.state?.sangamTab;
     if (!id) return;
     const open = id === 'main' || openTabs.some((t) => t.id === id);

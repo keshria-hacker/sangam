@@ -1,5 +1,26 @@
 # Sangam changelog
 
+- Round I lane E keyboard/contrast/phone (2026-12-27,
+  local lane branch `ri-e` only; no merge/push/ZIP):
+  keyboard-only welcome -> login -> chat -> settings ->
+  tabs verified in real Chromium (focus visible, order,
+  menu/dialog traps, Esc restores focus, tablist arrows
+  and Delete); measured text contrast passes AA on
+  welcome, login, chat, settings and the tab picker in
+  light/dark and deuteranopia/protanopia/tritanopia;
+  phone 390px reaches every picker destination with no
+  overflow and 44px targets. Five defects fixed: Back
+  with the picker or phone drawer open now closes the
+  overlay instead of switching the tab underneath;
+  typing on a focused picker row searches instead of
+  vanishing; the composer keyboard focus ring is a
+  visible 2px focus-ring (was an 18% tint, ~1.3:1);
+  status text on its soft tint clears AA in dark
+  tritanopia and for dark reasoning (was 4.02-4.40:1);
+  phone tabs keep 44px width when many are open.
+  First-load 453,749 / 455,000 B gz (1,251 B headroom,
+  budget unchanged).
+
 - H lanes H1–H5 merged (2026-12-27, local only; owner
   order: no file, no push, no merge, just fix
   everything): H1 first-open/QR plain auth errors and
