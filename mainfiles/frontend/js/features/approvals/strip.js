@@ -58,7 +58,7 @@ function itemHtml(item) {
     ? 'A run has questions for you'
     : `Allow Sangam to ${escapeHtml(plainToolName(item.tool))}?`;
   // Q1-CALM: plain subject, not the raw argument preview.
-  const subject = plainToolSubject(item.args_preview);
+  const subject = item.subject || plainToolSubject(item.args_preview);
   const context = [
     subject ? escapeHtml(subject) : '',
     item.run_title && item.run_title !== subject ? escapeHtml(item.run_title) : '',
@@ -79,7 +79,9 @@ function itemHtml(item) {
       <div class="approval-strip-main">
         <strong>${title}</strong>
         ${context ? `<span class="settings-hint">${context}</span>` : ''}
-      ${isQuestion ? '' : '<span class="settings-hint">Nothing runs until you allow it. Deny stops this step.</span>'}
+      ${isQuestion ? '' : `<span class="settings-hint">Nothing runs until you allow it. Deny stops this step. ${item.can_always
+        ? 'Allow is this one time; Always also allows future calls of this tool until you revoke it in Agents, Approvals — except delete, publish, spend or send calls, which always ask.'
+        : 'Allow covers this one call only — this kind always asks.'}</span>`}
         ${isQuestion ? questionHtml(item) : ''}
       </div>
       <div class="approval-strip-actions">${actions}</div>

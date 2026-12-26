@@ -7,7 +7,7 @@ import { apiFetch, getApiBaseUrl, parseSSE, plainApiMessage } from '../../shared
 import { getSetting } from '../../shared/settings_store.js';
 import { startJob, finishJob } from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
-import { copyTextToClipboard, escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
+import { copyTextToClipboard, escapeHtml, plainToolName, plainToolSubject, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { rememberedCount, rememberCount, skeletonCards } from '../../shared/surface.js';
@@ -2346,27 +2346,52 @@ function renderApprovalsView(container) {
     try {
       const data = await (await apiFetch('/agent/runtime/approvals/tray')).json();
       const items = (data.tray || []).filter((t) => t.status === 'pending');
+      // RI-B: inbox approvals wait in the strip at the top, not in
+      // this tray — saying "Nothing needs you" under a visible
+      // strip of waiting approvals contradicted itself.
+      let inboxWaiting = 0;
+      try {
+        const strip = await (await apiFetch('/approvals/strip')).json();
+        inboxWaiting = (strip.pending || [])
+          .filter((i) => i.source === 'inbox').length;
+      } catch { /* pointer is best-effort; tray still renders */ }
+      const pointer = inboxWaiting
+        ? `<p class="settings-hint">${inboxWaiting} approval${inboxWaiting === 1 ? '' : 's'} waiting in the strip at the top of Sangam — decide there.</p>`
+        : '';
       if (!items.length) {
-        trayEl.innerHTML = '<p class="settings-hint">Nothing needs you right now. When an agent parks a risky call here, it appears with Approve / Deny buttons.</p>';
+        trayEl.innerHTML = pointer
+          + '<p class="settings-hint">No parked calls in this tray. When an agent parks a risky call here, it appears with Approve / Deny buttons.</p>';
         return;
       }
-      trayEl.innerHTML = items.map((t) => `
+      trayEl.innerHTML = pointer + items.map((t) => {
+        const subject = plainToolSubject(t.args_preview);
+        return `
         <div class="run-row" data-tray-id="${escapeHtml(t.id)}">
-          <div class="run-main"><strong>${escapeHtml(t.tool)}</strong>
-            <span class="settings-hint">${escapeHtml(t.args_preview || '')}</span></div>
-          <button class="btn-primary btn-sm" data-tray-decide="approve" aria-label="Approve ${escapeHtml(t.tool)}">Approve</button>
-          <button class="btn-secondary btn-sm" data-tray-decide="deny" aria-label="Deny ${escapeHtml(t.tool)}">Deny</button>
-        </div>`).join('');
+          <div class="run-main"><strong>Allow Sangam to ${escapeHtml(plainToolName(t.tool))}${subject ? ` — ${escapeHtml(subject)}` : ''}?</strong>
+            <span class="settings-hint">Nothing runs until you approve it. Deny stops this step; approving covers this one call only.</span></div>
+          <button class="btn-primary btn-sm" data-tray-decide="approve" aria-label="Approve: ${escapeHtml(plainToolName(t.tool))}">Approve</button>
+          <button class="btn-secondary btn-sm" data-tray-decide="deny" aria-label="Deny: ${escapeHtml(plainToolName(t.tool))}">Deny</button>
+        </div>`;
+      }).join('');
       trayEl.querySelectorAll('[data-tray-id]').forEach((row) => {
         row.querySelectorAll('[data-tray-decide]').forEach((btn) => {
           btn.addEventListener('click', async () => {
+            if (row.dataset.trayBusy) return;
+            row.dataset.trayBusy = '1';
+            row.querySelectorAll('button').forEach((b) => { b.disabled = true; });
             const approved = btn.dataset.trayDecide === 'approve';
-            await apiFetch(`/agent/runtime/approvals/${encodeURIComponent(row.dataset.trayId)}/decide`, {
-              method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ approved, source: 'chat' }),
-            });
-            showToast({ type: 'success', title: approved ? 'Approved.' : 'Denied.' });
-            await loadTray();
+            try {
+              await apiFetch(`/agent/runtime/approvals/${encodeURIComponent(row.dataset.trayId)}/decide`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ approved, source: 'chat' }),
+              });
+              showToast({ type: 'success', title: approved ? 'Approved.' : 'Denied.' });
+              await loadTray();
+            } catch (err) {
+              showToast({ type: 'error', title: 'Could not decide', message: err?.message || String(err) });
+              delete row.dataset.trayBusy;
+              row.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+            }
           });
         });
       });
@@ -2416,19 +2441,27 @@ async function loadAlwaysList(container) {
     }
     el.innerHTML = stored.map((t) => `
       <div class="run-row" data-always-tool="${escapeHtml(t.tool)}">
-        <div class="run-main"><strong>${escapeHtml(t.tool)}</strong>
-          <span class="settings-hint">${escapeHtml(t.choice)}</span></div>
-        <button class="btn-secondary btn-sm" data-always-revoke aria-label="Revoke stored choice for ${escapeHtml(t.tool)}">Revoke</button>
+        <div class="run-main"><strong>${escapeHtml(plainToolName(t.tool))}</strong>
+          <span class="settings-hint">${t.choice === 'allow_always'
+            ? 'Always allowed — runs without asking. Delete, publish, spend and send still always ask.'
+            : 'Always denied — never runs.'}</span></div>
+        <button class="btn-secondary btn-sm" data-always-revoke aria-label="Revoke stored choice for ${escapeHtml(plainToolName(t.tool))}">Revoke</button>
       </div>`).join('');
     el.querySelectorAll('[data-always-revoke]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const tool = btn.closest('[data-always-tool]')?.dataset.alwaysTool;
-        await apiFetch(`/permissions/tools/${encodeURIComponent(tool)}`, {
-          method: 'PUT', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ choice: 'ask' }),
-        });
-        showToast({ type: 'success', title: `${tool} will ask again.` });
-        await loadAlwaysList(container);
+        btn.disabled = true;
+        try {
+          await apiFetch(`/permissions/tools/${encodeURIComponent(tool)}`, {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ choice: 'ask' }),
+          });
+          showToast({ type: 'success', title: `${plainToolName(tool)} will ask again.` });
+          await loadAlwaysList(container);
+        } catch (err) {
+          btn.disabled = false;
+          showToast({ type: 'error', title: 'Could not revoke', message: err?.message || String(err) });
+        }
       });
     });
   } catch (err) {

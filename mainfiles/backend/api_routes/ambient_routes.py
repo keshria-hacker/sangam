@@ -69,6 +69,19 @@ def _voice_sensitive(tool: str) -> bool:
     return is_sensitive_tool(tool)
 
 
+def _can_always(tool: str) -> bool:
+    """RI-B: the strip must never offer an Always the endpoint
+    will refuse. Mirror approve_always exactly: a matrix tool AND
+    not on the never-Always floor (delete/publish/spend/send —
+    web_search, delete_note, publish_artifact … showed Always,
+    then failed 422 on click)."""
+    if tool not in PERMISSION_MATRIX:
+        return False
+    from ..effect_kernel import classify_tool_effect
+
+    return classify_tool_effect(tool) is None
+
+
 def _approval_out(row, run_title: str = "") -> dict:
     # FIX31-C: summary carries only the fields the strip renders
     # (reason/stage, plus questions for the question tool), extracted
@@ -89,12 +102,24 @@ def _approval_out(row, run_title: str = "") -> dict:
                 questions = json.loads(questions)
             except ValueError:
                 questions = None
+    # RI-B: name what the call is about (the note/page/query), like
+    # tray items already do via args_preview — inbox cards said
+    # "delete your note?" without saying which note. One bounded,
+    # scrubbed subject field extracted in SQL, never the raw args.
+    subject = getattr(row, "subject", None)
+    if isinstance(subject, str) and subject.strip():
+        from backend.agent_runtime.approval import _scrub_preview_text
+
+        subject = _scrub_preview_text(subject.strip())[:80]
+    else:
+        subject = ""
     return {
         "id": row.id, "run_id": row.run_id, "run_title": run_title,
         "tool": row.tool, "status": row.status, "source": "inbox",
         "summary": summary,
+        "subject": subject,
         "questions": questions,
-        "can_always": row.tool in PERMISSION_MATRIX,
+        "can_always": _can_always(row.tool),
         # P47-VOICE: sensitive approvals need an on-screen tap;
         # voice alone cannot decide them (single source of truth).
         "voice_sensitive": _voice_sensitive(row.tool),
@@ -137,6 +162,13 @@ async def _owned_pending(db: AsyncSession, user_id: str):
             _field("$.questions", func.json_type(args, "$.questions"))
             .label("questions_type"),
             _field("$.questions").label("questions"),
+            # RI-B: first recognisable subject field, text only,
+            # bounded in SQL so a huge title never rides the poll.
+            _field("$.title", func.substr(func.coalesce(*[
+                case((func.json_type(args, f"$.{key}") == "text",
+                      func.json_extract(args, f"$.{key}")), else_=None)
+                for key in ("title", "name", "path", "query", "task",
+                            "subject")]), 1, 80)).label("subject"),
             AgentRun.title.label("run_title"),
         )
         .join(AgentRun, AgentRun.id == AgentApproval.run_id)
@@ -191,7 +223,7 @@ async def approval_strip(db: AsyncSession = Depends(get_db),
         entry = tray_item.to_dict()
         entry.update({"source": "tray", "run_title": "", "summary": {},
                       "questions": None,
-                      "can_always": tray_item.tool in PERMISSION_MATRIX,
+                      "can_always": _can_always(tray_item.tool),
                       "voice_sensitive": _voice_sensitive(tray_item.tool)})
         items.append(entry)
     return conditional_json(
@@ -226,22 +258,72 @@ async def approve_always(approval_id: str,
     """
     from backend.code_agent import resolve_approval  # noqa: PLC0415 — lazy: avoids import cycle via code_agent
 
-    row = await _owned_approval(db, approval_id, user.id)
-    if row.tool not in PERMISSION_MATRIX:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Always-allow is not available for {row.tool!r}; "
-                   "decide this one on its own.")
-    # SB-01 never-Always floor: a delete/publish/spend/send call
-    # can be approved once, never blanket-approved.
-    from ..effect_kernel import classify_tool_effect
+    def _refuse(tool: str) -> None:
+        if tool not in PERMISSION_MATRIX:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Always-allow is not available for {tool!r}; "
+                       "decide this one on its own.")
+        # SB-01 never-Always floor: a delete/publish/spend/send
+        # call can be approved once, never blanket-approved.
+        from ..effect_kernel import classify_tool_effect
 
-    if classify_tool_effect(row.tool) is not None:
-        raise HTTPException(
-            status_code=422,
-            detail="This tool can delete, publish, spend or send, "
-                   "so it always asks. Approve this one call "
-                   "instead of always allowing it.")
+        if classify_tool_effect(tool) is not None:
+            raise HTTPException(
+                status_code=422,
+                detail="This tool can delete, publish, spend or send, "
+                       "so it always asks. Approve this one call "
+                       "instead of always allowing it.")
+
+    async def _store(tool: str) -> None:
+        # FIX5-REL: reserve + collapse duplicates (permissions_routes
+        # precedent) — a leftover duplicate deny row would otherwise
+        # shadow this grant under safest-first resolution.
+        from ..permission_policy import reserve_tool_choice_write  # noqa: PLC0415, TID252
+
+        await reserve_tool_choice_write(db, user.id)
+        perms = (await db.execute(
+            select(ToolPermission).where(
+                ToolPermission.user_id == user.id,
+                ToolPermission.tool == tool)
+        )).scalars().all()
+        if not perms:
+            db.add(ToolPermission(
+                id=f"tperm-{uuid.uuid4().hex[:12]}", user_id=user.id,
+                tool=tool, choice="allow_always"))
+        else:
+            perms[0].choice = "allow_always"
+            perms[0].updated_at = datetime.now(UTC)
+            for extra in perms[1:]:
+                await db.delete(extra)
+        await db.commit()
+
+    try:
+        row = await _owned_approval(db, approval_id, user.id)
+    except HTTPException as exc:
+        if exc.status_code != 404:
+            raise
+        # RI-B: tray approvals live in CHANNEL, not the inbox — the
+        # strip's Always posted here and 404'd even for a plain
+        # create_note. Decide the tray item exactly once (owner
+        # checked by CHANNEL) and store the same grant.
+        tray_item = CHANNEL.get(approval_id)
+        if tray_item is None or tray_item.owner_id != user.id:
+            raise
+        _refuse(tray_item.tool)
+        result = CHANNEL.decide(approval_id, True, source="chat",
+                                owner_id=user.id, filter_owner=True)
+        if not result.get("ok"):
+            raise HTTPException(
+                status_code=409,
+                detail="Approval already decided; decisions apply once")
+        await _store(tray_item.tool)
+        _publish_approvals_changed(user.id, approval_id,
+                                   decision="approved")
+        return {"ok": True, "id": approval_id, "status": "approved",
+                "tool": tray_item.tool, "choice": "allow_always",
+                "live_run_woken": True}
+    _refuse(row.tool)
     # P21-AUTO-AGENT: claim the durable row before waking the run
     # (exactly-once); a lost race is a 409, not a silent overwrite.
     if not await transition_approval_row(
@@ -251,29 +333,7 @@ async def approve_always(approval_id: str,
             status_code=409,
             detail="Approval already decided; decisions apply once")
     live = resolve_approval(approval_id, True, owner_id=user.id)
-    # FIX5-REL: reserve + collapse duplicates (permissions_routes
-    # precedent) — a leftover duplicate deny row would otherwise
-    # shadow this grant under safest-first resolution.
-    from ..permission_policy import reserve_tool_choice_write  # noqa: PLC0415, TID252
-
-    await reserve_tool_choice_write(db, user.id)
-    perms = (await db.execute(
-        select(ToolPermission).where(
-            ToolPermission.user_id == user.id,
-            ToolPermission.tool == row.tool)
-    )).scalars().all()
-    if not perms:
-        perm = ToolPermission(
-            id=f"tperm-{uuid.uuid4().hex[:12]}", user_id=user.id,
-            tool=row.tool, choice="allow_always")
-        db.add(perm)
-    else:
-        perm = perms[0]
-        perm.choice = "allow_always"
-        perm.updated_at = datetime.now(UTC)
-        for extra in perms[1:]:
-            await db.delete(extra)
-    await db.commit()
+    await _store(row.tool)
     _publish_approvals_changed(user.id, approval_id, decision="approved")
     return {"ok": True, "id": approval_id, "status": "approved",
             "tool": row.tool, "choice": "allow_always",
