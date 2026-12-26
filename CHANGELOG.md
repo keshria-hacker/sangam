@@ -1,5 +1,27 @@
 # Sangam changelog
 
+- Round K lane D design/automation/notifications
+  (2026-12-27, local lane branch `roundk-d` only; no
+  merge/push/ZIP): the Email workflow step offered
+  Draft-or-send but the promised confirm tick existed
+  nowhere in the UI, so send mode could never be saved
+  except by hand-editing JSON — the tick is now a real
+  checkbox in the step (backend still refuses send
+  without it, switch-on still asks the send
+  acknowledgement). A manual Run-now automation
+  notification no longer claims it was scheduled, the
+  repeated-failure alert speaks plain words, and a
+  workflow needs-attention notification no longer says
+  "Open the run" twice. Notifications now have an Open
+  button to their workflow/automation; recent workflow
+  runs use plain status words, name the real Activity
+  button, and open. After typing a custom accent
+  colour, the Soft/Text/Contrast readout refreshes
+  once the colour applies instead of showing the
+  previous colour's values. First-load comments in
+  eager files trimmed honestly: 454,465 / 455,000 B gz
+  (535 B headroom, budget unchanged, pins re-measured).
+  Verified in real Chromium desktop 1280 + phone 390.
 - Round J lane A restore/import quarantine residual
   (2026-12-27, local lane branch `rj-a` only; no
   merge/push/ZIP): a restored/copied database revived

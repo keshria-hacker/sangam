@@ -80,4 +80,4 @@ def test_first_load_budget_unchanged():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 454_944, source_gz  # RJ-E re-pin (budget 455,000, headroom 56 B)
+    assert source_gz == 454_465, source_gz  # RK-D re-pin (budget 455,000, headroom 535 B)

@@ -1397,7 +1397,8 @@ async def list_recent_workflow_runs(db: AsyncSession = Depends(get_db),
         return {"total": len(ids), **counts, "blocked": blocked}
 
     return {"runs": [
-        {"id": run_id, "workflow_name": name, "status": run_status,
+        {"id": run_id, "workflow_id": workflow_id,
+         "workflow_name": name, "status": run_status,
          "started_at": started_at.isoformat() if started_at else None,
          "summary": _summary(workflow_id, run_id)}
         for run_id, workflow_id, name, run_status, started_at in rows
