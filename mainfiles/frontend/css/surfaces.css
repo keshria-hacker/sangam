@@ -404,6 +404,7 @@
 .kn-search-item{display:block; width:100%; text-align:left; background:none; border:none; padding:var(--space-4) var(--space-5);
   border-radius:var(--radius-sm); cursor:pointer; color:var(--text-primary); font-size:var(--text-sm);}
 .kn-search-item:hover{background:var(--bg-hover);}
+.kn-search-snippet{display:block; color:var(--text-tertiary); font-size:var(--text-meta);}
 .kn-search-empty{padding:var(--space-6); color:var(--text-tertiary); font-size:var(--text-sm);}
 .kn-stats{display:flex; gap:var(--space-4); flex-wrap:wrap;}
 .kn-chip{display:inline-flex; align-items:center; gap:var(--space-3); font-size:var(--text-meta); font-weight:600;
