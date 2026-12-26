@@ -182,6 +182,9 @@ export function renderDesignTab(bodyEl) {
       }
       briefEl.value = btn.dataset.dsExample;
       briefEl.dispatchEvent(new Event('input', { bubbles: true }));
+      // G4: an example only fills the brief — say so, or the
+      // empty preview reads as "the example did nothing".
+      showToast({ type: 'info', message: 'Example brief filled in. Press Generate to build it — generating needs a model connected.' });
       briefEl.focus();
     });
   });
@@ -409,6 +412,11 @@ export function renderDesignTab(bodyEl) {
     const hasContent = frame.hasAttribute('srcdoc')
       || (frame.src && frame.src !== 'about:blank' && !frame.src.endsWith('about:blank'));
     previewViewport.dataset.empty = hasContent ? 'false' : 'true';
+    // G4: CSS hid the frame while empty but never hid the
+    // empty-state words once a design arrived — they sat above
+    // the finished preview saying it would appear here.
+    const emptyEl = bodyEl.querySelector('#dsPreviewEmpty');
+    if (emptyEl) emptyEl.hidden = hasContent;
   }
 
   function clearPreview() {

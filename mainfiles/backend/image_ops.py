@@ -90,9 +90,15 @@ def vary(image_bytes: bytes, strength: str = "subtle", engine=None) -> tuple[lis
 
 
 def upscale(image_bytes: bytes, factor: float = 2.0, engine=None) -> tuple[list[GeneratedImage], str]:
-    """Upscale. Engine-native if offered, else Pillow lanczos resize."""
-    engine = engine or _require_engine()
-    fn = _method(engine, "upscale")
+    """Upscale. Engine-native if offered, else Pillow lanczos resize.
+
+    G4: no engine at all still gets the labelled local resize — the
+    UI promises "making a picture bigger on this device is a plain
+    resize", so demanding an image engine first broke that promise
+    for exactly the no-model user it was written for."""
+    if engine is None:
+        engine = get_engine()
+    fn = _method(engine, "upscale") if engine is not None else None
     if fn is not None:
         return fn(image_bytes, factor), "engine upscaling"
     try:

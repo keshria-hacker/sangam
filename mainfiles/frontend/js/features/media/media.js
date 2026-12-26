@@ -26,6 +26,19 @@ function mediaCapabilities() {
 }
 
 
+// G4: gallery cards and announcements showed raw kind codes
+// ("tts", "dub", "local_edit"); use the words the create form uses.
+const KIND_LABELS = {
+  tts: 'Text to speech', dub: 'Voice a script',
+  transcribe: 'Transcribe audio', image: 'Generate image',
+  video: 'Generate video', music: 'Generate music',
+  audiobook: 'Audiobook', motion: 'Motion video',
+  video_frames: 'Video frames', video_summary: 'Video summary',
+  local_edit: 'Edit on this computer', fetch_url: 'Save from a link',
+  storyboard_video: 'Storyboard film',
+};
+const kindLabel = (kind) => KIND_LABELS[kind] || String(kind || 'Media');
+
 // P24-UI17: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking a file clears it.
 function markInvalid(field) {
@@ -317,7 +330,7 @@ function renderTrackPanel(bodyEl, panel, goCreate) {
           ? `<p class="settings-hint">${data.count > items.length
               ? `Showing ${items.length} of ${plural(data.count, 'matching item')}:`
               : `${plural(data.count, 'matching item')}:`}</p>`
-            + items.map((i) => `<p class="settings-hint">${escapeHtml(i.kind)} · ${escapeHtml(i.status)} · ${escapeHtml(i.title)}</p>`).join('')
+            + items.map((i) => `<p class="settings-hint">${escapeHtml(kindLabel(i.kind))} · ${escapeHtml(i.status)} · ${escapeHtml(i.title)}</p>`).join('')
           : '<p class="settings-hint">No history matches that search.</p>';
       } catch {
         if (panel.isConnected && seq === historySeq) box.innerHTML = '<p class="settings-hint">Could not search history.</p>';
@@ -340,7 +353,7 @@ const TERMINAL_JOB_STATUSES = new Set(['succeeded', 'failed', 'cancelled']);
 // initial load. The text always names the job id and status so a
 // repeated announcement is not suppressed as identical.
 function announceJobOutcome(statusEl, jobId, kind, jobStatus, error) {
-  const label = kind ? `${kind} job ${jobId}` : `Job ${jobId}`;
+  const label = kind ? `${kindLabel(kind)} job` : 'Media job';
   let text;
   let type;
   let title;
@@ -489,12 +502,12 @@ async function loadJobs(bodyEl) {
         resultHtml += `<br><a href="${escapeHtml(r.url)}" download>Download result</a>`;
       }
       if (j.status === 'succeeded' && r.images) resultHtml = r.images.map((im) => `<img src="${escapeHtml(im.url || '')}" alt="Generated image" class="media-result-img">`).join('');
-      if (j.status === 'failed' && j.error) resultHtml = `<br>Error: ${escapeHtml(j.error.slice(0, 200))}`;
+      if (j.status === 'failed' && j.error) resultHtml = `<br>${escapeHtml(j.error.slice(0, 600))}`;
       if (j.status === 'cancelled') resultHtml = `<br>Cancelled — completed work was kept.`;
-      return `<article class="sg-card" data-job-id="${escapeHtml(j.id)}"><div class="sg-card-head"><strong>${escapeHtml(j.kind)}</strong><span class="kn-chip">${escapeHtml(j.status)}</span></div><div class="sg-card-body">${resultHtml}</div><div class="sg-card-foot"><span class="settings-hint">Code: <code>${escapeHtml(j.id)}</code></span>
+      return `<article class="sg-card" data-job-id="${escapeHtml(j.id)}"><div class="sg-card-head"><strong>${escapeHtml(kindLabel(j.kind))}</strong><span class="kn-chip">${escapeHtml(j.status)}</span></div><div class="sg-card-body">${resultHtml}</div><div class="sg-card-foot"><span class="settings-hint">Code: <code>${escapeHtml(j.id)}</code></span>
         ${['failed', 'cancelled'].includes(j.status)
-          ? `<button class="btn-secondary btn-sm mj-retry-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Retry ${escapeHtml(j.kind)} job ${escapeHtml(j.id)}">Retry</button>` : ''}
-        <button class="btn-secondary btn-sm mj-refresh-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Refresh ${escapeHtml(j.kind)} job ${escapeHtml(j.id)}">Refresh</button></div></article>`;
+          ? `<button class="btn-secondary btn-sm mj-retry-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Retry ${escapeHtml(kindLabel(j.kind))} job">Retry</button>` : ''}
+        <button class="btn-secondary btn-sm mj-refresh-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Refresh ${escapeHtml(kindLabel(j.kind))} job">Refresh</button></div></article>`;
     }).join('');
     box.querySelectorAll('.mj-refresh-btn').forEach((btn) => {
       btn.addEventListener('click', () => loadJobs(bodyEl));

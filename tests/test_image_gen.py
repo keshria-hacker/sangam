@@ -207,14 +207,17 @@ def test_image_api_404_when_flag_off(tmp_path, monkeypatch):
     assert client.post("/api/image/generate", json={"prompt": "x"}, headers=headers).status_code == 404
 
 
-def test_image_api_503_without_engine(tmp_path, monkeypatch):
+def test_image_api_422_without_engine(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch, image_on=True)
     headers = _auth(client)
     resp = client.get("/api/image/status", headers=headers)
     assert resp.status_code == 200
     assert resp.json()["engine"] is None
     resp = client.post("/api/image/generate", json={"prompt": "a cat"}, headers=headers)
-    assert resp.status_code == 503
+    # G4: missing setup is a plain 422 the UI can show (5xx detail
+    # is deliberately masked in the web UI).
+    assert resp.status_code == 422
+    assert "No image engine" in resp.text
 
 
 def test_image_api_generate_roundtrip(tmp_path, monkeypatch):

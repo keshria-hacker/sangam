@@ -11,7 +11,7 @@
  */
 import { apiFetch, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
+import { escapeHtml, plural, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { rememberedCount, rememberCount, skeletonCards } from '../../shared/surface.js';
 
@@ -26,6 +26,15 @@ function markInvalid(field) {
   field.focus();
 }
 
+// G4: cards showed the raw action code ("agent" / "chat" /
+// "briefing"); say what it does, like the create form does.
+const ACTION_LABELS = {
+  agent: 'Agent task (needs a model)',
+  chat: 'Send myself a message',
+  briefing: 'Daily briefing',
+  backup: 'Backup my data',
+};
+const actionLabel = (action) => ACTION_LABELS[action] || String(action || 'Automation');
 
 const automationMounts = new WeakMap();
 
@@ -590,10 +599,10 @@ async function loadAutomations(bodyEl) {
         </div>
         <div class="hub-tools">
           <span class="auto-badge" title="${escapeHtml(triggerLabel(a.trigger))}"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(isCron ? a.trigger : triggerLabel(a.trigger))}</span>
-          <span class="auto-badge"><i class="fa-solid ${icon}" aria-hidden="true"></i> ${escapeHtml(a.action)}</span>
+          <span class="auto-badge"><i class="fa-solid ${icon}" aria-hidden="true"></i> ${escapeHtml(actionLabel(a.action))}</span>
           ${a.config?.check ? `<span class="auto-badge" title="Cheap check first — the action runs only on change"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> check: ${escapeHtml(a.config.check.kind)}</span>` : ''}
           ${a.expires_at ? `<span class="auto-badge" title="End date"><i class="fa-solid fa-flag-checkered" aria-hidden="true"></i> ${a.expired ? 'expired' : 'ends'} ${escapeHtml(String(a.expires_at).slice(0, 10))}</span>` : ''}
-          <span class="auto-badge" title="Total runs / model runs">${a.total_runs || 0} runs · ${a.model_runs || 0} model</span>
+          <span class="auto-badge" title="Total runs / model runs">${plural(a.total_runs || 0, 'run')} · ${a.model_runs || 0} model</span>
         </div>
         ${a.check_state?.excerpt ? `<div class="auto-runs"><span title="Last checked value">Last check: ${escapeHtml(String(a.check_state.excerpt).slice(0, 80))}</span></div>` : ''}
         <div class="auto-runs">
