@@ -1,5 +1,41 @@
 # Sangam changelog
 
+- PPT re-verification lanes merged (2026-12-26, local only;
+  no push, no merge to main): owner re-verified his PPT
+  slide by slide and was right — many defects were still
+  present. Lanes A `632376c81` (slides 1–5), B `ada5e9541`
+  (6–10), C `8c8b9d290` (11–15), each off `development`
+  `afcc80094`, merged serially `--no-ff` into the working
+  branch. Already fixed: 1 welcome language, 2 create
+  account, 5 main More, 6 actions under Thinking, 10 menu
+  fade. Still present, now fixed: 3 toast green countdown
+  line restored, 4 model-picker heading snap, 5 workspace
+  More checkbox rows, 7/8 mouse-click bracket (keyboard
+  focus only), 9 Continue preamble/close+lead-in+reopen
+  joins main code, 10 code fade both ends, 11/12 many
+  tabs shrink/no overflow or scrollbar/+ follows, 13
+  composer Mode/Tune into More + native tooltip removed,
+  14 Delete account jump links in General, 15 Colour
+  vision under Accent in Appearance. Merge conflicts:
+  CHANGELOG kept all lane entries; scroll-fade CSS kept
+  no-model-list-top-fade plus code-block fade;
+  `test_defect_a_ui.py` tab-width pin auto-merged.
+  Seam: browser e2e now opens workspace-pane More for
+  Mode/Tune, activates tight tabs before closing, and the
+  More helper checks the pane's own panel; exact
+  first-load pins re-pinned to measured 454,375 / 455,000
+  B gz (625 B headroom, budget unchanged). Proof:
+  affected tests isolated 125 passed; browser release
+  exact CI command EXIT 0, 561 PASS, no SKIP (local
+  Python 3.12, CI 3.11); PoC gate 27 changed files, no
+  new validated HIGH (3 known baseline); secret-shaped
+  0/2,902. `development` synced tree-equal (4,324
+  commits) and the owner-approved full-history ZIP
+  rebuilt from it. Residuals: Windows GUI/installer/
+  Search/taskbar/mic proof and owner laptop/phone retest
+  still owed; phone Colour vision sits deep in Appearance
+  but is searchable. Not perfect, not gate-passed.
+
 - PPT defect re-verification lane A, slides 1–5 (2026-12-26,
   local lane `ppt-reverify-a` off `development` `afcc80094`; no
   push/merge/ZIP): re-checked the owner's exact screens in

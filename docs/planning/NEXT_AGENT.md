@@ -50,13 +50,15 @@ decisions/approvals (plain, one-tap), never technical choices.
 - `development` — **owner-facing branch** (only name in
   owner docs). Owner pushed it himself 2026-12-26
   (`769446cbb`, 4,277 commits); Copilot `1c8d91587` (PR #25)
-  reconciled locally; local `development` 4,311 commits,
-  synced tree-equal to the refine A–H merge seam
-  (previous tip `c3eefbe65`). He is not merging PR #25.
+  reconciled locally; local `development` 4,324 commits,
+  synced tree-equal to the PPT re-verification merge seam
+  (previous tip `afcc80094`). He is not merging PR #25.
 - `development-one` — **internal working branch**; all new
-  work starts and lands here. 4,309 commits at the
-  refine A–H merge seam, incl. 2026-12-26 defect lanes
-  A/B/C and refine lanes A–H. After
+  work starts and lands here. 4,323 commits at the PPT
+  merge seam, incl. 2026-12-26 defect lanes A/B/C, refine
+  lanes A–H, splash startup and PPT lanes A/B/C (owner
+  re-verified slide by slide; still-present list in
+  CURRENT_STATE Branches). After
   every `development-one` merge, append one commit via
   `git commit-tree <new development-one tree> -p <previous development> -p <new development-one>`,
   verify tree equality, fast-forward the ref. Never rewrite,
@@ -66,11 +68,10 @@ decisions/approvals (plain, one-tap), never technical choices.
 
 No push and no ZIP without a fresh explicit owner instruction.
 
-- After the work/gate — not now — the owner wants (2026-12-24
-  00:38 IST) a full-history ZIP of `development` including
-  `.git` (4,311 commits on local `development`) so he can
-  push it himself; he already did once 2026-12-26.
-  Do not make or send it until he says so.
+- Owner approved a fresh full-history ZIP 2026-12-26;
+  rebuilt from `development` including `.git` (4,324
+  commits), fresh-unzip verified, sent by link for him to
+  push himself. No further ZIP/push without his fresh word.
 
 ## State in one paragraph
 
@@ -103,9 +104,13 @@ retest is the real proof.
    failure/timeout, second click focuses the existing window.
    Detail in CURRENT_STATE Exact next step 0. Windows splash
    paint still owner-laptop proof only.
-1. Defect lanes A/B/C + refine lanes A–H merged
-   2026-12-26 (4,309 working-branch commits). Local only,
-   not pushed; `development` synced tree-equal (4,311).
+1. Defect/refine/splash/PPT lanes merged 2026-12-26
+   (4,323 working-branch commits; PPT still-present list
+   in CURRENT_STATE). Local only, not pushed;
+   `development` synced tree-equal (4,324). Proof: isolated
+   affected 125 passed, browser release 561 PASS EXIT 0,
+   PoC no new HIGH, secret 0, first-load 454,375/455,000.
+   Windows + owner retest still owed.
 2. Gate R6 on `d25def2c1` closed **NOT PASSED**
    (2026-12-25, `packet0/PREOWNER_GATE_R6_CLOSEOUT.md`):
    LOCAL PASS §1/§2 (secret 0/2,877), §4–§6 frozen PASS
@@ -147,8 +152,8 @@ identity, no redesign, no AI slop.
   ```
 
 - Frozen first-open + main journeys before any ZIP/ready
-  claim. First-load budget 455,000 B gz (454,959 after
-  refine A–H merge seam, 41 B headroom).
+  claim. First-load budget 455,000 B gz (454,375 after
+  PPT merge seam, 625 B headroom).
 - Preserve existing work: no destructive resets, force
   pushes, or rebases. Never stage `.venv-linux/`, `.env`,
   databases, or `SangamData/`.

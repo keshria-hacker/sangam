@@ -51,7 +51,7 @@ def _first_load():
 def test_first_load_reclaim_at_least_3000():
     total, names = _first_load()
     assert "js/shared/theme_tokens.js" not in names
-    assert total == 454_689, total  # Merge-seam exact re-pin (refine A-H) (headroom 311 B)
+    assert total == 454_375, total  # PPT merge-seam exact re-pin (headroom 625 B)
     assert total <= 455_000
 
 
