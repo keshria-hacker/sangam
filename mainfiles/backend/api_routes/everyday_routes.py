@@ -320,12 +320,27 @@ async def rename_habit(habit_id: str, payload: HabitIn,
     title = " ".join(payload.title.split())[:120]
     if not title:
         raise HTTPException(status_code=422, detail="Give the habit a name.")
+    # Round N-D: a rename journals its undo like the delete does.
+    journal_entry = None
+    if title != habit.title:
+        from ..undo_journal import journal_add
+        journal_entry = await journal_add(
+            db, user.id, action="rename_habit", surface="home",
+            label=f"Renamed habit '{habit.title}'",
+            inverse_kind="habit_restore",
+            payload={"mode": "rename",
+                     "habit": {"id": habit.id, "title": habit.title},
+                     "after_title": title},
+            actor="user")
     habit.title = title
     await db.commit()
     await db.refresh(habit)
     summary = (await _habit_summaries(
         db, [habit.id], _local_today(today)))[habit.id]
-    return {"habit": _habit_summary_out(habit, summary)}
+    out = {"habit": _habit_summary_out(habit, summary)}
+    if journal_entry is not None:
+        out["undo_journal_id"] = journal_entry.id
+    return out
 
 
 @router.delete("/everyday/habits/{habit_id}")

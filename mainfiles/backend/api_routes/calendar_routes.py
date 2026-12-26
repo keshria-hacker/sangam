@@ -197,11 +197,31 @@ async def update_calendar_event(event_id: str, request: Request,
         values = normalise_event_payload(payload or {}, existing=ev)
     except CalendarError as exc:
         _bad(exc)
+    from ..undo_journal import (
+        calendar_snapshot, journal_add, state_fingerprint)
+    previous = calendar_snapshot(ev)
     for key, value in values.items():
         setattr(ev, key, value)
+    # Round N-D: editing an event journals its undo like deleting
+    # one does (the restorer already knew edit mode; the route
+    # never journaled). No change, no journal entry.
+    journal_entry = None
+    if calendar_snapshot(ev) != previous:
+        journal_entry = await journal_add(
+            db, user.id, action="calendar_edit_event",
+            surface="work.calendar",
+            label=f"Edited event '{previous['title']}'",
+            inverse_kind="calendar_restore",
+            payload={"mode": "edit", "event": previous,
+                     "after_fingerprint": state_fingerprint(
+                         calendar_snapshot(ev))},
+            actor="user")
     await db.commit()
     await db.refresh(ev)
-    return event_out(ev)
+    out = event_out(ev)
+    if journal_entry is not None:
+        out["undo_journal_id"] = journal_entry.id
+    return out
 
 
 @router.delete("/calendar/events/{event_id}")

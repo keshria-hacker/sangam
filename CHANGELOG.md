@@ -1,5 +1,39 @@
 # Sangam changelog
 
+- Round N lane D edit-Undo (2026-12-27, local lane branch
+  `roundn-d` only; no merge/push/ZIP/file): deep journeys in
+  real Chromium desktop + 390px, Asia/Kolkata (documents
+  create/edit/export .docx, code block in preview,
+  design/media/email honest empty/connect states,
+  automation create/edit, calendar event + reminder,
+  life money, habit rename) found one defect class:
+  editing a life entry (money included), renaming a
+  habit, editing a calendar event and editing an
+  automation saved with no way back, while every delete
+  beside them journals an Undo and the agent-tool edits
+  already journal theirs — a mistyped amount or moved
+  event was permanent unless remembered exactly. All
+  four edit saves now journal a conflict-guarded Undo in
+  the same transaction and offer it in the save toast;
+  no-change saves and pure automation on/off toggles
+  journal nothing, automation secrets are never
+  journaled, and undoing an automation edit restores
+  the previous settings switched off for review (never
+  auto-activates; email still never auto-sends).
+  Verified in Chromium: money 450→4500→Undo→450, habit
+  rename→Undo, event edit→Undo, automation message
+  edit→Undo restored and still off, document export
+  download, 390px calendar no horizontal overflow, no
+  page errors. Proof: new
+  `tests/test_roundn_d_edit_undo.py` 7 passed +
+  `test_g3_life_email.py` 6 passed isolated (13 total,
+  scratch `~/workspace/scratch-rnd`); first-load
+  unchanged 454,380/455,000 B gz (620 B headroom; lane
+  files are lazy). Residuals: design draft/reload and
+  media gallery remove/Undo not re-driven this lane
+  (covered by Round L/M lanes; empty states verified);
+  Windows/phone/provider proof still owed. Not perfect,
+  gate not passed.
 - Round M lane A chat journeys (2026-12-27, local lane
   branch `roundm-a` only; no merge/push/ZIP): deep chat
   journeys in real Chromium desktop + 390px (code
