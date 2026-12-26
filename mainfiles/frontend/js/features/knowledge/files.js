@@ -1,7 +1,7 @@
 import { apiDelete, apiFetch, apiPatch, apiPost, apiPostForm, apiPut, getApiBaseUrl } from '../../shared/http.js';
 import { originalFileDownload } from '../../shared/downloads.js';
 import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
-import { setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { formatBytes, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { showToast } from '../../shared/toast.js';
 import { SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, searchNoResults } from '../../shared/search.js';
@@ -226,7 +226,7 @@ export async function renderFilesWorkspace(body) {
     nameText.textContent = file.filename;
     const sizeText = document.createElement('span');
     sizeText.className = 'file-row-size';
-    sizeText.textContent = ` (${(Number(file.size_bytes) || 0).toLocaleString()} bytes)`;
+    sizeText.textContent = ` (${formatBytes(Number(file.size_bytes) || 0)})`;
     name.append(nameText, sizeText);
     // G2: a content search match shows the matched window under
     // the filename — filename alone never said why it was listed.
@@ -292,6 +292,9 @@ export async function renderFilesWorkspace(body) {
                   { method: 'POST', headers: { 'Content-Type': 'application/json' },
                     body: '{}' });
                 showToast({ type: 'success', message: `${file.filename} is back.` });
+                // RI-C: the "… deleted." line stayed beside the
+                // restored file; say what is true now.
+                actionStatus.textContent = `${file.filename} is back.`;
                 window.dispatchEvent(new CustomEvent('sangam:files-changed'));
                 void showFiles();
               } catch (err) {
@@ -502,7 +505,7 @@ export async function renderFilesWorkspace(body) {
           if (!section.isConnected || accountSignal?.aborted) return;
           file.filename = updated.filename;
           nameText.textContent = file.filename;
-          sizeText.textContent = ` (${(Number(file.size_bytes) || 0).toLocaleString()} bytes)`;
+          sizeText.textContent = ` (${formatBytes(Number(file.size_bytes) || 0)})`;
           renameInput.value = file.filename;
           renameInput.setAttribute('aria-label', `Rename ${file.filename}`);
           renameStatus.textContent = `Renamed to ${file.filename}.`;

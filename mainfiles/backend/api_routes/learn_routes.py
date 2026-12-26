@@ -97,6 +97,84 @@ def _require_learn() -> None:
         raise HTTPException(status_code=404, detail="Learning mode is not enabled")
 
 
+# RI-C: slides/scenario already validate the teacher's structured
+# reply strictly; quiz/outline returned whatever parsed. A weak
+# local model replying with valid JSON but broken items (a question
+# with no options, an answer that is not one of the options) reached
+# the learner as an unanswerable quiz, and an unparseable reply was
+# reported in jargon ("not JSON"). Validate here, in plain words:
+# usable items are kept (capped at what was asked for), the rest are
+# dropped, and nothing usable is an honest, actionable error.
+def _clean_quiz_questions(raw: object, limit: int) -> list[dict]:
+    if not isinstance(raw, list):
+        raise LearnError(
+            "The teacher's reply could not be read as a quiz. "
+            "Try again — a stronger model usually fixes this.")
+    questions: list[dict] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        question = str(item.get("question") or "").strip()
+        options: list[str] = []
+        for option in item.get("options") or []:
+            text = str(option or "").strip()
+            if text and text not in options:
+                options.append(text[:500])
+        options = options[:6]
+        answer = str(item.get("answer") or "").strip()
+        # The correct answer must be one of the choices the learner
+        # can actually pick; a case-only difference still counts.
+        match = next((o for o in options if o == answer), None) or next(
+            (o for o in options if o.lower() == answer.lower()), None)
+        if not question or len(options) < 2 or match is None:
+            continue
+        questions.append({
+            "question": question[:1000],
+            "options": options,
+            "answer": match,
+            "explanation": str(item.get("explanation") or "").strip()[:1000],
+        })
+        if len(questions) >= limit:
+            break
+    if not questions:
+        raise LearnError(
+            "The teacher's reply could not be read as a quiz. "
+            "Try again — a stronger model usually fixes this.")
+    return questions
+
+
+def _clean_outline_sections(raw: object) -> list[dict]:
+    if not isinstance(raw, list):
+        raise LearnError(
+            "The teacher's reply could not be read as an outline. "
+            "Try again — a stronger model usually fixes this.")
+    sections: list[dict] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "").strip()
+        if not title:
+            continue
+        points = [str(p).strip()[:250] for p in item.get("points") or []
+                  if str(p or "").strip()][:6]
+        try:
+            minutes = int(item.get("duration_min") or 5)
+        except (TypeError, ValueError):
+            minutes = 5
+        sections.append({
+            "title": title[:160],
+            "points": points,
+            "duration_min": min(60, max(1, minutes)),
+        })
+        if len(sections) >= 12:
+            break
+    if not sections:
+        raise LearnError(
+            "The teacher's reply could not be read as an outline. "
+            "Try again — a stronger model usually fixes this.")
+    return sections
+
+
 class LessonOutlineSection(BaseModel):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
     points: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=250)]] = Field(
@@ -503,11 +581,11 @@ Return ONLY the JSON array, no other text."""
             outline = json.loads(match.group(0) if match else raw)
         except ValueError as exc:
             raise LearnError(
-                "The teacher produced an outline that is not JSON."
+                "The teacher's reply could not be read as an outline. "
+                "Try again — a stronger model usually fixes this."
             ) from exc
-        if not isinstance(outline, list):
-            raise LearnError("The teacher produced an outline that is not a list.")
-        return {"topic": payload.topic, "outline": outline,
+        return {"topic": payload.topic,
+                "outline": _clean_outline_sections(outline),
                 "recipient": recipient_for_model(model_id)}
 
     return await _learn_once(
@@ -564,11 +642,12 @@ Return ONLY the JSON array, no other text."""
             questions = json.loads(match.group(0) if match else raw)
         except ValueError as exc:
             raise LearnError(
-                "The teacher produced a quiz that is not JSON."
+                "The teacher's reply could not be read as a quiz. "
+                "Try again — a stronger model usually fixes this."
             ) from exc
-        if not isinstance(questions, list):
-            raise LearnError("The teacher produced a quiz that is not a list.")
-        return {"topic": payload.topic, "questions": questions,
+        return {"topic": payload.topic,
+                "questions": _clean_quiz_questions(
+                    questions, payload.num_questions),
                 "recipient": recipient_for_model(model_id)}
 
     return await _learn_once(

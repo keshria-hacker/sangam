@@ -106,13 +106,29 @@ def safe_media_filename(filename: str) -> str:
     by an ASCII-only filter (a word-char filter also strips vowel
     signs). Keep letters/marks/numbers of every script; replace
     only path separators and punctuation. The stored file itself
-    is always <id>.<ext>, so this name is display metadata."""
+    is always <id>.<ext>, so this name is display metadata.
+
+    RI-C: spaces and ordinary punctuation are part of the customer's
+    own name too — "My Notes (final) #2.txt" used to come back as
+    "My_Notes__final___2.txt", so searching Files for the name they
+    uploaded found nothing and a rename silently changed their words.
+    Only characters no filesystem accepts (separators, ``:*?"<>|``,
+    control characters) become ``_``; traversal stays impossible
+    because separators never survive. A very long name is shortened
+    from the middle of the stem so its extension — the part that
+    says what the file is — is never cut off."""
     name = Path(str(filename or "")).name
     kept = "".join(
-        ch if (ch in "._-" or unicodedata.category(ch)[0] in "LMN")
-        else "_" for ch in name)
+        "_" if ch in '/\\:*?"<>|' or unicodedata.category(ch)[0] == "C"
+        else ch for ch in name)
     kept = kept.strip(" .") or "file.bin"
-    return kept[:180]
+    if len(kept) > 180:
+        stem, dot, ext = kept.rpartition(".")
+        if dot and stem and 0 < len(ext) <= 10:
+            kept = f"{stem[:180 - len(ext) - 1].rstrip(' .')}.{ext}"
+        else:
+            kept = kept[:180].rstrip(" .") or "file.bin"
+    return kept
 
 
 def _media_target(filename: str, mime_type: str):

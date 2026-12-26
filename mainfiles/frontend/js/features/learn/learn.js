@@ -159,12 +159,41 @@ async function loadLearnerProgress(root) {
     const resume = sum.resume?.[0];
     line.textContent = `Your progress: ${sum.completed} of ${sum.total} finished`
       + (resume ? ` · resume: ${resume.topic}${resume.position_label ? ` (${resume.position_label})` : ''}` : '')
-      + '.';
+      + '. ';
+    // RI-C: "resume: …" was dead text — on return the topic box was
+    // empty and continuing meant retyping it from memory. One tap
+    // picks the lesson back up; a different typed topic is never
+    // silently overwritten (typed words are never lost).
+    if (resume?.topic) {
+      const cont = document.createElement('button');
+      cont.type = 'button';
+      cont.className = 'btn-secondary btn-sm';
+      cont.setAttribute('data-progress-continue', '');
+      cont.textContent = `Continue ${resume.topic}`;
+      cont.addEventListener('click', async () => {
+        const input = root.querySelector('#learnTopic');
+        const draft = input.value.trim();
+        if (draft && draft !== resume.topic) {
+          const approved = await showConfirmDialog({
+            title: 'Replace the topic you typed?',
+            message: `Your typed topic “${draft}” will be replaced by “${resume.topic}” so you can continue that lesson.`,
+            confirmLabel: 'Continue lesson',
+            danger: false,
+          });
+          if (!approved) return;
+        }
+        input.value = resume.topic;
+        startLesson(root);
+      });
+      line.append(cont);
+    }
   } catch {
     if (!root.isConnected || seq !== state.progressSeq) return;
     // P42-UI35: a failed progress load is named, never fake-empty;
     // shown progress stays, labelled, with retry in place.
-    const shown = line.textContent.trim();
+    const shown = [...line.childNodes]
+      .filter((node) => node.nodeType === Node.TEXT_NODE)
+      .map((node) => node.textContent).join('').trim();
     line.textContent = shown && !shown.startsWith('Could not')
       ? `${shown.replace(/ \(may be out of date\)\.?$/, '')} (may be out of date). `
       : 'Could not load your learning progress. ';
@@ -365,6 +394,10 @@ async function checkAnswer(root) {
     feedbackEl.innerHTML = '<h4>Tutor</h4><p class="settings-hint hidden" data-feedback-stale>This feedback is for your earlier answer.</p><div class="study-markdown"></div>';
     renderRichMarkdown(feedbackEl.querySelector('.study-markdown'), data.feedback || '');
     feedbackEl.classList.remove('hidden');
+    // RI-C: progress only ever said "started" — answering the check
+    // question is real progress and the resume line should say so.
+    recordLearnerProgress(root, { kind: 'lesson', topic,
+      position: 0.5, position_label: 'answered the check question' });
     return 'Tutor feedback ready.';
   });
 }
@@ -859,6 +892,13 @@ async function generateQuiz(root) {
               ${!r.correct ? `<p>Correct: ${escapeHtml(r.correct_answer)}</p>` : ''}
               ${r.explanation ? `<p class="settings-hint">${escapeHtml(r.explanation)}</p>` : ''}
             </div>`).join('')}`;
+        // RI-C: a graded quiz finishes the lesson — before this,
+        // progress stayed "0 of 1 finished · resume: … (started)"
+        // forever, however much the learner actually did.
+        recordLearnerProgress(root, { kind: 'lesson', topic,
+          position: 1, position_label: `quiz ${result.score}/${result.total}`,
+          completed: true,
+          score: result.total ? result.score / result.total : null });
         return 'Quiz graded.';
       });
     });
