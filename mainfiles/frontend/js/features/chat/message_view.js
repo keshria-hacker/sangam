@@ -5,7 +5,7 @@ Pure rendering: builds assistant/user message nodes and the in-stream
 status widgets (thinking phase, reasoning, tool calls, citations,
 artifacts). No streaming or event logic lives here — that is chat.js.
 */
-import { copyTextToClipboard, escapeHtml, formatTime, webLink } from '../../shared/utils.js';
+import { copyTextToClipboard, escapeHtml, formatTime, syncScrollFade, webLink } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 import { apiDelete, apiFetch, apiPatch, apiPost, getApiBaseUrl, plainApiMessage } from '../../shared/http.js';
 import { addResponseOutline, finalizeMarkdownRender, linkWarnings, renderMarkdown } from '../../shared/markdown.js';
@@ -1964,8 +1964,7 @@ function wireMessageActions(node) {
   // FIX10-UI: aria-expanded named nothing it controlled.
   if (!menu.id) menu.id = `msg-more-menu-${++messageMenuNumber}`;
   trigger.setAttribute('aria-controls', menu.id);
-  const syncMenuFade = () => menu.classList.toggle('menu-more-below',
-    menu.scrollHeight - menu.scrollTop - menu.clientHeight > 4);
+  const syncMenuFade = () => syncScrollFade(menu);
   menu.addEventListener('scroll', syncMenuFade, { passive: true });
   const setOpen = (open) => {
     if (open) closeOtherMessageMenus(node);

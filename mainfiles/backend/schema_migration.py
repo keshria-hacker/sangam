@@ -169,6 +169,10 @@ SETTINGS_TABLE: dict[str, dict] = {
     "announcementBanner": {"type": "string", "default": ""},
     "announcementBannerType": {"type": "select", "default": "info", "options": ["info", "success", "warning"]},
     "accessibilityMode": {"type": "boolean", "default": False},
+    # Defect 14: colour-vision palettes (mirrors settings_schema.js).
+    "colourVision": {"type": "select", "default": "off",
+                     "options": ["off", "deuteranopia", "protanopia",
+                                 "tritanopia"]},
     "hapticFeedback": {"type": "boolean", "default": False},
     "copyFormattedText": {"type": "boolean", "default": False},
     "whatsNewOnLogin": {"type": "boolean", "default": True},

@@ -57,9 +57,11 @@ def continuation_instruction(prefix: str) -> str:
             "Continue the previous response from exactly where it "
             "stopped. It stopped inside a code block: carry on "
             "inside that same code block from the last character, "
-            "finish the code, then close the code fence. Do not "
-            "repeat any existing text, do not restart the program, "
-            "and do not open a new code fence."
+            "finish the code, then close the code fence. Output "
+            "only the missing remainder, no introduction. Do not "
+            "repeat any existing text, do not restart the program "
+            "or send the complete file again, and do not open a "
+            "new code fence."
         )
     return (
         "Continue the previous response from where it stopped. "
@@ -559,17 +561,87 @@ def _code_statement_join(prefix: str, text: str) -> bool:
                          r"const\b)", text)))
 
 
-def _fence_join(prefix: str, continuation: str) -> str:
-    text = continuation
-    # A reopened fence (```python ...) inside the still-open
-    # block is a restart marker, not code: drop that line.
-    # A bare ``` is kept — it closes the block, as asked.
-    first, sep, rest = text.lstrip("\n").partition("\n")
+# Defect B (owner Continue screenshot): a model told to carry on
+# inside the open block often answers "Here is the full code:" and
+# restarts the whole file in a new fence. Glued verbatim that put
+# the preamble inside the code and duplicated the file (the old
+# repeated-tail window also stopped at 2,000 chars, so a long HTML
+# file restarted in full). The preamble, the reopened fence and a
+# restarted copy of the code already present are dropped; only
+# the missing remainder joins the same block. JS mirror:
+# continuation_join.js, case for case.
+_PREAMBLE = re.compile(
+    r"(?i)^\s*(?:here(?:'s| is)|continuing|continued|"
+    r"the (?:completed|complete|full|rest(?: of)?)|"
+    r"complete(?:d)? (?:code|reply|file)|full code|"
+    r"remaining (?:code|part))\b[^\n]{0,100}[:.]\s*\n")
+
+
+def _strip_reopen(text: str) -> str:
+    """Drop a continuation preamble and/or reopened fence line."""
+    text = text.lstrip("\n")
+    preamble = _PREAMBLE.match(text)
+    if preamble:
+        text = text[preamble.end():].lstrip("\n")
+    first, sep, rest = text.partition("\n")
     match = _FENCE_LINE.match(first)
     if match and match.group(2) \
             and match.group(1)[0] not in match.group(2):
         text = rest if sep else ""
-    text = _drop_repeated_tail(prefix, text)
+    return text
+
+
+def _open_code(prefix: str) -> str:
+    """Code already inside the still-open fence ('' if none)."""
+    open_at = None
+    open_fence = ""
+    pos = 0
+    for line in prefix.split("\n"):
+        match = _FENCE_LINE.match(line)
+        if match and match.group(1)[0] not in (match.group(2) or ""):
+            if open_at is None:
+                open_at = pos + len(line) + 1
+                open_fence = match.group(1)
+            elif match.group(1)[0] == open_fence[0] \
+                    and len(match.group(1)) >= len(open_fence) \
+                    and not match.group(2):
+                open_at = None
+                open_fence = ""
+        pos += len(line) + 1
+    return prefix[open_at:] if open_at is not None else ""
+
+
+def _restart_tail(code: str, text: str) -> str | None:
+    """Remainder after a restarted copy of ``code``, else None.
+
+    A restart still streaming (text is a head of the code already
+    present) yields '' so the screen holds the prefix instead of
+    painting the file twice.
+    """
+    if not code.strip() or not text.strip():
+        return None
+    if text.startswith(code):
+        return text[len(code):]
+    if code.startswith(text):
+        return ""
+    return None
+
+
+def _merge_split_fences(text: str) -> str:
+    # Close + reopen of the same block mid-continuation
+    # ("```\n```html\n") is one block, not two.
+    return re.sub(r"\n(`{3,}|~{3,})[ \t]*\n[ \t]*\n?[ \t]*\1[^\n]*\n",
+                  "\n", text)
+
+
+def _fence_join(prefix: str, continuation: str) -> str:
+    text = _strip_reopen(continuation)
+    tail = _restart_tail(_open_code(prefix), text)
+    if tail is not None:
+        text = tail
+        if not text:
+            return prefix
+    text = _merge_split_fences(_drop_repeated_tail(prefix, text))
     # P51B11-A: a closing fence glued onto the last code
     # line ("print(1)```") never closes the block, so the
     # finished code rendered as still-open. The fence is
@@ -637,6 +709,35 @@ def join_continuation(prefix: str, continuation: str) -> str:
             return prefix[:_digits.start(1)] + continuation
     if unclosed_fence_language(prefix) is not None:
         return _fence_join(prefix, continuation)
+    # Defect B: the cut landed just after a closing fence and the
+    # continuation opens a fresh block — that is the same reply's
+    # code carrying on, so merge into the one block instead of
+    # gluing "``````html" or stacking a second block. Only when
+    # the prefix ends at the fence and the continuation really is
+    # a reopened block (preamble allowed); prose after code and a
+    # plain-prose continuation keep the prose join below.
+    closed = re.search(r"\n[ \t]*(`{3,}|~{3,})[ \t]*\n?$", prefix)
+    reopened = continuation.lstrip("\n")
+    preamble = _PREAMBLE.match(reopened)
+    if preamble:
+        reopened = reopened[preamble.end():].lstrip("\n")
+    fence = _FENCE_LINE.match(reopened.split("\n", 1)[0])
+    if closed and fence and fence.group(2) \
+            and fence.group(1)[0] not in fence.group(2):
+        stripped = _strip_reopen(continuation)
+        body = prefix[:closed.start() + 1]
+        opener = list(re.finditer(
+            r"(?m)^[ \t]*(`{3,}|~{3,})[^\n]*\n", body))
+        code = body[opener[-1].end():] if opener else ""
+        tail = _restart_tail(code, stripped)
+        if tail == "":
+            return prefix
+        text = _merge_split_fences(
+            _drop_repeated_tail(body, tail if tail is not None
+                                else stripped))
+        if not body.endswith("\n"):
+            body += "\n"
+        return body + text.lstrip("\n")
     # FIX42-B: prose was always joined with a blank line, so a
     # reply cut mid-word/mid-sentence was SAVED as "Hello wor\n\nld"
     # / "The answer is\n\n42" while the screen showed the glued

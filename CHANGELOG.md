@@ -1,5 +1,83 @@
 # Sangam changelog
 
+- Owner defect list merged (2026-12-26, local only; no push,
+  no merge to main, no ZIP): lanes A/B/C from `5f7e3dcf9`
+  merged --no-ff. All 14 screenshot defects addressed:
+  welcome language listbox, required asterisks, toast
+  animation, model-picker chips pinned, checkbox unified,
+  no mouse-click focus brackets, action bar hidden while
+  generating, Continue completes the same reply/message,
+  scroll fades both edges, slim tab bar with + pinned,
+  composer polish, delete account, colour-vision modes.
+  Merged first-load 454,333 / 455,000 B gz (exact pins
+  re-pinned). Owner laptop retest is the real proof;
+  not perfect, CI green only after GitHub reruns.
+
+- Defect lane A, UI chrome (2026-12-26, local lane
+  `defect-a-ui` from `development` `5f7e3dcf9`; no push,
+  no merge, no ZIP): welcome language is a custom
+  listbox inside the viewport (native select kept hidden
+  as the form value); required-field asterisks; toast
+  entrance + 3px progress line, resume unpauses it,
+  reduced-motion leaves a static line; model-picker
+  provider chips pinned with sticky group labels;
+  custom 18px checkbox in More/Tools; no mouse-click
+  outline on the message area (keyboard ring kept);
+  scroll fades on both edges only where content hides,
+  code blocks clean-cut; tab bar slimmed (37px strip,
+  36px desktop merged row), scrollbar hidden, + pinned
+  at the right end; composer format bar inset, no Send
+  tooltip over the controls. First load 454,381 /
+  455,000 B gz (stale CSS comments shortened to fund
+  it). Chromium probe + isolated unit subset green;
+  owner Windows retest still owed.
+- Defect lane B, chat behaviour (2026-12-26, local lane
+  `defect-b-chat` from `5f7e3dcf9`; no push/merge/ZIP):
+  (6) no message/code action bar while a reply is still
+  generating — one `data-generating` CSS rule covers main,
+  Temporary (which built a full empty message node, hence
+  copy/Speak under Thinking and "Nothing to read aloud"),
+  agent, council and Continue; focus in a hiding bar moves
+  to the composer. (9) Continue completes the same reply:
+  a preamble ("Here is the full code:") + reopened fence +
+  restarted file (past the old 2,000-char repeated-tail
+  window) now drops to the missing remainder inside the
+  one code block, a cut after a closing fence merges the
+  reopened block into it, and close+reopen mid-continuation
+  merges — backend and the lazy JS join mirror case for
+  case. Saved Continue also keeps the same message id,
+  labels, feedback, earlier versions and prefix
+  evidence/artifacts/media instead of minting a new id and
+  clearing them. First-load 454,869/455,000 B gz (trimmed,
+  budget unchanged; exact pins re-pinned); secret scan
+  0/2,888. Owner laptop retest still the real proof.
+- Defect lane C — account + accessibility (2026-12-26,
+  local branch `defect-c-account` from `5f7e3dcf9`; no
+  push, no merge, no ZIP): (13) Delete account in
+  Settings → Profile & password (linked from Privacy &
+  Data) — password + typed username, danger confirm,
+  owner-session only (paired phone/API token refused),
+  CSRF + login-tier rate limit; deletes the account and
+  owned data (chats/settings/keys/tokens/sessions/
+  paired devices/uploads/saved memories) in one
+  transaction, other accounts and legacy ownerless rows
+  untouched, signs out to welcome, registration reopens
+  when no account remains. (14) Colour-vision mode in
+  Design your Sangam → Motion & comfort —
+  deuteranopia/protanopia/tritanopia palettes as lazy
+  CSS-variable overrides across all themes, AA-checked
+  and simulation-separated, non-colour status cues,
+  persisted per user, never reset by presets/Reset
+  design. First-load 454,844/455,000 B gz (gate script),
+  secret scan 0. Evidence:
+  `tests/test_defect_c_account_accessibility.py` (10)
+  plus affected settings/auth/theme suites and a real
+  Chromium journey (register → colour vision → delete →
+  welcome). Residuals: backups/exports/logs and
+  ownerless hook approvals are not deleted; palette
+  loads lazily at boot (no pre-paint), so a mode-on
+  first paint can briefly show default status colours.
+
 - CI verify fix (2026-12-26, local only; no push, no
   merge): owner photo CI #121 on `769446cbb` — security
   passed, verify failed after 1h41m, browser failed.

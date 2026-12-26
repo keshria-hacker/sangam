@@ -159,7 +159,16 @@ export function showToast({ type = 'info', title = '', message = '', duration, a
   };
   const resume = () => {
     clearTimeout(toast._dismissTimer);
-    toast._dismissTimer = setTimeout(remove, 2500);
+    const bar = toast.querySelector('.toast-bar');
+    // Unpause the progress line and dismiss when it runs out —
+    // it used to stay frozen while the toast vanished under it.
+    let remaining = 2500;
+    const anim = bar?.getAnimations?.()[0];
+    if (anim && Number.isFinite(anim.currentTime)) {
+      remaining = Math.max(600, duration - anim.currentTime);
+    }
+    if (bar) bar.style.animationPlayState = 'running';
+    toast._dismissTimer = setTimeout(remove, remaining);
   };
   toast.addEventListener('mouseenter', pause);
   toast.addEventListener('mouseleave', resume);

@@ -2029,7 +2029,14 @@ async def chat_stream(  # noqa: PLR0912
             stream_artifacts: list[dict] = []
             media = GeneratedMediaBuffer()
             usage_totals: dict[str, int] = {}
-            response_message_id = uuid.uuid4().hex[:12]
+            # Defect B: Continue completes the SAME reply, so it
+            # keeps that message's id (links, labels, history) —
+            # a fresh id made it a new message in everything but
+            # row count. Regenerate keeps its fresh-id behaviour.
+            response_message_id = (
+                payload.replace_response_id
+                if payload.resume_prefix and payload.replace_response_id
+                else uuid.uuid4().hex[:12])
             # P3-26: fallback + answering-model tracking. The answering
             # model/provider (which may differ from the requested one
             # after a fallback) is read off the stream events; the
@@ -2813,22 +2820,27 @@ async def chat_stream(  # noqa: PLR0912
                     await stream_db.execute(delete(ChatReplyFailure).where(
                         ChatReplyFailure.message_id == payload.replace_response_id,
                     ))
-                    await stream_db.execute(delete(SavedChatArtifact).where(
-                        SavedChatArtifact.message_id == payload.replace_response_id,
-                    ))
-                    await stream_db.execute(delete(SavedChatCode).where(
-                        SavedChatCode.message_id == payload.replace_response_id,
-                    ))
-                    await stream_db.execute(delete(ChatReplyOrigin).where(
-                        ChatReplyOrigin.message_id == payload.replace_response_id,
-                    ))
-                    await stream_db.execute(delete(ProjectSavedReply).where(
-                        ProjectSavedReply.message_id == payload.replace_response_id,
-                    ))
-                    old_media = (await stream_db.scalars(delete(ChatMediaReference).where(
-                        ChatMediaReference.message_id == payload.replace_response_id,
-                    ).returning(ChatMediaReference.media_id))).all()
-                    await prune_generated_media(stream_db, old_media)
+                    # Defect B: a Continue extends this same reply,
+                    # so its saved artifacts/code/origin/project and
+                    # media links stay; only a regenerate (a truly
+                    # new reply in the row) clears them.
+                    if not payload.resume_prefix:
+                        await stream_db.execute(delete(SavedChatArtifact).where(
+                            SavedChatArtifact.message_id == payload.replace_response_id,
+                        ))
+                        await stream_db.execute(delete(SavedChatCode).where(
+                            SavedChatCode.message_id == payload.replace_response_id,
+                        ))
+                        await stream_db.execute(delete(ChatReplyOrigin).where(
+                            ChatReplyOrigin.message_id == payload.replace_response_id,
+                        ))
+                        await stream_db.execute(delete(ProjectSavedReply).where(
+                            ProjectSavedReply.message_id == payload.replace_response_id,
+                        ))
+                        old_media = (await stream_db.scalars(delete(ChatMediaReference).where(
+                            ChatMediaReference.message_id == payload.replace_response_id,
+                        ).returning(ChatMediaReference.media_id))).all()
+                        await prune_generated_media(stream_db, old_media)
                     # P8-CHAT-1: regenerate keeps the outgoing reply as
                     # a version on the message (pager + restore in UI).
                     _old_reply = await stream_db.get(Message, payload.replace_response_id)
@@ -2850,12 +2862,39 @@ async def chat_stream(  # noqa: PLR0912
                         if isinstance(_versions, list) and _versions:
                             generation["versions"] = _versions
                             response_fields["generation_json"] = json.dumps(generation)
+                        # Defect B: prefix evidence/media survive too —
+                        # the completed reply is prefix + remainder,
+                        # so its tool calls, citations, artifacts and
+                        # media are the union, de-duplicated.
+                        for _field, _old in (
+                                ("tool_calls_json", _old_reply.tool_calls_json),
+                                ("citations_json", _old_reply.citations_json),
+                                ("artifacts_json", _old_reply.artifacts_json),
+                                ("media_json", _old_reply.media_json)):
+                            try:
+                                _old_items = json.loads(_old or "[]")
+                                _new_items = json.loads(
+                                    response_fields[_field] or "[]")
+                            except (ValueError, TypeError):
+                                continue
+                            if isinstance(_old_items, list) and _old_items:
+                                _seen = {json.dumps(item, sort_keys=True,
+                                                    default=str)
+                                         for item in _old_items}
+                                response_fields[_field] = json.dumps(
+                                    _old_items + [
+                                        item for item in _new_items
+                                        if json.dumps(item, sort_keys=True,
+                                                      default=str)
+                                        not in _seen])
                     reply = await stream_db.execute(
                         update(Message)
                         .where(Message.id == payload.replace_response_id,
                                Message.chat_id == chat.id, Message.role == "assistant")
-                        .values(**response_fields, feedback=None, feedback_note=None, file_ids=None,
-                                labels_json=None)
+                        .values(**response_fields, **(
+                            {} if payload.resume_prefix else {
+                                "feedback": None, "feedback_note": None,
+                                "file_ids": None, "labels_json": None}))
                     )
                     if reply.rowcount != 1:
                         raise ChatHistoryConflict()

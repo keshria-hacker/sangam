@@ -402,8 +402,8 @@ _PAIRED_REFUSALS = (
     (_MUT, re.compile(r"^/(security|devices)(/|$)"),
      "change security settings or create access keys"),
     (_MUT, re.compile(r"^/auth/(change-password|forgot-password|"
-                      r"reset-password|register)(/|$)"),
-     "change the account password"),
+                      r"reset-password|register|delete-account)(/|$)"),
+     "change the account password or delete the account"),
     # Blanket approvals: never-Always floor stays owner-only.
     (_MUT, re.compile(r"^/permissions/tools(/|$)"),
      "set always-allow approval rules"),

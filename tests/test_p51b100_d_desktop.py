@@ -31,13 +31,13 @@ from desktop.titlebar import SPLASH_HTML, TITLEBAR_JS
 
 def test_merged_row_geometry_caps_coarse_tabs_to_row():
     # 40px row, 46px controls, top resize edge clear of controls.
-    assert "--sangam-titlebar-h:40px" in TITLEBAR_JS
+    assert "--sangam-titlebar-h:36px" in TITLEBAR_JS
     assert "width:46px;height:var(--sangam-titlebar-h)" in TITLEBAR_JS
     assert 'data-dir="n"]{top:0;left:10px;right:146px' in TITLEBAR_JS
     # Coarse 44px tabs would clip in the 36px content box.
-    assert "#tabStrip .tab{height:36px;min-height:36px;max-height:36px}" \
+    assert "#tabStrip .tab{height:32px;min-height:32px;max-height:32px}" \
         in TITLEBAR_JS
-    assert "#tabStrip .tab-add{width:36px;height:36px" in TITLEBAR_JS
+    assert "#tabStrip .tab-add{width:32px;height:32px" in TITLEBAR_JS
     assert "#tabStrip .tab .tab-close{width:24px;height:24px" \
         in TITLEBAR_JS
 

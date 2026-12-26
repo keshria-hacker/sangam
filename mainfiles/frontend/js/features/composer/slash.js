@@ -12,7 +12,7 @@
  * highlighted command instead of sending the message.
  */
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, replaceTextareaRange } from '../../shared/utils.js';
+import { escapeHtml, replaceTextareaRange, syncScrollFade } from '../../shared/utils.js';
 import { modeUnavailableReason } from './popovers.js';
 
 
@@ -121,9 +121,7 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
   }
 
   function syncFade() {
-    // FIX27-A: bottom fade only while more sits below.
-    menu.classList.toggle('menu-more-below',
-      menu.scrollHeight - menu.scrollTop - menu.clientHeight > 4);
+    syncScrollFade(menu);
   }
   menu.addEventListener('scroll', syncFade, { passive: true, signal });
 

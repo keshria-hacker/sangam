@@ -60,9 +60,8 @@ def test_subpopovers_drill_in_not_expand():
     # beyond the edge (.menu-more-below), never unconditionally.
     assert ".composer-more :is(#modePopover,#tunePopover)" \
         "{mask-image:none;}" in BLOCK
-    assert ".composer-more :is(#modePopover,#tunePopover)" \
-        ".menu-more-below{mask-image:linear-gradient(180deg,black " \
-        "calc(100% - 24px),transparent);}" in CSS
+    assert ".menu-more-below{mask-image:linear-gradient(180deg,black " \
+        "calc(100% - 24px),transparent)}" in CSS
     # Back row in all three sheets; delegated click closes the
     # sheet and refocuses its trigger (Escape already did).
     assert POP.count("popoverBackRow('") == 3

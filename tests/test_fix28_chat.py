@@ -71,9 +71,9 @@ def test_fades_only_while_more_beyond_edge():
     assert "const syncMoreFade = () =>" in CHAT
     assert "box.classList.toggle('menu-more-right'," in CHAT
     for src in (MODELS, POP, CHAT):
-        assert "scrollHeight - " in src or "scrollWidth - " in src
+        assert "syncScrollFade(" in src or "scrollWidth - " in src
     tail = STYLE[STYLE.index("/* FIX28-A:"):]
-    assert ".model-list.menu-more-below,.composer-more.menu-more-below," in tail
+    assert ".menu-more-below{mask-image" in tail
     assert ".chat-followups.menu-more-right{" in tail
 
 

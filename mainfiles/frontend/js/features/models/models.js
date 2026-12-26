@@ -5,7 +5,7 @@
 import { getSetting } from '../../shared/settings_store.js';
 import { ApiError, apiFetch } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, syncScrollFade } from '../../shared/utils.js';
 import {
   getProviders, setProviders, subscribeProviders, getModels, setModels, getSelectedModel, setSelectedModel,
   getActiveProviderFilter, setActiveProviderFilter
@@ -404,8 +404,7 @@ function modelGroupLabel(providerId, info) {
   return `${info.label} · ${info.statusLabel}`;
 }
 
-const syncListFade = (list) => list?.classList.toggle('menu-more-below',
-  list.scrollHeight - list.scrollTop - list.clientHeight > 4);
+const syncListFade = (list) => syncScrollFade(list);
 
 export function renderModelList(filter = '') {
   const list = elements.modelList;

@@ -282,6 +282,9 @@ export function renderPrivacySection(container) {
           <p role="status" data-archive-review-status></p>
           <ul data-archive-review-list></ul>
         </details>
+        <h4>Delete account</h4>
+        <p class="settings-hint">Permanently delete your account and the data it owns — chats, settings, keys, tokens and paired phones. This cannot be undone; you will be asked for your password and to type your username.</p>
+        <button type="button" class="btn-secondary" data-privacy-open="profile">Delete account…</button>
         <details class="privacy-archive-review" data-chat-shares>
           <summary>Review public conversation links</summary>
           <p class="settings-hint">Revoking a link stops new visits to the snapshot.</p>

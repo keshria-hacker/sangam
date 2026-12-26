@@ -549,7 +549,7 @@ def test_wheel_scrolls_overflowing_tab_row(probe):
 
 def test_merged_row_geometry_and_no_sangam_word(probe):
     assert probe["row_has_sangam_word_text"] is False
-    assert "--sangam-titlebar-h:40px" in TITLEBAR_JS
+    assert "--sangam-titlebar-h:36px" in TITLEBAR_JS
     assert "width:46px;height:var(--sangam-titlebar-h)" in TITLEBAR_JS
     # Status pill above the window menu it can fail from.
     assert "z-index:2147483002" in TITLEBAR_JS

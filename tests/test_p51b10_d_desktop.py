@@ -143,7 +143,7 @@ def test_top_row_and_browser_rules_held():
     # Real tab strip moved into the same row, before the controls.
     assert "bar.insertBefore(tabStrip, bar.querySelector('.sg-controls'))" \
         in TITLEBAR_JS
-    assert "--sangam-titlebar-h:40px" in TITLEBAR_JS
+    assert "--sangam-titlebar-h:36px" in TITLEBAR_JS
     assert "width:46px" in TITLEBAR_JS
     src = (_ROOT / "desktop" / "shell.py").read_text(encoding="utf-8")
     assert "frameless=True" in src

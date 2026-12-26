@@ -583,6 +583,10 @@ def verify_continue_retry_cluster(page, backend_url, db_path=None):
     composer.fill('Interrupt this smoke reply')
     page.locator('#sendBtn').click()
     expect(page.locator('#messages [data-test-id="assistant-response"]')).to_contain_text('Smoke test reply')
+    # Defect B: no message action bar while the reply is still
+    # streaming (copy/Speak under Thinking said "Nothing to read
+    # aloud"); it returns once the stream ends (Stop below).
+    expect(page.locator('#messages .msg-actions:visible')).to_have_count(0)
     # SG-0429: Stop aborts the in-flight stream request itself (the
     # server-side fixture stalls this stream for 30s after the first
     # chunk), not merely hides the button.
