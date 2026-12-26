@@ -197,6 +197,14 @@ def error_text(kind: str, *, log_path: str = "", tail: str = "",
         head = ("Sangam's background service started, but its page "
                 "did not load. Try again, or close Sangam and open "
                 "it again.")
+    elif kind == "page_ack":
+        # The page served and loaded; only its own JavaScript
+        # (title bar) never answered. Saying "page did not load"
+        # sent the owner hunting the wrong leg.
+        head = ("Sangam's page loaded, but its window controls did "
+                "not answer, so Sangam did not open a window that "
+                "might not respond. Try again, or close Sangam and "
+                "open it again.")
     elif kind == "attached_dead":
         head = ("The other Sangam window's background service has "
                 "stopped. Close Sangam and open it again.")
@@ -385,6 +393,58 @@ def wait_for_focus_ack(state_dir: Path, token: str,
         if clock() >= deadline:
             return False
         sleep_fn(0.1)
+
+
+def allow_foreground(pid, *, user32=None,
+                     platform: str | None = None) -> bool:
+    """Windows: let the already-running Sangam take the foreground.
+
+    The click that opened Sangam again gave foreground rights to
+    THIS (second) process, not the running one, so the running
+    shell's SetForegroundWindow is normally refused and the window
+    stayed behind while the focus ack claimed success.
+    AllowSetForegroundWindow hands our rights to the running
+    shell's pid before the focus request is left. Best effort:
+    False off Windows / on any failure, the ack gate still decides.
+    """
+    if (platform or os.name) != "nt":
+        return False
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        return False
+    try:
+        if user32 is None:
+            import ctypes  # noqa: PLC0415 - Windows-only, lazy
+
+            user32 = ctypes.windll.user32
+        return bool(user32.AllowSetForegroundWindow(pid))
+    except Exception:
+        return False
+
+
+def run_bootstrap_guarded(run_fn, *, is_closed, is_revealed,
+                          show_error_fn) -> None:
+    """Run the splash bootstrap; an unexpected exception becomes
+    plain Try again / Close on the splash, never a dead thread
+    behind a frozen splash (windowed build: no console, the owner
+    would only see the page watchdog's Close minutes later).
+
+    ``show_error_fn(exc)`` shows the error and returns True when
+    the owner chose Try again — then the bootstrap runs again
+    (its resolve step reuses a live owned backend, never spawns
+    a second one). Closed/revealed launches never resurrect."""
+    while True:
+        try:
+            run_fn()
+            return
+        except Exception as exc:  # noqa: BLE001 - splash is the surface
+            if is_closed() or is_revealed():
+                return
+            try:
+                retry = show_error_fn(exc)
+            except Exception:
+                return
+            if not retry or is_closed() or is_revealed():
+                return  # noqa: TRY300 - loop exit, not else-able
 
 
 class FocusWatcher:

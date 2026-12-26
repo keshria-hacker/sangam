@@ -292,10 +292,13 @@ words and is not repeated back if it could contain something private.
   again.
 - Login, theme and customization persist between launches (the
   webview storage lives with your Sangam data, not in a temp folder).
-- Opening Sangam again while it is running (or still on the
-  splash) brings the existing window to the front — never a
-  second copy fighting over your data. Only if that window does
-  not answer does a second window open on the **same** backend.
+- Opening Sangam again while it is running brings the existing
+  window to the front straight away, without a second splash —
+  never a second copy fighting over your data. While it is still
+  on the splash, the second click brings that splash to the
+  front. Only if the existing window does not answer (or cannot
+  come to the front) does a second window open on the **same**
+  backend.
   If that second open asks for different phone-linking or port
   options, Sangam says plainly on the splash that they were not
   applied (close Sangam first to change them) instead of silently

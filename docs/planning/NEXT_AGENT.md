@@ -98,6 +98,14 @@ retest is the real proof.
 
 ## Exact next step
 
+0a. Fix-everything lane E `lane/desktop-splash` (2026-12-26,
+   local only, from `development` `6e058b833`): second click
+   focuses a running Sangam before any second splash, focus ack
+   only on proven foreground, watchdog judges Try again,
+   bootstrap exceptions and show failures stay on the splash
+   with Try again/Close, honest page-ack words. Detail in
+   CURRENT_STATE Exact next step 0a. Windows GUI/foreground
+   still owner-laptop proof only.
 0. Desktop splash startup lane `splash-startup` (2026-12-26,
    local only): small splash first, main window hidden until
    backend + frontend + page ack prove ready, Try again/Close on

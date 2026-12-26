@@ -86,6 +86,28 @@
   (colour-blind) moved into Appearance > Mode under Accent.
   First-load 454,980 B gz (budget 455,000).
 
+- Desktop splash/startup hardening, fix-everything lane E
+  (2026-12-26, local lane `lane/desktop-splash` from
+  `development` `6e058b833`; no push, no merge, no ZIP):
+  second click on a running Sangam brings it to the front
+  before any second splash or window-package import (only on a
+  quickly proven running backend; anything unproven falls
+  through to the splash-first launch undelayed, and conflicting
+  options are still explained on the splash), with foreground
+  rights handed to the running shell and the focus ack sent
+  only when the window really reached the front. The start
+  watchdog now pauses while a failure waits on the splash and
+  judges the Try again attempt again; its page stage can no
+  longer fire before the page-ack wait it guards. Unexpected
+  bootstrap failures and main-window show failures stay on the
+  splash as plain Try again / Close instead of a frozen splash
+  or a hidden process; a guarded retry reuses a live owned
+  backend. The splash page watchdog offers Close only (its
+  Try again did nothing), retry is accepted only for a shown
+  failure, and page-ack failure words name the real leg.
+  Windows GUI/WebView2/foreground proof remains the owner's
+  laptop only.
+
 - Desktop splash startup (2026-12-26, local lane
   `splash-startup` from `development-one` `3d0f4f24d`; no push,
   no merge, no ZIP): small fixed splash window first (current

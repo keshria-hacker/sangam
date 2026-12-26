@@ -325,3 +325,239 @@ def test_focus_file_stays_inside_state_dir(tmp_path):
     assert inside is not None and inside.parent == tmp_path.resolve()
     assert startup._focus_file(tmp_path, "../escape.json") is None
     assert startup._focus_file(tmp_path, "sub/dir.json") is None
+
+
+# ------------------------------------------- lane E regression fixes
+
+
+def test_watchdog_survives_error_pause_and_judges_retry():
+    """show_error used to disarm the start watchdog for good: a
+    Try again reload that hung froze the splash forever."""
+    fired = []
+    wd = shell._StartWatchdog(
+        fired.append, splash_timeout=10, app_timeout=10,
+        clock=lambda: 0.0)
+    wd.arm(now=0)
+    wd.note_splash_loaded()
+    wd.note_loading_app(now=0)
+    wd.pause()  # error on the splash, owner deciding
+    assert wd.check(now=1000) is None and fired == []
+    wd.note_retry()
+    wd.note_loading_app(now=100)
+    assert wd.check(now=109) is None
+    assert wd.check(now=111) == "app" and fired == ["app"]
+    # Final disarm still ends it (owner closing).
+    wd2 = shell._StartWatchdog(
+        fired.append, splash_timeout=10, app_timeout=10,
+        clock=lambda: 0.0)
+    wd2.arm(now=0)
+    wd2.disarm()
+    wd2.note_retry()
+    wd2.note_loading_app(now=0)
+    assert wd2.check(now=1000) is None
+
+
+def test_page_ack_error_words_name_the_real_leg():
+    text = startup.error_text("page_ack", log_path="x.log")
+    assert "page loaded" in text
+    assert "window controls did not answer" in text
+    assert "did not load" not in text
+    src = (_ROOT / "desktop/shell.py").read_text(encoding="utf-8")
+    assert 'show_error("page_ack")' in src
+
+
+def test_splash_watchdog_offers_close_not_dead_retry():
+    """The page watchdog unhid Try again before Python declared
+    any failure; the click said "Trying again…" and did nothing.
+    Retry is also refused in Python outside the error stage."""
+    watchdog = SPLASH_HTML.split("var sgWatchdog", 1)[1] \
+        .split("setTimeout", 1)[0]
+    assert "sg-close-main" in watchdog
+    assert "retry.hidden = false" not in watchdog
+    src = (_ROOT / "desktop/shell.py").read_text(encoding="utf-8")
+    assert "splash_state.stage != STAGE_ERROR" in src
+    # Clear-before-dispatch: a fast first Try again click can
+    # no longer be swallowed by show_error's own clear.
+    show = src[src.index("def show_error"):]
+    assert show.index("retry_requested.clear()") \
+        < show.index('_splash_status(splash_window, text, "error")')
+    assert '_watchdog_note("pause")' in show
+    assert '_watchdog_note("note_retry")' in show
+
+
+def test_bootstrap_exception_becomes_try_again_not_dead_splash():
+    calls, errors = [], []
+
+    def flaky():
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("boom")
+
+    startup.run_bootstrap_guarded(
+        flaky, is_closed=lambda: False, is_revealed=lambda: False,
+        show_error_fn=lambda exc: errors.append(str(exc)) or True)
+    assert calls == [1, 1] and errors == ["boom"]
+    # Owner chose Close: no rerun. Revealed: never resurrect.
+    calls.clear()
+    startup.run_bootstrap_guarded(
+        flaky, is_closed=lambda: False, is_revealed=lambda: False,
+        show_error_fn=lambda exc: False)
+    assert calls == [1]
+    startup.run_bootstrap_guarded(
+        flaky, is_closed=lambda: False, is_revealed=lambda: True,
+        show_error_fn=lambda exc: True)
+    assert calls == [1, 1]
+    src = (_ROOT / "desktop/shell.py").read_text(encoding="utf-8")
+    assert "run_bootstrap_guarded(" in src
+    # A guarded retry reuses a live owned backend, never spawns
+    # a second one on the same data.
+    assert "retry reuses running backend" in src
+
+
+def test_reveal_show_failure_keeps_splash_error():
+    """window.show() failing used to be suppressed, then the
+    splash was destroyed: hidden process, nothing on screen."""
+    src = (_ROOT / "desktop/shell.py").read_text(encoding="utf-8")
+    boot = src[src.index("def bootstrap():"):]
+    assert "main window show failed" in boot
+    assert boot.index("window.show()") \
+        < boot.index("splash_state.move(STAGE_READY)")
+    assert boot.index("splash_state.move(STAGE_READY)") \
+        < boot.index("splash_window.destroy()")
+
+
+class _FakeUser32:
+    def __init__(self, foreground=0, set_result=0, allow_result=1):
+        self.foreground = foreground
+        self.set_result = set_result
+        self.allow_result = allow_result
+        self.allowed = []
+        self.flashed = []
+
+    def GetForegroundWindow(self):
+        return self.foreground
+
+    def SetForegroundWindow(self, hwnd):
+        if self.set_result:
+            self.foreground = hwnd
+        return self.set_result
+
+    def AllowSetForegroundWindow(self, pid):
+        self.allowed.append(pid)
+        return self.allow_result
+
+    def FlashWindowEx(self, info):
+        self.flashed.append(info)
+        return 1
+
+
+class _FakeWindow:
+    def __init__(self, hwnd=42):
+        self.shown = False
+        self.restored = False
+
+        class _Handle:
+            def ToInt64(self):
+                return hwnd
+
+        class _Native:
+            Handle = _Handle()
+
+        self.native = _Native()
+
+    def show(self):
+        self.shown = True
+
+    def restore(self):
+        self.restored = True
+
+
+def test_focus_ack_only_when_window_really_in_front():
+    """A refused SetForegroundWindow used to ack anyway: the
+    second click visibly did nothing."""
+    win = _FakeWindow()
+    refused = _FakeUser32(foreground=7, set_result=0)
+    assert shell._bring_window_to_front(
+        win, user32=refused, platform="nt") is False
+    assert win.shown and refused.flashed  # taskbar blinks instead
+    accepted = _FakeUser32(foreground=7, set_result=1)
+    assert shell._bring_window_to_front(
+        win, minimized=True, user32=accepted, platform="nt") is True
+    assert win.restored
+    already = _FakeUser32(foreground=42, set_result=0)
+    assert shell._bring_window_to_front(
+        win, user32=already, platform="nt") is True
+    # Off Windows, show/restore is the available proof.
+    assert shell._bring_window_to_front(win, platform="posix") is True
+    # The clicker hands its foreground rights to the running
+    # shell first, so the raise above can actually succeed.
+    fake = _FakeUser32()
+    assert startup.allow_foreground(123, user32=fake, platform="nt")
+    assert fake.allowed == [123]
+    assert not startup.allow_foreground(0, user32=fake, platform="nt")
+    assert not startup.allow_foreground(
+        123, user32=fake, platform="posix")
+
+
+class _FakeLock:
+    def __init__(self, record):
+        self._record = record
+
+    def record(self):
+        return self._record
+
+
+def test_second_click_focuses_before_any_splash(tmp_path):
+    """Running Sangam + second click: focus first, no second
+    splash/WebView2 init. Unproven cases fall through undelayed
+    to the splash-first launch."""
+    record = {"pid": 4242, "port": 8001}
+    events = []
+    ok = shell._focus_existing_before_window(
+        tmp_path, [], lock=_FakeLock(record),
+        ready_fn=lambda port: True,
+        pid_alive_fn=lambda pid: True,
+        allow_fn=lambda pid: events.append(("allow", pid)),
+        request_fn=lambda d: events.append(("request",)) or "tok",
+        wait_fn=lambda d, t, timeout_s: events.append(
+            ("wait", timeout_s)) or True,
+        log_fn=lambda phase: events.append(("log", phase)))
+    assert ok is True
+    assert events[0] == ("allow", 4242)  # rights before request
+    assert ("wait", 1.5) in events
+    # No running Sangam: no request, no wait, splash proceeds.
+    events.clear()
+    assert shell._focus_existing_before_window(
+        tmp_path, [], lock=_FakeLock(None),
+        request_fn=lambda d: events.append("request")) is False
+    assert events == []
+    # Backend not answering quickly: fall through, never focus
+    # a guess (still-starting keeps the splash path).
+    assert shell._focus_existing_before_window(
+        tmp_path, [], lock=_FakeLock(record),
+        ready_fn=lambda port: False,
+        request_fn=lambda d: events.append("request")) is False
+    assert events == []
+    # Conflicting options never focus silently.
+    assert shell._focus_existing_before_window(
+        tmp_path, ["--port", "9999"], lock=_FakeLock(record),
+        ready_fn=lambda port: True,
+        pid_alive_fn=lambda pid: True,
+        request_fn=lambda d: events.append("request")) is False
+    assert events == []
+    # No ack: fall through to splash + attached fallback.
+    assert shell._focus_existing_before_window(
+        tmp_path, [], lock=_FakeLock(record),
+        ready_fn=lambda port: True,
+        pid_alive_fn=lambda pid: True,
+        allow_fn=lambda pid: None,
+        request_fn=lambda d: "tok",
+        wait_fn=lambda d, t, timeout_s: False,
+        log_fn=lambda phase: None) is False
+    # Wired before pywebview import / window creation in main.
+    src = (_ROOT / "desktop/shell.py").read_text(encoding="utf-8")
+    main = src[src.index("def main("):]
+    assert main.index("_focus_existing_before_window(state_dir, argv)") \
+        < main.index("import webview")
+    assert main.index("import webview") \
+        < main.index("splash_window = webview.create_window(")
