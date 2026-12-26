@@ -1,5 +1,18 @@
 # Sangam changelog
 
+- Owner defect list merged (2026-12-26, local only; no push,
+  no merge to main, no ZIP): lanes A/B/C from `5f7e3dcf9`
+  merged --no-ff. All 14 screenshot defects addressed:
+  welcome language listbox, required asterisks, toast
+  animation, model-picker chips pinned, checkbox unified,
+  no mouse-click focus brackets, action bar hidden while
+  generating, Continue completes the same reply/message,
+  scroll fades both edges, slim tab bar with + pinned,
+  composer polish, delete account, colour-vision modes.
+  Merged first-load 454,333 / 455,000 B gz (exact pins
+  re-pinned). Owner laptop retest is the real proof;
+  not perfect, CI green only after GitHub reruns.
+
 - Defect lane A, UI chrome (2026-12-26, local lane
   `defect-a-ui` from `development` `5f7e3dcf9`; no push,
   no merge, no ZIP): welcome language is a custom
