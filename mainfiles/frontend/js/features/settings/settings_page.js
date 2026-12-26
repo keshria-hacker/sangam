@@ -368,7 +368,7 @@ const CUSTOM_CONTROLS = {
   // there read as a second generic result beside Export settings,
   // and location/css/variables only found the whole section.
   personalization: [
-    ['Export your data', 'Download my data: settings and personalization only.', '[data-p-export]', 'export your data download my data', true],
+    ['Export your data', 'Download my data: your settings and your chats in one file. Importing restores settings and personalization only.', '[data-p-export]', 'export your data download my data', true],
     ['Import your data', 'Import a my-data file to restore settings and personalization.', '[data-p-import]', 'import your data restore my data', true],
     ['Your variables', 'Reusable values for your prompts, like city and role.', '[data-p-vars]', 'variables reusable prompts uservariables'],
     ['Your words for buttons', 'Rename core buttons.', '[data-p-label]', 'words buttons rename labels labeloverrides'],

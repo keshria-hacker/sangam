@@ -77,6 +77,29 @@
   banner; no overflow); lane + affected tests 48 passed
   isolated; first-load unchanged 453,382 / 455,000 B gz.
   Windows/phone/owner retest remain the real proof.
+- Round L lane D design/media/backup/settings (2026-12-27,
+  local lane branch `roundl-d` only; no merge/push/ZIP):
+  deep customer journeys in real Chromium (desktop +
+  390px) reproduced and fixed: gallery "Search history"
+  now filters the gallery cards (it said "No history
+  matches" above a full gallery) and status/code search
+  matches as its placeholder promises ("done", "failed",
+  the mj- code); Settings > Backups now says plainly how
+  restoring works (not a button yet: close Sangam, copy
+  the backup's sangam.db back, start again — send/sync/
+  spend connections come back switched off for review,
+  keys kept); Settings search "Export your data" now
+  matches the file (settings and chats; importing is
+  settings-only); the Design tab brief, refinement and
+  design guide survive a page reload (per-account draft,
+  cleared by New design). Proof: new lane tests +
+  media-history seam 6 passed isolated; affected
+  design/media/settings/backup set 33 passed with 2
+  pre-existing stale-pin failures in untouched files
+  (workflows triggerLabel, theme contrast debounce);
+  first-load unchanged 453,382 / 455,000 B gz (lazy
+  files only, no pin edits); secret scan 0. Windows/
+  phone/owner retest remain the real proof.
 
 - Round K merge seam (2026-12-27, local only; no
   push/merge-to-main/ZIP): lanes A-E (each one commit

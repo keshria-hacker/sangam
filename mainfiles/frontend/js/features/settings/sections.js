@@ -1561,7 +1561,7 @@ export async function renderBackupsSection(container, keep = {}) {
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
     <h3 class="sp-section-title"><i class="fa-solid fa-box-archive" aria-hidden="true"></i> Backups</h3>
-    <p class="settings-hint">Save a copy of your data into a folder, then check it can be restored. Schedule it with a Backup automation, or run one now here. Older copies beyond the number you keep are removed (only Sangam backup folders). When you restore a copy, connections that can send, sync or spend come back switched off until you review and turn them on again — your saved keys are kept.</p>
+    <p class="settings-hint">Save a copy of your data into a folder, then check it can be restored. Schedule it with a Backup automation, or run one now here. Older copies beyond the number you keep are removed (only Sangam backup folders). Restoring is not a button here yet: close Sangam first, copy the backup folder's sangam.db back in place of your current database file (keep the old one aside), then start Sangam again. When you restore a copy, connections that can send, sync or spend come back switched off until you review and turn them on again — your saved keys are kept.</p>
     <div class="sp-section-body" data-backups-body><p class="settings-hint">Loading…</p></div>
     <p role="status" data-backups-status></p>`;
   container.appendChild(wrap);
