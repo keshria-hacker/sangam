@@ -281,18 +281,16 @@ function clearSelectedModel(name, description) {
   // plainly and keeps the draft, instead of a dead button.
 }
 
-/**
- * Get provider display info.
- *
- * OPT-7 (D-OPT7-4): the mock is a built-in local test provider, never a
- * live one — /providers only lists key-linked + endpoint-up providers,
- * so the mock is absent there and used to fall through to state
- * 'unknown' → 'Status unavailable' even though it is the only working
- * model. Label it honestly as a local test model instead.
- */
+// Provider display info. Mock = local test model, never live
+// (OPT-7: absent from /providers, so label it honestly).
 const VIRTUAL_PROVIDERS = {
   auto: 'Auto routing', combo: 'Combos', alias: 'Aliases',
 };
+const PROVIDER_LABELS = { ollama: 'Ollama', azure: 'Azure OpenAI',
+  gateway: 'Smart gateway', openai: 'OpenAI', anthropic: 'Anthropic',
+  gemini: 'Gemini', nvidia: 'NVIDIA NIM', together: 'Together AI',
+  groq: 'Groq', openrouter: 'OpenRouter', deepseek: 'DeepSeek',
+  mistral: 'Mistral' };
 
 export function getProviderInfo(providerId) {
   // P7-6: virtual auto/combo/alias entries are selectors over the
@@ -308,7 +306,7 @@ export function getProviderInfo(providerId) {
   const isMock = providerId === 'mock';
   const state = isMock && !status ? 'local' : (status?.state || 'unknown');
   return {
-    label: isMock ? 'Mock' : (status?.label || providerId || 'Other models'),
+    label: isMock ? 'Mock' : (status?.label || PROVIDER_LABELS[providerId] || providerId || 'Other models'),
     state,
     statusLabel: isMock ? 'Local test model'
       : ({ online: 'Key linked', local: 'On this computer', offline: 'Not linked — add a key in Settings' }[state]
@@ -319,11 +317,8 @@ export function getProviderInfo(providerId) {
 
 export function getModelCapabilityLabels(model) {
   const caps = model.capabilities || {};
-  // SG-0040: the selector shows the full truthful capability set the catalog
-  // already carries, with the same labels as the Models workspace
-  // (catalog.js CAPABILITY_LABELS). `streaming` is True for every model and
-  // `chat_image_input` is always accompanied by `vision`, so neither is a
-  // discriminating indicator here.
+  // SG-0040: truthful capability set, catalog labels. Streaming /
+  // chat_image_input never discriminate, so they are omitted.
   return [
     modelSupportsReasoning(model) && 'Reasoning',
     caps.vision && 'Vision',
@@ -451,7 +446,11 @@ export function renderModelList(filter = '') {
     return;
   }
 
+  let pinned = [];
+  try { pinned = JSON.parse(getSetting('pinnedModels') || '[]'); } catch { pinned = []; }
   appendModelChoices(list, filter, {
+    choices: [...models].sort((a, b) =>
+      (pinned.includes(b.id) ? 1 : 0) - (pinned.includes(a.id) ? 1 : 0)),
     selectedId: getSelectedModel()?.id, providerFilter: getActiveProviderFilter(),
     choose: (model) => {
       selectModel(model, { silent: true });
@@ -565,6 +564,7 @@ export function wireWorkspaceModelPicker(trigger, { selectedId, choose, signal }
   let dialog;
   let search;
   let list;
+  let providerSelect;
 
   function update() {
     const id = selectedId();
@@ -609,8 +609,17 @@ export function wireWorkspaceModelPicker(trigger, { selectedId, choose, signal }
       });
       list.append(retry);
     }
+    if (providerSelect) {
+      const ids = [...new Set(choices.map((m) => m.provider))];
+      const keep = ids.includes(providerSelect.value) ? providerSelect.value : 'all';
+      providerSelect.replaceChildren(new Option('All providers', 'all'),
+        ...ids.map((id) => new Option(
+          id === 'ollama' ? 'Ollama · on this computer' : getProviderInfo(id).label, id)));
+      providerSelect.value = keep;
+    }
     if (choices.length) {
       appendModelChoices(list, search.value, {
+        providerFilter: providerSelect?.value || 'all',
         selectedId: selectedId(), choices,
         choose(model) {
           choose(model.id);
@@ -638,8 +647,11 @@ export function wireWorkspaceModelPicker(trigger, { selectedId, choose, signal }
         <button class="btn-secondary" type="button">Close</button>
       </div>
       <label>Search models<input type="search" class="provider-key-input" autofocus autocomplete="off"></label>
+      <label>Provider<select class="provider-key-input" data-model-provider-select aria-label="Provider"></select></label>
       <div class="model-list"></div>`;
     search = dialog.querySelector('input');
+    providerSelect = dialog.querySelector('[data-model-provider-select]');
+    providerSelect.addEventListener('change', render);
     list = dialog.querySelector('.model-list');
     dialog.querySelector('button').addEventListener('click', () => dialog?.close());
     search.addEventListener('input', render);
@@ -679,9 +691,12 @@ export function renderProviderFilters() {
   if (!providerIds.includes(getActiveProviderFilter())) setActiveProviderFilter('all');
 
   container.innerHTML = ['all', ...providerIds].map((providerId) => {
-    const label = providerId === 'all' ? 'All providers' : getProviderInfo(providerId).label;
+    const info = providerId === 'all' ? null : getProviderInfo(providerId);
+    const label = providerId === 'all' ? 'All providers'
+      : providerId === 'ollama' ? 'Ollama · on this computer' : info.label;
     const active = getActiveProviderFilter() === providerId;
-    return `<button type="button" class="${active ? 'active' : ''}" aria-pressed="${active}" data-provider-filter="${escapeHtml(providerId)}">${escapeHtml(label)}</button>`;
+    const title = info ? ` title="${escapeHtml(info.statusLabel)}"` : '';
+    return `<button type="button" class="${active ? 'active' : ''}" aria-pressed="${active}"${title} data-provider-filter="${escapeHtml(providerId)}">${escapeHtml(label)}</button>`;
   }).join('');
 
   container.querySelectorAll('[data-provider-filter]').forEach((button) => {
@@ -775,7 +790,8 @@ function updateProviderLabels() {
     dot.setAttribute('aria-label', info.statusLabel);
   }
   for (const filter of elements.modelProviderFilters?.querySelectorAll('[data-provider-filter]') || []) {
-    if (filter.dataset.providerFilter !== 'all') filter.textContent = getProviderInfo(filter.dataset.providerFilter).label;
+    if (filter.dataset.providerFilter === 'ollama') filter.textContent = 'Ollama · on this computer';
+    else if (filter.dataset.providerFilter !== 'all') filter.textContent = getProviderInfo(filter.dataset.providerFilter).label;
   }
 }
 
@@ -905,6 +921,10 @@ export function initModelSelector() {
     elements.modelSearchClear?.classList.toggle('hidden', elements.modelSearch.value.trim() === '');
   });
 
+  document.getElementById('modelConnectProvider')?.addEventListener('click', () => {
+    closeModelDropdown();
+    import('../tabs/tabs.js').then((m) => m.showToolSection('settings', 'provider-keys'));
+  });
   elements.modelSearchClear?.addEventListener('click', () => {
     elements.modelSearch.value = '';
     elements.modelSearch.focus();

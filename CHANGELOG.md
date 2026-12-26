@@ -31,6 +31,23 @@
   First-load 454,285 / 455,000 B gz (was 454,333; exact pins
   re-pinned). Chromium geometry desktop 1440 + 390px,
   welcome->login->chat; owner laptop/phone retest owed.
+- Refine lane C, Settings/model clarity (2026-12-26, local
+  lane `refine-c-settings` from `development-one`
+  `0af74eacc`; no push, no merge, no ZIP): provider chips
+  wrap instead of hiding sideways, Connect-a-provider
+  footer under the model list, provider choice in the
+  workspace picker, catalogue plain "Can:" line with
+  developer Details deeper and Use-this-model, honest
+  key labels (needs a key */key saved not tested/could
+  not check; Ollama no-key row; gateway duplicate
+  removed; Azure probed + endpoint note), search leads
+  with the one place (ollama/api key/gateway/export
+  settings), system/image model boxes pick from
+  connected models, pinned sort first in the main
+  picker with pin search, unavailable default shown,
+  mandatory * on routing/setup fields, settings save
+  flushes on hide/close. First load 454,768 / 455,000
+  B gz. Owner laptop retest is the real proof.
 
 - Owner defect list merged (2026-12-26, local only; no push,
   no merge to main, no ZIP): lanes A/B/C from `5f7e3dcf9`

@@ -1877,7 +1877,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             # status regions (provider keys, connectors, …).
             catalog = models_panel.locator('[data-settings-section="model-catalog"]')
             catalog.get_by_role('searchbox', name='Search models').fill('smoke-test')
-            expect(catalog.get_by_role('status')).to_have_text('1 available model')
+            expect(catalog.get_by_role('status')).to_have_text('1 listed model')
             catalog.get_by_text('Mock (smoke test)', exact=True).click()
             expect(catalog.get_by_text('mock::smoke-test', exact=False)).to_be_visible()
             page.locator('#mainTab').click()
