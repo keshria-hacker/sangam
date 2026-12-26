@@ -1,5 +1,31 @@
 # Sangam changelog
 
+- PR #25 CI fixes (2026-12-26, local commits only; no push,
+  no merge, no ZIP): Browser release checks and Security
+  PoC gate failed on the owner's `development` push
+  (`769446cbb`, 4,277 commits) / PR #25 to `main`.
+  PoC gate: diff-scoped by design, but the PR diff against
+  ancient `main` is effectively the whole tree (2,636
+  files, 219 validated HIGH, mostly pattern false
+  positives). Added a reviewed baseline
+  (`scripts/security_poc_baseline.json`, 224 findings,
+  keyed by file+rule+flagged-line hash, hashes only) —
+  the gate still scans every changed file and fails on
+  any new validated HIGH (regression tests in
+  `tests/test_security_poc_gate_baseline.py`); whole-tree
+  proof PASS, 224 known / 0 new. Baseline is debt to
+  shrink, not a safety claim. Browser: e2e suites updated
+  to the current intended UI (overflow menus, Design
+  controls, renamed sections, default-off, relevance
+  gates) and 3 genuine defects fixed — settings 409
+  merge in `settings_store.js`, combo step numbering in
+  routing, automation Edit loading the full record.
+  Proof: `verify_browser_release.py --download-fixtures`
+  EXIT 0, 561 PASS, no SKIP (local Python 3.12; CI
+  Python 3.11/Playwright 1.64.0 unproven until GitHub
+  reruns — CI not claimed green); unit seam 25 passed;
+  secret scan 0/2,887; first-load 454,883/455,000 B gz.
+
 - Clean structure + design docs (2026-12-25, docs only; no push,
   no ZIP): root `DESIGN.md` compressed from changelog-style round
   paragraphs to standing principles (calm paper/chalk Krishna

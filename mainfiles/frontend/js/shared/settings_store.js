@@ -24,6 +24,7 @@ let saveState = 'idle';
 let removeLegacyAfterSave = false;
 let settingsEtag = null; // P40-PERF: conditional sync poll
 let settingsRevision = null; // SB-03: CAS base for the next save
+let lastSavedSettings = null; // snapshot at settingsRevision, for 409 merge
 // FIX10-E2E: edits made before the first loadSettings() completes
 // (login carries the welcome language via setSetting before
 // startApplication loads). They must not make loadSettings skip the
@@ -49,6 +50,7 @@ export function initSettingsAccount(username) {
   removeLegacyAfterSave = false;
   settingsEtag = null;
   settingsRevision = null;
+  lastSavedSettings = null;
   preLoadEdits = new Map();
   loaded = false;
   settings = { ...getAllDefaults() };
@@ -192,6 +194,30 @@ function scheduleSave(delay = 800) {
   }, delay);
 }
 
+async function mergeAfterConflict(signal) {
+  try {
+    const res = await apiFetch('/user/settings', { signal });
+    const data = await res.json();
+    if (!data.revision) return false;
+    const serverSettings = data.settings || {};
+    const locallyChanged = new Set();
+    for (const key of Object.keys(settings)) {
+      if (JSON.stringify(settings[key])
+          !== JSON.stringify(lastSavedSettings?.[key])) {
+        locallyChanged.add(key);
+      }
+    }
+    const changed = mergeServerSettings(serverSettings, locallyChanged);
+    settingsRevision = data.revision;
+    lastSavedSettings = { ...serverSettings };
+    cacheSettings();
+    for (const key of changed) emitSettingsChanged(key);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function saveNow() {
   if (!accountController || saving || savedRevision === revision) return;
   // FIX10-E2E: never PUT the pre-load defaults object over the
@@ -199,6 +225,7 @@ async function saveNow() {
   if (!loaded) { scheduleSave(800); return; }
   const signal = accountController.signal;
   const submitted = revision;
+  const submittedSettings = { ...settings };
   saving = true;
   let failure = null;
   try {
@@ -214,6 +241,7 @@ async function saveNow() {
     settingsEtag = null;
     try { settingsRevision = (await res.json())?.revision ?? null; }
     catch { settingsRevision = null; }
+    lastSavedSettings = submittedSettings;
     saveRetries = 0;
     if (removeLegacyAfterSave) {
       try { localStorage.removeItem('sangam-settings'); } catch {}
@@ -235,8 +263,16 @@ async function saveNow() {
   }
   const status = failure.status;
   if (status === 409) {
-    // SB-03 stale-window conflict: nothing was overwritten. Drop
-    // the stale base; pressing retry then saves deliberately.
+    // SB-03 stale-window conflict: nothing was overwritten. The
+    // blob also changes server-side in this same window (provider
+    // keys, presets, agent tools), so a bare failure here punished
+    // ordinary use (PR #25 smoke: save a provider key, then a
+    // routing rule -> 409). Merge instead: take the fresh server
+    // blob, keep only the keys this window changed since the last
+    // saved snapshot, and retry once on the fresh revision. Other
+    // windows' changes to other keys survive; a key changed in
+    // both places keeps this window's newest edit.
+    if (await mergeAfterConflict(signal)) { scheduleSave(0); return; }
     settingsRevision = null;
     setSaveState('failed');
     showToast({ type: 'error', title: 'Settings changed elsewhere',
@@ -291,6 +327,7 @@ export async function refreshSettingsFromServer() {
     settingsEtag = res.headers.get('etag') || settingsEtag;
     const data = await res.json();
     if (data.revision) settingsRevision = data.revision;
+    lastSavedSettings = { ...(data.settings || {}) };
     if (accountController.signal.aborted || revision !== savedRevision) return false;
     const changed = mergeServerSettings(data.settings || {});
     if (!changed.length) return false;
@@ -363,6 +400,7 @@ export async function loadSettings() {
     if (data.revision) settingsRevision = data.revision;
     if (signal.aborted) return getAllSettings();
     serverSettings = data.settings || {};
+    lastSavedSettings = { ...serverSettings };
     serverRead = true;
     mergeServerSettings(serverSettings, preLoadEdits);
     syncThinkingDisplayPref();

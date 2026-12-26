@@ -230,6 +230,37 @@ exact merged HEAD.
    keep unblocked work running.
 3. Owner is not testing yet; local commits only, no
    push/ZIP without his fresh word.
+4. **PR #25 CI fixes (2026-12-26, local only, not pushed):**
+   owner pushed `development` `769446cbb` (4,277 commits)
+   and opened PR #25 to `main`; Browser release checks and
+   Security PoC gate failed, security passed, verify was
+   still running in his photo. He said he is not merging.
+   Root causes fixed locally: (a) PoC gate is diff-scoped
+   by design, but a PR against ancient `main` makes the
+   diff the whole tree (2,636 files, 219 validated HIGH,
+   mostly scanner false positives) — gate now carries a
+   reviewed baseline (`scripts/security_poc_baseline.json`,
+   224 findings incl. its own regression test's planted
+   strings, keyed by file+rule+line-content hash) and
+   still fails on any NEW validated HIGH; whole-tree
+   proof PASS 224 known / 0 new. Baseline is grandfathered
+   debt to shrink by triage, never grow without review.
+   (b) Browser e2e suites had not been run against the
+   current UI: dozens of stale expectations updated to
+   intended behaviour (More-code-actions menu, Design-your-
+   Sangam controls, Chat tools menu, renamed sections,
+   default-off automations/workflows, relevance-gated
+   escalation chips), plus 3 genuine defects fixed:
+   settings save 409 merge (server-side blob writers
+   desynced the client revision; same-window saves now
+   merge instead of failing), combo step numbering
+   ("Model step 3" for step 2), automation Edit loading
+   the whole record (light list opened empty config and
+   saving would wipe it). Proof: browser release EXIT 0,
+   561 PASS, no SKIP (local Python 3.12; CI runs 3.11 +
+   Playwright 1.64.0 — not green until GitHub reruns);
+   unit seam 25 passed; secret scan 0/2,887; first-load
+   454,883/455,000 B gz. `CI / verify` outcome unknown.
 
 Then, in order: TRUST-KERNEL-1, beginner joins / Hindi floor,
 full backup, automation trust.
