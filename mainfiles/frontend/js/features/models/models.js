@@ -813,12 +813,9 @@ function fitModelDropdown() {
     ? `${host.getBoundingClientRect().top
         - composer.getBoundingClientRect().top + host.offsetHeight + 8}px`
     : '';
-  // Refine E: cap 500 — at 440 the Connect footer fell below the
-  // menu edge, unreachable on desktop (measured 590 vs 555). The
-  // menu also holds that height on desktop (list flexes inside),
-  // so searching cannot move the search field and short windows
-  // shrink the list instead of clipping the footer.
-  d.style.maxHeight = `${Math.max(160, Math.min(500,
+  // Cap 580 so the Connect footer stays inside; desktop holds the
+  // height (list flexes) so searching cannot move the search field.
+  d.style.maxHeight = `${Math.max(160, Math.min(580,
     d.getBoundingClientRect().bottom - 14))}px`;
   d.style.minHeight = window.innerWidth >= 641 ? d.style.maxHeight : '';
 }
@@ -841,11 +838,8 @@ export function openModelDropdown() {
   elements.modelSearch.value = '';
   elements.modelSearchClear?.classList.add('hidden');
   renderModelList();
-  // FIX25-UI: the selected model must be visible when the menu
-  // opens — measured clipped to a sliver below the fold (its group
-  // sits under the Auto picks), so the check on the current model
-  // was nowhere to be seen. Scroll the list lane the minimum
-  // amount; never scroll the page behind the menu.
+  // FIX25-UI: selected model visible on open; scroll the list lane
+  // the minimum amount, never the page behind the menu.
   const list = elements.modelList;
   const selected = list?.querySelector('.model-option.selected');
   if (list && selected) {
@@ -853,6 +847,23 @@ export function openModelDropdown() {
     const row = selected.getBoundingClientRect();
     if (row.bottom > lane.bottom) list.scrollTop += row.bottom - lane.bottom + 6;
     else if (row.top < lane.top) list.scrollTop -= lane.top - row.top + 6;
+    // PPT-A4: that scroll left the sticky heading covering a
+    // half-cut row. Snap back so the first row under it is whole
+    // (forward snap is impossible at max scroll; tighter rows +
+    // taller desktop menu keep the selected row whole too).
+    const head = [...list.querySelectorAll('.model-group-label')]
+      .find((h) => Math.abs(h.getBoundingClientRect().top - lane.top) < 2);
+    if (head && list.scrollTop > 0) {
+      const headBottom = head.getBoundingClientRect().bottom;
+      for (const opt of list.querySelectorAll('.model-option')) {
+        const r = opt.getBoundingClientRect();
+        if (r.top >= headBottom - 1) break;
+        if (r.bottom > headBottom + 1) {
+          list.scrollTop -= headBottom - r.top;
+          break;
+        }
+      }
+    }
   }
   syncListFade(list);
   elements.modelSearch.focus();
