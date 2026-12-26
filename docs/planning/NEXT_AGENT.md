@@ -93,6 +93,10 @@ retest is the real proof.
 
 ## Exact next step
 
+0. Defect lane C on branch `defect-c-account` (from
+   `5f7e3dcf9`, local only): delete account + colour-vision
+   mode done and verified; see CHANGELOG top entry.
+   Not merged, not pushed.
 1. Gate R6 on `d25def2c1` closed **NOT PASSED**
    (2026-12-25, `packet0/PREOWNER_GATE_R6_CLOSEOUT.md`):
    LOCAL PASS §1/§2 (secret 0/2,877), §4–§6 frozen PASS

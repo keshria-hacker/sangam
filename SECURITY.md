@@ -107,6 +107,16 @@ to.
   failures do not reveal whether an account exists.
 - **Recovery codes / one-time codes** are shown once, stored
   SHA-256-hashed, and single-use (§8).
+- **Delete account** (Settings → Profile & password, linked from
+  Privacy & Data) is owner-session only — a paired phone or API
+  token cannot do it — and requires the password plus typing the
+  username, under CSRF and the login rate-limit tier. It deletes
+  the account and the data it owns (chats, settings, provider keys,
+  tokens, sessions, paired devices, uploads, saved memories) in one
+  transaction, signs the device out, and leaves other accounts and
+  legacy ownerless rows untouched. Backups/exports the owner made
+  and server logs are not deleted; the deletion is recorded in the
+  server log with row/file counts.
 
 ## 5. Paired devices
 

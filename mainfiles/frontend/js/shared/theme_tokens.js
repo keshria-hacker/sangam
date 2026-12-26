@@ -428,3 +428,130 @@ export function clearThemeTokens() {
   for (const token of THEME_TOKENS) root.style.removeProperty(token.name);
   root.style.removeProperty('--accent-rgb');
 }
+
+/**
+ * Colour-vision friendly palettes (defect 14).
+ *
+ * One well-separated palette per kind, applied as a stylesheet of
+ * CSS-variable overrides so every surface that uses the semantic
+ * tokens (success/warning/danger/info, code colours, reasoning)
+ * follows at once, in Paper, Ink, OLED and high-contrast alike.
+ * Grounds, text and the user's accent choice stay as they are --
+ * only the meaning colours move, plus two accent guards where the
+ * chosen accent itself collides with the palette (leaf green under
+ * red-green modes, blue/teal under blue-yellow). A colour the user
+ * set by hand (inline custom token) still wins over the palette.
+ *
+ * Separation is never red-versus-green alone: red-green modes make
+ * success blue/teal and danger vermillion-orange with info purple;
+ * blue-yellow mode keeps green/red (tellable there) and moves info
+ * to magenta. Status also gains a non-colour cue: toast edge style
+ * (solid/double/dashed/dotted) and a dashed outline on invalid
+ * fields, on top of the icons and words already present.
+ *
+ * This module is lazy-loaded (appearance.js) only when a mode is
+ * on, so first load pays nothing for it.
+ */
+export const COLOUR_VISION_MODES = [
+  'off', 'deuteranopia', 'protanopia', 'tritanopia',
+];
+
+// [success, warning, danger, info, reasoning] per mode and ground.
+export const COLOUR_VISION_PALETTES = {
+  deuteranopia: {
+    light: ['#0B3D91', '#5C6200', '#B34700', '#7B2D8B', '#00695F'],
+    dark: ['#4DA3FF', '#FFD166', '#FF8A5C', '#C9A8E0', '#5FD4C4'],
+  },
+  protanopia: {
+    light: ['#004D5E', '#5C6200', '#B34700', '#6A3FA0', '#0B3D91'],
+    dark: ['#5FD4C4', '#FFE066', '#FF8A5C', '#D0A2F7', '#4DA3FF'],
+  },
+  tritanopia: {
+    light: ['#176324', '#A64B00', '#7F1D1D', '#C2187A', '#5B3A8E'],
+    dark: ['#2FA84F', '#FFB26B', '#FF6B6B', '#E879C6', '#C9A8E0'],
+  },
+};
+
+function _rgb(hex) {
+  return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+}
+
+function _paletteCss(mode) {
+  const rules = [];
+  for (const ground of ['light', 'dark']) {
+    const [success, warning, danger, info, reasoning] =
+      COLOUR_VISION_PALETTES[mode][ground];
+    const soft = (hex) => `rgba(${_rgb(hex).join(',')},.14)`;
+    const selector = ground === 'light'
+      ? `:root[data-colour-vision="${mode}"]`
+      : `:root[data-theme="dark"][data-colour-vision="${mode}"],`
+        + `:root[data-theme="oled"][data-colour-vision="${mode}"],`
+        + `:root[data-high-contrast][data-colour-vision="${mode}"]`;
+    rules.push(`${selector}{`
+      + `--success:${success};--success-soft:${soft(success)};`
+      + `--success-bg:${soft(success)};`
+      + `--warning:${warning};--warning-soft:${soft(warning)};`
+      + `--warning-bg:${soft(warning)};`
+      + `--danger:${danger};--danger-strong:${danger};`
+      + `--danger-rgb:${_rgb(danger).join(',')};`
+      + `--danger-soft:${soft(danger)};--danger-bg:${soft(danger)};`
+      + `--on-danger:${ground === 'light' ? '#FFF9F8' : '#241A12'};`
+      + `--info:${info};--info-soft:${soft(info)};`
+      + `--reasoning:${reasoning};--reasoning-soft:${soft(reasoning)};`
+      + `--hljs-keyword:${danger};--hljs-string:${success};`
+      + `--hljs-number:${info};--hljs-title:${reasoning};`
+      + `--hljs-type:${info};--hljs-attr:${info};`
+      + `--hljs-variable:${warning};}`);
+  }
+  // Accent guards: only where the chosen accent collides.
+  if (mode !== 'tritanopia') {
+    rules.push(`:root[data-colour-vision="${mode}"][data-accent="leaf"]{`
+      + '--accent:#255C9E;--accent-rgb:37,92,158;--accent-soft:#1F4A81;'
+      + '--on-accent:#FFFFFF;}'
+      + `:root[data-theme="dark"][data-colour-vision="${mode}"][data-accent="leaf"],`
+      + `:root[data-theme="oled"][data-colour-vision="${mode}"][data-accent="leaf"]{`
+      + '--accent:#8EC0FF;--accent-rgb:142,192,255;--accent-soft:#B4D6FF;'
+      + '--on-accent:#101B2F;}');
+  } else {
+    rules.push(':root[data-colour-vision="tritanopia"][data-accent="blue"],'
+      + ':root[data-colour-vision="tritanopia"][data-accent="teal"]{'
+      + '--accent:#5B3A6E;--accent-rgb:91,58,110;--accent-soft:#4C2F5C;'
+      + '--on-accent:#FFFFFF;}'
+      + ':root[data-theme="dark"][data-colour-vision="tritanopia"][data-accent="blue"],'
+      + ':root[data-theme="dark"][data-colour-vision="tritanopia"][data-accent="teal"],'
+      + ':root[data-theme="oled"][data-colour-vision="tritanopia"][data-accent="blue"],'
+      + ':root[data-theme="oled"][data-colour-vision="tritanopia"][data-accent="teal"]{'
+      + '--accent:#C9A8E0;--accent-rgb:201,168,224;--accent-soft:#DCC2EE;'
+      + '--on-accent:#241631;}');
+  }
+  // Non-colour status cues (edge style + dashed invalid outline).
+  const scope = `:root[data-colour-vision="${mode}"]`;
+  rules.push(
+    `${scope} .toast.success{border-left:4px solid var(--success);}`,
+    `${scope} .toast.error{border-left:6px double var(--danger);}`,
+    `${scope} .toast.info{border-left:4px dotted var(--info);}`,
+    `${scope} [aria-invalid="true"]{outline:2px dashed var(--danger);`
+      + 'outline-offset:1px;}',
+  );
+  return rules.join('\n');
+}
+
+/** Apply (or remove, for 'off'/unknown) the colour-vision palette. */
+export function applyColourVision(mode) {
+  const root = document.documentElement;
+  const known = COLOUR_VISION_MODES.includes(mode) ? mode : 'off';
+  root.dataset.colourVision = known;
+  let style = document.getElementById('sangam-colour-vision');
+  if (known === 'off') {
+    style?.remove();
+    return known;
+  }
+  if (!style) {
+    style = document.createElement('style');
+    style.id = 'sangam-colour-vision';
+    document.head.appendChild(style);
+  }
+  const css = _paletteCss(known);
+  if (style.textContent !== css) style.textContent = css;
+  return known;
+}

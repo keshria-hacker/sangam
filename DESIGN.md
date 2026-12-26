@@ -80,6 +80,20 @@ to sign-in" focuses the next field actually needed.
   everything. Focus uses the visible `--focus-ring`, never colour
   alone.
 
+**Colour vision** (Design your Sangam → Motion & comfort) offers
+red-green (deuteranopia), red-green (protanopia) and blue-yellow
+(tritanopia) palettes. Only the meaning colours move — success,
+warning, danger, info, reasoning and code colours — as CSS-variable
+overrides that follow every theme (Paper, Ink, System, high
+contrast, OLED); grounds, text and the chosen accent stay, except a
+leaf accent under red-green modes and a blue/teal accent under
+blue-yellow, which would collide. Status is never red-versus-green
+alone: the palettes separate by hue and lightness, toast edges gain
+a style cue (solid/double/dotted), invalid fields a dashed outline,
+and icons/words remain. It is an accessibility need, not a look:
+saved themes, ready looks and Reset design never switch it off, and
+a colour set by hand still wins over the palette.
+
 Contrast is WCAG AA in both themes, measured from computed styles.
 A custom accent is derived/guarded so text on it stays readable
 (see `docs/DESIGN.md`). Measured 2026-12-25 from the token pairs:

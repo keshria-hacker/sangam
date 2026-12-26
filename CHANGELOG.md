@@ -1,5 +1,32 @@
 # Sangam changelog
 
+- Defect lane C — account + accessibility (2026-12-26,
+  local branch `defect-c-account` from `5f7e3dcf9`; no
+  push, no merge, no ZIP): (13) Delete account in
+  Settings → Profile & password (linked from Privacy &
+  Data) — password + typed username, danger confirm,
+  owner-session only (paired phone/API token refused),
+  CSRF + login-tier rate limit; deletes the account and
+  owned data (chats/settings/keys/tokens/sessions/
+  paired devices/uploads/saved memories) in one
+  transaction, other accounts and legacy ownerless rows
+  untouched, signs out to welcome, registration reopens
+  when no account remains. (14) Colour-vision mode in
+  Design your Sangam → Motion & comfort —
+  deuteranopia/protanopia/tritanopia palettes as lazy
+  CSS-variable overrides across all themes, AA-checked
+  and simulation-separated, non-colour status cues,
+  persisted per user, never reset by presets/Reset
+  design. First-load 454,844/455,000 B gz (gate script),
+  secret scan 0. Evidence:
+  `tests/test_defect_c_account_accessibility.py` (10)
+  plus affected settings/auth/theme suites and a real
+  Chromium journey (register → colour vision → delete →
+  welcome). Residuals: backups/exports/logs and
+  ownerless hook approvals are not deleted; palette
+  loads lazily at boot (no pre-paint), so a mode-on
+  first paint can briefly show default status colours.
+
 - CI verify fix (2026-12-26, local only; no push, no
   merge): owner photo CI #121 on `769446cbb` — security
   passed, verify failed after 1h41m, browser failed.

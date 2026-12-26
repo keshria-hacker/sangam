@@ -2251,6 +2251,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | POST | `/api/workflows/test-node` | Yes | Test one automation step with pin/mock data (Phase 9 P9-AUTO) |
 | POST | `/api/workflows/ai-assist` | Yes | AI drafts/edits/explains an automation; saved only on explicit user action, never auto-activated (Phase 9 P9-AUTO) |
 | POST | `/api/auth/change-password` | Yes | Change password; revokes other sessions (Phase 7 P7-11b) |
+| POST | `/api/auth/delete-account` | Yes | Delete own account + owned data; password + typed username, owner-session only (defect 13) |
 | POST | `/api/chats/{chat_id}/auto-title-tags` | Yes | System-model title/tags, heuristic fallback; custom titles kept without force (Phase 7 P7-11b) |
 | POST | `/api/composer/complete` | Yes | Ghost completion, opt-in gated server-side (Phase 7 P7-11b) |
 | GET | `/api/user/profile` | Yes | Display name/bio/avatar profile (Phase 7 P7-11b) |

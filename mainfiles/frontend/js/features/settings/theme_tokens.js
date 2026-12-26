@@ -1190,6 +1190,12 @@ export function renderThemeTokensSection(container) {
     ['Motion & comfort', [
       ['reduceMotion', 'Reduce motion', [[true, 'Calm'], [false, 'Normal']]],
       ['accessibilityMode', 'Larger touch areas', [[true, 'On'], [false, 'Off']]],
+      // Defect 14: colour-blind friendly palettes; labels name the
+      // kind in plain words first, the medical name second.
+      ['colourVision', 'Colour vision', [['off', 'Off'],
+        ['deuteranopia', 'Red-green · deuteranopia'],
+        ['protanopia', 'Red-green · protanopia'],
+        ['tritanopia', 'Blue-yellow · tritanopia']]],
       ['fadeStreamingText', 'Reply text fades in', [[true, 'Fade'], [false, 'Plain']]],
     ]],
   ];
@@ -1213,6 +1219,9 @@ export function renderThemeTokensSection(container) {
         <span class="design-control"><label class="design-control-name" for="design-ui-scale">Interface size</label>
         <input type="range" id="design-ui-scale" data-design-ui-scale min="0.9" max="1.5" step="0.05" value="${uiScale}" class="studio-range" aria-label="Interface size">
         <span class="settings-hint" data-design-ui-scale-value>${Math.round(uiScale * 100)}%</span></span>` : ''}
+      ${label === 'Motion & comfort' ? `<span class="design-control" data-colour-vision-preview><span class="design-control-name">Status colours</span>
+        <span class="settings-hint">${['success', 'warning', 'danger', 'info'].map((k) => `<span style="color:var(--${k});font-weight:650">● ${k[0].toUpperCase() + k.slice(1)}</span>`).join(' · ')}</span>
+        <span class="settings-hint">Colour vision keeps these tellable apart without red versus green alone; icons and words stay too. Saved themes and Reset design never switch it off.</span></span>` : ''}
       ${label === 'Background' ? `<span class="design-control"><label class="design-control-name" for="design-bg-strength">Background strength</label>
         <input type="range" id="design-bg-strength" data-design-bg-strength min="0" max="100" step="5" value="${bgPct}" class="studio-range" aria-label="Background artwork strength">
         <span class="settings-hint" data-design-bg-value>${bgPct}%</span></span>` : ''}
@@ -1400,7 +1409,7 @@ export function renderThemeTokensSection(container) {
     if (key === '*' || LOOK_KEYS.includes(key)
         || ['customThemeTokens', 'savedThemes', 'theme', 'accentColor',
           'tabBarStyle', 'tabBarOpacity', 'customCssEnabled',
-          'announcementBanner', 'composerPlaceholder',
+          'announcementBanner', 'composerPlaceholder', 'colourVision',
           'chatBackgroundImage'].includes(key)) render();
   });
 

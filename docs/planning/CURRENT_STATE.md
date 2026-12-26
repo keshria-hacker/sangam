@@ -206,6 +206,12 @@ exact merged HEAD.
 
 ## Exact next step
 
+0. **Defect lane C (2026-12-26, branch `defect-c-account`
+   from `5f7e3dcf9`, local only, not merged):** delete
+   account (defect 13) + colour-vision mode (defect 14)
+   implemented and verified — see CHANGELOG top entry.
+   Merging it creates a new candidate; local evidence
+   restarts for touched sections.
 1. Gate R6 on `d25def2c1` closed **NOT PASSED** as a full
    gate (2026-12-25; close-out
    `packet0/PREOWNER_GATE_R6_CLOSEOUT.md`). LOCAL PASS on

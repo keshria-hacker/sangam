@@ -421,6 +421,10 @@ export const SETTINGS_SCHEMA = [
   { key: 'announcementBanner', label: "Announcement banner", description: "Markdown-free plain-text banner shown at the top of Sangam. Empty hides it.", type: 'string', default: '', category: 'appearance' },
   { key: 'announcementBannerType', label: "Announcement banner style", description: "Colour of the announcement banner.", type: 'select', options: [{ v: 'info', l: "Info" }, { v: 'success', l: "Success" }, { v: 'warning', l: "Warning" }], default: 'info', category: 'appearance' },
   { key: 'accessibilityMode', label: "Accessibility mode", description: "Stronger switch/checkbox contrast and larger hit areas.", type: 'boolean', default: false, category: 'appearance' },
+  // Defect 14: colour-vision friendly palettes. Edited in Design
+  // your Sangam (Motion & comfort); not a saved-theme look key, so
+  // presets/reset never switch it off.
+  { key: 'colourVision', label: "Colour vision", description: "Colour-blind friendly colours: success, warning, danger and info stay tellable apart without relying on red versus green. Pick the kind that matches your eyes, or leave it off.", type: 'select', options: [{ v: 'off', l: "Off" }, { v: 'deuteranopia', l: "Red-green (deuteranopia)" }, { v: 'protanopia', l: "Red-green (protanopia)" }, { v: 'tritanopia', l: "Blue-yellow (tritanopia)" }], default: 'off', category: 'appearance' },
   { key: 'hapticFeedback', label: "Haptic feedback", description: "Vibrate on send/complete/error on devices that support it.", type: 'boolean', default: false, category: 'appearance' },
   { key: 'copyFormattedText', label: "Copy formatted text", description: "Copy replies as rich text plus plain text, so pasting keeps formatting.", type: 'boolean', default: false, category: 'chat' },
   { key: 'whatsNewOnLogin', label: "Show what's new", description: "Show the changelog once after Sangam updates.", type: 'boolean', default: true, category: 'general' },
@@ -537,7 +541,7 @@ export const FRIENDLY_EDITOR_ONLY_KEYS = new Set([
   // Design, not a control (replies are always on the background).
   'theme', 'accentColor', 'density', 'cornerStyle', 'fontFamily',
   'lineHeight', 'letterSpacing', 'codeTheme', 'fontSize', 'uiScale',
-  'reduceMotion', 'accessibilityMode', 'tabBarStyle', 'tabBarOpacity',
+  'reduceMotion', 'accessibilityMode', 'colourVision', 'tabBarStyle', 'tabBarOpacity',
   'sidebarBorder', 'sidebarStartsOpen', 'panelSide', 'artifactOpenMode',
   'backgroundScope', 'chatBackground', 'chatBackgroundOpacity',
   'welcomeArt', 'welcomeGreeting', 'welcomeShloka', 'homeRecentChats',

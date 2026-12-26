@@ -16,27 +16,24 @@ import { artworkById, backgroundVariant } from '../../shared/artwork_core.js';
 
 let wired = false;
 
-// P51B101-A: theme_tokens.js (validation + accent derivation) is
-// only needed when the user actually saved custom tokens — the
-// default is '{}', so it no longer rides first load. The index.html
-// pre-paint already paints saved raw tokens before boot; this lazy
-// apply then validates/derives exactly as the eager call did, and
-// re-reads the setting on resolve so a change during the fetch
-// wins. Empty tokens still load it once if stale inline vars from
-// the pre-paint cache need clearing (server value emptied since).
+// P51B101-A: theme_tokens.js loads lazily, only for saved custom
+// tokens or a colour-vision mode; pre-paint covers first paint and
+// this re-reads on resolve so a change during the fetch wins.
 let themeTokensModule = null;
 let themeTokensPromise = null;
 function applyThemeTokensLazy() {
   const stored = getSetting('customThemeTokens');
+  const cv = getSetting('colourVision') || 'off'; // palette: lazy module
   if (themeTokensModule) {
     themeTokensModule.applyThemeTokens(stored);
+    themeTokensModule.applyColourVision(cv);
     return;
   }
   const hasTokens = typeof stored === 'string'
     ? !['', '{}'].includes(stored.trim())
     : Boolean(stored && typeof stored === 'object'
       && Object.keys(stored).length);
-  if (!hasTokens) {
+  if (!hasTokens && cv === 'off') {
     const style = document.documentElement.style;
     let stale = false;
     for (let i = 0; i < style.length; i += 1) {
@@ -54,6 +51,7 @@ function applyThemeTokensLazy() {
       .then((m) => {
         themeTokensModule = m;
         m.applyThemeTokens(getSetting('customThemeTokens'));
+        m.applyColourVision(getSetting('colourVision') || 'off');
       })
       .catch(() => { themeTokensPromise = null; });
   }
@@ -73,6 +71,7 @@ export function applyAppearance() {
   document.querySelector('meta[name="theme-color"]')?.setAttribute(
     'content', effective === 'light' ? '#F3EDE0' : effective === 'oled' ? '#000000' : '#1C1A17');
   root.dataset.accent = getSetting('accentColor');
+  root.dataset.colourVision = getSetting('colourVision') || 'off';
   root.dataset.fontFamily = getSetting('fontFamily');
 
   // D-SB-2: every theme toggle in the DOM (the mobile-topbar button —
@@ -349,7 +348,7 @@ export function initAppearance() {
   document.addEventListener('sangam:settings-changed', (e) => {
     const key = e.detail?.key;
     applyPreferences();
-    if (!key || key === '*' || ['theme', 'accentColor', 'fontFamily', 'fontSize', 'codeTheme', 'density', 'reduceMotion', 'customThemeTokens', 'cornerStyle'].includes(key)) {
+    if (!key || key === '*' || ['theme', 'accentColor', 'fontFamily', 'fontSize', 'codeTheme', 'density', 'reduceMotion', 'customThemeTokens', 'cornerStyle', 'colourVision'].includes(key)) {
       applyAppearance();
     }
   });
