@@ -1,5 +1,22 @@
 # Sangam changelog
 
+- Lane H5 settings/design/accessibility (2026-12-26,
+  local lane branch only; no merge/push/ZIP): contrast
+  warning now measures the ink-mixed link colour actually
+  on screen (a white/yellow accent falsely claimed links
+  at 1.17:1) and names raw-accent marks at the 3:1
+  non-text floor; the first custom colour re-checks after
+  its lazy apply (it showed no warning). An authored
+  plain-sentence 502/503 detail reaches the person
+  instead of "try again in a moment" (raw exception text
+  still never shows; 500 stays generic); a failed
+  provider-key save restores its Save/Replace word
+  instead of a check mark. Settings search drops prefix
+  lookalikes when the exact place exists ('mic' no longer
+  lists Microsoft 365, 'lan' no longer lists Language).
+  Reset-design dialog says the colour-vision choice is
+  kept. Verified in real Chromium desktop + 390px.
+  First-load within the unchanged 455,000 B gz budget.
 - G lanes G1–G6 merged (2026-12-26, local only; no push,
   no merge to main, no ZIP): G1 `lane/g1-chat-voice`
   `86573adf0`, G2 `lane/g2-search-library` `8a9fbfbab`,
