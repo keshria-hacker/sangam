@@ -599,7 +599,7 @@ async def _read_import_body(request: Request) -> bytes:
     data = bytearray()
     async for chunk in request.stream():
         if len(data) + len(chunk) > MAX_PROJECT_SNAPSHOT_BYTES:
-            raise HTTPException(status_code=413, detail="Conversation file exceeds 32 MiB.")
+            raise HTTPException(status_code=413, detail="That conversation file is too large to import (over 32 MB). Split it into smaller files, then import again. Nothing was imported.")
         data.extend(chunk)
     return bytes(data)
 

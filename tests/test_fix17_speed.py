@@ -370,5 +370,5 @@ def test_first_load_unchanged_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 453_357, source_gz  # H-lane merge re-pin (budget 455,000, headroom 1,643 B)
+    assert source_gz == 453_859, source_gz  # RI seam re-pin (budget 455,000, headroom 1,141 B)
     assert source_gz <= 455_000

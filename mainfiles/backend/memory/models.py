@@ -116,9 +116,15 @@ class MemoryRecord:
         def _dt(value: object, fallback: datetime) -> datetime:
             if isinstance(value, str):
                 try:
-                    return datetime.fromisoformat(value)
+                    parsed = datetime.fromisoformat(value)
                 except ValueError:
                     return fallback
+                # RI-A: undo-restore writes naive-UTC stamps while
+                # fresh saves write offset-aware ones; mixing them
+                # crashed the list sort and emptied the whole
+                # memory list silently. Naive means UTC here.
+                return (parsed if parsed.tzinfo
+                        else parsed.replace(tzinfo=UTC))
             return fallback
 
         now = datetime.now(UTC)

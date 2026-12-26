@@ -193,9 +193,9 @@ def test_parse_deck_valid():
 
 
 def test_parse_deck_malformed_and_over_cap():
-    with pytest.raises(LearnError, match="not JSON"):
+    with pytest.raises(LearnError, match="could not be read"):
         parse_deck_json("here is a deck with no json at all")
-    with pytest.raises(LearnError, match="malformed"):
+    with pytest.raises(LearnError, match="could not be read"):
         parse_deck_json('{"title": "x", "slides": [}')
     too_many = {"title": "x", "slides": [{"heading": f"S{i}", "bullets": ["b"]} for i in range(11)]}
     with pytest.raises(LearnError, match="at most 10 slides"):
@@ -249,7 +249,7 @@ def test_scenario_validation_errors():
     bad_start["start"] = "step-99"
     with pytest.raises(LearnError, match="names no step"):
         validate_scenario(bad_start)
-    with pytest.raises(LearnError, match="not JSON"):
+    with pytest.raises(LearnError, match="could not be read"):
         parse_scenario_json("no json here")
     scenario = validate_scenario(base)
     with pytest.raises(LearnError, match="Unknown choice"):
@@ -562,7 +562,7 @@ def test_api_slides_malformed_deck_is_honest_error(tmp_path, monkeypatch):
         "/api/learn/slides", json={"topic": "x", "model": "test-model"}, headers=headers
     )
     assert resp.status_code == 400, resp.text
-    assert "not JSON" in resp.json()["detail"]
+    assert "could not be read as a slide deck" in resp.json()["detail"]
 
 
 def test_api_scenario_generate_and_advance(tmp_path, monkeypatch):

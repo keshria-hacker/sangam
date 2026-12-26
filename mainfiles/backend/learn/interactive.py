@@ -181,9 +181,11 @@ async def generate_interactive(kind: str, topic: str, model_id: str, db,  # noqa
         raise LearnError("The teacher produced no interactive material.")
     match = re.search(r"\{.*\}", raw, re.DOTALL)
     if not match:
-        raise LearnError("The teacher produced interactive material that is not JSON.")
+        raise LearnError("The teacher's reply could not be read as interactive material. "
+                         "Try again — a stronger model usually fixes this.")
     try:
         data = json.loads(match.group(0))
     except json.JSONDecodeError as exc:
-        raise LearnError(f"The teacher produced malformed interactive material: {exc.msg}") from exc
+        raise LearnError("The teacher's reply could not be read as interactive material. "
+                         "Try again — a stronger model usually fixes this.") from exc
     return validate_interactive(kind, data, material=material)

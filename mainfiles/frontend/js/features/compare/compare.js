@@ -44,11 +44,12 @@ export async function renderCompareTab(bodyEl) {
       <p id="cmpStatus" class="settings-hint" role="status"></p>
       <p class="settings-hint" data-cmp-stale role="status" hidden>Showing replies for the earlier prompt and model picks. Run Compare again for the words and models now chosen; any vote, synthesis or analysis below still belongs to the earlier run.</p>
       <p class="settings-hint" data-cmp-reply-cap>Replies are capped at 500 tokens for a fair comparison.</p>
+      <p class="settings-hint" data-cmp-cost>Each model you pick is asked separately — a paid provider charges for each reply (4 models, about 4 replies). Synthesis and review add one call each; analysis adds none.</p>
       <p class="settings-hint" data-cmp-vote-note hidden>An Arena vote records one pair of models and up to 500 characters of the prompt.</p>
       <div class="cmp-results hidden" id="cmpResults"></div>
       <div class="cmp-ensemble hidden" id="cmpEnsemble">
         <h4>Ensemble synthesis</h4>
-        <p class="settings-hint">Combine the successful replies into one synthesised answer, with per-model attribution.</p>
+        <p class="settings-hint">Combine the successful replies into one synthesised answer, with per-model attribution. This is one extra model call.</p>
         <div class="cmp-ensemble-row">
           <label>Synthesis model <select id="cmpSynthModel" aria-label="Synthesis model"></select></label>
           <button class="btn-secondary btn-sm" id="cmpSynth" type="button">Synthesise one answer</button>

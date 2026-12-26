@@ -220,7 +220,7 @@ class BodyLimitMiddleware:
     def _too_large(limit: int) -> str:
         mib = limit / (1024 * 1024)
         shown = f"{mib:.0f}" if mib == int(mib) else f"{mib:.1f}"
-        return (f"That request is too large (over {shown} MiB). "
+        return (f"That request is too large (over {shown} MB). "
                 "Send a smaller file or split it into parts.")
 
     @staticmethod

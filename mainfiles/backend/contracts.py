@@ -74,6 +74,79 @@ __all__ = [
 #: Keep in sync with ``response_events._SECRET_PATTERNS`` (SG-0543/SG-0582,
 #: decision D-S1): ``tests/test_security_redaction.py::test_redaction_parity``
 #: fails on drift. Same shapes, ``[REDACTED]`` style for the error envelope.
+# RI-F speed: this list is ~450 patterns; compiling both mirrored
+# lists at import cost ~0.13 s CPU of a ~2.1 s app import on the
+# throttled VM (contracts+response_events import CPU 0.55 -> 0.42 s
+# median of 3), paid on every cold first-open before first
+# paint, though redaction only runs on an error/log/chat path.
+# Patterns therefore compile on first use; the background
+# first-chat warm-up compiles them all during welcome/sign-in so
+# the first reply/error does not pay either. The list below keeps
+# its exact ``re.compile(...)`` spelling (the mirrored-list parity
+# review reads it) — ``re`` is shimmed only while it is built.
+class _LazyPattern:
+    """A secret pattern that compiles on first use, not at import."""
+
+    __slots__ = ("_source", "_flags", "_compiled")
+
+    def __init__(self, source, flags=0):
+        self._source = source
+        self._flags = flags
+        self._compiled = None
+
+    def _get(self):
+        if self._compiled is None:
+            self._compiled = _REAL_RE_COMPILE(self._source, self._flags)
+        return self._compiled
+
+    @property
+    def pattern(self):
+        return self._source
+
+    @property
+    def flags(self):
+        return self._get().flags
+
+    def sub(self, *args, **kwargs):
+        return self._get().sub(*args, **kwargs)
+
+    def search(self, *args, **kwargs):
+        return self._get().search(*args, **kwargs)
+
+    def match(self, *args, **kwargs):
+        return self._get().match(*args, **kwargs)
+
+    def fullmatch(self, *args, **kwargs):
+        return self._get().fullmatch(*args, **kwargs)
+
+    def finditer(self, *args, **kwargs):
+        return self._get().finditer(*args, **kwargs)
+
+
+_REAL_RE_COMPILE = re.compile
+
+
+class _LazyReShim:
+    """``re`` while the secret list builds: compile is lazy, every
+    other attribute (DOTALL, ...) is the real module's."""
+
+    compile = staticmethod(_LazyPattern)
+
+    def __init__(self, real):
+        self.__dict__["_real"] = real
+
+    def __getattr__(self, name):
+        return getattr(self.__dict__["_real"], name)
+
+
+def warm_secret_patterns() -> None:
+    """Compile every secret pattern now (background warm-up)."""
+    for pattern in _SECRET_PATTERNS:
+        pattern._get()
+
+
+_real_re = re
+re = _LazyReShim(_real_re)  # type: ignore[assignment]
 _SECRET_PATTERNS = [
     re.compile(r"(?i)(bearer\s+)[^\s]+"),
     re.compile(r"sk-[A-Za-z0-9_\-]{8,}"),
@@ -1073,6 +1146,8 @@ _SECRET_PATTERNS = [
     re.compile(r"\b[A-Za-z]{5}[0-9]{4}[A-Za-z]\b"),
     re.compile(r"(?<!\d)[2-9]\d{3}[ -]\d{4}[ -]\d{4}(?!\d)"),
 ]
+re = _real_re
+del _real_re
 
 
 
@@ -1206,7 +1281,8 @@ _PLAIN_HTTP_MESSAGES: dict[int, str] = {
     404: "That could not be found. It may have been deleted.",
     405: "That action is not available here.",
     409: "That changed while you were working. Reload and try again.",
-    413: "That is too large to send.",
+    413: "That is too large to send. Send a smaller file, "
+         "or split it into parts.",
     422: "Some of that could not be accepted. "
          "Check what you entered and try again.",
     429: "Too many requests just now. Wait a moment and try again.",
@@ -1754,6 +1830,12 @@ def _validation_shape_sentence(raw: str, label: str, lower: str,
     """Sentences for shapes the pattern table cannot say: a
     chosen thing that does not parse, and an authored
     validator sentence that is plain enough to pass."""
+    if raw == "model" and ("field required" in lowered
+                            or "at least 1 character" in lowered):
+        # RI-F: no model chosen read as validator jargon ("Model
+        # is too short — use at least 1 character."); name the
+        # next step, as the authored routes already do.
+        return "Choose a model first, then send again."
     if raw == "id" or raw.endswith("_id"):
         # Asking for the choice again is the fix, not a
         # format lecture naming the field.

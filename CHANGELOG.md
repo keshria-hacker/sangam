@@ -1,5 +1,112 @@
 # Sangam changelog
 
+- Round I lane A memory/personalisation + goals/habits
+  (2026-12-27, local lane branch `ri-a` only; no
+  merge/push/ZIP): memory chips/counts plain
+  Fact/Event/How-to (was episodic/semantic/procedural);
+  forgetting a memory (Settings, Knowledge, pinned)
+  offers the journaled Undo instead of claiming
+  permanent; Knowledge rows label Importance; memory
+  rows wrap on a 390px phone; personalisation preview
+  uses the local (IST) date and only offers renames
+  that really show (Overview, not dead Search/Home);
+  memory toggle words say the on/off effect; goals
+  gain Edit/Mark done/Reopen/Delete with Undo and
+  plain status words; one empty-task message.
+  Undo-restored memories (naive-UTC stamps) no longer
+  crash the memory list sort and empty it silently.
+  Verified in real Chromium desktop + 390px, IST.
+  First-load unchanged 453,357 / 455,000 B gz.
+- Round I lane B approvals/compare/council honesty
+  (2026-12-27, local lane branch `ri-b` only; no
+  merge/push/ZIP): approval strip no longer offers
+  Always for delete/publish/spend/send tools (it
+  failed on click), tray Always works instead of
+  404ing, inbox cards name the note/page/query,
+  Agents > Approvals stops saying "Nothing needs
+  you" under waiting strip approvals and shows
+  plain tray/always words; council says about 9
+  calls to one model over 3 rounds (slower/costlier
+  than one reply) and Compare says each picked
+  model is a separately charged reply. Verified in
+  real Chromium desktop + 390px. First-load
+  453,467 / 455,000 B gz.
+- Round I lane C learn/courses + files/library
+  (2026-12-27, local lane branch `ri-c` only; no
+  push/merge/ZIP): a graded quiz now finishes the
+  lesson in progress (it stayed "0 of 1 finished ·
+  resume: … (started)" forever), answering the check
+  question records progress, and resume is a real
+  Continue button instead of dead text. Quiz/outline
+  teacher replies are validated like slides/scenario
+  already were — unanswerable questions never reach
+  the learner and unreadable replies say so in plain
+  words instead of "not JSON" (slides/scenario/project/
+  interactive wording aligned). Files keep the
+  customer's own filename spacing/punctuation
+  ("My Notes (final) #2 — café.txt" no longer becomes
+  underscores, so searching the uploaded name finds
+  it; very long names keep their extension), the
+  delete-Undo status says the file is back instead of
+  staying "… deleted.", and sizes read "1.7 KB" not
+  "(1,620,000 bytes)". Verified in real Chromium
+  desktop + 390px (overflow 0); first-load within the
+  unchanged 455,000 B gz budget.
+
+- Round I lane D share/export/import + backup/restore
+  (2026-12-27, local lane branch `ri-d` only; no
+  push/merge/ZIP): restore quarantine now deletes public
+  chat/message snapshot links and switches off
+  scheduled/webhook run triggers (webhook secret
+  cleared) — a restored backup no longer revives a
+  revoked link or armed triggers. Copied public share
+  link is absolute (it was relative `/api/…` when Sangam
+  served its own page). Confirm dialogs mount inside an
+  open modal dialog, so revoking a public link can
+  actually be confirmed. Default backup folder follows
+  the one data home. Plain wording when a chat cannot
+  have a public link. Verified real Chromium desktop +
+  390px and API probes (expiry/revoke, corrupt/wrong
+  import and backup files, authority keys skipped).
+  First-load within the unchanged 455,000 B gz budget.
+- Round I lane E keyboard/contrast/phone (2026-12-27,
+  local lane branch `ri-e` only; no merge/push/ZIP):
+  keyboard-only welcome -> login -> chat -> settings ->
+  tabs verified in real Chromium (focus visible, order,
+  menu/dialog traps, Esc restores focus, tablist arrows
+  and Delete); measured text contrast passes AA on
+  welcome, login, chat, settings and the tab picker in
+  light/dark and deuteranopia/protanopia/tritanopia;
+  phone 390px reaches every picker destination with no
+  overflow and 44px targets. Five defects fixed: Back
+  with the picker or phone drawer open now closes the
+  overlay instead of switching the tab underneath;
+  typing on a focused picker row searches instead of
+  vanishing; the composer keyboard focus ring is a
+  visible 2px focus-ring (was an 18% tint, ~1.3:1);
+  status text on its soft tint clears AA in dark
+  tritanopia and for dark reasoning (was 4.02-4.40:1);
+  phone tabs keep 44px width when many are open.
+  First-load 453,749 / 455,000 B gz (1,251 B headroom,
+  budget unchanged).
+
+- Lane RI-F speed + plain errors (2026-12-27, local lane
+  branch only; no merge/push/ZIP): the two mirrored
+  ~450-pattern secret lists compile lazily on first use
+  instead of at import (contracts+response_events import
+  CPU 0.55 -> 0.42 s median of 3 on the throttled VM; app
+  import CPU ~2.13 -> ~2.02 s), and the background
+  first-chat warm-up compiles them during welcome/sign-in
+  so the first reply/error does not pay inline. Error
+  sweep: no-model validation now says "Choose a model
+  first, then send again." (was "Model is too short");
+  upload-too-large, unsupported-type (hint no longer
+  dropped by the error envelope), empty/mismatched
+  upload, recording-too-large and provider rate-limit
+  messages are plain words with a next step and MB, not
+  MiB. Dead provider, bad key, provider 500, offline and
+  wrong password already read plainly and are pinned.
+  First-load budget unchanged (no frontend change).
 - H lanes H1–H5 merged (2026-12-27, local only; owner
   order: no file, no push, no merge, just fix
   everything): H1 first-open/QR plain auth errors and

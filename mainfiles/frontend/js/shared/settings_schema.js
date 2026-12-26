@@ -333,9 +333,9 @@ export const SETTINGS_SCHEMA = [
     default: true, category: 'general' },
 
   // ---- Knowledge & Memory ----
-  { key: 'memoryAutoExtract', label: 'Auto-extract memories', description: 'Save important facts from conversations.', type: 'boolean',
+  { key: 'memoryAutoExtract', label: 'Remember from chats by itself', description: 'When on, Sangam saves important facts from your chats by itself. When off, it only remembers what you save yourself. Memories already saved stay until you forget them.', type: 'boolean',
     default: true, category: 'knowledge' },
-  { key: 'memoryReviewBeforeUse', label: 'Review new memories before use', description: 'Auto-saved memories wait for your approval before Sangam uses them. Memories you save yourself are used right away.', type: 'boolean',
+  { key: 'memoryReviewBeforeUse', label: 'Review new memories before use', description: 'When on, memories Sangam saved by itself wait for your approval before it uses them. When off, they are used straight away. Memories you save yourself are always used right away.', type: 'boolean',
     default: true, category: 'knowledge' },
   { key: 'newChatUsesSavedMemory', label: 'Use saved memory in new chats',
     description: 'Set the starting preference for new Chat conversations, including in projects. Change an existing conversation in Chat instructions.',

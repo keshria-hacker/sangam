@@ -469,7 +469,7 @@ export const COLOUR_VISION_PALETTES = {
   },
   tritanopia: {
     light: ['#176324', '#78563C', '#7F1D1D', '#923A90', '#5B3A8E'],
-    dark: ['#2FA84F', '#FFB26B', '#FF6B6B', '#E879C6', '#C9A8E0'],
+    dark: ['#35BE5C', '#FFB26B', '#FF7D5A', '#E879C6', '#C9A8E0'],
   },
 };
 
