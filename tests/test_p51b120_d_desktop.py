@@ -149,17 +149,23 @@ def test_mistyped_destination_refused_before_any_row_or_notice(
     assert [n for n in notes if n["kind"].startswith("backup")] == []
 
 
-def test_relative_destination_reported_as_full_path(client, tmp_path,
-                                                     monkeypatch):
+def test_relative_destination_refused_plainly(client, tmp_path,
+                                              monkeypatch):
+    # RM-D supersedes the P51B120-D "report it as a full path"
+    # behaviour: a relative name resolves against the backend's
+    # working folder, which is the Sangam program folder in both
+    # launchers — the copy landed where an update could remove
+    # it. Refuse plainly before anything is written instead.
     h = _headers(client)
     monkeypatch.chdir(tmp_path)
     r = client.post("/api/backups/run", headers=h, json={
         "destination": "relbk120", "retention": 7, "verify": True})
-    body = r.json()
-    assert body["ok"] is True and body["verified"] is True, body
-    assert Path(body["path"]).is_absolute()
-    assert Path(body["destination"]).is_absolute()
-    assert Path(body["path"]).is_dir()
+    assert r.status_code == 422, r.text
+    detail = r.json()["detail"]
+    assert "full folder path" in detail
+    assert "nothing was backed up" in detail.lower()
+    assert not (tmp_path / "relbk120").exists()
+    assert client.get("/api/backups", headers=h).json()["backups"] == []
 
 
 def test_scheduled_style_failure_still_plain(tmp_path):

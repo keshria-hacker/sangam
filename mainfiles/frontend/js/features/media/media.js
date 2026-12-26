@@ -111,6 +111,24 @@ function renderCreatePanel(bodyEl, panel, goTrack) {
   const textInput = panel.querySelector('#mjText');
   const create = panel.querySelector('#mjCreateBtn');
   const status = panel.querySelector('#mjCreateStatus');
+  // RM-D: one placeholder for every kind told the customer to
+  // describe "a recording to write out as text", but Transcribe
+  // needs the gallery code — typing words only earned a refusal
+  // after pressing Create. Say what each kind needs up front.
+  const KIND_PLACEHOLDERS = {
+    tts: 'Type the words to speak…',
+    dub: 'Type the script to voice…',
+    transcribe: 'Paste the code shown under the recording in the gallery, e.g. mj-…',
+    image: 'Describe the image…',
+    video: 'Describe the video…',
+    music: 'Describe the music…',
+  };
+  const syncKindPlaceholder = () => {
+    textInput.placeholder = KIND_PLACEHOLDERS[kindInput.value]
+      || 'Describe it…';
+  };
+  kindInput.addEventListener('change', syncKindPlaceholder);
+  syncKindPlaceholder();
   const readDraft = () => JSON.stringify([kindInput.value, textInput.value]);
   let saved = readDraft();
   const syncDraft = () => setWorkspaceDraftStatus(bodyEl, readDraft() !== saved);

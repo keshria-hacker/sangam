@@ -1,5 +1,41 @@
 # Sangam changelog
 
+- Round M lane D design/media/calendar/life/email/backup
+  (2026-12-27, local lane branch `roundm-d` only; no
+  merge/push/ZIP): deep customer journeys in real Chromium
+  desktop + 390px. Fixed three reproduced defects. Backup:
+  a short/relative destination was accepted and resolved
+  against the backend's working folder — the Sangam program
+  folder in both launchers — so the copy landed where an
+  update could remove it; it is now refused plainly before
+  anything is written (blank = Sangam's own backup folder,
+  full paths unchanged; a relative `SANGAM_BACKUP_DIR`
+  resolves against the data home). This supersedes the
+  P51B120-D "report relative as full path" behaviour and
+  its pin follows. Design: "New design" cleared the screen
+  but not the saved-project pointer, so a reload brought
+  the old prototype back; a saved design system lost its
+  download row on reload; an applied refinement's cleared
+  words could resurrect — all three now persist truthfully.
+  Media: the job box placeholder now names what each kind
+  needs (Transcribe asks for the gallery code up front
+  instead of refusing typed words after Create). Verified
+  working: design generate with no model (plain error,
+  brief kept), guide check/save/download; media honest
+  failures + storyboard film + gallery search; calendar
+  create/edit/all-day/search/.ics; life add/done/export +
+  habits; goals add/reload; email draft save/reload,
+  send-with-no-account refused plainly, edit-cancel
+  confirm (never auto-send); backup run + verify restore
+  and export-my-data download; restore stays honest
+  manual steps (in-app one-click restore still not built).
+  Proof: new `tests/test_roundm_d_design_media_backup.py`
+  + Round L D + P51B120-D 21 passed isolated; wider backup
+  suites 45 passed; Chromium re-verified desktop + 390px
+  (no overflow/page errors); frontend 199 modules
+  parse+link; first-load unchanged 453,382 / 455,000 B gz.
+  Windows/phone/owner retest remain the real proof; not
+  perfect, no gate claim.
 - Round L lane A chat journeys (2026-12-27, local lane
   branch `roundl-a` only; no merge/push/ZIP): deep chat
   journeys in real Chromium desktop + 390px (long reply,
