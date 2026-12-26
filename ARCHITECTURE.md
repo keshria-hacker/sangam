@@ -1047,6 +1047,7 @@ reference, so it cannot drift from this document.
 | POST | `/api/everyday/habits` | Yes | Add habit (P17-CAPABILITY) |
 | POST | `/api/everyday/habits/{habit_id}/check` | Yes | Tick/un-tick a habit day (P17-CAPABILITY) |
 | DELETE | `/api/everyday/habits/{habit_id}` | Yes | Delete habit + check-ins (P17-CAPABILITY) |
+| PATCH | `/api/everyday/habits/{habit_id}` | Yes | Edit habit in place (RL seam row) |
 | POST | `/api/everyday/money` | Yes | Loan EMI/interest/GST/discount/currency at user's own rate, stateless (P18-EVERYDAY) |
 | POST | `/api/everyday/dates` | Yes | Days between/age/working days, add to a date, stateless (P18-EVERYDAY) |
 | POST | `/api/everyday/text` | Yes | Count/case/lines/link name/markdown table, stateless (P18-EVERYDAY) |
@@ -1257,6 +1258,7 @@ reference, so it cannot drift from this document.
 | POST | `/api/notebooks/{id}/sources` | Yes | Add a notebook source (file/url/note/chat) (Batch 4) |
 | GET | `/api/notebooks/{id}/sources` | Yes | List notebook sources (Batch 4) |
 | PUT | `/api/notebooks/{id}/sources/{source_id}/context` | Yes | Set a source context mode (Batch 4) |
+| DELETE | `/api/notebooks/{id}/sources/{source_id}` | Yes | Delete notebook source (RL seam row) |
 | GET | `/api/notebooks/{id}/transform-library` | Yes | Built-in content-transform library (Summarise, Extract timeline, FAQ, Key claims) (Phase 3 P3-28) |
 | POST | `/api/notebooks/{id}/transform-library/seed` | Yes | Seed the built-in transform library into the notebook (idempotent) (Phase 3 P3-28) |
 | POST | `/api/notebooks/{id}/saved-transforms/{transform_id}/run` | Yes | Run a saved transform on the notebook (transform + note + insights; 503 with no model) (Phase 3 P3-28) |
@@ -1267,6 +1269,7 @@ reference, so it cannot drift from this document.
 | POST | `/api/notebooks/{id}/notes/from-chat` | Yes | Save a chat message as a note; 404 if missing (Batch 4) |
 | GET | `/api/notebooks/{id}/notes/{note_id}/backlinks` | Yes | Notes linking [[this title]] (Batch 4) |
 | PUT | `/api/notebooks/{id}/notes/{note_id}` | Yes | Update a note; title change renames with link propagation (Deep-read merge) |
+| DELETE | `/api/notebooks/{id}/notes/{note_id}` | Yes | Delete notebook note (RL seam row) |
 | POST | `/api/notebooks/{id}/notes/{note_id}/extract-section` | Yes | Extract a section into a new note; source keeps a [[link]] (Deep-read merge) |
 | GET | `/api/notebooks/{id}/notes/{note_id}/expand` | Yes | Token-budgeted graph-expansion retrieval from a seed note (Deep-read merge) |
 | POST | `/api/notebooks/{id}/transforms` | Yes | Run a prompt over sources; stored as transform + note (Batch 4) |
@@ -1339,6 +1342,7 @@ reference, so it cannot drift from this document.
 | POST | `/api/media-jobs/{id}/approve` | Yes | Resume a checkpoint-paused pipeline job; revision cap enforced (Batch 11) |
 | POST | `/api/media-jobs/{id}/cancel` | Yes | Request cooperative cancel of a media job; stops after the current stage/span, keeps partial results, status `cancelled` (P1 resilience, SG-0429) |
 | POST | `/api/media-jobs/{id}/retry` | Yes | Start a fresh attempt of a failed or cancelled media job as a new job with the same kind+input; the original row stays as the record, other statuses are 409, wrong owner is 404 (P1 continue-retry, SG-0379) |
+| DELETE | `/api/media-jobs/{id}` | Yes | Delete own media job (RL seam row) |
 | POST | `/api/data-analysis/datasets` | Yes | Create an owner-scoped dataset from pasted CSV (≤ 1 MB / 10,000 rows / 50 columns); returns the preview (sample rows, row count, column types, estimated cells, confirm flag) (SG-0706) |
 | GET | `/api/data-analysis/datasets` | Yes | List the signed-in account's datasets |
 | GET | `/api/data-analysis/datasets/{id}` | Yes | One dataset + preview; another account gets 404 |

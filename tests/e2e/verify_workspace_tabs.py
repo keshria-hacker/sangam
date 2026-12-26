@@ -38,8 +38,20 @@ def _route_collector(routes):
 
 
 
+def goto_fixture(page, url):
+    """RL seam: overlay manual-close consumes its history entry next
+    tick (history.back); a fixture goto issued in that tick aborts
+    with ERR_ABORTED. Retry once after the traversal lands."""
+    try:
+        page.goto(url)
+    except Exception as exc:
+        if 'ERR_ABORTED' not in str(exc):
+            raise
+        page.wait_for_timeout(150)
+        page.goto(url)
+
 def verify_model_picker_recovery(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <main id="modelSelector">
           <button id="modelSelectorBtn" aria-expanded="false">
@@ -163,7 +175,7 @@ def verify_selector_capability_labels(page, url):
     # SG-0040: the Chat model selector shows the full truthful capability
     # set the catalog already carries, not just Reasoning / Vision /
     # Tool calling / Chart generation.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <main id="modelSelector">
           <button id="modelSelectorBtn" aria-expanded="false">
@@ -237,7 +249,7 @@ def verify_selector_capability_labels(page, url):
 
 
 def verify_team_catalog(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<div id="teams-a"></div><div id="teams-b"></div>')
     page.evaluate('''async () => {
         const {renderTeamsTab} = await import('/js/features/teams/teams.js');
@@ -276,7 +288,7 @@ def verify_team_catalog(page, url):
 
 
 def verify_agent_stream_outcomes(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<style>.hidden{display:none}</style><div id="team-run"></div><div id="code-run"></div>')
     page.evaluate('''async () => {
         const {renderTeamsTab} = await import('/js/features/teams/teams.js');
@@ -340,7 +352,7 @@ def verify_agent_stream_outcomes(page, url):
 
 
 def verify_team_specialist_retries(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<style>.hidden{display:none}</style><main id="team-retries"></main>')
     page.evaluate('''async () => {
         const {renderTeamsTab} = await import('/js/features/teams/teams.js');
@@ -414,7 +426,7 @@ def verify_team_specialist_retries(page, url):
 
 def verify_sidebar_archive_menu(page, url):
     page.set_viewport_size({'width': 1280, 'height': 800})
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <aside id="sidebar">
@@ -499,7 +511,7 @@ def verify_sidebar_archive_menu(page, url):
 
 def verify_history_project_filters(page, url):
     page.set_viewport_size({'width': 1280, 'height': 800})
-    page.goto(url)
+    goto_fixture(page, url)
     # D-SB-5: the fixture mirrors the real sidebar — Filters is the
     # funnel icon-button docked inside the search field, not a pill.
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><aside id="sidebar">
@@ -555,7 +567,7 @@ def verify_history_project_filters(page, url):
 
 def verify_history_read_recovery(page, url):
     page.set_viewport_size({'width': 1280, 'height': 800})
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><aside id="sidebar">
         <input id="searchChats" type="search" aria-label="Search chat history">
         <nav id="chatHistory" aria-label="Chat history"></nav></aside>''')
@@ -644,7 +656,7 @@ def verify_history_read_recovery(page, url):
 
 def verify_history_pagination(page, url):
     page.set_viewport_size({'width': 1280, 'height': 800})
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><aside id="sidebar">
         <input id="searchChats" type="search" aria-label="Search chat history">
         <nav id="chatHistory" aria-label="Chat history"></nav></aside>''')
@@ -716,7 +728,7 @@ def verify_history_pagination(page, url):
 
 
 def verify_chat_history_ordering(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <style>.hidden{display:none}</style>
         <div id="welcomeScreen"></div><div id="messages"></div>
@@ -954,7 +966,7 @@ def verify_chat_history_ordering(page, url):
 
 
 def verify_chat_workspace_state(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     result = page.evaluate('''async () => {
         const pinned = await import('/js/core/state.js');
         const alpha = pinned.createChatWorkspaceState();
@@ -1002,7 +1014,7 @@ def verify_chat_workspace_state(page, url):
 
 
 def verify_palette_search_ownership(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<button id="previousFocus">Active workspace control</button>')
     page.locator('#previousFocus').focus()
     page.evaluate('''async () => {
@@ -1068,7 +1080,7 @@ def verify_palette_retry(page, url):
     page = ctx.new_page()
     page.on('pageerror', lambda error: errors.append(str(error)))
     try:
-        page.goto(url)
+        goto_fixture(page, url)
         page.clock.install()
         page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><button id="returnFocus">Workspace</button>')
         page.locator('#returnFocus').focus()
@@ -1115,7 +1127,7 @@ def verify_ref8_one_search(page, url):
     # labelled "Search everything", dedupes the same document/chat across
     # its three sources to one row, and shares the one minimum-length rule
     # and one empty-state wording with the other overlapping searches.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<button id="previousFocus">Active workspace control</button>')
     page.locator('#previousFocus').focus()
     page.evaluate('''async () => {
@@ -1175,7 +1187,7 @@ def verify_fin5_search_ranking(page, url):
     # the old behaviour: the chat (source 1) merely contains the query,
     # the exact-match document arrives from source 2, and the
     # starts-with memory from source 3.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<button id="previousFocus">Active workspace control</button>')
     page.locator('#previousFocus').focus()
     page.evaluate('''async () => {
@@ -1211,7 +1223,7 @@ def verify_fin5_search_ranking(page, url):
 def verify_fin5_model_picker_no_slug(page, url):
     # FIN-5 (M-P51): the model picker shows the display name only — the
     # internal slug (litellm_id) is searchable but never displayed.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <main id="modelSelector">
           <button id="modelSelectorBtn" aria-expanded="false">
@@ -1259,7 +1271,7 @@ def verify_fin5_filters_zero_chats(page, url):
     # an honest empty state instead of power-user filters for chats that
     # do not exist.
     page.set_viewport_size({'width': 1280, 'height': 800})
-    page.goto(url)
+    goto_fixture(page, url)
     # D-SB-5: the fixture mirrors the real sidebar — Filters is the
     # funnel icon-button docked inside the search field, not a pill.
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><aside id="sidebar">
@@ -1315,7 +1327,7 @@ def verify_fin5_export_format_choice(page, url):
     # FIN-5 (M-P41): the palette offers ONE export entry ("Export current
     # chat") with a Markdown/JSON format choice, matching the share dialog
     # — not two separate entries.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<button id="previousFocus">Active workspace control</button>')
     page.locator('#previousFocus').focus()
     page.evaluate('''async () => {
@@ -1342,7 +1354,7 @@ def verify_fin5_flowchart_template_preview(page, url):
     # a %%{init ...}%% block (theme + accent/font variables) and must render
     # to SVG through renderMermaidSvg; frontmatter and non-init directives
     # are still rejected as configuration overrides.
-    page.goto(url)
+    goto_fixture(page, url)
     page.add_script_tag(url='/js/vendor/purify.min.js')
     result = page.evaluate('''async () => {
         const markdown = await import('/js/shared/markdown.js');
@@ -1374,7 +1386,7 @@ def verify_offline_banner(page, url):
     """SG-0150: the shell-wide offline banner appears on every tab when the
     browser goes offline and hides again when it comes back online."""
     page.set_viewport_size({'width': 1280, 'height': 800})
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="offlineBanner" class="offline-banner" role="status" hidden>You are offline — Sangam cannot reach its server right now.</div>
@@ -1403,7 +1415,7 @@ def verify_sidebar_layout(page, url):
     page.set_viewport_size({'width': 1280, 'height': 800})
 
     def mount():
-        page.goto(url)
+        goto_fixture(page, url)
         page.set_content('''
             <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
             <aside class="sidebar" id="sidebar" style="height: 400px;">
@@ -1427,7 +1439,7 @@ def verify_sidebar_layout(page, url):
             initSidebar();
         }''')
 
-    page.goto(url)
+    goto_fixture(page, url)
     page.evaluate("localStorage.removeItem('sangam-sidebar-layout')")
     mount()
     handle = page.get_by_role('separator', name='Resize sidebar')
@@ -1473,7 +1485,7 @@ def verify_sidebar_layout(page, url):
 
 
 def verify_chat_attachment_drop(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <style>.hidden{display:none}</style>
         <div id="messages"></div><div id="composer">
@@ -1520,7 +1532,7 @@ def verify_chat_attachment_drop(page, url):
 
 
 def verify_chat_scroll_ownership(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <style>.scroller{height:100px;overflow:auto}.messages{height:900px}.hidden{display:none}</style>
         <div id="first" class="scroller"><div class="messages"></div></div>
@@ -1590,7 +1602,7 @@ def verify_chat_autoscroll_reduced_motion(page, url):
     # typing node, agent steps) through autoscroll.scrollToBottom(true),
     # and an explicit JS scrollTo({ behavior: 'smooth' }) is NOT covered
     # by the CSS prefers-reduced-motion guard — hence the spy here.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <style>.scroller{height:100px;overflow:auto}.messages{height:900px}.hidden{display:none}</style>
         <div id="chatScroll" class="scroller"><div class="messages"></div></div>
@@ -1663,7 +1675,7 @@ def verify_chat_autoscroll_reduced_motion(page, url):
 
 
 def verify_long_conversation(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="welcomeScreen"></div><div id="messages"></div>
@@ -1697,7 +1709,7 @@ def verify_long_conversation(page, url):
 
 
 def verify_conversation_scroll_restore(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <style>#chatScroll{height:180px;overflow:auto;overflow-anchor:none}.msg{min-height:50px}.hidden{display:none}</style>
         <section id="chatPanel">
@@ -1761,7 +1773,7 @@ def verify_rich_chat_replies(page, url):
     if any(not (fixture_root / name).is_file() for name in libraries):
         print('SKIP: rich Markdown fixture needs the pinned CDN files in test-results')
         return
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="testReply"></main><div id="toastContainer"></div>')
     for name in libraries:
         page.add_script_tag(path=str(fixture_root / name))
@@ -2088,7 +2100,7 @@ def verify_mermaid_non_flowchart_text_views(page, url):
     if any(not (fixture_root / name).is_file() for name in libraries):
         print('SKIP: Mermaid text-view fixture needs the pinned CDN files in test-results')
         return
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="testReply"></main><div id="toastContainer"></div>')
     for name in libraries:
         page.add_script_tag(path=str(fixture_root / name))
@@ -2143,7 +2155,7 @@ def verify_mermaid_non_flowchart_text_views(page, url):
 
 
 def verify_artifacts_workspace(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="artifactsTest"></main>')
     pending_filter = []
     failures = {'preview': 1, 'search': 1}
@@ -2368,7 +2380,7 @@ def verify_artifacts_workspace(page, url):
 
 
 def verify_artifact_write_protection(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
@@ -2500,7 +2512,7 @@ def _ref9_open_shell(page, url, populated):
     or all lists empty when populated is False. Writes (POST/DELETE/PUT)
     are recorded in window.ref9Calls and applied to the fixture lists.
     """
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
@@ -2750,7 +2762,7 @@ def verify_ref9_one_confirmation(page, url):
 def verify_files_recovery(page, url):
     viewport = page.viewport_size
     page.set_viewport_size({'width': 320, 'height': 700})
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="files-test"></main>')
     page.evaluate('''async () => {
         const {renderFilesWorkspace} = await import('/js/features/knowledge/files.js');
@@ -2885,7 +2897,7 @@ def verify_files_recovery(page, url):
 
 
 def verify_project_deletion_review(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     viewport = page.viewport_size
     page.set_viewport_size({'width': 320, 'height': 750})
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="projectsTest"></main>')
@@ -2983,7 +2995,7 @@ def verify_project_deletion_review(page, url):
 
 
 def verify_project_member_drafts(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
@@ -3098,7 +3110,7 @@ def verify_project_source_option_preserved(page, url):
     # membership again ("Choose a webpage first"). The options are now
     # replaced only once the new values arrive, so the selection is
     # kept THROUGHOUT the reload, not just restored after it.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
@@ -3168,7 +3180,7 @@ def verify_project_source_option_preserved(page, url):
 
 
 def verify_projects_recovery(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<style>[hidden]{display:none!important}</style><main id="projectsTest"></main>')
     list_attempts = 0
     detail_attempts = 0
@@ -3293,7 +3305,7 @@ def verify_projects_recovery(page, url):
 
 
 def verify_web_search_settings_recovery(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="webTest"></main>')
     page.evaluate('''async () => {
       window.manualQueries = [];
@@ -3362,7 +3374,7 @@ def verify_web_search_settings_recovery(page, url):
 
 
 def verify_research_workspace(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<main id="researchTest"></main>')
     created = []
     pending = []
@@ -3448,7 +3460,7 @@ def verify_research_workspace(page, url):
 
 
 def verify_research_report_keyboard_scroll(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="researchTest"></main>')
     long_line = 'A very long cited report line with no breaks at all. ' * 12
 
@@ -3499,7 +3511,7 @@ def verify_citation_grounding_inspector(page, url):
     # verify_inspector_citation_excerpts — the generation_details the
     # route stores (and streams) carry the flag; the panel renders it
     # from m.generation.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><div class="workspace-content"></div>')
     page.route('**/api/runs/live', lambda route: route.fulfill(json={'runs': []}))
     try:
@@ -3550,7 +3562,7 @@ def verify_citation_grounding_inspector(page, url):
 
 
 def verify_inspector_citation_excerpts(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><div class="workspace-content"></div>')
     page.route('**/api/runs/live', lambda route: route.fulfill(json={'runs': []}))
     try:
@@ -3599,7 +3611,7 @@ def verify_inspector_citation_excerpts(page, url):
 
 
 def verify_workflow_drafts(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<main id="workflowTest"></main>')
     pending = []
     pending_runs = []
@@ -3770,7 +3782,7 @@ def verify_workflow_task_controls(page, url):
     per run state (running pauses/cancels, paused/failed resumes,
     awaiting-input resumes with the value the node asked for, paused
     redirects with a new input patch)."""
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<main id="workflowTest"></main>')
     pending_pause = []
     pending_cancel = []
@@ -3869,7 +3881,7 @@ def verify_workflow_task_controls(page, url):
 def verify_design_draft_ownership(page, url):
     previous_viewport = page.viewport_size
     page.set_viewport_size({'width': 1280, 'height': 850})
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="designTest" class="tool-tab-body"></main>')
     saved_storage = page.evaluate('Object.entries(localStorage)')
     requests = []
@@ -4051,7 +4063,7 @@ def verify_design_draft_ownership(page, url):
 def verify_design_log_announces(page, url):
     previous_viewport = page.viewport_size
     page.set_viewport_size({'width': 1280, 'height': 850})
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="designTest" class="tool-tab-body"></main>')
     saved_storage = page.evaluate('Object.entries(localStorage)')
     requests = []
@@ -4125,7 +4137,7 @@ def verify_design_log_announces(page, url):
 
 
 def verify_voice_draft_and_capture_cleanup(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<style>.hidden{display:none}</style><main id="voiceTest" class="tool-tab-body"></main>')
     synthesis = []
     page.route('**/api/voice/voices', lambda route: route.fulfill(json={'voices': []}))
@@ -4172,7 +4184,7 @@ def verify_voice_draft_and_capture_cleanup(page, url):
 
 
 def verify_skill_catalog_details(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<main id="skillsTest"></main>')
     def route_skills(route):
         endpoint = route.request.url.split('/api', 1)[1]
@@ -4214,7 +4226,7 @@ def verify_skill_discovery_section(page, url):
     # the repository discovery inventory — a loaded skill, a discovered
     # pack skill with its Enable control and license, and the external
     # cooking workspace record (absent in this checkout).
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<main id="skillsTest"></main>')
     state = {'enabled': False}
 
@@ -4279,7 +4291,7 @@ def verify_skill_discovery_section(page, url):
 
 
 def verify_engineering_drafts(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<style>.hidden{display:none}</style><main id="engTest" class="tool-tab-body"></main>')
     running = []
     created = []
@@ -4335,7 +4347,7 @@ def verify_engineering_drafts(page, url):
 
 
 def verify_diagram_drafts(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<main id="diagramsTest" class="tool-tab-body"></main>')
     routes = []
     route_pattern = '**/api/diagrams/**'
@@ -4426,7 +4438,7 @@ def verify_diagram_drafts(page, url):
 
 
 def verify_image_operation_draft(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<style>.hidden{display:none}</style><main id="imageTest" class="tool-tab-body"></main>')
     requests = []
     status_route = '**/api/image/status'
@@ -4473,7 +4485,7 @@ def verify_image_operation_draft(page, url):
 
 
 def verify_media_job_draft(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<main id="mediaTest" class="tool-tab-body"></main>')
     requests = []
     route_pattern = '**/api/media-jobs'
@@ -4516,7 +4528,7 @@ def verify_media_job_draft(page, url):
 
 
 def verify_chat_preset_availability(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div class="composer-popover-wrap">
@@ -4633,7 +4645,7 @@ def verify_agent_mode_truthfulness(page, url):
     # model changes (like Think), and Tune must disclose the actual fixed
     # parameters instead of "uses its own settings". The "Default max steps"
     # setting must also reach /agent/run instead of the old hardcoded 8.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div class="composer-popover-wrap" style="position:absolute;top:60vh;left:20px">
@@ -4739,7 +4751,7 @@ def verify_agent_mode_truthfulness(page, url):
 
 
 def verify_runlog_approval_decision(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<div id="approvalLog"></div>')
     decisions = []
     endpoint = '**/api/agent/approve/appr-fixture'
@@ -4804,7 +4816,7 @@ def verify_runlog_approval_decision(page, url):
 
 
 def verify_workspace_reply_limits(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<div id="budgetFixture" class="tool-tab-body"><div id="tuneFixture"></div></div>')
     page.evaluate('''async () => {
       const {wireWorkspaceTune} = await import('/js/features/composer/popovers.js');
@@ -4829,7 +4841,7 @@ def verify_workspace_reply_limits(page, url):
 
 
 def verify_openrouter_capability_defaults(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<div class="tool-tab-body"><div id="tuneFixture"></div></div>')
     page.evaluate('''async () => {
       const composer = await import('/js/features/composer/popovers.js');
@@ -4871,7 +4883,7 @@ def verify_openrouter_capability_defaults(page, url):
 
 
 def verify_deepseek_tune_follows_thinking_mode(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<div class="tool-tab-body"><div id="tuneFixture"></div></div>')
     page.evaluate('''async () => {
       const { canAdjustTemperature, wireWorkspaceTune, samplingForModel } = await import('/js/features/composer/popovers.js');
@@ -4929,7 +4941,7 @@ def verify_deepseek_tune_follows_thinking_mode(page, url):
 
 
 def verify_mistral_tune_profiles(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div style="position:absolute;top:60vh;left:20px" class="composer-popover-wrap">
           <button id="tuneBtn">Tune</button><div id="tunePopover" class="composer-popover hidden"></div>
@@ -4995,7 +5007,7 @@ def verify_mistral_tune_profiles(page, url):
 
 
 def verify_diagnostics_preview(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="doctorFixture"></main>')
     page.evaluate('''async () => {
       const realFetch = window.fetch;
@@ -5008,8 +5020,11 @@ def verify_diagnostics_preview(page, url):
         const path = new URL(url, location.href).pathname;
         doctorRequests.push(path);
         if (path.endsWith('/health')) return Promise.resolve(Response.json({
-          app: 'person@example.test', version: '1.4.2', api_version: 'private-endpoint',
+          app: 'person@example.test',
           ollama: 'Failure from https://host.invalid/private', database: 'local-user/private-db.sqlite',
+        }));
+        if (path.endsWith('/version')) return Promise.resolve(Response.json({
+          version: '1.4.2', api_version: 'private-endpoint',
         }));
         if (path.endsWith('/providers')) return Promise.resolve(Response.json([
           {state: 'online', label: 'private-provider-account'},
@@ -5033,7 +5048,7 @@ def verify_diagnostics_preview(page, url):
         preview = dialog.locator('pre').text_content()
         report = json.loads(preview)
         assert set(report) == {'app', 'version', 'api_version', 'checks', 'providers'}
-        assert report['version'] == '1.4.2' and report['api_version'] == 'unknown'
+        assert report['version'] == '1.4.2' and report['api_version'] == 'v1'
         assert report['providers'] == {'online': 1, 'local': 1}
         assert all(set(check) == {'name', 'status'} for check in report['checks'])
         assert not any(value in preview for value in (
@@ -5051,7 +5066,7 @@ def verify_diagnostics_preview(page, url):
         assert event.value.suggested_filename == 'sangam-diagnostics.json'
         assert event.value.path().read_text(encoding='utf-8') == preview
         doctor_requests = page.evaluate('doctorRequests')
-        assert doctor_requests == ['/api/health', '/api/providers', '/api/system/doctor'], doctor_requests
+        assert doctor_requests == ['/api/health', '/api/version', '/api/providers', '/api/system/doctor'], doctor_requests
         page.keyboard.press('Escape')
         expect(review).to_be_focused()
     finally:
@@ -5060,7 +5075,7 @@ def verify_diagnostics_preview(page, url):
 
 
 def verify_groq_tune_profiles(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div class="composer-popover-wrap" style="position:absolute;top:60vh;left:20px">
           <button id="tuneBtn">Tune</button><div id="tunePopover" class="composer-popover hidden"></div>
@@ -5111,7 +5126,7 @@ def verify_heuristic_reasoning_model_hides_tune_effort(page, url):
     # choices in either Tune panel and no Think mode — the frontend used to
     # invent low/medium/high/extra_high for such models and the invented
     # effort was forwarded to the provider verbatim.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div class="composer-popover-wrap" style="position:absolute;top:60vh;left:20px">
           <button id="tuneBtn">Tune</button><div id="tunePopover" class="composer-popover hidden"></div>
@@ -5149,7 +5164,7 @@ def verify_heuristic_reasoning_model_hides_tune_effort(page, url):
 
 
 def verify_live_activity(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<main id="activityTest"></main>')
     requests = []
     server_runs = [
@@ -5386,7 +5401,7 @@ def verify_browser_br2_controls(page, url):
     (Downloads list, access-barrier handoff). All endpoints are
     mocked; nothing here runs a real browser or driver."""
     # ---- Runs: pause / resume / abandon / downloads. ----
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<main id="activityTest"></main>')
     server_runs = [
         {'run_id': 'sec-live', 'title': 'Security browser run', 'kind': 'security',
@@ -5518,7 +5533,7 @@ def verify_browser_br2_controls(page, url):
         page.unroute('**/api/workflow-runs?*')
 
     # ---- Security page: downloads list + barrier handoff. ----
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
@@ -5593,7 +5608,7 @@ def verify_browser_br2_controls(page, url):
 
 
 def verify_runs_live_announcements(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<main id="activityTest"></main>')
     server_runs = [
         {'run_id': 'ongoing', 'title': 'Server review', 'kind': 'agent', 'state': 'running', 'progress': 0.25},
@@ -5707,7 +5722,7 @@ def verify_runs_live_announcements(page, url):
 
 
 def verify_service_settings_actions(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<main id="connections-test"></main><main id="gateway-test"></main>')
     page.evaluate('''async () => {
         const {renderConnectorsSection, renderGatewaySection} = await import('/js/features/settings/sections.js');
@@ -5783,7 +5798,7 @@ def verify_service_settings_actions(page, url):
 
 
 def verify_devices_drafts(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
@@ -5969,7 +5984,7 @@ def verify_destructive_confirmations_sn(page, url):
     page.route('**/api/**', serve)
     try:
         # --- single-device revoke: in-app confirm -------------------
-        page.goto(url)
+        goto_fixture(page, url)
         page.set_content('<main id="sn-devices"></main>')
         page.evaluate('''async () => {
             const {setSetting} = await import('/js/shared/settings_store.js');
@@ -5995,7 +6010,7 @@ def verify_destructive_confirmations_sn(page, url):
         print('PASS: single-device revoke confirms in-app and sends nothing on dismiss')
 
         # --- provider-key removal: styled overlay (REF-9) ----------
-        page.goto(url)
+        goto_fixture(page, url)
         page.set_content('<main id="sn-keys"></main>')
         page.evaluate('''async () => {
             const {renderProviderKeysSection} = await import('/js/features/settings/sections.js');
@@ -6026,7 +6041,7 @@ def verify_destructive_confirmations_sn(page, url):
         print('PASS: provider-key removal confirms and sends nothing on dismiss')
 
         # --- public-link revoke: native confirm ---------------------
-        page.goto(url)
+        goto_fixture(page, url)
         page.set_content('<main id="sn-privacy"></main>')
         page.evaluate('''async () => {
             const {initDraftRecovery} = await import('/js/features/chat/draft_recovery.js');
@@ -6052,7 +6067,7 @@ def verify_destructive_confirmations_sn(page, url):
 
 
 def verify_model_fit_recovery(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="fit-test"></main>')
     page.evaluate('''async () => {
         const {renderModelFitSection} = await import('/js/features/create/fit.js');
@@ -6138,7 +6153,7 @@ def verify_model_fit_recovery(page, url):
 
 
 def verify_writing_preview_ordering(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     # Shell mirrors index.html (tab-strip/tab/tab-list): without the
     # classes the tool tab stretches to its 180px max-width while its
     # content ends ~125px, so a centre click lands in the close
@@ -6216,7 +6231,7 @@ def verify_writing_preview_ordering(page, url):
 
 
 def verify_privacy_overview(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<main id="privacyTest"></main>')
     requests = []
     fixtures = {
@@ -6316,7 +6331,7 @@ def verify_privacy_overview(page, url):
 
 
 def verify_settings_memory_browser(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<main id="memory-browser"></main>')
     page.evaluate('''async () => {
         const {renderMemorySection} = await import('/js/features/settings/memory-ui.js');
@@ -6386,7 +6401,7 @@ def verify_settings_memory_browser(page, url):
 
 
 def verify_chat_message_actions(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<div id="alpha"></div><div id="beta"></div>')
     page.evaluate('''async () => {
         const {createChatWorkspaceState} = await import('/js/core/state.js');
@@ -6447,7 +6462,7 @@ def verify_chat_feedback_matrix(page, url):
     # id, so it renders no feedback buttons at all (its POST would
     # 404). Server-side persistence itself is proven by
     # tests/test_message_feedback.py and is cited, not re-proven here.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div class="messages" id="messages"></div>''')
@@ -6553,7 +6568,7 @@ def verify_chat_feedback_matrix(page, url):
 
 
 def verify_chat_agent_stream(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<div id="alpha"></div><div id="beta"></div>')
     result = page.evaluate(r'''async () => {
         const {runAgentGeneration} = await import('/js/features/chat/agent_mode.js');
@@ -6587,7 +6602,7 @@ def verify_chat_agent_stream(page, url):
 
 
 def verify_composer_menu_ownership(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <style>.hidden{display:none}</style>
         <div id="composer" class="composer"><textarea aria-label="First draft"></textarea></div>
@@ -6613,7 +6628,7 @@ def verify_composer_menu_ownership(page, url):
 
 
 def verify_chat_clarification_retention(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <div id="owner">
           <div class="messages" data-chat-field="messages"></div>
@@ -6656,7 +6671,7 @@ def verify_streaming_code_view(page, url):
     if not all(path.is_file() for path in libraries):
         print('SKIP: streaming code needs the pinned parser and sanitizer')
         return
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="owner" style="width:320px;max-width:100%">
           <div data-chat-field="messages"></div>
@@ -6737,7 +6752,7 @@ def verify_streaming_code_view(page, url):
 
 
 def verify_streaming_evidence_view(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="owner" style="width:320px;max-width:100%">
           <div data-chat-field="messages"></div>
@@ -6864,7 +6879,7 @@ def verify_reasoning_rewrite_finalisation(page, url):
     if any(not (fixture_root / name).is_file() for name in libraries):
         print('SKIP: reasoning/rewrite finalisation fixture needs the pinned CDN files in test-results')
         return
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="owner" style="width:320px;max-width:100%">
           <div data-chat-field="messages"></div>
@@ -6966,7 +6981,7 @@ def verify_reasoning_rewrite_finalisation(page, url):
 
 
 def verify_compare_and_arena(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="compare-test" class="tool-tab-body"></main>')
     page.evaluate('''async () => {
         const {renderCompareTab} = await import('/js/features/compare/compare.js');
@@ -7088,7 +7103,7 @@ def verify_compare_and_arena(page, url):
 
 
 def verify_compare_analysis(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="compare-test" class="tool-tab-body"></main>')
     page.evaluate('''async () => {
         const {renderCompareTab} = await import('/js/features/compare/compare.js');
@@ -7166,7 +7181,7 @@ def verify_compare_analysis(page, url):
 def verify_compare_reply_cap_disclosed(page, url):
     # SG-0054: Compare sends a fixed 500-token reply cap; the tab must say
     # so instead of leaving the cap undisclosed.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="compare-test" class="tool-tab-body"></main>')
     page.evaluate('''async () => {
         const {renderCompareTab} = await import('/js/features/compare/compare.js');
@@ -7203,7 +7218,7 @@ def verify_compare_reply_cap_disclosed(page, url):
 
 
 def verify_analytics_leaderboard(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="analytics-test" class="tool-tab-body"></main>')
     page.evaluate('''async () => {
         const {renderAnalyticsTab} = await import('/js/features/analytics/analytics.js');
@@ -7230,7 +7245,7 @@ def verify_analytics_leaderboard(page, url):
 
 
 def verify_analytics_activity_text_view(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="analytics-test" class="tool-tab-body"></main>')
     days = [{'day': f'2026-11-{18 + i:02d}', 'count': (i * 3) % 11 + 1} for i in range(14)]
     page.evaluate('''async (days) => {
@@ -7326,7 +7341,7 @@ def verify_zoom_beyond_chat_projects(page, url):
             assert box and box['x'] >= 0 and box['x'] + box['width'] <= 640, (label, box)
 
         # Library (Prompts): built-in templates render in a grid of cards.
-        page.goto(url)
+        goto_fixture(page, url)
         page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="lib" class="tool-tab-body"></main>')
         page.evaluate('''async () => {
             const {renderLibrarySection} = await import('/js/features/library/library.js');
@@ -7343,7 +7358,7 @@ def verify_zoom_beyond_chat_projects(page, url):
 
         # Research: wide cited report (already a named scroll region) plus a
         # long unbroken source title and URL.
-        page.goto(url)
+        goto_fixture(page, url)
         page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="researchTest"></main>')
         long_line = 'A very long cited report line with no breaks at all. ' * 12
 
@@ -7390,7 +7405,7 @@ def verify_zoom_beyond_chat_projects(page, url):
 
         # Analytics: full stats with long unbroken model/provider/type names,
         # the Requests bars and their text view open.
-        page.goto(url)
+        goto_fixture(page, url)
         page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="analytics-test" class="tool-tab-body"></main>')
         days = [{'day': f'2026-11-{18 + i:02d}', 'count': (i * 3) % 11 + 1} for i in range(14)]
         page.evaluate('''async (days) => {
@@ -7423,7 +7438,7 @@ def verify_zoom_beyond_chat_projects(page, url):
         print('PASS: Analytics fits at 200% zoom width with long model names and the Requests text view open')
 
         # Runs: live run with a long title, history and workflow runs.
-        page.goto(url)
+        goto_fixture(page, url)
         page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="activityTest"></main>')
         page.evaluate('''async () => {
             const {renderRunsTab} = await import('/js/features/runs/runs.js');
@@ -7457,7 +7472,7 @@ def verify_zoom_beyond_chat_projects(page, url):
         print('PASS: Runs fits at 200% zoom width with long run titles and search reachable by keyboard')
 
         # Settings page: full page with its controls and reset action.
-        page.goto(url)
+        goto_fixture(page, url)
         page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="settings-test"></main>
             <div id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>''')
         page.evaluate('''async () => {
@@ -7479,7 +7494,7 @@ def verify_zoom_beyond_chat_projects(page, url):
         print('PASS: Settings fits at 200% zoom width with Reset all settings reachable by keyboard')
 
         # Knowledge graph: long node labels, Read graph text view open.
-        page.goto(url)
+        goto_fixture(page, url)
         page.set_content('<style>.hidden{display:none}</style><div id="knowledge"></div><div id="toastContainer"></div>')
         page.route('**/js/features/learn/learn.js', lambda route: route.fulfill(
             content_type='text/javascript', body='export function renderLearnTab(el) { el.textContent = "Study fixture"; }'))
@@ -7529,7 +7544,7 @@ def verify_zoom_beyond_chat_projects(page, url):
             page.unroute('**/js/features/learn/learn.js')
 
         # Media: job creation form plus an empty job list.
-        page.goto(url)
+        goto_fixture(page, url)
         page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="mediaTest" class="tool-tab-body"></main>')
         page.evaluate('''async () => {
             const {renderMediaTab} = await import('/js/features/media/media.js');
@@ -7547,7 +7562,7 @@ def verify_zoom_beyond_chat_projects(page, url):
         print('PASS: Media fits at 200% zoom width with Create job reachable by keyboard')
 
         # Files: search form, upload disclosure and an empty file list.
-        page.goto(url)
+        goto_fixture(page, url)
         page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="filesTest" class="tool-tab-body"></main>')
         page.route('**/api/projects**', lambda route: route.fulfill(json={'projects': []}))
         page.route('**/api/files**', lambda route: route.fulfill(json={'files': [], 'has_more': False}))
@@ -7570,7 +7585,7 @@ def verify_zoom_beyond_chat_projects(page, url):
             page.unroute('**/api/files**')
 
         # Design: brief row, Generate button and preview pane.
-        page.goto(url)
+        goto_fixture(page, url)
         page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="designTest" class="tool-tab-body"></main>')
         page.evaluate('''async () => {
             const {renderDesignTab} = await import('/js/features/design/design-studio.js');
@@ -7588,7 +7603,7 @@ def verify_zoom_beyond_chat_projects(page, url):
         print('PASS: Design fits at 200% zoom width with Generate reachable by keyboard')
 
         # Compare: prompt, two model pickers with long names, Compare button.
-        page.goto(url)
+        goto_fixture(page, url)
         page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="cmpTest" class="tool-tab-body"></main>')
         page.route('**/api/models**', lambda route: route.fulfill(json={'models': [
             {'id': 'prov::model-one-with-a-very-long-name', 'name': 'Model One with a very long name', 'provider': 'prov'},
@@ -7621,7 +7636,7 @@ def verify_rich_workspace_previews(page, url):
     if not all(path.is_file() for path in libraries):
         print('SKIP: workspace Markdown previews need the pinned parser and sanitizer')
         return
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <section id="documents-preview" class="tool-tab-body"></section>
         <section id="comparison-preview" class="tool-tab-body" hidden></section>''')
@@ -7701,7 +7716,7 @@ def verify_study_and_team_rich_results(page, url):
     if not all(path.is_file() for path in libraries):
         print('SKIP: Study and Teams previews need the pinned parser and sanitizer')
         return
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <section id="study-rich" class="tool-tab-body"></section>
         <section id="team-rich" class="tool-tab-body" hidden></section>''')
@@ -7777,7 +7792,7 @@ def verify_study_and_team_rich_results(page, url):
 
 
 def verify_chat_comparison_metadata(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip" class="tab-strip"><div id="mainTab" class="tab" data-tab-id="main" role="tab">Chat</div>
         <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div>
@@ -7890,7 +7905,7 @@ def verify_chat_comparison_metadata(page, url):
 
 
 def verify_chat_comparison_citation_excerpts(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip" class="tab-strip"><div id="mainTab" class="tab" data-tab-id="main" role="tab">Chat</div>
         <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div>
@@ -7970,7 +7985,7 @@ def verify_markdown_images(page, url):
     if any(not (fixture_root / name).is_file() for name in libraries):
         print('SKIP: Markdown image checks need the pinned CDN files in test-results')
         return
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="mdImagesTest"></main>')
     for name in libraries:
         page.add_script_tag(path=str(fixture_root / name))
@@ -8103,7 +8118,7 @@ def verify_markdown_images_streaming(page, url):
     if any(not (fixture_root / name).is_file() for name in libraries):
         print('SKIP: Markdown image checks need the pinned CDN files in test-results')
         return
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="mdImagesStream"></main>')
     for name in libraries:
         page.add_script_tag(path=str(fixture_root / name))
@@ -8158,7 +8173,7 @@ def verify_markdown_external_links(page, url):
     if any(not (fixture_root / name).is_file() for name in libraries):
         print('SKIP: Markdown external-link checks need the pinned CDN files in test-results')
         return
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="mdLinksTest"></main>')
     for name in libraries:
         page.add_script_tag(path=str(fixture_root / name))
@@ -8228,7 +8243,7 @@ def verify_markdown_external_links_streaming(page, url):
     if any(not (fixture_root / name).is_file() for name in libraries):
         print('SKIP: Markdown external-link checks need the pinned CDN files in test-results')
         return
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="mdLinksStream"></main>')
     for name in libraries:
         page.add_script_tag(path=str(fixture_root / name))
@@ -8255,7 +8270,7 @@ def verify_markdown_external_links_streaming(page, url):
 
 
 def verify_stream_frame_measurements(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<main id="reply"><p>Visible reply</p></main>')
     feature_route = '**/api/features'
     telemetry_route = '**/api/analytics/chat-stream'
@@ -8327,7 +8342,7 @@ def verify_stream_frame_measurements(page, url):
 
 
 def verify_chat_draft_storage(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.evaluate('''async () => {
         window.recovery = await import('/js/features/chat/draft_recovery.js');
         const {getApiBaseUrl} = await import('/js/shared/http.js');
@@ -8368,7 +8383,7 @@ def verify_chat_draft_storage(page, url):
 
 
 def verify_chat_tool_selection(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><div id="extraChat" class="tool-tab-body"></div>')
     page.evaluate(r'''async () => {
         const source = new DOMParser().parseFromString(await (await fetch('/index.html')).text(), 'text/html');
@@ -8522,7 +8537,7 @@ def verify_chat_tool_selection(page, url):
 
 
 def verify_running_workspace_close(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <style>.hidden{display:none}</style>
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
@@ -8566,7 +8581,7 @@ def verify_running_workspace_close(page, url):
 
 
 def verify_code_workspace_recovery(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
@@ -8683,7 +8698,7 @@ def verify_code_workspace_recovery(page, url):
 
 
 def verify_devqa_draft_protection(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
@@ -8803,7 +8818,7 @@ def verify_devqa_draft_protection(page, url):
         page.unroute(lint_path, route_lint)
         page.unroute(services_path, route_services)
 def verify_security_allowlist_draft(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
@@ -8884,7 +8899,7 @@ def verify_security_allowlist_draft(page, url):
 
 
 def verify_media_job_close(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
@@ -8953,7 +8968,7 @@ def verify_media_job_close(page, url):
 
 
 def verify_media_job_completion_announced(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
@@ -9014,7 +9029,7 @@ def verify_media_job_completion_announced(page, url):
 
 
 def verify_media_job_failure_announced(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
@@ -9078,7 +9093,7 @@ def verify_media_job_failure_announced(page, url):
 
 
 def verify_media_job_awaiting_approval_announced(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
@@ -9143,7 +9158,7 @@ def verify_media_job_awaiting_approval_announced(page, url):
 
 
 def verify_media_job_refresh_keeps_focus(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<main id="mediaTest" class="tool-tab-body"></main>')
     jobs = [
         {'id': 'mj-new', 'kind': 'tts', 'status': 'running'},
@@ -9181,7 +9196,7 @@ def verify_media_job_refresh_keeps_focus(page, url):
 
 
 def verify_settings_reset_confirm_traps_focus(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="settings-test"></main>
         <div id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>''')
     page.evaluate('''async () => {
@@ -9230,7 +9245,7 @@ def verify_settings_reset_confirm_traps_focus(page, url):
 
 
 def verify_smooth_scroll_respects_reduced_motion(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<div id="motion-library"></div>')
     page.evaluate('''async () => {
         window.scrollCalls = [];
@@ -9276,7 +9291,7 @@ def verify_in_app_reduced_motion_freezes_animation(page, url):
     # under the in-app setting alone, infinite animations (stream cursor
     # blink, skeleton shimmer) kept iterating at 0.01ms per cycle instead
     # of running once and stopping.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <span class="stream-cursor" id="cursorProbe"></span>
         <div class="skeleton-lines" id="shimmerProbe"><span></span></div>''')
@@ -9309,7 +9324,7 @@ def verify_in_app_reduced_motion_freezes_animation(page, url):
 
 
 def verify_workflow_run_close(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
@@ -9387,7 +9402,7 @@ def verify_workflow_run_close(page, url):
 
 
 def verify_section_deep_links(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView"><h2 id="toolViewTitle"></h2><div id="toolViewBody"></div></div>
@@ -9419,7 +9434,7 @@ def verify_section_deep_links(page, url):
 
 
 def verify_nested_workspaces(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<style>.hidden{display:none}</style><div id="agents"></div><div id="code"></div><div id="work"></div>')
     page.route('**/js/features/teams/teams.js', lambda route: route.fulfill(
         content_type='text/javascript', body='''export async function renderTeamsTab(el) {
@@ -9530,7 +9545,7 @@ def verify_nested_workspaces(page, url):
 
 
 def verify_notebook_ownership(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content(''.join(f'''
         <section id="{mount}">
             <input id="nbName"><input id="nbDesc"><button id="nbCreateBtn">Create</button>
@@ -9639,7 +9654,7 @@ def verify_knowledge_graph_keyboard(page, url):
     # node circles — exactly one Tab stop — see
     # verify_knowledge_graph_canvas_keyboard below); the assertion here
     # pins that roving shape on the two-node fixture.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<style>.hidden{display:none}</style><div id="knowledge"></div><div id="toastContainer"></div>')
     page.route('**/js/features/learn/learn.js', lambda route: route.fulfill(
         content_type='text/javascript', body='export function renderLearnTab(el) { el.textContent = "Study fixture"; }'))
@@ -9738,7 +9753,7 @@ def verify_knowledge_graph_canvas_keyboard(page, url):
     # pan to make keyboard-equivalent and the force layout is untouched,
     # so no spatial (up/down/left/right by screen position) movement is
     # claimed — positions are recomputed on every render.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<style>.hidden{display:none}</style><div id="knowledge"></div><div id="toastContainer"></div>')
     page.route('**/js/features/learn/learn.js', lambda route: route.fulfill(
         content_type='text/javascript', body='export function renderLearnTab(el) { el.textContent = "Study fixture"; }'))
@@ -9854,7 +9869,7 @@ def verify_knowledge_graph_canvas_keyboard(page, url):
 
 
 def verify_knowledge_state(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<style>.hidden{display:none}</style><div id="knowledge-a"></div>'
                      '<div id="knowledge-b"></div><div id="toastContainer"></div>')
     page.route('**/js/features/learn/learn.js', lambda route: route.fulfill(
@@ -10296,7 +10311,7 @@ def verify_learn_recipient(page, url):
     """SG-0139 (D-SN-13/D-SN-16): a generated lesson names the provider
     that received the prompt. Fails on the stashed frontend baseline,
     where the lesson response carried no visible recipient."""
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="study-recipient"></main>')
     page.evaluate('''async () => {
         const {renderLearnTab} = await import('/js/features/learn/learn.js');
@@ -10317,7 +10332,7 @@ def verify_learn_recipient(page, url):
 
 
 def verify_study_scenes(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="study-scenes"></main>')
     lesson = (
         'Opening context for the lesson.\n\n'
@@ -10389,7 +10404,7 @@ def verify_study_narration(page, url):
     with wave.open(recording, 'wb') as audio:
         audio.setparams((1, 2, 8000, 0, 'NONE', ''))
         audio.writeframes(bytes(8000))
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_viewport_size({'width': 320, 'height': 700})
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="study-narration"></main>')
     page.evaluate('''async (wav) => {
@@ -10540,7 +10555,7 @@ def verify_study_narration(page, url):
 
 
 def verify_study_drafts(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<style>.hidden{display:none}</style><main id="study-a"></main><main id="study-b"></main>')
     page.evaluate('''async () => {
         const {renderLearnTab} = await import('/js/features/learn/learn.js');
@@ -10650,7 +10665,7 @@ def verify_study_drafts(page, url):
 
 
 def verify_skill_import_drafts(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<style>.hidden{display:none}</style><main id="skill-test"></main>')
     page.evaluate('''async () => {
         window.learn = await import('/js/features/learn/learn.js');
@@ -10706,7 +10721,7 @@ def verify_skill_import_drafts(page, url):
 
 
 def verify_library_version_edits(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<style>.hidden{display:none}</style><main id="version-test"></main>')
     page.evaluate('''async () => {
         const {renderLibrary} = await import('/js/features/library/library.js');
@@ -10807,7 +10822,7 @@ def verify_library_version_edits(page, url):
 
 
 def verify_routing_rule_edits(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<main id="route-test"></main>')
     page.evaluate('''async () => {
         window.routing = await import('/js/features/routing/routes.js');
@@ -10924,7 +10939,7 @@ def verify_routing_rule_edits(page, url):
 
 
 def verify_library_recovery(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<div id="recover-library"></div>')
     page.evaluate('''async () => {
         const {renderLibrary} = await import('/js/features/library/library.js');
@@ -11004,7 +11019,7 @@ def verify_library_recovery(page, url):
 
 
 def verify_library_isolation(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<div id="library-a"></div><div id="library-b"></div><div id="library-c"></div>')
     page.evaluate('''async () => {
         window.library = await import('/js/features/library/library.js');
@@ -11093,7 +11108,7 @@ def verify_library_isolation(page, url):
 
 
 def verify_work_sections(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<style>.hidden{display:none}</style><div id="work"></div>')
     page.route('**/js/features/agents/hub.js', lambda route: route.fulfill(
         content_type='text/javascript', body='export function renderAgentsPage(el) { el.textContent = "Agents ready"; }'))
@@ -11171,7 +11186,7 @@ def verify_saved_attachment_and_revision_tabs(page, url):
     audio_bytes = b64encode(recording.getvalue()).decode('ascii')
 
     def boot(user):
-        page.goto(url)
+        goto_fixture(page, url)
         page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
             <div id="tabStrip"><div id="mainTab" data-tab-id="main" role="tab">Chat</div>
             <div id="toolTabList"></div><button id="tabAdd">+</button></div>
@@ -11261,7 +11276,7 @@ def verify_restoration(page, url):
         <div id="toastContainer"></div>'''
 
     def boot(user='alice', clear=False):
-        page.goto(url)
+        goto_fixture(page, url)
         page.set_content(shell)
         if clear:
             # D-STAB2-19: the check asserts a pristine store
@@ -11424,7 +11439,7 @@ class FrontendServer(ThreadingHTTPServer):
 def verify_settings_portability(page, url):
     viewport = page.viewport_size
     page.set_viewport_size({'width': 320, 'height': 700})
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="settings-test"></main>')
     page.evaluate('''async () => {
         window.store = await import('/js/shared/settings_store.js');
@@ -11499,7 +11514,7 @@ def verify_settings_portability(page, url):
 
 
 def verify_export_download_surfaces(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="exportTest"></main>')
     snapshot = {'version': 1, 'project': {'name': 'Exportable'}, 'conversations': []}
     chat_json = {'format': 'sangam.chat', 'version': 1,
@@ -11608,7 +11623,7 @@ def verify_export_download_surfaces(page, url):
 
 
 def verify_http_auth_response_scope(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     result = page.evaluate('''async () => {
         // FIX9-SEC seam: same-origin installs are cookie-only (no
         // bearer token read from localStorage), so the 401 token-scope
@@ -11668,7 +11683,7 @@ def verify_http_auth_response_scope(page, url):
 
 
 def verify_settings_account_cache(page, url):
-    page.goto(url)
+    goto_fixture(page, url)
     result = page.evaluate('''async () => {
         const store = await import('/js/shared/settings_store.js');
         const originalFetch = window.fetch;
@@ -11771,7 +11786,7 @@ def verify_studio_pipeline_job_close(page, url):
     # so the tab must keep its pending marker (and warn on close) until
     # the job reaches a terminal state — the same treatment media.js
     # gives Media jobs (verify_media_job_close).
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content(_TAB_SHELL)
     poll_status = ['running']
     poll_count = [0]
@@ -11846,7 +11861,7 @@ def verify_data_analysis_workspace(page, url):
     # steps; downloads and "Insert results into a document" appear on
     # completion; and the Data section renders inside the Create hub
     # next to Documents/Code (SG-0709).
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">'
                      '<main id="daTest"></main><div id="toastContainer"></div>')
     preview = {'row_count': 6000,
@@ -11992,7 +12007,7 @@ def verify_data_analysis_workspace(page, url):
 
     # The Data section renders inside the Create hub (SG-0709), next to
     # Documents/Code — proven by opening the hub and switching sections.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content(_TAB_SHELL)
     page.route('**/api/artifacts**', lambda route: route.fulfill(
         json={'artifacts': [], 'pagination': {'total': 0}}))
@@ -12018,7 +12033,7 @@ def verify_document_artifact_capability(page, url):
     # responds to clicks, structured rows render as a chart through the
     # existing renderer, and invalid React source shows an error instead
     # of executing.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">'
                      '<main><div id="reactTest"></div><div id="chartTest"></div>'
                      '<div id="badTest"></div><div id="listTest"></div></main>')
@@ -12075,7 +12090,7 @@ def verify_chat_import_picker_no_tab_draft(page, url):
     # shows the picker's own status and must NOT mark the Chat tab dirty
     # (no false positive), and closing the dialog without importing needs
     # no confirmation because re-picking the on-disk file is cheap.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<button id="importTrigger">Import conversation</button>')
     dialogs = []
     def on_dialog(dialog):
@@ -12119,7 +12134,7 @@ def verify_all_registered_tabs_open(page, url):
     # tab per destination, sections switch inside it). A failed loader
     # renders an in-tab error plus a Retry button (tabs.js renderTool),
     # never a dead tab.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content(_TAB_SHELL)
     page.evaluate('''async () => {
         window.$ = (selector) => document.querySelector(selector);
@@ -12222,7 +12237,7 @@ def verify_ref10_one_navigation(page, url):
     # destination at its section instead of opening a second tab; legacy
     # ids resolve the same way; closing a tab says what it does.
     page.set_viewport_size({'width': 1440, 'height': 900})
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content(_TAB_SHELL + '<div id="toastContainer" role="status"></div>')
     page.evaluate('''async () => {
         window.$ = (selector) => document.querySelector(selector);
@@ -12308,7 +12323,7 @@ def verify_app_shell_tabs_topbar(page, url):
     # The mobile topbar only displays at <=900px (style.css responsive
     # block), so this check runs at a compact 800px width.
     page.set_viewport_size({'width': 800, 'height': 800})
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <header class="mobile-topbar"><span class="mobile-brand">Sangam</span>
@@ -12373,7 +12388,7 @@ def verify_no_duplicate_nav_destinations(page, url):
     # tab (no duplicate tab buttons), and a single view has exactly one
     # primary action per form (one Send in Chat, one Create per Studio
     # form). D-P4-A2-2: media and studio are sections of one Create tab.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content(_TAB_SHELL)
     page.evaluate('''async () => {
         window.$ = (selector) => document.querySelector(selector);
@@ -12417,7 +12432,7 @@ def verify_ink_paper_visual_language(page, url):
     # page, sidebar, top bar and chat surfaces compute to the tokens in
     # light AND dark themes, and the single accent colours only primary
     # actions / selected states, never body text.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''
         <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <aside class="sidebar" id="sidebar"><button class="btn-primary" id="primaryBtn">New chat</button>
@@ -12481,7 +12496,7 @@ def verify_responsive_workspace_sweep(page, url):
     # a sample of tool tabs show their primary action with no page-level
     # horizontal overflow, primary controls meet the WCAG 2.2 AA target
     # size (24px), and a touch tap switches tabs.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content(_TAB_SHELL)
     # Research renders its real form only with its own endpoints routed
     # (the global fixture returns an object, not a job list).
@@ -12572,7 +12587,7 @@ def verify_responsive_workspace_sweep(page, url):
     touch_page = page.context.browser.new_page(
         viewport={'width': 390, 'height': 844}, has_touch=True)
     try:
-        touch_page.goto(url)
+        goto_fixture(touch_page, url)
         touch_page.set_content(_TAB_SHELL)
         touch_page.evaluate('''async () => {
             window.$ = (selector) => document.querySelector(selector);
@@ -12599,7 +12614,7 @@ def verify_library_empty_and_no_results(page, url):
     # SG-0034: Library renders a polished empty state when a section has
     # nothing, and a no-results state when a filter matches nothing —
     # keeping the search input and the other tabs usable.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<div id="recover-library"></div>')
     # The global --only fixture returns an object for /api/skills, but the
     # unified loader expects arrays — route the skills endpoints with the
@@ -12653,7 +12668,7 @@ def verify_files_offline_state(page, url):
     # Files shows a failed state with a retry — it does not go blank or
     # spin forever. Modelled on verify_files_recovery, with the route
     # aborted instead of a 503.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="files-test"></main>')
     page.route('**/api/files**', lambda route: route.abort('internetdisconnected'))
     page.route('**/api/projects**', lambda route: route.abort('internetdisconnected'))
@@ -12679,7 +12694,7 @@ def verify_ui_polish_typography_reading(page, url):
     # D-UI-1/D-UI-2/D-UI-3: type scale, reading width, spacing scale, measured
     # as computed styles in both themes at desktop and mobile widths.
     long_para = ('The quick brown fox jumps over the lazy dog. ' * 12).strip()
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content(f'''
         <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div class="sp-header"><h2>Settings</h2></div>
@@ -12765,7 +12780,7 @@ def verify_ui_polish_typography_reading(page, url):
 def verify_ui_polish_response_actions(page, url):
     # D-UI-4/D-UI-5/D-UI-13 (actions slice): quiet, grouped, gated actions
     # rendered by the real message renderer.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div class="messages" id="messages"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -12853,7 +12868,7 @@ def verify_ui_polish_long_response(page, url):
     # D-UI-9: a ~60KB reply renders stably, scrolls, and stays navigable.
     paras = ''.join(f'<p>Paragraph {i}: ' + ('Long response body text. ' * 12) + '</p>' for i in range(300))
     wide_table = '<div class="table-scroll"><table><tr>' + ''.join(f'<th>Column {i}</th>' for i in range(12)) + '</tr><tr>' + ''.join(f'<td>cell value {i} here</td>' for i in range(12)) + '</tr></table></div>'
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content(f'''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
       <div id="chatScroll" style="height:600px; overflow-y:auto;">
         <div class="chat-column"><div class="messages"><div class="msg assistant"><div class="msg-body">
@@ -12892,7 +12907,7 @@ def verify_ui_polish_long_response(page, url):
 
 def verify_ui_polish_rendering_parity(page, url):
     # D-UI-10/D-UI-12: surfaces x widths parity matrix, no overflow/clipping.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
       <div class="app-shell">
         <aside class="sidebar" id="sidebar">
@@ -12962,7 +12977,7 @@ def verify_ui_polish_contrast_keyboard(page, url):
     # D-UI-11: WCAG AA contrast from computed styles in both themes, plus a
     # full keyboard walkthrough. The physical screen-reader pass stays
     # BLOCKED (out of reach here) and is not claimed by this check.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
       <a href="#messages" class="skip-link">Skip to conversation</a>
       <header class="topbar"><button class="model-selector-btn" aria-label="Choose model"><span class="model-name">Model</span></button></header>
@@ -13121,7 +13136,7 @@ def verify_ui_polish_contrast_keyboard(page, url):
 def verify_ui_polish_streaming_frames(page, url):
     # D-UI-6: rAF-coalesced flushes cap DOM updates at display refresh.
     # FIX5: first delta paints immediately; the other 199 coalesce.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="reply"></main>')
     def measure():
         return page.evaluate('''async () => {
@@ -13188,7 +13203,7 @@ def verify_ui_polish_streaming_frames(page, url):
 def verify_ui_polish_smooth_scroll(page, url):
     # D-UI-7: smooth generation-start scrolls arrive monotonically and on
     # budget; the per-token path stays instant; scroll-up disengages follow.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<style>.scroller{height:100px;overflow:auto}.messages{height:900px}.hidden{display:none}</style>
         <div id="chatScroll" class="scroller"><div class="messages"></div></div>
         <button id="jumpBtn" class="hidden">Jump to latest</button>''')
@@ -13264,7 +13279,7 @@ def verify_ui_polish_smooth_scroll(page, url):
 
 def verify_ui_polish_lazy_mounts(page, url):
     # D-UI-8: lazy mounts show loading + recovery states and stay fast.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip" class="tab-strip" role="tablist">
         <div id="mainTab" class="tab" data-tab-id="main" role="tab">Chat</div>
@@ -13395,7 +13410,7 @@ def verify_engineering_advance_close(page, url):
     # (engineering.js, including the subagent-stage team run) — this
     # is the browser proof: close warns, cancel keeps the tab, and
     # the advance status line names the stage while it runs.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content(_TAB_SHELL)
     running = []
     pipelines = [{'id': 'eng-one', 'title': 'First pipeline', 'next_stage': 'subagent', 'stages': []}]
@@ -13461,7 +13476,7 @@ def verify_knowledge_crawl_close(page, url):
     # keeps the tab pending for the whole synchronous crawl POST, so
     # the close dialog warns; approval is explicit in the UI because
     # the backend 422s without approved: true.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content(_TAB_SHELL)
     page.route('**/js/features/learn/learn.js', lambda route: route.fulfill(
         content_type='text/javascript', body='export function renderLearnTab(el) { el.textContent = "Study fixture"; }'))
@@ -13541,7 +13556,7 @@ def verify_teams_debate_close(page, url):
     # + poll — the tab keeps its pending marker while the debate runs,
     # so the close dialog warns; the result renders when the poll
     # reports done.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content(_TAB_SHELL)
     page.evaluate('''async () => {
         window.$ = selector => document.querySelector(selector);
@@ -13621,7 +13636,7 @@ def _open_code_tab(page, url):
     # the real Code page, and a controllable SSE stream for
     # POST /code-agent/run (each enqueue is one step, asserted in
     # order by the caller).
-    page.goto(url)
+    goto_fixture(page, url)
     page.context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=url.rsplit('/', 1)[0])
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
@@ -13759,7 +13774,7 @@ def verify_command_code_separation(page, url):
     expect(terminal.locator('.term-search')).to_be_visible()
     expect(terminal.locator('.term-copy')).to_be_visible()
     # A chat message keeps its code block, tool call and prose apart.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div class="messages" id="messages"></div>''')
     if not _load_markdown_libs(page):
@@ -13809,7 +13824,7 @@ def verify_response_action_parity(page, url):
     # type-specific action where the type supports it — Copy code on
     # code blocks, Retry on a failed retryable tool call, Save as
     # document on artifacts.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div class="messages" id="messages"></div>''')
@@ -13880,7 +13895,7 @@ def verify_feedback_thumbs_down(page, url):
     # renders active on load. (Thumbs-up is already proven by
     # verify_chat_feedback_matrix; backend persistence by
     # tests/test_message_feedback.py — both cited, not re-proven.)
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div class="messages" id="messages"></div>''')
@@ -13971,7 +13986,7 @@ def verify_feedback_states_matrix(page, url):
     # feedback toast, in-progress status + disabled controls, failed
     # action error toast + inline recovery, toast dismiss, and
     # visually distinct toast types.
-    page.goto(url)
+    goto_fixture(page, url)
     page.context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=url.rsplit('/', 1)[0])
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
@@ -14030,7 +14045,7 @@ def verify_feedback_states_matrix(page, url):
     # (4)+(5) In-progress + failed action, on an Engineering advance:
     # held open it shows the status line and disables the controls;
     # failed, it shows an error toast and recovers the controls.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content(_TAB_SHELL + '<div id="toastContainer"></div>')
     running = []
     pipelines = [{'id': 'eng-one', 'title': 'First pipeline', 'next_stage': 'grill', 'stages': []}]
@@ -14075,7 +14090,7 @@ def verify_agents_knowledge_sources(page, url):
     # caller-owned file (POST captured, card appears), and detaches it
     # (DELETE captured, empty state returns). Retrieval scoping and the
     # run wiring are proven by tests/test_workspace_features_cluster.py.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="hubTest"></div>''')
@@ -14149,7 +14164,7 @@ def verify_prompt_library(page, url):
     # New-prompt form creates one, "Use in chat" records a use, Delete
     # removes one (confirm accepted), and "Save as prompt" on a user
     # message saves it with the first line as the title.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="libTest"></div>
@@ -14278,7 +14293,7 @@ def verify_about_section(page, url):
     # D-DOC2-2 (SG-0173): the Settings About section renders the version,
     # changelog, documents, credits and support links from GET /api/about,
     # and opening a document loads its text in-app.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="aboutTest"></div>''')
@@ -14331,7 +14346,7 @@ def verify_usage_flag_off_offers_enable(page, url):
     # "Turn on Analytics" button — never a blank page (the old bug: the
     # status text sat inside a host left hidden by the flag-off branch).
     # Clicking the button enables Analytics and renders real usage data.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <main id="settings-test"></main>''')
@@ -14396,7 +14411,7 @@ def verify_custom_shortcuts(page, url):
     # saves it (PUT /user/settings) and the effective map resolves the
     # new binding (and no longer the old one); a reserved binding is
     # refused with a message and nothing is saved.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="shortcutsTest"></div>''')
@@ -14474,7 +14489,7 @@ def verify_palette_contributions(page, url):
     # listed exactly once — D-REF-21 (REF-15): it comes from the REF-10
     # registry action now, the old builtin contribution was removed
     # as a duplicate of it (two entries, same destination).
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -14530,7 +14545,7 @@ def verify_theme_tokens(page, url):
     # Accent section above the token groups, so the token list has 48
     # inputs (49 tokens, P38-CUSTOMIZE) and the accent is driven through
     # [data-accent-picker] / [data-accent-input] / [data-accent-swatch].
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="tokensTest"></div>''')
@@ -14884,7 +14899,7 @@ def verify_scheduled_briefings(page, url):
     # delivers one, and the automation form offers the Briefing action
     # with include checkboxes that submit as config.include. Digest
     # contents are proven by tests/test_workspace_features_cluster.py.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="autoTest"></div>''')
@@ -14967,7 +14982,7 @@ def verify_project_members(page, url):
     # captured, empty state returns). The shared filter requests
     # ?shared=true. Roles and revocation are proven by
     # tests/test_workspace_features_cluster.py.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="projectsTest"></main>')
     members = []
     calls = []
@@ -15045,7 +15060,7 @@ def verify_proactive_suggestions(page, url):
     # collided with the "Suggested starts" cards below it.) Suggestion
     # computation is proven by
     # tests/test_workspace_features_cluster.py.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="homeTest"></div>''')
@@ -15120,7 +15135,7 @@ def verify_overview_tab_survives_many_tabs(page, url):
     # strip is ~1000px wide — narrow enough for eight tabs to overflow
     # and scroll. Reproduce that width here.
     page.set_viewport_size({'width': 1000, 'height': 800})
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip" class="tab-strip" role="tablist">
         <div id="mainTab" class="tab" data-tab-id="main" role="tab">Chat</div>
@@ -15255,7 +15270,7 @@ def verify_runs_history_kind_filter(page, url):
     # D-WS2-4/5 (SG-0092): the Runs filters run history by
     # task type (agent / code-agent / team) via GET /runs?kind=, composing
     # with the title search and pagination.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<main id="activityTest"></main>')
     history_requests = []
     runs = {
@@ -15330,7 +15345,7 @@ def verify_agents_tasks_view(page, url):
     # Goals list/create view on the existing /goals API — list goals,
     # create a goal, select a goal to see its tasks; each task row links
     # its goal to that goal.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="agentsTest"></div>''')
@@ -15467,7 +15482,7 @@ def verify_project_tasks_knowledge(page, url):
     # place) and a project Tasks section (list + create + status advance
     # for the owner; read-only for members). Task scoping is proven by
     # tests/test_workspace_completeness_cluster.py.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="projTest"></div>''')
@@ -15585,7 +15600,7 @@ def verify_perf_stream_frames(page, url):
     if not all(path.is_file() for path in fixtures):
         print('SKIP: perf stream-frames needs the pinned parser and sanitizer.', flush=True)
         return
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="replyHost"><article class="assistant-response" id="reply"></article></main>')
     for fixture in fixtures:
         page.add_script_tag(path=str(fixture))
@@ -15673,7 +15688,7 @@ def verify_perf_stream_render(page, url):
     if not all(path.is_file() for path in fixtures):
         print('SKIP: perf stream-render needs the pinned parser and sanitizer.', flush=True)
         return
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="replyHost"><article class="assistant-response" id="reply"></article></main>')
     for fixture in fixtures:
         page.add_script_tag(path=str(fixture))
@@ -15766,7 +15781,7 @@ def verify_perf_long_run_heap(page, url):
     if not all(path.is_file() for path in fixtures):
         print('SKIP: perf long-run heap needs the pinned parser and sanitizer.', flush=True)
         return
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="replyHost"><article class="assistant-response" id="reply"></article></main>')
     for fixture in fixtures:
         page.add_script_tag(path=str(fixture))
@@ -15841,7 +15856,7 @@ def verify_type_scale_computed_values(page, url):
     # the computed values at the rounded sites must be the NEW values.
     # Fails on the stashed baseline (9px nav padding, 25px auth h1,
     # 28px welcome h1, 13.5px suggestion card, 22px home hero).
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_viewport_size({'width': 1280, 'height': 800})
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <button class="tool-nav-item"><span>Nav</span></button>
@@ -15899,7 +15914,7 @@ def verify_hub_run_panel_model_picker(page, url):
     page.route('**/api/agents/*/run', route_run)
     try:
         def render():
-            page.goto(url)
+            goto_fixture(page, url)
             page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
                 <div id="toastContainer"></div>
                 <div id="hubTest" class="tool-tab-body"></div>''')
@@ -16240,7 +16255,7 @@ def verify_accessibility_tree_main_flows(page, url):
     # error toasts are assertive, and both fixed delete buttons carry
     # item-named labels. The physical screen-reader pass stays BLOCKED
     # (out of reach here) and is not claimed by this check.
-    page.goto(url)
+    goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer" role="status" aria-live="polite" aria-atomic="false"></div>
         <div class="messages" id="messages"></div><div id="agentRun"></div>

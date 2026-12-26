@@ -209,7 +209,7 @@ def test_run_buttons_disabled_when_off_and_canvas_unsaved():
     assert "deletedToast('Connection deleted'" in auto
     assert "isEdit && it.enabled" in auto  # new connection starts off
     wf = _read("features/workflows/workflows.js")
-    assert "triggerLabel(w.trigger)" in wf
+    assert "triggerLabel(w.trigger, w.timezone)" in wf
     assert "row.dataset.enabled !== '1'" in wf
     assert "Save the canvas first" in wf
     assert "data-stay-disabled" in wf
