@@ -29,9 +29,9 @@ def validate_chat_wav(encoded: str) -> None:
     try:
         clip = b64decode(encoded, validate=True)
     except ValueError:
-        raise HTTPException(422, "Upload a valid PCM WAV recording.") from None
+        raise HTTPException(422, "That recording could not be read. Record it again, then send.") from None
     if len(clip) > MAX_CHAT_WAV_BYTES:
-        raise HTTPException(413, "The WAV recording is over 2 MiB.")
+        raise HTTPException(413, "That recording is too large to send (over 2 MB). Record a shorter one, then send.")
     if len(clip) < 44 or clip[:4] != b"RIFF" or int.from_bytes(clip[4:8], "little") != len(clip) - 8:
         raise _invalid_wav()
     try:
@@ -67,7 +67,7 @@ class ChatAudioRequestRoute(APIRoute):
                     if count < 0:
                         raise HTTPException(400, "Invalid request length.")
                     if count > MAX_CHAT_AUDIO_REQUEST_BYTES:
-                        raise HTTPException(413, "The Chat request with audio is too large.")
+                        raise HTTPException(413, "That message with its recording is too large to send. Record a shorter one, or send the text on its own.")
 
                 receive = request.receive
                 received = 0
@@ -77,7 +77,7 @@ class ChatAudioRequestRoute(APIRoute):
                     message = await receive()
                     received += len(message.get("body", b""))
                     if received > MAX_CHAT_AUDIO_REQUEST_BYTES:
-                        raise HTTPException(413, "The Chat request with audio is too large.")
+                        raise HTTPException(413, "That message with its recording is too large to send. Record a shorter one, or send the text on its own.")
                     return message
 
                 request = Request(request.scope, bounded_receive)

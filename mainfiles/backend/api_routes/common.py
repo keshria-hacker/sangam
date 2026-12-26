@@ -525,19 +525,19 @@ async def validate_upload_file(  # noqa: PLR0912, PLR0913 — one consolidated
     1. filename sanitise (letters/marks/numbers of any script plus
        ``._-`` kept, anything else becomes ``_``); an empty/``.``
        name is 400 "Give the file a proper name first.".
-    2. extension allowlist → 415 ``Unsupported {kind} type: .{ext}.
+    2. extension allowlist → 415 ``That {kind} type is not supported here.
        {surface} accepts {accepted}.`` plus the optional ``hint``.
     3. strict Content-Length pre-check (D-STAB6-4, now on both
-       endpoints): malformed or negative → 400 "Content-Length header
-       is not a valid integer"; declared over the limit → 413
-       "File exceeds {max_mb} MB limit". Runs before any bytes are read.
+       endpoints): malformed or negative → 400 plain upload words;
+       declared over the limit → 413 plain too-large words with the
+       limit and next step. Runs before any bytes are read.
     4. read (capped at limit + 1) → over the limit is 413, same wording.
-    5. empty body → 400 "Empty file", only when ``reject_empty``
+    5. empty body → 400 plain empty-file words, only when ``reject_empty``
        (media only — an empty ``.txt`` is a valid empty document).
     6. optional ``content_check(contents, extension)`` → its returned
        detail is a 415 (media's image-header check lives here).
-    7. magic-byte check → 415 "File content does not match extension
-       .{ext}. Detected: {mime}"; skipped gracefully when libmagic is
+    7. magic-byte check → 415 plain mismatch words (the detected
+       MIME type is not shown); skipped gracefully when libmagic is
        unavailable. A ``text/*`` detection is accepted for any extension
        whose allowlist contains a ``text/*`` MIME: libmagic's verdicts
        for source-text files vary by content and version
@@ -568,8 +568,13 @@ async def validate_upload_file(  # noqa: PLR0912, PLR0913 — one consolidated
         accepted = ", ".join(f".{ext}" for ext in sorted(allowed_extensions))
         # FIX49-E: a file with no extension read "type: .." —
         # name the real problem in plain words.
-        detail = (f"Unsupported {kind} type: .{extension}. "
-                  f"{surface} accepts {accepted}." if extension
+        # RI-F: author the plain sentence here instead of relying
+        # on the error envelope's echo rewrite of "Unsupported
+        # {kind} type: .{ext} …", which dropped the hint below.
+        # The accepted-extension list stays internal detail (it
+        # runs to dozens of extensions; REF-11 pinned it unshown).
+        detail = (f"That {kind} type is not supported here. "
+                  "Choose a different file, then try again." if extension
                   else f"This {kind} has no extension, so "
                   f"Sangam cannot tell its type. {surface} "
                   f"accepts {accepted}. Rename it with one of "
@@ -589,18 +594,18 @@ async def validate_upload_file(  # noqa: PLR0912, PLR0913 — one consolidated
         try:
             declared = int(content_length)
         except ValueError:
-            raise HTTPException(status_code=400, detail="Content-Length header is not a valid integer") from None
+            raise HTTPException(status_code=400, detail="That upload could not be read. Choose the file again, then try again.") from None
         if declared < 0:
-            raise HTTPException(status_code=400, detail="Content-Length header is not a valid integer")
+            raise HTTPException(status_code=400, detail="That upload could not be read. Choose the file again, then try again.")
         if declared > max_bytes:
-            raise HTTPException(status_code=413, detail=f"File exceeds {max_mb} MB limit")
+            raise HTTPException(status_code=413, detail=f"That file is too large to upload (over {max_mb} MB). Send a smaller file, or split it into parts. Nothing was uploaded.")
 
     contents = await file.read(max_bytes + 1)
     if len(contents) > max_bytes:
-        raise HTTPException(status_code=413, detail=f"File exceeds {max_mb} MB limit")
+        raise HTTPException(status_code=413, detail=f"That file is too large to upload (over {max_mb} MB). Send a smaller file, or split it into parts. Nothing was uploaded.")
 
     if reject_empty and not contents:
-        raise HTTPException(status_code=400, detail="Empty file")
+        raise HTTPException(status_code=400, detail="That file is empty, so there is nothing to upload. Choose a different file.")
 
     if content_check is not None:
         detail = content_check(contents, extension)
@@ -617,7 +622,7 @@ async def validate_upload_file(  # noqa: PLR0912, PLR0913 — one consolidated
         try:
             detected = (magic.from_buffer(contents) or "").split(";")[0].strip() or None
         except Exception as exc:
-            raise HTTPException(status_code=400, detail="Could not determine file type") from exc
+            raise HTTPException(status_code=400, detail="Sangam could not tell what kind of file that is. Choose the file again, or save it again first.") from exc
         allowed = allowed_mimes.get(extension, [])
         if detected is not None and allowed and detected not in allowed:
             text_ok = detected.startswith("text/") and any(
@@ -625,7 +630,7 @@ async def validate_upload_file(  # noqa: PLR0912, PLR0913 — one consolidated
             if not text_ok:
                 raise HTTPException(
                     status_code=415,
-                    detail=f"File content does not match extension .{extension}. Detected: {detected}",
+                    detail=f"That file does not look like a .{extension} file inside, so Sangam will not open it as one. Check the file, or rename it to its real type, then try again.",
                 )
 
     return filename, extension, contents, detected
