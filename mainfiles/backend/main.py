@@ -321,6 +321,18 @@ def _warm_first_chat_paths(delay_seconds: float = 1.0) -> None:
         from .tools import executor as _tool_executor  # noqa: F401
     except Exception as exc:  # noqa: BLE001
         logger.debug(f"Tool warm-up skipped: {exc}")
+    try:
+        # RI-F speed: the mirrored secret-pattern lists compile
+        # lazily (cold first-open no longer pays ~900 regex
+        # compiles); compile them here so the first reply, error
+        # or log scrub does not pay inline either.
+        from .contracts import warm_secret_patterns as _warm_contracts
+        from .response_events import warm_secret_patterns as _warm_events
+
+        _warm_contracts()
+        _warm_events()
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"Secret-pattern warm-up skipped: {exc}")
     logger.debug("First-chat paths warmed")
 
 

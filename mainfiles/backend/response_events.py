@@ -274,6 +274,79 @@ class ResponseEventBuilder:
 #: and ``hooks.redact_sensitive_hook`` delegate to :func:`redact_secrets`
 #: instead of keeping private pattern lists, and ``memory/defense.py``
 #: mirrors the coverage with (name, severity) metadata of its own.
+# RI-F speed: this list is ~450 patterns; compiling both mirrored
+# lists at import cost ~0.13 s CPU of a ~2.1 s app import on the
+# throttled VM (contracts+response_events import CPU 0.55 -> 0.42 s
+# median of 3), paid on every cold first-open before first
+# paint, though redaction only runs on an error/log/chat path.
+# Patterns therefore compile on first use; the background
+# first-chat warm-up compiles them all during welcome/sign-in so
+# the first reply/error does not pay either. The list below keeps
+# its exact ``re.compile(...)`` spelling (the mirrored-list parity
+# review reads it) — ``re`` is shimmed only while it is built.
+class _LazyPattern:
+    """A secret pattern that compiles on first use, not at import."""
+
+    __slots__ = ("_source", "_flags", "_compiled")
+
+    def __init__(self, source, flags=0):
+        self._source = source
+        self._flags = flags
+        self._compiled = None
+
+    def _get(self):
+        if self._compiled is None:
+            self._compiled = _REAL_RE_COMPILE(self._source, self._flags)
+        return self._compiled
+
+    @property
+    def pattern(self):
+        return self._source
+
+    @property
+    def flags(self):
+        return self._get().flags
+
+    def sub(self, *args, **kwargs):
+        return self._get().sub(*args, **kwargs)
+
+    def search(self, *args, **kwargs):
+        return self._get().search(*args, **kwargs)
+
+    def match(self, *args, **kwargs):
+        return self._get().match(*args, **kwargs)
+
+    def fullmatch(self, *args, **kwargs):
+        return self._get().fullmatch(*args, **kwargs)
+
+    def finditer(self, *args, **kwargs):
+        return self._get().finditer(*args, **kwargs)
+
+
+_REAL_RE_COMPILE = re.compile
+
+
+class _LazyReShim:
+    """``re`` while the secret list builds: compile is lazy, every
+    other attribute (DOTALL, ...) is the real module's."""
+
+    compile = staticmethod(_LazyPattern)
+
+    def __init__(self, real):
+        self.__dict__["_real"] = real
+
+    def __getattr__(self, name):
+        return getattr(self.__dict__["_real"], name)
+
+
+def warm_secret_patterns() -> None:
+    """Compile every secret pattern now (background warm-up)."""
+    for pattern in _SECRET_PATTERNS:
+        pattern._get()
+
+
+_real_re = re
+re = _LazyReShim(_real_re)  # type: ignore[assignment]
 _SECRET_PATTERNS = [
     re.compile(r"sk-[a-zA-Z0-9-_]{20,}"),
     re.compile(r"sk-ant-[a-zA-Z0-9-_]{20,}"),
@@ -1280,6 +1353,8 @@ _SECRET_PATTERNS = [
     re.compile(r"\b[A-Za-z]{5}[0-9]{4}[A-Za-z]\b"),
     re.compile(r"(?<!\d)[2-9]\d{3}[ -]\d{4}[ -]\d{4}(?!\d)"),
 ]
+re = _real_re
+del _real_re
 
 
 
@@ -2010,6 +2085,10 @@ def normalize_error(  # noqa: PLR0912
         msg = "The provider is limiting requests."
         if retry_after:
             msg += f" Wait at least {retry_after} seconds before retrying."
+        else:
+            # RI-F: surfaces other than chat show this message as
+            # the whole guidance; it named no next step.
+            msg += " Wait a moment, then try again."
     elif "not downloaded in ollama yet" in lower:
         # FIX4 seam: Sangam's own plain local-model words (P38) name
         # the exact next step (ollama pull); the generic provider

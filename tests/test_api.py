@@ -264,7 +264,7 @@ class FileUploadTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HTTPException) as cm:
             await upload_file(mock_request, mock_file, self.session)
         self.assertEqual(cm.exception.status_code, 415)
-        self.assertIn("Unsupported file type", cm.exception.detail)
+        self.assertIn("That file type is not supported here", cm.exception.detail)
 
 
 class ChatStreamTests(unittest.IsolatedAsyncioTestCase):

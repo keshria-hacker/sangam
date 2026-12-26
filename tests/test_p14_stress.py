@@ -104,7 +104,7 @@ def test_ordinary_route_declared_oversize_rejected_before_handler():
     payload = json.loads(body)
     assert payload["error"]["code"] == "payload_too_large"
     assert "too large" in payload["detail"].lower()
-    assert "MiB" in payload["detail"]
+    assert "MB" in payload["detail"]
 
 
 def test_ordinary_route_chunked_oversize_rejected_while_streaming():

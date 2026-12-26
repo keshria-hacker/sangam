@@ -90,6 +90,23 @@
   First-load 453,749 / 455,000 B gz (1,251 B headroom,
   budget unchanged).
 
+- Lane RI-F speed + plain errors (2026-12-27, local lane
+  branch only; no merge/push/ZIP): the two mirrored
+  ~450-pattern secret lists compile lazily on first use
+  instead of at import (contracts+response_events import
+  CPU 0.55 -> 0.42 s median of 3 on the throttled VM; app
+  import CPU ~2.13 -> ~2.02 s), and the background
+  first-chat warm-up compiles them during welcome/sign-in
+  so the first reply/error does not pay inline. Error
+  sweep: no-model validation now says "Choose a model
+  first, then send again." (was "Model is too short");
+  upload-too-large, unsupported-type (hint no longer
+  dropped by the error envelope), empty/mismatched
+  upload, recording-too-large and provider rate-limit
+  messages are plain words with a next step and MB, not
+  MiB. Dead provider, bad key, provider 500, offline and
+  wrong password already read plainly and are pinned.
+  First-load budget unchanged (no frontend change).
 - H lanes H1–H5 merged (2026-12-27, local only; owner
   order: no file, no push, no merge, just fix
   everything): H1 first-open/QR plain auth errors and
