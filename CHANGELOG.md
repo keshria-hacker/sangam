@@ -46,7 +46,40 @@
   Tests: new `test_rk_b_beginner_provider` (22) + REF-3 +
   RJ-B 42 passed isolated; probe/auto-assign neighbours
   11 passed isolated.
-
+- Round K lane C voice + research citations + documents
+  (2026-12-27, local lane branch `roundk-c` only; no
+  merge/push/ZIP): an early mic tap, before voice setup
+  knew whether a local speech engine exists, fell into
+  the recording lane and failed although browser voice
+  typing was ready — it now waits briefly ("Checking
+  voice setup…") and falls back to browser voice typing,
+  never a recording posted to an engine that may not
+  exist. Browser-lane Hinglish landed as heard while the
+  mic promised a clean English prompt; the title now
+  promises editable words, never auto-sent, and Hinglish
+  or Devanagari words get a plain "Words shown as heard"
+  note pointing at the local engine that translates.
+  Research sources now carry their [S#] label, citation
+  markers in the report and per-question findings link
+  only to real sources with safe web URLs (an invented
+  [S99] stays plain text; javascript:/credential/relative
+  URLs were already plain), and a failed run no longer
+  says "a deeper run may help" when search itself was
+  blocked. Document export to Excel/ODS/CSV kept only
+  the first table — heading, prose, bullets and later
+  tables vanished silently — and prose with one comma
+  was parsed as CSV (literal "# Title"); every block now
+  exports in order and plain CSV text still grids.
+  Verified in real Chromium desktop + 390px: dictation
+  editable/not auto-sent, error toasts plain, all 11
+  document formats download and open with content.
+  First-load 454,944 → 454,910 B gz (headroom 56 → 90 B,
+  budget 455,000 unchanged). Tests: new
+  `test_rk_c_voice_research_documents` (7 passed
+  isolated); voice/research suites 159 passed isolated;
+  combined export/sheet run reached 64%+ with no
+  failures before the 540 s runner timeout under lane
+  contention (not a green run, recorded plainly).
 - Round J lane A restore/import quarantine residual
   (2026-12-27, local lane branch `rj-a` only; no
   merge/push/ZIP): a restored/copied database revived
