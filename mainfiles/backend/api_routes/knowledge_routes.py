@@ -93,7 +93,9 @@ from .common import (
     account_allows_web_search,
     chat_text_matches,
     file_text_matches,
+    match_snippet,
     router,
+    search_terms,
     visible_chat_scope,
 )
 from ..run_guardrails import clean_client_idempotency_key
@@ -1545,11 +1547,18 @@ async def search_knowledge(
                 r for r in await _visible_memories(db, user.id, 200)
                 if r.id not in seen_mem_ids
                 and fuzzy_matches(r.content[:200], q)][:limit - len(records)]
-        memories = [
-            {"type": "memory", "id": record.id, "label": record.content[:120],
-             "score": score(record.content[:120])}
-            for record in records
-        ]
+        memories = []
+        for record in records:
+            label = record.content[:120]
+            snippet = match_snippet(record.content, search_terms(q))
+            # G2: matched window, so a match past the label's 120
+            # chars still explains itself — but never repeat text
+            # the label already shows.
+            if snippet and snippet.strip("…") in label:
+                snippet = None
+            memories.append(
+                {"type": "memory", "id": record.id, "label": label,
+                 "score": score(label), "snippet": snippet})
     if "document" in selected:
         # P15-PERF: id+filename only. The old shape loaded every
         # result's (and fuzzy pool's 500) extracted_text just to read
@@ -1663,8 +1672,44 @@ async def search_knowledge(
         keep = linked_ids(graph, linked_to)
         results = [r for r in results if str(r["id"]) in keep]
     results.sort(key=lambda item: item["score"], reverse=True)
+    page = results[:limit]
+    # G2: document/chat results that matched only body text showed a
+    # bare filename/title. Enrich just the returned page (≤limit)
+    # with the matched window; title/filename matches stay clean.
+    terms = search_terms(q)
+    doc_ids = [r["id"] for r in page if r["type"] == "document"]
+    if doc_ids:
+        texts = dict((await db.execute(
+            select(UserFile.id, UserFile.extracted_text).where(
+                UserFile.id.in_(doc_ids),
+                UserFile.extracted_text.is_not(None))
+        )).all())
+        for item in page:
+            if item["type"] == "document":
+                item["snippet"] = match_snippet(texts.get(item["id"]), terms)
+    chat_ids = [r["id"] for r in page if r["type"] == "chat"]
+    if chat_ids:
+        from ..models import Message
+        from sqlalchemy import or_ as _or
+
+        matched = (await db.execute(
+            select(Message.chat_id, Message.content).where(
+                Message.chat_id.in_(chat_ids),
+                _or(*(Message.content.icontains(t, autoescape=True)
+                      for t in terms)),
+            ).order_by(Message.chat_id, Message.created_at, Message.id)
+        )).all()
+        by_chat: dict[str, str] = {}
+        for chat_id, content in matched:
+            if chat_id not in by_chat:
+                snippet = match_snippet(content, terms)
+                if snippet:
+                    by_chat[chat_id] = snippet
+        for item in page:
+            if item["type"] == "chat":
+                item["snippet"] = by_chat.get(item["id"])
     return JSONResponse(
-        {"query": q, "results": results[:limit], "fuzzy": fuzzy,
+        {"query": q, "results": page, "fuzzy": fuzzy,
          "filters": {"note_type": note_type or None, "tag": tag or None,
                      "linked_to": linked_to or None}},
         headers={"Cache-Control": "no-store"})

@@ -352,6 +352,10 @@ class ChatOut(BaseModel):
     title: str
     model: str
     summary: str | None = None
+    # G2: when a search matched message text, the matched window —
+    # the sidebar shows it so the result explains itself. None for
+    # plain lists and title-only matches.
+    match_snippet: str | None = None
     archived_at: datetime | None = None
     group_name: str | None = None
     project_id: str | None = None

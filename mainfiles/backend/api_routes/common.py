@@ -213,6 +213,54 @@ def _case_variants(term: str) -> list[str]:
          term.title(), term.casefold()]))
 
 
+def search_terms(term: str) -> list[str]:
+    """The words a search actually matched on (chat-search rules).
+
+    A quoted search is one exact phrase; otherwise every word must
+    match somewhere (FIX8-CHAT). Snippets centre on these terms, so
+    the explanation shown for a result is the match that found it.
+    """
+    stripped = (term or "").strip()
+    if len(stripped) >= 2 and stripped[0] == stripped[-1] == '"' \
+            and stripped[1:-1].strip():
+        return [stripped[1:-1]]
+    return [w for w in stripped.split() if w][:32] or (
+        [stripped] if stripped else [])
+
+
+def match_snippet(text_value: str | None, terms: list[str],
+                  width: int = 140) -> str | None:
+    """One-line window of *text_value* around the first matched term.
+
+    G2: search results that matched only in body text showed just a
+    title/filename, so the person could not tell why the result was
+    there. Returns None when no term occurs in the text (a
+    title/filename-only match needs no explanation). Whitespace is
+    collapsed; ellipses mark a window cut from a longer text.
+    """
+    if not text_value or not terms:
+        return None
+    flat = re.sub(r"\s+", " ", str(text_value)).strip()
+    lowered = flat.casefold()
+    best: tuple[int, int] | None = None
+    for term in terms:
+        at = lowered.find(term.casefold())
+        if at >= 0 and (best is None or at < best[0]):
+            best = (at, len(term))
+    if best is None:
+        return None
+    at, span = best
+    start = max(0, at - max(0, (width - span) // 2))
+    end = min(len(flat), start + width)
+    start = max(0, end - width)
+    window = flat[start:end].strip()
+    if start > 0:
+        window = "…" + window
+    if end < len(flat):
+        window += "…"
+    return window or None
+
+
 def chat_text_matches(term: str):
     """Title-or-message substring match (the chat search predicate).
 

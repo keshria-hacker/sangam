@@ -20,6 +20,21 @@
   reload. First-load 454,864 / 455,000 B gz on this lane
   (exact pins re-measured at seam). Windows mic/provider
   proof remains the owner's laptop/phone — not claimed.
+- Lane G2 search + library/knowledge (2026-12-26, local lane
+  `lane/g2-search-library` off `dde940aec`; no merge/push/ZIP):
+  body-text search matches now show the matched snippet (sidebar
+  chats, Files, Knowledge search, global search) instead of a
+  bare title/filename; sidebar search shows one clear ×, not two;
+  Knowledge search keyboard (arrows into results, Escape clears)
+  and grammar ("1 result", "Memories") fixed; Library skills
+  search uses the shared empty-state wording and hides unfiltered
+  sections while searching; deleting an uploaded file is journaled
+  with Undo (toast + undo list; over-cap files stay permanent and
+  say so), stale upload status cleared, Knowledge header counts
+  refresh after upload/delete/undo. Proof: real Chromium desktop
+  1280 + phone 390 journeys, `tests/test_lane_g2_search_library.py`
+  11 passed isolated; first-load 454,955 / 455,000 B gz (exact pins
+  re-measured at seam, budget unchanged).
 - Fix-everything lanes A–F merged (2026-12-26, local only;
   no push, no merge to main, no ZIP): lanes A
   `lane/chat-welcome` `283d318ba`, B `lane/shell`

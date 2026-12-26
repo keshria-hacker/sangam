@@ -55,7 +55,9 @@ from .common import (
     content_disposition,
     get_user_preference,
     json_body,
+    match_snippet,
     router,
+    search_terms,
     visible_chat_scope,
 )
 from backend.file_preview import read_file_preview  # P33-PERF: light helper, files routes are lazy
@@ -520,12 +522,33 @@ async def list_chats(  # noqa: PLR0913, PLR0917 — FastAPI route: request + fil
     # Same conditional pattern as the polls: unchanged -> 304/0 B,
     # cursor header rides both answers. Direct callers (request
     # None in tests) keep the plain list.
+    # G2: a search that matched only message text returned a bare
+    # title — the person could not tell why the chat was listed.
+    # One extra query over the page's chats (search only) fetches
+    # the first matching message per chat for a matched snippet.
+    snippets: dict[str, str] = {}
+    if q.strip() and rows[:limit]:
+        terms = search_terms(q)
+        page_ids = [row[0] for row in rows[:limit]]
+        matched = (await db.execute(
+            select(Message.chat_id, Message.content).where(
+                Message.chat_id.in_(page_ids),
+                or_(*(Message.content.icontains(t, autoescape=True)
+                      for t in terms)),
+            ).order_by(Message.chat_id, Message.created_at, Message.id)
+        )).all()
+        for chat_id, content in matched:
+            if chat_id not in snippets:
+                snippet = match_snippet(content, terms)
+                if snippet:
+                    snippets[chat_id] = snippet
     items = [
         ChatOut(
             id=row[0],
             title=row[1] or "Untitled chat",
             model=row[2] or "",
             summary=row[3],
+            match_snippet=snippets.get(row[0]),
             archived_at=_legacy_datetime(row[4]) if row[4] else None,
             group_name=row[5],
             project_id=row[6],

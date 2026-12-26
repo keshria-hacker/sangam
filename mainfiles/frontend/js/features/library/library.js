@@ -22,6 +22,7 @@ import { showConfirmDialog } from '../../shared/confirm.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { fillPromptVariables, renderPromptVariables } from '../../shared/prompt_variables.js';
 import { rememberedCount, rememberCount, skeletonCards } from '../../shared/surface.js';
+import { searchNoResults } from '../../shared/search.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking clears it.
@@ -467,7 +468,19 @@ function renderSkills(wrap, state) {
     const cards = [...wrap.querySelectorAll('#libSkillList [data-skill-search]')];
     for (const card of cards) card.hidden = !card.dataset.skillSearch.includes(term);
     const count = cards.filter((card) => !card.hidden).length;
-    status.textContent = term ? `${count} matching skills` : '';
+    // G2: "0 matching skills" above a page still full of unfiltered
+    // sections read as broken search. One empty-state wording, right
+    // grammar, and the unfiltered sections below step aside while
+    // searching (they return when the search clears).
+    status.textContent = !term ? ''
+      : count ? `${count} matching skill${count === 1 ? '' : 's'}`
+      : searchNoResults(search.value.trim());
+    for (const section of wrap.querySelectorAll(
+        '#libNewSkill, #libSkillProposals, #libSkillsV2')) {
+      section.hidden = Boolean(term);
+    }
+    const drafts = wrap.querySelector('#libDrafts')?.closest('.lib-section');
+    if (drafts) drafts.hidden = Boolean(term);
     // P15-UI8: filtered-out cards leave the roving group.
     syncRovingTabStops(wrap, '[data-skill-action]');
   });
