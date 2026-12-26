@@ -81,6 +81,38 @@
   names, no page errors). First-load unchanged 453,382 /
   455,000 B gz. Windows/phone/owner retest remain the real
   proof; not perfect, gate not passed.
+- Round M lane C projects/notebooks/automation (2026-12-27,
+  local lane branch `roundm-c` only; no merge/push/ZIP): deep
+  customer journeys in real Chromium desktop + 390px (project
+  create/chat/file/task/search, notebook note/source/find,
+  automation create/edit/run-now/delete-Undo, workflow
+  template canvas + AI draft) reproduced genuine defects.
+  Adding a notebook source meant typing an internal
+  note/file/chat id (a note's title was refused) and the
+  source list showed that raw id; sources are now picked by
+  name, the list API carries a human label (deleted targets
+  say so plainly), and the screen speaks plainly (Find in
+  this notebook, ready-made transforms, no context-mode/
+  retrieval/seed jargon). Project task statuses showed raw
+  values (in_progress); badge and picker now use the plain
+  labels the Agents Tasks view already had, stored values
+  unchanged. Canvas said Node/Edge/subgraph/pinned; it now
+  says Step/Wire/reusable group/saved sample. Safety floors
+  verified in the journey, unchanged: new automation and
+  template workflow start off, Run now unavailable while off
+  with the plain reason, scheduled runs off by default,
+  AI draft failure created nothing, delete Undo restored
+  the automation turned off. Proof: new
+  `tests/test_rm_c_projects_notebooks_automation.py` plus
+  affected notebook/project/automation/workflow suites
+  78 passed + 1 stale validation pin updated and re-run
+  green (10 passed with the new file); Chromium journey
+  15/15 desktop + 390px, picker adds the note by name and
+  the source row shows its title, no overflow/page errors.
+  First-load unchanged 453,382/455,000 B gz (lazy modules
+  only). Windows/phone/owner retest remain the real proof;
+  not perfect, no zero-defect claim.
+
 - Round L lane A chat journeys (2026-12-27, local lane
   branch `roundl-a` only; no merge/push/ZIP): deep chat
   journeys in real Chromium desktop + 390px (long reply,
