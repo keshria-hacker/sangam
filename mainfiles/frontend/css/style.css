@@ -7228,10 +7228,10 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
 }
 /* 2. <=380px: model name gets space (gaps close, pill may narrow to
    54px). RK-E measured 341-380px in Chromium: the full 44px coarse
-   targets fit one row there (360px: Send ends 345px), so the old
-   44->40px step now applies only at <=340px, where 44px would clip
-   Send. Accessibility mode ("larger touch areas") keeps 44px even
-   there and wraps the row instead of shrinking the targets. */
+   targets fit one row there (360px: Send ends 345px). RL-E: at
+   <=340px the row now wraps at 44px for everyone (the wrap RK-E
+   gave accessibility mode) instead of shrinking targets to 40px —
+   a 320px phone's Send/Mic/Attach are no easier to hit small. */
 @media (max-width:380px){
   .composer-controls:has(>[data-format-toggle]){gap:0;min-height:44px;}
   .composer-controls:has(>[data-format-toggle]) .model-selector{
@@ -7240,23 +7240,16 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
     gap:var(--space-1);padding-left:var(--space-2);padding-right:var(--space-2);}
 }
 @media (max-width:340px){
+  .composer-controls:has(>[data-format-toggle]){flex-wrap:wrap;}
   .composer-controls:has(>[data-format-toggle]) :is(.icon-btn,.send-btn){
-    width:40px;min-width:40px;height:40px;min-height:40px;}
-  body .composer-controls:has(>[data-format-toggle])>[data-format-toggle].pill-control{
-    min-width:40px;min-height:40px;}
-  .composer-controls:has(>[data-format-toggle]) .composer-more-btn{
-    min-height:40px;padding-left:var(--space-2);padding-right:var(--space-2);}
-  body[data-pref-accessibility-mode="true"] .composer-controls:has(>[data-format-toggle]){
-    flex-wrap:wrap;}
-  body[data-pref-accessibility-mode="true"] .composer-controls:has(>[data-format-toggle]) :is(.icon-btn,.send-btn){
     width:44px;min-width:44px;height:44px;min-height:44px;}
-  body[data-pref-accessibility-mode="true"] .composer-controls:has(>[data-format-toggle])>[data-format-toggle].pill-control{
+  body .composer-controls:has(>[data-format-toggle])>[data-format-toggle].pill-control{
     min-width:44px;min-height:44px;}
-  body[data-pref-accessibility-mode="true"] .composer-controls:has(>[data-format-toggle]) .composer-more-btn{
-    min-width:44px;min-height:44px;}
-  body[data-pref-accessibility-mode="true"] .composer-controls #micBtn,
-  body[data-pref-accessibility-mode="true"] .composer-controls .send-btn{
-    margin-inline-start:auto;}
+  .composer-controls:has(>[data-format-toggle]) .composer-more-btn{
+    min-width:44px;min-height:44px;
+    padding-left:var(--space-2);padding-right:var(--space-2);}
+  .composer-controls #micBtn,
+  .composer-controls .send-btn{margin-inline-start:auto;}
 }
 /* 3. Phone More menu keeps icon lane/chevrons; checkbox row aligned. */
 @media (max-width:640px){
@@ -7452,7 +7445,7 @@ h6{font-size:var(--text-meta);font-weight:600;line-height:1.4;}
   .composer-controls:has(>[data-format-toggle]) .model-selector{
     flex-basis:54px;min-width:54px;}
   .composer-controls:has(>[data-format-toggle]) .composer-more-btn{
-    min-width:40px;padding-inline:var(--space-1);}
+    min-width:44px;padding-inline:var(--space-1);}
 }
 
 /* P51B9-C: probe_p51b9_c_ui. */

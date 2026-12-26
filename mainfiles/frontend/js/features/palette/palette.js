@@ -23,6 +23,9 @@ import {
 import {
   dedupeContentSearchActions, rankContentSearchActions,
 } from '../../shared/search_rank.js';
+import {
+  popOverlayHistory, pushOverlayHistory,
+} from '../../shared/focus_trap.js';
 
 let flags = {};
 let paletteEl = null;
@@ -636,6 +639,7 @@ export async function openPalette({ searchContent = false, focusOnClose = docume
   paletteEl.querySelector('[data-palette-mode="content"]').setAttribute('aria-pressed', String(contentSearch));
   paletteEl.querySelector('[data-palette-mode="commands"]').setAttribute('aria-pressed', String(!contentSearch));
   paletteEl.classList.remove('hidden');
+  if (!wasOpen) pushOverlayHistory(closePalette); // RL-E: Back closes
   selectedIndex = 0;
   const input = paletteEl.querySelector('#paletteInput');
   // P51B112-C: switching mode (buttons / Ctrl+Shift+F while open)
@@ -653,6 +657,7 @@ export async function openPalette({ searchContent = false, focusOnClose = docume
 }
 
 export function closePalette(restoreFocus = true) {
+  popOverlayHistory(closePalette);
   openRequest++;
   contentRequest?.abort();
   clearTimeout(contentDelay);

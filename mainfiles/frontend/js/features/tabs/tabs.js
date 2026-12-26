@@ -28,6 +28,9 @@ import { resolveFeature, getFeatureRenderer, featuresByGroup, GROUP_LABELS, pref
 // observer is still installed before the first mutation paints.
 import { t as tr } from '../../shared/i18n.js';
 import { escapeHtml } from '../../shared/utils.js';
+import {
+  overlayHistoryBack, popOverlayHistory, pushOverlayHistory,
+} from '../../shared/focus_trap.js';
 
 /**
  * Destination pages (rail navigation + whole-page tabs). Chat is the pinned
@@ -338,10 +341,12 @@ export function registerTabRenderer(tool, fn) {
 
 function $(sel) { return document.querySelector(sel); }
 
+const closePickerForBack = () => closeTabPicker(true);
 function closeTabPicker(restoreFocus = false) {
   const picker = $('#tabPicker');
   const addButton = $('#tabAdd');
   if (!picker) return;
+  popOverlayHistory(closePickerForBack);
   picker.remove();
   addButton?.setAttribute('aria-expanded', 'false');
   addButton?.removeAttribute('aria-controls');
@@ -501,6 +506,7 @@ async function openTabPicker(fromEnd = false) {
     </div>`;
 
   document.body.appendChild(picker);
+  pushOverlayHistory(closePickerForBack); // RL-E: Back closes it
   const buttonRect = addButton.getBoundingClientRect();
   picker.style.maxHeight = `${Math.max(0, Math.min(innerHeight * 0.7, innerHeight - buttonRect.bottom - 12))}px`;
   picker.style.top = `${buttonRect.bottom + 6}px`;
@@ -1660,7 +1666,17 @@ export function switchTab(tabId) {
   }));
   saveWorkspaceSession();
   // G5: Back returns to the previous tab, not out of Sangam.
-  if (changed && !historyNav) history.pushState({ sangamTab: tabId }, '');
+  // RL-E: choosing a destination from an overlay (picker/profile)
+  // replaces that overlay's history entry instead of stacking a
+  // tab entry on it, so Back from the new tab lands on the tab
+  // before the overlay — not on a dead overlay entry.
+  if (changed && !historyNav) {
+    if (history.state?.sangamOverlay) {
+      history.replaceState({ sangamTab: tabId }, '');
+    } else {
+      history.pushState({ sangamTab: tabId }, '');
+    }
+  }
 }
 
 export function getActiveTabId() {
@@ -1742,7 +1758,12 @@ export function initTabs() {
   // G5: seed root history entry.
   history.replaceState({ sangamTab: activeTabId }, '');
   addEventListener('popstate', (event) => {
-    // RI-E: Back closes an open picker/drawer first; it must not
+    // RL-E: Back closes the top registered overlay (drawer, picker,
+    // model/More/profile/notifications/palette) or was our own
+    // manual-close consumption — either way it is not a tab switch.
+    if (overlayHistoryBack()) return;
+    // RI-E fallback for an unregistered picker/drawer: Back closes
+    // it first; it must not
     // switch the tab underneath (or leave Sangam) while they cover it.
     if ($('#tabPicker')
         || document.querySelector('.sidebar.mobile-open')) {

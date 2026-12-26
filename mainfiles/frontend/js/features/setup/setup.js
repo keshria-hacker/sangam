@@ -51,6 +51,8 @@ import { escapeHtml } from '../../shared/utils.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 import { WELCOME_LANGUAGES, applyWelcomeLang, storedWelcomeLang,
          firstPromptFor, greetingFor } from '../auth/welcome.js';
+import { getModels, getProviders } from '../../core/state.js';
+import { getModelCatalogState } from '../models/models.js';
 
 
 // P29-UI22: validation marks and focuses the blamed field, clearing
@@ -95,7 +97,34 @@ function keyLinkFor(providerId, label) {
  * checking /providers alone would keep the wizard pinned over a
  * working chat. Either signal means a working answer is possible.
  */
+function readyFromState() {
+  return getProviders().some(
+    (p) => p.state === 'online' || p.state === 'local')
+    || getModels().length > 0;
+}
 async function providerReady() {
+  // RL-E speed: boot already probes /providers + /models for the
+  // composer; setup re-probed both on every recheck trigger
+  // (catalogue state, model change, tab change — measured 4x each
+  // on first open, each probe hundreds of ms on a weak laptop).
+  // Trust that answer while it is loading or settled-ready; only a
+  // settled-empty catalogue earns one fresh probe (an Ollama that
+  // started outside Sangam since boot).
+  if (readyFromState()) return true;
+  if (getModelCatalogState() === 'loading') {
+    await new Promise((resolve) => {
+      const done = () => {
+        if (getModelCatalogState() !== 'loading') {
+          window.removeEventListener('sangam:model-catalog-state', done);
+          resolve();
+        }
+      };
+      window.addEventListener('sangam:model-catalog-state', done);
+      setTimeout(resolve, 10000); // never pin the panel on a stuck probe
+    });
+    if (readyFromState()) return true;
+    if (getModelCatalogState() !== 'loading') return false;
+  }
   // RJ-B: both probes together — in series they kept the first-run
   // panel waiting behind two round trips before it could appear.
   const [providers, catalog] = await Promise.all([
@@ -181,14 +210,22 @@ function skipSetup() {
  * If the wizard is absent, not dismissed, and no provider is ready,
  * it is shown — the same as the first run.
  */
-export async function recheckFirstRunSetup() {
-  try {
-    if (localStorage.getItem(DONE_KEY) || localStorage.getItem(DISMISSED_KEY)) return;
-  } catch { return; }
-  if (await providerReady()) { markDone(); return; }
-  if (!document.getElementById('firstRunSetup') && !document.getElementById('setupBanner')) {
-    await maybeShowFirstRunSetup();
-  }
+let _rechecking = null;
+export function recheckFirstRunSetup() {
+  // RL-E: catalogue-state + model-changed + tab-changed can fire
+  // together; one recheck at a time, not one probe pair per trigger.
+  _rechecking ??= (async () => {
+    try {
+      if (localStorage.getItem(DONE_KEY)
+          || localStorage.getItem(DISMISSED_KEY)) return;
+    } catch { return; }
+    if (await providerReady()) { markDone(); return; }
+    if (!document.getElementById('firstRunSetup')
+        && !document.getElementById('setupBanner')) {
+      await maybeShowFirstRunSetup();
+    }
+  })().finally(() => { _rechecking = null; });
+  return _rechecking;
 }
 
 let recheckWired = false;

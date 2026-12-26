@@ -6,7 +6,6 @@
 import { initAppState, getModels, getChats, getActiveChatId, getAttachedFiles, getChatHistoryLoad, getMessages, getIsGenerating, getLastUserText } from './core/state.js';
 import { initElements as initChatElements, initChatEvents, handleSend, regenerate, stopGeneration, autoResizeTextarea, scrollToBottom, focusMessage, openConversation as openDefaultChatConversation, startNewChat as chatStartNewChat } from './features/chat/chat.js';
 import { initElements as initModelsElements, loadProvidersAndModels, renderModelList, renderProviderFilters, renderConnPulse, selectModel, openModelDropdown, closeModelDropdown, initModelSelector } from './features/models/models.js';
-import { openSettings } from './features/settings/open.js';
 import { applyAppearance, initAppearance } from './features/settings/appearance.js';
 import { initElements as initAuthElements, initializeAuth, setStartApplicationCallback, initAuth } from './features/auth/auth.js';
 import { initTabs, openToolTab, showTool, showToolSub, registerTabRenderer, takeRememberedChatId, getChatWorkspaceActions, getActiveTabId, openChatWorkspace } from './features/tabs/tabs.js';
@@ -224,7 +223,8 @@ function initGlobalListeners() {
     // Open settings
     if (action === 'open-settings') {
       e.preventDefault();
-      openSettings();
+      // RL-E speed: settings/open.js lazy-loads on use, not first load.
+      import('./features/settings/open.js').then((m) => m.openSettings());
     }
     // Open model selector
     if (action === 'switch-model') {
@@ -414,8 +414,9 @@ function setupGlobalNamespace() {
     selectModel,
     openModelDropdown,
     closeModelDropdown,
-    // Settings
-    openSettings,
+    // Settings (lazy: RL-E first-load reclaim)
+    openSettings: () => import('./features/settings/open.js')
+      .then((m) => m.openSettings()),
     applySettings: applyAppearance,
     // Sidebar
     openMobileSidebar,
