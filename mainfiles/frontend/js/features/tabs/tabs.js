@@ -1414,10 +1414,14 @@ async function mountTab(tab) {
       if (surfaceReady) await surfaceReady;
       if (!container.isConnected) return;
       if (typeof render !== 'function') throw new Error('This workspace is temporarily unavailable.');
-      loading.remove();
       const options = tab.attachment
         || (tab.artifactId ? { artifactId: tab.artifactId, revisionId: tab.revisionId } : undefined);
+      // Keep the loading label until the render settles: renderers
+      // lazy-import first, and removing it before that await left a
+      // blank tab (measured Settings). Child-replacing renderers
+      // disconnect it themselves; remove() is then a no-op.
       const dispose = await render(container, options);
+      loading.remove();
       if (typeof dispose === 'function') {
         if (container.isConnected) tab.dispose = dispose;
         else dispose();

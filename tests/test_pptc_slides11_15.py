@@ -37,7 +37,7 @@ def test_many_tabs_shrink_no_scrollbar():
     # no horizontal or vertical scrollbar on the strip.
     assert "min-width:96px; max-width:200px" in CSS
     assert ".td-tight .tab{min-width:40px}" in CSS
-    assert ".td-tight .tab-active{min-width:88px}" in CSS
+    assert ".td-tight .tab-active{min-width:124px}" in CSS  # lane-shell: 88px read "Se…" at 390px
     assert ":is(.td-tight,.td-compact) .tab>i{display:none}" in CSS
     assert "overflow-x:auto; overflow-y:hidden; scrollbar-width:none" in CSS
     assert ".tab-list::-webkit-scrollbar{display:none}" in CSS
@@ -68,7 +68,7 @@ def test_composer_calm_no_black_tooltip():
 def test_delete_account_findable_from_general():
     # Slide 14: jump link at the top of Profile & password in
     # Settings General, landing on the delete section.
-    assert 'data-profile-jump="sp-delete-account">Delete account</button>' in PROFILE
+    assert 'data-profile-jump="sp-delete-account" aria-label="Go to Delete account">Delete account</button>' in PROFILE  # lane-shell: jump name distinct from action
     assert 'id="sp-delete-account" tabindex="-1">Delete account</h3>' in PROFILE
     assert "data-profile-jump" in PROFILE and "scrollIntoView" in PROFILE
     # Jump links come before the change-password form.
