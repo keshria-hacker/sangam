@@ -38,7 +38,7 @@ def test_toggle_on_chrome_axis_and_logical():
 
 
 def test_tab_strip_one_centre_line():
-    assert ".tab{min-height:36px;font-size:var(--text-sm)" in BLOCK
+    assert ".tab{min-height:32px;font-size:var(--text-sm)" in BLOCK
     assert ".tab-add{margin-bottom:0;}" in BLOCK
     # Touch floor re-asserted after the desktop rhythm.
     assert "@media (pointer:coarse){.tab{min-height:44px;}" in BLOCK

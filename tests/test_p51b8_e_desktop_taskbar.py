@@ -196,7 +196,7 @@ def test_top_row_mark_tabs_controls_no_written_sangam():
     for control in ("sg-min", "sg-max", "sg-close"):
         assert f'id="{control}"' in bar_html
     # One merged 40px row, Chrome-size 46px window controls.
-    assert "--sangam-titlebar-h:40px" in js
+    assert "--sangam-titlebar-h:36px" in js
     assert "#sangam-titlebar button{width:46px" in js
     # Sidebar/mobile written brand hidden in desktop window only.
     assert "html.sangam-desktop .sidebar .brand{visibility:hidden}" in js

@@ -128,7 +128,7 @@ def test_spec_never_bundles_case_variants_or_secret_files(tmp_path):
 
 
 def test_top_row_icon_and_no_browser_rules_held():
-    assert "--sangam-titlebar-h:40px" in TITLEBAR_JS
+    assert "--sangam-titlebar-h:36px" in TITLEBAR_JS
     assert TITLEBAR_JS.index("tabStrip") < TITLEBAR_JS.index("sg-controls")
     assert ">Sangam<" not in TITLEBAR_JS.split("sg-controls")[0]
     assert "#sangam-titlebar button{width:46px" in TITLEBAR_JS

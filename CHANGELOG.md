@@ -1,5 +1,24 @@
 # Sangam changelog
 
+- Defect lane A, UI chrome (2026-12-26, local lane
+  `defect-a-ui` from `development` `5f7e3dcf9`; no push,
+  no merge, no ZIP): welcome language is a custom
+  listbox inside the viewport (native select kept hidden
+  as the form value); required-field asterisks; toast
+  entrance + 3px progress line, resume unpauses it,
+  reduced-motion leaves a static line; model-picker
+  provider chips pinned with sticky group labels;
+  custom 18px checkbox in More/Tools; no mouse-click
+  outline on the message area (keyboard ring kept);
+  scroll fades on both edges only where content hides,
+  code blocks clean-cut; tab bar slimmed (37px strip,
+  36px desktop merged row), scrollbar hidden, + pinned
+  at the right end; composer format bar inset, no Send
+  tooltip over the controls. First load 454,381 /
+  455,000 B gz (stale CSS comments shortened to fund
+  it). Chromium probe + isolated unit subset green;
+  owner Windows retest still owed.
+
 - CI verify fix (2026-12-26, local only; no push, no
   merge): owner photo CI #121 on `769446cbb` — security
   passed, verify failed after 1h41m, browser failed.

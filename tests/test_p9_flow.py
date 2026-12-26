@@ -41,7 +41,7 @@ def test_click_tap_enter_advance_and_back():
     assert "backBtn?.addEventListener('click', back)" in welcome
     # Tap anywhere sensible; the language picker stays a picker.
     assert "overlay?.addEventListener('click'" in welcome
-    assert "closest('select, label, button, a, input')" in welcome
+    assert "closest('select, label, button, a, input, .auth-lang-picker')" in welcome
     # Keyboard Enter continues (except inside the language select).
     assert "e.key !== 'Enter'" in welcome
     # Focus follows the stage; hidden required fields cannot trap.

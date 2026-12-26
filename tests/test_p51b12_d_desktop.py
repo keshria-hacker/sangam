@@ -171,7 +171,7 @@ def test_lan_marker_and_cert_live_in_sangamdata_when_frozen(tmp_path):
 
 
 def test_top_row_browser_and_icon_rules_held():
-    assert "--sangam-titlebar-h:40px" in TITLEBAR_JS
+    assert "--sangam-titlebar-h:36px" in TITLEBAR_JS
     assert "#sg-close" in TITLEBAR_JS and "#tabStrip" in TITLEBAR_JS
     assert ">Sangam<" not in TITLEBAR_JS
     source = (_ROOT / "desktop" / "shell.py").read_text(

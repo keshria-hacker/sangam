@@ -5,7 +5,7 @@
 import { apiFetch, apiPost, streamChatCompletion, parseSSE, ApiError, plainApiMessage } from '../../shared/http.js';
 import { showToast, showError } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { copyTextToClipboard, debounce, escapeHtml, nowTime, formatBytes, extOf, replaceTextareaRange, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { copyTextToClipboard, debounce, escapeHtml, nowTime, formatBytes, extOf, replaceTextareaRange, setWorkspaceDraftStatus, syncScrollFade } from '../../shared/utils.js';
 import { ensureKnownWorkspaceFiles, renderMarkdown, updateStreamMarkdown, clearStreamCache } from '../../shared/markdown.js';
 import { createResponseController } from './response_controller.js';
 import { clearPendingSubmittedDraft, clearPendingSubmittedDraftsForChat, getDraftRecoveryPreference,
@@ -1318,7 +1318,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       : queueing ? 'Queue message — sends after this reply'
       : empty ? 'Send message — type something first' : t('send');
     btn.setAttribute('aria-label', label);
-    btn.title = label;
+    btn.removeAttribute('title'); // aria-label names it; no tooltip over controls
   }
 
   // P38-COMPOSER
@@ -6215,9 +6215,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           ? 'More message options (some are on)' : 'More message options');
       };
       const subOpen = () => more.querySelector('.composer-popover:not(.hidden)');
-      const syncMoreFade = () => more.classList.toggle('menu-more-below',
-        !more.hidden && !subOpen()
-        && more.scrollHeight - more.scrollTop - more.clientHeight > 4);
+      const syncMoreFade = () => syncScrollFade(more,
+        !more.hidden && !subOpen());
       more.addEventListener('scroll', syncMoreFade, { passive: true, signal });
       const setMoreOpen = (open) => {
         if (open) { closeNotebookSourcePicker(); closeModelDropdown(); }

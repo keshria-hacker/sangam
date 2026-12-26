@@ -59,7 +59,7 @@ def test_titlebar_logo_big_sharp_and_theme_filtered():
     # Inactive window quiets the mark but keeps it visible.
     assert ".sg-mark{opacity:.8}" in js
     # Merged-row geometry untouched: 40px bar, 46px controls.
-    assert "--sangam-titlebar-h:40px" in js
+    assert "--sangam-titlebar-h:36px" in js
     assert "button{width:46px" in js
 
 

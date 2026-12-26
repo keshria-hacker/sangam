@@ -120,7 +120,7 @@ def test_spec_ships_only_shipped_skills_and_no_dev_test_pages(tmp_path):
 
 
 def test_top_row_icon_and_no_browser_rules_held():
-    assert "--sangam-titlebar-h:40px" in TITLEBAR_JS
+    assert "--sangam-titlebar-h:36px" in TITLEBAR_JS
     assert TITLEBAR_JS.index("tabStrip") < TITLEBAR_JS.index("sg-controls")
     assert ">Sangam<" not in TITLEBAR_JS.split("sg-controls")[0]
     raw = (_ROOT / "desktop" / "Sangam.ico").read_bytes()
