@@ -1,5 +1,38 @@
 # Sangam changelog
 
+- Round N lane B cold start + welcome/login/setup
+  (2026-12-27, local lane branch `roundn-b` only; no
+  merge/push/ZIP): fresh-database startup was paying one
+  WAL fsync per schema statement — the SQLite driver's
+  legacy isolation only auto-BEGINs before DML, so all 544
+  CREATE TABLE/INDEX statements in `init_db` autocommitted
+  alone (fresh `db_ready_ms` 13.4-26.0 s on the loaded VM;
+  `create_all` alone 16,640 ms sync vs 414 ms inside an
+  explicit BEGIN). `init_db`, `reset_db` and the FTS
+  settings toggle now open the SQLite transaction
+  explicitly (`_begin_schema_transaction`): one commit for
+  fresh creation and every upgrade step, and a failed
+  upgrade rolls back whole instead of half-applying.
+  After: fresh `db_ready_ms` 653-1,908 ms, warm restart
+  178-436 ms (was 299-786 ms), fresh server health
+  32.5 s -> 7.2 s end-to-end on the loaded VM; import
+  (~2-5 s under load) is now the biggest slice. Laptop
+  timing unproven. Real Chromium desktop + 390px journey
+  verified unchanged: pure welcome -> create account
+  (plain short-password/mismatch errors, typed values
+  kept) -> setup wizard (free model on this computer
+  first, Gemini free-starter default, key optional,
+  rejected key "not saved", cloud draft kept across Back,
+  Ollama not-reachable verdict plain) -> skip banner,
+  "No model yet", composer draft kept across reload;
+  390px wrong-password plain error with username kept,
+  no horizontal overflow, no page errors. Proof: new
+  `tests/test_roundn_b_coldstart.py` 5 passed isolated
+  (BEGIN-first shape reproduced failing before the fix,
+  atomic rollback, upgrade restore with data kept,
+  wording pins, first-load budget), targeted fix4/fix6
+  init tests and p13/p15 perf suites green. First-load
+  unchanged 454,380/455,000 B gz (no frontend change).
 - Round M lane A chat journeys (2026-12-27, local lane
   branch `roundm-a` only; no merge/push/ZIP): deep chat
   journeys in real Chromium desktop + 390px (code
