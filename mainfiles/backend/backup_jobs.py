@@ -71,7 +71,13 @@ def default_destination() -> Path:
     # folder, away from the data it backs up. DATA_HOME equals
     # BASE_DIR in the default layout, so nothing moves there.
     override = os.environ.get("SANGAM_BACKUP_DIR", "").strip()
-    return Path(override) if override else DATA_HOME / "history" / "backups"
+    if override:
+        chosen = Path(override).expanduser()
+        # RM-D: a relative override resolves against the data
+        # home, never the program folder (see the destination
+        # validation below).
+        return chosen if chosen.is_absolute() else DATA_HOME / chosen
+    return DATA_HOME / "history" / "backups"
 
 
 def live_db_path() -> Path | None:
@@ -130,6 +136,24 @@ def validate_backup_destination(destination: Any,
     if str(expanded).startswith("~"):
         return ("Sangam could not find that home folder. Use the "
                 "full folder path instead — nothing was backed up.")
+    # RM-D: a short/relative name ("backups", "./backups") used to
+    # resolve against the backend's working folder — the Sangam
+    # program folder in both launchers — so the copy landed where
+    # an update or reinstall could remove it, the exact hazard the
+    # default destination was moved away from. Only a full path
+    # (or blank for Sangam's own backup folder) is accepted.
+    # Windows drive/UNC forms count as full paths even when this
+    # check runs on another OS; a drive-relative "C:backups" does
+    # not (it depends on that drive's current folder).
+    windows_full = (
+        len(text) >= 3 and text[1] == ":" and text[2] in "\\/"
+        and text[0].isalpha()) or text.startswith("\\\\")
+    if not expanded.is_absolute() and not windows_full:
+        return ("Type the full folder path for the backup, or leave "
+                "it blank for Sangam's own backup folder. A short "
+                "name would put the backup inside Sangam's program "
+                "folder, where an update could remove it — "
+                "nothing was backed up.")
     try:
         resolved = expanded.resolve()
     except (OSError, RuntimeError, ValueError):
