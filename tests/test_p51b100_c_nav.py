@@ -35,7 +35,9 @@ def test_native_modal_dialog_supersedes_older_traps():
 
 
 def test_profile_popup_registers_shared_trap():
-    assert "import { trapFocus } from '../../shared/focus_trap.js';" in AUTH
+    # RL-E widened the import with the overlay-history helpers.
+    assert "popOverlayHistory, pushOverlayHistory, trapFocus," in AUTH
+    assert "} from '../../shared/focus_trap.js';" in AUTH
     show = AUTH.split("function showProfilePopup() {")[1] \
         .split("function hideProfilePopup()")[0]
     assert "_releasePopupTrap = trapFocus(elements.profilePopup," in show

@@ -1,5 +1,189 @@
 # Sangam changelog
 
+- Round M lane A chat journeys (2026-12-27, local lane
+  branch `roundm-a` only; no merge/push/ZIP): deep chat
+  journeys in real Chromium desktop + 390px (code
+  copy/run/more-actions, Analyze, suggestion chips,
+  Thinking expand/collapse, attachments
+  upload/preview/remove, Continue, plain errors, honest
+  labels) reproduced six genuine defects. c++/c#/f# code
+  blocks were labelled just "code" and downloaded as
+  `code.txt` (language pattern excluded `+`/`#`); common
+  languages (html, java, rust, go, ruby, php, markdown,
+  jsx/tsx) also downloaded `.txt` — labels and extensions
+  are real now (`code.cpp` verified). A fast reply settled
+  as "Thought for 0.0s"; it says "under a second". An
+  unreadable attachment said only "Unsupported file type —
+  1 file was skipped"; it names the file and what Sangam
+  can read. A picture sent to a text-only model said
+  "Choose a model that accepts Chat images"; it now says
+  the model cannot look at pictures, names the file, and
+  gives the next step (all four sites). "analyze 42" /
+  "analyze jan 100" fell through to a model or a no-model
+  dead end; one stated number now earns plain instant
+  guidance ("give at least two numbers", example shown),
+  while document references ("analyze chapter 5") and
+  prose look-alikes still fall through, and
+  median/mode/range of one number answer instantly. The
+  Thinking step "Read 1 attached/source file" is plain
+  file words now, and the "Summarize a document" card
+  says "Attach the document first" instead of leaving a
+  prompt about an attached document with nothing attached.
+  Verified working unchanged: code Copy/Run/More/Edit,
+  Run plain errors, chips + draft protection, Thinking
+  real steps, attachment preview/remove/re-add and
+  send-while-uploading queue, Continue (incomplete code
+  and length-truncated), plain stream error with draft
+  kept + Retry. Proof: new `tests/test_roundm_a_chat.py`
+  8 passed isolated; affected Analyze/stats suites 79
+  passed + 1 stale pin updated to the new guidance
+  (re-run green); first-load re-pinned 453,832/455,000 B
+  gz (1,168 B headroom, budget unchanged); Chromium
+  re-verified desktop + 390px, no overflow/page errors.
+  Residuals: sent-attachment buttons still do not name
+  the file ("Open attached file 1/2" after reload);
+  Analyze of an attached CSV still needs a model.
+  Windows/phone/owner retest remain the real proof.
+- Round M lane B beginner setup + residuals (2026-12-27,
+  local lane branch `roundm-b` only; no merge/push/ZIP):
+  fresh journey in real Chromium desktop + 390px (welcome ->
+  account -> setup -> model choice -> first chat, no-model and
+  mock-model) reproduced the two named residuals. Setup step 1
+  made the online path primary and its cloud step defaulted to
+  OpenAI (paid, key needed); the free on-this-computer path is
+  now first and primary (honestly "not ready until Sangam
+  checks"), a key is stated optional, and the cloud step lists
+  Gemini/Groq first labelled "free starter key" with Gemini
+  preselected. Settings Provider keys likewise puts the free
+  no-key Ollama row first instead of last. Automatic model
+  choice presets showed raw slugs ("mock::smoke-test" for every
+  task); presets, routing rules, combos (steps + strategy),
+  aliases, quota, performance and score-check rows now show
+  plain human model/provider names, with saved-but-not-connected
+  models labelled as such. Cold start measured honestly on the
+  shared VM under parallel-lane load (load avg up to 8.5):
+  before, fresh data home health 10.4-11.7 s wall and warm
+  restart 6.6-9.2 s; import+create_app ~1.6-1.9 s CPU spread
+  over ~974 modules with no single fixable hog. The one genuine
+  waste: fresh-database create_all ran checkfirst — 376 PRAGMA
+  table_info statements asking an empty database whether its
+  tables exist, after the one sqlite_master scan had proved it.
+  The scan-proven-empty path now skips checkfirst (939 -> 563
+  fresh init statements; upgrades keep the exact old path);
+  after, fresh health 6.5-9.6 s and warm 4.5-6.6 s wall under
+  heavier load — direction only, wall numbers are noisy here.
+  Proof: new `tests/test_rm_b_beginner_setup.py` plus affected
+  onboarding/provider/perf suites 55 passed isolated, and
+  routing/settings/welcome/first-load suites 64 passed
+  isolated; Chromium re-verified desktop + 390px (free path
+  primary, Gemini default, Ollama-absent honest, no-model
+  "10 + 5 = 15" first chat, mock first chat, presets human
+  names, no page errors). First-load unchanged 453,382 /
+  455,000 B gz. Windows/phone/owner retest remain the real
+  proof; not perfect, gate not passed.
+- Round M lane C projects/notebooks/automation (2026-12-27,
+  local lane branch `roundm-c` only; no merge/push/ZIP): deep
+  customer journeys in real Chromium desktop + 390px (project
+  create/chat/file/task/search, notebook note/source/find,
+  automation create/edit/run-now/delete-Undo, workflow
+  template canvas + AI draft) reproduced genuine defects.
+  Adding a notebook source meant typing an internal
+  note/file/chat id (a note's title was refused) and the
+  source list showed that raw id; sources are now picked by
+  name, the list API carries a human label (deleted targets
+  say so plainly), and the screen speaks plainly (Find in
+  this notebook, ready-made transforms, no context-mode/
+  retrieval/seed jargon). Project task statuses showed raw
+  values (in_progress); badge and picker now use the plain
+  labels the Agents Tasks view already had, stored values
+  unchanged. Canvas said Node/Edge/subgraph/pinned; it now
+  says Step/Wire/reusable group/saved sample. Safety floors
+  verified in the journey, unchanged: new automation and
+  template workflow start off, Run now unavailable while off
+  with the plain reason, scheduled runs off by default,
+  AI draft failure created nothing, delete Undo restored
+  the automation turned off. Proof: new
+  `tests/test_rm_c_projects_notebooks_automation.py` plus
+  affected notebook/project/automation/workflow suites
+  78 passed + 1 stale validation pin updated and re-run
+  green (10 passed with the new file); Chromium journey
+  15/15 desktop + 390px, picker adds the note by name and
+  the source row shows its title, no overflow/page errors.
+  First-load unchanged 453,382/455,000 B gz (lazy modules
+  only). Windows/phone/owner retest remain the real proof;
+  not perfect, no zero-defect claim.
+
+- Round M lane D design/media/calendar/life/email/backup
+  (2026-12-27, local lane branch `roundm-d` only; no
+  merge/push/ZIP): deep customer journeys in real Chromium
+  desktop + 390px. Fixed three reproduced defects. Backup:
+  a short/relative destination was accepted and resolved
+  against the backend's working folder — the Sangam program
+  folder in both launchers — so the copy landed where an
+  update could remove it; it is now refused plainly before
+  anything is written (blank = Sangam's own backup folder,
+  full paths unchanged; a relative `SANGAM_BACKUP_DIR`
+  resolves against the data home). This supersedes the
+  P51B120-D "report relative as full path" behaviour and
+  its pin follows. Design: "New design" cleared the screen
+  but not the saved-project pointer, so a reload brought
+  the old prototype back; a saved design system lost its
+  download row on reload; an applied refinement's cleared
+  words could resurrect — all three now persist truthfully.
+  Media: the job box placeholder now names what each kind
+  needs (Transcribe asks for the gallery code up front
+  instead of refusing typed words after Create). Verified
+  working: design generate with no model (plain error,
+  brief kept), guide check/save/download; media honest
+  failures + storyboard film + gallery search; calendar
+  create/edit/all-day/search/.ics; life add/done/export +
+  habits; goals add/reload; email draft save/reload,
+  send-with-no-account refused plainly, edit-cancel
+  confirm (never auto-send); backup run + verify restore
+  and export-my-data download; restore stays honest
+  manual steps (in-app one-click restore still not built).
+  Proof: new `tests/test_roundm_d_design_media_backup.py`
+  + Round L D + P51B120-D 21 passed isolated; wider backup
+  suites 45 passed; Chromium re-verified desktop + 390px
+  (no overflow/page errors); frontend 199 modules
+  parse+link; first-load unchanged 453,382 / 455,000 B gz.
+  Windows/phone/owner retest remain the real proof; not
+  perfect, no gate claim.
+- Round M lane E phone/accessibility/settings/Back
+  (2026-12-27, local lane branch `roundm-e` only; no
+  merge/push/ZIP): the two RL-E residuals are fixed.
+  Nested overlays (drawer > profile) pushed one history
+  entry each but a manual close consumed only one, so
+  tap-closing both — or choosing Settings from the
+  profile — left a dead entry (next Back did nothing
+  visible). One entry now represents the whole overlay
+  stack: Back closes the top overlay and re-pushes the
+  entry while more remain, closing the last by tap or
+  Escape consumes it, and a destination replaces it.
+  Native modal dialogs were never registered, so Back
+  switched the tab underneath (Settings import review)
+  and then left Sangam with the dialog open; every
+  `showModal()` now registers centrally in
+  `focus_trap.js` — Back is the Escape twin, so a busy
+  dialog preventing `cancel` while saving also refuses
+  Back — and the shared confirm dialog registers its
+  cancel close the same way. Fresh journeys verified in
+  real Chromium (390px + 320px): settings search finds
+  colour vision (both spellings) and delete account and
+  lands focused in view, colour-blind mode applies
+  whole-app and persists across reload, delete-account
+  wrong-password and bad-import/wrong-password errors
+  are plain, Design and Settings have no sub-44px or
+  unnamed targets and no horizontal overflow, keyboard
+  focus is visible and trapped in the drawer. Proof:
+  new `tests/test_rm_e_phone_back_dialogs.py` (node
+  harness, 17 sequence checks) + RL-E/RK-E and the ten
+  first-load pins green isolated; affected suites green
+  after one stale auth-import pin (red on the base)
+  followed current truth; frontend 199 modules
+  parse+link. First-load 453,930/455,000 B gz (1,070 B
+  headroom, budget unchanged; exact pins re-pinned).
+  Windows/phone/owner retest remain the real proof.
 - Round L lane A chat journeys (2026-12-27, local lane
   branch `roundl-a` only; no merge/push/ZIP): deep chat
   journeys in real Chromium desktop + 390px (long reply,

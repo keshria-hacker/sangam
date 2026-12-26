@@ -358,7 +358,7 @@ async function openNotebook(bodyEl, nbId) {
       <p class="settings-hint" data-nb-edit-status role="status"></p>
       <section>
         <h5>Sources</h5>
-        <p class="settings-hint">Context mode controls what retrieval sees: excluded sources are skipped, summary uses a short summary, full uses the whole source.</p>
+        <p class="settings-hint">Choose how much of each source Sangam uses when it answers from this notebook: everything, a short summary, or leave it out.</p>
         <div class="kn-mem-controls">
           <select id="nbSourceKind" class="provider-key-input" aria-label="Source kind">
             <option value="url">Web link</option>
@@ -366,7 +366,8 @@ async function openNotebook(bodyEl, nbId) {
             <option value="file">Uploaded file</option>
             <option value="chat">Chat</option>
           </select>
-          <input type="text" id="nbSourceRef" class="provider-key-input flex-1" placeholder="URL, file id, note id, or chat id" aria-label="Source reference">
+          <input type="text" id="nbSourceRef" class="provider-key-input flex-1" placeholder="Paste a web address (https://…)" aria-label="Web address">
+          <select id="nbSourcePick" class="provider-key-input flex-1" aria-label="Choose which one to add" hidden></select>
           <select id="nbSourceMode" class="provider-key-input" aria-label="How much of the source Sangam uses">
             <option value="full">Use everything</option>
             <option value="summary">Use a summary</option>
@@ -377,12 +378,12 @@ async function openNotebook(bodyEl, nbId) {
         <div id="nbSources" class="kn-mem-list"></div>
       </section>
       <section>
-        <h5>Retrieve</h5>
+        <h5>Find in this notebook</h5>
         <div class="kn-mem-controls">
-          <input type="text" id="nbRetrieveQ" class="provider-key-input flex-1" placeholder="Ask about this notebook…" aria-label="Notebook retrieve query">
-          <button class="btn-secondary" id="nbRetrieveBtn">Retrieve</button>
+          <input type="text" id="nbRetrieveQ" class="provider-key-input flex-1" placeholder="Ask about this notebook…" aria-label="Ask about this notebook">
+          <button class="btn-secondary" id="nbRetrieveBtn">Find</button>
         </div>
-        <label class="settings-hint"><input type="checkbox" id="nbStructuralToggle"> Structural context (parents, children, backlinks)</label>
+        <label class="settings-hint"><input type="checkbox" id="nbStructuralToggle"> Also include notes linked to the matches</label>
         <div id="nbRetrieveResults" class="kn-mem-list"></div>
       </section>
       <section>
@@ -408,16 +409,16 @@ async function openNotebook(bodyEl, nbId) {
       </section>
       <section>
         <h5>Transforms</h5>
-        <p class="settings-hint">Run a custom prompt over this notebook's sources. The output is saved as a transform and as a note.</p>
+        <p class="settings-hint">Ask Sangam to do something with this notebook's sources — for example, summarise them. The result is saved here and as a note.</p>
         <div class="kn-mem-controls">
-          <input type="text" id="nbTransformName" class="provider-key-input" placeholder="Transform name" aria-label="Transform name">
-          <input type="text" id="nbTransformPrompt" class="provider-key-input flex-1" placeholder="Prompt, e.g. Summarize the key insights" aria-label="Transform prompt">
-          <button class="btn-secondary" id="nbTransformBtn">Run transform</button>
+          <input type="text" id="nbTransformName" class="provider-key-input" placeholder="Name for this (e.g. Summary)" aria-label="Name for this">
+          <input type="text" id="nbTransformPrompt" class="provider-key-input flex-1" placeholder="What should Sangam do? e.g. Summarise the key points" aria-label="What should Sangam do">
+          <button class="btn-secondary" id="nbTransformBtn">Run</button>
         </div>
         <div class="kn-mem-controls">
-          <strong>Built-in transforms</strong>
+          <strong>Ready-made</strong>
           <span class="settings-hint">Summarise, timeline, FAQ, key claims, study guide, flashcards, quiz, briefing, mind map, data table — one click runs one and saves the result as a note.</span>
-          <button class="btn-secondary btn-sm" id="nbSeedLibraryBtn">Seed built-ins</button>
+          <button class="btn-secondary btn-sm" id="nbSeedLibraryBtn">Add ready-made ones</button>
         </div>
         <div id="nbTransformLibrary" class="kn-mem-list"></div>
         <div id="nbTransforms" class="kn-mem-list"></div>
@@ -510,6 +511,17 @@ async function openNotebook(bodyEl, nbId) {
     });
   }
   panel.querySelector('#nbAddSourceBtn').addEventListener('click', () => addSource(bodyEl, panel, nbId, path));
+  // RM-C: note/file/chat sources are picked by name — nobody knows
+  // (or should type) an internal id. The pick writes the id into
+  // the hidden ref field, so drafts and idempotency stay as they were.
+  const sourceKind = el(panel, 'nbSourceKind');
+  const syncSourcePicker = () => syncNotebookSourcePicker(panel, path);
+  sourceKind.addEventListener('change', syncSourcePicker);
+  el(panel, 'nbSourcePick').addEventListener('change', (event) => {
+    el(panel, 'nbSourceRef').value = event.target.value;
+    rememberDraft(bodyEl, nbId, 'source', panel);
+  });
+  syncSourcePicker();
   panel.querySelector('#nbRetrieveBtn').addEventListener('click', () => retrieveNotebook(panel, path));
   panel.querySelector('#nbRetrieveQ').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') retrieveNotebook(panel, path);
@@ -531,12 +543,12 @@ async function loadSources(bodyEl, panel, id, path) {
     const items = data.sources || [];
     box.innerHTML = items.length ? items.map((s) => `
       <div class="nb-row">
-        <span class="kn-chip">${escapeHtml(s.kind)}</span>
-        <span class="kn-mem-content">${escapeHtml(s.ref)}</span>
-        <select class="provider-key-input" data-nb-mode="${escapeHtml(s.id)}" aria-label="How much of ${escapeHtml(s.ref)} Sangam uses">
+        <span class="kn-chip">${escapeHtml({url:'Web link',note:'Note',file:'File',chat:'Chat'}[s.kind] || s.kind)}</span>
+        <span class="kn-mem-content">${escapeHtml(s.label || s.ref)}</span>
+        <select class="provider-key-input" data-nb-mode="${escapeHtml(s.id)}" aria-label="How much of ${escapeHtml(s.label || s.ref)} Sangam uses">
           ${[['full', 'Use everything'], ['summary', 'Use a summary'], ['excluded', 'Leave out']].map(([m, label]) => `<option value="${m}" ${s.context_mode === m ? 'selected' : ''}>${label}</option>`).join('')}
         </select>
-        <button class="btn-secondary btn-sm" data-nb-source-del="${escapeHtml(s.id)}" data-nb-source-ref="${escapeHtml(s.ref)}" aria-label="Remove source ${escapeHtml(s.ref)}">Remove</button>
+        <button class="btn-secondary btn-sm" data-nb-source-del="${escapeHtml(s.id)}" data-nb-source-ref="${escapeHtml(s.label || s.ref)}" aria-label="Remove source ${escapeHtml(s.label || s.ref)}">Remove</button>
       </div>`).join('') : '<p class="settings-hint">No sources yet. Add a web link, note, file or chat above.</p>';
     box.querySelectorAll('[data-nb-source-del]').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -577,7 +589,7 @@ async function loadSources(bodyEl, panel, id, path) {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ context_mode: mode }),
             });
-            showToast({ type: 'success', message: `Context mode set to ${mode}` });
+            showToast({ type: 'success', message: `Saved: Sangam will ${{full:'use everything from it',summary:'use a summary of it',excluded:'leave it out'}[mode] || mode}.` });
           } catch (err) {
             showToast({ type: 'error', message: `Mode change failed: ${errMessage(err)}` });
           }
@@ -591,10 +603,56 @@ async function loadSources(bodyEl, panel, id, path) {
   }
 }
 
+async function syncNotebookSourcePicker(panel, path) {
+  const kind = el(panel, 'nbSourceKind').value;
+  const ref = el(panel, 'nbSourceRef');
+  const pick = el(panel, 'nbSourcePick');
+  const byName = kind !== 'url';
+  ref.hidden = byName;
+  pick.hidden = !byName;
+  if (!byName) return;
+  const words = { note: 'note', file: 'file', chat: 'chat' }[kind] || kind;
+  pick.replaceChildren(new Option(`Loading your ${words}s…`, ''));
+  try {
+    let items = [];
+    if (kind === 'note') {
+      items = ((await (await apiFetch(`${path}/notes`)).json()).notes || [])
+        .map((n) => [n.id, n.title]);
+    } else if (kind === 'file') {
+      items = ((await (await apiFetch('/files')).json()).files || [])
+        .map((f) => [f.id, f.filename]);
+    } else if (kind === 'chat') {
+      const data = await (await apiFetch('/chats')).json();
+      items = (Array.isArray(data) ? data : data.chats || [])
+        .map((c) => [c.id, c.title || 'Untitled chat']);
+    }
+    if (!panel.isConnected || el(panel, 'nbSourceKind').value !== kind) return;
+    pick.replaceChildren(
+      new Option(items.length ? `Choose a ${words}…` : `No ${words}s yet`, ''),
+      ...items.map(([value, label]) => new Option(label, value)));
+    if ([...pick.options].some((o) => o.value === ref.value)) {
+      pick.value = ref.value;
+    } else {
+      ref.value = '';
+    }
+  } catch {
+    if (panel.isConnected) {
+      pick.replaceChildren(new Option(`Could not load your ${words}s — try again`, ''));
+    }
+  }
+}
+
 function addSource(bodyEl, panel, id, path) {
   const draft = rememberDraft(bodyEl, id, 'source', panel);
   const [kind, ref, contextMode] = draft.map((value) => value.trim());
-  if (!ref) { showToast({ type: 'error', message: 'Enter a source reference first.' }); markInvalid(el(panel, 'nbSourceRef')); return; }
+  if (!ref) {
+    const words = { url: 'Paste a web address first.', note: 'Choose a note first.',
+      file: 'Choose a file first.', chat: 'Choose a chat first.' }[kind]
+      || 'Choose which one to add first.';
+    showToast({ type: 'error', message: words });
+    markInvalid(kind === 'url' ? el(panel, 'nbSourceRef') : el(panel, 'nbSourcePick'));
+    return;
+  }
   const scope = `nb-source:${id}:${kind}:${ref}:${contextMode}`;
   return saveNotebookDraft(bodyEl, id, 'source', draft, `${path}/sources`,
     { kind, ref, context_mode: contextMode, idempotency_key: intentKey(scope) },
@@ -607,26 +665,26 @@ async function retrieveNotebook(panel, path) {
   if (!box?.isConnected) return;
   const isCurrent = beginRead(box);
   if (!q) { box.innerHTML = '<p class="settings-hint">Type a question first.</p>'; markInvalid(el(panel, 'nbRetrieveQ')); return; }
-  box.innerHTML = '<p class="settings-hint">Retrieving…</p>';
+  box.innerHTML = '<p class="settings-hint">Looking…</p>';
   try {
     const structural = el(panel, 'nbStructuralToggle')?.checked;
     const data = await (await apiFetch(`${path}/retrieve?q=${encodeURIComponent(q)}${structural ? '&structural=true' : ''}`)).json();
     if (!isCurrent()) return;
     const entries = data.context || [];
     if (!entries.length) {
-      box.innerHTML = '<p class="settings-hint">Nothing in this notebook matches (excluded sources are skipped).</p>';
+      box.innerHTML = '<p class="settings-hint">Nothing in this notebook matches. Sources you set to “Leave out” are skipped.</p>';
       return;
     }
     const summary = data.structural?.enabled
-      ? `<p class="settings-hint" id="nbStructuralSummary">Structural context added: ${plural(data.structural.added, 'note')} via links (seeds: ${escapeHtml((data.structural.seeds || []).join(', ') || 'none')})</p>`
+      ? `<p class="settings-hint" id="nbStructuralSummary">Linked notes added: ${plural(data.structural.added, 'note')} via links (starting from: ${escapeHtml((data.structural.seeds || []).join(', ') || 'none')})</p>`
       : '';
     box.innerHTML = summary + entries.map((e) => `
       <div class="nb-row">
-        <span class="kn-chip">${e.origin === 'structural' ? `structural · ${escapeHtml(e.relation || '')}` : `${escapeHtml(e.kind)} · ${escapeHtml(e.mode)}`}</span>
+        <span class="kn-chip">${e.origin === 'structural' ? `linked note${e.relation ? ` · ${escapeHtml(e.relation)}` : ''}` : `${escapeHtml({url:'Web link',note:'Note',file:'File',chat:'Chat'}[e.kind] || e.kind)} · ${escapeHtml({full:'everything',summary:'summary',excluded:'left out'}[e.mode] || e.mode)}`}</span>
         <span class="kn-mem-content">${e.text ? escapeHtml(e.text.slice(0, 400)) : escapeHtml(e.note || e.ref || '')}</span>
       </div>`).join('');
   } catch {
-    if (isCurrent()) box.innerHTML = '<p class="settings-hint">Retrieval failed.</p>';
+    if (isCurrent()) box.innerHTML = '<p class="settings-hint">That search did not work just now. Try again.</p>';
   }
 }
 
@@ -699,7 +757,7 @@ function addNote(bodyEl, panel, id, path) {
   const scope = `nb-note:${id}:${title}:${content}`;
   return saveNotebookDraft(bodyEl, id, 'note', draft, `${path}/notes`,
     { title, content, idempotency_key: intentKey(scope) },
-    'Note added', (visible) => loadNotes(bodyEl, visible, id, path), scope);
+    'Note added', (visible) => { loadNotes(bodyEl, visible, id, path); syncNotebookSourcePicker(visible, path); }, scope);
 }
 
 function noteFromChat(bodyEl, panel, id, path) {
@@ -958,7 +1016,7 @@ async function loadTransformLibrary(bodyEl, panel, id, path) {
         <span class="kn-mem-content">${escapeHtml((t.prompt || '').slice(0, 120))}</span>
         ${savedId
           ? `<button class="btn-secondary btn-sm" data-nb-library-run="${escapeHtml(savedId)}" data-nb-library-name="${escapeHtml(t.name)}" aria-label="Run transform ${escapeHtml(t.name)}">Run</button>`
-          : '<span class="settings-hint">Seed built-ins to run</span>'}
+          : '<span class="settings-hint">Add ready-made ones to run</span>'}
       </div>`;
     }).join('') : '<p class="settings-hint">No built-in transforms.</p>';
     box.querySelectorAll('[data-nb-library-run]').forEach((btn) => {

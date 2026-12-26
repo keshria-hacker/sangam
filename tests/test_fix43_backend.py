@@ -101,9 +101,10 @@ def test_analyze_natural_spellings():
     # Out-of marks are kept, not dropped.
     plan = _parse("analyze marks 80 90 70 out of 100")
     assert plan["topic"] == "marks" and plan["out_of"] == 100.0
-    # Look-alikes still belong to the model.
+    # Look-alikes still belong to the model. (RM-A: one stated
+    # number now earns plain instant guidance, not a dead end.)
     assert _parse("analyze my life story") is None
-    assert _parse("analyze 100") is None
+    assert _parse("analyze 100")["pairs"] == [(None, 100.0)]
 
 
 def test_analyze_out_of_percentages_shown():

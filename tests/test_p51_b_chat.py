@@ -33,7 +33,8 @@ def test_thinking_one_headline_real_steps():
     assert "Finished: ${toolActivityLabel" in CHAT and "model is reasoning" in CHAT
     # Backend real activity steps, never invented reasoning.
     assert "Searched the web — found" in STREAM  # P51B2-A honest outcome
-    assert "attached/source" in STREAM and "Analyzing step by step" in STREAM
+    assert "for this reply" in STREAM and "Analyzing step by step" in STREAM
+    assert "attached/source" not in STREAM  # RM-A plain step words
     # Premium smooth + transparent + reduced motion.
     assert "thinkingShimmer" in CSS and "thinkingExpand" in CSS
     assert "prefers-reduced-motion" in CSS

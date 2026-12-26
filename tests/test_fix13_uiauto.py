@@ -73,8 +73,8 @@ def test_workflow_rows_named_and_grouped():
     assert ".wf-row-actions .wf-del-btn{margin-left:auto" in block
     # Wire delete + edge selects name their exact wire/ends.
     assert "Delete wire ${escapeHtml(e.from)} to ${escapeHtml(e.to)}" in WF
-    assert 'aria-label="Edge from step"' in WF
-    assert 'aria-label="Edge to step"' in WF
+    assert 'aria-label="Wire from step"' in WF
+    assert 'aria-label="Wire to step"' in WF
     # Delete step asks first (was one-click, no canvas undo).
     assert "Delete step “${node.id}”?" in WF
 

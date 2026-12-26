@@ -1385,6 +1385,17 @@ async def _create_all_if_needed(conn: Any) -> bool:
         for index in table.indexes if index.name}
     if want_tables <= tables and want_indexes <= indexes:
         return False
+    if not (want_tables & tables) and not (want_indexes & indexes):
+        # RM-B cold start: the scan just proved this database holds
+        # none of Sangam's tables or indexes (fresh install), so
+        # create_all's checkfirst would only ask 376 PRAGMA
+        # table_info questions (2 per table) whose answers are
+        # already known. Skip them; a partial/upgrade database
+        # keeps the exact checkfirst path above.
+        await conn.run_sync(
+            lambda sync_conn: Base.metadata.create_all(
+                sync_conn, checkfirst=False))
+        return True
     await conn.run_sync(Base.metadata.create_all)
     return True
 

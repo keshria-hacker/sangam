@@ -10857,12 +10857,15 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # transport in india history") still fall through.
     _list = (r"(-?\d+(?:\.\d+)?"
              r"(?:[ ,]+(?:and )?-?\d+(?:\.\d+)?)+)")
+    # RM-A: one number still has a median/mode/range — answer it
+    # instantly instead of sending "median of 42" to a model.
     stats_list = re.fullmatch(
-        r"(median|mode|range) of " + _list, low)
+        r"(median|mode|range) of (-?\d+(?:\.\d+)?"
+        r"(?:[ ,]+(?:and )?-?\d+(?:\.\d+)?)*)", low)
     if stats_list:
         values = [float(v) for v in re.findall(
             r"-?\d+(?:\.\d+)?", stats_list.group(2))]
-        if 2 <= len(values) <= 50:
+        if 1 <= len(values) <= 50:
             return {"command": "stats_list",
                     "kind": stats_list.group(1), "values": values}
         return None
@@ -11070,6 +11073,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                    "these", "those", "karna", "hai", "ye",
                    "yeh", "in"}
         _candidates = []
+        _doc_ref = {"chapter", "unit", "part", "section", "lesson",
+                    "page", "question", "figure", "table", "class",
+                    "grade", "step", "level", "version"}
         # Year labels: "2023 100 2024 150" is two labelled
         # pairs, not four values — only when the year/value
         # alternation is unambiguous (2+ increasing years).
@@ -11090,7 +11096,16 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                     for tok in tokens[:topic_len])):
                 continue
             pairs = _analyze_pairs(tokens[topic_len:])
-            if pairs and 2 <= len(pairs) <= 50:
+            # RM-A: a single stated number ("analyze 42",
+            # "analyze jan 100") earns plain instant guidance
+            # instead of a model/no-model dead end — except a
+            # document reference ("analyze chapter 5"), which is
+            # a reading ask and still falls through.
+            if pairs and len(pairs) == 1 and (
+                    pairs[0][0] in _doc_ref or _doc_ref.intersection(
+                        tokens[:topic_len])):
+                pairs = None
+            if pairs and 1 <= len(pairs) <= 50:
                 # All-labelled or all-unlabelled is the stated
                 # shape; a mixed read ("temperature 30 32" as
                 # temperature=30, then 32) means the first word
@@ -16844,7 +16859,7 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
         counts = {v: plan["values"].count(v)
                   for v in set(plan["values"])}
         best = max(counts.values())
-        if best == 1:
+        if best == 1 and len(plan["values"]) > 1:
             return _result(
                 command,
                 f"No number repeats in {listed}, "
@@ -16857,7 +16872,7 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
         return _result(
             command,
             f"The {noun} of {listed} is {shown} "
-            f"(appears {best} times).")
+            f"(appears {best} time{'s' if best != 1 else ''}).")
     if command == "analyze_numbers":
         # FIX42-B: deterministic Analyze — shown calculation,
         # plain meaning, honest missing/unsure. No model used.
@@ -16883,6 +16898,16 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
         listed = ", ".join(_named(pair) for pair in pairs)
         topic = f" for {plan['topic']}" if plan.get("topic") \
             else ""
+        if len(pairs) == 1:
+            # RM-A: one number cannot show a total/average/change
+            # worth the name — say what to give, with an example.
+            return _result(
+                command,
+                f"One number{topic} is not enough to analyze: "
+                f"{listed}. Give at least two numbers — for "
+                "example: analyze 10, 20, 30. Then Sangam shows "
+                "the total, average, middle value and change, "
+                "with no model needed.")
         first, last = pairs[0], pairs[-1]
         change = last[1] - first[1]
         if change > 0:

@@ -1127,9 +1127,31 @@ async def list_notebook_sources(
         .where(NotebookSource.notebook_id == notebook.id)
         .order_by(NotebookSource.created_at, NotebookSource.id)
     )).all()
+    # RM-C: a note/file/chat source's ref is an internal id — the
+    # screen showed that raw id and adding one meant typing it.
+    # Resolve a human label in three batched, owner-scoped lookups
+    # (url sources label themselves; a deleted target labels plainly).
+    labels: dict[tuple[str, str], str] = {}
+    for kind, model, column, scope in (
+            ("note", NotebookNote, NotebookNote.title,
+             NotebookNote.user_id == user.id),
+            ("file", UploadedFile, UploadedFile.filename,
+             UploadedFile.visible_to(user.id)),
+            ("chat", Chat, Chat.title, visible_chat_scope(user.id))):
+        refs = [r.ref for r in rows if r.kind == kind]
+        if refs:
+            found = (await db.execute(
+                select(model.id, column)
+                .where(model.id.in_(refs), scope))).all()
+            labels.update({(kind, row_id): title or ""
+                           for row_id, title in found})
     return {"sources": [{
         "id": r.id, "notebook_id": r.notebook_id, "kind": r.kind,
-        "ref": r.ref, "context_mode": r.context_mode,
+        "ref": r.ref,
+        "label": (r.ref if r.kind == "url" else
+                  labels.get((r.kind, r.ref))
+                  or f"That {r.kind} is no longer there"),
+        "context_mode": r.context_mode,
         "file_id": r.file_id,
         "ingest_status": r.ingest_status or "pending",
         "ingest_error": r.ingest_error or "",

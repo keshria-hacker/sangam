@@ -43,6 +43,15 @@ def goto_fixture(page, url):
     tick (history.back); a fixture goto issued in that tick aborts
     with ERR_ABORTED. Retry once after the traversal lands."""
     try:
+        # RM seam: a manual overlay close consumes its history entry
+        # next tick; if that entry is still live, let the traversal
+        # land on the old page before navigating, or it destroys the
+        # fixture page's context during set_content.
+        if page.evaluate("history.state?.sangamOverlay ? 1 : 0"):
+            page.wait_for_timeout(300)
+    except Exception:
+        pass
+    try:
         page.goto(url)
     except Exception as exc:
         if 'ERR_ABORTED' not in str(exc):
@@ -3667,8 +3676,8 @@ def verify_workflow_drafts(page, url):
         canvas = page.locator('#wfCanvas')
         # P9-AUTO: plain fields first; JSON config is one click deeper
         # in the Advanced disclosure (re-rendered closed on node switch).
-        canvas.get_by_text('Advanced: expressions, pinned sample data, JSON', exact=True).click()
-        config = canvas.get_by_role('textbox', name='Config (JSON)')
+        canvas.get_by_text('Advanced: expressions, saved sample data, JSON', exact=True).click()
+        config = canvas.get_by_role('textbox', name='Settings (JSON)')
         config.fill('{"template":')
         expect(canvas).to_have_attribute('data-workspace-draft', 'true')
         expect(config).to_have_attribute('aria-invalid', 'true')
@@ -10847,7 +10856,7 @@ def verify_routing_rule_edits(page, url):
     rows = routes.get_by_role('listitem')
     assert page.evaluate("routing.evaluateRoutesLocal('a shared request')") == 'local::first'
     rows.nth(1).get_by_role('button', name='Move rule earlier').press('Enter')
-    expect(rows.first).to_contain_text('local::second')
+    expect(rows.first).to_contain_text('second (local, not connected now)')
     expect(rows.first.get_by_role('button', name='Edit rule')).to_be_focused()
     expect(routes.locator('[data-route-list-status]')).to_contain_text('position 1 of 2')
     assert page.evaluate("routing.evaluateRoutesLocal('a shared request')") == 'local::second'
@@ -10855,7 +10864,7 @@ def verify_routing_rule_edits(page, url):
     form = routes.locator('[data-route-form]')
     keywords = form.get_by_role('textbox', name='Keywords')
     expect(keywords).to_be_focused()
-    expect(form.get_by_role('option', name='local::second (saved, unavailable)')).to_have_count(1)
+    expect(form.get_by_role('option', name='second (local, not connected now) (saved, unavailable)')).to_have_count(1)
     expect(form.get_by_role('combobox', name='Model')).to_have_value('local::second')
     keywords.fill('specific, second')
     expect(form).to_have_attribute('data-workspace-draft', 'true')
@@ -15567,7 +15576,7 @@ def verify_project_tasks_knowledge(page, url):
                    and body.get('idempotency_key') for kind, body in calls), calls
         print('PASS: the owner creates a project task from the Projects workspace')
         tasks_section.locator('select[aria-label="Status for Draft the spec"]').select_option('in_progress')
-        expect(tasks_section).to_contain_text('in_progress')
+        expect(tasks_section).to_contain_text('In progress')  # RM-C plain label, stored value unchanged
         assert ('patch', {'status': 'in_progress'}) in calls, calls
         print('PASS: the owner advances a project task status from the Projects workspace')
     finally:

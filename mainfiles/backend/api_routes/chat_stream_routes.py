@@ -2346,16 +2346,19 @@ async def chat_stream(  # noqa: PLR0912
                     }), event="status")
                 if effective_file_ids:
                     # P51B3-A: say what really happened (above).
+                    # RM-A: plain file words in a panel whose
+                    # promise is plain real steps.
                     if _files_read:
                         _n = _files_read
-                        _read_msg = (f"Read {_n} attached/source "
-                                     f"file{'s' if _n != 1 else ''}")
+                        _read_msg = (f"Read {_n} "
+                                     f"file{'s' if _n != 1 else ''} "
+                                     "for this reply")
                     elif _files_no_evidence:
                         _n = _files_checked
                         _read_msg = (
-                            f"Checked {_n} attached/source "
-                            f"file{'s' if _n != 1 else ''} — no "
-                            "passage answered this question")
+                            f"Checked {_n} "
+                            f"file{'s' if _n != 1 else ''} — "
+                            "nothing in them answered this question")
                     else:
                         _read_msg = (
                             "Attached files could not be read for "

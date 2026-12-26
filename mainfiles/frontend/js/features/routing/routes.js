@@ -12,6 +12,53 @@ import { apiFetch, plainApiMessage } from '../../shared/http.js';
 import { getFeatures } from '../../shared/features.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
+import { getModels } from '../../core/state.js';
+
+// RM-B: plain human names everywhere in Automatic model choice —
+// presets, rules, combos, aliases, quota and performance used to
+// show raw slugs ("mock::smoke-test", "cost-optimized", "openai").
+const PROVIDER_LABELS = {
+  openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini',
+  groq: 'Groq', deepseek: 'DeepSeek', mistral: 'Mistral',
+  openrouter: 'OpenRouter', together: 'Together AI',
+  nvidia: 'NVIDIA NIM', azure: 'Azure OpenAI',
+  ollama: 'Ollama · on this computer', mock: 'Mock',
+  auto: 'Auto', combo: 'Combo', alias: 'Alias', gateway: 'Gateway',
+};
+const AUTO_LABELS = {
+  auto: 'Auto', 'auto/cheap': 'Auto · Cheap',
+  'auto/fast': 'Auto · Fast', 'auto/coding': 'Auto · Coding',
+  'auto/thrifty': 'Auto · Thrifty (free/local only)',
+};
+
+function humanProviderName(providerId) {
+  return PROVIDER_LABELS[providerId] || providerId || 'Unknown provider';
+}
+
+function humanModelName(modelId, candidates) {
+  const id = String(modelId || '');
+  if (!id) return 'No model';
+  if (AUTO_LABELS[id]) return AUTO_LABELS[id];
+  if (id.startsWith('combo:')) return `Combo: ${id.slice(6)}`;
+  const pool = candidates || getModels();
+  const model = pool.find((m) => m?.id === id);
+  if (model?.name) {
+    const provider = humanProviderName(model.provider);
+    return model.name.toLowerCase().includes(provider.split(' ·')[0].toLowerCase())
+      ? model.name : `${model.name} (${provider})`;
+  }
+  if (id.includes('::')) {
+    const [provider, ...rest] = id.split('::');
+    const pretty = rest.join('::').replace(/[-_]+/g, ' ').trim();
+    return `${pretty || id} (${humanProviderName(provider)}, not connected now)`;
+  }
+  return id;
+}
+
+function strategyLabel(strategy) {
+  const found = COMBO_STRATEGIES.find(([value]) => value === strategy);
+  return found ? found[1] : (strategy || 'Priority — steps in written order');
+}
 
 // P27-UI20: mark + focus the blamed field (toast/status words stay);
 // typing or picking clears it. Copied per lazy module, as rounds 17-19.
@@ -237,7 +284,7 @@ function renderRouteList(bodyEl) {
     <div class="route-row" data-route-index="${i}" role="listitem">
       <span class="route-kw">${escapeHtml(r.keywords)}</span>
       <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
-      <span class="route-model">${escapeHtml(r.model_id)}</span>
+      <span class="route-model">${escapeHtml(humanModelName(r.model_id))}</span>
       <label class="switch"><input type="checkbox" data-i="${i}" aria-label="Rule for ${escapeHtml(r.keywords)} on"${ruleEnabled(r) ? ' checked' : ''}>
         <span class="switch-track"><span class="switch-thumb"></span></span></label>
       ${iconAction('edit', 'Edit rule', 'fa-pen')}
@@ -306,7 +353,7 @@ function loadFormModels(form) {
     const preceding = select.value;
     select.innerHTML = options;
     if (preceding && ![...select.options].some((option) => option.value === preceding)) {
-      select.append(new Option(`${preceding} (saved, unavailable)`, preceding));
+      select.append(new Option(`${humanModelName(preceding)} (saved, unavailable)`, preceding));
     }
     select.value = preceding;
     select.disabled = !options && !preceding;
@@ -327,7 +374,7 @@ function loadFormModels(form) {
       }
       options = '<option value="">Choose a model…</option>' + choices.map((model) => {
         const name = model.name || model.id;
-        const label = model.provider ? `${name} (${model.provider === 'ollama' ? 'Ollama · on this computer' : model.provider})` : name;
+        const label = model.provider ? `${name} (${humanProviderName(model.provider)})` : name;
         return `<option value="${escapeHtml(model.id)}">${escapeHtml(label)}</option>`;
       }).join('');
       form.querySelectorAll('select:not([data-combo-strategy])').forEach(fill);
@@ -379,7 +426,7 @@ function showRouteForm(bodyEl, selection) {
   const original = selection?.rule;
   if (original) {
     kwInput.value = original.keywords;
-    modelInput.append(new Option(`${original.model_id} (saved)`, original.model_id));
+    modelInput.append(new Option(`${humanModelName(original.model_id)} (saved)`, original.model_id));
     modelInput.disabled = false;
     form.querySelector('[data-requires-models]').disabled = false;
   }
@@ -424,10 +471,10 @@ function renderComboList(bodyEl) {
   const combos = getCombos();
   list.innerHTML = combos.length ? combos.map((c, i) => `
     <div class="route-row">
-      <span><strong>${escapeHtml(c.name)}</strong> (${escapeHtml(c.strategy || 'priority')}): ${escapeHtml(c.steps.join(' → '))}</span>
+      <span><strong>${escapeHtml(c.name)}</strong> (${escapeHtml(strategyLabel(c.strategy))}): ${escapeHtml(c.steps.map((step) => humanModelName(step)).join(' → '))}</span>
       <button class="icon-btn" data-del="${i}" aria-label="Delete combo"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
     </div>`).join('')
-    : '<p class="settings-hint">No combos yet. Example: "Fast draft" = gpt-4o-mini → gpt-4o.</p>';
+    : '<p class="settings-hint">No combos yet. Example: "Fast draft" = a small fast model first, then a stronger model if it fails.</p>';
   list.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
     const combos = getCombos();
     combos.splice(Number(b.dataset.del), 1);
@@ -514,7 +561,7 @@ function renderAliasList(bodyEl) {
   const names = Object.keys(aliases).sort();
   list.innerHTML = names.length ? names.map((name) => `
     <div class="route-row">
-      <span><strong>${escapeHtml(name)}</strong> → ${escapeHtml(aliases[name])}</span>
+      <span><strong>${escapeHtml(name)}</strong> → ${escapeHtml(humanModelName(aliases[name]))}</span>
       <button class="icon-btn" data-alias-del="${escapeHtml(name)}" aria-label="Delete alias ${escapeHtml(name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
     </div>`).join('')
     : '<p class="settings-hint">No aliases yet. Example: "fast" → Auto · Fast.</p>';
@@ -579,7 +626,7 @@ async function loadQuotaTelemetry(bodyEl) {
     }
     view.innerHTML = rows.map((row) => {
       if (!row.known) {
-        return `<p><strong>${escapeHtml(row.provider_id)}</strong>: quota unknown — this provider has not reported it yet.</p>`;
+        return `<p><strong>${escapeHtml(humanProviderName(row.provider_id))}</strong>: quota unknown — this provider has not reported it yet.</p>`;
       }
       const parts = [];
       for (const bucketName of ['requests', 'tokens', 'credits']) {
@@ -595,7 +642,7 @@ async function loadQuotaTelemetry(bodyEl) {
         parts.push(`${bucketName}: ${remaining}${limit}${fraction}${reset}`);
       }
       const stale = row.stale ? ' (stale — window has reset since; routing treats headroom as unknown)' : '';
-      return `<p><strong>${escapeHtml(row.provider_id)}</strong>: ${escapeHtml(parts.join('; ') || 'reported without remaining numbers')}${escapeHtml(stale)}</p>`;
+      return `<p><strong>${escapeHtml(humanProviderName(row.provider_id))}</strong>: ${escapeHtml(parts.join('; ') || 'reported without remaining numbers')}${escapeHtml(stale)}</p>`;
     }).join('');
   } catch {
     if (view.isConnected) view.textContent = 'Could not load provider quota.';
@@ -629,7 +676,7 @@ async function loadPresets(bodyEl) {
       if (decision.refused) return `<p><strong>${escapeHtml(preset.label)}</strong>: ${cap > 0 ? `no model fits the $${cap.toFixed(2)} per-run cost cap` : 'no model available'}.</p>`;
       const cost = decision.estimated_cost_usd == null ? 'cost unknown' : `est. $${Number(decision.estimated_cost_usd).toFixed(4)} per run`;
       const latency = decision.avg_duration_ms == null ? 'no recorded runs' : `${decision.avg_duration_ms} ms avg`;
-      return `<p><strong>${escapeHtml(preset.label)}</strong>: ${escapeHtml(decision.model_id)} — ${decision.capability_matches}/${preset.needs.length} required capabilities, ${escapeHtml(cost)}, ${escapeHtml(latency)}.</p>`;
+      return `<p><strong>${escapeHtml(preset.label)}</strong>: ${escapeHtml(humanModelName(decision.model_id, candidates))} — matches ${decision.capability_matches} of ${preset.needs.length} things this task needs, ${escapeHtml(cost)}, ${escapeHtml(latency)}.</p>`;
     }).join('') : '<p class="settings-hint">No presets available.</p>';
   } catch {
     if (view.isConnected) view.textContent = 'Could not load presets.';
@@ -651,7 +698,7 @@ async function loadPerformance(bodyEl) {
     const rows = data.models || [];
     view.innerHTML = rows.length ? `<table class="cmp-lb" aria-label="Model performance">
       <thead><tr><th scope="col">Model</th><th scope="col">Runs</th><th scope="col">Avg reply</th><th scope="col">Avg cost</th></tr></thead>
-      <tbody>${rows.map((r) => `<tr><th scope="row">${escapeHtml(r.model)}</th><td>${r.runs}</td>
+      <tbody>${rows.map((r) => `<tr><th scope="row">${escapeHtml(humanModelName(r.model))}</th><td>${r.runs}</td>
       <td>${r.avg_duration_ms == null ? '—' : `${r.avg_duration_ms} ms`}</td>
       <td>${r.avg_cost_usd == null ? '—' : `$${Number(r.avg_cost_usd).toFixed(4)}`}</td></tr>`).join('')}</tbody></table>`
       : '<p class="settings-hint">No recorded Chat runs yet — run a chat reply first.</p>';
@@ -708,7 +755,7 @@ async function refreshEvalTasks(bodyEl) {
     const tasks = tasksData.tasks || [];
     const catalog = (Array.isArray(models) ? models : models?.models || [])
       .filter((m) => typeof m?.id === 'string');
-    const modelOptions = catalog.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name || m.id)}</option>`).join('');
+    const modelOptions = catalog.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(humanModelName(m.id, catalog))}</option>`).join('');
     view.innerHTML = tasks.length ? tasks.map((t) => `
       <div class="route-row" data-eval-task="${escapeHtml(t.id)}">
         <span><strong>${escapeHtml(t.name)}</strong> — ${escapeHtml(t.approved ? 'approved' : 'awaiting approval')} · ${t.result_count} runs</span>
@@ -720,7 +767,7 @@ async function refreshEvalTasks(bodyEl) {
     if (!resultsView.isConnected) return;
     resultsView.innerHTML = byModel.length ? `<table class="cmp-lb" aria-label="Evaluation scores by model">
       <thead><tr><th scope="col">Model</th><th scope="col">Runs</th><th scope="col">Pass rate</th><th scope="col">Avg score</th></tr></thead>
-      <tbody>${byModel.map((r) => `<tr><th scope="row">${escapeHtml(r.model)}</th><td>${r.runs}</td>
+      <tbody>${byModel.map((r) => `<tr><th scope="row">${escapeHtml(humanModelName(r.model))}</th><td>${r.runs}</td>
       <td>${(Number(r.pass_rate) * 100).toFixed(0)}%</td><td>${Number(r.avg_score).toFixed(2)}</td></tr>`).join('')}</tbody></table>`
       : '<p class="settings-hint">No evaluation runs yet.</p>';
   } catch {

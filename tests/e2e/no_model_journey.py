@@ -121,7 +121,7 @@ def workflow(page: Page):
     expect(version).to_have_text("Version 2")
     page.select_option("#wfEdFrom", "shout")
     page.select_option("#wfEdTo", "greet")
-    page.get_by_text("Add edge", exact=True).click()
+    page.get_by_text("Add wire", exact=True).click()
     page.click("#wfCanvasSaveBtn")
     expect(page.locator("#wfCanvasStatus")).to_contain_text("Save failed: These steps loop")
     expect(version).to_have_text("Version 2")

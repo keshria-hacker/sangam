@@ -84,6 +84,10 @@ function saveProjectId(key, id) {
   try { if (key) localStorage.setItem(key, id); } catch { /* Browser storage may be unavailable. */ }
 }
 
+function clearProjectId(key) {
+  try { if (key) localStorage.removeItem(key); } catch { /* Browser storage may be unavailable. */ }
+}
+
 // RL-D: typed words survive a reload — the brief, refinement and
 // guide used to vanish when the page refreshed, unlike chat drafts.
 function readDesignDraft(key) {
@@ -97,7 +101,7 @@ function readDesignDraft(key) {
 function saveDesignDraft(key, draft) {
   try {
     if (!key) return;
-    if (draft.brief || draft.refine || draft.guide) {
+    if (draft.brief || draft.refine || draft.guide || draft.guideId) {
       localStorage.setItem(key, JSON.stringify(draft));
     } else localStorage.removeItem(key);
   } catch { /* Browser storage may be unavailable. */ }
@@ -235,13 +239,14 @@ export function renderDesignTab(bodyEl) {
   const frame = bodyEl.querySelector('#dsFrame');
   // SAFE-0: a preview link/form trying to leave its document is
   // blocked by the guard script; say so plainly.
-  window.addEventListener('message', (event) => {
+  const onPreviewMessage = (event) => {
     if (event.source === frame.contentWindow
         && event.data?.__sangam_artifact_nav_blocked) {
       showToast({ type: 'info', title: 'Preview stayed put',
         message: 'The design tried to open another page. Previews cannot take you to a sign-in page or collect what you type.' });
     }
-  });
+  };
+  window.addEventListener('message', onPreviewMessage);
   const previewViewport = bodyEl.querySelector('.ds-preview-viewport');
   const previewWidth = bodyEl.querySelector('.ds-preview-width select');
   const refineRow = bodyEl.querySelector('#dsRefineRow');
@@ -256,10 +261,24 @@ export function renderDesignTab(bodyEl) {
   if (typeof savedDraft.brief === 'string') briefEl.value = savedDraft.brief;
   if (typeof savedDraft.refine === 'string') refineEl.value = savedDraft.refine;
   if (typeof savedDraft.guide === 'string') guideEl.value = savedDraft.guide;
+  // RM-D: a saved design system used to lose its download row on
+  // reload — the guide words came back but nothing said a saved
+  // copy existed, so the customer had to save again to download.
+  // The saved id + the exact saved words ride in the same
+  // account-scoped draft; the export endpoint still checks the
+  // copy belongs to this account.
+  let savedGuideId = (typeof savedDraft.guideId === 'string'
+    && /^[A-Za-z0-9_-]{1,128}$/.test(savedDraft.guideId))
+    ? savedDraft.guideId : null;
+  let savedGuideText = savedGuideId && typeof savedDraft.guideSavedText === 'string'
+    ? savedDraft.guideSavedText : '';
   const persistDraft = () => saveDesignDraft(draftKey,
-    { brief: briefEl.value, refine: refineEl.value, guide: guideEl.value });
-  let savedGuideId = null;
-  let savedGuideText = '';
+    { brief: briefEl.value, refine: refineEl.value, guide: guideEl.value,
+      guideId: savedGuideId || '', guideSavedText: savedGuideText });
+  if (savedGuideId) {
+    guideExport.classList.remove('hidden');
+    // Status words are set below, once showGuideStatus exists.
+  }
   let guideBusy = false;
   const guideBtns = [bodyEl.querySelector('#dsGuideCheck'), bodyEl.querySelector('#dsGuideSave'),
     ...guideExport.querySelectorAll('[data-ds-export]')];
@@ -267,6 +286,11 @@ export function renderDesignTab(bodyEl) {
   function showGuideStatus(message) {
     guideStatus.hidden = !message;
     guideStatus.textContent = message;
+  }
+  if (savedGuideId) {
+    showGuideStatus(guideEl.value.trim() === savedGuideText
+      ? 'Your saved design system is ready — download its style values below, or keep editing.'
+      : 'You have a saved design system from earlier words. Save the guide again before downloading, so the download matches what is on screen.');
   }
   // P46-UI39: a malformed findings answer (non-list, null rows,
   // non-string words) renders plainly instead of crashing the tab.
@@ -300,6 +324,7 @@ export function renderDesignTab(bodyEl) {
       if (save) {
         savedGuideId = (typeof body.contract?.id === 'string' && body.contract.id) || null;
         savedGuideText = markdown;
+        persistDraft();
         guideExport.classList.toggle('hidden', !savedGuideId);
         const savedCount = Number(stats.token_count) || 0;
         showGuideStatus(`Saved “${typeof body.contract?.name === 'string' && body.contract.name ? body.contract.name : 'design system'}” with ${savedCount} style ${savedCount === 1 ? 'value' : 'values'}.`
@@ -590,7 +615,12 @@ export function renderDesignTab(bodyEl) {
       if (!ended || !completed) throw new Error(lastError || 'The design stream ended before a prototype was confirmed.');
       saveProjectId(cacheKey, projectId);
       if (!refining) completedBrief = description;
-      else if (field.value.trim() === description) field.value = '';
+      else if (field.value.trim() === description) {
+        field.value = '';
+        // RM-D: clearing only the box let a reload resurrect the
+        // refinement words that had just been applied.
+        persistDraft();
+      }
       syncDraft();
       announceRunOutcome('Design ready');
       showCompletedPreview();
@@ -655,6 +685,11 @@ export function renderDesignTab(bodyEl) {
     downloadRequest = null;
     downloadBtn.removeAttribute('aria-disabled');
     projectId = newProjectId();
+    // RM-D: "New design" cleared the screen but not the saved
+    // project pointer, so a reload brought the old prototype
+    // back as if New had never happened. The old design files
+    // stay on disk; only the pointer to them is dropped.
+    clearProjectId(cacheKey);
     completedBrief = briefEl.value = refineEl.value = '';
     persistDraft();
     syncDraft();
@@ -706,6 +741,7 @@ export function renderDesignTab(bodyEl) {
     }
   });
   function dispose() {
+    window.removeEventListener('message', onPreviewMessage);
     lifetime.abort();
     abort?.abort();
     clearTimeout(refreshTimer);
