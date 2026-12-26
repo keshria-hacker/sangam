@@ -216,6 +216,21 @@ async def test_provider_key(
     return await _test_provider_key_models(provider_id, api_key)
 
 
+# RK-B: one plain reason word per probe outcome, so setup/Settings
+# can say "no credits" vs "check your connection" instead of one
+# generic failure for every shape.
+_PROBE_REASONS = {
+    "invalid_key": "key_invalid",
+    "no_credits": "no_credits",
+    "rate_limited": "rate_limited",
+    "unreachable": "unreachable",
+}
+
+
+def _probe_reason(outcome: str) -> str:
+    return _PROBE_REASONS.get(outcome, "provider_error")
+
+
 async def _test_provider_key_models(provider_id: str, api_key: str) -> RefreshModelsOut:
     """P3-28: shared key test behind the key-test endpoint and
     auto-assign — one fetch-then-probe behaviour (SG-0397): an empty
@@ -245,29 +260,30 @@ async def _test_provider_key_models(provider_id: str, api_key: str) -> RefreshMo
             from ..providers.model_discovery import probe_provider_key  # noqa: PLC0415 — lazy: discovery imports httpx
 
             probe = await probe_provider_key(api_key, config)
-            if probe.outcome == "invalid_key":
-                return RefreshModelsOut(
-                    provider_id=provider_id, success=False, count=0, models=[],
-                    key_invalid=True,
-                )
             if probe.outcome != "valid":
-                # Unreachable provider or any other failure: the key was
-                # NOT proven valid, so the test fails. (Unlike the
-                # refresh endpoint, which reports success for a stored
-                # key with an empty catalogue, a test must prove the key
-                # before anything is persisted.)
+                # The key was NOT proven usable, so the test fails and
+                # nothing is persisted; the reason says which failure
+                # it was (rejected / no credits / limiting / offline /
+                # provider trouble) instead of one generic shrug.
                 return RefreshModelsOut(
                     provider_id=provider_id, success=False, count=0, models=[],
+                    key_invalid=probe.outcome == "invalid_key",
+                    reason=_probe_reason(probe.outcome),
                 )
         return RefreshModelsOut(
             provider_id=provider_id,
             success=True,
             count=len(models),
             models=[ProviderModelEntry(**m) for m in models],
+            # Accepted key, empty catalogue: proved the key, not a
+            # usable model — the UI must not claim "connected".
+            reason="" if models else "empty",
         )
     except Exception as exc:  # noqa: BLE001 — never 5xx on a transient blip
         logger.warning("test_provider_key(%s) failed: %s", provider_id, exc)
-        return RefreshModelsOut(provider_id=provider_id, success=False, count=0, models=[])
+        return RefreshModelsOut(
+            provider_id=provider_id, success=False, count=0, models=[],
+            reason="provider_error")
 
 
 @router.post("/settings/providers/{provider_id}/auto-assign")
@@ -297,10 +313,13 @@ async def auto_assign_provider_defaults(
         raise HTTPException(status_code=400, detail="No API key linked for this provider")
 
     result = await _test_provider_key_models(provider_id, api_key)
-    if not result.success:
+    # RK-B: an accepted key listing no models assigns nothing —
+    # claiming defaults were picked would be a lie.
+    if not result.success or not result.models:
         return {"provider_id": provider_id, "success": False,
                 "count": 0, "models": [],
-                "key_invalid": result.key_invalid, "assigned": None}
+                "key_invalid": result.key_invalid,
+                "reason": result.reason, "assigned": None}
     raw_models = [{"id": m.id, "name": m.name} for m in result.models]
     language, embedding, embedding_source = _pick_role_models(provider_id, raw_models)
     row = await db.get(ProviderRoleDefault, (provider_id, user.id))
@@ -555,20 +574,27 @@ async def refresh_provider_models(
             from ..providers.model_discovery import probe_provider_key
 
             probe = await probe_provider_key(api_key, config)
-            if probe.outcome == "invalid_key":
+            if probe.outcome != "valid":
+                # RK-B: unreachable / no-credits / limiting used to
+                # fall through to success=True with 0 models, and
+                # Settings toasted "Fetched 0 models" as a win.
                 return RefreshModelsOut(
                     provider_id=provider_id, success=False, count=0, models=[],
-                    key_invalid=True,
+                    key_invalid=probe.outcome == "invalid_key",
+                    reason=_probe_reason(probe.outcome),
                 )
         return RefreshModelsOut(
             provider_id=provider_id,
             success=True,
             count=len(models),
             models=[ProviderModelEntry(**m) for m in models],
+            reason="" if models else "empty",
         )
     except Exception as exc:  # noqa: BLE001 — never 5xx on a transient blip
         logger.warning("fetch_models_from_provider(%s) failed: %s", provider_id, exc)
-        return RefreshModelsOut(provider_id=provider_id, success=False, count=0, models=[])
+        return RefreshModelsOut(
+            provider_id=provider_id, success=False, count=0, models=[],
+            reason="provider_error")
 
 
 async def _websearch_choice(db, current_user) -> str:

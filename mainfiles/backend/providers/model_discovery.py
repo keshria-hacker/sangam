@@ -439,8 +439,9 @@ class KeyProbeResult:
 
     ``outcome`` is ``valid`` (the key was accepted), ``invalid_key``
     (the provider rejected the credentials with its auth-error shape),
-    ``unreachable`` (no HTTP response at all) or ``error`` (any other
-    HTTP failure). ``provider_code`` is the vendor's own auth-error
+    ``no_credits`` (billing/quota exhausted), ``rate_limited`` (429
+    without a quota shape), ``unreachable`` (no HTTP response at all)
+    or ``error`` (any other HTTP failure). ``provider_code`` is the vendor's own auth-error
     code when the body carries one (OpenAI ``error.code``, Anthropic
     ``error.type``, Google ``error.status``); it is None when the
     verdict comes from the bare HTTP status alone.
@@ -524,14 +525,37 @@ async def probe_provider_key(
         )
     status = response.status_code
     provider_code = None
+    payload = None
     try:
-        provider_code = _probe_provider_code(response.json())
+        payload = response.json()
+        provider_code = _probe_provider_code(payload)
     except (ValueError, TypeError):
         provider_code = None
+    # RK-B: "no credits" wears many statuses (402, 400, 429) — the
+    # provider's own code/message decides, like chat's normalize_error.
+    # Collapsing it into a generic failure made setup tell a person
+    # with an empty balance to check their internet connection.
+    error = payload.get("error") if isinstance(payload, dict) else None
+    message = error.get("message") if isinstance(error, dict) else ""
+    words = f"{provider_code or ''} {message if isinstance(message, str) else ''}".lower()
+    if status == 402 or any(marker in words for marker in (
+            "insufficient_quota", "insufficient credits", "insufficient balance",
+            "insufficient funds", "credit balance is too low", "billing hard limit",
+            "no credits", "out of credits", "payment required", "add credits",
+            "quota exhausted", "exceeded your current quota")):
+        return KeyProbeResult(
+            outcome="no_credits", http_status=status, provider_code=provider_code,
+            detail="The provider account has no credits or hit its billing limit",
+        )
     if status in {401, 403}:
         return KeyProbeResult(
             outcome="invalid_key", http_status=status, provider_code=provider_code,
             detail="The provider rejected the API key",
+        )
+    if status == 429:
+        return KeyProbeResult(
+            outcome="rate_limited", http_status=status, provider_code=provider_code,
+            detail="The provider is limiting requests",
         )
     return KeyProbeResult(
         outcome="error", http_status=status, provider_code=provider_code,

@@ -1,5 +1,31 @@
 # Sangam changelog
 
+- Round K lane B beginner/provider (2026-12-27, local lane
+  branch `roundk-b` only; no merge/push/ZIP): key-test and
+  model-refresh verdicts now name the real failure in plain
+  words — rejected key, no credits/billing limit, provider
+  limiting requests, unreachable, provider trouble, or an
+  accepted key listing no models (probe classifies
+  402/quota shapes and 429; `reason` on the response, older
+  clients ignore it). Setup no longer tells an empty balance
+  to check the internet, and no longer saves/claims
+  "connected" for a key with zero models. Settings refresh
+  no longer toasts success "Fetched 0 models" for a rejected
+  or unreachable key (endpoint no longer reports success it
+  did not prove); auto-assign carries the same reason and
+  assigns nothing on an empty catalogue. Key-pool rows now
+  show the resting minutes and the stopped reason (dead
+  label-vs-state comparison), pool add/replace say "not
+  tested yet" like the main save, and the welcome card's
+  Open Settings lands on Provider API keys. Verified in
+  real Chromium desktop + 390px, fresh no-model account:
+  draft kept through setup/send/reload, overflow 0.
+  First-load 454,587 / 455,000 B gz (413 B headroom, budget
+  unchanged; history comments in models.js shortened).
+  Tests: new `test_rk_b_beginner_provider` (22) + REF-3 +
+  RJ-B 42 passed isolated; probe/auto-assign neighbours
+  11 passed isolated.
+
 - Round J lane A restore/import quarantine residual
   (2026-12-27, local lane branch `rj-a` only; no
   merge/push/ZIP): a restored/copied database revived
