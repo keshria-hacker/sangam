@@ -6120,8 +6120,9 @@ input[type="range"]{accent-color:var(--accent);}
 
 /* 4. Model menu clipped off-screen in short windows (1024x480:
    y=-25, search cut off). Cap to the viewport and scroll inside;
-   one menu radius (14px) shared with More. */
-.model-dropdown{max-height:min(440px,calc(100dvh - 120px));
+   one menu radius (14px) shared with More. Refine E: 500 cap so
+   the Connect footer stays inside the menu. */
+.model-dropdown{max-height:min(500px,calc(100dvh - 120px));
   border-radius:var(--radius-md);}
 .model-list{min-height:0;}
 .model-dropdown-search{padding:var(--space-4) var(--space-6);}
@@ -6725,10 +6726,12 @@ input[type="range"]{accent-color:var(--accent);}
   .composer-more :is(.popover-option,.popover-check) small{
     display:-webkit-box;-webkit-box-orient:vertical;
     -webkit-line-clamp:2;line-clamp:2;overflow:hidden;}
-  /* 2. The model menu holds its height while searching: the list
-     lane keeps a floor, so no-match cannot move the search field.
+  /* 2. The model menu holds its height while searching (fit sets
+     the menu height; the list flexes inside), so no-match cannot
+     move the search field or clip the footer in short windows.
      Clear and filter chips join the menu's control rhythm. */
-  .model-list{min-height:min(300px,40dvh);}
+  .model-list{min-height:0;}
+  .model-dropdown:has(.model-provider-filters button:nth-child(7)) .model-list{min-height:0;}
   .model-dropdown-search .search-clear{min-width:32px;min-height:32px;
     display:inline-flex;align-items:center;justify-content:center;
     flex:0 0 auto;}

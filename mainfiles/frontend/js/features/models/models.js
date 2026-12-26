@@ -17,6 +17,7 @@ let elements = {};
 let catalogRequest;
 let catalogState = 'loading';
 let catalogRefreshFailed = false;
+let staleRechecks = 0;
 let providerState = 'loading';
 let selectionRequired = false;
 const PARTIAL_CATALOG_NOTICE = 'Some providers could not refresh. Earlier results remain available.';
@@ -153,6 +154,14 @@ export async function loadProvidersAndModels(force = false) {
     if (request.signal.aborted) return;
     catalogRefreshFailed = false;
     setCatalogState(partial ? 'partial' : stale ? 'stale' : 'ready');
+    // Refine E: stale = server refreshing in background; ask again
+    // quietly or the picker says "while they refresh" all session.
+    if (stale && !partial && staleRechecks < 3) {
+      staleRechecks += 1;
+      setTimeout(() => {
+        if (catalogState === 'stale') void loadProvidersAndModels();
+      }, 2500);
+    } else if (!stale) staleRechecks = 0;
     setModels(models);
 
     if (!models.length) {
@@ -804,8 +813,14 @@ function fitModelDropdown() {
     ? `${host.getBoundingClientRect().top
         - composer.getBoundingClientRect().top + host.offsetHeight + 8}px`
     : '';
-  d.style.maxHeight = `${Math.max(160, Math.min(440,
+  // Refine E: cap 500 — at 440 the Connect footer fell below the
+  // menu edge, unreachable on desktop (measured 590 vs 555). The
+  // menu also holds that height on desktop (list flexes inside),
+  // so searching cannot move the search field and short windows
+  // shrink the list instead of clipping the footer.
+  d.style.maxHeight = `${Math.max(160, Math.min(500,
     d.getBoundingClientRect().bottom - 14))}px`;
+  d.style.minHeight = window.innerWidth >= 641 ? d.style.maxHeight : '';
 }
 
 /**

@@ -788,13 +788,15 @@ export function initAuth() {
   // The overlay claims aria-modal="true" and the shell behind it is
   // inert, but Tab still escaped to <body> (measured on the welcome
   // step: Begin -> BODY -> Language). Cycle Tab inside the overlay.
+  // Refine E: tabIndex >= 0 — the hidden language select counted
+  // as "first", so Tab landed on an invisible control.
   elements.authOverlay?.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab') return;
     const focusable = [...elements.authOverlay.querySelectorAll(
       'button:not([disabled]), a[href], input:not([disabled]), '
       + 'select:not([disabled]), textarea:not([disabled]), '
       + '[tabindex]:not([tabindex="-1"])')]
-      .filter((el) => el.offsetParent !== null
+      .filter((el) => el.tabIndex >= 0 && el.offsetParent !== null
         && !el.closest('.hidden'));
     if (!focusable.length) return;
     const first = focusable[0];

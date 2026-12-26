@@ -43,7 +43,7 @@ def _first_load_gz():
 
 def test_first_load_reclaimed_within_budget():
     # Was 454,841 (159 B headroom); reclaim must be real, not a repin.
-    assert _first_load_gz() == 454_349  # Merge-seam exact (refine A-D); budget 455,000, headroom 651 B
+    assert _first_load_gz() == 454_772  # Merge-seam exact (refine A-E); budget 455,000, headroom 228 B
 
 
 def test_moved_surface_rules_live_in_deferred_sheet():
