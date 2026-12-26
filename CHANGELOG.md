@@ -33,6 +33,17 @@
   automation note names Work > Automations. First load
   unchanged 454,349 / 455,000 B gz (lazy surfaces only).
   Owner laptop retest is the real proof; not perfect.
+- Refine lane G, mobile/phone + voice/mic (2026-12-26, local
+  lane `refine-g-mobile` from `development-one` `2c1760ea1`;
+  no push, no merge, no ZIP): phone composer meta now shrinks
+  instead of pushing mic/Send off a 390px screen (usage pills
+  + token warning had Send at x=630; usage pills hide on
+  phones like the provider name, token warning truncates);
+  workspace-tab mic sits beside Send on phones and its Mode
+  select meets the 44px touch floor; QR pairing finished
+  states (expired/denied/off) offer "Type a new code instead"
+  instead of a dead end. First load 454,550 / 455,000 B gz.
+  Owner phone retest is the real proof; not perfect.
 - Refine lane A, chat box + Continue (2026-12-26, local lane
   `refine-a-chat` from `development-one` `0af74eacc`; no push,
   no merge, no ZIP): workspace (second/split chat tab) composer

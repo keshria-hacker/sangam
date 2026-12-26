@@ -7373,8 +7373,19 @@ h6{font-size:var(--text-meta);font-weight:600;line-height:1.4;}
   .composer{padding-inline:var(--space-4);}
   .composer-wrap{padding-inline:var(--space-3);}
   /* The meta auto-margin absorbed the free space before the model
-     button could grow into it. */
-  .composer-controls .composer-meta{margin-left:0;flex:0 0 auto;}
+     button could grow into it. Refine G: meta must also shrink —
+     flex:0 0 auto let the usage pills + token warning push mic
+     and Send off a 390px screen (Send measured at x=630). Usage
+     pills hide on phones like the provider name already does;
+     a token warning stays, truncated, never pushing Send out. */
+  .composer-controls .composer-meta{margin-left:0;flex:0 1 auto;
+    min-width:0;overflow:hidden;}
+  .composer-meta .composer-usage{display:none;}
+  .composer-meta .token-counter{max-width:100%;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap;}
+  .composer-controls select{min-height:44px;}
+  [data-chat-field="micBtn"]{margin-inline-start:auto;}
+  .composer-row [data-chat-field="sendBtn"]{margin-inline-start:0;}
   .composer-controls .model-selector{flex:1 1 0;min-width:0;}
   .composer-controls .model-selector-btn{width:100%;
     padding-inline:var(--space-3);gap:var(--space-2);}
