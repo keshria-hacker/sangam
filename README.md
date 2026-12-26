@@ -616,6 +616,14 @@ changes, and it never claims more than the evidence shows.
 >   owner's real Windows laptop and phone. That retest is
 >   the real proof — local numbers alone never are.
 
+> - **2026-12-26, local only:** the owner's 14 screenshot
+>   defects and four refine lanes (chat, top bar/tabs,
+>   Settings, speed/accessibility) are fixed and merged
+>   locally, and the CI failures on the pushed branch are
+>   fixed locally — CI is not green until GitHub reruns,
+>   and nothing here is pushed or merged without the
+>   owner's fresh word.
+>
 Live detail, kept current:
 [docs/planning/CURRENT_STATE.md](docs/planning/CURRENT_STATE.md)
 and [docs/TEST_EVIDENCE.md](docs/TEST_EVIDENCE.md).

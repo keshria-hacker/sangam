@@ -22,16 +22,22 @@ decisions/approvals (plain, one-tap), never technical choices.
 
 ## Branches
 
-- **`development-one` — the working branch.** All new work
-  starts and lands here (lane branches merged `--no-ff`).
-  Gate R6 records merged as lanes 39–46 (2026-12-25) from
-  candidate `d25def2c1`; R6 closed NOT PASSED — local
-  sections pass here, Windows legs owed (close-out in
-  `docs/planning/packet0/PREOWNER_GATE_R6_CLOSEOUT.md`).
-  No identical local gate loop; next is Windows proof
-  when the owner says proceed.
-- **`development` — full history + clean code, local only**
-  (tree exactly equal to `development-one`). After every `development-one` merge,
+- **`development` — the owner-facing branch** (only branch
+  name in owner docs). Owner pushed it himself 2026-12-26
+  (`769446cbb`, 4,277 commits); Copilot `1c8d91587` (PR #25)
+  reconciled locally best-of-both; local `development`
+  `c3eefbe65`, 4,293 commits. He is not merging PR #25; no
+  push/merge without his fresh word.
+- **`development-one` — the internal working branch.** All
+  new work starts and lands here (lane branches merged
+  `--no-ff`); HEAD `2c1760ea1`, 4,300 commits, incl.
+  2026-12-26 defect lanes A/B/C (14 owner defects) and
+  refine lanes A–D; refine round 2 in progress. Gate R6
+  closed NOT PASSED — local sections pass, Windows legs
+  owed (`docs/planning/packet0/PREOWNER_GATE_R6_CLOSEOUT.md`).
+  No identical local gate loop; next gate movement is
+  Windows proof when the owner says proceed.
+- **`development` sync:** after every `development-one` merge,
   append one commit:
   `git commit-tree <new development-one tree> -p <previous development> -p <new development-one>`,
   verify the tree equals the new `development-one` tree,
@@ -78,17 +84,14 @@ instruction; earlier push/delivery orders have expired.
   one model, three lenses); secret scrub rescan 0; 5+2 known
   failures fixed; frozen Linux proof on `d63fa024f` done,
   Windows legs untested.
-- PRE-OWNER-GATE R5 (`2302fc8a8`) did **not** pass as a
-  full gate: §3 partial, §7 PowerShell execution owed,
-  usability/cosmetic/e2e gaps open, §11 owner Windows
-  proof not run (§4–§6/§10 PASS on Linux; §8 reconciled
-  14,383/14,269/1 named TTFT flake/113, not a single
-  green run). Merge lanes 31–38 landed the R5 records,
-  so the gate restarts. Exact next step: PRE-OWNER-GATE
-  R6 from §1 on the exact merged HEAD incl. §4–§6/§8
-  rerun (candidate frozen; R6 records not merged until
-  the gate closes), then owner Windows proof only after
-  §1–§10 pass. See CURRENT_STATE Exact next step.
+- PRE-OWNER-GATE R6 (`d25def2c1`, 2026-12-25) closed
+  **NOT PASSED** as a full gate: local sections pass
+  (§8 reconciled shards 14,383/14,270/0/113, never one
+  green run; §4–§6 frozen + §10 PASS on Linux), Windows
+  proof / real provider/model/phone owed. No identical
+  local gate loop; defect + refine merges since restart
+  local evidence for touched sections. See CURRENT_STATE
+  Exact next step.
 - Programme order: GOV-FREEZE → SAFE-0 → PRE-OWNER-GATE →
   owner Windows proof → TRUST-KERNEL-1 → beginner joins /
   Hindi floor → full backup → automation trust.
@@ -129,8 +132,8 @@ instruction; earlier push/delivery orders have expired.
 
    Test the built/frozen app first-open and main journeys
    before any ZIP or ready claim. First-load budget
-   455,000 B gz (454,883 B gz measured 2026-12-26 CI-fix
-   117 B headroom; never raise the budget to pass).
+   455,000 B gz (454,349 B gz after refine A–D merge seam
+   2026-12-26, 651 B headroom; never raise it to pass).
 5. Update CURRENT_STATE / NEXT_AGENT / this file / CHANGELOG
    when behaviour or evidence changes; scoped commit after
    verification.
