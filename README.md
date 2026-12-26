@@ -740,7 +740,7 @@ Notes for people working on Sangam:
 
 ---
 
-## Repository layout
+## Repository layout:
 
 ```text
 start.py / start.bat / start.sh   one-command launcher

@@ -1,5 +1,16 @@
 # Sangam changelog
 
+- Copilot-fix reconcile (2026-12-26, local only; owner
+  approved comparing both fixes, no push, no merge):
+  GitHub `development` commit `1c8d91587` merged into
+  local history. Kept Chromium install in CI verify job;
+  rejected README→USER_GUIDE split, docs/README shrink,
+  ARCHITECTURE intro rewrite (detailed README is owner
+  order; pinned doc tests). Fixed real doc-test causes:
+  README layout heading colon, baseline indexed in
+  scripts/README. Local development contains the GitHub
+  commit, so a future owner push fast-forwards.
+
 - PR #25 CI fixes (2026-12-26, local commits only; no push,
   no merge, no ZIP): Browser release checks and Security
   PoC gate failed on the owner's `development` push
