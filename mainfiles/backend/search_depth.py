@@ -13,8 +13,26 @@ icontains, owner-scoped); scoring/filtering here is pure and tested.
 """
 from __future__ import annotations
 
-import difflib
 import re
+
+
+def split_search(term: str) -> list[str]:
+    """RJ-F: the words a search requires, one rule for every surface.
+
+    A quoted search is one exact phrase; otherwise every word must
+    match somewhere (the FIX8-CHAT rule chats already had). Documents,
+    memories and notes used to require the whole typed string as one
+    substring, so "cat budget" found the chat but not the document
+    holding both words, and a quoted phrase found nothing at all
+    outside chats (the quote characters themselves were searched).
+    FIX9-CHAT: the word cap is generous (32) and '""' stays literal.
+    """
+    stripped = (term or "").strip()
+    if len(stripped) >= 2 and stripped[0] == stripped[-1] == '"' \
+            and stripped[1:-1].strip():
+        return [stripped[1:-1]]
+    return [w for w in stripped.split() if w][:32] or (
+        [stripped] if stripped else [])
 
 
 def _subsequence(needle: str, haystack: str) -> bool:
@@ -36,6 +54,11 @@ def fuzzy_score(label: str, query: str) -> float:
     if needle in text:
         return 0.9
     # Token-level: any word fuzzy-matching counts, best wins.
+    # RJ-F: difflib imports here, not at module top — split_search
+    # sits on the cold knowledge-search path and must not pay for
+    # fuzzy scoring nobody asked for.
+    import difflib
+
     best = difflib.SequenceMatcher(None, needle, text).ratio()
     for word in re.split(r"[^a-z0-9]+", text):
         if word:

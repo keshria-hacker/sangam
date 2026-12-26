@@ -332,11 +332,27 @@ async def rename_habit(habit_id: str, payload: HabitIn,
 async def delete_habit(habit_id: str, db: AsyncSession = Depends(get_db),
                        user=Depends(get_current_user)):
     habit = await _owned_habit(db, habit_id, user.id)
+    # RJ-F: journal the habit + tick history in the same transaction
+    # (the life-entry precedent) — this delete used to be permanent
+    # while the entries beside it on the same screen restore.
+    checkins = (await db.execute(
+        select(HabitCheckin).where(HabitCheckin.habit_id == habit.id)
+        .order_by(HabitCheckin.day))).scalars().all()
+    from ..undo_journal import habit_snapshot, journal_add
+    entry = await journal_add(
+        db, user.id, action="delete_habit", surface="home",
+        label=f"Deleted habit '{habit.title}'",
+        inverse_kind="habit_restore",
+        payload={"habit": habit_snapshot(habit, checkins)},
+        actor="user")
     await db.execute(delete(HabitCheckin).where(
         HabitCheckin.habit_id == habit.id))
     await db.delete(habit)
     await db.commit()
-    return {"ok": True}
+    out = {"ok": True}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 # ------------------------------------------- P18-EVERYDAY depth

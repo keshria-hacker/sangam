@@ -100,6 +100,29 @@
   phone to desktop with the drawer open no longer drops
   focus to the page body. Verified in real Chromium
   desktop + 390px. First-load 454,740 / 455,000 B gz.
+- Round J lane F habit Undo + knowledge search/speed
+  (2026-12-27, local lane branch `rj-f` only; no
+  merge/push/ZIP): deleting a habit now journals an
+  Undo (habit + whole tick history, same ids,
+  conflict-guarded, refuses plainly into a full
+  100-habit list) and the screen offers it — it was
+  the remaining permanent delete beside life entries
+  that restore. Knowledge search agrees with itself:
+  every word must match (quoted = one phrase) for
+  documents, memories and notes, as chats already
+  did — "cat budget" missed the document holding
+  both words and '"budget review"' found nothing
+  outside chats. Snippets no longer flatten/haul
+  whole texts: window-first snippet (~200 ms ->
+  ~2-15 ms per 1.1 MB text), SQL substr window for
+  file snippets, first matching message per chat
+  chosen in SQL (chat-list + knowledge search).
+  Seeded knowledge search (20 x 1.1 MB documents +
+  3,000 matching messages) ~3.9 s -> ~0.32-0.41 s
+  on the throttled VM (later rerun under heavier
+  lane load 0.61-1.39 s; document leg still scans
+  extracted_text, opt-in FTS unchanged). First-load
+  unchanged 453,859 / 455,000 B gz (life.js lazy).
 - Round I lane A memory/personalisation + goals/habits
   (2026-12-27, local lane branch `ri-a` only; no
   merge/push/ZIP): memory chips/counts plain

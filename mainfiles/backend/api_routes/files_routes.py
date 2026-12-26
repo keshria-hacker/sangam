@@ -29,8 +29,8 @@ from ..schemas import FileUploadOut
 from .common import (
     ALLOWED_MIME_TYPES,
     content_disposition,
+    file_match_snippets,
     file_text_matches,
-    match_snippet,
     router,
     search_terms,
     validate_upload_file,
@@ -189,14 +189,11 @@ async def list_files(
         # page's extracted text (search only, ≤50 rows) and attach
         # the matched window; filename-only matches stay snippetless.
         terms = search_terms(q)
-        texts = dict((await db.execute(
-            select(UploadedFile.id, UploadedFile.extracted_text).where(
-                UploadedFile.id.in_([f["id"] for f in files]),
-                UploadedFile.extracted_text.is_not(None))
-        )).all())
+        # RJ-F: SQL window around the match, not the whole text.
+        snippets = await file_match_snippets(
+            db, [f["id"] for f in files], terms)
         for entry in files:
-            entry["match_snippet"] = match_snippet(
-                texts.get(entry["id"]), terms)
+            entry["match_snippet"] = snippets.get(entry["id"])
     return {"files": files, "has_more": len(rows) > 50}
 
 
