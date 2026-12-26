@@ -84,6 +84,28 @@
   plain labels instead of raw codes, "1 run" not "1 runs",
   and media failure messages are no longer truncated
   mid-sentence. First-load unchanged 454,782 / 455,000 B gz.
+- Lane G5 settings/design + phone navigation + accessibility
+  (2026-12-26, local lane only; no merge/push/ZIP): measured in
+  real Chromium against the real backend, desktop 1280 + phone
+  390 touch. Phone/browser Back from Settings left Sangam
+  entirely (no history entries) — a tab switch is now a history
+  entry, Back/Forward move between tabs, a since-closed tab
+  lands on Chat, and URL cleanups no longer wipe the entry
+  state. A custom accent's contrast warning sat ~5,500px below
+  the accent control on a phone while the chip beside it said
+  "readable" — the warning now also sits beside Accent (both
+  homes stay in sync). Settings search listed the one place
+  twice when a control carried its section's exact name
+  ('background', 'about') and 'english' found nothing — both
+  fixed. A settings change made offline never retried on
+  reconnect and was lost on reload — it now retries itself.
+  Verified already-good, unchanged: theme/accent/colour-vision
+  apply whole-app and persist across reload and a fresh phone
+  context; preset contrast AA (Paper/Ink/High contrast/OLED,
+  all accent presets); 44px targets and no overflow in every
+  settings category at 390px; drawer/menu Escape focus return.
+  First-load 454,875 / 455,000 B gz (125 B headroom; budget
+  unchanged, funded by trimming a first-load header comment).
 - Fix-everything lanes A–F merged (2026-12-26, local only;
   no push, no merge to main, no ZIP): lanes A
   `lane/chat-welcome` `283d318ba`, B `lane/shell`
