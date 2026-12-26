@@ -345,7 +345,17 @@ about everything beyond it.
   - custom agents `automatic` reset to `default`, tool-server
     exposure and share links off;
   - external tool servers (MCP/OpenAPI) **disabled** until
-    re-approved.
+    re-approved;
+  - integration rows holding a stored credential that can act
+    outward by themselves — result-posting connections, email/
+    CalDAV accounts, private calendar subscriptions, watched
+    folder/repo syncs, telemetry export, provider connections,
+    public embed widgets — switched **off**, notification
+    channels auto-disabled with a plain reason, published-page
+    links revoked. Rows and encrypted credentials are kept, so
+    the owner reviews and turns back on only what they still
+    want; nothing posts, sends, syncs, exports or spends just
+    because a backup file was copied in.
   A pre-quarantine snapshot is taken first, counts are recorded
   in a plain notice, and no secret values are read. Tables or
   columns missing from an old backup are skipped, not fatal.

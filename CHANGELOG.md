@@ -1,5 +1,31 @@
 # Sangam changelog
 
+- Round J lane A restore/import quarantine residual
+  (2026-12-27, local lane branch `rj-a` only; no
+  merge/push/ZIP): a restored/copied database revived
+  integration rows with stored credentials live —
+  result-posting connections (Slack/GitHub/webhook),
+  notification channels (Telegram/email/Gotify), email
+  and CalDAV accounts, private calendar subscriptions,
+  watched folder/repo syncs, telemetry export, provider
+  connections, public embed widgets and published-page
+  links — while the plain summary said nothing needed
+  switching off (reproduced on a scratch restored DB).
+  Quarantine now switches those rows off (notification
+  channels via the existing auto-disable with a plain
+  reason Settings already shows; saving or a successful
+  test turns them back on), revokes published-page
+  links (republish mints a fresh one), keeps every row
+  and encrypted credential for deliberate re-enable,
+  counts only rows that were actually live, and names
+  each kind in the restore summary. The Backups hint
+  now says restored connections that can send, sync or
+  spend come back switched off with saved keys kept.
+  Tests: new `test_rj_a_restore_integrations` (4) +
+  RI-D/SB-04 (20 passed isolated); backup/restore,
+  channels, integrations, Gotify and distribution
+  suites 48 passed isolated; first-load budget pin
+  green.
 - Round I lane A memory/personalisation + goals/habits
   (2026-12-27, local lane branch `ri-a` only; no
   merge/push/ZIP): memory chips/counts plain
