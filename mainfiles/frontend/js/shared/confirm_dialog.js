@@ -94,7 +94,13 @@ export function showConfirmDialog({ title, message, confirmLabel = 'Delete', can
     cancelButton.addEventListener('click', () => close(false));
     okButton.addEventListener('click', () => close(true));
     lockBodyScroll();
-    document.body.appendChild(overlay);
+    // RI-D: a native modal <dialog> (share, projects, …) sits in
+    // the top layer and makes everything outside it inert, so a
+    // body-level confirm opened from inside one was visible in
+    // the DOM but unreachable — revoking a public link could
+    // never be confirmed. Mount inside the open modal instead.
+    const host = document.querySelector('dialog[open]') || document.body;
+    host.appendChild(overlay);
     // SG-0033: trap Tab inside the dialog (shared/focus_trap.js, not
     // the weaker utils.js trapFocus which has no restore) and restore
     // focus to the opener on every close path — all three funnel

@@ -17,6 +17,9 @@ the backend serves anything:
 - tool permissions: ``allow_always`` back to ``ask``;
 - custom agents: ``automatic`` approval back to ``default``,
   MCP exposure and share links off;
+- public chat/message snapshot links: deleted (RI-D);
+- scheduled/webhook run triggers: switched off, webhook
+  secret cleared (RI-D);
 - MCP/OpenAPI tool servers: disabled until re-approved.
 
 Content (chats, notes, files, the workflows themselves) is kept.
@@ -71,6 +74,16 @@ _STATEMENTS: tuple[tuple[str, str], ...] = (
     ("openapi_servers_off",
      "UPDATE openapi_tool_servers SET enabled=0 "
      "WHERE enabled NOT IN (0, '0', 'false', 'False')"),
+    # RI-D: public chat snapshot links are share authority too —
+    # a restored database must not revive a link the owner may
+    # already have revoked after the backup was taken.
+    ("chat_shares_deleted", "DELETE FROM chat_shares"),
+    ("chat_message_shares_deleted", "DELETE FROM chat_message_shares"),
+    # RI-D: scheduled/webhook run triggers can start automations
+    # and agent tasks; they come back switched off like workflows.
+    ("run_triggers_off",
+     "UPDATE run_triggers SET enabled=0, next_fire_at=NULL "
+     "WHERE enabled NOT IN (0, '0', 'false', 'False')"),
 )
 
 # Optional-column clears, applied only when the column exists.
@@ -101,6 +114,11 @@ _OPTIONAL_CLEARS: tuple[tuple[str, str, str], ...] = (
     ("quick_notes", "share_snapshot_body",
      "UPDATE quick_notes SET share_snapshot_title=NULL, "
      "share_snapshot_body=NULL WHERE share_snapshot_body IS NOT NULL"),
+    # RI-D: the trigger webhook secret clears with the switch-off,
+    # so an old webhook address cannot fire a re-enabled trigger.
+    ("run_triggers", "webhook_token_hash",
+     "UPDATE run_triggers SET webhook_token_hash=NULL "
+     "WHERE webhook_token_hash IS NOT NULL"),
 )
 
 
@@ -139,7 +157,7 @@ def quarantine_authority_db(db_path: str | Path) -> dict[str, int]:
                 # skip that kind rather than fail the whole restore.
                 needed = {"revoked_at", "next_run", "decided_at",
                           "choice", "approval_policy", "used",
-                          "status", "enabled"}
+                          "status", "enabled", "next_fire_at"}
                 referenced = needed & set(
                     sql.replace("=", " ").replace(",", " ").split())
                 if referenced - _columns(conn, table):
@@ -187,6 +205,9 @@ def plain_quarantine_summary(counts: dict[str, int]) -> str:
         "agents_automatic_reset": "agent(s) back from automatic approval",
         "mcp_servers_off": "MCP server(s) switched off",
         "openapi_servers_off": "imported tool server(s) switched off",
+        "chat_shares_deleted": "public conversation link(s) removed",
+        "chat_message_shares_deleted": "public message link(s) removed",
+        "run_triggers_off": "scheduled/webhook trigger(s) switched off",
     }
     parts = [f"{count} {labels[key]}" for key, count in counts.items()
              if key in labels]

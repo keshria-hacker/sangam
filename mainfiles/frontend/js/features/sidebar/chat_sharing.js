@@ -75,7 +75,12 @@ export function openShareDialog(chatId, trigger, { messageId } = {}) {
   function setActiveShare(share) {
     activeShareId = share?.id || null;
     find('[data-active-share]').hidden = !share;
-    publicLink.value = share ? `${getApiBaseUrl()}/chats/shared#${share.token}` : '';
+    // RI-D: getApiBaseUrl() is relative ('/api') when Sangam
+    // serves its own page — the copied link must still carry
+    // this server's address or it opens nowhere for the reader.
+    publicLink.value = share
+      ? new URL(`${getApiBaseUrl()}/chats/shared#${share.token}`, window.location.href).href
+      : '';
     find('[data-expiration]').textContent = share
       ? `Expires ${new Date(share.expires_at).toLocaleString()}. Publishing a new snapshot replaces this link.`
       : '';
@@ -129,7 +134,7 @@ export function openShareDialog(chatId, trigger, { messageId } = {}) {
         ? (messageId
             ? 'Anyone with the public link who can reach this server can read the selected message text for up to 24 hours. The conversation title, other messages, attachments and evidence stay private.'
             : 'Anyone with the public link who can reach this server can read the conversation title and message text for up to 24 hours. Attachments and separate evidence stay private.')
-        : 'Public snapshots are available for conversations in projects you own.';
+        : 'This conversation is not in a project you own, so it cannot have a public link. Move it into your project first, then share it.';
       setActiveShare(result.share);
       review.hidden = !result.available;
       publicStatus.textContent = '';
