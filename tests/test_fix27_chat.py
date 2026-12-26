@@ -56,15 +56,12 @@ def test_trigger_no_results_hints():
 
 def test_menu_fade_only_when_more_below():
     for src in (SLASH, TRIG, MSG):
-        assert "menu-more-below" in src
-        assert "scrollHeight - menu.scrollTop - menu.clientHeight > 4" in src
-    assert ".slash-menu.menu-more-below,.trigger-menu.menu-more-below," \
-        "\n.msg-more-menu.menu-more-below{" in STYLE
+        assert "syncScrollFade(menu)" in src
+    assert ".menu-more-above.menu-more-below{mask-image" in STYLE
     # The unconditional fades are gone from these three menus.
     slash_block = STYLE[STYLE.index(".slash-menu,.trigger-menu{border-radius"):]
     slash_block = slash_block[:slash_block.index(".slash-item{")]
-    assert slash_block.count("mask-image") == 1
-    assert "menu-more-below" in slash_block
+    assert "mask-image" not in slash_block
 
 
 def test_whitespace_draft_has_no_token_estimate():

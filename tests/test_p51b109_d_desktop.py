@@ -310,7 +310,7 @@ def test_splash_buttons_fail_plainly():
 
 
 def test_merged_row_geometry_held():
-    assert "--sangam-titlebar-h:40px" in TITLEBAR_JS
+    assert "--sangam-titlebar-h:36px" in TITLEBAR_JS
     assert "width:46px;height:var(--sangam-titlebar-h)" in TITLEBAR_JS
     assert "#sg-titlebar-status" in TITLEBAR_JS
     assert "role', 'status'" in TITLEBAR_JS

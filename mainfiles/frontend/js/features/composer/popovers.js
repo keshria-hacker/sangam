@@ -7,6 +7,7 @@
  * - Tune: reasoning effort, token cap, temperature, output style, streaming, context %
  */
 import { t } from '../../shared/i18n.js';
+import { syncScrollFade } from '../../shared/utils.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 import { OUTPUT_STYLE_OPTIONS } from '../../shared/settings_core.js';
 import { getApiBaseUrl } from '../../shared/http.js';
@@ -756,8 +757,7 @@ const popoverBackRow = (btnId, label) => `
           <i class="fa-solid fa-arrow-left" aria-hidden="true"></i><span>${label}</span>
         </button>`;
 
-const syncFade = (pop) => pop?.classList.toggle('menu-more-below',
-  pop.scrollHeight - pop.scrollTop - pop.clientHeight > 4);
+const syncFade = (pop) => syncScrollFade(pop);
 
 function closeAllPopovers() {
   document.querySelectorAll('#modePopover, #toolsPopover, #tunePopover').forEach((p) => p.classList.add('hidden'));
@@ -863,7 +863,7 @@ export function initPopovers() {
   // P6-B: arrows move between mode options, like the model dropdown
   // and the chat-item menu. Focus only — Enter/Space still activates
   // (the options are aria-pressed toggle buttons, Tab also works).
-  for (const pop of [modePop, document.getElementById('tunePopover')]) {
+  for (const pop of [modePop, document.getElementById('toolsPopover'), document.getElementById('tunePopover')]) {
     pop?.addEventListener('scroll', () => syncFade(pop), { passive: true });
   }
   modePop?.addEventListener('keydown', (e) => {
@@ -910,6 +910,7 @@ export function initPopovers() {
         <div data-model-tool-selection hidden></div>
         <p class="settings-hint" data-thinking-tool-hint hidden>Set Thinking depth to Off in Tune to use model tools.</p>`;
       toolsPop.classList.remove('hidden');
+      syncFade(toolsPop);
       toolsBtn.setAttribute('aria-expanded', 'true');
       const skip = toolsPop.querySelector('[data-skip-model-tools]');
       const hint = toolsPop.querySelector('[data-thinking-tool-hint]');

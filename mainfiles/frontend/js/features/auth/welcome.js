@@ -240,6 +240,110 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
     }
   }
 
+  // Custom listbox over the native select: the OS dropdown opened
+  // upward over the artwork in native blue. The select stays as the
+  // form value (hidden); this button+listbox is what people see and
+  // drive, opening inside the viewport with full keyboard support.
+  langSelect.classList.add('auth-lang-native');
+  langSelect.tabIndex = -1;
+  langSelect.setAttribute('aria-hidden', 'true');
+  const langPicker = document.createElement('div');
+  langPicker.className = 'auth-lang-picker';
+  const langBtn = document.createElement('button');
+  langBtn.type = 'button';
+  langBtn.className = 'auth-lang-btn';
+  langBtn.id = 'authWelcomeLangBtn';
+  langBtn.setAttribute('aria-haspopup', 'listbox');
+  langBtn.setAttribute('aria-expanded', 'false');
+  langBtn.setAttribute('aria-labelledby', 'authWelcomeLangLabel authWelcomeLangBtn');
+  const langBtnText = document.createElement('span');
+  langBtn.append(langBtnText);
+  const langList = document.createElement('ul');
+  langList.className = 'auth-lang-list';
+  langList.setAttribute('role', 'listbox');
+  langList.setAttribute('aria-labelledby', 'authWelcomeLangLabel');
+  langList.hidden = true;
+  const langOptions = WELCOME_LANGUAGES.map((l) => {
+    const li = document.createElement('li');
+    li.className = 'auth-lang-option';
+    li.setAttribute('role', 'option');
+    li.setAttribute('aria-selected', 'false');
+    li.tabIndex = -1;
+    li.lang = l.code;
+    li.dataset.langCode = l.code;
+    li.textContent = l.name;
+    li.addEventListener('click', () => pickLang(l.code));
+    langList.append(li);
+    return li;
+  });
+  langPicker.append(langBtn, langList);
+  langSelect.after(langPicker);
+  const syncLangPicker = (picked) => {
+    langBtnText.textContent =
+      WELCOME_LANGUAGES.find((l) => l.code === picked)?.name || picked;
+    for (const li of langOptions) {
+      li.setAttribute('aria-selected', String(li.dataset.langCode === picked));
+    }
+  };
+  const closeLangList = (focusBtn = false) => {
+    langList.hidden = true;
+    langBtn.setAttribute('aria-expanded', 'false');
+    if (focusBtn) langBtn.focus();
+  };
+  const openLangList = () => {
+    const rect = langBtn.getBoundingClientRect();
+    const below = window.innerHeight - rect.bottom;
+    langList.classList.toggle('opens-up', below < 240 && rect.top > below);
+    langList.hidden = false;
+    langBtn.setAttribute('aria-expanded', 'true');
+    const current = langOptions.find(
+      (li) => li.getAttribute('aria-selected') === 'true') || langOptions[0];
+    current?.focus();
+    current?.scrollIntoView({ block: 'nearest' });
+  };
+  function pickLang(picked) {
+    closeLangList(true);
+    if (langSelect.value !== picked) {
+      langSelect.value = picked;
+      langSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  }
+  langBtn.addEventListener('click', () => {
+    if (langList.hidden) openLangList(); else closeLangList();
+  });
+  langBtn.addEventListener('keydown', (e) => {
+    if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
+      e.preventDefault(); openLangList();
+    }
+  });
+  langList.addEventListener('keydown', (e) => {
+    const i = langOptions.indexOf(document.activeElement);
+    const move = (j) => {
+      e.preventDefault();
+      const li = langOptions[(j + langOptions.length) % langOptions.length];
+      li.focus(); li.scrollIntoView({ block: 'nearest' });
+    };
+    if (e.key === 'ArrowDown') move(i + 1);
+    else if (e.key === 'ArrowUp') move(i - 1);
+    else if (e.key === 'Home') move(0);
+    else if (e.key === 'End') move(langOptions.length - 1);
+    else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (i >= 0) pickLang(langOptions[i].dataset.langCode);
+    } else if (e.key === 'Escape') { e.preventDefault(); closeLangList(true); }
+    else if (e.key === 'Tab') closeLangList();
+    else if (e.key.length === 1) {
+      const hit = langOptions.findIndex((li, j) => j > i
+        && li.textContent.toLowerCase().startsWith(e.key.toLowerCase()));
+      if (hit >= 0) move(hit);
+    }
+  });
+  document.addEventListener('click', (e) => {
+    if (!langList.hidden && !langPicker.contains(e.target)) closeLangList();
+  });
+  root.querySelector('#authWelcomeLangLabel')
+    ?.addEventListener('click', (e) => { e.preventDefault(); langBtn.focus(); });
+
   const shloka = shlokaForDay();
   function render(code) {
     const own = greetingFor(code);
@@ -284,6 +388,7 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
     }
     const langLabel = root.querySelector('#authWelcomeLangLabel');
     if (langLabel) langLabel.textContent = t('welcome_language');
+    syncLangPicker(code);
     const beginBtn = root.querySelector('#authBegin');
     if (beginBtn) beginBtn.textContent = t('welcome_begin');
     const hint = root.querySelector('#authWelcomeHint');
@@ -392,7 +497,7 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
   // picker (and its label) stays a picker, never a trap door.
   overlay?.addEventListener('click', (e) => {
     if (stage !== 'welcome') return;
-    if (e.target.closest('select, label, button, a, input')) return;
+    if (e.target.closest('select, label, button, a, input, .auth-lang-picker')) return;
     advance();
   });
   // Enter continues from anywhere on the welcome step except while
@@ -402,7 +507,7 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
   document.addEventListener('keydown', (e) => {
     if (stage !== 'welcome' || e.key !== 'Enter') return;
     if (!overlay || overlay.classList.contains('hidden')) return;
-    if (e.target.closest?.('select, button, a, input, textarea')) return;
+    if (e.target.closest?.('select, button, a, input, textarea, .auth-lang-picker')) return;
     e.preventDefault();
     advance();
   });

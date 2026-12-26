@@ -288,6 +288,15 @@ export function setWorkspaceDraftStatus(root, dirty, { warnOnUnload = true } = {
  * in-app reduce-motion setting (appearance.js mirrors it onto
  * `data-reduce-motion` on <body>).
  */
+/** Scroll-edge fades: fade only the edge that hides more content
+ *  (top once scrolled, bottom while more sits below). */
+export function syncScrollFade(el, below = true) {
+  if (!el) return;
+  el.classList.toggle('menu-more-above', el.scrollTop > 4);
+  el.classList.toggle('menu-more-below', below
+    && el.scrollHeight - el.scrollTop - el.clientHeight > 4);
+}
+
 export function prefersReducedMotion() {
   try {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return true;

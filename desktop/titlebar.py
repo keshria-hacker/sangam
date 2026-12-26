@@ -31,7 +31,7 @@ points outside Sangam (http/https only, validated again in Python).
 
 from __future__ import annotations
 
-TITLEBAR_HEIGHT_PX = 40
+TITLEBAR_HEIGHT_PX = 36
 
 # Injected into the Sangam page after each load. Idempotent: a reload or
 # SPA navigation that re-runs it never stacks two bars.
@@ -46,7 +46,7 @@ TITLEBAR_JS = r"""
   var style = document.createElement('style');
   style.id = 'sangam-titlebar-style';
   style.textContent = [
-    ':root{--sangam-titlebar-h:40px}',
+    ':root{--sangam-titlebar-h:36px}',
     'html.sangam-desktop body{padding-top:var(--sangam-titlebar-h);box-sizing:border-box}',
     'html.sangam-desktop .app-shell{height:calc(100vh - var(--sangam-titlebar-h));',
     'height:calc(100dvh - var(--sangam-titlebar-h))}',
@@ -62,7 +62,7 @@ TITLEBAR_JS = r"""
     'height:var(--sangam-titlebar-h);',
     'padding:4px 4px 0;border-bottom:none;background:transparent !important;',
     'align-items:flex-end;overflow:hidden}',
-    '#sangam-titlebar #tabStrip .tab-list{overflow-x:auto;scrollbar-width:none}',
+    '#sangam-titlebar #tabStrip .tab-list{flex:0 1 auto;overflow-x:auto;scrollbar-width:none}',
     '#sangam-titlebar #tabStrip .tab-list::-webkit-scrollbar{display:none}',
     /* P51B100-D: coarse-pointer app CSS grows tabs/tab-add to 44px
        and tab-close to 40-44px; inside the 40px merged row (36px
@@ -70,8 +70,8 @@ TITLEBAR_JS = r"""
        The row geometry wins in the desktop window: tabs and + at
        the row's 36px rhythm, close fully visible at 24px. Browser
        and phone keep their 44px targets untouched. */
-    '#sangam-titlebar #tabStrip .tab{height:36px;min-height:36px;max-height:36px}',
-    '#sangam-titlebar #tabStrip .tab-add{width:36px;height:36px;min-width:36px;min-height:36px}',
+    '#sangam-titlebar #tabStrip .tab{height:32px;min-height:32px;max-height:32px}',
+    '#sangam-titlebar #tabStrip .tab-add{width:32px;height:32px;min-width:32px;min-height:32px}',
     '#sangam-titlebar #tabStrip .tab .tab-close{width:24px;height:24px;min-width:24px;min-height:24px}',
     'html.sangam-desktop.sg-tabs-hidden #sangam-titlebar #tabStrip{display:none}',
     'html.sangam-desktop.sg-tabs-hidden #sangam-titlebar .sg-drag{flex:1}',
@@ -197,7 +197,9 @@ TITLEBAR_JS = r"""
     var spacer = document.createElement('div');
     spacer.className = 'sg-spacer pywebview-drag-region';
     spacer.setAttribute('aria-hidden', 'true');
-    tabStrip.appendChild(spacer);
+    // Before the + button: the drag space shrinks as tabs open and
+    // the + stays pinned at the row's right end (no layout shift).
+    tabStrip.insertBefore(spacer, tabStrip.querySelector('.tab-add'));
     var syncTabs = function () {
       var shell = document.querySelector('.app-shell');
       var inApp = !!shell && !shell.hasAttribute('inert') &&
@@ -920,9 +922,9 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
   body{
     background:var(--bg-base); color:var(--text-primary);
     font-family:'Inter',ui-sans-serif,system-ui,-apple-system,sans-serif;
-    padding-top:40px; overflow:hidden; user-select:none; -webkit-user-select:none;
+    padding-top:36px; overflow:hidden; user-select:none; -webkit-user-select:none;
   }
-  #sangam-titlebar{position:fixed;top:0;left:0;right:0;height:40px;display:flex;
+  #sangam-titlebar{position:fixed;top:0;left:0;right:0;height:36px;display:flex;
     align-items:stretch;background:var(--bg-surface);
     border-bottom:1px solid var(--border)}
   #sangam-titlebar .sg-drag{flex:1;display:flex;align-items:center;gap:8px;padding:0 10px}
@@ -936,7 +938,7 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
     background-position:center;filter:var(--logo-filter);
     transform:translateY(1px)}
   #sangam-titlebar .sg-controls{display:flex}
-  #sangam-titlebar button{width:46px;height:40px;border:none;background:transparent;
+  #sangam-titlebar button{width:46px;height:36px;border:none;background:transparent;
     color:inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;
     transition:background-color .12s ease}
   #sangam-titlebar button:hover{background:var(--bg-hover)}

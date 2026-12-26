@@ -82,15 +82,15 @@ def test_sidebar_empty_left_and_filter_not_box_in_box():
 
 
 def test_format_bar_chosen_type_and_radius():
-    assert ".format-bar-btn{background:none;border:none;" in CSS
-    btn = CSS[CSS.index(".format-bar-btn{background:none;"):][:260]
+    assert ".format-bar-btn{display:inline-flex;align-items:center;justify-content:center;background:none;border:none;" in CSS
+    btn = CSS[CSS.index(".format-bar-btn{display:inline-flex;"):][:340]
     assert "border-radius:var(--radius-sm);" in btn
     assert "font-size:var(--text-sm);" in btn
 
 
 def test_menu_scroll_fades_and_tab_picker_radius():
-    assert CSS.count("mask-image:linear-gradient(180deg,black "
-                     "calc(100% - 24px),transparent)") >= 3  # P51B89-C
+    # One consolidated both-edge fade rule set (defect lane A).
+    assert ".menu-more-above.menu-more-below{mask-image" in CSS
     assert ".tab-picker-menu{min-width:min(320px, " \
         "calc(100vw - 16px));\n  border-radius:var(--radius-md);}" in CSS
 

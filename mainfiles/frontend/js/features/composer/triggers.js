@@ -11,7 +11,7 @@
  * - `:emoji` inserts the emoji character.
  * Keyboard mirrors the slash menu: ↑↓, Enter/Tab select, Esc close.
  */
-import { escapeHtml, replaceTextareaRange } from '../../shared/utils.js';
+import { escapeHtml, replaceTextareaRange, syncScrollFade } from '../../shared/utils.js';
 import { apiFetch } from '../../shared/http.js';
 import { getModels, getProviderInfo } from '../../core/state.js';
 
@@ -110,9 +110,7 @@ export function initComposerTriggers(textarea, signal, {
     }
   }
   function syncFade() {
-    // FIX27-A: bottom fade only while more sits below (see slash.js).
-    menu.classList.toggle('menu-more-below',
-      menu.scrollHeight - menu.scrollTop - menu.clientHeight > 4);
+    syncScrollFade(menu);
   }
   menu.addEventListener('scroll', syncFade, { passive: true, signal });
 
