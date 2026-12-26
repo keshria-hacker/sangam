@@ -167,7 +167,7 @@ def test_ollama_models_answer_without_probing_every_provider(monkeypatch):
     the preload starts after the local /api/tags answer alone."""
     from backend.api_routes import models_routes
 
-    async def fake_fetch_ollama_models():
+    async def fake_fetch_ollama_models(**kwargs):
         return [SimpleNamespace(
             id="ollama::ollama/qwen2.5:0.5b", name="qwen2.5:0.5b",
             provider_id="ollama", provider_label="Ollama",

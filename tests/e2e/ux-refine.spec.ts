@@ -108,15 +108,15 @@ test('Setup is stepped: one choice, then one action, with Back and Skip', async 
   // Step 1: visible progress + exactly one choice group, no form yet.
   await expect(page.locator('#setupStepLabel')).toContainText('Step 1 of 2');
   await expect(page.locator('#setupProgressBar')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Use a cloud provider' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Use a free local model' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use an online provider' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use a free model on this computer' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Look around first' })).toBeVisible();
   await expect(page.locator('#setupKey')).toHaveCount(0);
 
   // Cloud path: Step 2 shows only that path's single action + Back.
   // REF-3: the key is tested before it is saved, the step links to the
   // provider's keys page, and it explains what a key is.
-  await page.getByRole('button', { name: 'Use a cloud provider' }).click();
+  await page.getByRole('button', { name: 'Use an online provider' }).click();
   await expect(page.locator('#setupStepLabel')).toContainText('Step 2 of 2');
   await expect(page.locator('#setupKey')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Test key & save it' })).toBeVisible();
@@ -126,7 +126,7 @@ test('Setup is stepped: one choice, then one action, with Back and Skip', async 
 
   // Ollama path: failure text names the in-app path (REF-3, M-P58).
   await page.getByRole('button', { name: '← Back' }).click();
-  await page.getByRole('button', { name: 'Use a free local model' }).click();
+  await page.getByRole('button', { name: 'Use a free model on this computer' }).click();
   await expect(page.locator('#setupStepLabel')).toContainText('Step 2 of 2');
   await expect(page.getByRole('button', { name: 'Download a model in Sangam' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Check connection' })).toBeVisible();

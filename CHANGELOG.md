@@ -1,5 +1,29 @@
 # Sangam changelog
 
+- Round J lane B onboarding + model setup + login focus
+  (2026-12-27, local lane branch `rj-b` only; no
+  merge/push/ZIP): Back to welcome → Begin returns to
+  the field being typed in (password characters no
+  longer land in the filled username); a failed
+  sign-in selects the wrong password so retyping
+  replaces it instead of appending; register/reset
+  check all password rules before submit; the submit
+  button no longer disables itself and drops keyboard
+  focus while signing in. First-run setup starts in
+  parallel with boot and probes in parallel (appeared
+  3.1 s after sign-up here, was 12–21 s), Back keeps
+  the chosen provider and pasted key (memory only),
+  the name greeting follows typing, path buttons say
+  "online provider" / "free model on this computer",
+  and "Check Ollama" no longer claims Ollama is
+  running when it is not (backend reachable header).
+  "Connect a provider" and Overview's "Add a key or
+  local model" land on Provider API keys, not the
+  empty model catalogue; no more "No models match
+  that search" with no search typed. Verified in
+  real Chromium desktop + 390px, fresh no-model
+  backend, overflow 0, no page errors. First-load
+  source within the unchanged 455,000 B gz budget.
 - Round I lane A memory/personalisation + goals/habits
   (2026-12-27, local lane branch `ri-a` only; no
   merge/push/ZIP): memory chips/counts plain
