@@ -188,6 +188,8 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') flushSettingsSave();
 });
 window.addEventListener('pagehide', flushSettingsSave);
+// G5: retry the save on reconnect.
+window.addEventListener('online', retrySettingsSave);
 
 function scheduleSave(delay = 800) {
   clearTimeout(saveTimer);

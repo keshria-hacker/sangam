@@ -101,7 +101,7 @@ export async function renderCalendarPage(bodyEl) {
         </div>
       </div>
       <p class="settings-hint">Times are in your local time (${escapeHtml(TZ)}). Reminders notify in-app
-        (and by push when switched on in Settings).</p>
+        while Sangam is running (and by push when switched on in Settings).</p>
       <form class="calendar-io" data-cal-search-form>
         <input type="search" data-cal-search placeholder="Search events… (title, place or notes)"
           aria-label="Search events by title, place or notes" maxlength="200">

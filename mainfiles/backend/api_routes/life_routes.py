@@ -28,7 +28,6 @@ from ..life_data import (  # noqa: TID252
     summarise,
     validate_entry,
 )
-from ..models import Notification
 from .common import router
 
 
@@ -217,8 +216,16 @@ async def delete_life_entry(entry_id: str, db: AsyncSession = Depends(get_db),
 
 
 @router.get("/life/summary")
-async def life_summary(db: AsyncSession = Depends(get_db),
+async def life_summary(tz_offset_minutes: int = 0,
+                       db: AsyncSession = Depends(get_db),
                        user=Depends(get_current_user)):
+    # G3: minutes east of UTC for the user's device (IST = 330),
+    # so "this month" follows their calendar, not UTC's.
+    if not -720 <= tz_offset_minutes <= 840:
+        raise HTTPException(
+            status_code=422,
+            detail="That timezone offset was not understood. "
+                   "Reload the page and try again.")
     # P19-EVERYDAY: no silent 2,000-row stop — counts and this
     # month's money must stay exact however long the lists get
     # (single-person rows are small; the shown lists stay capped
@@ -234,7 +241,15 @@ async def life_summary(db: AsyncSession = Depends(get_db),
         LifeEntry.updated_at).where(
         LifeEntry.user_id == user.id))).all()
     entries = [SimpleNamespace(note="", **row._mapping) for row in rows]
-    summary = summarise(entries)
+    from datetime import timedelta  # noqa: PLC0415
+
+    local_now = datetime.now(UTC).replace(tzinfo=None) \
+        + timedelta(minutes=tz_offset_minutes)
+    month_start = local_now.replace(
+        day=1, hour=0, minute=0, second=0, microsecond=0) \
+        - timedelta(minutes=tz_offset_minutes)
+    summary = summarise(entries, month_start=month_start,
+                        month_label=local_now.strftime("%Y-%m"))
     shown = [item for key in ("overdue_reminders",
                               "due_soon_reminders", "open_shopping")
              for item in summary[key]]
@@ -367,37 +382,16 @@ async def life_import(request: Request, db: AsyncSession = Depends(get_db),
 @router.post("/life/reminders/notify-due")
 async def notify_due_reminders(db: AsyncSession = Depends(get_db),
                                user=Depends(get_current_user)):
-    """One deduped inbox notification per due reminder per due day."""
-    now = datetime.now(UTC).replace(tzinfo=None)
-    rows = (await db.execute(select(LifeEntry).where(
-        LifeEntry.user_id == user.id, LifeEntry.kind == "reminder",
-        LifeEntry.done.is_(False), LifeEntry.due_at.is_not(None),
-        LifeEntry.due_at <= now).limit(100))).scalars().all()
-    # FIX7-SPEED: one IN query for every dedup key instead of a
-    # SELECT per due reminder (100 due measured 102 SQL statements
-    # on the repeat call the calendar tab makes; now 2 + auth).
-    # The dedup scope is unchanged (global dedup_key, as before).
-    dedup_by_id = {
-        entry.id: f"life-reminder:{entry.id}:{entry.due_at.date().isoformat()}"
-        for entry in rows}
-    existing: set[str] = set()
-    if dedup_by_id:
-        existing = set((await db.scalars(select(Notification.dedup_key).where(
-            Notification.dedup_key.in_(dedup_by_id.values())))).all())
-    created = 0
-    for entry in rows:
-        dedup = dedup_by_id[entry.id]
-        if dedup in existing:
-            continue
-        db.add(Notification(
-            user_id=user.id, dedup_key=dedup, kind="life_reminder",
-            title=f"Reminder: {entry.title}",
-            body=entry.note or "This reminder is due.",
-            source_type="life", source_id=entry.id, read=False))
-        created += 1
-    if created:
+    """One deduped inbox notification per due reminder per due
+    day. G3: the every-minute loop runs the same helper for all
+    accounts, so this button is now a manual re-check, not the
+    only way a due reminder ever tells the user."""
+    from ..life_data import notify_due_life_reminders  # noqa: PLC0415
+
+    out = await notify_due_life_reminders(db, user.id)
+    if out["notified"]:
         await db.commit()
-    return {"ok": True, "due": len(rows), "notified": created}
+    return {"ok": True, **out}
 
 
 class CalcIn(BaseModel):

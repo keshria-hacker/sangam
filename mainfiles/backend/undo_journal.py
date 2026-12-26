@@ -90,6 +90,10 @@ INVERSE_KINDS = frozenset({
     # record exactly (a pending memory comes back pending, never
     # silently approved).
     "memory_restore",
+    # G2: deleting an uploaded file (Files workspace) was the one
+    # customer delete with no journal entry — permanent, no Undo,
+    # while chat/memory/notebook deletes all restore.
+    "uploaded_file_restore",
 })
 
 #: Plain-words retention, surfaced in the API/tool/UI so pruning is
@@ -630,6 +634,28 @@ def memory_snapshot(record: Any) -> dict[str, Any]:
         "origin": record.origin, "confidence": record.confidence,
         "valid_from": record.valid_from,
         "valid_until": record.valid_until,
+    }
+
+
+def uploaded_file_snapshot(record: Any,
+                           original: bytes | None) -> dict[str, Any]:
+    """G2: uploaded-file delete snapshot. Original bytes ride along
+    base64 (the journal payload cap decides honestly — over-cap
+    files are not journaled and stay permanent, and the caller must
+    not offer Undo then). Project/notebook/chat links removed at
+    delete are not journaled; restore says so plainly."""
+    import base64
+
+    return {
+        "id": record.id, "filename": record.filename or "",
+        "extension": record.extension or "",
+        "size_bytes": int(record.size_bytes or 0),
+        "extracted_text": record.extracted_text,
+        "created_at": _iso(record.created_at),
+        "stored_name": Path(record.stored_path).name
+        if record.stored_path else "",
+        "original_b64": base64.b64encode(original).decode("ascii")
+        if original is not None else None,
     }
 
 
@@ -2254,6 +2280,75 @@ async def _restore_memory(db: AsyncSession, user_id: str,
     return "The memory is back to how it was before the edit."
 
 
+async def _restore_uploaded_file(db: AsyncSession, user_id: str,
+                                 payload: dict[str, Any]) -> str:
+    """G2: bring a deleted upload back — same id, original bytes,
+    extracted text re-indexed for search. Links (project/notebook/
+    chat attachments) removed at delete are not recreated."""
+    import base64
+
+    from .config import settings
+    from .models import UploadedFile
+
+    snap = payload.get("file") or {}
+    file_id = str(snap.get("id") or "")
+    if not file_id:
+        raise UndoError("That undo entry is damaged, so Sangam "
+                        "cannot undo it. Nothing changed.")
+    if await db.get(UploadedFile, file_id) is not None:
+        raise UndoError(
+            "A file with that identity exists again, so undo will "
+            "not overwrite it. Nothing was changed.")
+    stored_name = Path(str(snap.get("stored_name") or "")).name
+    encoded = snap.get("original_b64")
+    stored_path = ""
+    if encoded:
+        try:
+            original = base64.b64decode(str(encoded), validate=True)
+        except (ValueError, TypeError):
+            raise UndoError(
+                "That undo entry is damaged, so Sangam cannot "
+                "undo it. Nothing changed.") from None
+        if not stored_name:
+            stored_name = f"{file_id}_{snap.get('filename') or 'file'}"
+        target = settings.UPLOAD_DIR / stored_name
+        try:
+            await asyncio.to_thread(
+                settings.UPLOAD_DIR.mkdir, parents=True, exist_ok=True)
+            await asyncio.to_thread(target.write_bytes, original)
+        except OSError:
+            raise UndoError(
+                "The file could not be written back to storage. "
+                "Nothing was changed; you can try again.") from None
+        stored_path = str(target)
+    record = UploadedFile(
+        id=file_id, owner_id=user_id,
+        filename=str(snap.get("filename") or "(unnamed file)")[:255],
+        stored_path=stored_path,
+        extension=str(snap.get("extension") or "")[:16],
+        size_bytes=int(snap.get("size_bytes") or 0),
+        extracted_text=snap.get("extracted_text"),
+        deletion_pending=False)
+    created = _parse_dt(snap.get("created_at"))
+    if created is not None:
+        record.created_at = created
+    db.add(record)
+    await db.flush()
+    note = ""
+    if record.extracted_text:
+        from .rag import index_document
+
+        chunks = await asyncio.to_thread(
+            index_document, file_id, record.extracted_text,
+            record.filename)
+        if chunks == -1:
+            note = (" Search preparation did not finish, so search "
+                    "may not find its text yet; refresh it from "
+                    "Files → How files are prepared for search.")
+    return (f"“{record.filename}” is back in Files. Project and "
+            f"notebook links were not restored.{note}")
+
+
 _RESTORERS = {
     "setting_restore": _restore_setting,
     "note_delete": _delete_note,
@@ -2282,6 +2377,7 @@ _RESTORERS = {
     "prompt_restore": _restore_prompt,  # FIX24-E2E
     "project_restore": _restore_project,  # FIX24-E2E
     "memory_restore": _restore_memory,  # SAFE-0 Batch 2
+    "uploaded_file_restore": _restore_uploaded_file,  # G2
 }
 
 

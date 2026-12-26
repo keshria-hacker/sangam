@@ -124,7 +124,7 @@ async function openSearchOverlay(query, focus) {
     const url = new URL(window.location.href);
     url.searchParams.delete('q');
     url.searchParams.delete('focus');
-    window.history.replaceState({}, '', url);
+    window.history.replaceState(window.history.state, '', url);
   };
   overlay.querySelector('[data-search-close]').addEventListener('click', close);
   overlay.addEventListener('keydown', (e) => {

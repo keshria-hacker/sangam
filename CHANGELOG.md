@@ -1,5 +1,188 @@
 # Sangam changelog
 
+- G lanes G1–G6 merged (2026-12-26, local only; no push,
+  no merge to main, no ZIP): G1 `lane/g1-chat-voice`
+  `86573adf0`, G2 `lane/g2-search-library` `8a9fbfbab`,
+  G3 `lane/g3-life-email` `21395a413`, G4
+  `lane/g4-auto-create` `4e5990abd`, G5
+  `lane/g5-settings-phone` `cd2e09e44` and G6
+  `lane/g6-speed-splash` `ef1b4cc2e`, each one commit off
+  `dde940aec`, merged serially `--no-ff` into the working
+  branch (entries below). Seam: CHANGELOG conflicts kept
+  every lane entry; merged first-load measured 455,130
+  B gz, over the unchanged 455,000 budget, so lane
+  comments in first-load files were trimmed back (no
+  behaviour change) and exact pins re-pinned to measured
+  454,837 / 455,000 B gz (163 B headroom, budget
+  unchanged). Two pre-existing stale pins fixed:
+  settings schema count 182/105 -> 183/106
+  (`test_p51b85_settings`) and the `.tab` padding pin
+  space-5 -> space-4 with an anchored slice
+  (`test_bb_tabs_verification`). Browser e2e caught G4
+  media announcements/Retry/Refresh dropping the job id
+  and the `Error:` prefix — restored with the plain
+  kind labels kept; e2e expectations updated for
+  intentional G1/G2/G5 wording (quota out-of-credits,
+  match snippets, shared empty state, Escape-clears,
+  undoable Delete confirm, two contrast-warning homes).
+  Proof: lane + modified + pin tests isolated 237
+  passed; affected seam (undo, splash, knowledge/search,
+  automation safety, tabs) 83 passed; browser release
+  exact CI command EXIT 0, 561 PASS, no SKIP (local
+  Python 3.12; CI 3.11); PoC gate whole-tree PASS,
+  2,642 files, no new validated HIGH (223 known
+  baseline, baseline not grown); secret-shaped 0 in
+  2,913 scanned files; first-load 454,837 / 455,000
+  B gz. `development` synced tree-equal (previous tip
+  `443178082`). Windows GUI/installer/Search/taskbar/mic
+  and owner laptop/phone retest remain the real proof —
+  not claimed, not gate-passed, not perfect.
+- Lane G1 chat provider errors plain + voice/mic
+  (2026-12-26, local lane branch only; no merge/push/ZIP):
+  "no credits" now classifies as quota/billing under any
+  status (was invalid-request/rate-limit guidance), a 403
+  model-access refusal no longer blames the API key,
+  temporary chat shares the saved-chat plain-error
+  classifier (401/no-credits were generic), the chat error
+  banner's real guidance survives a language repaint (was
+  overwritten with "connection dropped"), interrupted-stream
+  words are plain (no terminal-event jargon or raw browser
+  text), quota guidance names out-of-credits, and
+  read-aloud goes straight to the browser voice when no
+  server speech engine exists (was a doomed 503 first).
+  Verified in real Chromium desktop + 390px: mic visible,
+  dictation editable and never auto-sent, mic
+  denied/no-mic/no-engine plain, draft kept on every
+  provider error, Retry sends once, no-model draft survives
+  reload. First-load 454,864 / 455,000 B gz on this lane
+  (exact pins re-measured at seam). Windows mic/provider
+  proof remains the owner's laptop/phone — not claimed.
+- Lane G2 search + library/knowledge (2026-12-26, local lane
+  `lane/g2-search-library` off `dde940aec`; no merge/push/ZIP):
+  body-text search matches now show the matched snippet (sidebar
+  chats, Files, Knowledge search, global search) instead of a
+  bare title/filename; sidebar search shows one clear ×, not two;
+  Knowledge search keyboard (arrows into results, Escape clears)
+  and grammar ("1 result", "Memories") fixed; Library skills
+  search uses the shared empty-state wording and hides unfiltered
+  sections while searching; deleting an uploaded file is journaled
+  with Undo (toast + undo list; over-cap files stay permanent and
+  say so), stale upload status cleared, Knowledge header counts
+  refresh after upload/delete/undo. Proof: real Chromium desktop
+  1280 + phone 390 journeys, `tests/test_lane_g2_search_library.py`
+  11 passed isolated; first-load 454,955 / 455,000 B gz (exact pins
+  re-measured at seam, budget unchanged).
+- Lane G3 calendar/tasks/life + email safety labels
+  (2026-12-26, local lane branch only; no merge/push/ZIP):
+  life entries (task/money/shopping/…) and habits can now be
+  edited/renamed in place instead of delete + recreate
+  (streak/history kept, kind named and fixed, money in/out
+  labelled); habit "today" is the device's local day (IST
+  after midnight no longer ticks yesterday or reads as a
+  future date) and life "this month" money follows the
+  user's timezone offset; due life reminders notify in-app
+  automatically via the every-minute loop while Sangam runs
+  (manual button kept as a re-check; calendar hint says the
+  same); email compose/draft rows say plainly "Saving a
+  draft never sends it" / "Draft — not sent" / AI-vs-template
+  source, the send approval names From + To + Cc, and an
+  impossible send (no account / no SMTP) is refused before
+  any "Send now?" approval instead of failing after it.
+  Draft list rows now carry Cc for that approval. Proof:
+  real-browser desktop + 390px IST journeys (calendar
+  create/edit/delete, task/money edit, habit tick/rename/
+  delete, draft save/edit/send-refusal/delete) with no page
+  errors or horizontal overflow; `test_g3_life_email.py`
+  6 passed + first-load pin unchanged 454,782 / 455,000 B gz
+  (all touched frontend is lazy-loaded); affected
+  habit/life/draft tests 8 passed. Windows/owner retest
+  remains the real proof — not claimed perfect.
+- Lane G4 automation builder + code/design/media journeys
+  (2026-12-26, branch `lane/g4-auto-create` off `dde940aec`,
+  local only; no merge, no push, no ZIP): real-browser
+  desktop + 390px journeys (no model + mock model) verified
+  automation create/edit/enable/run honesty (off by default,
+  run-while-off refused plainly, agent no-model failure
+  recorded, briefing delivers with no AI), workflow AI draft
+  never auto-activates (draft shown first, open saves
+  disabled; mock draft failure honest, nothing saved),
+  poster PNG/JPG/SVG export, and media no-engine refusals.
+  Fixed: image Make-bigger local resize was unreachable
+  without an image engine; Describe/Generate missing-model
+  refusals were 503 whose plain next step the UI masks as
+  "try again in a moment" (now plain 422); design preview
+  empty-state words stayed above the finished preview and
+  example clicks filled the brief silently; code Run on the
+  empty editor created an empty file and claimed success,
+  run errors now say plainly the code hit an error, stale
+  output no longer survives "Could not run", and the cost
+  estimate no longer says "No provider fits: No usable
+  candidates were supplied.."; automation/media cards show
+  plain labels instead of raw codes, "1 run" not "1 runs",
+  and media failure messages are no longer truncated
+  mid-sentence. First-load unchanged 454,782 / 455,000 B gz.
+- Lane G5 settings/design + phone navigation + accessibility
+  (2026-12-26, local lane only; no merge/push/ZIP): measured in
+  real Chromium against the real backend, desktop 1280 + phone
+  390 touch. Phone/browser Back from Settings left Sangam
+  entirely (no history entries) — a tab switch is now a history
+  entry, Back/Forward move between tabs, a since-closed tab
+  lands on Chat, and URL cleanups no longer wipe the entry
+  state. A custom accent's contrast warning sat ~5,500px below
+  the accent control on a phone while the chip beside it said
+  "readable" — the warning now also sits beside Accent (both
+  homes stay in sync). Settings search listed the one place
+  twice when a control carried its section's exact name
+  ('background', 'about') and 'english' found nothing — both
+  fixed. A settings change made offline never retried on
+  reconnect and was lost on reload — it now retries itself.
+  Verified already-good, unchanged: theme/accent/colour-vision
+  apply whole-app and persist across reload and a fresh phone
+  context; preset contrast AA (Paper/Ink/High contrast/OLED,
+  all accent presets); 44px targets and no overflow in every
+  settings category at 390px; drawer/menu Escape focus return.
+  First-load 454,875 / 455,000 B gz (125 B headroom; budget
+  unchanged, funded by trimming a first-load header comment).
+- Lane G6 speed + honest labels + desktop splash logic
+  (2026-12-26, local lane `lane/g6-speed-splash` off
+  `dde940aec`; no merge, no push, no package): measured
+  first-open/chat/search — backend import+create_app 6.47 s,
+  warm `/` and `/api/auth/status` ~20-100 ms, first-hit lazy
+  `/api/search` 599 ms and `/api/knowledge/search` 1,187 ms
+  (401s: import cost, not handler). Fixes: palette-search /
+  chat-open lazy modules (knowledge, artifacts,
+  chat_perfection, chat_depth, polish) preload at positions
+  1-5 instead of 76-92; `modules_for_path` first-segment
+  prefix index + all-loaded fast path (same-process A/B:
+  /api/chats 621→116 µs/call, /api/auth/status 720→45 µs,
+  /api/knowledge/search 503→77 µs; index equivalence pinned
+  against brute force over every prefix). Honest labels: a
+  saved pool key is "Saved", not "Working"/online; linked
+  provider, Ollama (now "when Ollama is running"), gotify
+  token and channel secret saved-states lose the green online
+  class; model fit labels mock as the built-in local test
+  model and gateway as "via gateway" (local=None), never
+  cloud. Splash: reveal only from opening-workspace stage;
+  late note_* after error/close cannot resurrect flags;
+  re-entering preparing resets the gate; garbage elapsed no
+  longer raises; attached wording no longer overrides
+  ready/error; dead-backend retry is respawn/recheck, not
+  reload; frontend probe rejects foreign "SangamFake" titles
+  and garbage ports and reads 8 KB, not the whole page;
+  transient focus-show failure retries on the next poll
+  instead of burning the second click; garbage focus-ack
+  timeout/clock cannot hang; watchdog judges an app load
+  after an error pause even without note_retry; stale
+  title-bar acks from a previous attempt (generation floor +
+  error/closed stage) cannot disarm the watchdog or reveal
+  early; focus poll 0.4 s→0.15 s. Proof: new
+  `tests/test_g6_speed_labels_splash.py` + splash suite
+  40 passed isolated; affected refine/fix14/refine-c/fix17/
+  desktop-hang 43 passed; model-advisor provider scoring
+  3 passed; first-load unchanged 454,782 / 455,000 B gz
+  (sections/fit are lazy, not first-load). Windows
+  GUI/WebView2 and owner laptop retest remain the real
+  proof — not claimed.
 - Fix-everything lanes A–F merged (2026-12-26, local only;
   no push, no merge to main, no ZIP): lanes A
   `lane/chat-welcome` `283d318ba`, B `lane/shell`

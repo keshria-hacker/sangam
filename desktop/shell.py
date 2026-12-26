@@ -4221,10 +4221,15 @@ class _StartWatchdog:
 
     def note_loading_app(self, now: float | None = None) -> None:
         with self._lock:
-            if self._done.is_set() or self._acked:
+            if self._stopped.is_set() or self._acked:
                 return  # ack raced ahead of bootstrap; proven alive
             self._stage = "app"
             self._deadline = self._now(now) + self._app_timeout
+        # Loading the app after an error pause is a new attempt:
+        # clear the pause so check() judges it even if note_retry
+        # was skipped on some path (paused + deadline set used to
+        # look armed while check() returned None forever).
+        self._done.clear()
 
     def note_titlebar_ready(self) -> None:
         with self._lock:
@@ -5428,6 +5433,11 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         retry_requested = threading.Event()
         revealed = threading.Event()
         titlebar_ready_event = threading.Event()
+        # Acks at/below this generation belong to a previous
+        # attempt (its injection retries fire at 6s/15s and can
+        # land during a Try again wait): they must not note the
+        # page ready, disarm the watchdog, or reveal early.
+        titlebar_ack_floor = [0]
         minimized_flags = {"splash": False, "main": False}
         windows: dict = {}
 
@@ -5635,6 +5645,18 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         # also arms the session watchdog: proven alive, judged
         # from here (P51B79-D).
         def _on_titlebar_ready(_gen):
+            if (isinstance(_gen, int)
+                    and not isinstance(_gen, bool)
+                    and _gen <= titlebar_ack_floor[0]) \
+                    or splash_state.stage in (STAGE_ERROR,
+                                              STAGE_CLOSED):
+                # Stale attempt, or the error is already shown:
+                # accepting it would disarm the watchdog that must
+                # judge the owner's Try again.
+                _startup_log(
+                    state_dir,
+                    f"stale titlebar ack ignored gen={_gen}")
+                return
             _startup_log(state_dir, "titlebar ready")
             splash_state.note_page_ready()
             titlebar_ready_event.set()
@@ -6105,6 +6127,10 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             resolved = False
 
             while not window_closed.is_set():
+                # New attempt: only a title-bar ack from an
+                # injection made after this point proves this
+                # attempt's page (see titlebar_ack_floor).
+                titlebar_ack_floor[0] = bridge._titlebar_counter
                 if not resolved:
                     splash_state.move(STAGE_PREPARING)
                     _splash_status(
@@ -6327,7 +6353,10 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         while not focus_stop.is_set() and not window_closed.is_set():
             with contextlib.suppress(Exception):
                 focus_watcher.poll_once()
-            focus_stop.wait(0.4)
+            # 0.15s: a second click should feel instant; the poll
+            # is one small file read, and the clicker gives up at
+            # 1.5-2.5s, so 0.4s ate a visible slice of that budget.
+            focus_stop.wait(0.15)
 
     threading.Thread(target=_focus_poll, name="sangam-focus",
                      daemon=True).start()

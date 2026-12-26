@@ -599,7 +599,7 @@ export async function startApplication() {
       if (urlChat || urlModel || urlPrompt) {
         const url = new URL(window.location.href);
         for (const key of ['chat', 'model', 'prompt', 'send']) url.searchParams.delete(key);
-        window.history.replaceState(null, '', url);
+        window.history.replaceState(window.history.state, '', url);
         if (urlChat && /^[a-f0-9]{12}$/.test(urlChat)) {
           await openDefaultChatConversation(urlChat);
         }

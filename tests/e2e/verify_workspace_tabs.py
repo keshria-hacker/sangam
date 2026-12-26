@@ -9143,19 +9143,19 @@ def verify_media_job_refresh_keeps_focus(page, url):
         }''')
         body = page.locator('#mediaTest')
         # P7-UI-2: job list is the Gallery below the composer.
-        old_refresh = body.get_by_role('button', name='Refresh image job mj-old')
+        old_refresh = body.get_by_role('button', name='Refresh Generate image job mj-old')
         expect(old_refresh).to_be_visible()
         old_refresh.focus()
         expect(old_refresh).to_be_focused()
         # A refresh re-renders the whole list; focus must return to
         # the same job's Refresh control, by job id, not by index.
         old_refresh.click()
-        expect(body.get_by_role('button', name='Refresh image job mj-old')).to_be_focused()
+        expect(body.get_by_role('button', name='Refresh Generate image job mj-old')).to_be_focused()
         # The job disappears from the next refresh: focus falls back
         # to the same-index control, clamped to the last row.
         jobs.pop()
-        body.get_by_role('button', name='Refresh image job mj-old').click()
-        expect(body.get_by_role('button', name='Refresh tts job mj-new')).to_be_focused()
+        body.get_by_role('button', name='Refresh Generate image job mj-old').click()
+        expect(body.get_by_role('button', name='Refresh Text to speech job mj-new')).to_be_focused()
         print('PASS: refreshing the media job list keeps keyboard focus on the same job, falling back by index when it disappears')
     finally:
         page.unroute(route_pattern, route_media)
@@ -10055,6 +10055,9 @@ def verify_knowledge_state(page, url):
     expect(search).to_be_focused()
     expect(a.locator('#knSearchResults')).to_be_hidden()
     print('PASS: Knowledge search announces failure, retries on Enter and keeps keyboard focus on results')
+    # G2: Escape cleared the query too, so retype before Enter.
+    expect(search).to_have_value('')
+    search.fill('retry')
     search.press('Enter')
     page.wait_for_function('searchRequests.length === 6')
     page.evaluate('''searchRequests[5].resolve(new Response(JSON.stringify({
@@ -12610,7 +12613,7 @@ def verify_library_empty_and_no_results(page, url):
         search = root.locator('[data-search-skills]')
         expect(search).to_be_visible()
         search.fill('zzz-no-such-skill')
-        expect(root.locator('#libraryBody')).to_contain_text('0 matching skills')
+        expect(root.locator('#libraryBody')).to_contain_text('No results for "zzz-no-such-skill".')  # G2 shared empty wording
         expect(search).to_be_visible()
         search.fill('')
         # The other tabs still open real panels from the empty state.
@@ -14806,7 +14809,10 @@ def verify_theme_tokens(page, url):
         on_accent = root.locator('[data-token-input="--on-accent"]')
         on_accent.fill('#2F6FB3')
         on_accent.dispatch_event('change')
-        expect(root.locator('[data-contrast-warnings]')).to_contain_text('below the readable minimum of 4.5:1')  # P51B121-F plain words
+        # G5: warning sits beside Accent and by the fine-tune editor.
+        expect(root.locator('[data-contrast-warnings]')).to_have_count(2)
+        expect(root.locator('[data-contrast-warnings]').first).to_contain_text('below the readable minimum of 4.5:1')  # P51B121-F plain words
+        expect(root.locator('[data-contrast-warnings]').nth(1)).to_contain_text('below the readable minimum of 4.5:1')
         print('PASS: explicit low-contrast accent pair warns live (gate item 8)')
 
         # Group reset clears one group's overrides and leaves the rest.

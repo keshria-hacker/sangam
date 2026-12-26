@@ -730,8 +730,8 @@ export function renderChatHistory(filter) {
     getActiveChatId(), getPinnedIds(),
     useSearchResults ? historySearch.cursor : historyListCursor,
     new Date().toDateString(),
-    allChats.map((c) => [c.id, c.title, c.summary, c.group_name,
-      c.updated_at]),
+    allChats.map((c) => [c.id, c.title, c.summary, c.match_snippet,
+      c.group_name, c.updated_at]),
   ]);
   if (lastHistoryRender?.container === container
       && lastHistoryRender.fingerprint === fingerprint
@@ -1170,8 +1170,10 @@ function buildChatItem(chat, isPinned) {
 
   var iconClass = isPinned ? 'fa-solid fa-thumbtack' : 'fa-regular fa-message';
   // Phase 5: show the rolling summary as a subtitle when available.
-  var summaryHtml = chat.summary
-    ? '<span class="chat-item-summary">' + escapeHtml(chat.summary.slice(0, 80)) + (chat.summary.length > 80 ? '…' : '') + '</span>'
+  // G2: show why a body-text match is listed.
+  var sub = chat.match_snippet || chat.summary;
+  var summaryHtml = sub
+    ? '<span class="chat-item-summary">' + escapeHtml(sub.slice(0, 80)) + (sub.length > 80 ? '…' : '') + '</span>'
     : '';
   // FIX13-UITABS: title + summary stack in one text column (the
   // summary used to sit BESIDE the title in the flex row, truncating

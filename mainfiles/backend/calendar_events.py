@@ -885,8 +885,12 @@ async def start_calendar_reminder_loop() -> None:
         await asyncio.sleep(60)
         try:
             from .database import AsyncSessionLocal  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
+            from .life_data import notify_due_life_reminders  # noqa: PLC0415
             async with AsyncSessionLocal() as db:
                 await fire_due_reminders(db)
+                # G3: life-list reminders tell the user too, not
+                # only when they press the manual notify button.
+                await notify_due_life_reminders(db, limit=500)
                 await db.commit()
                 await refresh_stale_subscriptions(db)
         except Exception:  # noqa: BLE001 — loop must survive

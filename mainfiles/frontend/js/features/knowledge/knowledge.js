@@ -571,14 +571,38 @@ export async function renderKnowledgeTab(bodyEl) {
     if (!searchWrap.contains(event.relatedTarget)) dismissResults();
   });
   searchWrap.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !searchResults.classList.contains('hidden')) {
+    if (event.key === 'Escape' && !event.isComposing
+        && (searchInput.value || !searchResults.classList.contains('hidden'))) {
+      // G2: Escape clears like the sidebar and Library searches —
+      // it only hid the results, leaving the query stranded.
       event.preventDefault();
+      searchInput.value = '';
       searchInput.focus();
       dismissResults();
+    } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp')
+        && !searchResults.classList.contains('hidden')) {
+      // G2: arrows did nothing here; every other search steps into
+      // its results. Cycle input → items → input.
+      const items = [...searchResults.querySelectorAll('.kn-search-item')];
+      if (!items.length) return;
+      event.preventDefault();
+      const at = items.indexOf(document.activeElement);
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      const next = at === -1 && step === -1 ? items.length - 1 : at + step;
+      if (next < 0 || next >= items.length) searchInput.focus();
+      else items[next].focus();
     } else if (event.key === 'Enter' && event.target === searchInput && !event.isComposing) {
       event.preventDefault();
       clearTimeout(state.searchTimer);
       doSearch(bodyEl);
+    }
+  });
+
+  // G2: uploading/deleting in Files left the header counts stale
+  // ("1 document" beside "Page 1 · 2 files") until a remount.
+  window.addEventListener('sangam:files-changed', () => {
+    if (bodyEl.isConnected && knowledgeStates.get(bodyEl) === state) {
+      loadGraph(bodyEl);
     }
   });
 
@@ -1803,17 +1827,20 @@ async function doSearch(bodyEl) {
       for (const r of results) {
         (byType[r.type] = byType[r.type] || []).push(r);
       }
-      box.innerHTML = `<span class="sr-only" role="status">${results.length} results</span>` + Object.entries(byType).map(([type, items]) => `
+      // G2: "1 results" and "memorys" were shown verbatim; body-text
+      // matches showed a bare filename/title with no matched window.
+      const GROUP_LABELS = { memory: 'Memories', document: 'Documents', chat: 'Chats', note: 'Notes' };
+      box.innerHTML = `<span class="sr-only" role="status">${results.length} result${results.length === 1 ? '' : 's'}</span>` + Object.entries(byType).map(([type, items]) => `
         <div class="kn-search-group">
-          <div class="kn-search-type" style="color:${TYPE_COLORS[type] || '#888'}">${escapeHtml(type)}s</div>
+          <div class="kn-search-type" style="color:${TYPE_COLORS[type] || '#888'}">${escapeHtml(GROUP_LABELS[type] || `${type}s`)}</div>
           ${items.map((r) => `
-            <button class="kn-search-item" data-type="${escapeHtml(r.type)}" data-id="${escapeHtml(r.id)}">
-              ${escapeHtml(r.label || r.id)}
+            <button class="kn-search-item" data-type="${escapeHtml(r.type)}" data-id="${escapeHtml(r.id)}" data-label="${escapeHtml(r.label || r.id)}">
+              ${escapeHtml(r.label || r.id)}${r.snippet ? `<span class="kn-search-snippet">${escapeHtml(r.snippet)}</span>` : ''}
             </button>`).join('')}
         </div>`).join('');
       box.querySelectorAll('.kn-search-item').forEach((btn) => {
         btn.addEventListener('click', () => {
-          openSearchResult(btn.dataset.type, btn.dataset.id, btn.textContent.trim(), bodyEl);
+          openSearchResult(btn.dataset.type, btn.dataset.id, btn.dataset.label, bodyEl);
           box.classList.add('hidden');
         });
       });

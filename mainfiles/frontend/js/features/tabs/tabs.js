@@ -1,18 +1,8 @@
 /**
- * Browser-like tab system (mount-once).
- *
- * - The default Chat tab is pinned. Additional Chat tabs own their conversation state.
- * - Every tool section is a first-class independent tab (features.js):
- *   Work → Agents/Code/Workflows/Activity/Security/Engineering/Dev & QA,
- *   Create → Documents/Diagrams/Image/Voice/Design/Media/Studio,
- *   Library → Skills/MCP/Extensions/Prompts.
- * - Destination pages (Work, Create, …) still open as whole-page tabs with
- *   their internal sub-tabs for browsing; feature tabs go straight to one tool.
- * - Each tab view is mounted ONCE and hidden/shown on switch — state
- *   (running logs, results, form input) survives tab switches.
- * - Old tab ids resolve through LEGACY_MAP to feature tabs, so existing
- *   palette actions, composer pills and specs keep working.
- * - The "+" picker lists features grouped by destination, plus pages.
+ * Browser-like tabs (mount-once): pinned Chat, destination pages with
+ * sub-tabs, feature tabs straight to one tool. Views mount once and
+ * hide/show, so state survives switches; old ids resolve via
+ * LEGACY_MAP; the "+" picker lists features by destination.
  */
 import { getApiBaseUrl } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
@@ -1569,6 +1559,7 @@ function closeSplit() {
 
 let savedChatTitle = null;
 let savedTypingFocus = null;
+let historyNav = false; // G5: popstate-driven switch must not push
 // FIX5-SCREENS: caret place per tab, not only the composer. Typing
 // in a tool search field, switching tabs and returning dropped
 // focus to <body> and lost the caret (the words survived).
@@ -1657,6 +1648,8 @@ export function switchTab(tabId) {
     detail: { tabId, destination: getActiveViewTool() || 'chat' },
   }));
   saveWorkspaceSession();
+  // G5: Back returns to the previous tab, not out of Sangam.
+  if (changed && !historyNav) history.pushState({ sangamTab: tabId }, '');
 }
 
 export function getActiveTabId() {
@@ -1735,6 +1728,17 @@ function initPanelDivider() {
 }
 
 export function initTabs() {
+  // G5: seed root history entry.
+  history.replaceState({ sangamTab: activeTabId }, '');
+  addEventListener('popstate', (event) => {
+    const id = event.state?.sangamTab;
+    if (!id) return;
+    const open = id === 'main' || openTabs.some((t) => t.id === id);
+    if (!open) history.replaceState({ sangamTab: 'main' }, '');
+    historyNav = true;
+    switchTab(open ? id : 'main');
+    historyNav = false;
+  });
   subscribeActiveChatId(saveWorkspaceSession);
   wideWorkspace.addEventListener('change', () => {
     closeTabActions?.(true);

@@ -41,7 +41,7 @@ def test_counts_and_nav_order():
         "from './mainfiles/frontend/js/shared/settings_schema.js';"
         "console.log(S.length, F.size, S.filter(s=>!F.has(s.key)).length,"
         "C.map(c=>c.id).join(','))"
-    ) == ("182 105 77 general,appearance,chat,writing,voice_output,"
+    ) == ("183 106 77 general,appearance,chat,writing,voice_output,"  # +1 friendly: colourVision
           "knowledge,research,models,agents,usage,privacy,devices")
 
 

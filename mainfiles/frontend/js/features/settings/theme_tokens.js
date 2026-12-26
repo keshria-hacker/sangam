@@ -208,6 +208,8 @@ export function renderThemeTokensSection(container) {
         <span class="settings-hint" data-accent-state></span>
       </div>
       <p class="settings-hint" data-accent-derived></p>
+      <!-- G5: warning beside Accent too. -->
+      <p class="settings-hint studio-warning" data-contrast-warnings role="status" hidden></p>
     </div>
     <div data-design-groups></div>
     <div class="studio-tabbar" data-tabbar-section>
@@ -269,7 +271,6 @@ export function renderThemeTokensSection(container) {
   const errorEl = wrap.querySelector('[data-tokens-error]');
   const savedEl = wrap.querySelector('[data-saved-themes]');
   const importStatusEl = wrap.querySelector('[data-import-status]');
-  const warningsEl = wrap.querySelector('[data-contrast-warnings]');
   const accentPicker = wrap.querySelector('[data-accent-picker]');
   const accentInput = wrap.querySelector('[data-accent-input]');
   const accentStateEl = wrap.querySelector('[data-accent-state]');
@@ -312,13 +313,13 @@ export function renderThemeTokensSection(container) {
       focusRing: effectiveValue('--focus-ring'),
     });
     const failing = pairs.filter((p) => !p.passes);
+    // G5: both warning homes stay in sync.
+    const warningEls = wrap.querySelectorAll('[data-contrast-warnings]');
     if (!failing.length) {
-      warningsEl.hidden = true;
-      warningsEl.textContent = '';
+      for (const el of warningEls) { el.hidden = true; el.textContent = ''; }
       return;
     }
-    warningsEl.hidden = false;
-    warningsEl.textContent = failing.map((p) => (
+    const warningText = failing.map((p) => (
       p.pair === 'accent'
         ? `Contrast warning: text on the accent colour is ${p.ratio.toFixed(2)}:1, below the readable minimum of 4.5:1.`
         : p.pair === 'accent-text'
@@ -327,6 +328,7 @@ export function renderThemeTokensSection(container) {
             ? `Contrast warning: the keyboard focus outline on the page background is ${p.ratio.toFixed(2)}:1, below the 3:1 minimum for outlines.`
             : `Contrast warning: ${{ text: 'main text on the page background', 'input-text': 'text in typing boxes', 'bubble-text': 'text in your messages', 'composer-text': 'text in the message box', 'danger-text': 'text on the delete button' }[p.pair] || 'main text'} is ${p.ratio.toFixed(2)}:1, below the readable minimum of 4.5:1.`
     )).join(' ');
+    for (const el of warningEls) { el.hidden = false; el.textContent = warningText; }
   }
 
   function writeTokens(next) {

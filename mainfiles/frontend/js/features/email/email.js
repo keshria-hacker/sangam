@@ -38,8 +38,8 @@ const CATEGORIES = ['urgent', 'action_needed', 'finance', 'travel',
 function fmtDate(iso) {
   if (!iso) return '';
   const d = new Date(iso);
-  return d.toLocaleDateString([], { month: 'short', day: 'numeric' })
-    + ' ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return d.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })
+    + ' ' + d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
 }
 
 async function json(path, options) {
@@ -526,7 +526,15 @@ export async function renderEmailPage(bodyEl) {
       <div class="email-draft-row">
         <span><strong>${escapeHtml(d.subject || '(no subject)')}</strong>
           <span class="settings-hint">to ${escapeHtml((Array.isArray(d.to) ? d.to : []).join(', ') || '—')}
-          · ${escapeHtml(String(d.status || 'draft'))} · ${escapeHtml(String(d.source || ''))}</span></span>
+          · ${escapeHtml(d.status === 'sent' ? 'Sent'
+            : d.status === 'sending' ? 'Sending…'
+            : d.status === 'failed' ? 'Not sent — sending failed, you can try again'
+            : 'Draft — not sent')}
+          · ${escapeHtml(d.source === 'ai_reply'
+            ? 'AI draft — check it before sending'
+            : d.source === 'template'
+              ? 'starter template — finish it before sending'
+              : 'written by you')}</span></span>
         <span class="email-nav">
           ${d.status !== 'sent' && d.status !== 'sending' ? `<button type="button" class="btn-secondary btn-sm" data-draft-action
             data-draft-edit="${d.id}" aria-label="Edit draft ${escapeHtml(d.subject || '(no subject)')}">Edit</button>
@@ -659,13 +667,36 @@ export async function renderEmailPage(bodyEl) {
       $('[data-email-editor] [name="body"]')?.focus();
       return;
     }
+    // G3 approval clarity: never ask "Send now?" for a draft
+    // that cannot send yet (no account / no sending account
+    // chosen) and only fail after the user approved.
+    const fromAccount = state.accounts.find((a) => a.id === draft.account_id);
+    if (!fromAccount) {
+      showToast({ type: 'error',
+        title: state.accounts.length
+          ? 'Choose a sending account first'
+          : 'Connect an email account first',
+        message: state.accounts.length
+          ? 'Edit this draft and pick the From account, then send. Nothing was sent.'
+          : 'This draft is saved safely. Connect an account above, edit the draft to pick it, then send. Nothing was sent.' });
+      return;
+    }
+    if (!fromAccount.smtp_configured) {
+      showToast({ type: 'error', title: 'Sending is not set up for this account',
+        message: `“${fromAccount.email_address}” has no outgoing (SMTP) server saved, so this draft cannot be sent yet. Nothing was sent.` });
+      return;
+    }
     state.sendingDrafts.add(draft.id);
     if (btn) btn.disabled = true;
     try {
+    const cc = (Array.isArray(draft.cc) ? draft.cc : []).filter(Boolean);
     const ok = await showConfirmDialog({
       title: 'Send this email?',
-      message: `“${draft.subject || '(no subject)'}” will be sent to `
-        + `${(Array.isArray(draft.to) ? draft.to : []).join(', ')} now. This cannot be undone.`,
+      message: `“${draft.subject || '(no subject)'}” will be sent from `
+        + `${fromAccount.email_address} to `
+        + `${(Array.isArray(draft.to) ? draft.to : []).join(', ')}`
+        + `${cc.length ? `, copy to ${cc.join(', ')}` : ''} now. `
+        + 'This cannot be undone.',
       confirmLabel: 'Send now', danger: false,
     });
     if (!ok) return;
@@ -730,11 +761,15 @@ export async function renderEmailPage(bodyEl) {
     editor.innerHTML = `
       <form data-email-draft-form class="email-editor">
         <h4>${draft ? 'Edit draft' : 'Compose'}</h4>
+        <p class="settings-hint">Saving a draft never sends it. Sending is a
+          separate step and always asks you first.${state.accounts.length ? ''
+            : ' No account is connected yet, so this can only be saved as a draft for now.'}</p>
         <label>From account
           <select name="account_id">
-            ${state.accounts.map((a) => `<option value="${a.id}"
+            ${state.accounts.length ? state.accounts.map((a) => `<option value="${a.id}"
               ${(draft?.account_id || state.accountId) === a.id ? 'selected' : ''}>${
-              escapeHtml(a.email_address)}${a.smtp_configured ? '' : ' (sending not set up)'}</option>`).join('')}
+              escapeHtml(a.email_address)}${a.smtp_configured ? '' : ' (sending not set up)'}</option>`).join('')
+              : '<option value="">No account connected — draft only</option>'}
           </select></label>
         <label>To <input name="to" required
           value="${escapeHtml((draft?.to || []).join(', '))}"

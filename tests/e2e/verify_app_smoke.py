@@ -1842,7 +1842,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             with page.expect_request(lambda request: request.method == 'DELETE' and '/api/files/' in request.url):
                 delete_file.press('Enter')
                 expect(overlay).to_be_visible()
-                overlay.get_by_role('button', name='Permanently delete').click()
+                overlay.get_by_role('button', name='Delete', exact=True).click()  # G2 undoable delete
             expect(files_panel.locator('.files-workspace')).to_have_attribute('data-workspace-pending-action', '')
             files_tab.press('Delete')
             expect(overlay).to_be_visible()
@@ -1856,7 +1856,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             with page.expect_request(lambda request: request.method == 'DELETE' and '/api/files/' in request.url):
                 delete_file.press('Enter')
                 expect(overlay).to_be_visible()
-                overlay.get_by_role('button', name='Permanently delete').click()
+                overlay.get_by_role('button', name='Delete', exact=True).click()  # G2 undoable delete
             expect(files_panel.locator('.files-workspace')).to_have_attribute('data-workspace-pending-action', '')
             deleting[1].fulfill(status=503, json={'detail': {
                 'code': 'file_cleanup_pending', 'message': 'Search data is unavailable. Retry deleting this file.',
@@ -3135,8 +3135,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             knowledge_search = knowledge.get_by_role('searchbox', name='Search knowledge (memories, documents, chats)')
             knowledge_search.fill('Follow up without a project source in smoke')
             knowledge_search.press('Enter')
+            # G2: the result button also carries the matched snippet.
             knowledge_hit = knowledge.get_by_role('region', name='Knowledge search results').get_by_role(
-                'button', name='Project source smoke', exact=True,
+                'button', name='Project source smoke',
             )
             expect(knowledge_hit).to_have_attribute('data-id', project_chat)
             knowledge_search.press('Tab')
@@ -4837,7 +4838,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             composer = page.locator('#messageInput')
             for prompt, advice in (
                 ('Simulate provider rate limit', 'Wait at least 17 seconds before retrying.'),
-                ('Simulate provider quota limit', 'Check your API account limits and balance.'),
+                ('Simulate provider quota limit', 'it may be out of credits. Check your API account balance and limits, or pick another model.'),
             ):
                 composer.fill(prompt)
                 page.locator('#sendBtn').click()
@@ -5178,7 +5179,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.keyboard.press('Control+Shift+F')
             expect(page.get_by_role('combobox', name='Search everything')).to_be_focused()
             page.locator('#paletteInput').fill('Smoke test hello')
-            expect(page.locator('#paletteList').get_by_role('option').first).to_contain_text('Conversation')
+            # G2: body-text match shows its snippet, not 'Conversation'.
+            expect(page.locator('#paletteList').get_by_role('option').first).to_contain_text('Smoke test hello')
             page.get_by_role('button', name='All features', exact=True).click()
             expect(page.get_by_role('combobox', name='Search features and commands')).to_be_focused()
             page.locator('#paletteInput').fill('')

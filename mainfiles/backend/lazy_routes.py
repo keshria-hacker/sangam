@@ -567,8 +567,17 @@ def dependency_order(names: list[str]) -> list[str]:
 # warm thread is not importing ~90 unrelated modules while the
 # first screen waits on these. Order only; LAZY_ROUTE_MODULES
 # order (and its no-shadow proofs) is unchanged.
+# G6: the palette Search (sidebar, a first-open journey) fans out
+# to /knowledge/search + /artifacts?search_content, and opening a
+# chat reads chats/*/messages + chats/*/context — those four sat
+# at preload positions 76-92, so a search/chat-open in the first
+# seconds paid their first-hit import (~0.6-1.2 s measured for
+# polish/knowledge first hits) while the warm thread imported
+# unrelated modules. They preload right after the bell.
 PRELOAD_PRIORITY: tuple[str, ...] = (
-    "notifications_routes", "ambient_routes", "voice_routes",
+    "notifications_routes", "knowledge_routes", "artifacts_routes",
+    "chat_perfection_routes", "chat_depth_routes", "polish_routes",
+    "ambient_routes", "voice_routes",
     "providers_routes", "models_routes", "fit_routes",
     "analytics_routes", "teams_routes", "learn_routes",
     "image_routes",
@@ -677,11 +686,49 @@ def _prefix_matches(prefix: str, tail: str) -> bool:
                                              strict=False)))
 
 
+# G6: modules_for_path runs on EVERY request (middleware), and
+# scanning all 103 modules / 266 prefixes each time measured
+# ~1.6-2.1 ms per call on this VM — paid even by /api/chats and
+# /api/auth/status, which own no lazy module. Index modules by
+# the first segment of each prefix; a request only runs the exact
+# matcher against modules sharing a first segment with one of its
+# tails. Matching semantics and LAZY_ROUTE_MODULES order (the
+# no-shadow proofs) are unchanged; the index only prunes modules
+# that cannot match. Once preload finishes, the fast path below
+# answers without touching the index at all.
+def _build_prefix_index() -> tuple[dict[str, frozenset[str]],
+                                   frozenset[str]]:
+    index: dict[str, set[str]] = {}
+    always: set[str] = set()
+    for name, prefixes in LAZY_ROUTE_MODULES:
+        for prefix in prefixes:
+            pattern = prefix[1:] if prefix.startswith("/") else prefix
+            first = pattern.split("/", 1)[0].removesuffix("$")
+            if not first or first == "*":
+                always.add(name)
+            else:
+                index.setdefault(first, set()).add(name)
+    return ({key: frozenset(names) for key, names in index.items()},
+            frozenset(always))
+
+
+_PREFIX_INDEX, _ALWAYS_CANDIDATES = _build_prefix_index()
+
+
 def modules_for_path(path: str) -> list[str]:
+    if len(_loaded) >= len(LAZY_ROUTE_MODULES):
+        return []
     tails = _candidate_tails(path)
+    candidate_names = set(_ALWAYS_CANDIDATES)
+    for tail in tails:
+        if tail:
+            candidate_names.update(
+                _PREFIX_INDEX.get(tail.split("/", 1)[0], ()))
+    if not candidate_names:
+        return []
     out: list[str] = []
     for name, prefixes in LAZY_ROUTE_MODULES:
-        if name in _loaded:
+        if name in _loaded or name not in candidate_names:
             continue
         for prefix in prefixes:
             # P33-PERF: a leading ``/`` pins the prefix to the

@@ -199,14 +199,40 @@ def _habit_summary_out(habit, summary: dict) -> dict:
     }
 
 
+def _local_today(raw: str | None) -> date:
+    """The user's own calendar day (G3): an IST user at 00:30 is
+    already on the next date while UTC is still yesterday, so
+    'today' must come from the device. A real timezone date is
+    never more than one day from the UTC date; anything further
+    is refused in plain words instead of silently shifting
+    streaks."""
+    utc_today = datetime.now(UTC).date()
+    if not raw:
+        return utc_today
+    try:
+        day = date.fromisoformat(raw)
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail="That date was not understood. "
+                   "Use a date like 2026-12-26.") from None
+    if abs((day - utc_today).days) > 1:
+        raise HTTPException(
+            status_code=422,
+            detail="That date is not today where you are. "
+                   "Check the date on this device and try again.")
+    return day
+
+
 @router.get("/everyday/habits")
-async def list_habits(db: AsyncSession = Depends(get_db),
+async def list_habits(today: str | None = None,
+                      db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
     habits = (await db.execute(select(
         Habit.id, Habit.title, Habit.created_at).where(
         Habit.user_id == user.id).order_by(Habit.created_at)
         .limit(100))).all()
-    today = datetime.now(UTC).date()
+    today = _local_today(today)
     summaries = await _habit_summaries(db, [h.id for h in habits], today)
     return {"habits": [_habit_summary_out(h, summaries[h.id])
                        for h in habits]}
@@ -236,17 +262,25 @@ async def check_habit(habit_id: str, payload: CheckIn,
                       db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
     habit = await _owned_habit(db, habit_id, user.id)
-    today = datetime.now(UTC).date()
+    utc_today = datetime.now(UTC).date()
+    today = utc_today
     if payload.day:
         try:
             day = date.fromisoformat(payload.day)
         except ValueError as exc:
             raise HTTPException(
-                status_code=422, detail="day must look like 2026-12-14") from exc
-        if day > today or day < today - timedelta(days=366):
+                status_code=422,
+                detail="That date was not understood. "
+                       "Use a date like 2026-12-26.") from exc
+        # G3: the device's local today can be one day ahead of
+        # UTC (IST after midnight) — that is today, not future.
+        if day > utc_today + timedelta(days=1) \
+                or day < utc_today - timedelta(days=366):
             raise HTTPException(
                 status_code=422,
                 detail="You can only tick today or a day in the past year.")
+        if abs((day - utc_today).days) <= 1:
+            today = day
     else:
         day = today
     # FIX17-BACKEND: toggle is read-check-write; two concurrent
@@ -272,6 +306,25 @@ async def check_habit(habit_id: str, payload: CheckIn,
                     detail="That habit changed while you were tapping "
                            "it. Try again.") from None
     summary = (await _habit_summaries(db, [habit.id], today))[habit.id]
+    return {"habit": _habit_summary_out(habit, summary)}
+
+
+@router.patch("/everyday/habits/{habit_id}")
+async def rename_habit(habit_id: str, payload: HabitIn,
+                       today: str | None = None,
+                       db: AsyncSession = Depends(get_db),
+                       user=Depends(get_current_user)):
+    """G3: renaming used to mean delete + recreate, losing the
+    tick history and streak. Rename keeps both."""
+    habit = await _owned_habit(db, habit_id, user.id)
+    title = " ".join(payload.title.split())[:120]
+    if not title:
+        raise HTTPException(status_code=422, detail="Give the habit a name.")
+    habit.title = title
+    await db.commit()
+    await db.refresh(habit)
+    summary = (await _habit_summaries(
+        db, [habit.id], _local_today(today)))[habit.id]
     return {"habit": _habit_summary_out(habit, summary)}
 
 

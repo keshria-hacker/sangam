@@ -8,7 +8,7 @@ diagram lint flags 2 accent colors; draw.io XML and Excalidraw JSON
 imports carry the sample labels + an edge; brand apply substitutes the
 accent; image ops with a fake engine (vary returns an artifact,
 unsupported op returns 422 not a fake image, upscale falls back to a
-labelled Pillow resize, describe with no vision model returns 503).
+labelled Pillow resize, describe with no vision model returns plain 422).
 """
 from __future__ import annotations
 
@@ -307,7 +307,7 @@ def test_image_upscale_pillow_fallback_is_labelled(client, monkeypatch, real_pil
     assert "local resize, not AI upscaling" in body["method"]
 
 
-def test_image_describe_with_no_model_returns_503(client, monkeypatch):
+def test_image_describe_with_no_model_returns_plain_422(client, monkeypatch):
     h = _auth_headers(client)
 
     async def _no_model(db):
@@ -315,7 +315,8 @@ def test_image_describe_with_no_model_returns_503(client, monkeypatch):
 
     monkeypatch.setattr(image_routes.llm, "default_model_id", _no_model)
     r = client.post("/api/image/describe", json={"image_b64": _png_bytes()}, headers=h)
-    assert r.status_code == 503, r.text
+    assert r.status_code == 422, r.text
+    assert "No model is connected" in r.text
 
 
 def test_image_op_routes_exist(client):

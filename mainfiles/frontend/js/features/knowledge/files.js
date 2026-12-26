@@ -3,6 +3,7 @@ import { originalFileDownload } from '../../shared/downloads.js';
 import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
+import { showToast } from '../../shared/toast.js';
 import { SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, searchNoResults } from '../../shared/search.js';
 
 let nextFilesWorkspace = 0;
@@ -227,6 +228,14 @@ export async function renderFilesWorkspace(body) {
     sizeText.className = 'file-row-size';
     sizeText.textContent = ` (${(Number(file.size_bytes) || 0).toLocaleString()} bytes)`;
     name.append(nameText, sizeText);
+    // G2: a content search match shows the matched window under
+    // the filename — filename alone never said why it was listed.
+    if (file.match_snippet) {
+      const snippet = document.createElement('span');
+      snippet.className = 'file-row-snippet';
+      snippet.textContent = file.match_snippet;
+      name.append(snippet);
+    }
     const deleteButton = document.createElement('button');
     deleteButton.className = 'btn-secondary';
     deleteButton.type = 'button';
@@ -242,10 +251,20 @@ export async function renderFilesWorkspace(body) {
     labelDeletion();
     deleteButton.addEventListener('click', async () => {
       if (pendingDeletions.has(file.id) || pendingLinks.has(file.id) || accountSignal?.aborted) return;
-      const title = file.deletion_pending ? 'Continue deleting' : 'Permanently delete';
+      // G2: delete is journaled now (Undo brings the file back),
+      // except files too large for the undo snapshot — those stay
+      // permanent and the wording must say so honestly.
+      const undoable = !file.deletion_pending
+        && (Number(file.size_bytes) || 0) <= 1200000;
+      const title = file.deletion_pending ? 'Continue deleting'
+        : undoable ? 'Delete' : 'Permanently delete';
       const approvedDelete = await showConfirmDialog({
         title: `${title} “${file.filename}”?`,
-        message: 'This removes the original file, its search index and its project and notebook links. Text already saved in chats stays in those chats.',
+        message: 'This removes the original file, its search index and its project and notebook links. Text already saved in chats stays in those chats.'
+          + (undoable
+            ? ' You can undo this straight after deleting, or from the undo list in Notifications. Undo restores the file, not its project or notebook links.'
+            : file.deletion_pending ? ''
+            : ' This file is too large for undo, so deleting it cannot be undone.'),
         confirmLabel: title,
       });
       if (!approvedDelete) return;
@@ -255,12 +274,32 @@ export async function renderFilesWorkspace(body) {
       syncWorkspace();
       actionStatus.textContent = 'Deleting the file…';
       try {
-        await apiDelete(`/files/${encodeURIComponent(file.id)}`);
+        const response = await apiDelete(`/files/${encodeURIComponent(file.id)}`);
         if (!section.isConnected || accountSignal?.aborted) return;
         if (hadFocus && (document.activeElement === deleteButton || document.activeElement === document.body)) input.focus();
         item.remove();
         linkDrafts.delete(file.id);
         actionStatus.textContent = `${file.filename} deleted.`;
+        // G2: the old "… uploaded." line stayed beside "… deleted."
+        uploadStatus.textContent = '';
+        window.dispatchEvent(new CustomEvent('sangam:files-changed'));
+        const undoEntryId = response?.headers?.get('X-Sangam-Undo-Entry');
+        if (undoEntryId) {
+          showToast({ type: 'success', message: `${file.filename} deleted.`,
+            action: { label: 'Undo', run: async () => {
+              try {
+                await apiFetch(`/undo/${encodeURIComponent(undoEntryId)}`,
+                  { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: '{}' });
+                showToast({ type: 'success', message: `${file.filename} is back.` });
+                window.dispatchEvent(new CustomEvent('sangam:files-changed'));
+                void showFiles();
+              } catch (err) {
+                showToast({ type: 'error', title: 'Could not undo',
+                  message: err.message });
+              }
+            } } });
+        }
         void showFiles();
       } catch (error) {
         if (!section.isConnected || accountSignal?.aborted) return;
@@ -768,6 +807,7 @@ export async function renderFilesWorkspace(body) {
       fileInput.disabled = false;
       fileInput.focus();
     }
+    if (done.length) window.dispatchEvent(new CustomEvent('sangam:files-changed'));
     if (done.length && (!scope.value || scope.value === id) && requestedPage === 0) showFiles();
     if (projectGone) await loadProjects();
   });

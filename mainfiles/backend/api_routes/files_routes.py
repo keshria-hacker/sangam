@@ -30,7 +30,9 @@ from .common import (
     ALLOWED_MIME_TYPES,
     content_disposition,
     file_text_matches,
+    match_snippet,
     router,
+    search_terms,
     validate_upload_file,
 )
 from ..project_access import lock_owned_project
@@ -181,7 +183,21 @@ async def list_files(
         *order,
     ).offset(offset).limit(51))).mappings().all()
     response.headers["Cache-Control"] = "private, no-store"
-    return {"files": [dict(row) for row in rows[:50]], "has_more": len(rows) > 50}
+    files = [dict(row) for row in rows[:50]]
+    if q.strip() and files:
+        # G2: content matches showed only the filename. Fetch the
+        # page's extracted text (search only, ≤50 rows) and attach
+        # the matched window; filename-only matches stay snippetless.
+        terms = search_terms(q)
+        texts = dict((await db.execute(
+            select(UploadedFile.id, UploadedFile.extracted_text).where(
+                UploadedFile.id.in_([f["id"] for f in files]),
+                UploadedFile.extracted_text.is_not(None))
+        )).all())
+        for entry in files:
+            entry["match_snippet"] = match_snippet(
+                texts.get(entry["id"]), terms)
+    return {"files": files, "has_more": len(rows) > 50}
 
 
 @router.get("/files/{file_id}/preview", response_model=FileUploadOut)
@@ -500,6 +516,39 @@ async def delete_owned_upload(
     from ..models import NotebookSource
 
     ownership = (UploadedFile.id == file_id, UploadedFile.owner_id == user.id)
+    # G2: journal the delete before cleanup so Undo can bring the
+    # file back (chat/memory deletes already restore; this one was
+    # permanent with no way back). First delete only — a retry of a
+    # pending delete may already have lost bytes/chunks, so it must
+    # not overwrite the honest snapshot. Over the journal payload
+    # cap the delete stays permanent and no Undo is offered (the
+    # header below is absent); the confirm wording says so.
+    undo_entry_id = None
+    existing = (await db.execute(
+        select(UploadedFile).where(*ownership))).scalar_one_or_none()
+    if existing is None:
+        raise HTTPException(status_code=404, detail="Uploaded file not found")
+    if not existing.deletion_pending:
+        original = None
+        if existing.stored_path:
+            path = await run_in_threadpool(
+                _original_path, existing, allow_missing=True)
+            if path is not None and path.is_file() \
+                    and (existing.size_bytes or 0) <= 1_200_000:
+                original = await run_in_threadpool(path.read_bytes)
+        snapshot_size = len(existing.extracted_text or "") + (
+            len(original) * 4 // 3 if original else 0)
+        if (not existing.stored_path or original is not None) \
+                and snapshot_size <= 1_900_000:
+            from ..undo_journal import journal_add, uploaded_file_snapshot
+
+            entry = await journal_add(
+                db, user.id, action="delete_file", surface="files",
+                label=f"Deleted file '{existing.filename}'",
+                inverse_kind="uploaded_file_restore",
+                payload={"file": uploaded_file_snapshot(existing, original)},
+                actor="user")
+            undo_entry_id = entry.id if entry is not None else None
     record = (await db.execute(update(UploadedFile).where(*ownership).values(deletion_pending=True)
                                .returning(UploadedFile))).scalar_one_or_none()
     if record is None:
@@ -622,7 +671,10 @@ async def delete_owned_upload(
                 CrawlPage.file_id == file_id).values(file_id=""))
         await db.execute(delete(UploadedFile).where(*ownership, UploadedFile.deletion_pending.is_(True)))
         await db.commit()
-    return Response(status_code=204, headers={"Cache-Control": "no-store"})
+    headers = {"Cache-Control": "no-store"}
+    if undo_entry_id:
+        headers["X-Sangam-Undo-Entry"] = undo_entry_id
+    return Response(status_code=204, headers=headers)
 
 
 @router.post("/files/{file_id}/claim")

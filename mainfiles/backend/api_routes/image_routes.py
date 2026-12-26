@@ -223,7 +223,9 @@ async def generate_image_endpoint(
             raise HTTPException(status_code=exc.status,
                                 detail=scrub_replay_value(str(exc))) from None
     elif _image_ops.get_engine() is None:
-        raise HTTPException(status_code=503, detail=(
+        # G4: missing setup is 422 — 5xx detail never reaches the
+        # web UI, so this plain next step was masked.
+        raise HTTPException(status_code=422, detail=(
             "No image engine available — image making is not set up "
             "on this Sangam yet, so nothing was made. It needs "
             "an image model: an OpenAI image key "
@@ -475,7 +477,9 @@ async def _run_recipe_once(  # noqa: PLR0913 — recipe + intent inputs named
                 status_code=exc.status,
                 detail=scrub_replay_value(str(exc))) from None
     elif _image_ops.get_engine() is None:
-        raise HTTPException(status_code=503, detail=(
+        # G4: missing setup is 422 — 5xx detail never reaches the
+        # web UI, so this plain next step was masked.
+        raise HTTPException(status_code=422, detail=(
             "No image engine available — image making is not set up "
             "on this Sangam yet, so nothing was made. It needs "
             "an image model: an OpenAI image key "
@@ -791,19 +795,11 @@ async def vary_image_endpoint(payload: ImageOpIn, current_user=Depends(get_curre
 async def upscale_image_endpoint(payload: ImageOpIn, current_user=Depends(get_current_user)):
     _require_image_gen()
     img = await _decode_b64_async(payload.image_b64, "image_b64")
-    # Mirror image_ops.upscale: an engine must resolve (else 422
-    # pre-claim); engine-native upscale spends, the Pillow fallback
-    # is free local work (claim only).
+    # Mirror image_ops.upscale: engine-native upscale spends; with
+    # no engine (or no native method) the Pillow fallback is free
+    # local work (claim only) — never refused for lacking an engine.
     engine = _image_ops.get_engine()
-    if engine is None:
-        raise HTTPException(status_code=422, detail=(
-            "No image engine available — image making is not set up "
-            "on this Sangam yet, so nothing was made. It needs "
-            "an image model: an OpenAI image key "
-            "in Image settings, a "
-            "local image server, or local diffusion. Set one "
-            "up, then try again."))
-    spend = callable(getattr(engine, "upscale", None))
+    spend = engine is not None and callable(getattr(engine, "upscale", None))
     return await _op_once(
         current_user.id, scope="image-upscale", label="image upscale",
         key=payload.idempotency_key, spend=spend,
@@ -1000,8 +996,12 @@ async def describe_image_endpoint(
 ):
     """Describe an image via the default chat model with an image_url
     message. v1 has no vision-capability registry: if no chat model is
-    configured, or the provider rejects the image, this returns 503 with
-    a plain message — never a fabricated description."""
+    configured, or the provider rejects the image, this returns 422 with
+    a plain message — never a fabricated description. (G4: these were
+    503, but the web UI deliberately never shows 5xx detail, so the
+    plain next step was masked as "try again in a moment" — wrong for
+    a missing model. Missing setup is a 422, like the image-engine
+    refusals above.)"""
     _require_image_gen()
     img = await _decode_b64_async(payload.image_b64, "image_b64")
     try:
@@ -1010,8 +1010,11 @@ async def describe_image_endpoint(
         model_id = None
     if not model_id:
         raise HTTPException(
-            status_code=503,
-            detail="No chat model is configured for image description. Add a provider key first.",
+            status_code=422,
+            detail="No model is connected yet, so this picture cannot "
+                   "be described. Connect a model that can see pictures "
+                   "in Settings, then try again. Nothing was described "
+                   "or guessed.",
         )
     # FIX17-SPEED: the decode above hops threads for large
     # payloads; the re-encode for the provider payload did not
@@ -1038,7 +1041,7 @@ async def describe_image_endpoint(
             # error text) are not a customer message. Say what
             # happened and what to do; never invent a description.
             raise HTTPException(
-                status_code=503,
+                status_code=422,
                 detail="Sangam could not describe this image. The "
                        "model chosen for chat may not be able to "
                        "see pictures — choose a vision model in "
@@ -1048,8 +1051,11 @@ async def describe_image_endpoint(
         description = "".join(parts).strip()
         if not description:
             raise HTTPException(
-                status_code=503,
-                detail="The configured model returned no description for this image.",
+                status_code=422,
+                detail="The model returned no description for this "
+                       "image. Try a model that can see pictures, "
+                       "chosen in Settings. Nothing was described "
+                       "or guessed.",
             )
         return {"description": description, "model_id": model_id}
 

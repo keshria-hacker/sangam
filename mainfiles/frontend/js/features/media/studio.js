@@ -15,6 +15,12 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 
 
+// G4: creation cards showed raw kind codes ("tts"); use the
+// words the create form uses.
+const KIND_LABELS = { tts: 'Voice a script', image: 'Image',
+  audiobook: 'Audiobook', video: 'Video', music: 'Music' };
+const kindLabel = (kind) => KIND_LABELS[kind] || String(kind || 'Creation');
+
 // P24-UI17: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking a file clears it.
 function markInvalid(field) {
@@ -333,7 +339,7 @@ export async function renderStudioSection(container) {
       }
       jobs.innerHTML = staged.map((j) => `
       <article class="sg-card">
-        <div class="sg-card-head"><strong>${escapeHtml(j.kind)}</strong>
+        <div class="sg-card-head"><strong>${escapeHtml(kindLabel(j.kind))}</strong>
           <span class="kn-chip">${escapeHtml(j.status)}</span></div>
         <div class="sg-card-body"><span class="settings-hint">Job ${escapeHtml(j.id)}</span>
         <details><summary>Stage detail</summary><pre class="settings-hint">${escapeHtml(JSON.stringify(j.result?.pipeline_state || {}, null, 2))}</pre></details></div>

@@ -62,7 +62,7 @@ def test_provider_keys_honest_and_one_place():
     assert "key saved — not tested yet" in SECTIONS
     assert "Could not check — key needed *" in SECTIONS
     assert "Needs a key *" in SECTIONS
-    assert "No key needed — free models on this computer" in SECTIONS
+    assert "No key needed — free models on this computer, when Ollama is running" in SECTIONS
     assert "Azure OpenAI also needs its endpoint" in SECTIONS
     # Gateway fallback duplicate gone; mandatory * explained.
     assert ".filter(([pid]) => pid !== 'gateway')" in SECTIONS

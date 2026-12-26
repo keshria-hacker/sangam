@@ -473,7 +473,9 @@ def test_auto_speak_never_over_live_dictation():
 def test_temporary_stream_error_plain_words():
     src = (BE / "api_routes" / "chat_stream_routes.py").read_text(encoding="utf-8")
     temp = src[src.index("async def temporary_chat_stream"):]
-    assert "could not reach the model" in temp
+    # G1: temporary chat shares the saved-chat plain-error
+    # classifier (401 / no-credits included), not a hand mapping.
+    assert "normalize_error(" in temp
 
 
 def test_mobile_composer_meta_not_own_row():

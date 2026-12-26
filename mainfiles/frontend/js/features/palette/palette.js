@@ -496,7 +496,8 @@ function queueContentSearch(value) {
         path: `/chats?q=${encoded}`,
         actions: (chats) => (Array.isArray(chats) ? chats : [])
           .filter((chat) => chat && chat.id).slice(0, 8).map((chat) => ({
-          id: `chat:${chat.id}`, label: chat.title || 'Untitled chat', hint: 'Conversation',
+          id: `chat:${chat.id}`, label: chat.title || 'Untitled chat',
+          hint: chat.match_snippet || 'Conversation',
           run: () => import('../sidebar/sidebar.js').then(({ openChat }) => openChat(chat.id)),
         })),
       },
@@ -511,8 +512,9 @@ function queueContentSearch(value) {
       {
         path: `/knowledge/search?types=memory&types=document&limit=12&q=${encoded}`,
         actions: ({ results } = {}) => (Array.isArray(results) ? results : [])
-          .filter((row) => row && row.id && row.type).map(({ type, id, label }) => ({
-          id: `knowledge:${type}:${id}`, label: label || 'Untitled', hint: type === 'memory' ? 'Saved memory' : 'Uploaded file',
+          .filter((row) => row && row.id && row.type).map(({ type, id, label, snippet }) => ({
+          id: `knowledge:${type}:${id}`, label: label || 'Untitled',
+          hint: snippet || (type === 'memory' ? 'Saved memory' : 'Uploaded file'),
           run: (source) => import('../knowledge/search_preview.js').then(({ previewKnowledgeResult }) =>
             previewKnowledgeResult(type, id, { label, returnFocus: source })),
         })),

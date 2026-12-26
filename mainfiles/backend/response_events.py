@@ -1751,7 +1751,9 @@ def normalize_usage(raw: Any) -> UsageInfo | None:
     return usage if any(v is not None for v in usage.model_dump().values()) else None
 
 
-_QUOTA_CODES = {"insufficient_quota", "billing_hard_limit_reached", "insufficient_balance"}
+_QUOTA_CODES = {"insufficient_quota", "billing_hard_limit_reached", "insufficient_balance",
+                "insufficient_credits", "insufficient_funds", "payment_required",
+                "credits_exhausted", "quota_exhausted"}
 _RATE_CODES = {"rate_limit_exceeded", "rate_limit_error", "resource_exhausted"}
 
 #: Fallback copy of the transient-error-code set for minimal
@@ -1890,6 +1892,10 @@ _PLAIN_AUTHORED_ERRORS = (
     ("static provider config missing",
      "That model could not be found. Pick another model in "
      "the model box, then send again."),
+    ("ollama returned no visible text",
+     "The local model finished without writing anything. Send "
+     "again, raise the reply limit in Tune, or pick another "
+     "model."),
 )
 
 #: Error types whose message Sangam authored for the person
@@ -1965,14 +1971,33 @@ def normalize_error(  # noqa: PLR0912
     quota_code = next((hint for hint in hints if hint in _QUOTA_CODES), None)
     rate_code = next((hint for hint in hints if hint in _RATE_CODES), None)
     retry_after = _retry_after_seconds(response, provider_error) if status == 429 or rate_code else None
+    # G1: "no credits" arrives under many statuses (402, 400, 429,
+    # or a plain RuntimeError from a provider SDK) — the words, not
+    # the status, decide. Telling a person with an empty balance to
+    # "wait and retry" or "check the model name" sends them nowhere.
     billing = status == 402 or quota_code or any(indicator in lower for indicator in (
         "insufficient_quota", "insufficient balance", "credit balance is too low", "billing hard limit",
+        "insufficient credits", "insufficient funds", "no credits", "out of credits",
+        "out of funds", "payment required", "add credits", "balance is too low",
+        "credits exhausted", "quota exhausted",
     ))
     quota = billing or (not (retry_after or rate_code) and ("quota exceeded" in lower or "current quota" in lower))
     if quota:
         category = Errteamstegory.QUOTA_EXCEEDED
         code = quota_code
-        msg = "The provider reached a usage or billing limit. Check your API account limits and balance."
+        msg = ("The provider reached a usage or billing limit — it may be out of "
+               "credits. Check your API account balance and limits, or pick "
+               "another model.")
+    elif "model_not_found" in hints or any(phrase in lower for phrase in (
+            "do not have access to model", "does not have access to model",
+            "no access to model", "not authorized to use model",
+            "model is not available for your")):
+        # G1: a 403 for a model the account cannot use is not a bad
+        # key — "check your API key" sent the person to fix a key
+        # that was fine. Name the model problem instead.
+        category = Errteamstegory.MODEL_NOT_FOUND
+        msg = ("That model is not available on your provider account. "
+               "Pick another model, or check the model name in Settings.")
     elif status in {401, 403} or (status != 429 and not rate_code and any(
         indicator in lower for indicator in ("api key", "unauthorized", "authentication")
     )):

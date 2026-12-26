@@ -95,6 +95,11 @@ export async function speak(text, node = null) {
   const speedSetting = getSetting('voiceSpeed');
   const speed = typeof speedSetting === 'number' && speedSetting > 0
     ? Math.min(2, Math.max(0.5, speedSetting)) : null;
+  // G1: no server TTS — browser voice, no doomed 503.
+  if (window.__sangamServerTts === false) {
+    browserSpeak(text, token, node);
+    return;
+  }
   setSpeechState('fetching', node);
 
   // FIX5-CHAT-VOICE: prefetch the next chunk while this one plays,
