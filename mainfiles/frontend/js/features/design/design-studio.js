@@ -157,7 +157,7 @@ export function renderDesignTab(bodyEl) {
         <p class="settings-hint" id="dsPreviewStatus" role="status" hidden></p>
         <p class="settings-hint" id="dsDownloadStatus" role="status" hidden></p>
         <div class="ds-preview-viewport" role="region" aria-label="Design preview viewport" data-empty="true">
-          <div class="ds-preview-empty" id="dsPreviewEmpty">Your design preview appears here once you generate one — or try an example on the left.</div>
+          <div class="ds-preview-empty" id="dsPreviewEmpty">Your design preview appears here once you generate one — or pick an example brief above.</div>
           <iframe id="dsFrame" class="ds-frame" sandbox="allow-scripts" title="Design preview"></iframe>
         </div>
       </div>

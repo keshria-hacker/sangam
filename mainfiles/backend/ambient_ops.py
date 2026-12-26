@@ -322,7 +322,7 @@ ROUTINE_TEMPLATES: tuple[dict, ...] = (
         "slug": "pr-triage-monday",
         "name": "PR Triage (Monday)",
         "description": "Rank the open pull-request queue every Monday "
-                       "morning and draft the review order. The draft "
+                       "and draft the review order. The draft "
                        "waits for your click — nothing is posted.",
         "trigger": "0 9 * * 1",
         "action": "agent",
@@ -333,14 +333,14 @@ ROUTINE_TEMPLATES: tuple[dict, ...] = (
                 "age, name the next reviewer action for each, and "
                 "draft (never post) any comments. Output waits for "
                 "the user's click.",
-        "note": "Sangam's GitHub connector declares no read "
-                "capability today, so this works from local/pasted "
-                "queue data and says so in its output.",
+        "note": "Sangam cannot read your live GitHub queue yet, "
+                "so this works from what is on this computer or "
+                "what you paste, and says so in its output.",
     },
     {
         "slug": "weekly-recap-monday",
         "name": "Weekly Recap (Monday)",
-        "description": "A Monday-morning summary of the past week: "
+        "description": "A Monday summary of the past week: "
                        "runs, tokens, cost, approvals, busiest day, "
                        "top model. Read-only; nothing is sent anywhere.",
         "trigger": "0 9 * * 1",
@@ -350,9 +350,8 @@ ROUTINE_TEMPLATES: tuple[dict, ...] = (
                 "tokens, cost, approvals decided, busiest day and top "
                 "model. Report only recorded numbers; label anything "
                 "not recorded as unknown.",
-        "note": "The deterministic source is GET "
-                "/insights/weekly-recap; this routine asks an agent "
-                "to present it.",
+        "note": "Built from the numbers Sangam already recorded; "
+                "anything not recorded is labelled unknown.",
     },
 )
 

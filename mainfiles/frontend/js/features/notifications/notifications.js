@@ -61,7 +61,7 @@ function renderList(panel, notes) {
     const item = document.createElement('li');
     item.className = 'notif-item' + (note.read ? '' : ' notif-unread');
     const title = document.createElement('strong');
-    title.textContent = note.title || note.kind || 'Notification';
+    title.textContent = note.title || 'Notification';
     title.style.overflowWrap = 'anywhere';
     item.append(title);
     if (note.body) {
@@ -75,7 +75,7 @@ function renderList(panel, notes) {
       mark.type = 'button';
       mark.className = 'btn-secondary btn-sm';
       mark.textContent = 'Mark read';
-      mark.setAttribute('aria-label', `Mark “${note.title || note.kind || 'notification'}” read`);
+      mark.setAttribute('aria-label', `Mark “${note.title || 'notification'}” read`);
       mark.addEventListener('click', async () => {
         // aria-disabled alone does not stop clicks.
         if (mark.disabled) return;

@@ -348,7 +348,7 @@ def _node(nid, ntype, config, x, y):
 
 TEMPLATES: list[dict] = [
     {"id": "greet-and-shout", "name": "Greet and shout",
-     "description": "The two-node starter: template, then transform.",
+     "description": "A first try: write a greeting, then make it shout (all capitals).",
      "definition": {"nodes": [
          _node("greet", "text", {"template": "Hello {{input.name}}"}, 20, 20),
          _node("shout", "transform", {"op": "upper"}, 280, 20)],
@@ -374,7 +374,7 @@ TEMPLATES: list[dict] = [
                280, 20)],
          "edges": [{"from": "search", "to": "brief"}]}},
     {"id": "approve-then-save", "name": "Approve, then save",
-     "description": "Draft text, pause for your approval value, save to memory.",
+     "description": "Draft some text, pause for you to approve the final words, then save it to memory.",
      "definition": {"nodes": [
          _node("draft", "text", {"template": "{{input.text}}"}, 20, 20),
          _node("approve", "human_input",
@@ -384,7 +384,7 @@ TEMPLATES: list[dict] = [
          "edges": [{"from": "draft", "to": "approve"},
                    {"from": "approve", "to": "save"}]}},
     {"id": "branch-on-size", "name": "Branch on a number",
-     "description": "Condition node gates which message runs.",
+     "description": "Check a number and say whether it is big or small.",
      "definition": {"nodes": [
          _node("check", "condition",
                {"left": "{{input.n}}", "op": ">", "right": "5"}, 20, 90),
@@ -399,7 +399,7 @@ TEMPLATES: list[dict] = [
          "edges": [{"from": "check", "to": "big"},
                    {"from": "check_small", "to": "small"}]}},
     {"id": "daily-reminder", "name": "Daily reminder",
-     "description": "Every day, tell me one thing. Set the schedule after saving.",
+     "description": "Tell you one thing every day. After creating it, set Starts on the canvas to choose when it runs by itself.",
      "definition": {"nodes": [
          _node("start", "trigger", {"kind": "schedule"}, 20, 20),
          _node("tell", "notify",
@@ -443,8 +443,8 @@ TEMPLATES: list[dict] = [
                 "message": "{{nodes.sum}}"}, 580, 20)],
          "edges": [{"from": "start", "to": "sum"},
                    {"from": "sum", "to": "tell"}]}},
-    {"id": "reuse-a-subgraph", "name": "Reuse a subgraph",
-     "description": "A named node group instantiated twice with different inputs.",
+    {"id": "reuse-a-subgraph", "name": "Reuse a group of steps",
+     "description": "Make one reusable group of steps and use it twice with different words.",
      "definition": {
          "subgraphs": {"polish": {"nodes": [
              _node("tidy", "transform", {"op": "trim", "source": "input.raw"}, 20, 20),
@@ -463,14 +463,14 @@ TEMPLATES: list[dict] = [
     # --- P10-AUTO plain-language starters (no AI unless said) ---
     {"id": "morning-brief-no-ai", "name": "Morning brief (no AI)",
      "category": "Every day", "needs_ai": False,
-     "description": "Your calendar and open tasks, told to you. Works with no model at all — set a morning schedule after saving.",
+     "description": "Your calendar and open tasks, told to you. Works with no model at all — after creating it, set Starts on the canvas to choose when it runs by itself.",
      "definition": {"nodes": [
          _node("start", "trigger", {"kind": "schedule"}, 20, 20),
          _node("events", "calendar_list", {"days_ahead": 1, "limit": 10}, 300, 20),
          _node("tasks", "task_list", {"status": "todo", "limit": 10}, 300, 160),
          _node("tell", "notify",
                {"channel": "inbox", "title": "Good morning",
-                "message": "Today: {{nodes.events.count}} event(s). "
+                "message": "Calendar events today: {{nodes.events.count}}. "
                            "Open tasks: {{nodes.tasks.count}}."}, 580, 90)],
          "edges": [{"from": "start", "to": "events"},
                    {"from": "start", "to": "tasks"},
@@ -497,7 +497,7 @@ TEMPLATES: list[dict] = [
               "required": True}]}}},
     {"id": "website-check-rescue", "name": "Check a website, rescue on failure",
      "category": "Watch", "needs_ai": False,
-     "description": "Calls a website with retries. If it keeps failing, the rescue path tells you instead of the flow just stopping.",
+     "description": "Check a website, trying again a few times if it does not answer. If it still fails, Sangam tells you instead of just stopping.",
      "definition": {"nodes": [
          _node("start", "trigger", {"kind": "schedule"}, 20, 90),
          {"id": "check", "type": "http_request", "x": 300, "y": 90,
@@ -541,7 +541,7 @@ TEMPLATES: list[dict] = [
                {"path": "{{input.folder}}", "pattern": "*"}, 300, 20),
          _node("note", "note_create",
                {"title": "Files in {{input.folder}}",
-                "body": "{{nodes.files.count}} file(s):\n"
+                "body": "Files found: {{nodes.files.count}}\n"
                         "{{nodes.files.files}}"}, 580, 20)],
          "edges": [{"from": "start", "to": "files"},
                    {"from": "files", "to": "note"}],

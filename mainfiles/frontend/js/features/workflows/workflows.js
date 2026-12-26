@@ -451,7 +451,7 @@ async function loadTemplates(bodyEl) {
       <div class="wf-template-card" style="overflow-wrap:anywhere">
         <strong>${escapeHtml(t.name)}</strong>
         <p class="settings-hint">${escapeHtml(t.description)}</p>
-        <p class="settings-hint">${escapeHtml(t.category || 'Starters')} · ${(t.definition.nodes || []).length} steps · ${t.needs_ai ? 'needs a model' : 'works without AI'}${t.definition.subgraphs ? ' · subgraph' : ''}</p>
+        <p class="settings-hint">${escapeHtml(t.category || 'Starters')} · ${(t.definition.nodes || []).length} steps · ${t.needs_ai ? 'needs a model' : 'works without AI'}${t.definition.subgraphs ? ' · reusable steps' : ''}</p>
         <button class="btn-secondary btn-sm" type="button" data-template="${escapeHtml(t.id)}" aria-label="Use template: ${escapeHtml(t.name)}">Use template</button>
       </div>`).join('') || '<p class="settings-hint">No templates right now — describe your automation above instead.</p>';
     syncRovingTabStops(box, '[data-template]');
@@ -780,7 +780,9 @@ async function loadWorkflows(bodyEl) {
             ? 'Switched off. It will not run or send.'
             : data.scheduler_enabled === false && data.trigger !== 'manual'
               ? 'Switched on, but scheduled runs are off in this Sangam, so it will not run by itself. Run still works while it is switched on.'
-              : 'Switched on. It will run on its trigger; send steps you confirmed may send then.');
+              : data.trigger === 'manual'
+                ? 'Switched on. It runs only when you press Run — to make it run by itself, open its canvas and change Starts.'
+                : 'Switched on. It will run by itself when it starts; send steps you confirmed may send then.');
           void loadWorkflows(bodyEl);
         } catch (err) {
           toggle.checked = !wantOn;
@@ -934,7 +936,7 @@ function triggerLabel(trigger) {
   const day = /^(daily|weekdays|weekends)(?:@(\d{2}:\d{2}))?$/.exec(trigger || '');
   if (day) {
     const base = day[1] === 'daily' ? 'every day' : day[1];
-    return day[2] ? `${base} at ${day[2]}` : base;
+    return day[2] ? `${base} at ${day[2]} world time (UTC)` : base;
   }
   return trigger ? `on your schedule code (${trigger})` : 'when you run it';
 }
@@ -1677,7 +1679,7 @@ async function openCanvas(bodyEl, workflowId) {
         </div>
         <div class="wf-canvas-starts">
           <label>Starts <select id="wfCanvasTrigger" class="provider-key-input" aria-label="How this automation starts">
-            ${[['manual', 'When I run it'], ['daily@09:00', 'Every day at 9:00'], ['hourly', 'Every hour'], ['event:email', 'When new email arrives'], ['event:calendar', "When today's calendar changes"], ['event:file', 'When a file changes'], ['event:chat', 'When I send a chat message']]
+            ${[['manual', 'When I run it'], ['daily@09:00', 'Every day at 9:00 world time (UTC)'], ['hourly', 'Every hour'], ['event:email', 'When new email arrives'], ['event:calendar', "When today's calendar changes"], ['event:file', 'When a file changes'], ['event:chat', 'When I send a chat message']]
               .map(([v, label]) => `<option value="${v}"${(wf.trigger || 'manual') === v ? ' selected' : ''}>${label}</option>`).join('')}
             ${wf.trigger && !['manual', 'daily@09:00', 'hourly', 'event:email', 'event:calendar', 'event:file', 'event:chat'].includes(wf.trigger)
               ? `<option value="${escapeHtml(wf.trigger)}" selected>${escapeHtml(wf.trigger)}</option>` : ''}

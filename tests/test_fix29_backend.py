@@ -146,7 +146,7 @@ def test_reconcile_backfills_only_missing_counts_exact():
             # Plain body; the raw stored error never leaks
             # into the notification (counts above unchanged).
             assert by_key["workflow:w1:r-miss"].body == (
-                "The scheduled workflow run failed. Open the run "
+                "The workflow run failed. Open the run "
                 "to see what happened, then try again. This note "
                 "was added later, because the run finished before "
                 "notifications were kept, or its first "
