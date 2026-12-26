@@ -443,7 +443,20 @@ async function showFirstRunSetup() {
             return;
           }
           if (!result.success) {
-            status.textContent = `Sangam couldn't reach ${labelFor(pid)} to check the key. It was not saved — check your connection and try again.`;
+            // RK-B: name the real failure — an empty balance is not
+            // a connection problem, and neither is provider trouble.
+            status.textContent = {
+              no_credits: `That key has no credits left, or hit its billing limit, at ${labelFor(pid)}. It was not saved — add credits there, or use a key from another provider.`,
+              rate_limited: `${labelFor(pid)} is limiting requests right now, so the key could not be checked. It was not saved — wait a moment and try again.`,
+              provider_error: `${labelFor(pid)} had trouble checking the key — that is on their side, not your connection. It was not saved — try again in a moment.`,
+            }[result.reason]
+              || `Sangam couldn't reach ${labelFor(pid)} to check the key. It was not saved — check your connection and try again.`;
+            return;
+          }
+          if (!result.count) {
+            // Accepted key, but no model to chat with: saving it and
+            // saying "connected" would strand the first chat.
+            status.textContent = `${labelFor(pid)} accepted the key but lists no models for it yet, so there is nothing to chat with. It was not saved — try another provider, or check the account has a model enabled.`;
             return;
           }
           const save = await apiFetch(`/settings/providers/${encodeURIComponent(pid)}/key`, {
@@ -454,7 +467,7 @@ async function showFirstRunSetup() {
           if (!save.ok) throw new Error(plainApiMessage(save.status, (await save.json().catch(() => ({}))).detail));
           // Reload the model catalogue so the composer enables at once.
           window.dispatchEvent(new CustomEvent('sangam:models-changed'));
-          showToast({ type: 'success', title: 'Provider connected', message: 'You can start chatting.' });
+          showToast({ type: 'success', title: 'Provider connected', message: 'Key tested and saved — you can start chatting.' });
           markDone();
         } catch (err) {
           status.textContent = err?.message || String(err);

@@ -46,12 +46,11 @@ from backend.workflows import (  # noqa: F401
 from fastapi import BackgroundTasks, Body, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator, StrictBool
-from sqlalchemy import desc, select, update
+from sqlalchemy import desc, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
-from ..automations import parse_schedule
 from ..contracts import PaginationParams, redact_error_message
 from ..database import get_db
 from ..jsonutil import dumps_prefix, loads_or
@@ -84,6 +83,8 @@ from ..workflows import (
     playground_step,
     run_workflow_row,
     validate_definition,
+    workflow_next_run,
+    workflow_timezone,
     _expanded,
 )
 from .common import public_router, router
@@ -243,9 +244,22 @@ def _wf_out(wf: Workflow) -> dict:
     # stays listed/readable; executing it fails honestly via
     # WorkflowError in run_workflow_row.
     scheduler = _scheduler_enabled()
+    definition = loads_or(wf.definition_json, {})
+    try:
+        timezone = workflow_timezone(definition)
+    except WorkflowError:
+        # A stored unknown timezone stays readable here so the
+        # person can fix it; scheduling refuses plainly (RK-A).
+        settings_block = definition.get("settings") \
+            if isinstance(definition, dict) else None
+        raw = settings_block.get("timezone") \
+            if isinstance(settings_block, dict) else None
+        timezone = raw if isinstance(raw, str) else None
     return {
         "id": wf.id, "name": wf.name,
-        "definition": loads_or(wf.definition_json, {}),
+        "definition": definition,
+        # RK-A: schedule timezone name, or None = world time (UTC).
+        "timezone": timezone,
         "version": wf.version,
         "trigger": wf.trigger, "enabled": wf.enabled,
         # SB-01 scheduler truth: shown state = real state. A
@@ -971,9 +985,10 @@ async def create_workflow(payload: WorkflowCreateIn, request: Request,
             webhook_secret=stored_secret,
             enabled=payload.enabled,
             effect_ack_hash=stored_ack,
-            next_run=(parse_schedule(payload.trigger)
-                      if payload.trigger != "manual"
-                      and not payload.trigger.startswith("event:") else None),
+            # RK-A: honour definition.settings.timezone (e.g.
+            # Asia/Kolkata); absent means world time (UTC).
+            next_run=workflow_next_run(
+                payload.trigger, payload.definition),
         )
         db.add(wf)
         await db.commit()
@@ -1008,7 +1023,12 @@ async def list_workflows(db: AsyncSession = Depends(get_db), user=Depends(get_cu
                Workflow.version, Workflow.trigger, Workflow.enabled,
                (Workflow.webhook_token.is_not(None)
                 & (Workflow.webhook_token != "")).label("webhook_token_set"),
-               Workflow.next_run, Workflow.created_at)
+               Workflow.next_run, Workflow.created_at,
+               # RK-A: schedule timezone only, extracted in SQL —
+               # the definition itself stays off the list (FIX35-D).
+               func.json_extract(
+                   Workflow.definition_json,
+                   "$.settings.timezone").label("timezone"))
         .where(Workflow.user_id == user.id)
         .order_by(desc(Workflow.created_at))
     )).all()
@@ -1022,6 +1042,8 @@ async def list_workflows(db: AsyncSession = Depends(get_db), user=Depends(get_cu
             row.trigger == "manual" or scheduler),
         "webhook_token_set": bool(row.webhook_token_set),
         "next_run": row.next_run.isoformat() if row.next_run else None,
+        "timezone": row.timezone if isinstance(
+            row.timezone, str) and row.timezone.strip() else None,
         "created_at": row.created_at.isoformat() if row.created_at else None,
     } for row in rows]}
 
@@ -1140,10 +1162,8 @@ async def update_workflow(workflow_id: str, payload: WorkflowIn, request: Reques
             version=(seen[2] or 1) + 1 if changed else seen[2],
             trigger=payload.trigger, enabled=payload.enabled,
             effect_ack_hash=stored_ack,
-            next_run=(parse_schedule(payload.trigger)
-                      if payload.trigger != "manual"
-                      and not payload.trigger.startswith("event:")
-                      else None),
+            next_run=workflow_next_run(
+                payload.trigger, payload.definition),
             updated_at=datetime.now(UTC)))
     if result.rowcount != 1:
         await db.rollback()
@@ -1397,7 +1417,8 @@ async def list_recent_workflow_runs(db: AsyncSession = Depends(get_db),
         return {"total": len(ids), **counts, "blocked": blocked}
 
     return {"runs": [
-        {"id": run_id, "workflow_name": name, "status": run_status,
+        {"id": run_id, "workflow_id": workflow_id,
+         "workflow_name": name, "status": run_status,
          "started_at": started_at.isoformat() if started_at else None,
          "summary": _summary(workflow_id, run_id)}
         for run_id, workflow_id, name, run_status, started_at in rows

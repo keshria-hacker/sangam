@@ -1,10 +1,5 @@
-/**
- * Appearance — applies theme / font / density settings to the document.
- *
- * Phase 8 B2: replaces the deleted settings.js applySettings(). Reads from
- * the typed settings store (settings_store.js), not the legacy
- * localStorage 'sangam-settings' blob. Re-applies on 'sangam:settings-changed'.
- */
+// Appearance — applies theme/font/density from the typed settings
+// store; re-applies on 'sangam:settings-changed'.
 import { getSetting, setSetting, startSettingsSync } from '../../shared/settings_store.js';
 import { CODE_THEME_URLS, STORAGE_KEYS } from '../../shared/constants.js';
 import { showToast } from '../../shared/toast.js';
@@ -16,9 +11,8 @@ import { artworkById, backgroundVariant } from '../../shared/artwork_core.js';
 
 let wired = false;
 
-// P51B101-A: theme_tokens.js loads lazily, only for saved custom
-// tokens or a colour-vision mode; pre-paint covers first paint and
-// this re-reads on resolve so a change during the fetch wins.
+// theme_tokens.js loads lazily (custom tokens / colour vision only);
+// re-reads on resolve so a change during the fetch wins.
 let themeTokensModule = null;
 let themeTokensPromise = null;
 function applyThemeTokensLazy() {
@@ -66,17 +60,14 @@ export function applyAppearance() {
     : theme;
   root.setAttribute('data-theme', effective === 'contrast' ? 'dark' : effective); // oled keeps its own token set
   root.toggleAttribute('data-high-contrast', effective === 'contrast');
-  // Browser chrome follows the paper/ink ground (was static near-black
-  // over the light paper theme on phones).
+  // Browser chrome follows the paper/ink ground.
   document.querySelector('meta[name="theme-color"]')?.setAttribute(
     'content', effective === 'light' ? '#F3EDE0' : effective === 'oled' ? '#000000' : '#1C1A17');
   root.dataset.accent = getSetting('accentColor');
   root.dataset.colourVision = getSetting('colourVision') || 'off';
   root.dataset.fontFamily = getSetting('fontFamily');
 
-  // D-SB-2: every theme toggle in the DOM (the mobile-topbar button —
-  // the sidebar-footer one is gone) shows the current theme's icon.
-  // RJ-E: label names the current theme for screen readers.
+  // Every theme toggle shows the current icon and names it (RJ-E).
   for (const toggle of document.querySelectorAll('[data-theme-toggle]')) {
     const themeIcon = toggle.querySelector('i');
     if (themeIcon) themeIcon.className = effective === 'light' ? 'fa-solid fa-sun' : 'fa-solid fa-moon';

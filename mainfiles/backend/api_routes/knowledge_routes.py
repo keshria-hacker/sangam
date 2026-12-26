@@ -1611,7 +1611,8 @@ async def search_knowledge(
             frontmatter_text = dict((await db.execute(
                 select(UserFile.id, UserFile.extracted_text).where(
                     UserFile.id.in_([f.id for f in files]),
-                    UserFile.extracted_text.like("---%"))
+                    # RK-A: prefix test without LIKE over big texts.
+                    func.substr(UserFile.extracted_text, 1, 3) == "---")
             )).all())
         documents = []
         for file in files:

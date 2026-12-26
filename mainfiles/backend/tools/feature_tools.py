@@ -3062,9 +3062,18 @@ async def _wf_apply_update(owner_id: str, workflow_id: str,
     """Conditional update; never flips enabled. Snapshot on change."""
     from sqlalchemy import update as sa_update
 
-    from ..automations import parse_schedule
     from ..models import Workflow
-    from ..workflows import definition_diff
+    from ..workflows import (WorkflowError, definition_diff,
+                             workflow_next_run, workflow_timezone)
+
+    def _tz_or_raw(definition):
+        try:
+            return workflow_timezone(definition)
+        except WorkflowError:
+            settings_block = definition.get("settings") \
+                if isinstance(definition, dict) else None
+            return settings_block.get("timezone") \
+                if isinstance(settings_block, dict) else None
 
     async with AsyncSessionLocal() as db:
         wf = await db.get(Workflow, workflow_id)
@@ -3118,10 +3127,13 @@ async def _wf_apply_update(owner_id: str, workflow_id: str,
                 # workflow on its old schedule.
                 # FIX5-JARVIS: only a trigger change reschedules;
                 # a name/definition edit kept resetting next_run.
-                next_run=(parse_schedule(new_trigger)
-                          if seen[4] and new_trigger != wf.trigger
-                          and new_trigger != "manual"
-                          and not new_trigger.startswith("event:")
+                # RK-A: a timezone change reschedules too, in that
+                # timezone — never silently in UTC.
+                next_run=(workflow_next_run(new_trigger, new_definition)
+                          if seen[4] and (new_trigger != wf.trigger
+                                          or _tz_or_raw(new_definition)
+                                          != _tz_or_raw(
+                                              old_definition))
                           else (wf.next_run if seen[4]
                                 and new_trigger == wf.trigger
                                 else None)),
@@ -3312,8 +3324,8 @@ async def set_workflow_enabled_handler(
         # FIX4-JARVIS: bool("false") activated workflows.
         return {"error": "enabled must be true or false. "
                          "Nothing was changed."}
-    from ..automations import parse_schedule
     from ..models import Workflow
+    from ..workflows import WorkflowError, workflow_next_run
 
     async with AsyncSessionLocal() as db:
         wf = await db.get(Workflow, workflow_id.strip())
@@ -3352,10 +3364,13 @@ async def set_workflow_enabled_handler(
         wf.enabled = bool(enabled)
         if not enabled:
             wf.effect_ack_hash = None
-        wf.next_run = (parse_schedule(wf.trigger)
-                       if wf.enabled and wf.trigger != "manual"
-                       and not wf.trigger.startswith("event:")
-                       else None)
+        try:
+            wf.next_run = (workflow_next_run(
+                wf.trigger, _wf_definition_of(wf))
+                if wf.enabled else None)
+        except WorkflowError as exc:
+            await db.rollback()
+            return {"error": f"{exc} Nothing was changed."}
         wf.updated_at = datetime.now(UTC)
         from ..undo_journal import journal_add
 

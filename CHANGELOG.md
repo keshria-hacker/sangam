@@ -1,5 +1,127 @@
 # Sangam changelog
 
+- Round K merge seam (2026-12-27, local only; no
+  push/merge-to-main/ZIP): lanes A-E (each one commit
+  off `b7da9b426`) merged serially `--no-ff` into
+  `development-one`; CHANGELOG kept every lane entry,
+  first-load pins in 10 files re-measured on the merged
+  tree at 453,382 / 455,000 B gz (1,618 B headroom,
+  budget unchanged). Lane E (no separate entry above):
+  44px composer targets down to 341px with an
+  accessibility wrap, design-token literals, and lazy
+  document-drafts first-load reclaim. Seam proof: RK
+  tests 46 passed isolated; affected pin/design/
+  channels seam 84 passed isolated; browser release
+  exact CI command EXIT 0, 561 PASS, no SKIP (stale
+  e2e expectations updated for labelled citations,
+  plain run/task words, early setup load, slider
+  name and the async tab close — no check weakened);
+  PoC changed-files PASS, no new validated HIGH;
+  secret scan 0 in 2,935 files; frontend 199 modules
+  parse+link and node --check clean. Windows/phone/
+  owner retest remain the real proof.
+- Round K lane A residuals backend (2026-12-27, local lane
+  branch `roundk-a` only; no merge/push/ZIP): project list/
+  search and notebook note search now find non-ASCII case
+  variants (café finds CAFÉ, CAFÉ finds "Café …"), and project
+  search results plus knowledge note results show the matched
+  snippet explaining a body-only match. A daily workflow can
+  start at 9:00 India time (IST) as well as 9:00 world time
+  (UTC) — the timezone is a validated workflow setting, shown
+  in the list/canvas, and an unknown stored timezone refuses
+  plainly instead of silently starting in UTC. The memory
+  list pool no longer silently caps at 200: it pages until
+  the asked-for count (up to 1,000) is really filled, so
+  search/scope post-filters cannot starve it. Document
+  search snippets for big texts locate the match in Python
+  over size-bounded fetches instead of SQLite lower() over
+  each megabyte (seeded 20 x 1.1 MB documents, needle at the
+  end: knowledge document search ~0.32-0.50 s before,
+  ~0.10-0.20 s after on the throttled VM; the remaining time
+  is the full-text scan itself, faster search stays the
+  opt-in Settings toggle). First-load unchanged (lazy
+  modules only), within the 455,000 B gz budget.
+- Round K lane B beginner/provider (2026-12-27, local lane
+  branch `roundk-b` only; no merge/push/ZIP): key-test and
+  model-refresh verdicts now name the real failure in plain
+  words — rejected key, no credits/billing limit, provider
+  limiting requests, unreachable, provider trouble, or an
+  accepted key listing no models (probe classifies
+  402/quota shapes and 429; `reason` on the response, older
+  clients ignore it). Setup no longer tells an empty balance
+  to check the internet, and no longer saves/claims
+  "connected" for a key with zero models. Settings refresh
+  no longer toasts success "Fetched 0 models" for a rejected
+  or unreachable key (endpoint no longer reports success it
+  did not prove); auto-assign carries the same reason and
+  assigns nothing on an empty catalogue. Key-pool rows now
+  show the resting minutes and the stopped reason (dead
+  label-vs-state comparison), pool add/replace say "not
+  tested yet" like the main save, and the welcome card's
+  Open Settings lands on Provider API keys. Verified in
+  real Chromium desktop + 390px, fresh no-model account:
+  draft kept through setup/send/reload, overflow 0.
+  First-load 454,587 / 455,000 B gz (413 B headroom, budget
+  unchanged; history comments in models.js shortened).
+  Tests: new `test_rk_b_beginner_provider` (22) + REF-3 +
+  RJ-B 42 passed isolated; probe/auto-assign neighbours
+  11 passed isolated.
+- Round K lane C voice + research citations + documents
+  (2026-12-27, local lane branch `roundk-c` only; no
+  merge/push/ZIP): an early mic tap, before voice setup
+  knew whether a local speech engine exists, fell into
+  the recording lane and failed although browser voice
+  typing was ready — it now waits briefly ("Checking
+  voice setup…") and falls back to browser voice typing,
+  never a recording posted to an engine that may not
+  exist. Browser-lane Hinglish landed as heard while the
+  mic promised a clean English prompt; the title now
+  promises editable words, never auto-sent, and Hinglish
+  or Devanagari words get a plain "Words shown as heard"
+  note pointing at the local engine that translates.
+  Research sources now carry their [S#] label, citation
+  markers in the report and per-question findings link
+  only to real sources with safe web URLs (an invented
+  [S99] stays plain text; javascript:/credential/relative
+  URLs were already plain), and a failed run no longer
+  says "a deeper run may help" when search itself was
+  blocked. Document export to Excel/ODS/CSV kept only
+  the first table — heading, prose, bullets and later
+  tables vanished silently — and prose with one comma
+  was parsed as CSV (literal "# Title"); every block now
+  exports in order and plain CSV text still grids.
+  Verified in real Chromium desktop + 390px: dictation
+  editable/not auto-sent, error toasts plain, all 11
+  document formats download and open with content.
+  First-load 454,944 → 454,910 B gz (headroom 56 → 90 B,
+  budget 455,000 unchanged). Tests: new
+  `test_rk_c_voice_research_documents` (7 passed
+  isolated); voice/research suites 159 passed isolated;
+  combined export/sheet run reached 64%+ with no
+  failures before the 540 s runner timeout under lane
+  contention (not a green run, recorded plainly).
+- Round K lane D design/automation/notifications
+  (2026-12-27, local lane branch `roundk-d` only; no
+  merge/push/ZIP): the Email workflow step offered
+  Draft-or-send but the promised confirm tick existed
+  nowhere in the UI, so send mode could never be saved
+  except by hand-editing JSON — the tick is now a real
+  checkbox in the step (backend still refuses send
+  without it, switch-on still asks the send
+  acknowledgement). A manual Run-now automation
+  notification no longer claims it was scheduled, the
+  repeated-failure alert speaks plain words, and a
+  workflow needs-attention notification no longer says
+  "Open the run" twice. Notifications now have an Open
+  button to their workflow/automation; recent workflow
+  runs use plain status words, name the real Activity
+  button, and open. After typing a custom accent
+  colour, the Soft/Text/Contrast readout refreshes
+  once the colour applies instead of showing the
+  previous colour's values. First-load comments in
+  eager files trimmed honestly: 454,465 / 455,000 B gz
+  (535 B headroom, budget unchanged, pins re-measured).
+  Verified in real Chromium desktop 1280 + phone 390.
 - Round J lane A restore/import quarantine residual
   (2026-12-27, local lane branch `rj-a` only; no
   merge/push/ZIP): a restored/copied database revived

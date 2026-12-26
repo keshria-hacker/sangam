@@ -51,7 +51,7 @@ def _first_load():
 def test_first_load_reclaim_at_least_3000():
     total, names = _first_load()
     assert "js/shared/theme_tokens.js" not in names
-    assert total == 454_944, total  # RJ-E re-pin (budget 455,000, headroom 56 B)
+    assert total == 453_382, total  # RK seam re-pin: merged lanes A-E (budget 455,000, headroom 1,618 B)
     assert total <= 455_000
 
 

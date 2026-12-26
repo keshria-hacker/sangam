@@ -499,6 +499,12 @@ class RefreshModelsOut(BaseModel):
     # the provider (a probe of the model-list endpoint returned 401/403).
     # A new optional field — older clients ignore it (SG-0602).
     key_invalid: bool = False
+    # RK-B: why a test/refresh did not prove a usable model, in one
+    # plain machine word the UI turns into a sentence: key_invalid,
+    # no_credits, rate_limited, unreachable, provider_error, or
+    # empty (key accepted, provider lists no models). "" = proved.
+    # Optional field — older clients ignore it (SG-0602).
+    reason: str = ""
 
 
 class AuthCredentialsIn(BaseModel):

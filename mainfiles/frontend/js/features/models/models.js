@@ -101,14 +101,9 @@ export function initElements() {
  * This is the main entry point called on app start.
  */
 export async function loadProvidersAndModels(force = false) {
-  // FIX5-SPEED: start warming the saved default local model now, in
-  // parallel with the catalogue probe below. Before, the preload
-  // only began after /models returned and selectModel ran, so the
-  // cold load (seconds on a weak laptop) started a full catalogue
-  // round-trip late. The backend still validates the model is
-  // installed and single-flights the preload; a cloud default, an
-  // empty default, or a stale id simply warms nothing, and the
-  // selectModel path below still covers the no-default case.
+  // FIX5-SPEED: warm the saved local model in parallel with the
+  // catalogue probe; backend validates + single-flights it, and a
+  // cloud/empty/stale default simply warms nothing.
   try {
     const saved = String(getSetting('defaultModel') || '');
     const local = saved.match(/^ollama(?:::|\/|:)(?:ollama\/)?(.+)$/);
@@ -136,9 +131,8 @@ export async function loadProvidersAndModels(force = false) {
     } catch (error) {
       if (request.signal.aborted) return;
       providerState = error instanceof ApiError && error.status === 0 ? 'unreachable' : 'error';
-      // P47-UI40: a failed refresh keeps the providers already
-      // shown, labelled as possibly out of date — wiping them read
-      // as "no providers exist" (fake-empty).
+      // P47-UI40: keep shown providers on a failed refresh —
+      // wiping them read as "no providers exist".
       renderConnPulse();
       return;
     }
@@ -189,10 +183,8 @@ export async function loadProvidersAndModels(force = false) {
 
     renderProviderFilters();
     renderModelList(elements.modelSearch?.value);
-    // OPT-7 (D-OPT7-4): the pulse is rendered when the provider list
-    // resolves, which can precede the model catalog — re-render it now
-    // that getModels() is populated, or "Local test model only" never
-    // replaces the "No reachable providers" rendered a moment earlier.
+    // OPT-7: re-render the pulse now models exist, or its early
+    // "No reachable providers" label sticks.
     renderConnPulse();
 
     // Chat list is loaded by app.js via sidebarLoadChatList()
@@ -204,12 +196,8 @@ export async function loadProvidersAndModels(force = false) {
 /**
  * Handle case when no models are available.
  */
-// Q1-CALM: exactly one surface explains "no model yet" at a time.
-// While first-run setup is still owed, its panel (or the banner after
-// skipping) is that surface, so the welcome hero card stays hidden;
-// once setup is done/dismissed and no banner is up, the hero card is
-// the one calm message. The chip is just a control label, and no
-// toast repeats the news.
+// Q1-CALM: one surface explains "no model yet" at a time — setup
+// panel/banner while owed, else the welcome card. No toast repeats it.
 export function syncOnboardingHint() {
   const hint = elements.onboardingHint || document.getElementById('onboardingHint');
   if (!hint) return;
@@ -242,12 +230,13 @@ function handleNoModels() {
   renderConnPulse();
   wireOnboardingSync();
   syncOnboardingHint();
-  // Wire the onboarding card's Settings button (was dead — no listener).
+  // RK-B: land on the keys themselves, like every other connect
+  // button — generic Settings left a beginner hunting categories.
   const onboardingBtn = document.getElementById('onboardingOpenSettings');
   if (onboardingBtn && !onboardingBtn.dataset.wired) {
     onboardingBtn.dataset.wired = '1';
     onboardingBtn.addEventListener('click', () => {
-      import('../settings/open.js').then((m) => m.openSettings());
+      import('../tabs/tabs.js').then((m) => m.showToolSection('settings', 'provider-keys'));
     });
   }
   // Q1-CALM: no toast here — the one calm setup/welcome message
@@ -366,10 +355,8 @@ export const REASONING_EFFORT_LABELS = new Map([
 export function getModelReasoningEfforts(model) {
   const advertised = model?.capabilities?.reasoning_efforts;
   if (Array.isArray(advertised)) return advertised.filter((effort) => REASONING_EFFORT_LABELS.has(effort));
-  // SG-0043: never invent effort choices for a model that only advertises
-  // reasoning without listing its efforts. Callers treat an empty list as
-  // "no adjustable reasoning", so Think becomes unavailable for such models
-  // instead of sending a made-up effort to the provider.
+  // SG-0043: never invent effort choices; an empty list means
+  // "no adjustable reasoning" to callers.
   return [];
 }
 

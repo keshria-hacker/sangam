@@ -549,7 +549,28 @@ function setDictCaption(text) {
   if (show) el.scrollTop = el.scrollHeight;
 }
 
-const MIC_TITLE = 'Dictate — speak in Hindi, Hinglish or English; Sangam writes a clean English prompt you can edit before sending. Click to start/stop, or hold to talk.';
+// RK-C: the old title promised a clean English prompt on every
+// lane; browser voice typing cannot translate (only a local
+// speech engine does), so the title now promises only what
+// every lane keeps — editable words, never auto-sent.
+const MIC_TITLE = 'Dictate — speak Hindi, Hinglish or English; words land editable, never auto-sent. Click to start/stop, or hold to talk.';
+
+/** RK-C: browser voice typing hears Hinglish but cannot
+ * translate it — the words landed as heard while the mic
+ * promised English, with no word said. Name it plainly, like
+ * the server lane's translation_note, and point at the lane
+ * that does translate. Two or more Hinglish function words
+ * (or any Devanagari) is the signal, so an English sentence
+ * with one borrowed word stays quiet. */
+function noteBrowserWordsAsHeard(text) {
+  if (!text || dictCallback) return;
+  const hits = (String(text).toLowerCase().match(
+    /\b(mujhe|mera|meri|mere|hai|hain|tha|thi|kal|aaj|abhi|baje|chahiye|karo|karna|karke|mein|nahi|nahin|kya|kaise|kyun|kahan|batao|banao|likho|samjhao|dhanyavaad|shukriya|accha|theek|bahut)\b/g)
+    || []).length;
+  if (!/[ऀ-ॿ]/.test(text) && hits < 2) return;
+  showToast({ type: 'info', title: 'Words shown as heard',
+    message: 'Browser voice typing cannot translate Hindi/Hinglish to English, so your words are in the box as heard — edit them before sending. A local speech engine (Voice settings) translates as you speak.' });
+}
 
 function setDictState(s) {
   dictState = s;
@@ -1023,7 +1044,7 @@ function startBrowserDictation() {
     // the transcript (and stranding a waiting callback).
     if (finalText.trim() && e.error !== 'aborted') {
       recordDictationStats(finalText, (Date.now() - recordStart) / 1000);
-      deliverTranscript(cleanBrowserDictation(finalText));
+      { const heard = cleanBrowserDictation(finalText); noteBrowserWordsAsHeard(heard); deliverTranscript(heard); }
       return;
     }
     dictCallback = null;
@@ -1057,7 +1078,7 @@ function startBrowserDictation() {
     clearInterval(recordTimer);
     setDictState('idle');
     recordDictationStats(finalText, (Date.now() - recordStart) / 1000);
-    deliverTranscript(cleanBrowserDictation(finalText));
+    { const heard = cleanBrowserDictation(finalText); noteBrowserWordsAsHeard(heard); deliverTranscript(heard); }
   };
   recordStart = Date.now();
   browserStopWanted = false;
@@ -1105,18 +1126,43 @@ export async function toggleRecording() {
   }
   dictCancelled = false;
   stopSpeaking(); // mic-start stops speech (tap barge-in)
+  // RK-C: the mic is wired before initVoice learns whether a
+  // local speech engine exists (__sangamServerStt still
+  // undefined). An early tap fell into the recording lane and
+  // failed with "No microphone was found" / a dead upload even
+  // though browser voice typing was ready. Wait briefly for
+  // the answer; Escape/stop during the wait cancels via the
+  // start token, exactly like a pending mic prompt.
+  if (window.__sangamServerStt === undefined) {
+    dictStarting = true;
+    const waitToken = ++dictStartToken;
+    setDictCaption('Checking voice setup…');
+    const deadline = Date.now() + 3000;
+    while (window.__sangamServerStt === undefined
+        && Date.now() < deadline && waitToken === dictStartToken) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    if (waitToken !== dictStartToken) return; // cancelled while waiting
+    dictStarting = false;
+    setDictCaption('');
+  }
   // P51-B: tapping the mic is the explicit consent for this one
   // dictation. Local/server STT is preferred (offline); with none,
   // browser voice typing is the lane (the browser may process the
   // audio — the mic title and Voice settings say so plainly).
-  if (window.__sangamServerStt === false && startBrowserDictation()) {
+  // RK-C: still unknown after the wait (setup never answered) —
+  // browser voice typing is the honest fallback, never a
+  // recording posted to an engine that may not exist.
+  if (window.__sangamServerStt !== true && startBrowserDictation()) {
     return;
   }
-  if (window.__sangamServerStt === false
+  if (window.__sangamServerStt !== true
       && !(window.SpeechRecognition || window.webkitSpeechRecognition)) {
     clearDictDestination();
     showToast({ type: 'error', title: 'Dictation needs a speech engine',
-      message: 'No local speech engine is installed and this app window has no browser voice typing. Install faster-whisper (Voice settings) for offline Hindi/Hinglish-to-English dictation. Nothing was recorded or sent.' });
+      message: window.__sangamServerStt === undefined
+        ? 'Sangam could not check the voice setup, and this app window has no browser voice typing. Wait a moment and tap the microphone again. Nothing was recorded or sent.'
+        : 'No local speech engine is installed and this app window has no browser voice typing. Install faster-whisper (Voice settings) for offline Hindi/Hinglish-to-English dictation. Nothing was recorded or sent.' });
     return;
   }
   if (!navigator.mediaDevices || !window.MediaRecorder) {

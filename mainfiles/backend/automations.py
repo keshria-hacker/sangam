@@ -2456,7 +2456,7 @@ async def _execute_automation_once(auto: Any, db: Any,
                         db, user_id=user_id,
                         dedup_key=f"automation:{auto_id}:auto-disabled:{run_id}",
                         kind="system_alert",
-                        title=f"Scheduled task {auto_name} auto-disabled",
+                        title=f"Automation {auto_name} switched off after repeated failures",
                         body=(f"'{auto_name}' failed {streak} times in a row "
                               f"(first failure {oldest.isoformat() if oldest else 'unknown'}), "
                               "so Sangam disabled it. Fix the cause, then "

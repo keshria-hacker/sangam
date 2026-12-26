@@ -2007,7 +2007,7 @@ body[data-reduce-motion] .icon-btn.recording{animation:none;}
 .wf-canvas-editor h4 .settings-hint{margin-left:var(--space-3);}
 
 /* PPT-C: settings jump links + More-menu Mode/Tune rows (post-login). */
-.sp-jump-links{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.sp-jump-links{display:flex;flex-wrap:wrap;gap:var(--space-3);margin:var(--space-3) 0}
 .composer-more>[data-chat-field=chatWorkspaceTune]{display:contents}
 .composer-more>.settings-hint{padding:var(--space-2) var(--space-4);min-height:36px}
 .composer-more>.settings-hint>select{margin-left:auto}

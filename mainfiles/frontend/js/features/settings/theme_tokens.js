@@ -411,11 +411,12 @@ export function renderThemeTokensSection(container) {
     suppressRenderOnce = true;
     setSetting('customThemeTokens', JSON.stringify(checked.map));
     updateWarnings();
-    // H5: the first custom colour applies through a lazy module,
-    // after this synchronous read — re-check once it has landed,
-    // or the first pale accent showed no warning at all.
-    requestAnimationFrame(updateWarnings);
-    setTimeout(updateWarnings, 350);
+    // H5/RK-D: the first custom colour applies through a lazy
+    // module, after this synchronous read — re-check warnings and
+    // the derived Soft/Text/Contrast readout once it has landed,
+    // or both showed the previous colour's values.
+    requestAnimationFrame(() => { updateWarnings(); renderAccent(); });
+    setTimeout(() => { updateWarnings(); renderAccent(); }, 350);
     renderAccent();
     refreshCurrentMarks();
   });
@@ -437,7 +438,12 @@ export function renderThemeTokensSection(container) {
     } else {
       next['--accent'] = raw;
     }
-    writeTokens(next);
+    if (writeTokens(next)) {
+      // RK-D: same lazy-apply lag as the picker — refresh the
+      // derived readout once the new colour is really on screen.
+      requestAnimationFrame(() => { updateWarnings(); renderAccent(); });
+      setTimeout(() => { updateWarnings(); renderAccent(); }, 350);
+    }
   });
 
   // Preset swatch: select the preset and clear the custom accent, so
