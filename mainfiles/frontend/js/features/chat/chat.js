@@ -1338,7 +1338,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       : pref === 'enter' || !narrow
         ? 'Enter to send. Shift+Enter makes a new line.'
         : 'Enter makes a new line. Tap Send to send your message.'; // P51B120-H: phones have no Shift+Enter
-    input.title = hint;
+    input.removeAttribute('title');
     // P51B126-H: title is invisible on touch and unannounced; the
     // same plain hint is the message box's accessible description.
     input.setAttribute('aria-description', hint);

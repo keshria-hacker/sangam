@@ -895,6 +895,9 @@ function renderTabStrip() {
 function syncTabStripOverflow() {
   const list = $('#toolTabList');
   if (!list) return;
+  const per = list.children.length ? list.clientWidth / list.children.length : 999;
+  list.classList.toggle('td-tight', per < 92);
+  list.classList.toggle('td-compact', per >= 92 && per < 124);
   const overflowing = list.scrollWidth > list.clientWidth + 1;
   list.dataset.overflowLeft = overflowing && list.scrollLeft > 1 ? '1' : '0';
   list.dataset.overflowRight = overflowing && list.scrollLeft + list.clientWidth < list.scrollWidth - 1 ? '1' : '0';

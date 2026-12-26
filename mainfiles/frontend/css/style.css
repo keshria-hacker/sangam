@@ -1143,8 +1143,8 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
   background-image:linear-gradient(color-mix(in srgb, var(--accent) calc(var(--tab-bar-opacity,1) * 15%), transparent),color-mix(in srgb, var(--accent) calc(var(--tab-bar-opacity,1) * 15%), transparent)),linear-gradient(color-mix(in srgb, var(--bg-base) calc(var(--tab-bar-opacity,1) * 72%), transparent),color-mix(in srgb, var(--bg-base) calc(var(--tab-bar-opacity,1) * 72%), transparent));
 }
 .tab{
-  display:flex; align-items:center; gap:var(--space-3); flex:1 1 180px; min-width:72px; max-width:220px; min-height:32px;
-  padding:var(--space-1) var(--space-5); font-size:var(--text-meta); font-weight:500; color:var(--text-secondary);
+  display:flex; align-items:center; gap:var(--space-2); flex:1 1 160px; min-width:96px; max-width:200px; min-height:32px;
+  padding:var(--space-1) var(--space-4); font-size:var(--text-meta); font-weight:500; color:var(--text-secondary);
   background:transparent; border:none; border-radius:var(--radius-10) var(--radius-10) 0 0;
   cursor:pointer; white-space:nowrap; position:relative;
   border:1px solid transparent; border-bottom:none;
@@ -1165,9 +1165,15 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
 .tab-pinned{cursor:default;flex:none;min-width:0;}
 .tab[data-tab-drop="before"]{box-shadow:inset 2px 0 var(--accent);}
 .tab[data-tab-drop="after"]{box-shadow:inset -2px 0 var(--accent);}
+:is(.td-tight,.td-compact) .tab{padding-inline:var(--space-2)}
+:is(.td-tight,.td-compact) .tab>i{display:none}
+.td-tight .tab{min-width:40px}
+.td-tight .tab:not(.tab-active) .tab-close{display:none}
+.td-tight .tab-active{min-width:88px}
+.tab-active span{padding-right:18px}
 .tab .tab-close{
   display:flex; align-items:center; justify-content:center;
-  position:relative; width:20px; height:20px; border:none; border-radius:50%;
+  position:absolute; right:4px; top:50%; transform:translateY(-50%); width:20px; height:20px; border:none; border-radius:50%;
   background:transparent; color:var(--text-tertiary); cursor:pointer; font-size:var(--text-label);
 }
 .tab .tab-close::after{content:""; position:absolute; inset:-2px; border-radius:50%;}
@@ -1181,7 +1187,7 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
   color:var(--text-tertiary); cursor:pointer; font-size:var(--text-sm);
 }
 .tab-add:hover{background:var(--bg-hover); color:var(--text-primary);}
-.tab-list{display:flex; align-items:flex-end; gap:var(--space-2); flex:0 1 auto; min-width:0; overflow-x:auto; scrollbar-width:none;}
+.tab-list{display:flex; align-items:flex-end; gap:var(--space-2); flex:0 1 auto; min-width:0; overflow-x:auto; overflow-y:hidden; scrollbar-width:none;}
 .tab-list::-webkit-scrollbar{display:none}
 /* D-P4-A1-2: the overflow fade lives on the list itself — it is the */
 .tab-list[data-overflow-left="1"]{mask-image:linear-gradient(90deg, transparent, black 24px, black 100%);}
@@ -5087,8 +5093,6 @@ body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
 .composer-meta{display:flex;align-items:center;gap:var(--space-3);flex:1 1 auto;min-width:0;
   justify-content:flex-end;font-size:var(--text-meta);color:var(--text-tertiary)}
 .composer-controls>[data-format-toggle]{flex:none}
-@media (max-width:640px){
-}
 .composer-meta .token-counter{border-color:transparent;background:transparent;
   color:var(--text-tertiary);min-height:24px;padding:0 var(--space-2)}
 .composer-meta:not(:has(.composer-provider:not([hidden]))):not(:has([data-plan-pill]:not([hidden]))) .composer-usage{display:none}

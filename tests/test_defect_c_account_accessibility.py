@@ -457,7 +457,7 @@ def test_colour_vision_setting_persists_and_ui_present():
             assert mode in text
     design = (_FE / "js/features/settings/theme_tokens.js").read_text(
         encoding="utf-8")
-    assert "'colourVision', 'Colour vision'" in design
+    assert "'colourVision', 'Colour vision (colour-blind)'" in design
     assert "data-colour-vision-preview" in design
     appearance = (_FE / "js/features/settings/appearance.js").read_text(
         encoding="utf-8")

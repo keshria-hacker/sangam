@@ -39,6 +39,17 @@
   fade; it now fades only the edge hiding more lines, like
   the menu. First load 454,689/455,000 B gz.
 
+- PPT slides 11-15 re-verification (2026-12-26, lane
+  `pptc-slides11-15` from `development` `afcc80094`; local only):
+  13 tabs now shrink Chrome-like (density by room per tab, icon/
+  close yield to the label, no strip scrollbar; no overflow at
+  1920/1366/1280/1024, + follows the last tab), chat-tab composer
+  row is model | Format | More with Mode/Tune inside More and no
+  native title tooltip over Send, Delete account jump link at the
+  top of Settings General > Profile & password, and Colour vision
+  (colour-blind) moved into Appearance > Mode under Accent.
+  First-load 454,980 B gz (budget 455,000).
+
 - Desktop splash startup (2026-12-26, local lane
   `splash-startup` from `development-one` `3d0f4f24d`; no push,
   no merge, no ZIP): small fixed splash window first (current

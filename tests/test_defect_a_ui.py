@@ -98,7 +98,7 @@ def test_tab_bar_slim_stable_plus_hidden_scrollbar():
     # + follows the last tab, drag spacer fills after it.
     assert ".tab-list{display:flex; align-items:flex-end; gap:var(--space-2); flex:0 1 auto" in CSS
     assert "scrollbar-width:none" in CSS
-    assert "max-width:220px; min-height:32px" in CSS
+    assert "max-width:200px; min-height:32px" in CSS
     assert "--sangam-titlebar-h:36px" in TITLEBAR
     assert "tabStrip.appendChild(spacer)" in TITLEBAR
 
