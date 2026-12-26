@@ -106,11 +106,13 @@ class Scenario:
 def _extract_json_object(raw: str) -> object:
     match = re.search(r"\{.*\}", raw, re.DOTALL)
     if not match:
-        raise LearnError("The teacher produced a scenario that is not JSON.")
+        raise LearnError("The teacher's reply could not be read as a scenario. "
+                         "Try again — a stronger model usually fixes this.")
     try:
         return json.loads(match.group(0))
     except json.JSONDecodeError as exc:
-        raise LearnError(f"The teacher produced a malformed scenario: {exc.msg}") from exc
+        raise LearnError("The teacher's reply could not be read as a scenario. "
+                         "Try again — a stronger model usually fixes this.") from exc
 
 
 def _validate_choice(step_id: str, raw_choice: object) -> Choice:

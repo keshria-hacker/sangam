@@ -247,7 +247,7 @@ def test_edit_reaches_headers_notes_and_inline_cells():
 def test_hindi_filenames_survive_uploads(tmp_path, monkeypatch):
     from backend.media_store import safe_media_filename
 
-    assert safe_media_filename("मेरी तस्वीर.png") == "मेरी_तस्वीर.png"
+    assert safe_media_filename("मेरी तस्वीर.png") == "मेरी तस्वीर.png"
     assert safe_media_filename("../../etc/passwd") == "passwd"
     assert safe_media_filename("...") == "file.bin"
 
@@ -263,7 +263,7 @@ def test_hindi_filenames_survive_uploads(tmp_path, monkeypatch):
         "/api/media/upload", headers=headers,
         files={"file": ("मेरी तस्वीर.png", png, "image/png")})
     assert r.status_code == 200, r.text
-    assert r.json()["filename"] == "मेरी_तस्वीर.png"
+    assert r.json()["filename"] == "मेरी तस्वीर.png"
 
     # And through the files door (documents), plus a Hindi rename.
     r = client.post(
@@ -271,13 +271,13 @@ def test_hindi_filenames_survive_uploads(tmp_path, monkeypatch):
         files={"file": ("मेरी रिपोर्ट.txt", "नमस्ते दुनिया".encode(),
                         "text/plain")})
     assert r.status_code == 200, r.text
-    assert r.json()["filename"] == "मेरी_रिपोर्ट.txt"
+    assert r.json()["filename"] == "मेरी रिपोर्ट.txt"
     file_id = r.json()["file_id"]
     r = client.patch(
         f"/api/files/{file_id}", headers=headers,
         json={"filename": "नई रिपोर्ट.txt"})
     assert r.status_code == 200, r.text
-    assert r.json()["filename"] == "नई_रिपोर्ट.txt"
+    assert r.json()["filename"] == "नई रिपोर्ट.txt"
 
 
 def test_analyze_endpoint_hindi_summary(tmp_path, monkeypatch):

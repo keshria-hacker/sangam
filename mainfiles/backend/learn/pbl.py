@@ -165,11 +165,13 @@ def validate_project(data: object) -> dict:
 def _extract_json_object(raw: str) -> object:
     match = re.search(r"\{.*\}", raw, re.DOTALL)
     if not match:
-        raise LearnError("The teacher produced a project that is not JSON.")
+        raise LearnError("The teacher's reply could not be read as a project. "
+                         "Try again — a stronger model usually fixes this.")
     try:
         return json.loads(match.group(0))
     except json.JSONDecodeError as exc:
-        raise LearnError(f"The teacher produced a malformed project: {exc.msg}") from exc
+        raise LearnError("The teacher's reply could not be read as a project. "
+                         "Try again — a stronger model usually fixes this.") from exc
 
 
 async def create_pbl_session(topic: str, model_id: str, db: Any, user_id: str) -> PBLSession:

@@ -31,6 +31,27 @@
   model is a separately charged reply. Verified in
   real Chromium desktop + 390px. First-load
   453,467 / 455,000 B gz.
+- Round I lane C learn/courses + files/library
+  (2026-12-27, local lane branch `ri-c` only; no
+  push/merge/ZIP): a graded quiz now finishes the
+  lesson in progress (it stayed "0 of 1 finished ·
+  resume: … (started)" forever), answering the check
+  question records progress, and resume is a real
+  Continue button instead of dead text. Quiz/outline
+  teacher replies are validated like slides/scenario
+  already were — unanswerable questions never reach
+  the learner and unreadable replies say so in plain
+  words instead of "not JSON" (slides/scenario/project/
+  interactive wording aligned). Files keep the
+  customer's own filename spacing/punctuation
+  ("My Notes (final) #2 — café.txt" no longer becomes
+  underscores, so searching the uploaded name finds
+  it; very long names keep their extension), the
+  delete-Undo status says the file is back instead of
+  staying "… deleted.", and sizes read "1.7 KB" not
+  "(1,620,000 bytes)". Verified in real Chromium
+  desktop + 390px (overflow 0); first-load within the
+  unchanged 455,000 B gz budget.
 
 - H lanes H1–H5 merged (2026-12-27, local only; owner
   order: no file, no push, no merge, just fix
