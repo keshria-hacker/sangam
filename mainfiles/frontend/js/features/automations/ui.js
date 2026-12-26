@@ -634,8 +634,16 @@ async function loadAutomations(bodyEl) {
           if (card.isConnected) cardBusy(card, false);
         }
       });
-      card.querySelector('[data-act="edit"]')?.addEventListener('click', () => {
-        openForm(bodyEl, auto);
+      card.querySelector('[data-act="edit"]')?.addEventListener('click', async () => {
+        // The list is light (no config); editing from it opened an
+        // empty message/task and saving would wipe the stored
+        // config. Load the whole automation first (PR #25 smoke).
+        try {
+          const whole = await (await apiFetch(`/automations/${encodeURIComponent(id)}`)).json();
+          openForm(bodyEl, whole);
+        } catch (err) {
+          showToast({ type: 'error', title: 'Could not load this automation to edit', message: err?.message });
+        }
       });
       card.querySelector('[data-act="del"]')?.addEventListener('click', async () => {
         if (card.dataset.busy || mount.running.has(id)) return;

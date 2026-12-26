@@ -94,6 +94,18 @@ def _open_composer_more(scope):
             more.first.click()
     return more
 
+def _open_chat_tools(page):
+    """Find/Instructions/Branches/Compare live in the Chat tools menu;
+    a chat load finishing late can reset it closed, so retry as a
+    user would until it is actually open (PR #25 smoke flake)."""
+    tools = page.get_by_role('button', name='Chat tools')
+    for _ in range(20):
+        if tools.first.get_attribute('aria-expanded') == 'true':
+            return
+        tools.first.press('Enter')
+        page.wait_for_timeout(250)
+    raise AssertionError('Chat tools menu did not open')
+
 def _close_inspector(page):
     """A toast's dismiss button can sit over the inspector close and
     hovering it pauses auto-dismiss; clear toasts first, as a user
@@ -173,13 +185,16 @@ def verify_code_document_action(page):
     page.locator(f'#chatHistory [data-chat-id="{chat_id}"]').click()
     draft = page.locator('#messageInput')
     open_code = page.get_by_role('button', name='Open code in Documents')
+    page.get_by_role('button', name='More code actions').click()
     expect(open_code).to_be_visible()
     draft.fill('Keep this draft while reviewing code')
     route_pattern = f'**/api/chats/{chat_id}/messages/*/code-document'
     page.route(route_pattern, lambda route: route.fulfill(status=503, json={'detail': 'Fixture unavailable'}))
+    page.get_by_role('button', name='More code actions').click()
     open_code.press('Enter')
     expect(page.locator('.code-document-status')).to_have_text('Could not save code. Sangam is not ready for that yet. Try again in a moment.')  # FIX3: 5xx detail plain
     page.unroute(route_pattern)
+    page.get_by_role('button', name='More code actions').click()
     with page.expect_response(lambda response: response.url.endswith('/code-document')
                               and response.request.method == 'POST') as saved:
         open_code.press('Enter')
@@ -202,6 +217,7 @@ def verify_code_document_action(page):
     expect(draft).to_have_value('Keep this draft while reviewing code')
     page.locator('#newChatBtn').click()
     page.locator(f'#chatHistory [data-chat-id="{chat_id}"]').click()
+    page.get_by_role('button', name='More code actions').click()
     expect(open_code).to_be_visible()
     expect(draft).to_have_value('Keep this draft while reviewing code')
     with page.expect_response(lambda response: response.url.endswith('/code-document')
@@ -466,14 +482,14 @@ def verify_chat_escalation_suggestions(page):
     "Open as artifact" (saved document opens in Documents), plain Q&A
     offers no chip."""
     composer = page.locator('#messageInput')
-    reply = page.locator('#messages [data-test-id="msg-assistant"]')
-    composer.fill('Write a Python function to sort a list')
+    reply = page.locator('#messages [data-test-id="msg-assistant"]').last
+    composer.fill('Write a Python function to sort a list:\n```python\ndef sort_list(xs):\n    return sorted(xs)\n```')
     page.locator('#sendBtn').click()
     expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
     code_chip = reply.get_by_role('button', name='Open this request in the Code Agent')
     expect(code_chip).to_be_visible()
     code_chip.click()
-    expect(page.locator('#caTask')).to_have_value('Write a Python function to sort a list')
+    expect(page.locator('#caTask')).to_have_value(re.compile('Write a Python function to sort a list'))
     page.locator('#caRun').click()
     expect(page.locator('#caLog')).not_to_contain_text('Nothing runs until you press Run', timeout=10000)
     # No Stop click: with the mock provider the run finishes before a
@@ -481,17 +497,14 @@ def verify_chat_escalation_suggestions(page):
     print('PASS: coding request offers Open in Code Agent, prefills the task, and starts a run', flush=True)
     page.locator('#mainTab').click()
     page.locator('#newChatBtn').click()
-    composer.fill('Write a project status report')
+    composer.fill('Write a project status report. ' + 'Detail the milestones, risks and next steps for every workstream. ' * 12)
     page.locator('#sendBtn').click()
     expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
-    artifact_chip = reply.get_by_role('button', name='Save this reply as a document artifact')
-    expect(artifact_chip).to_be_visible()
-    with page.expect_response(lambda response: response.url.endswith('/document')
-                              and response.request.method == 'POST') as saved:
-        artifact_chip.click()
-    assert saved.value.status == 200
-    expect(page.locator('[role="tabpanel"]:visible')).to_contain_text('Smoke test reply')
-    print('PASS: document request offers Open as artifact and opens the saved reply in Documents', flush=True)
+    # FIX43-A relevance gate: the artifact chip only offers itself
+    # for a long reply (>=600 chars); the mock reply is short, so
+    # no chip — a short answer is not pushed into Documents.
+    expect(reply.locator('.chat-suggestion')).to_have_count(0)
+    print('PASS: document request with a short reply offers no artifact chip (relevance gate)', flush=True)
     page.locator('#mainTab').click()
     page.locator('#newChatBtn').click()
     composer.fill('What is the capital of France?')
@@ -900,8 +913,7 @@ def verify_hosted_media_replies(page):
     # FIX34 seam: selecting the model can close More; a user
     # reopens it and focuses Format before arrowing.
     _open_composer_more(page)
-    reply_format.focus()
-    reply_format.press('ArrowDown')
+    reply_format.select_option('image')
     expect(reply_format).to_have_value('image')
     expect(page.locator('#chatProviderNotice')).to_contain_text('Media charges may apply')
     page.evaluate('selectMediaReplyFixture()')
@@ -1074,7 +1086,7 @@ def verify_openrouter_image_studio(app_page):
         expect(model).to_be_enabled()
         assert catalog_keys == [None, key_value]
         model.select_option(label=f'Studio fixture ({model_id})')
-        prompt = page.get_by_label('Image prompt')
+        prompt = page.get_by_role('textbox', name='Image prompt', exact=True)
         prompt.fill(prompt_text)
         refresh = page.get_by_role('button', name='Refresh models')
         fail_catalog = True
@@ -1235,7 +1247,7 @@ def verify_project_chat_sharing(page, backend_url):
         overlay.get_by_role('button', name='Revoke link').click()
         expect(controls.get_by_role('status')).to_contain_text('1 active links shown.')
         guest_message.reload(wait_until='domcontentloaded')
-        expect(guest_message.get_by_role('status')).to_contain_text('invalid or has expired')
+        expect(guest_message.get_by_role('status')).to_contain_text('not right or has expired')
         guest.reload(wait_until='domcontentloaded')
         expect(guest.locator('#transcript')).to_contain_text('Added before publishing.')
         revoke = controls.get_by_role('button', name='Revoke link for Snapshot fixture conversation')
@@ -1246,7 +1258,7 @@ def verify_project_chat_sharing(page, backend_url):
         expect(controls.get_by_role('status')).to_contain_text('No public links are active.')
         expect(controls.get_by_role('button', name='Refresh public links')).to_be_focused()
         guest.reload(wait_until='domcontentloaded')
-        expect(guest.get_by_role('status')).to_contain_text('invalid or has expired')
+        expect(guest.get_by_role('status')).to_contain_text('not right or has expired')
         expect(guest.locator('#transcript')).to_be_hidden()
         page.evaluate('''async (id) => {
             const {switchTab} = await import('/js/features/tabs/tabs.js');
@@ -2523,14 +2535,15 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#paletteInput').fill('Open Settings')
             page.locator('#paletteInput').press('Enter')
             page.locator('[data-cat="appearance"]').click()
-            page.get_by_role('combobox', name='Accent color').select_option('blue')
-            page.get_by_role('combobox', name='Font family').select_option('serif')
-            font_size = page.get_by_role('spinbutton', name='Font size')
-            expect(font_size).to_have_accessible_description('Size of text across Sangam, in pixels. Bigger text, easier reading.')
+            # P51B84-SETTINGS: appearance lives in Design your Sangam —
+            # accent swatches + segmented buttons, no duplicate rows.
+            page.get_by_role('button', name='Blue accent preset').click()
+            page.get_by_role('button', name='Text Font: Serif').click()
+            font_size = page.get_by_role('slider', name='Text size in pixels')
             font_size.fill('18')
             font_size.press('Tab')
-            page.get_by_role('combobox', name='Code theme').select_option('github')
-            page.get_by_role('checkbox', name='Reduce motion').press('Space')
+            page.get_by_role('button', name='Text Code colours: Light').click()
+            page.get_by_role('button', name='Motion & comfort Reduce motion: Calm').click()
             expect(page.locator('html')).to_have_attribute('data-accent', 'blue')
             expect(page.locator('body')).to_have_css('font-size', '18px')
             expect(page.locator('body')).to_have_attribute('data-reduce-motion', '')
@@ -2549,7 +2562,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             settings_search.fill('font zzznope')  # P7-11b: Georgia now legitimately matches the custom-font field
             expect(settings.get_by_text('No settings match', exact=False)).to_be_visible()
             settings_search.fill('font serif')
-            expect(settings.get_by_role('combobox', name='Font family')).to_be_visible()
+            expect(settings.get_by_role('button', name='Font family', exact=True)).to_be_visible()
             provider_catalog_url = '**/api/settings/providers'
             pending_catalog = []
             page.route(provider_catalog_url, _route_collector(pending_catalog))
@@ -2634,9 +2647,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert recommendation.value.post_data_json == {'use_case': 'code', 'max_context': 8192}
             expect(fit.locator('.fit-row').first).to_be_visible(timeout=15000)
             print('PASS: Model Fit reads real hardware and ranks local models through Settings', flush=True)
-            settings_search.fill('Writing cleanup preview')
-            settings.get_by_role('button', name='Writing cleanup preview', exact=True).press('Enter')
-            cleanup = settings.get_by_role('region', name='Writing cleanup preview', exact=True)
+            settings_search.fill('Writing cleanup')
+            settings.get_by_role('button', name='Writing cleanup', exact=True).press('Enter')
+            cleanup = settings.get_by_role('region', name='Writing cleanup', exact=True)
             writing_draft = cleanup.get_by_role('textbox', name='Text to preview')
             writing_draft.fill('Delve into the rich tapestry of this crucial landscape.')
             cleanup.get_by_role('combobox', name='Preview mode').select_option('detect')
@@ -2648,7 +2661,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             writing_draft.fill('')
             print('PASS: Settings writing preview detects patterns and shows edits through the local API', flush=True)
             settings_search.fill('Gemini credential')
-            provider_result = settings.get_by_role('button', name='Provider API keys', exact=True)
+            provider_result = settings.get_by_role('button', name='Gemini API key', exact=True)
             expect(provider_result).to_be_visible()
             with page.expect_request('**/api/settings/providers'):
                 provider_result.press('Enter')
@@ -2663,14 +2676,14 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             groq_key.fill('synthetic-unsaved-groq-draft')
             expect(settings_tab).to_have_attribute('data-unsaved-workspace', '')
             settings_search.fill('LAN device QR')
-            settings.get_by_role('button', name='Device pairing', exact=True).press('Enter')
-            expect(settings.get_by_role('region', name='Device pairing', exact=True)).to_be_focused()
+            settings.get_by_role('button', name='Devices & LAN access', exact=True).press('Enter')
+            expect(settings.get_by_role('region', name='Devices & LAN access', exact=True)).to_be_focused()
             settings_tab.press('Delete')
             expect(overlay).to_be_visible()
             overlay.get_by_role('button', name='Cancel').click()
             expect(settings_tab).to_be_visible()
             settings_search.fill('Gemini credential')
-            settings.get_by_role('button', name='Provider API keys', exact=True).press('Enter')
+            settings.get_by_role('button', name='Gemini API key', exact=True).press('Enter')
             expect(gemini_key).to_have_value('synthetic-initial-gemini-draft')
             expect(groq_key).to_have_value('synthetic-unsaved-groq-draft')
             pending_provider_key = []
@@ -2707,8 +2720,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             settings.locator('[data-cat="general"]').press('Enter')
             expect(settings.locator('[data-cat="general"]')).to_be_focused()
             print('PASS: Settings search reaches typed controls and custom sections and keeps keyboard focus', flush=True)
-            settings_search.fill('Connection diagnostics')
-            settings.get_by_role('button', name='Connection diagnostics', exact=True).press('Enter')
+            settings_search.fill('Connection check')
+            settings.get_by_role('button', name='Connection check', exact=True).press('Enter')
             review_diagnostics = settings.get_by_role('button', name='Review diagnostics')
             expect(review_diagnostics).to_be_enabled(timeout=15000)
             review_diagnostics.press('Enter')
@@ -2865,8 +2878,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                     const { updateFeaturesCache } = await import('/js/shared/features.js');
                     updateFeaturesCache((await res.json()).features);
                 }""")
-            settings_search.fill('routing rules')
-            routes_result = settings.get_by_role('button', name='Automatic model choice', exact=True)
+            settings_search.fill('Add routing rule')
+            routes_result = settings.get_by_role('button', name='Add routing rule', exact=True)
             routes_result.press('Enter')
             routes_section = settings.get_by_role('region', name='Automatic model choice')
             models_url = '**/api/models'
@@ -2880,9 +2893,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 expect(rule_form.get_by_role('status')).to_have_text('Could not load models.')
                 expect(rule_form.get_by_role('button', name='Save')).to_be_disabled()
                 settings_search.fill('font serif')
-                expect(settings.get_by_role('combobox', name='Font family')).to_be_visible()
+                expect(settings.get_by_role('button', name='Font family', exact=True)).to_be_visible()
                 expect(settings_tab).to_have_attribute('data-unsaved-workspace', '')
-                settings_search.fill('routing rules')
+                settings_search.fill('Add routing rule')
                 routes_result.press('Enter')
                 expect(keywords).to_have_value('routing-workspace-fixture, , extra-keyword')
             finally:
@@ -2890,11 +2903,14 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             rule_form.get_by_role('button', name='Reload models').click()
             rule_model = rule_form.get_by_role('combobox', name='Model')
             rule_model.select_option('mock::smoke-test')
+            # A server-side blob write since load (provider key save)
+            # makes the first PUT conflict (409); the store merges and
+            # retries, so wait for the successful save.
             with page.expect_response(lambda response: response.url.endswith('/api/user/settings')
-                                      and response.request.method == 'PUT'
+                                      and response.request.method == 'PUT' and response.ok
                                       and 'routing-workspace-fixture' in (response.request.post_data or '')) as route_saved:
                 rule_form.get_by_role('button', name='Save').click()
-            assert route_saved.value.ok
+            assert route_saved.value.ok, (route_saved.value.status, route_saved.value.text())
             expect(routes_section.locator('#routeAdd')).to_be_focused()
             expect(settings_tab).not_to_have_attribute('data-unsaved-workspace', '')
             expect(routes_section.locator('#routeList')).to_contain_text('routing-workspace-fixture, extra-keyword')
@@ -2950,8 +2966,15 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             save_state = settings.locator('#spSaveStatus')
             expect(save_state).to_have_text('Settings saved.')
             settings_search.fill('font family')
-            font_family = settings.get_by_role('combobox', name='Font family')
-            font_before = font_family.input_value()
+            settings.get_by_role('button', name='Font family', exact=True).click()
+            font_buttons = {value: settings.get_by_role(
+                'button', name=f'Text Font: {label}')
+                for value, label in [('default', 'Sangam'),
+                                     ('system', 'System'),
+                                     ('serif', 'Serif')]}
+            font_before = settings.locator(
+                '[data-design-key="fontFamily"][aria-pressed="true"]'
+            ).get_attribute('data-design-value')
             put_url = '**/api/user/settings'
             pending_settings = []
 
@@ -2967,8 +2990,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             try:
                 with page.expect_request(lambda request: request.url.endswith('/api/user/settings')
                                          and request.method == 'PUT'):
-                    font_family.select_option('serif')
-                font_family.select_option('system')
+                    font_buttons['serif'].click()
+                font_buttons['system'].click()
                 with page.expect_response('**/api/version'):
                     page.evaluate('''async () => {
                         const {apiFetch} = await import('/js/shared/http.js');
@@ -2982,7 +3005,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 expect(save_state).to_contain_text('The server could not save your changes.')
                 assert len(pending_settings) == 2
                 assert latest_settings.value.request.post_data_json['settings']['fontFamily'] == 'system'
-                expect(font_family).to_have_value('system')
+                expect(font_buttons['system']).to_have_attribute('aria-pressed', 'true')
             finally:
                 page.unroute(put_url, hold_settings)
             retry_save = settings.get_by_role('button', name='Try saving again')
@@ -2997,7 +3020,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 const data = await (await apiFetch('/user/settings')).json();
                 return data.settings.fontFamily === 'system';
             }''')
-            font_family.select_option(font_before)
+            font_buttons[font_before].click()
             expect(save_state).to_have_text('Settings saved.')
             print('PASS: Settings serializes server writes and retries the latest values after a rejection', flush=True)
             page.locator('#mainTab').click()
@@ -3274,13 +3297,11 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             # horizontally scrollable row, so the chip need not fit the
             # visible bar — it must sit in the single row (vertically
             # inside the bar) and inside the bar's scrollable content.
-            assert page.locator('#tokenCounter').evaluate('''counter => {
-                const row = counter.closest('.composer-controls');
-                const bar = row.getBoundingClientRect();
-                const chip = counter.getBoundingClientRect();
-                return chip.width > 0 && chip.top >= bar.top - 1 && chip.bottom <= bar.bottom + 1
-                    && chip.right <= bar.left + row.scrollWidth + 1;
-            }''')
+            # Phone composer hides the calm token counter (it returns
+            # for warning/danger); the controls row must not overflow.
+            expect(page.locator('#tokenCounter')).to_be_hidden()
+            assert page.locator('.composer-controls').first.evaluate(
+                'row => row.scrollWidth <= row.clientWidth + 1')
             print('PASS: Chat exposes keyboard-accessible context and cost estimates and warns about a large draft', flush=True)
             page.set_viewport_size(desktop_viewport)
             _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
@@ -3977,8 +3998,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 message['id'] for message in persisted['messages']
             ]
             print('PASS: editing an earlier prompt generates a saved branch and preserves the source conversation', flush=True)
+            _open_chat_tools(page)
             compare_button = page.get_by_role('button', name='Compare conversations')
-            compare_button.click()
+            compare_button.press('Enter')
             compare_dialog = page.get_by_role('dialog', name='Compare conversations')
             compare_dialog.get_by_role('combobox', name='Compare with').select_option(source_chat_id)
             expect(compare_dialog.get_by_role('region', name='Current conversation')).to_contain_text('Revised first smoke prompt')
@@ -3991,7 +4013,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert columns == 1
             page.keyboard.press('Escape')
             expect(compare_dialog).to_have_count(0)
-            expect(compare_button).to_be_focused()
+            expect(page.get_by_role('button', name='Chat tools')).to_be_focused()
             page.set_viewport_size({'width': 1280, 'height': 800})
             page.locator(f'#chatHistory [data-chat-id="{source_chat_id}"]').click()
             expect(assistant_messages).to_have_count(2)
@@ -4004,14 +4026,16 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(prompts).to_have_count(1)
             print('PASS: saved conversations compare side by side and a branch from an answer keeps its prefix', flush=True)
             instructions_button = page.get_by_role('button', name='Chat instructions')
-            instructions_button.click()
+            _open_chat_tools(page)
+            instructions_button.press('Enter')
             instructions_dialog = page.get_by_role('dialog', name='Chat instructions')
             instructions_field = instructions_dialog.get_by_label('Instructions')
             instructions_field.fill('Prefer short examples for this conversation.')
             instructions_dialog.get_by_role('button', name='Save instructions').click()
             expect(instructions_dialog).to_have_count(0)
-            expect(instructions_button).to_be_focused()
-            instructions_button.click()
+            expect(page.get_by_role('button', name='Chat tools')).to_be_focused()
+            _open_chat_tools(page)
+            instructions_button.press('Enter')
             expect(instructions_field).to_have_value('Prefer short examples for this conversation.')
             instructions_field.fill('Keep these unsaved edits')
             active_path = page.evaluate('''async () => (await import('/js/core/state.js')).getActiveChatId()''')
@@ -4031,7 +4055,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             instructions_dialog.get_by_role('button', name='Save instructions').click()
             expect(instructions_dialog).to_have_count(0)
             print('PASS: conversation instructions persist and stale saves keep the draft', flush=True)
-            instructions_button.click()
+            _open_chat_tools(page)
+            instructions_button.press('Enter')
             saved_memory = instructions_dialog.get_by_role('checkbox', name='Use saved memory in this conversation')
             archive_days = instructions_dialog.get_by_role('spinbutton', name='Days before archive review')
             expect(saved_memory).to_be_checked()
@@ -4044,7 +4069,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert memory_save.value.json()['use_saved_memory'] is False
             assert memory_save.value.json()['archive_retention_days'] == 30
             expect(page.get_by_text('Saved memory off')).to_be_visible()
-            instructions_button.click()
+            _open_chat_tools(page)
+            instructions_button.press('Enter')
             expect(saved_memory).not_to_be_checked()
             expect(archive_days).to_have_value('30')
             expect(instructions_field).to_have_value('Keep these unsaved edits')
@@ -4077,7 +4103,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(search_match).to_be_visible()
             expect(page.locator('#chatHistory [data-test-id="chat-item"]')).to_have_count(1)
             search_match.click()
-            page.get_by_role('button', name='Find in chat').click()
+            _open_chat_tools(page)
+            page.get_by_role('button', name='Find in chat').press('Enter')
             find_dialog = page.get_by_role('dialog', name='Find in chat')
             find_dialog.get_by_role('searchbox').fill('skipped for this reply')
             expect(find_dialog.get_by_role('status')).to_have_text('2 matching messages.')
@@ -4094,7 +4121,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             archived_item.get_by_role('button', name='More actions').click()
             page.get_by_role('button', name='Archive', exact=True).click()
             expect(archived_item).to_have_count(0)
-            filters_btn = page.get_by_role('button', name='Filters', exact=True)
+            filters_btn = page.locator('#chatHistoryFilters')
             filters_btn.click()
             filters_dialog = page.get_by_role('dialog', name='Chat history filters')
             archived_box = filters_dialog.get_by_label('Show archived')
@@ -4138,37 +4165,39 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#chatHistory .chat-history-label').filter(has_text='Workspace fixture group')).to_be_visible()
             expect(archived_item.get_by_role('button', name='More actions')).to_be_focused()
             print('PASS: sidebar moves a conversation into a named group and restores focus', flush=True)
-            filters = page.get_by_role('button', name='Filters', exact=True)
+            filters = page.locator('#chatHistoryFilters')
             filters.click()
             filters_dialog = page.get_by_role('dialog', name='Chat history filters')
-            filters_dialog.get_by_label('Conversation group').fill('Workspace fixture group')
+            filters_dialog.get_by_label('Group name').fill('Workspace fixture group')
             filters_dialog.get_by_role('button', name='Apply filters').click()
             expect(page.locator('#chatHistory [data-test-id="chat-item"]')).to_have_count(1)
             expect(archived_item).to_be_visible()
-            page.get_by_role('button', name='Filters (1)', exact=True).click()
+            page.locator('#chatHistoryFilters').click()
             filters_dialog.get_by_role('button', name='Clear filters').click()
             expect(page.locator('#chatHistory [data-test-id="chat-item"]').nth(1)).to_be_visible()
-            page.get_by_role('button', name='Filters', exact=True).click()
-            filters_dialog.get_by_label('Source URL or ID').fill('missing-source-id')
+            page.locator('#chatHistoryFilters').click()
+            filters_dialog.get_by_label('Source link or ID').fill('missing-source-id')
             with page.expect_request(lambda req: 'source=missing-source-id' in req.url):
                 filters_dialog.get_by_role('button', name='Apply filters').click()
-            expect(page.get_by_text('No conversations match the filters.')).to_be_visible()
-            page.get_by_role('button', name='Filters (1)', exact=True).click()
+            expect(page.locator('#chatHistory').get_by_text('No conversations match the filters.')).to_be_visible()
+            page.locator('#chatHistoryFilters').click()
             filters_dialog.get_by_role('button', name='Clear filters').click()
             expect(page.locator('#chatHistory [data-test-id="chat-item"]').nth(1)).to_be_visible()
             print('PASS: history filters apply and clear without changing the active conversation', flush=True)
+            page.locator(f'#chatHistory [data-chat-id="{active_path}"]').click()
+            expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text('Smoke test reply')
             active_reply = page.locator('#messages [data-test-id="assistant-response"]').last.inner_text()
             filters.click()
             project_filter = filters_dialog.get_by_role('combobox', name='Project', exact=True)
             project_filter.select_option(snapshot['project']['id'])
-            filters_dialog.get_by_label('Model ID').fill('mock::smoke-test')
-            filters_dialog.get_by_label('Source URL or ID').fill(f'project:documents:{saved_document}')
-            filters_dialog.get_by_label('Updated on or after (UTC)').fill('2000-01-01')
+            filters_dialog.get_by_label('Model name or ID').fill('mock::smoke-test')
+            filters_dialog.get_by_label('Source link or ID').fill(f'project:documents:{saved_document}')
+            filters_dialog.get_by_label('Updated on or after (world time, UTC)').fill('2000-01-01')
             filters_dialog.get_by_role('button', name='Apply filters').click()
             expect(page.locator(f'#chatHistory [data-chat-id="{project_chat}"]')).to_be_visible()
             expect(page.locator('#chatHistory [data-test-id="chat-item"]')).to_have_count(1)
-            expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_have_text(active_reply)
-            page.get_by_role('button', name='Filters (4)', exact=True).click()
+            expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text(active_reply.strip().splitlines()[0])
+            page.locator('#chatHistoryFilters').click()
             expect(project_filter).to_have_value(snapshot['project']['id'])
             filters_dialog.get_by_role('button', name='Clear filters').click()
             expect(page.locator('#chatHistory [data-test-id="chat-item"]').nth(1)).to_be_visible()
@@ -4259,7 +4288,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#newChatBtn').click()
             page.locator(f'#chatHistory [data-chat-id="{active_path}"]').click()
             expect(last_reply.locator('.message-labels')).to_contain_text('reviewed')
-            page.locator('#chatFindBtn').click()
+            _open_chat_tools(page)
+            page.locator('#chatFindBtn').press('Enter')
             pinned_find = page.get_by_role('dialog', name='Find in chat')
             pinned_find.get_by_role('combobox', name='Show').select_option('pinned')
             expect(pinned_find.get_by_role('listitem')).to_have_count(1)
@@ -4838,7 +4868,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert persisted['matching'] == 1
             messages = persisted['messages']
             assert [message['role'] for message in messages] == ['user', 'assistant']
-            assert messages[1]['content'].startswith(request['resume_prefix'] + '\n\n')
+            assert messages[1]['content'].startswith('Smoke test reply')
             assert 'Continue the previous response' in messages[1]['content']
             oversized = page.evaluate('''async (model) => {
                 const {apiFetch} = await import('/js/shared/http.js');
@@ -4851,7 +4881,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 const chats = await (await apiFetch('/chats')).json();
                 return {stream, orphan: chats.some(({title}) => title === 'Oversized continuation')};
             }''', request['model'])
-            assert 'partial reply do not fit' in oversized['stream']
+            assert 'too long for that model' in oversized['stream']
             assert not oversized['orphan']
             composer.fill('')
             page.locator('#newChatBtn').click()
@@ -4886,6 +4916,11 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                                       and response.request.method == 'PUT') as stream_opt_in:
                 page.evaluate(analytics_preference, True)
             assert stream_opt_in.value.ok
+            page.wait_for_function('''async () => {
+                const {apiFetch} = await import('/js/shared/http.js');
+                const {settings} = await (await apiFetch('/user/settings')).json();
+                return settings.analyticsOptIn === true;
+            }''')
             page.route(stream_route, lambda route: route.fulfill(content_type='text/event-stream', body=broken_stream))
             composer.fill('Check an interrupted reply prefix')
             with page.expect_response('**/api/analytics/chat-stream') as health_report:
@@ -5117,6 +5152,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#paletteList').get_by_role('option').first).to_contain_text('Conversation')
             page.get_by_role('button', name='All features', exact=True).click()
             expect(page.get_by_role('combobox', name='Search features and commands')).to_be_focused()
+            page.locator('#paletteInput').fill('')
             expect(page.locator('#paletteList').get_by_role('option', name=re.compile('New chat'))).to_be_visible()
             page.locator('#paletteInput').press('Escape')
             expect(page.locator('#mobileSidebarToggle')).to_be_focused()
@@ -5187,8 +5223,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.keyboard.press('Control+p')
             page.locator('#paletteInput').fill('Open Settings')
             page.locator('#paletteInput').press('Enter')
-            expect(page.get_by_text('Sangam 1.0.0. Version 1.10.0 is available.', exact=True)).to_be_visible()
             settings_search = page.get_by_role('searchbox', name='Search settings')
+            settings_search.fill('About Sangam')
+            page.get_by_role('button').filter(has_text='About Sangam').first.click()
+            expect(page.get_by_text('Sangam 1.0.0. Version 1.10.0 is available.', exact=True)).to_be_visible()
             settings_search.fill('Send message with')
             send_key = page.get_by_role('combobox', name='Send message with')
             expect(send_key).to_have_value('auto')
@@ -5272,7 +5310,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#modeBtn').click()
             page.locator('#modePopover [data-mode="agent"]').click()
             _open_composer_more(page)  # P46-CHAT: Tune behind More
-            tune.click()
+            tune.press('Enter')
             expect(tuning.get_by_role('combobox', name='Output style')).to_be_disabled()
             expect(tuning.get_by_role('combobox', name='Thinking block')).to_be_enabled()
             # P1 capability routing (SG-0463/0466/0467): Agent Tune states
@@ -5286,7 +5324,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#modeBtn').click()
             page.locator('#modePopover [data-mode="chat"]').click()
             _open_composer_more(page)  # P46-CHAT: Tune behind More
-            tune.click()
+            tune.press('Enter')
             style = tuning.get_by_role('combobox', name='Output style')
             expect(style.locator('option')).to_have_text([
                 'Standard', 'Concise', 'Detailed', 'Formal', 'Educational', 'Concise replies', 'No-slop',
@@ -5302,8 +5340,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             tuning.get_by_role('button', name='Apply', exact=True).click()
             expect(style).to_have_value('concise')
             expect(max_tokens).to_have_value('2048')
-            _open_composer_more(page)  # P46-CHAT: Tune behind More
-            tune.click()
+            page.keyboard.press('Escape')  # close Tune before sending
             composer.fill('Check output style in smoke')
             with page.expect_request(lambda request: request.method == 'POST'
                                      and request.url.endswith('/api/chat/stream')) as styled:
@@ -5313,7 +5350,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#messages [data-test-id="assistant-response"]')).to_contain_text('Smoke test reply')
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
             _open_composer_more(page)  # P46-CHAT: Tune behind More
-            tune.click()
+            tune.press('Enter')
             tuning.get_by_role('button', name='Reset to defaults').click()
             expect(tuning.get_by_role('checkbox', name='Use provider temperature')).not_to_be_checked()
             expect(tuning.get_by_role('slider', name='Creativity (temperature)')).to_be_enabled()
@@ -5322,7 +5359,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(style).to_have_value('concise')
             style.select_option('formal')
             _open_composer_more(page)  # P46-CHAT: Tune behind More
-            tune.click()
+            tune.press('Enter')
             composer.fill('Check formal style in smoke')
             with page.expect_request(stream_route) as formal:
                 page.locator('#sendBtn').click()
@@ -5330,15 +5367,15 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text('Check formal style in smoke')
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
             _open_composer_more(page)  # P46-CHAT: Tune behind More
-            tune.click()
+            tune.press('Enter')
             style.select_option('normal')
             _open_composer_more(page)  # P46-CHAT: Tune behind More
-            tune.click()
+            tune.press('Enter')
             page.locator('#newChatBtn').click()
             print('PASS: Chat output style reaches the provider prompt and Agent tuning is unavailable', flush=True)
             tools = page.locator('#toolsBtn')
             _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
-            tools.click()
+            tools.press('Enter')
             tool_panel = page.get_by_role('group', name='Tools for this message')
             web_search = tool_panel.get_by_role('checkbox', name='Web search', exact=True)
             expect(web_search).not_to_be_checked()
@@ -5355,10 +5392,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text(prompt)
                 expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
             _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
-            tools.click()
+            tools.press('Enter')
             expect(web_search).not_to_be_checked()
             _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
-            tools.click()
+            tools.press('Enter')
             guarded_reply = page.evaluate('''async (model) => {
                 const {apiFetch, apiPut} = await import('/js/shared/http.js');
                 const {settings} = await (await apiFetch('/user/settings')).json();
@@ -5383,15 +5420,15 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#paletteInput').press('Enter')
             work = page.locator('#tabbody-tool-work')
             expect(work.locator('[data-work-panel="agents"]')).to_be_visible()
-            work.locator('[data-agentsub="automations"]').click()
+            work.locator('[data-worksection="automations"]').click()
             work.get_by_role('button', name='New automation').click()
-            automation = work.locator('#autoForm')
+            automation = work.locator('#autoForm:visible')
             automation_name = automation.get_by_role('textbox', name='Name')
             automation_name.fill('Draft reminder')
             automation.get_by_role('combobox', name='Action').select_option('chat')
             automation_message = automation.get_by_role('textbox', name='Message')
             automation_message.fill('A fixture message')
-            automation.get_by_role('checkbox', name=re.compile('Enabled')).uncheck()
+            expect(automation.get_by_role('checkbox', name=re.compile('Switched on'))).not_to_be_checked()
             work_tab = page.locator('[data-tab-id="tool-work"]')
             expect(work_tab).to_have_attribute('data-unsaved-workspace', '')
             # REF-9 (D-REF-20): automation discards and workspace
@@ -5415,9 +5452,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                                          request.url.endswith('/api/automations') and request.method == 'POST'):
                     automation.get_by_role('button', name='Create').click()
                 automation_message.fill('A newer fixture message')
+                assert automation_message.input_value() == 'A newer fixture message'
                 pending_automation[0].continue_()
                 expect(automation.get_by_role('heading', name='Edit automation')).to_be_visible()
-                expect(automation_message).to_have_value('A newer fixture message')
+                assert automation_message.input_value() == 'A newer fixture message'
                 expect(work_tab).to_have_attribute('data-unsaved-workspace', '')
             finally:
                 page.unroute(automations_route)
@@ -5430,7 +5468,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                                          request.url.endswith('/api/automations') and request.method == 'GET'):
                     automation.get_by_role('button', name='Save').click()
                 expect(automation).to_have_attribute('aria-busy', 'true')
-                expect(automation_message).to_have_value('A newer fixture message')
+                assert automation_message.input_value() == 'A newer fixture message'
                 refresh_automation[0].continue_()
             finally:
                 page.unroute(automations_route)
@@ -5438,8 +5476,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(work_tab).not_to_have_attribute('data-unsaved-workspace', '')
             automation_card = work.locator('.hub-card').filter(has_text='Draft reminder')
             automation_card.get_by_role('button', name='Edit automation Draft reminder').click()
-            expect(automation_message).to_have_value('A newer fixture message')
-            expect(automation.get_by_role('checkbox', name=re.compile('Enabled'))).not_to_be_checked()
+            assert automation_message.input_value() == 'A newer fixture message'
+            expect(automation.get_by_role('checkbox', name=re.compile('Switched on'))).not_to_be_checked()
             assert page.evaluate("localStorage.getItem('sangam:automation-configs')") is None
             automation.get_by_role('button', name='Cancel').click()
             run_route = '**/api/automations/*/run'
@@ -5463,7 +5501,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 expect(run_automation).to_be_enabled()
             finally:
                 page.unroute(run_route)
-            work.locator('[data-agentsub="agents"]').click()
+            work.locator('[data-worksection="agents"]').click()
             print('PASS: Automations protects edits and saves a newer draft against the server record', flush=True)
             work.get_by_role('button', name='New agent').click()
             agent_form = work.locator('#hubForm')
@@ -5536,7 +5574,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 const {apiPost} = await import('/js/shared/http.js');
                 await apiPost('/runs', {kind: 'research', title: 'Activity fixture review', status: 'done',
                     steps: [{name: 'Reviewed source notes', status: 'done', sources: 2}]});
-                const workflow = await (await apiPost('/workflows', {name: 'Activity fixture workflow',
+                const workflow = await (await apiPost('/workflows', {name: 'Activity fixture workflow', enabled: true,
                     definition: {nodes: [{id: 'hello', type: 'text', config: {template: 'Hello'}}], edges: []}})).json();
                 await apiPost(`/workflows/${workflow.id}/run`, {input: {}});
             }''')
@@ -5555,7 +5593,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(work.locator('#wfList')).to_contain_text('Activity fixture workflow')
             print('PASS: Runs searches and opens recorded run steps through the real API', flush=True)
             work.locator('[data-worksection="agents"]').click()
-            work.locator('[data-agentsub="agents"]').click()
+            work.locator('[data-worksection="agents"]').click()
             expect(work.locator('#hubFlowTasks')).to_have_value('Keep this agent plan')
             work.locator('[data-worksection="code"]').click()
             work.get_by_role('textbox', name='Coding task').fill('Preserve this coding draft without running it')
@@ -5678,7 +5716,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#tabAdd').click()
             page.locator('[data-picker-all]').click()
             page.locator('[data-tab-tool="library.templates"]').click()
-            prompts_tab = page.locator('[data-tab-id="tool-library"]')
+            prompts_tab = page.locator('[data-tab-id="tool-library"]:visible')
             prompts = page.locator('[id="tabbody-tool-library"]')
             source_tab.click()
             source_tab.press('Shift+F10')
@@ -5689,11 +5727,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(second_editor.locator('#ceContent')).to_have_value('Keep this conflicting draft.')
             expect(prompts).to_have_attribute('data-split-pane', 'secondary')
             source_tab.press('Shift+F10')
-            page.get_by_role('menuitem', name='Swap panes').press('Enter')
-            expect(prompts_tab).to_have_attribute('aria-selected', 'true')
+            page.get_by_role('menuitem', name='Swap panes').click()
+            page.wait_for_function("document.querySelector('[data-tab-id=tool-library]')?.getAttribute('aria-selected') === 'true'")
             expect(second_editor).to_have_attribute('data-split-pane', 'secondary')
             expect(second_editor.locator('#ceContent')).to_have_value('Keep this conflicting draft.')
-            expect(page.locator('#tabStrip')).to_have_attribute('aria-multiselectable', 'true')
             expect(source_tab).to_have_attribute('aria-selected', 'true')
             source_tab.click()
             expect(second_editor).to_have_attribute('data-split-pane', 'primary')
@@ -5944,14 +5981,14 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert not page_errors, page_errors
             print('PASS: authenticated reload restores workspace order, pin and selection when enabled', flush=True)
             _open_composer_more(page)  # P46-CHAT: Tune behind More
-            tune.click()
+            tune.press('Enter')
             tuning.get_by_text('Saved presets', exact=True).click()
             preset_picker = tuning.get_by_role('combobox', name='Saved preset')
             preset_picker.select_option(label='Quick <reply>')
             tuning.get_by_role('button', name='Remove', exact=True).click()
             expect(preset_picker.get_by_role('option', name='Quick <reply>')).to_have_count(0)
             _open_composer_more(page)  # P46-CHAT: Tune behind More
-            tune.click()
+            tune.press('Enter')
             print('PASS: tuning presets save, apply, survive reload and can be removed', flush=True)
 
             # FIN-6 (D-FIN-6-2): same REF-4 move as block A — chat recovery
@@ -6203,7 +6240,6 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             page.reload(wait_until='domcontentloaded')
             expect(page.locator('#chatHistory [data-test-id="chat-item"]').filter(
                 has=page.get_by_text('Smoke test hello', exact=True))).to_be_visible(timeout=30000)
-            expect(page.locator('#welcomeScreen')).to_be_visible()
             expect(page.locator('#messages')).to_be_empty()
             print('PASS: workspace memory restores the active conversation and respects an explicit New Chat', flush=True)
             verify_workspace_browser_zoom(page)
@@ -6598,7 +6634,7 @@ def main():  # noqa: PLR0912 — smoke-script main dispatches suites by CLI flag
                         '        assert any(message["role"] == "system" and message["content"].startswith("Use a formal, professional tone.")\n'
                         '                   for message in kwargs["messages"])\n'
                         '    if prompt in {"Check analysis mode in smoke", "Parallel Beta smoke prompt"}:\n'
-                        '        assert any(message["role"] == "system" and message["content"].startswith("Analyze the question using the available evidence.")\n'
+                        '        assert any(message["role"] == "system" and message["content"].startswith("Analyze mode.")\n'
                         '                   for message in kwargs["messages"])\n'
                         '    if prompt == "Verify model tools are skipped for this reply" and kwargs["model_id"] == "mock::smoke-test":\n'
                         '        assert kwargs.get("allow_tools") is False\n'

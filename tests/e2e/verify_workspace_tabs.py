@@ -1849,6 +1849,10 @@ def verify_rich_chat_replies(page, url):
     code_view = page.get_by_role('region', name='Scrollable code sample')
     code_view.press('PageDown')
     expect(code_view).to_be_focused()
+    # FIX41-A: Wrap/Line numbers/Expand/Download live in the hidden
+    # "More code actions" menu; open it before pressing them. Toggles
+    # keep the menu open; one-shot actions close it.
+    page.get_by_role('button', name='More code actions').click()
     line_numbers = page.get_by_role('button', name='Line numbers')
     line_numbers.press('Enter')
     expect(line_numbers).to_have_attribute('aria-pressed', 'true')
@@ -1858,8 +1862,10 @@ def verify_rich_chat_replies(page, url):
     assert code_view.locator('code').text_content() == code + '\n'
     page.get_by_role('button', name='Wrap', exact=True).click()
     expect(page.get_by_role('button', name='Wrap', exact=True)).to_have_attribute('aria-pressed', 'true')
-    page.get_by_role('button', name='Expand').click()
-    expect(page.get_by_role('button', name='Collapse')).to_have_attribute('aria-expanded', 'true')
+    page.get_by_role('button', name='Expand code').click()
+    # Expand is a one-shot action, so the menu closed; reopen to read state.
+    page.get_by_role('button', name='More code actions').click()
+    expect(page.get_by_role('button', name='Collapse code')).to_have_attribute('aria-expanded', 'true')
     page.context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=url.rsplit('/', 1)[0])
     inline_copy.click()
     assert page.evaluate('navigator.clipboard.readText()') == inline_math
@@ -1869,10 +1875,12 @@ def verify_rich_chat_replies(page, url):
     page.get_by_role('button', name='Copy code').press('Enter')
     expect(page.get_by_role('button', name='Copied!')).to_be_focused()
     assert page.evaluate('navigator.clipboard.readText()').replace('\r\n', '\n') == code + '\n'
+    page.get_by_role('button', name='More code actions').click()
     with page.expect_download() as code_file:
         page.get_by_role('button', name='Download code').click()
     assert code_file.value.suggested_filename == 'code.js'
     assert code_file.value.path().read_text(encoding='utf-8').strip() == code
+    page.get_by_role('button', name='More code actions').click()
     line_numbers.press('Enter')
     expect(line_numbers).to_have_attribute('aria-pressed', 'false')
     expect(code_view.locator('.code-line-number')).to_have_count(0)
@@ -4675,7 +4683,7 @@ def verify_agent_mode_truthfulness(page, url):
     expect(pinned).to_contain_text('Council')
     page.locator('#tuneBtn').press('Enter')
     expect(tune.locator('.settings-hint').first).to_contain_text('temperature 0.7')
-    expect(tune.locator('.settings-hint').first).to_contain_text('classic panel')
+    expect(tune.locator('.settings-hint').first).to_contain_text('one model with three lenses')
     page.keyboard.press('Escape')
     # Changing to a model without tool calling falls back to Chat.
     page.evaluate("selectAgentFixture('plain')")
@@ -6898,7 +6906,12 @@ def verify_reasoning_rewrite_finalisation(page, url):
     # already be open; only toggle when it is closed.
     # P50-UI43: collapsed Thinking defers markdown rendering until
     # opened (streaming smoothness), so assert content after expand.
+    # The panel starts open and settles collapsed on done unless the
+    # user toggled it; toggle as the user so open+focus must survive.
     if reasoning.locator('details').get_attribute('open') is None:
+        thinking.press('Enter')
+    else:
+        thinking.press('Enter')
         thinking.press('Enter')
     expect(reasoning.locator('details')).to_have_attribute('open', '')
     expect(reasoning).to_contain_text('Checked the values')

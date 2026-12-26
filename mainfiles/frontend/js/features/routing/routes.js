@@ -469,7 +469,10 @@ function showComboForm(bodyEl) {
     const step = document.createElement('select');
     step.className = 'provider-key-input';
     step.dataset.comboStep = '';
-    step.setAttribute('aria-label', `Model step ${steps.childElementCount + 1}`);
+    // Count step selects, not children: the required-field
+    // marker span sits inside the container too (PR #25 smoke).
+    step.setAttribute('aria-label',
+      `Model step ${steps.querySelectorAll('[data-combo-step]').length + 1}`);
     fill(step);
     steps.appendChild(step);
     step.focus();
