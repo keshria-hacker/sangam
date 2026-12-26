@@ -14,7 +14,9 @@ import {
 } from '../../core/state.js';
 import { closeProfilePopup } from '../auth/auth.js';
 import { focusChatWorkspace, getActiveTabId, openChatWorkspace, switchTab } from '../tabs/tabs.js';
-import { trapFocus } from '../../shared/focus_trap.js';
+import {
+  popOverlayHistory, pushOverlayHistory, trapFocus,
+} from '../../shared/focus_trap.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { getSetting, getSettingsAccount, setSetting } from '../../shared/settings_store.js';
 
@@ -138,6 +140,7 @@ export function openMobileSidebar() {
   const sidebar = elements.sidebar;
   if (!sidebar || !mobileSidebarLayout.matches || sidebar.classList.contains('mobile-open')) return;
   sidebar.classList.add('mobile-open');
+  pushOverlayHistory(closeMobileSidebar); // RL-E: Back closes it
   elements.sidebarScrim?.classList.add('show');
   applySidebarState();
   releaseDrawerFocus = trapFocus(sidebar, { focusOnOpen: false, restoreFocus: false });
@@ -151,6 +154,7 @@ export function openMobileSidebar() {
 }
 
 export function closeMobileSidebar() {
+  popOverlayHistory(closeMobileSidebar);
   const mobile = mobileSidebarLayout.matches;
   const focusInside = mobile && elements.sidebar?.contains(document.activeElement);
   releaseDrawerFocus?.();

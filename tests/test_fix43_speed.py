@@ -89,7 +89,10 @@ def test_first_load_back_under_budget():
     assert "confirm_dialog.js" not in names
     assert "confirm.js" in names
     assert "artwork.js" not in names
-    assert "artwork_core.js" in names
+    # RL-E: artwork_core lazy-loads when a scene/god background is
+    # chosen (pre-paint cache covers returning users); it no longer
+    # rides first load for none/gradient/dots/grid/image users.
+    assert "artwork_core.js" not in names
     assert "i18n_languages.js" not in names
     assert "features_catalogue.js" not in names
     # Dead helpers stay gone.

@@ -6,10 +6,17 @@ import { showToast } from '../../shared/toast.js';
 import { apiFetch } from '../../shared/http.js';
 import { SETTING_KEYS } from '../../shared/settings_core.js';
 import { applyI18n, resolveInitialLang, setLang, setLabelOverrides } from '../../shared/i18n.js';
-import { artworkById, backgroundVariant } from '../../shared/artwork_core.js';
 
 
 let wired = false;
+
+// RL-E speed: artwork_core.js (1.4 KB gz) lazy-loads only when a
+// scene/devotional chat background is actually chosen; none /
+// gradient / dots / grid / image never fetch it, and the pre-paint
+// cache in index.html already paints a returning user's art, so
+// the async resolve does not flash. Latest call wins (resize).
+let artworkPromise = null;
+let artworkSeq = 0;
 
 // theme_tokens.js loads lazily (custom tokens / colour vision only);
 // re-reads on resolve so a change during the fetch wins.
@@ -164,26 +171,40 @@ export function applyPreferences(options = {}) {
     `${Number.isFinite(panelPx) ? Math.min(70, Math.max(30, Math.round(panelPx))) : 50}%`);
   // P9-WELCOME artwork backgrounds: perfect variant for this viewport,
   // fetched only when chosen (this runs after sign-in, never first-load).
-  const art = artworkById(getSetting('chatBackground'));
+  const bgId = getSetting('chatBackground');
   const img = String(getSetting('chatBackgroundImage') || '').trim();
-  if (art && art.group !== 'welcome') {
-    const artUrl = new URL(backgroundVariant(art.id), document.baseURI).href;
-    const artPos = `${art.focal[0]}% ${art.focal[1]}%`;
-    document.body.style.setProperty('--chat-bg-image', `url("${artUrl}")`);
-    document.body.style.setProperty('--chat-bg-position', artPos);
+  const seq = ++artworkSeq;
+  const applyArt = (art, backgroundVariant) => {
+    if (seq !== artworkSeq) return;
+    if (art && art.group !== 'welcome') {
+      const artUrl = new URL(backgroundVariant(art.id), document.baseURI).href;
+      const artPos = `${art.focal[0]}% ${art.focal[1]}%`;
+      document.body.style.setProperty('--chat-bg-image', `url("${artUrl}")`);
+      document.body.style.setProperty('--chat-bg-position', artPos);
     // P51B22-C: cache the resolved variant so the pre-paint script
     // in index.html can paint scene/god artwork before boot (it
     // only trusts the cache when the saved id still matches).
-    try {
-      localStorage.setItem('sangam:bg-art',
-        JSON.stringify([art.id, artUrl, artPos]));
-    } catch { /* private mode: boot still paints it */ }
-  } else if (/^(https?:|data:image\/|\/)/.test(img)) {
-    document.body.style.setProperty('--chat-bg-image', `url("${img.replace(/"/g, '')}")`);
-    document.body.style.removeProperty('--chat-bg-position');
+      try {
+        localStorage.setItem('sangam:bg-art',
+          JSON.stringify([art.id, artUrl, artPos]));
+      } catch { /* private mode: boot still paints it */ }
+    } else if (/^(https?:|data:image\/|\/)/.test(img)) {
+      document.body.style.setProperty(
+        '--chat-bg-image', `url("${img.replace(/"/g, '')}")`);
+      document.body.style.removeProperty('--chat-bg-position');
+    } else {
+      document.body.style.removeProperty('--chat-bg-image');
+      document.body.style.removeProperty('--chat-bg-position');
+    }
+  };
+  if (typeof bgId === 'string' && /^(scene|god)-/.test(bgId)) {
+    artworkPromise ??= import('../../shared/artwork_core.js')
+      .catch(() => { artworkPromise = null; return null; });
+    void artworkPromise.then((m) => {
+      if (m) applyArt(m.artworkById(bgId), m.backgroundVariant);
+    });
   } else {
-    document.body.style.removeProperty('--chat-bg-image');
-    document.body.style.removeProperty('--chat-bg-position');
+    applyArt(null, null);
   }
   applyAnnouncementBanner();
   syncChromeBottom();

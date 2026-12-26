@@ -1,5 +1,23 @@
 # Sangam changelog
 
+- Round L lane E phone/accessibility/speed (2026-12-27,
+  local lane branch `roundl-e` only; no merge/push/ZIP):
+  phone Back no longer leaves Sangam from an open overlay
+  on the first history entry (drawer, tab picker, composer
+  More, model picker, sources picker, profile, notifications,
+  palette, sign-in — each pushes one history entry, Back
+  closes only the top one, focus returns to the trigger;
+  nested drawer+profile and picker-to-Settings verified in
+  real Chromium at 390px). Composer targets wrap at 44px
+  at <=340px for everyone instead of shrinking to 40px
+  (320px verified, no overflow). First open with setup owed
+  no longer probes /models and /providers 4x each (setup
+  trusts the boot catalogue, single-flight rechecks;
+  measured 2x). settings/open.js, artwork_core.js and
+  project_sources.js lazy-load on use, offsetting the new
+  wiring: first load stays exactly 453,382 / 455,000 B gz,
+  budget and pins unchanged. Windows/phone/owner retest
+  remain the real proof.
 - Round K merge seam (2026-12-27, local only; no
   push/merge-to-main/ZIP): lanes A-E (each one commit
   off `b7da9b426`) merged serially `--no-ff` into

@@ -5,14 +5,15 @@
 import { getApiBaseUrl, apiFetch, apiIsCrossOrigin } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { trapFocus } from '../../shared/focus_trap.js';
+import {
+  popOverlayHistory, pushOverlayHistory, trapFocus,
+} from '../../shared/focus_trap.js';
 import { STORAGE_KEYS } from '../../shared/constants.js';
 import { initSettingsAccount, setSetting } from '../../shared/settings_store.js';
 import { t } from '../../shared/i18n.js';
 import { copyTextToClipboard } from '../../shared/utils.js';
 // FIX18-SPEED: the welcome panel lazy-loads (see initializeAuth);
 import { isReturningUser, markKnownUser, storedWelcomeLang } from './welcome_store.js';
-import { openSettings } from '../settings/open.js';
 import { restoreWorkspaceSession } from '../tabs/tabs.js';
 import { clearDraftRecoveryForLogout, initDraftRecovery } from '../chat/draft_recovery.js';
 import { initTunePresetAccount } from '../composer/popovers.js';
@@ -310,7 +311,9 @@ export function initProfilePopup() {
   // Preferences opens the schema-driven Settings page (General category).
   elements.preferencesBtn?.addEventListener('click', () => {
     hideProfilePopup();
-    openSettings();
+    // RL-E speed: settings/open.js lazy-loads on this click instead
+    // of riding first load (other entry points already do this).
+    import('../settings/open.js').then((m) => m.openSettings());
   }, { signal: sig });
 
   // D-SB-19: Usage and Keyboard shortcuts live behind the profile click
@@ -376,6 +379,7 @@ function showProfilePopup() {
   _prevFocus = document.activeElement;
   positionProfilePopup();
   elements.profilePopup.classList.add('show');
+  pushOverlayHistory(hideProfilePopup); // RL-E: Back closes it
   _releasePopupTrap = trapFocus(elements.profilePopup,
     { focusOnOpen: false, restoreFocus: false });
   elements.profileSection?.setAttribute('aria-expanded', 'true');
@@ -386,6 +390,7 @@ function showProfilePopup() {
 
 /** Hide the popup and restore focus */
 function hideProfilePopup() {
+  popOverlayHistory(hideProfilePopup);
   _releasePopupTrap?.();
   _releasePopupTrap = null;
   elements.profileSection?.setAttribute('aria-expanded', 'false');
@@ -451,6 +456,8 @@ function showAuthOverlay() {
 function hideAuthOverlay() {
   elements.authOverlay.classList.add('hidden');
   syncAuthInert();
+  // RL-E: sign-in done — its Back-to-welcome history entry is spent.
+  window.dispatchEvent(new Event('sangam:auth-hidden'));
 }
 
 /** Check the backend and open the saved account or the sign-in form. */

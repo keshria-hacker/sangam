@@ -29,6 +29,9 @@
  * A live session never sees either step (auth.js goes straight home).
  */
 import { t, setLang, getLang, ensureLang } from '../../shared/i18n.js';
+import {
+  popOverlayHistory, pushOverlayHistory,
+} from '../../shared/focus_trap.js';
 import { artworkSrcset, artworkUrl } from '../../shared/artwork.js';
 // FIX18-SPEED: storage helpers live in the tiny eager welcome_store.js
 // so this panel can lazy-load; re-exported for existing importers.
@@ -498,8 +501,20 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
       }
     }
   }
-  const advance = () => { if (stage === 'welcome') setStage('auth'); };
-  const back = () => { if (stage === 'auth' && greetingOn) setStage('welcome'); };
+  // RL-E: phone Back from sign-in returns to the welcome step
+  // (the on-screen "Back to welcome" twin), never leaves Sangam.
+  const back = () => {
+    popOverlayHistory(back);
+    if (overlay?.classList.contains('hidden')) return;
+    if (stage === 'auth' && greetingOn) setStage('welcome');
+  };
+  window.addEventListener('sangam:auth-hidden',
+    () => popOverlayHistory(back));
+  const advance = () => {
+    if (stage !== 'welcome') return;
+    setStage('auth');
+    pushOverlayHistory(back);
+  };
 
   beginBtn?.addEventListener('click', advance);
   backBtn?.addEventListener('click', back);

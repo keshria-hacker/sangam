@@ -10,9 +10,13 @@
  */
 import { apiFetch, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
+import {
+  popOverlayHistory, pushOverlayHistory,
+} from '../../shared/focus_trap.js';
 
 
 let wired = false;
+let closePanelForBack = null; // RL-E: stable Back closer
 let loadSeq = 0;
 let undoLoadSeq = 0; // FIX2-CHAT: sequence undo loads like notifications
 let notificationsEtag = null; // FIX2-PERF: bell reopen revalidates
@@ -251,6 +255,7 @@ export function initNotifications() {
   if (!bells.length) return;
 
   const close = () => {
+    popOverlayHistory(close);
     const hadFocus = panel.contains(document.activeElement);
     panel.hidden = true;
     setExpanded(false);
@@ -262,11 +267,17 @@ export function initNotifications() {
     const bell = bells.find((b) => b.checkVisibility());
     (bell || document.getElementById('mainTab'))?.focus();
   };
+  closePanelForBack = close;
   const toggle = () => {
     const willOpen = panel.hidden;
     panel.hidden = !willOpen;
     setExpanded(willOpen);
-    if (willOpen) void loadNotifications(panel);
+    if (willOpen) {
+      pushOverlayHistory(close); // RL-E: Back closes it
+      void loadNotifications(panel);
+    } else {
+      popOverlayHistory(close);
+    }
   };
   for (const bell of bells) bell.addEventListener('click', toggle);
   panel.querySelector('[data-notifications-close]')?.addEventListener('click', close);
@@ -322,8 +333,12 @@ export function initNotifications() {
 export function openNotificationsPanel() {
   const panel = document.getElementById('notificationsPanel');
   if (!panel) return;
+  const wasHidden = panel.hidden;
   panel.hidden = false;
   setExpanded(true);
+  if (wasHidden && closePanelForBack) {
+    pushOverlayHistory(closePanelForBack); // RL-E: Back closes it
+  }
   // P51B124-H: opened from Ctrl+P, focus stayed on the Chat tab
   // behind the panel; move it to the panel's Close button.
   panel.querySelector('[data-notifications-close]')?.focus();
