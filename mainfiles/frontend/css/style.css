@@ -620,7 +620,7 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; 
   flex:1 1 12rem; min-width:0; background:var(--input-bg); border:1px solid var(--border-soft); border-radius:var(--radius-sm);
   padding:var(--space-5) var(--space-6); font-size:var(--text-body); color:var(--text-primary); resize:vertical; min-height:60px;
 }
-.ds-brief-row textarea:focus{outline:none; border-color:var(--accent);}
+.ds-brief-row textarea:focus:not(:focus-visible){outline:none; border-color:var(--accent);}
 /* D-P4-A3 (F-P2-09): the log sizes to its content instead of stretching
    the left pane to the preview's height (same pattern as .ca-log, D-P4-A2-4).
    It grows with steps up to the cap, then scrolls. */
@@ -650,7 +650,7 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; 
 .ds-guide{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6);}
 .ds-guide summary{cursor:pointer; font-weight:600; color:var(--text-secondary);}
 .ds-guide textarea{width:100%; box-sizing:border-box; margin-top:var(--space-4); background:var(--input-bg); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6); font-size:var(--text-sm); color:var(--text-primary); resize:vertical;}
-.ds-guide textarea:focus{outline:none; border-color:var(--accent);}
+.ds-guide textarea:focus:not(:focus-visible){outline:none; border-color:var(--accent);}
 .ds-guide-row{display:flex; flex-wrap:wrap; gap:var(--space-3); align-items:center; margin-top:var(--space-4);}
 .ds-guide-findings{margin:var(--space-4) 0 0; padding-left:var(--space-8); color:var(--text-secondary); font-size:var(--text-sm);}
 .ds-guide-findings li{margin-top:var(--space-2);}
@@ -774,7 +774,7 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; 
   background:var(--input-bg); border:1px solid var(--border-soft); border-radius:var(--radius-sm);
   padding:var(--space-5) var(--space-6); font-size:var(--text-body); color:var(--text-primary); resize:vertical; min-height:70px;
 }
-.image-studio-form textarea:focus{outline:none; border-color:var(--accent);}
+.image-studio-form textarea:focus:not(:focus-visible){outline:none; border-color:var(--accent);}
 .gallery-title{font-size:var(--text-body); font-weight:600; margin:var(--space-4) 0 0; color:var(--text-secondary);}
 .image-gallery{display:grid; grid-template-columns:repeat(auto-fill, minmax(180px, 1fr)); gap:var(--space-6);}
 .gallery-item{position:relative; border-radius:var(--radius-sm); overflow:hidden; border:1px solid var(--border-soft); aspect-ratio:1;}
@@ -814,7 +814,7 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; 
   width:100%; background:var(--input-bg); border:1px solid var(--border-soft); border-radius:var(--radius-sm);
   padding:var(--space-5) var(--space-6); font-size:var(--text-body); color:var(--text-primary); resize:vertical; min-height:70px;
 }
-.vary-form textarea:focus{outline:none; border-color:var(--accent);}
+.vary-form textarea:focus:not(:focus-visible){outline:none; border-color:var(--accent);}
 .image-gen-row > *{min-width:0; max-width:100%;}
 .image-gen-row .provider-key-input{flex:1;}
 .image-gen-status{font-size:var(--text-meta); color:var(--text-tertiary);}
@@ -3327,7 +3327,8 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .auth-lang-list.opens-up{top:auto;bottom:calc(100% + 6px)}
 .auth-lang-list[hidden]{display:none}
 .auth-lang-option{display:flex;align-items:center;min-height:40px;padding:var(--space-3) var(--space-5);border-radius:var(--radius-sm);color:var(--text-primary);font-size:var(--text-body);cursor:pointer}
-.auth-lang-option:hover,.auth-lang-option:focus{background:var(--bg-hover);outline:none}
+.auth-lang-option:hover{background:var(--bg-hover)}
+.auth-lang-option:focus{background:var(--bg-hover);outline:2px solid var(--focus-ring);outline-offset:-2px}
 .auth-lang-option[aria-selected="true"]{background:var(--bg-active);font-weight:650}
 .auth-card--welcome input{min-height:44px}
 

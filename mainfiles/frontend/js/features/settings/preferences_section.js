@@ -9,7 +9,7 @@ import { STORAGE_KEYS } from '../../shared/constants.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { escapeHtml, plural } from '../../shared/utils.js';
-import { getModels } from '../../core/state.js';
+import { getChats, getModels } from '../../core/state.js';
 import { getApiBaseUrl } from '../../shared/http.js';
 
 
@@ -275,6 +275,26 @@ export async function renderProfileSection(container, preserved = null) {
         docs.setDocumentDraftRecoveryEnabled(false);
       } catch { /* reload still lands signed out */ }
       localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
+      // Device caches keyed to the deleted account must go too:
+      // the per-username settings cache would otherwise hydrate a
+      // fresh same-name account with the deleted one's settings,
+      // and dictation words / pinned chat ids are personal traces.
+      // Other accounts' caches and pins stay untouched.
+      try {
+        const suffix = `:${encodeURIComponent(profile.username || '')}`;
+        for (const key of Object.keys(localStorage)) {
+          if (key.startsWith('sangam:settings-cache:')
+              && key.endsWith(suffix)) localStorage.removeItem(key);
+        }
+        localStorage.removeItem('sangam.dictation.words');
+        const mine = new Set(getChats().map((c) => c.id));
+        const pinned = JSON.parse(
+          localStorage.getItem('sangam-pinned-chats') || '[]');
+        if (Array.isArray(pinned)) {
+          localStorage.setItem('sangam-pinned-chats', JSON.stringify(
+            pinned.filter((id) => !mine.has(id))));
+        }
+      } catch { /* reload still lands signed out */ }
       window.location.reload();
     } catch (err) {
       deleteStatus.textContent = `Account not deleted: ${err.message}`;

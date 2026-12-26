@@ -70,7 +70,7 @@ def _request(etag=None):
 def test_first_load_dead_css_gone_sidebar_fingerprint():
     total, _names = _first_load()
     assert total <= 455_000, total  # budget unchanged, never raised
-    assert total == 454_333, total  # CI-fix re-pin (budget 455,000, headroom 667 B)
+    assert total == 454_345, total  # Refine-D re-pin (budget 455,000, headroom 655 B)
     assert total < 455_000  # headroom 31, budget unchanged
     css = (_FE / "css/style.css").read_text(encoding="utf-8")
     for dead in (".agent-step{", ".agent-thought", ".ca-step{",

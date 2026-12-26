@@ -54,7 +54,7 @@ def _first_load():
 def test_first_load_reclaim_at_least_3000():
     total, names = _first_load()
     assert "js/features/chat/continuation_join.js" not in names
-    assert total == 454_333, total  # CI-fix exact re-pin (headroom 667 B)
+    assert total == 454_345, total  # Refine-D exact re-pin (headroom 655 B)
     assert total <= 455_000
 
 
