@@ -899,14 +899,15 @@ def _load_edit_inputs(media_ids: list[str], operation: str, user_id: str):
         attachment = load_media_attachment(
             media_id, user_id=user_id, require_owner=False)
         if attachment is None:
-            raise RuntimeError(f"Media not found: {media_id}")
+            raise RuntimeError("That code does not match a file in your gallery. Copy the code shown under the result, then try again. Nothing was started.")
         if attachment.kind != want:
             raise RuntimeError(
-                f"{OPERATIONS[operation]['label']} needs {want} files; "
-                f"{media_id} is {attachment.kind}.")
+                f"{OPERATIONS[operation]['label']} needs a {want} "
+                f"file; that code is for a {attachment.kind} file. "
+                "Nothing was started.")
         path = _stored_media_file(attachment)
         if path is None:
-            raise RuntimeError(f"Media file not found on disk: {media_id}")
+            raise RuntimeError("That gallery file is missing from this computer, so it cannot be edited. Nothing was started.")
         paths.append(path)
     return paths
 
@@ -1129,6 +1130,44 @@ def _pat_blocked_media_shape(kind: str, pipeline: object) -> str | None:
     return None
 
 
+async def _resolve_gallery_code(db, code, user_id):
+    """H4: the gallery shows a job code (mj-…), and the panels
+    tell the user to copy that code to transcribe or edit the
+    result — but the engines need the result file's own id.
+    Translate an owned job code to its result file id here, at
+    create, so the stored input is the real file. A code that
+    is not a job code passes through unchanged."""
+    if not isinstance(code, str) or not code.startswith("mj-"):
+        return code
+    job = await db.get(MediaJob, code)
+    if job is None or job.user_id != user_id:
+        return code
+    result = loads_or(job.result_json, {})
+    media_id = result.get("media_id") if isinstance(result, dict) else None
+    return media_id if isinstance(media_id, str) and media_id else code
+
+
+def _require_gallery_file(code, user_id, want_kind, what):
+    """H4: a wrong code used to start a job that then failed
+    with a generic message. Refuse plainly at create instead."""
+    from .media_routes import load_media_attachment
+
+    attachment = load_media_attachment(
+        code or "", user_id=user_id, require_owner=False)
+    if attachment is None:
+        raise HTTPException(
+            status_code=422,
+            detail=f"That code does not match {what} in your "
+                   "gallery. Copy the code shown under the "
+                   "result, then try again. Nothing was started.")
+    if want_kind and attachment.kind != want_kind:
+        raise HTTPException(
+            status_code=422,
+            detail=f"That code is for a {attachment.kind} file, "
+                   f"but this needs {what}. Nothing was started.")
+    return attachment
+
+
 @router.post("/media-jobs", status_code=202)
 async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTasks,
                            request: Request,
@@ -1155,6 +1194,21 @@ async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTask
         raise HTTPException(status_code=422, detail="Choose the audio or video to transcribe first.")
     if payload.kind in ("video_frames", "video_summary") and not payload.media_id:
         raise HTTPException(status_code=422, detail="Choose the video first.")
+    if payload.kind in ("transcribe", "video_frames", "video_summary"):
+        payload.media_id = await _resolve_gallery_code(
+            db, payload.media_id, user.id)
+        _require_gallery_file(
+            payload.media_id, user.id,
+            "audio" if payload.kind == "transcribe" else "video",
+            "a recording" if payload.kind == "transcribe" else "a video")
+    if payload.kind == "local_edit":
+        if payload.media_id:
+            payload.media_id = await _resolve_gallery_code(
+                db, payload.media_id, user.id)
+        if payload.media_ids:
+            payload.media_ids = [
+                await _resolve_gallery_code(db, code, user.id)
+                for code in payload.media_ids]
     if payload.kind in ("tts", "dub") and not (payload.text or "").strip():
         raise HTTPException(status_code=422, detail="Write the words to speak first.")
     if payload.kind == "audiobook" and not (payload.text or "").strip() \
@@ -1306,7 +1360,7 @@ async def list_media_jobs(limit: int = 100, db: AsyncSession = Depends(get_db),
         "THEN json_extract(im.value, '$.url') END)) "
         "FROM json_each(media_jobs.result_json, '$.images') im) "
         "ELSE NULL END")
-    result_fields = ("url", "mime_type", "operation_label", "note",
+    result_fields = ("media_id", "url", "mime_type", "operation_label", "note",
                      "pipeline_state")
     rows = (await db.execute(
         select(
@@ -1595,6 +1649,42 @@ async def cancel_media_job(job_id: str, db: AsyncSession = Depends(get_db),
     except Exception:  # noqa: BLE001 — mirror is best-effort
         pass
     return {**_job_out(job), "cancel_requested": True}
+
+
+@router.delete("/media-jobs/{job_id}")
+async def delete_media_job(job_id: str, db: AsyncSession = Depends(get_db),
+                           user=Depends(get_current_user)):
+    """H4: remove a finished job from the gallery, with Undo.
+
+    Only a finished job can be deleted — a waiting/running/
+    approval-paused job must be cancelled first, so delete can
+    never orphan a worker or spend. The result file stays on
+    this computer; only the gallery card goes, and Undo brings
+    the card back."""
+    job = await db.get(MediaJob, job_id)
+    if not job or job.user_id != user.id:
+        raise HTTPException(status_code=404, detail="That media job could not be found. It may have been deleted.")
+    if job.status not in ("succeeded", "failed", "cancelled"):
+        raise HTTPException(
+            status_code=409,
+            detail="That job has not finished, so it cannot be "
+                   "deleted yet. Cancel it first, then delete it. "
+                   "Nothing was changed.")
+    from ..undo_journal import journal_add, media_job_snapshot
+    entry = await journal_add(
+        db, user.id, action="delete_media_job",
+        surface="create.media",
+        label="Deleted a media job from the gallery",
+        inverse_kind="media_job_restore",
+        payload={"mode": "recreate", "job_id": job.id,
+                 "job": media_job_snapshot(job)},
+        actor="user")
+    await db.delete(job)
+    await db.commit()
+    out = {"ok": True}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 @router.post("/media-jobs/{job_id}/retry", status_code=202)

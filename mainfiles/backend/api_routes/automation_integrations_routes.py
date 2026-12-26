@@ -248,14 +248,26 @@ async def delete_integration(integration_id: str,
                              user=Depends(get_current_user)):
     row = await db.get(AutomationIntegration, integration_id)
     if not row or row.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Integration not found")
+        raise HTTPException(status_code=404, detail="That connection could not be found. It may have been deleted.")
     from sqlalchemy import delete
 
+    from ..undo_journal import automation_integration_snapshot, journal_add
+    entry = await journal_add(
+        db, user.id, action="delete_automation_integration",
+        surface="work.automations",
+        label=f"Deleted connection '{row.name}'",
+        inverse_kind="automation_integration_restore",
+        payload={"mode": "recreate", "integration_id": row.id,
+                 "integration": automation_integration_snapshot(row)},
+        actor="user")
     await db.execute(delete(IntegrationPostAttempt).where(
         IntegrationPostAttempt.integration_id == integration_id))
     await db.delete(row)
     await db.commit()
-    return {"ok": True}
+    out = {"ok": True}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 @router.get("/automation-integrations/{integration_id}/attempts")

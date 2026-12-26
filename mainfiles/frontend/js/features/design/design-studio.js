@@ -123,9 +123,9 @@ export function renderDesignTab(bodyEl) {
           <p class="settings-hint" id="dsGuideStatus" role="status" hidden></p>
           <ul class="ds-guide-findings" id="dsGuideFindings"></ul>
           <div class="ds-guide-row hidden" id="dsGuideExport">
-            <span class="settings-hint">Download colour tokens:</span>
+            <span class="settings-hint">Download your style values:</span>
             <button class="btn-secondary btn-sm" type="button" data-ds-export="css">CSS</button>
-            <button class="btn-secondary btn-sm" type="button" data-ds-export="json">Colour tokens (JSON)</button>
+            <button class="btn-secondary btn-sm" type="button" data-ds-export="json">Colours (JSON)</button>
             <button class="btn-secondary btn-sm" type="button" data-ds-export="markdown">Design guide</button>
           </div>
         </details>
@@ -275,10 +275,14 @@ export function renderDesignTab(bodyEl) {
         savedGuideId = (typeof body.contract?.id === 'string' && body.contract.id) || null;
         savedGuideText = markdown;
         guideExport.classList.toggle('hidden', !savedGuideId);
-        showGuideStatus(`Saved “${typeof body.contract?.name === 'string' && body.contract.name ? body.contract.name : 'design system'}” with ${Number(stats.token_count) || 0} tokens.`
-          + (changedDuring ? ' That is the earlier words — your newer edits are not saved yet.' : ' Download its tokens below, or keep editing — your words stay here.'));
+        const savedCount = Number(stats.token_count) || 0;
+        showGuideStatus(`Saved “${typeof body.contract?.name === 'string' && body.contract.name ? body.contract.name : 'design system'}” with ${savedCount} style ${savedCount === 1 ? 'value' : 'values'}.`
+          + (changedDuring ? ' That is the earlier words — your newer edits are not saved yet.' : ' Download them below, or keep editing — your words stay here.'));
       } else {
-        showGuideStatus(`Found ${Number(stats.token_count) || 0} tokens (${Number(stats.color_count) || 0} colours) in ${Number(stats.section_count) || 0} sections. Nothing is saved yet.`
+        const foundCount = Number(stats.token_count) || 0;
+        const colourCount = Number(stats.color_count) || 0;
+        const sectionCount = Number(stats.section_count) || 0;
+        showGuideStatus(`Found ${foundCount} style ${foundCount === 1 ? 'value' : 'values'} (${colourCount} ${colourCount === 1 ? 'colour' : 'colours'}) in ${sectionCount} ${sectionCount === 1 ? 'section' : 'sections'}. Nothing is saved yet.`
           + (changedDuring ? ' That check was for the earlier words, not your newer edits.' : ''));
       }
     } catch (err) {
@@ -334,7 +338,8 @@ export function renderDesignTab(bodyEl) {
         const format = btn.dataset.dsExport;
         const res = await apiFetch(`/design-systems/${savedGuideId}/export?format=${format}`, { signal: lifetime.signal });
         downloadBlob(await res.blob(), format === 'markdown' ? 'DESIGN.md' : `tokens.${format}`);
-        showGuideStatus('Tokens downloaded.');
+        showGuideStatus(format === 'markdown' ? 'Design guide downloaded.'
+          : format === 'css' ? 'CSS downloaded.' : 'Colours downloaded.');
       } catch (err) {
         if (!lifetime.signal.aborted) showGuideStatus(String(err?.message || err));
       } finally { guideBusy = false; syncGuideBusy(); }

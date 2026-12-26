@@ -97,6 +97,10 @@ INVERSE_KINDS = frozenset({
     # H3: a single notebook note/source delete (the notebook
     # screen offered no way to remove either at all).
     "notebook_note_restore", "notebook_source_restore",
+    # H4: trigger / result-connection / media-job deletes were
+    # permanent with no Undo, unlike automation/workflow deletes.
+    "run_trigger_restore", "automation_integration_restore",
+    "media_job_restore",
 })
 
 #: Plain-words retention, surfaced in the API/tool/UI so pruning is
@@ -738,6 +742,61 @@ def uploaded_file_snapshot(record: Any,
         if record.stored_path else "",
         "original_b64": base64.b64encode(original).decode("ascii")
         if original is not None else None,
+    }
+
+
+def run_trigger_snapshot(row: Any) -> dict[str, Any]:
+    """H4: trigger config only. The webhook secret hash is never
+    journaled — a restored webhook trigger comes back switched
+    off with no secret, so the old address stays dead."""
+    try:
+        config = json.loads(row.config_json or "{}")
+    except (ValueError, RecursionError):
+        config = {}
+    if not isinstance(config, dict):
+        config = {}
+    return {
+        "id": row.id, "name": row.name or "", "kind": row.kind or "cron",
+        "target_kind": row.target_kind or "automation",
+        "target_id": row.target_id,
+        "config": scrub_payload(config),
+        "cron_expr": row.cron_expr,
+        "concurrency_policy": row.concurrency_policy or "skip",
+        "catchup_policy": row.catchup_policy or "skip",
+        "was_protected": bool(row.webhook_token_hash),
+    }
+
+
+def automation_integration_snapshot(row: Any) -> dict[str, Any]:
+    """H4: connection shape only. The encrypted secret is never
+    journaled — restore comes back switched off, secret cleared,
+    for the owner to paste again. Post attempts are not kept."""
+    return {
+        "id": row.id, "type": row.type or "", "name": row.name or "",
+        "target": row.target or "", "trigger_id": row.trigger_id,
+        "was_protected": bool(row.secret_encrypted),
+    }
+
+
+def media_job_snapshot(job: Any) -> dict[str, Any]:
+    """H4: a finished media job's record. Input/result are
+    scrubbed structured data (a per-job provider key is never
+    stored on the row, and scrubbing is the second lock). The
+    result file itself is not deleted with the job, so undo
+    brings the gallery card back pointing at the same file."""
+    def _loads(raw):
+        try:
+            value = json.loads(raw or "{}")
+        except (ValueError, RecursionError):
+            return {}
+        return value if isinstance(value, dict) else {}
+    return {
+        "id": job.id, "kind": job.kind or "", "status": job.status or "",
+        "input": scrub_payload(_loads(job.input_json)),
+        "result": scrub_payload(_loads(job.result_json)),
+        "error": job.error,
+        "created_at": _iso(job.created_at),
+        "updated_at": _iso(job.updated_at),
     }
 
 
@@ -2725,6 +2784,104 @@ async def _restore_uploaded_file(db: AsyncSession, user_id: str,
             f"notebook links were not restored.{note}")
 
 
+async def _restore_run_trigger(db: AsyncSession, user_id: str,
+                               payload: dict[str, Any]) -> str:
+    from .run_guardrail_models import RunTrigger
+
+    snap = payload.get("trigger") or {}
+    row_id = str(snap.get("id") or "")
+    if not row_id:
+        raise UndoError("That journal entry has no trigger to restore.")
+    existing = await db.get(RunTrigger, row_id)
+    if existing is not None:
+        raise UndoError(
+            "A trigger with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
+    row = RunTrigger(
+        id=row_id, user_id=user_id,
+        name=str(snap.get("name") or "Untitled trigger")[:200],
+        kind=str(snap.get("kind") or "cron")[:32],
+        target_kind=str(snap.get("target_kind") or "automation")[:32],
+        target_id=snap.get("target_id"),
+        config_json=json.dumps(_drop_redacted(snap.get("config") or {})),
+        cron_expr=snap.get("cron_expr"),
+        # Quarantine: restored OFF, no webhook secret, no schedule.
+        enabled=False, webhook_token_hash=None,
+        concurrency_policy=str(snap.get("concurrency_policy") or "skip")[:32],
+        catchup_policy=str(snap.get("catchup_policy") or "skip")[:32],
+        last_fired_at=None, next_fire_at=None)
+    db.add(row)
+    await db.flush()
+    note = (" Its old secret web address stays dead — edit it to "
+            "make a new secret before switching it on."
+            if snap.get("was_protected") else "")
+    return (f"Trigger '{row.name}' is back, switched off. "
+            f"Review it, then turn it on when ready.{note}")
+
+
+async def _restore_automation_integration(db: AsyncSession, user_id: str,
+                                          payload: dict[str, Any]) -> str:
+    from .automation_integration_models import AutomationIntegration
+
+    snap = payload.get("integration") or {}
+    row_id = str(snap.get("id") or "")
+    if not row_id:
+        raise UndoError("That journal entry has no connection to restore.")
+    existing = await db.get(AutomationIntegration, row_id)
+    if existing is not None:
+        raise UndoError(
+            "A connection with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
+    row = AutomationIntegration(
+        id=row_id, user_id=user_id,
+        type=str(snap.get("type") or "")[:32],
+        name=str(snap.get("name") or "Untitled connection")[:200],
+        target=str(snap.get("target") or "")[:500],
+        # Quarantine: restored OFF with no secret — undo must
+        # never revive a sender on the old credential.
+        secret_encrypted=None, trigger_id=snap.get("trigger_id"),
+        enabled=False)
+    db.add(row)
+    await db.flush()
+    note = (" Paste its secret again before switching it on."
+            if snap.get("was_protected") else "")
+    return (f"Connection '{row.name}' is back, switched off. "
+            f"Its past send attempts were not restored.{note}")
+
+
+async def _restore_media_job(db: AsyncSession, user_id: str,
+                             payload: dict[str, Any]) -> str:
+    from .models import MediaJob
+
+    snap = payload.get("job") or {}
+    job_id = str(snap.get("id") or "")
+    if not job_id:
+        raise UndoError("That journal entry has no media job to restore.")
+    existing = await db.get(MediaJob, job_id)
+    if existing is not None:
+        raise UndoError(
+            "A media job with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
+    status = str(snap.get("status") or "failed")
+    if status not in ("succeeded", "failed", "cancelled"):
+        status = "failed"
+    job = MediaJob(
+        id=job_id, user_id=user_id,
+        kind=str(snap.get("kind") or "")[:32], status=status,
+        input_json=json.dumps(_drop_redacted(snap.get("input") or {})),
+        result_json=json.dumps(_drop_redacted(snap.get("result") or {})),
+        error=snap.get("error"))
+    created = _parse_dt(snap.get("created_at"))
+    if created is not None:
+        job.created_at = created
+    updated = _parse_dt(snap.get("updated_at"))
+    if updated is not None:
+        job.updated_at = updated
+    db.add(job)
+    await db.flush()
+    return "That media job is back in your gallery."
+
+
 _RESTORERS = {
     "setting_restore": _restore_setting,
     "note_delete": _delete_note,
@@ -2756,6 +2913,9 @@ _RESTORERS = {
     "uploaded_file_restore": _restore_uploaded_file,  # G2
     "notebook_note_restore": _restore_notebook_note,  # H3
     "notebook_source_restore": _restore_notebook_source,  # H3
+    "run_trigger_restore": _restore_run_trigger,  # H4
+    "automation_integration_restore": _restore_automation_integration,
+    "media_job_restore": _restore_media_job,  # H4
 }
 
 

@@ -85,8 +85,8 @@ def _validate_base_url(raw: str | None, kind: str) -> str:
         # the Studio panel is where they can actually act.
         raise MediaGenUnavailable(
             f"No {kind} provider is connected yet. Enter a "
-            f"provider address and your own key in the Studio "
-            f"panel to make {kind} here.")
+            f"provider address and your own key in Create, "
+            f"then Multi-step media, to make {kind} here.")
     if urlparse(base).scheme == "http" and not is_local_url(base):
         raise MediaGenUnavailable(
             f"The {kind} provider base URL must use https "
@@ -121,7 +121,8 @@ def resolve_config(kind: str, *, base_url: str | None = None,
     if key is None and not is_local_url(base):
         raise MediaGenUnavailable(
             f"No {kind} provider key yet. Enter your own "
-            f"provider key in the Studio panel — it is used for "
+            f"provider key in Create, then Multi-step media — "
+            f"it is used for "
             f"this job only and never stored.")
     return GenConfig(kind=kind, base_url=base, api_key=key,
                      model=(model or env_model or "").strip())

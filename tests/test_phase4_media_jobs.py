@@ -193,11 +193,10 @@ def test_media_uploads_and_generated_outputs_stay_private(tmp_path, monkeypatch)
         assert job.status_code == 202, job.text
         assert _poll(client, job.json()["id"], owner_headers)["status"] == "succeeded"
         restricted = reader.post("/api/media-jobs", json=job_body, headers=reader_headers)
-        assert restricted.status_code == 202, restricted.text
-        rejected = _poll(reader, restricted.json()["id"], reader_headers)
-        assert rejected["status"] == "failed" and rejected["error"] == (
-            "That media job could not finish. Your files were kept — "
-            "try again, or choose a different file or model.")
+        # H4: another account's recording is refused plainly at
+        # create (no job started), not accepted then failed.
+        assert restricted.status_code == 422, restricted.text
+        assert "does not match a recording" in restricted.json()["detail"]
     assert read_calls == [(samples, "voice.wav"), (samples, "voice.wav")]
 
     # Phase 5 legacy-allowance: the owner's own transcribe job can
