@@ -654,7 +654,7 @@ export async function renderAgentHub(bodyEl) {
       </div>
       <div class="sg-panel">
         <div class="sg-panel-head"><h3 class="sg-panel-title">Monday routines</h3></div>
-        <p class="settings-hint">Creates a disabled Monday 09:00 UTC automation. Enable it in Work › Automations.</p>
+        <p class="settings-hint">Creates a switched-off automation for Mondays at 9:00 world time (UTC). Switch it on in Work › Automations, where you can change the time and timezone.</p>
         <div class="hub-grid" id="hubRoutineTemplates"><p class="settings-hint" role="status">Loading routines…</p></div>
       </div>
       <div id="hubGroupChat"></div>

@@ -63,6 +63,27 @@
   truncation/non-Python refusal), Edit code -> version kept
   -> Run edited, Open code in Documents panel, chat
   delete -> Undo. No frontend change; first-load unchanged.
+- Round J lane D image/design gallery + automation
+  templates + notifications/telling (2026-12-27, local
+  lane branch `rj-d` only; no merge/push/ZIP): the
+  telling strip now shows on open (the next-open digest
+  response was treated as JSON, so finished-work updates
+  hid until the minute poll); switching on a manual
+  workflow says it runs only when you press Run and to
+  change Starts on the canvas to run by itself, and the
+  daily 9:00 start is labelled world time (UTC); a
+  manual run's notification no longer claims it was
+  scheduled; template and Monday-routine cards speak
+  plain words (no node/subgraph/approval-value/endpoint
+  jargon, no "Monday morning" for 09:00 UTC, no
+  "0 event(s)"); the image gallery can remove a card
+  with Undo (file stays), Re-run is honestly off when
+  no prompt was saved, design's empty preview points
+  above not left, and title-less notifications never
+  show a raw kind code. Templates/routines still start
+  switched off. Verified in real Chromium desktop +
+  390px (overflow 0). First-load unchanged (lazy
+  modules only), within the 455,000 B gz budget.
 
 - Round I lane A memory/personalisation + goals/habits
   (2026-12-27, local lane branch `ri-a` only; no
