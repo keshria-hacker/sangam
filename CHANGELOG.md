@@ -1,5 +1,29 @@
 # Sangam changelog
 
+- PPT defect re-verification lane A, slides 1–5 (2026-12-26,
+  local lane `ppt-reverify-a` off `development` `afcc80094`; no
+  push/merge/ZIP): re-checked the owner's exact screens in
+  Chromium desktop 1440×900 + phone 390×844 against a fresh
+  mock backend. Slide 1 welcome language: already fixed
+  (custom listbox inside the viewport, native select hidden).
+  Slide 2 create account: already fixed (`Username *`,
+  `Password *`, `Confirm password *`). Slide 3 toast: NOT
+  fixed — the countdown line had been removed, popup felt
+  dead; restored a 3px type-coloured line shrinking over the
+  dismiss duration, pausing on hover/focus, restarting on
+  dedup, hidden under reduced motion. Slide 4 model picker:
+  chips were pinned, but the sticky AUTO heading covered a
+  half-cut row and the top scroll-fade washed the heading
+  out; open-scroll now snaps back to a whole row, rows/heading
+  are tighter, menu cap 580, no top fade on the model list —
+  chips hit-test clean, first row and selected row whole on
+  desktop and phone. Slide 5 More menu: main menu already
+  fixed (18×18 custom box); the workspace-tab menu (image14)
+  rows were plain hint text with a misaligned native box —
+  now the same designed row/custom checkbox everywhere in
+  More. First-load 454,665 / 455,000 B gz on this lane
+  (stale comments trimmed, budget unchanged).
+
 - Desktop splash startup (2026-12-26, local lane
   `splash-startup` from `development-one` `3d0f4f24d`; no push,
   no merge, no ZIP): small fixed splash window first (current

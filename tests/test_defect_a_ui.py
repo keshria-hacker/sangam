@@ -9,7 +9,7 @@ and a shifting + button, messy expanded composer.
 Geometry proven in Chromium against the real backend (1280x800):
 language listbox 412x280 inside the viewport, keyboard pick Hindi ->
 select value hi -> back to en; asterisks on username/password/confirm
-only; toast bar 3px/0.85 shrinking; chips row pinned (elementFromPoint
+only; toast countdown line shrinking (restored PPT-A3); chips row pinned (elementFromPoint
 = filters) with the AUTO group label sticky at the list top; checkbox
 18x18 custom in More and Tools; tab strip 37px, + at the same x before
 and after opening tabs, list scrollbar none; message click outline
@@ -42,25 +42,40 @@ def test_required_asterisk_css_only():
 
 
 def test_toast_entrance_bar_and_reduced_motion():
-    # Refine lane B (owner 2026-12-26): the countdown line itself
-    # was the defect — removed; pause/resume time is tracked in JS.
+    # PPT re-verify A3: owner said the green line was not working
+    # and the popup felt dead — the countdown line is back, synced
+    # to the dismiss duration, pausing on hover/focus like the timer.
     assert "animation:toastIn 260ms" in CSS
-    assert "toast-bar" not in CSS
-    assert "toast-bar" not in TOAST
+    assert ".toast-progress{" in CSS
+    assert "animation:toastBar var(--toast-ms,4200ms) linear forwards" in CSS
+    assert ".toast:hover .toast-progress" in CSS
+    assert "animation-play-state:paused" in CSS
+    assert "@media (prefers-reduced-motion:reduce){.toast-progress{display:none}}" in CSS
+    assert 'class="toast-progress"' in TOAST
+    assert "--toast-ms:${duration}ms" in TOAST
     assert "_remaining" in TOAST
 
 
 def test_model_picker_chips_pinned_group_label_sticky():
     # Refine C: chips wrap in their pinned lane instead of hiding sideways.
-    assert ".model-provider-filters{display:flex;flex:none;flex-wrap:wrap;position:relative;z-index:2" in CSS
+    assert ".model-provider-filters{display:flex;flex:none;flex-wrap:wrap;position:relative;z-index:var(--z-raised-2)" in CSS
     assert ".model-group-label{position:sticky" in CSS
     assert ".model-list{flex:1 1 auto;min-height:0" in CSS
+    # PPT re-verify A4: open-scroll snaps so the sticky heading
+    # never covers a half-cut row, and no top fade washes it out.
+    models = (FE / "js/features/models/models.js").read_text(encoding="utf-8")
+    assert "list.scrollTop -= headBottom - r.top;" in models
+    assert "Math.min(580," in models
+    assert ".model-list,.composer-more" not in CSS.split(".menu-more-above{")[0].rsplit(":is(", 1)[-1]
 
 
 def test_checkbox_custom_everywhere():
     assert '.query-mode-toggle input,.popover-check input[type="checkbox"]{' in CSS
     assert "width:18px; height:18px" in CSS
     assert ".query-mode-toggle:has(input:checked){border-color:transparent" in CSS
+    # PPT re-verify A5: workspace-tab More rows designed like main.
+    assert '.composer-more .settings-hint:has(>input[type="checkbox"])' in CSS
+    assert '.composer-more input[type="checkbox"],.query-mode-toggle input' in CSS
 
 
 def test_message_click_no_outline_keyboard_ring_kept():
