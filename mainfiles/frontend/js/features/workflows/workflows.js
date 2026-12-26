@@ -946,10 +946,12 @@ function triggerLabel(trigger, timezone) {
 }
 
 function runStatusLabel(status) {
-  // Plain language for terminal states (P11-AUTO-AGENT).
-  return status === 'succeeded_with_errors'
-    ? 'finished, but some steps failed'
-    : String(status || '').replaceAll('_', ' ');
+  // Plain language for run states (P11-AUTO-AGENT, RK-D).
+  return {
+    succeeded: 'finished',
+    succeeded_with_errors: 'finished, but some steps failed',
+    awaiting_input: 'waiting for your answer',
+  }[status] || String(status || '').replaceAll('_', ' ');
 }
 
 function setRunStatus(state, id, message) {
@@ -1064,14 +1066,20 @@ async function loadRecentRuns(bodyEl) {
       box.innerHTML = '<p class="settings-hint">No workflow runs yet — run a workflow to see them here.</p>';
       return;
     }
-    box.innerHTML = '<p class="settings-hint">Recent runs across all workflows — open a workflow’s Runs to see all of its runs.</p>'
+    box.innerHTML = '<p class="settings-hint">Recent runs across all workflows — open one to see its steps, or use a workflow’s Activity button for all of its runs.</p>'
       + runs.map((r) => {
         const summary = r.summary
-          ? `${r.summary.completed} completed · ${r.summary.failed} failed · ${r.summary.skipped} skipped${r.summary.awaiting_input ? ` · ${r.summary.awaiting_input} awaiting input` : ''}${r.summary.pending ? ` · ${r.summary.pending} pending` : ''}`
+          ? `${r.summary.completed} completed · ${r.summary.failed} failed · ${r.summary.skipped} skipped${r.summary.awaiting_input ? ` · ${r.summary.awaiting_input} waiting for your answer` : ''}${r.summary.pending ? ` · ${r.summary.pending} pending` : ''}`
           : '';
         const when = r.started_at ? new Date(r.started_at).toLocaleString() : '';
-        return `<div class="kn-mem" style="flex-wrap:wrap"><span class="kn-mem-content" style="overflow-wrap:anywhere;flex:1 1 12rem;min-width:0"><strong>${escapeHtml(r.status)}</strong> · ${escapeHtml(r.workflow_name)}${summary ? `<br>${escapeHtml(summary)}` : ''}${when ? `<br>${escapeHtml(when)}` : ''}</span></div>`;
+        const open = r.workflow_id
+          ? ` <button class="btn-secondary btn-sm wf-recent-open" type="button" data-workflow="${escapeHtml(r.workflow_id)}" data-name="${escapeHtml(r.workflow_name)}" aria-label="Open runs of ${escapeHtml(r.workflow_name)}">Open</button>` : '';
+        return `<div class="kn-mem" style="flex-wrap:wrap"><span class="kn-mem-content" style="overflow-wrap:anywhere;flex:1 1 12rem;min-width:0"><strong>${escapeHtml(runStatusLabel(r.status))}</strong> · ${escapeHtml(r.workflow_name)}${summary ? `<br>${escapeHtml(summary)}` : ''}${when ? `<br>${escapeHtml(when)}` : ''}</span>${open}</div>`;
       }).join('');
+    for (const btn of box.querySelectorAll('.wf-recent-open')) {
+      btn.addEventListener('click', () => void loadRuns(bodyEl,
+        { id: btn.dataset.workflow, name: btn.dataset.name }));
+    }
   } catch {
     if (ownsBox()) {
       box.innerHTML = '<p class="settings-hint" role="status">Could not load recent runs.</p><button class="btn-secondary" type="button">Retry recent runs</button>';
@@ -1118,15 +1126,15 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
         ? r.steps.map((st) => [st.node_id, st])
         : Object.entries(r.node_results || {});
       const nodes = stepRows.map(([nid, nr]) =>
-        `<details class="diag-group"><summary>${escapeHtml(nid)}: ${escapeHtml(nr.status)}${nr.pinned ? ' (pinned sample)' : ''}${nr.attempts > 1 ? ` · ${nr.attempts} attempts` : ''}${typeof nr.duration_ms === 'number' ? ` · ${Math.round(nr.duration_ms)} ms` : ''}${nr.error ? ` — ${escapeHtml(cut(nr.error, 120))}` : ''}</summary>`
+        `<details class="diag-group"><summary>${escapeHtml(nid)}: ${escapeHtml(runStatusLabel(nr.status))}${nr.pinned ? ' (pinned sample)' : ''}${nr.attempts > 1 ? ` · ${nr.attempts} attempts` : ''}${typeof nr.duration_ms === 'number' ? ` · ${Math.round(nr.duration_ms)} ms` : ''}${nr.error ? ` — ${escapeHtml(cut(nr.error, 120))}` : ''}</summary>`
         + (nr.interrupted && nr.note ? `<span class="settings-hint">${escapeHtml(nr.note)}<br></span>` : '')
         + `<span class="settings-hint" style="overflow-wrap:anywhere">Saw: ${escapeHtml(cut(nr.input_preview ?? JSON.stringify(nr.input ?? {}), 400))}<br>Gave: ${escapeHtml(cut(nr.output_preview ?? JSON.stringify(nr.output ?? null), 400))}</span>`
         + ` <button class="btn-secondary btn-sm wf-rerun-from-btn" type="button" data-run="${escapeHtml(r.id)}" data-node="${escapeHtml(nid)}" title="Re-run this step and everything after it; earlier steps are reused">Re-run from this step</button></details>`).join('');
       const summary = r.summary
-        ? `${r.summary.completed} completed · ${r.summary.failed} failed · ${r.summary.skipped} skipped${r.summary.awaiting_input ? ` · ${r.summary.awaiting_input} awaiting input` : ''}${r.summary.pending ? ` · ${r.summary.pending} pending` : ''}`
+        ? `${r.summary.completed} completed · ${r.summary.failed} failed · ${r.summary.skipped} skipped${r.summary.awaiting_input ? ` · ${r.summary.awaiting_input} waiting for your answer` : ''}${r.summary.pending ? ` · ${r.summary.pending} pending` : ''}`
         : '';
       const blocked = r.blocked
-        ? `<br>Blocked on ${escapeHtml(r.blocked.node_id)}: ${escapeHtml(cut(r.blocked.prompt, 200))}` : '';
+        ? `<br>Waiting at step “${escapeHtml(r.blocked.node_id)}”: ${escapeHtml(cut(r.blocked.prompt, 200))}` : '';
       // Controls (D-WF-4, SG-0635): running runs pause/cancel; paused,
       // failed and interrupted runs resume from their checkpoint;
       // awaiting-input runs resume with the value the node asked for;
@@ -1148,7 +1156,7 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
         controls += ` <button class="btn-secondary wf-cancel-btn" data-run="${escapeHtml(r.id)}" aria-label="Cancel ${escapeHtml(runName)}">Cancel</button>`;
       }
       if (r.status === 'awaiting_input') {
-        controls += ` <input type="text" class="provider-key-input wf-human-input flex-1" data-run="${escapeHtml(r.id)}" placeholder="Answer for ${escapeHtml(r.blocked?.node_id || 'blocked node')}" aria-label="Your answer for this waiting run">`
+        controls += ` <input type="text" class="provider-key-input wf-human-input flex-1" data-run="${escapeHtml(r.id)}" placeholder="Your answer" aria-label="Your answer for this waiting run">`
           + ` <button class="btn-secondary wf-resume-btn" data-run="${escapeHtml(r.id)}" aria-label="Resume ${escapeHtml(runName)} with your answer">Resume</button>`;
       }
       if (['paused', 'awaiting_input'].includes(r.status)) {
@@ -1156,7 +1164,7 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
           + ` <button class="btn-secondary wf-redirect-btn" data-run="${escapeHtml(r.id)}" aria-label="Redirect ${escapeHtml(runName)} with the new input">Redirect</button>`;
       }
       return `<div class="kn-mem" style="flex-wrap:wrap">
-        <span class="kn-mem-content" style="overflow-wrap:anywhere;flex:1 1 12rem;min-width:0"><strong>${escapeHtml(r.status)}</strong>${r.error ? ` — ${escapeHtml(cut(r.error, 120))}` : ''}${summary ? `<br>${escapeHtml(summary)}` : ''}${blocked}<br>${nodes}</span>
+        <span class="kn-mem-content" style="overflow-wrap:anywhere;flex:1 1 12rem;min-width:0"><strong>${escapeHtml(runStatusLabel(r.status))}</strong>${r.error ? ` — ${escapeHtml(cut(r.error, 120))}` : ''}${summary ? `<br>${escapeHtml(summary)}` : ''}${blocked}<br>${nodes}</span>
         ${controls}
       </div>`;
     }).join('');
@@ -1391,7 +1399,7 @@ const CANVAS_NODE_TYPES = {
   notify: { channel: 'inbox', title: 'Automation', message: '{{input.text}}' },
   calendar_create: { title: '{{input.title}}', starts_at: '{{input.starts_at}}' },
   note_create: { title: '{{input.title}}', body: '{{input.text}}' },
-  email: { to: '', subject: '{{input.subject}}', body: '{{input.text}}', mode: 'draft' },
+  email: { to: '', subject: '{{input.subject}}', body: '{{input.text}}', mode: 'draft', confirm_send: false },
   diagram: { source: 'graph TD\n A-->B' },
   file_read: { path: 'notes.txt' },
   file_write: { path: 'out.txt', content: '{{input.text}}' },
@@ -1800,7 +1808,7 @@ async function openCanvas(bodyEl, workflowId) {
     const rows = Object.entries(playground.results || {}).map(([nid, r]) => {
       const out = playground.outputs?.[nid];
       const shown = out === undefined ? '' : ` — ${escapeHtml(JSON.stringify(out).slice(0, 300))}`;
-      return `<div class="settings-hint">${escapeHtml(nid)}: ${escapeHtml(r.status)}${r.error ? ` — ${escapeHtml(String(r.error).slice(0, 200))}` : ''}${shown}</div>`;
+      return `<div class="settings-hint">${escapeHtml(nid)}: ${escapeHtml(runStatusLabel(r.status))}${r.error ? ` — ${escapeHtml(String(r.error).slice(0, 200))}` : ''}${shown}</div>`;
     }).join('');
     return rows;
   }
@@ -1944,6 +1952,9 @@ async function openCanvas(bodyEl, workflowId) {
       if (f.kind === 'textarea') {
         return `<label>${escapeHtml(f.label)}<textarea class="provider-key-input w-full" rows="3" data-wf-field="${escapeHtml(f.name)}">${escapeHtml(value)}</textarea></label>`;
       }
+      if (f.kind === 'checkbox') {
+        return `<label><input type="checkbox" data-wf-field="${escapeHtml(f.name)}"${value === true ? ' checked' : ''}> ${escapeHtml(f.label)}</label>`;
+      }
       return `<label>${escapeHtml(f.label)} <input class="provider-key-input" data-wf-field="${escapeHtml(f.name)}"
         type="${f.kind === 'number' ? 'number' : 'text'}" value="${escapeHtml(value)}"></label>`;
     }).join('');
@@ -1977,7 +1988,7 @@ async function openCanvas(bodyEl, workflowId) {
         <textarea id="wfEdConfig" spellcheck="false" autocapitalize="off" aria-invalid="${invalidConfigs.has(node.id)}" aria-describedby="wfConfigHint" class="provider-key-input w-full font-mono" rows="6">${escapeHtml(invalidConfigs.get(node.id) ?? JSON.stringify(node.config || {}, null, 2))}</textarea>
         <p id="wfConfigHint" class="settings-hint"${invalidConfigs.has(node.id) ? '' : ' hidden'}>Enter a valid JSON object to save this step.</p>
       </details>
-      ${last ? `<details class="diag-group"><summary>Last run: ${escapeHtml(last.status)}${last.pinned ? ' (pinned sample)' : ''}</summary>
+      ${last ? `<details class="diag-group"><summary>Last run: ${escapeHtml(runStatusLabel(last.status))}${last.pinned ? ' (pinned sample)' : ''}</summary>
         ${last.error ? `<p class="settings-hint">${escapeHtml(last.error.slice(0, 300))}</p>` : ''}
         <p class="settings-hint">Saw: ${escapeHtml(JSON.stringify(last.input ?? {}).slice(0, 400))}</p>
         <p class="settings-hint">Gave: ${escapeHtml(JSON.stringify(last.output ?? null).slice(0, 400))}</p></details>` : ''}
@@ -1997,7 +2008,8 @@ async function openCanvas(bodyEl, workflowId) {
         const metaField = (meta?.fields || []).find((f) => f.name === field.dataset.wfField);
         node.config = node.config || {};
         let nextValue = metaField?.kind === 'number'
-          ? Number(field.value) : field.value;
+          ? Number(field.value)
+          : metaField?.kind === 'checkbox' ? field.checked : field.value;
         if (['fields', 'cases', 'headers', 'params', 'value'].includes(field.dataset.wfField)) {
           try { nextValue = JSON.parse(field.value); } catch { /* keep text until valid */ }
         }

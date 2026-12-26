@@ -269,12 +269,12 @@ async def record_workflow_run_notification(
                     "then try again."))
     else:
         title = f"Workflow {workflow_name} needs attention"
+        # RK-D: one plain sentence each — the error detail and the
+        # "open the run" instruction used to both appear, twice.
+        detail = _plain_detail(run.error, "") if run.error else ""
         body = (f"The workflow run is "
                 f"{_STATUS_WORDS.get(run.status, 'waiting')}. "
-                + (_plain_detail(
-                    run.error,
-                    "Open the run to continue it or see "
-                    "what happened.") + " " if run.error else "")
+                + (f"{detail} " if detail else "")
                 + "Open the run to continue it or see "
                   "what happened.")
     return await record_notification(
@@ -299,9 +299,10 @@ async def record_automation_notification(  # noqa: PLR0913 — db + automation +
     title = (f"Automation {auto.name} finished" if ok
              else f"Automation {auto.name} failed")
     plain = _plain_detail(detail, "") if detail else ""
-    body = (f"The scheduled automation '{auto.name}' completed."
+    # RK-D: a manual Run-now is not scheduled — never claim it was.
+    body = (f"The automation '{auto.name}' completed."
             + (f" {plain}" if plain else "")) if ok else (
-        f"The scheduled automation '{auto.name}' failed. "
+        f"The automation '{auto.name}' failed. "
         + _plain_detail(
             detail,
             "Open the automation to see what happened, "

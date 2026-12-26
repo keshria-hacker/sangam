@@ -475,7 +475,7 @@ def test_scheduled_task_auto_disabled_after_10_old_failures(tmp_path, monkeypatc
     assert auto["enabled"] is False
     notes = client.get("/api/notifications", headers=h).json()["notifications"]
     alerts = [n for n in notes if n["kind"] == "system_alert"]
-    assert len(alerts) == 1 and "auto-disabled" in alerts[0]["title"]
+    assert len(alerts) == 1 and "switched off after repeated failures" in alerts[0]["title"]
 
 
 def test_task_not_auto_disabled_when_failures_are_recent(tmp_path, monkeypatch):

@@ -70,6 +70,33 @@ function renderList(panel, notes) {
       body.style.overflowWrap = 'anywhere';
       item.append(body);
     }
+    // RK-D: a notification that says "open the run" must open it.
+    const openSection = { workflow: 'workflows', automation: 'automations' }[note.source_type];
+    if (openSection) {
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'btn-secondary btn-sm';
+      open.textContent = note.source_type === 'workflow' ? 'Open workflow' : 'Open automation';
+      open.setAttribute('aria-label', `Open: ${note.title || 'notification'}`);
+      open.addEventListener('click', async () => {
+        if (open.disabled) return;
+        open.disabled = true;
+        if (!note.read) {
+          try { await apiPost(`/notifications/${encodeURIComponent(note.id)}/read`, {}); }
+          catch { /* opening still works; it stays unread honestly */ }
+        }
+        panel.hidden = true;
+        setExpanded(false);
+        try {
+          const { showToolSection } = await import('../tabs/tabs.js');
+          showToolSection('work', openSection);
+        } catch {
+          showToast({ type: 'error', title: 'Could not open it',
+            message: 'Reload Sangam and try again.' });
+        }
+      });
+      item.append(open);
+    }
     if (!note.read) {
       const mark = document.createElement('button');
       mark.type = 'button';

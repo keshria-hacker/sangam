@@ -13,12 +13,8 @@ import { initTabs, openToolTab, showTool, showToolSub, registerTabRenderer, take
 import { trapFocus } from './shared/focus_trap.js';
 import { ensureLang, resolveInitialLang, setLang } from './shared/i18n.js';
 import { getSetting } from './shared/settings_store.js';
-// P51B6-E: the shortcut matcher + offline banner are not needed for
-// the welcome/chat first paint, so they load right after boot instead
-// of blocking it (first-load had crossed the 455,000 B gz budget).
-// Loading starts in initGlobalListeners (pre-auth), so both are ready
-// long before the user can press a shortcut or lose connectivity;
-// Escape stays hard-coded in the key handler below either way.
+// Shortcut matcher + offline banner load after boot, not in first
+// paint (P51B6-E); Escape stays hard-coded below either way.
 let shortcutsModule = null;
 let shortcutsPromise = null;
 function loadShortcuts() {
@@ -34,18 +30,11 @@ function matchShortcut(e) {
     ? shortcutsModule.matchShortcutEvent(e, getSetting('customShortcuts'))
     : null;
 }
-// FIX13-PERF: builtin_contributions.js is comment-only since
-// D-REF-21; not imported (was a wasted first-load request).
+// builtin_contributions.js is comment-only; not imported.
 import { registerNavHandler } from './core/nav.js';
 import { initPopovers } from './features/composer/popovers.js';
-// P26-PERF: the Inspector panel module is lazy-loaded on first use
-// (Ctrl+Shift+I here; inspect actions and the palette already
-// dynamic-import it).
-// FIX26-B: the LAN http banner module is lazy too — it can only
-// ever show on a non-loopback http: origin, so loopback/https
-// first loads (the owner's laptop + phone-over-https paths) no
-// longer ship it. The guard below is a superset of the module's
-// own shouldShowHttpBanner() check, which still decides exactly.
+// Inspector and the LAN http banner are lazy-loaded on first use;
+// the banner guard below is a superset of its own exact check.
 import { initElements as initSidebarElements, initSidebar, openMobileSidebar, closeMobileSidebar, loadChatList as sidebarLoadChatList, renderChatHistory as sidebarRenderChatHistory, resetHistoryView as sidebarResetHistoryView, openChat as sidebarOpenChat, deleteChat as sidebarDeleteChat } from './features/sidebar/sidebar.js';
 import { showToast, initToasts } from './shared/toast.js';
 import { readRecoverableDraftChatId } from './features/chat/draft_recovery.js';
