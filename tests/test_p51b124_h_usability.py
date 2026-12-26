@@ -26,7 +26,7 @@ class Usability124H(unittest.TestCase):
         self.assertIn("Settings → Models for this computer", s)
         self.assertIn("Connection check checks the connection", s)
         # User-facing words only; the header comment may keep history.
-        body = s.split("export async function maybeShowFirstRunSetup")[1]
+        body = s.split("async function showFirstRunSetup")[1]
         self.assertNotIn("Model Fit", body)
         self.assertNotIn("in Doctor", body)
 

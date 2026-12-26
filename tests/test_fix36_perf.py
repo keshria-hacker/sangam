@@ -143,7 +143,7 @@ def test_models_force_refresh_and_warm_ignored_for_pat(monkeypatch):
 
     fetched = []
 
-    async def counting_fetch():
+    async def counting_fetch(**kwargs):
         fetched.append(1)
         return await fake_fetch()
 

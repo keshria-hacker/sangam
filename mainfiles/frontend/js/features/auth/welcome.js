@@ -435,6 +435,14 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
   const backBtn = root.querySelector('#authBackToWelcome');
   const overlay = root.closest('#authOverlay');
   let stage = 'auth';
+  // RJ-B: remember the sign-in field last typed in. Going Back to
+  // welcome and pressing Begin used to focus the (already filled)
+  // username, so the next characters meant for the password landed
+  // in the username. Return to the same field, caret at the end.
+  let lastAuthField = null;
+  signinStage?.addEventListener('focusin', (e) => {
+    if (e.target.matches?.('input')) lastAuthField = e.target;
+  });
 
   function setStage(next, { focus = true } = {}) {
     stage = next;
@@ -476,7 +484,11 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
       shown.classList.add('auth-stage--enter');
     }
     if (focus) {
-      const target = welcome ? beginBtn : root.querySelector('#authUsername');
+      const userField = root.querySelector('#authUsername');
+      const target = welcome ? beginBtn
+        : (lastAuthField && !lastAuthField.disabled ? lastAuthField
+          : userField?.value ? root.querySelector('#authPassword')
+          : userField);
       // P51B108-C: on a short screen Begin sits below the fold;
       // preventScroll left the focused primary action invisible.
       // Keep the artwork-first calm only when Begin is on screen.
@@ -484,6 +496,9 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
       const beginOffscreen = r && r.height > 0
         && (r.bottom > window.innerHeight || r.top < 0);
       target?.focus({ preventScroll: welcome && !beginOffscreen });
+      if (!welcome && target === lastAuthField && target?.value) {
+        try { target.setSelectionRange(target.value.length, target.value.length); } catch { /* ok */ }
+      }
     }
   }
   const advance = () => { if (stage === 'welcome') setStage('auth'); };
