@@ -1414,10 +1414,11 @@ async function mountTab(tab) {
       if (surfaceReady) await surfaceReady;
       if (!container.isConnected) return;
       if (typeof render !== 'function') throw new Error('This workspace is temporarily unavailable.');
-      loading.remove();
       const options = tab.attachment
         || (tab.artifactId ? { artifactId: tab.artifactId, revisionId: tab.revisionId } : undefined);
+      // Keep the label until render settles (lazy import = blank tab).
       const dispose = await render(container, options);
+      loading.remove();
       if (typeof dispose === 'function') {
         if (container.isConnected) tab.dispose = dispose;
         else dispose();

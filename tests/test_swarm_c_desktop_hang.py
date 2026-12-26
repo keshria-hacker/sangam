@@ -136,6 +136,9 @@ def test_bootstrap_timeout_is_error_with_retry_not_endless_slow():
     boot = src[src.index("def bootstrap():"):src.index("except Exception as exc:", src.index("def bootstrap():"))]
     assert "timeout_s=BACKEND_TIMEOUT_SECONDS" in boot
     assert 'show_error("timeout")' in boot
-    assert "_backend_log_tail(log_path)" in boot
-    assert "retry_requested" in boot
+    # show_error lives beside bootstrap (shared with its
+    # exception guard); the log tail rides its error text.
+    show = src[src.index("def show_error"):src.index("def bootstrap():")]
+    assert "_backend_log_tail(log_path)" in show
+    assert "retry_requested" in show
     assert "escalated = True" not in boot

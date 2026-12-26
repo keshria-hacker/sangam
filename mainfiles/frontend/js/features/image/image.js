@@ -546,6 +546,12 @@ export async function renderImageTab(bodyEl) {
     keyEl.disabled = !safeBase;
     modelEl.disabled = !catalogBase || catalogBase !== safeBase || Boolean(catalogRequest);
     goBtn.disabled = !canGenerate() || generating;
+    // Lane D: a disabled Generate must say why on the button itself.
+    goBtn.title = generating ? 'Generating…'
+      : canGenerate() ? ''
+      : hosted ? 'Choose an image model first'
+      : checkingStatus ? 'Checking if image making is ready…'
+      : 'No image engine connected — connect one in Settings, or use “Edit a photo” below';
     goBtn.textContent = hosted ? 'Generate with OpenRouter' : 'Generate image';
     if (hosted && !safeBase) hostedStatus.textContent = 'Use HTTPS or a local Sangam server to enter an OpenRouter API key.';
   }

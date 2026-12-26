@@ -54,9 +54,9 @@ export async function renderProfileSection(container, preserved = null) {
   container.innerHTML = `
     <h3 class="sp-section-title">Profile &amp; password</h3>
     <nav class="sp-jump-links" aria-label="In this section">
-      <button type="button" class="btn-secondary btn-sm" data-profile-jump="sp-change-password">Change password</button>
-      <button type="button" class="btn-secondary btn-sm" data-profile-jump="sp-sign-out">Sign out</button>
-      <button type="button" class="btn-secondary btn-sm" data-profile-jump="sp-delete-account">Delete account</button>
+      <button type="button" class="btn-secondary btn-sm" data-profile-jump="sp-change-password" aria-label="Go to Change password">Change password</button>
+      <button type="button" class="btn-secondary btn-sm" data-profile-jump="sp-sign-out" aria-label="Go to Sign out">Sign out</button>
+      <button type="button" class="btn-secondary btn-sm" data-profile-jump="sp-delete-account" aria-label="Go to Delete account">Delete account</button>
     </nav>
     <div class="sp-profile-head">
       <span class="sp-profile-avatar" data-avatar-preview aria-hidden="true">${previewInner}</span>
@@ -77,9 +77,9 @@ export async function renderProfileSection(container, preserved = null) {
     <h3 class="sp-subhead" id="sp-change-password" tabindex="-1">Change password</h3>
     <p class="settings-note">Changing your password signs out every other session, unpairs phones and revokes API tokens.</p>
     <div class="sp-profile-grid">
-    ${field('Current password', '<input type="password" data-pw-current autocomplete="current-password">')}
-    ${field('New password', '<input type="password" data-pw-new autocomplete="new-password" aria-describedby="sp-pw-note">')}
-    ${field('New password again', '<input type="password" data-pw-confirm autocomplete="new-password">')}
+    ${field('Current password *', '<input type="password" data-pw-current autocomplete="current-password" aria-required="true">')}
+    ${field('New password *', '<input type="password" data-pw-new autocomplete="new-password" aria-describedby="sp-pw-note" aria-required="true">')}
+    ${field('New password again *', '<input type="password" data-pw-confirm autocomplete="new-password" aria-required="true">')}
     </div>
     <p class="settings-note" id="sp-pw-note">Type the new password twice so a typing mistake cannot lock you out.</p>
     <div class="sp-form-actions"><button type="button" class="btn-secondary" data-pw-save>Change password</button></div>
@@ -94,8 +94,8 @@ export async function renderProfileSection(container, preserved = null) {
     out everywhere. Backups or exports you made yourself are not deleted.
     Consider exporting your data first (Settings › Make Sangam yours).</p>
     <div class="sp-profile-grid">
-    ${field('Your password', '<input type="password" data-delete-account-password autocomplete="current-password">')}
-    ${field(`Type your username (${profile.username || ''}) to confirm`, '<input data-delete-account-confirm autocomplete="off" autocapitalize="none" spellcheck="false">')}
+    ${field('Your password *', '<input type="password" data-delete-account-password autocomplete="current-password" aria-required="true">')}
+    ${field(`Type your username (${profile.username || ''}) to confirm *`, '<input data-delete-account-confirm autocomplete="off" autocapitalize="none" spellcheck="false" aria-required="true">')}
     </div>
     <p class="settings-note" data-delete-account-status role="status"></p>
     <div class="sp-form-actions"><button type="button" class="btn-danger" data-delete-account disabled>Delete my account permanently</button></div>
@@ -253,11 +253,25 @@ export async function renderProfileSection(container, preserved = null) {
   const deleteConfirm = container.querySelector('[data-delete-account-confirm]');
   const deleteStatus = container.querySelector('[data-delete-account-status]');
   const syncDeleteBtn = () => {
-    deleteBtn.disabled = !(deletePw.value
-      && deleteConfirm.value.trim() === (profile.username || ''));
+    // A disabled danger button must say why it is disabled, in
+    // plain words, instead of leaving the person guessing.
+    const username = profile.username || '';
+    const ready = Boolean(username && deletePw.value
+      && deleteConfirm.value.trim() === username);
+    deleteBtn.disabled = !ready;
+    deleteStatus.textContent = ready
+      ? 'Ready. Pressing the button asks one last time before anything is deleted.'
+      : !deletePw.value && !deleteConfirm.value
+        ? 'Enter your password and type your username to enable the delete button.'
+        : !deletePw.value
+          ? 'Enter your password to enable the delete button.'
+          : deleteConfirm.value.trim() !== username
+            ? 'The username does not match yet. Type it exactly as shown above.'
+            : '';
   };
   deletePw.addEventListener('input', syncDeleteBtn);
   deleteConfirm.addEventListener('input', syncDeleteBtn);
+  syncDeleteBtn();
   deleteBtn.addEventListener('click', async () => {
     if (deleteBtn.disabled) return;
     const approved = await showConfirmDialog({
@@ -310,10 +324,11 @@ export async function renderProfileSection(container, preserved = null) {
       } catch { /* reload still lands signed out */ }
       window.location.reload();
     } catch (err) {
+      syncDeleteBtn();
       deleteStatus.textContent = `Account not deleted: ${err.message}`;
       showToast({ type: 'error', title: 'Account not deleted', message: err.message });
-      syncDeleteBtn();
-      markInvalid(deletePw);
+      if (err.status === 401) markInvalid(deletePw);
+      else if (err.status === 422) markInvalid(deleteConfirm);
     }
   });
   // Live avatar preview: what you type is what your messages show.

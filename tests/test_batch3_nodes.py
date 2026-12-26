@@ -96,9 +96,17 @@ async def test_extract_json_path_and_code_node():
 
 @pytest.mark.asyncio
 async def test_llm_node_without_db_errors_cleanly():
-    outputs, results, error = await execute_definition(_def([
+    # Lane C: a model step is a spend effect; the owner ack for
+    # exactly those steps is what lets it reach the no-db error.
+    from backend.effect_kernel import workflow_effect_binding
+    from backend.workflows import _expanded
+
+    definition = _def([
         {"id": "m", "type": "llm", "config": {"prompt": "hi"}},
-    ]), {})
+    ])
+    ack = workflow_effect_binding(_expanded(definition)).binding_hash
+    outputs, results, error = await execute_definition(
+        definition, {}, effect_ack_hash=ack)
     assert results["m"]["status"] == "failed"
     assert "signed in" in results["m"]["error"]
 

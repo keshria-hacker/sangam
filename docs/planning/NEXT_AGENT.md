@@ -50,15 +50,16 @@ decisions/approvals (plain, one-tap), never technical choices.
 - `development` — **owner-facing branch** (only name in
   owner docs). Owner pushed it himself 2026-12-26
   (`769446cbb`, 4,277 commits); Copilot `1c8d91587` (PR #25)
-  reconciled locally; local `development` 4,324 commits,
-  synced tree-equal to the PPT re-verification merge seam
-  (previous tip `afcc80094`). He is not merging PR #25.
+  reconciled locally; local `development` 4,338 commits,
+  synced tree-equal to the fix-everything A–F merge seam
+  (previous tip `6e058b833`). He is not merging PR #25.
 - `development-one` — **internal working branch**; all new
-  work starts and lands here. 4,323 commits at the PPT
-  merge seam, incl. 2026-12-26 defect lanes A/B/C, refine
-  lanes A–H, splash startup and PPT lanes A/B/C (owner
-  re-verified slide by slide; still-present list in
-  CURRENT_STATE Branches). After
+  work starts and lands here. 4,337 commits at the
+  fix-everything A–F merge seam, incl. 2026-12-26 defect
+  lanes A/B/C, refine lanes A–H, splash startup, PPT
+  lanes A/B/C and fix-everything lanes A–F (chat/welcome,
+  shell, automation safety, create, desktop splash,
+  UX/accessibility; detail in CURRENT_STATE Branches). After
   every `development-one` merge, append one commit via
   `git commit-tree <new development-one tree> -p <previous development> -p <new development-one>`,
   verify tree equality, fast-forward the ref. Never rewrite,
@@ -98,19 +99,32 @@ retest is the real proof.
 
 ## Exact next step
 
+0a. Fix-everything lanes A–F merged 2026-12-26 (local only,
+   from `development` `6e058b833`); lane E
+   `lane/desktop-splash`: second click
+   focuses a running Sangam before any second splash, focus ack
+   only on proven foreground, watchdog judges Try again,
+   bootstrap exceptions and show failures stay on the splash
+   with Try again/Close, honest page-ack words. Detail in
+   CURRENT_STATE Exact next step 0a. Windows GUI/foreground
+   still owner-laptop proof only.
 0. Desktop splash startup lane `splash-startup` (2026-12-26,
    local only): small splash first, main window hidden until
    backend + frontend + page ack prove ready, Try again/Close on
    failure/timeout, second click focuses the existing window.
    Detail in CURRENT_STATE Exact next step 0. Windows splash
    paint still owner-laptop proof only.
-1. Defect/refine/splash/PPT lanes merged 2026-12-26
-   (4,323 working-branch commits; PPT still-present list
-   in CURRENT_STATE). Local only, not pushed;
-   `development` synced tree-equal (4,324). Proof: isolated
-   affected 125 passed, browser release 561 PASS EXIT 0,
-   PoC no new HIGH, secret 0, first-load 454,375/455,000.
-   Windows + owner retest still owed.
+1. Defect/refine/splash/PPT/fix-everything A–F lanes merged
+   2026-12-26 (4,337 working-branch commits; detail in
+   CURRENT_STATE Branches). Local only, not pushed;
+   `development` synced tree-equal (4,338). Proof: lane +
+   affected isolated 171 passed, workflow seam 118,
+   execute-definition files 247, desktop splash 47,
+   browser release EXIT 0, 561 PASS, no SKIP, PoC whole-tree PASS 2,657 files no new HIGH (224 known baseline),
+   secret 0/2,907, first-load 454,782/455,000 (218 B
+   headroom, budget unchanged; merged lanes first
+   measured 455,087 and were trimmed back). Windows +
+   owner retest still owed.
 2. Gate R6 on `d25def2c1` closed **NOT PASSED**
    (2026-12-25, `packet0/PREOWNER_GATE_R6_CLOSEOUT.md`):
    LOCAL PASS §1/§2 (secret 0/2,877), §4–§6 frozen PASS
@@ -152,8 +166,8 @@ identity, no redesign, no AI slop.
   ```
 
 - Frozen first-open + main journeys before any ZIP/ready
-  claim. First-load budget 455,000 B gz (454,375 after
-  PPT merge seam, 625 B headroom).
+  claim. First-load budget 455,000 B gz (454,782 after
+  the fix-everything A–F seam, 218 B headroom).
 - Preserve existing work: no destructive resets, force
   pushes, or rebases. Never stage `.venv-linux/`, `.env`,
   databases, or `SangamData/`.

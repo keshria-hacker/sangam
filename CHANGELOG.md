@@ -1,5 +1,174 @@
 # Sangam changelog
 
+- Fix-everything lanes A–F merged (2026-12-26, local only;
+  no push, no merge to main, no ZIP): lanes A
+  `lane/chat-welcome` `283d318ba`, B `lane/shell`
+  `1c12dcb65`, C `lane/automation-safety` `6c6dd40c1`, D
+  `lane/create` `8a2cb746b`, E `lane/desktop-splash`
+  `7783775b9` and F `lane/ux-accessibility` `ae3b4ed17`,
+  each one commit off `development` `6e058b833`, merged
+  serially `--no-ff` into the working branch (entries
+  below). Seam: CHANGELOG conflicts kept every lane entry;
+  exact first-load pins re-measured once at the end —
+  merged lanes measured 455,087 B gz, over the unchanged
+  455,000 budget, so lane comments in first-load files
+  were trimmed back (no behaviour change) and pins
+  re-pinned to measured 454,782 / 455,000 B gz (218 B
+  headroom, budget unchanged). Lane C's ack contract:
+  tests arming/running llm/agent/skill workflows now use
+  the owner's exact-effect ack path (safety not weakened;
+  one lane-C test edit expecting refusal for a no-effect
+  workflow corrected). Browser e2e lazy-mount check now
+  expects lane B's visible loading label, not a blank
+  body. Stale README phrase pin in
+  `test_p51b116_d_desktop` (red on the base) updated to
+  current README wording. PoC gate whole-tree found one
+  new HIGH (`desktop/shell.py` InstanceLock path) — fixed
+  by resolve+containment inside the state folder, a
+  symlinked lock escaping it is refused, baseline not
+  grown. Proof: lane + affected tests isolated 171
+  passed; workflow/effect/undo seam 118 passed;
+  remaining execute-definition files 247 passed; desktop
+  splash subset 47 passed; browser release exact CI
+  command EXIT 0, 561 PASS, no SKIP (local Python 3.12; CI 3.11); PoC gate whole-tree PASS, 2,657 files, no new validated HIGH (224 known baseline, baseline not grown);
+  secret-shaped 0 in 2,907 scanned files; first-load
+  454,782 / 455,000 B gz. `development` synced tree-equal
+  (previous tip `6e058b833`). Windows
+  GUI/installer/Search/taskbar/mic and owner laptop/phone
+  retest remain the real proof — not claimed, not
+  gate-passed, not perfect.
+- Lane A welcome/login + chat fixes (2026-12-26, local lane
+  `lane/chat-welcome` off `development` `6e058b833`; no push,
+  no merge to main): deep Chromium audit (desktop + 390px)
+  of welcome, login/create, forgot/reset, streaming,
+  Thinking, suggestions, Continue paths, composer, draft,
+  queue, error recovery. Fixed two reproduced defects:
+  (1) Hindi welcome led to a half-English sign-in and a fully
+  English forgot/reset flow — auth screens now use catalogue
+  keys (12 new keys translated in all 12 full packs, pack
+  meta regenerated); (2) the finished reply blinked faint
+  because `.msg:last-child` replayed fadeUp on every reply
+  rebuild — only a new live message (`.msg-enter`) animates
+  once. First-load re-pinned to measured 454,736 / 455,000
+  B gz (264 B headroom, budget unchanged). Residuals: auth
+  error messages and the TOTP label still English; Windows
+  and owner laptop/phone proof still owed. Not perfect.
+- Fix-everything lane B — shell (2026-12-26, local lane
+  `lane/shell` off `development` `6e058b833`; no push, no
+  merge): real-Chromium audit desktop 1280px + phone 390px of
+  tabs/top bar, popup/toast, model/provider selection and
+  Settings clarity. Model picker, provider keys, delete-account
+  and colour-vision search, colour-vision effect/persistence,
+  tab keyboard/context menu and popup Escape/focus were already
+  correct. Fixed, each reproduced first: (1) toast dedup refresh
+  dismissed under the hovering pointer (timer ignored the pause
+  the CSS countdown honoured); (2) closing a toast and showing
+  the same message during its exit animation lost the new toast;
+  (3) a throwing toast Undo action was an unhandled error with
+  no word to the user — now "Undo did not work. Try again.";
+  (4) tab first open was a blank page while the renderer
+  lazy-imported (loading label removed before the await, and
+  clipped by a negative margin) — label now stays, with space,
+  until the render settles; (5) Settings search landing parked
+  the field at the list edge — Delete account landed on blank
+  boxes, Colour vision at the bottom edge — now centred;
+  (6) mandatory change-password/delete-account fields had no
+  asterisk (provider keys already did) — now " *" +
+  aria-required; profile jump links no longer duplicate the
+  action button names; (7) phone tight active tab read "Se…"
+  at 88px — 124px, title readable. First-load 454,682 /
+  455,000 B gz (318 B headroom, budget unchanged; exact pins
+  re-pinned). Residuals: phone composer model name still
+  truncates ("Mock (s…", owner-okay layout protected); Windows
+  GUI/installer/mic and owner retest still owed.
+- Fix-everything lane C automation/scheduler/approval safety
+  (2026-12-26, local lane `lane/automation-safety` off
+  `development` `6e058b833`; no push, no merge): customer
+  Chromium audit desktop+phone found scheduled workflows with
+  web-search/agent-team steps arming with no confirmation (the
+  effect preview said "no send steps"), and dynamic tool names
+  in camelCase/dotted spelling (`sendEmail`, `gmail.send`,
+  `deleteUser`, `payNow`) slipping past the never-Always floor
+  so the automatic policy allowed them unasked. Fixed:
+  tool-name tokens judged across spellings (read/draft names
+  stay off the floor), `git -C repo push` and shell HTTP writes
+  on the floor, web-egress (search,
+  header-carrying GET) and spend/opaque (model/agent/skill/
+  image/voice) workflow steps are acknowledged effects before
+  arming/running (pinned steps excluded), undo restore checks
+  send steps through subgraphs and clears the old ack when
+  quarantining. Verified: automations born off, scheduler-off
+  shown honestly, email-send ack refused, delete undo id
+  issued — desktop+phone, no page errors, no overflow.
+- Fix-everything lane D, documents/code/design/media basics
+  (2026-12-26, local lane `lane/create` off `development`
+  `6e058b833`; no push, no merge to main): real-Chromium audit
+  (desktop 1440×900 + 390×844, mock model) of create/open/edit/
+  save/export for documents, spreadsheet, slides, diagram, code
+  file, HTML page and bar chart, plus Image/Design/Poster/
+  Media/Data subviews, code-block Copy/More, Analyze mode and
+  saved-outputs preview. Fixed: blank/invalid bar chart now
+  explains its JSON shape instead of "Chart data is
+  unavailable."; code/chart/diagram/react/figure/poster/design
+  Export gains "Source file" with the right extension (a Python
+  code file downloads as `.py`, label follows the language
+  picker); diagram lines that cannot be read are named as not
+  drawn instead of vanishing; Data "Normalise numbers" label
+  corrected ($1,000 → 1000, not 1200); editor hints no longer
+  claim the preview is "on the right" at phone width; disabled
+  Image Generate says why in its title; slides Present counter
+  is readable on the dark backdrop; Design preview note has
+  card padding. Verified clean: document save/export
+  (md/txt/pdf/docx) with unsaved guard, spreadsheet formulas
+  and error values, slides add/save/PowerPoint/present, poster
+  save/PNG, media honest no-engine failures, data statistics,
+  exact code Copy, mobile no-overflow. First-load re-pinned
+  454,421 / 455,000 B gz (579 B headroom, budget unchanged).
+- Desktop splash/startup hardening, fix-everything lane E
+  (2026-12-26, local lane `lane/desktop-splash` from
+  `development` `6e058b833`; no push, no merge, no ZIP):
+  second click on a running Sangam brings it to the front
+  before any second splash or window-package import (only on a
+  quickly proven running backend; anything unproven falls
+  through to the splash-first launch undelayed, and conflicting
+  options are still explained on the splash), with foreground
+  rights handed to the running shell and the focus ack sent
+  only when the window really reached the front. The start
+  watchdog now pauses while a failure waits on the splash and
+  judges the Try again attempt again; its page stage can no
+  longer fire before the page-ack wait it guards. Unexpected
+  bootstrap failures and main-window show failures stay on the
+  splash as plain Try again / Close instead of a frozen splash
+  or a hidden process; a guarded retry reuses a live owned
+  backend. The splash page watchdog offers Close only (its
+  Try again did nothing), retry is accepted only for a shown
+  failure, and page-ack failure words name the real leg.
+  Windows GUI/WebView2/foreground proof remains the owner's
+  laptop only.
+- Lane F usability/accessibility sweep (2026-12-26, local lane
+  `lane/ux-accessibility` off `development` `6e058b833`; no push,
+  no merge to main): main surfaces + welcome measured in real
+  Chromium at 1280 and 390 touch (44px targets, contrast, focus
+  walk, empty/error states). Fixed: Knowledge empty-graph line
+  clipped both sides at 390px (now two lines); colour-vision
+  light palettes below WCAG AA as text on soft tints (danger
+  4.16:1 measured) — shades re-chosen to pass AA on ground and
+  soft tint and stay apart under simulated deficiency;
+  spreadsheet conditional icons hard-coded red/green, now theme
+  meaning tokens so colour-vision reaches them; delete-account
+  disabled button now says why in plain words, a username
+  mismatch is named, an empty username can never enable it, and
+  only the refused field is marked invalid; Learn gains visible
+  empty-state guidance instead of placeholder-only. First load
+  unchanged 454,375 / 455,000 B gz (all changed files lazy).
+  Proof: new `tests/test_lane_ux_accessibility.py` 5 passed
+  isolated, colour-vision palette/first-load pins 3 passed,
+  responsive checker PASS chat/knowledge/settings/learn,
+  Chromium re-measure clean. Residual: responsive checker's
+  bare-host home sr-only file input flags 1x28 (label is the
+  tap/focus target in the real app); Windows/phone/screen-reader
+  proof still owed. Not perfect, not gate-passed.
+
 - PPT re-verification lanes merged (2026-12-26, local only;
   no push, no merge to main): owner re-verified his PPT
   slide by slide and was right — many defects were still
@@ -85,6 +254,7 @@
   top of Settings General > Profile & password, and Colour vision
   (colour-blind) moved into Appearance > Mode under Accent.
   First-load 454,980 B gz (budget 455,000).
+
 
 - Desktop splash startup (2026-12-26, local lane
   `splash-startup` from `development-one` `3d0f4f24d`; no push,

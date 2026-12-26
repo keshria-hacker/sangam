@@ -31,6 +31,16 @@ from backend.main import create_app  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 
+def _ack(definition):
+    """Owner ack bound to the definition's exact effects (lane C:
+    a skill step is a spend/opaque effect, so running it without
+    the ack is refused before any node runs)."""
+    from backend.effect_kernel import workflow_effect_binding
+    from backend.workflows import _expanded
+
+    return workflow_effect_binding(_expanded(definition)).binding_hash
+
+
 # ------------------------------------------------------------------ API harness
 def _api_client(tmp_path, monkeypatch):
     os.environ["CHROMA_DB_PATH"] = str(tmp_path / "chroma")
@@ -381,7 +391,8 @@ def test_workflow_skill_node_typed_flow(monkeypatch):
         ],
         "edges": [{"from": "a", "to": "b"}],
     }
-    outputs, results, error = asyncio.run(execute_definition(definition, {"start": "21"}))
+    outputs, results, error = asyncio.run(execute_definition(
+        definition, {"start": "21"}, effect_ack_hash=_ack(definition)))
     assert error is None, results
     assert outputs == {"a": 42, "b": 84}
     assert isinstance(outputs["a"], int) and isinstance(outputs["b"], int)
@@ -424,7 +435,8 @@ def test_workflow_skill_node_output_type_mismatch_fails_node(monkeypatch):
         ],
         "edges": [{"from": "a", "to": "b"}],
     }
-    outputs, results, error = asyncio.run(execute_definition(definition, {}))
+    outputs, results, error = asyncio.run(execute_definition(
+        definition, {}, effect_ack_hash=_ack(definition)))
     # Plain words for the person, exact: "whole number", not the
     # internal "not an integer" jargon this test used to grep for.
     assert error == ("Step 'a' was meant to give a whole number, "
@@ -452,8 +464,9 @@ def test_workflow_skill_node_param_type_mismatch_fails_node(monkeypatch):
         ],
         "edges": [],
     }
-    outputs, results, error = asyncio.run(
-        execute_definition(definition, {"start": "not-a-number"}))
+    outputs, results, error = asyncio.run(execute_definition(
+        definition, {"start": "not-a-number"},
+        effect_ack_hash=_ack(definition)))
     assert error is not None and "Parameter validation failed" in error
     assert results["a"]["status"] == "failed"
 

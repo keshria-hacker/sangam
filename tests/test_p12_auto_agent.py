@@ -126,8 +126,16 @@ def test_cancel_interrupts_slow_step_and_marks_possible_side_effects():
     wfmod._run_node = slow_agent
     try:
         started = time.monotonic()
+        # Lane C: an agent step is a spend/opaque effect, so running
+        # it needs the owner's ack bound to exactly those effects.
+        from backend.effect_kernel import workflow_effect_binding
+        from backend.workflows import _expanded
+
+        ack = workflow_effect_binding(
+            _expanded(definition)).binding_hash
         outputs, results, error = _run(execute_definition(
-            definition, {}, stop_probe=_probe_after(0.2, "cancel")))
+            definition, {}, stop_probe=_probe_after(0.2, "cancel"),
+            effect_ack_hash=ack))
     finally:
         wfmod._run_node = real
     assert time.monotonic() - started < 5

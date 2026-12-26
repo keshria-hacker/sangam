@@ -84,6 +84,9 @@ export function renderLearnTab(bodyEl) {
           <i class="fa-solid fa-file-import" aria-hidden="true"></i> Import skill
         </button>
       </div>
+      <p class="settings-hint">Type what you want to learn — for example
+        “photosynthesis” or “how loans work” — then press Start lesson.
+        Outline plans the lesson first; type @ to learn from your own files.</p>
       <div class="learn-mention-list hidden" id="learnMentionList" role="listbox" aria-label="Knowledge scopes"></div>
       <p class="learn-scope-chip hidden" id="learnScopeChip"></p>
       <p class="settings-hint" data-study-status role="status"></p>

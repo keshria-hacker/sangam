@@ -261,6 +261,10 @@
 .sp-save-row p:empty{visibility:hidden;}
 .sp-danger{color:var(--danger);margin-left:var(--space-8);}
 .sp-list{display:flex; flex-direction:column; gap:var(--space-2); overflow-y:auto; padding-bottom:var(--space-12);}
+/* Tab first-load label: .settings-hint's negative top margin pulled
+   "Loading Settings…" up under the tab strip, so a slow first open
+   looked like a blank page (measured desktop). Give it real space. */
+.tool-tab-body>.settings-hint[role="status"]{margin:var(--space-8) var(--space-12);}
 .sp-setting-row{display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:var(--space-6) var(--space-12); padding:var(--space-8) var(--space-2); border-bottom:1px solid var(--border-soft);}
 .sp-setting-info{flex:1; min-width:0;}
 .sp-setting-label{font-size:var(--text-body); line-height:var(--space-10); font-weight:600; color:var(--text-primary); display:flex; align-items:center; gap:var(--space-4);}
@@ -621,7 +625,7 @@
 .slide-notes{background:var(--bg-elevated); color:var(--text-primary); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4); font:inherit; resize:vertical;}
 .slide-present{position:fixed; inset:0; z-index:var(--z-menu-high); background:rgba(0,0,0,.94); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:var(--space-5); padding:var(--space-6);}
 .slide-present-stage{position:relative; width:min(96vw,calc(88vh*16/9)); aspect-ratio:16/9; overflow:hidden; border-radius:var(--radius-10); container-type:inline-size;}
-.slide-present-bar{display:flex; align-items:center; gap:var(--space-5); color:var(--text-primary);}
+.slide-present-bar{display:flex; align-items:center; gap:var(--space-5); color:#f5efe4;}
 @media (max-width: 900px){
   .slide-workspace{grid-template-columns:minmax(0,1fr);}
   .slide-list{flex-direction:row; max-height:none; overflow-x:auto;}

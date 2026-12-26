@@ -84,15 +84,35 @@ _ARMING_TOOLS = frozenset({"set_automation_enabled",
 
 # Dynamic (MCP/connector/OpenAPI) tool names: judge the effect the
 # name declares. A name that says delete/publish/send/pay is on
-# the floor even though no matrix row exists for it.
-_DYNAMIC_FLOOR = (
-    (DELETE, re.compile(r"(^|_)delete(_|$)|(^|_)remove(_|$)|"
-                        r"(^|_)destroy(_|$)|(^|_)purge(_|$)")),
-    (PUBLISH, re.compile(r"(^|_)publish(_|$)|(^|_)post_public")),
-    (SEND, re.compile(r"(^|_)send(_|$)|(^|_)email(_|$)|"
-                      r"(^|_)notify(_|$)|(^|_)message(_|$)")),
-    (SPEND, re.compile(r"(^|_)(pay|charge|purchase|spend|buy)(_|$)")),
+# the floor even though no matrix row exists for it. Names arrive
+# in every spelling a server chooses — snake_case, camelCase,
+# dotted (``gmail.send``), hyphenated, slashed — so the name is
+# split into word tokens first; the old underscore-only patterns
+# let ``sendEmail`` / ``deleteUser`` / ``payNow`` slip past the
+# floor and run unasked under the automatic policy (lane C audit).
+_DYNAMIC_FLOOR_TOKENS = (
+    (DELETE, frozenset({"delete", "remove", "destroy", "purge",
+                        "erase", "wipe", "truncate"})),
+    (PUBLISH, frozenset({"publish", "share", "grant", "revoke"})),
+    (SEND, frozenset({"send", "email", "mail", "notify", "message",
+                      "sms", "tweet", "webhook"})),
+    (SPEND, frozenset({"pay", "charge", "purchase", "spend", "buy",
+                       "transfer", "refund", "withdraw", "checkout"})),
 )
+# Read/draft verbs that cancel a floor token in the same name:
+# ``email_list_messages`` reads mail, it does not send it. Only
+# the send tokens are cancelled this way — ``list_deleted`` still
+# says delete, and a name that both reads and sends asks.
+_READ_TOKENS = frozenset({"list", "read", "get", "search", "fetch",
+                          "draft", "view", "show", "count"})
+
+
+def _name_tokens(tool_name: str) -> list[str]:
+    """Word tokens of a tool name across naming conventions."""
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", tool_name)
+    spaced = re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", " ", spaced)
+    return [t for t in re.split(r"[^A-Za-z0-9]+", spaced.lower())
+            if t]
 
 # Shell commands whose effect is a delete/publish even though the
 # tool name (run_bash) is generic. The destructive-target blacklist
@@ -106,7 +126,17 @@ _BASH_DELETE = re.compile(
     r"|\bfind\b[^;&|]*\s-delete\b"
     r"|\bfind\b[^;&|]*-exec(?:dir)?\s+(?:\S*/)?(?:rm|rmdir|unlink)\b",
     re.IGNORECASE)
-_BASH_PUBLISH = re.compile(r"\bgit\s+push\b")
+# ``git -C repo push`` publishes exactly like ``git push``.
+_BASH_PUBLISH = re.compile(
+    r"\bgit\b(?:\s+(?:-C\s+\S+|--git-dir(?:=|\s+)\S+|"
+    r"--work-tree(?:=|\s+)\S+|-c\s+\S+))*\s+push\b")
+# A shell HTTP write is a send: data leaves the machine.
+_BASH_SEND = re.compile(
+    r"\b(?:curl|wget)\b[^;&|]*(?:-X\s*(?:POST|PUT|PATCH|DELETE)|"
+    r"--request\s+(?:POST|PUT|PATCH|DELETE)|--data(?:-binary|-raw|"
+    r"-urlencode)?\b|\s-d\s|\s-F\s|--form\b|\s-T\s|"
+    r"--upload-file\b|--post-data\b|--post-file\b)",
+    re.IGNORECASE)
 
 
 def classify_tool_effect(tool_name: Any,
@@ -140,10 +170,20 @@ def classify_tool_effect(tool_name: Any,
                 return DELETE
             if _BASH_PUBLISH.search(command):
                 return PUBLISH
+            if _BASH_SEND.search(command):
+                return SEND
         return None
-    lowered = tool_name.lower()
-    for kind, pattern in _DYNAMIC_FLOOR:
-        if pattern.search(lowered):
+    tokens = _name_tokens(tool_name)
+    token_set = set(tokens)
+    # ``post`` publishes only as a leading verb (post_to_twitter,
+    # postMessage); a trailing noun (blog_post) is just a thing.
+    if tokens and tokens[0] == "post":
+        return PUBLISH
+    for kind, verbs in _DYNAMIC_FLOOR_TOKENS:
+        if token_set & verbs:
+            if kind == SEND and token_set & _READ_TOKENS and \
+                    not (token_set & {"send", "notify", "tweet"}):
+                continue
             return kind
     return None
 
@@ -294,6 +334,17 @@ def workflow_send_effects(definition: Any) -> list[dict]:
     HTTP, and sub-workflow steps (whose effects are not visible in
     this definition) are send effects. Draft email and inbox notify
     are not. Junk definitions fail closed: one opaque effect.
+
+    Lane C audit: web-egress steps (web search, an HTTP GET carrying
+    custom headers — the query/headers leave the machine and can
+    carry run-input text; a plain page fetch to an owner-written
+    address stays a read) and
+    spend/opaque steps (model, agent team, skill, image, voice)
+    were missing, so a scheduled workflow could search the web or
+    run an agent team by itself with the preview honestly saying
+    "no send steps" and no acknowledgement ever asked. They are
+    effects the owner confirms once, exactly, before arming.
+    A pinned step never executes, so it is not an effect.
     """
     if not isinstance(definition, dict) or \
             not isinstance(definition.get("nodes"), list):
@@ -309,6 +360,8 @@ def workflow_send_effects(definition: Any) -> list[dict]:
         config = node.get("config") if isinstance(
             node.get("config"), dict) else {}
         node_id = str(node.get("id") or ntype or "<step>")
+        if "pinned_output" in node:
+            continue  # pinned: returns the saved output, never runs
         if ntype == "email" and config.get("mode") == "send":
             dest = str(config.get('to', '?'))
             effects.append({
@@ -328,7 +381,9 @@ def workflow_send_effects(definition: Any) -> list[dict]:
         elif ntype == "http_request" and (
                 str(config.get("method", "GET")).upper() != "GET"
                 or config.get("integration_id")
-                or config.get("secret_ref")):
+                or config.get("secret_ref")
+                or (isinstance(config.get("headers"), dict)
+                    and bool(config["headers"]))):
             dest = str(config.get('url', '?'))
             effects.append({
                 "node": node_id, "kind": SEND,
@@ -341,6 +396,29 @@ def workflow_send_effects(definition: Any) -> list[dict]:
                 "node": node_id, "kind": SEND,
                 "detail": "run another workflow (its steps are "
                           "not visible here)"})
+        elif ntype == "tool" and config.get("tool") == "web_search":
+            query = str((config.get("args") or {}).get("query", "?")) \
+                if isinstance(config.get("args"), dict) else "?"
+            effects.append({
+                "node": node_id, "kind": SEND,
+                "detail": f"search the web for: {query[:120]}" + (
+                    " (filled in from run input at run time)"
+                    if "{{" in query else "")})
+        elif ntype in ("llm", "agent", "skill", "image_generate",
+                       "voice_speak"):
+            what = {
+                "llm": "call the model (can spend model budget)",
+                "agent": "run an agent team (its tools are not "
+                         "visible here; can spend model budget)",
+                "skill": "run a skill (its steps are not visible "
+                         "here; can spend model budget)",
+                "image_generate": "generate an image (can spend "
+                                  "model budget)",
+                "voice_speak": "speak aloud with a voice model "
+                               "(can spend model budget)",
+            }[ntype]
+            effects.append({"node": node_id, "kind": SPEND,
+                            "detail": what})
     return effects
 
 
@@ -375,7 +453,11 @@ def workflow_effect_binding(definition: Any) -> EffectSummary:
             f"step {e['node']}: {e['detail']}" for e in effects)
     else:
         summary = "no send steps"
-    return EffectSummary(kind=SEND if effects else None,
+    kind = None
+    if effects:
+        kind = SPEND if all(e["kind"] == SPEND for e in effects) \
+            else SEND
+    return EffectSummary(kind=kind,
                          tool="workflow", summary=summary[:600],
                          binding_hash=binding)
 

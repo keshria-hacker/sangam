@@ -61,7 +61,7 @@ def _eager_files() -> list[Path]:
 def test_first_load_pin_unchanged():
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in _eager_files())
-    assert source_gz == 454_375, source_gz  # PPT merge-seam re-pin: measured merged lanes A+B+C, budget 455,000, headroom 625 B
+    assert source_gz == 454_782, source_gz  # fix-everything A-F seam re-pin (budget 455,000, headroom 218 B)
     assert source_gz <= 455_000             # budget unchanged
 
 
