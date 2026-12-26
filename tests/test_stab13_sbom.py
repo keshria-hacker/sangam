@@ -72,7 +72,11 @@ def test_generate_records_range_pin_and_no_gpl():
     assert {"uvicorn", "sqlalchemy", "chromadb"} <= names
     chroma = next(d for d in generated["direct_dependencies"] if d["name"] == "chromadb")
     assert chroma["pinned_version"] == ">=1.5.0,<2.0.0"
-    assert chroma["installed_version"] == "1.5.9"
+    # Range pin: any installed version inside >=1.5.0,<2.0.0 is correct.
+    # Pinning the exact resolved version (was 1.5.9) fails every fresh
+    # environment that resolves a newer 1.x, e.g. CI.
+    _parts = tuple(int(p) for p in chroma["installed_version"].split(".")[:2])
+    assert (1, 5) <= _parts < (2, 0), chroma["installed_version"]
     assert "Range-pinned" in chroma["note"]
     rendered = sbom.render_md(generated)
     assert "Pinned direct dependencies: 31" in rendered
