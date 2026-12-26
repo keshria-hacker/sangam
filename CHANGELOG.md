@@ -16,6 +16,34 @@
   B gz (264 B headroom, budget unchanged). Residuals: auth
   error messages and the TOTP label still English; Windows
   and owner laptop/phone proof still owed. Not perfect.
+- Fix-everything lane B — shell (2026-12-26, local lane
+  `lane/shell` off `development` `6e058b833`; no push, no
+  merge): real-Chromium audit desktop 1280px + phone 390px of
+  tabs/top bar, popup/toast, model/provider selection and
+  Settings clarity. Model picker, provider keys, delete-account
+  and colour-vision search, colour-vision effect/persistence,
+  tab keyboard/context menu and popup Escape/focus were already
+  correct. Fixed, each reproduced first: (1) toast dedup refresh
+  dismissed under the hovering pointer (timer ignored the pause
+  the CSS countdown honoured); (2) closing a toast and showing
+  the same message during its exit animation lost the new toast;
+  (3) a throwing toast Undo action was an unhandled error with
+  no word to the user — now "Undo did not work. Try again.";
+  (4) tab first open was a blank page while the renderer
+  lazy-imported (loading label removed before the await, and
+  clipped by a negative margin) — label now stays, with space,
+  until the render settles; (5) Settings search landing parked
+  the field at the list edge — Delete account landed on blank
+  boxes, Colour vision at the bottom edge — now centred;
+  (6) mandatory change-password/delete-account fields had no
+  asterisk (provider keys already did) — now " *" +
+  aria-required; profile jump links no longer duplicate the
+  action button names; (7) phone tight active tab read "Se…"
+  at 88px — 124px, title readable. First-load 454,682 /
+  455,000 B gz (318 B headroom, budget unchanged; exact pins
+  re-pinned). Residuals: phone composer model name still
+  truncates ("Mock (s…", owner-okay layout protected); Windows
+  GUI/installer/mic and owner retest still owed.
 
 - PPT re-verification lanes merged (2026-12-26, local only;
   no push, no merge to main): owner re-verified his PPT

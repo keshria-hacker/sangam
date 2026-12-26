@@ -86,12 +86,19 @@ export function showToast({ type = 'info', title = '', message = '', duration, a
   }
 
   const remove = () => {
+    // Leave the dedup map at once: the same message shown again
+    // during the exit animation is a new toast (measured: it vanished).
+    if (toast._leaving) return;
+    toast._leaving = true;
+    clearTimeout(toast._dismissTimer);
+    if (VISIBLE_TOASTS.get(dedupKey) === toast) {
+      VISIBLE_TOASTS.delete(dedupKey);
+    }
     removeClass(toast, 'visible');
     addClass(toast, 'leaving');
     setTimeout(() => {
       const hadFocus = toast.contains(document.activeElement);
       toast.remove();
-      VISIBLE_TOASTS.delete(dedupKey);
       if (hadFocus && returnFocus?.isConnected
           && returnFocus !== document.body) {
         returnFocus.focus({ preventScroll: true });
@@ -107,7 +114,12 @@ export function showToast({ type = 'info', title = '', message = '', duration, a
     actionBtn.addEventListener('click', async () => {
       if (actionBtn.disabled) return;
       actionBtn.disabled = true;
-      try { await action.run(); } finally { remove(); }
+      try { await action.run(); } catch {
+        // A failed Undo must say so, not vanish as an unhandled error.
+        showToast({ type: 'error',
+          title: `${action.label.trim()} did not work`,
+          message: 'Try again.' });
+      } finally { remove(); }
     });
   }
   // Dismiss timer on the element so dedup resets can re-arm it;
@@ -148,11 +160,15 @@ function resetToastTimer(toast, duration) {
   }
   toast._remaining = duration;
   toast._startedAt = Date.now();
-  // Re-arm dismissal for the full duration. Reuse the same remove path:
-  // dispatch through the close button so animation + map cleanup run.
-  toast._dismissTimer = setTimeout(() => {
-    toast.querySelector('.toast-close')?.click();
-  }, duration);
+  clearTimeout(toast._dismissTimer);
+  // Pause wins over a dedup refresh (the CSS countdown is paused;
+  // measured: the timer dismissed it under the pointer). Resume
+  // re-arms from _remaining; otherwise re-arm via the close button.
+  if (!toast._paused) {
+    toast._dismissTimer = setTimeout(() => {
+      toast.querySelector('.toast-close')?.click();
+    }, duration);
+  }
 }
 
 

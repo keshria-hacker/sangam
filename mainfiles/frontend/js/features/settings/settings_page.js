@@ -1040,7 +1040,11 @@ export function renderSettingsPage(bodyEl) {
       const field = target.querySelector(selector);
       if (!field?.getClientRects().length || field.matches(':disabled, [aria-disabled="true"]')) return;
       field.focus({ preventScroll: true });
-      field.scrollIntoView({ block: 'nearest' });
+      // Centre the field: 'nearest' parked it at the list edge, so
+      // Delete account landed on blank boxes with its heading and
+      // labels scrolled away, and Colour vision at the bottom edge
+      // with its options below the fold (measured desktop + 390px).
+      field.scrollIntoView({ block: 'center' });
     });
   }
 
@@ -1076,7 +1080,7 @@ export function renderSettingsPage(bodyEl) {
     title.textContent = label;
     title.addEventListener('click', () => {
       const target = bodyEl.querySelector(selector);
-      target?.scrollIntoView({ block: 'nearest' });
+      target?.scrollIntoView({ block: 'center' });
       target?.focus({ preventScroll: true });
     });
     const desc = document.createElement('p');

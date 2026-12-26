@@ -1169,7 +1169,7 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
 :is(.td-tight,.td-compact) .tab>i{display:none}
 .td-tight .tab{min-width:40px}
 .td-tight .tab:not(.tab-active) .tab-close{display:none}
-.td-tight .tab-active{min-width:88px}
+.td-tight .tab-active{min-width:124px}
 .tab-active span{padding-right:18px}
 .tab .tab-close{
   display:flex; align-items:center; justify-content:center;
