@@ -99,7 +99,8 @@ async function openAppForm(bodyEl, workflow) {
       <h4>${escapeHtml(schema.title || workflow.name)}</h4>
       ${schema.description ? `<p class="settings-hint">${escapeHtml(schema.description)}</p>` : ''}
       <form data-wf-app-form class="field-stack">${fields || '<p class="settings-hint">This workflow takes no inputs.</p>'}
-        <button class="btn-primary" type="submit">Run app</button>
+        <button class="btn-primary" type="submit"${workflow.enabled ? '' : ' disabled title="Switch this workflow on first, then run it."'}>Run app</button>
+        ${workflow.enabled ? '' : '<p class="settings-hint">This workflow is switched off. Switch it on in the list above first — you will be shown any send steps to confirm.</p>'}
       </form>
       <p role="status" data-wf-app-status></p>`;
     let appRunPending = false;
@@ -680,16 +681,16 @@ async function loadWorkflows(bodyEl) {
     box.innerHTML = (items.length > shownItems.length
       ? `<p class="settings-hint">Showing the first ${shownItems.length} of ${items.length} workflows.</p>` : '')
       + shownItems.map((w) => `
-      <div class="kn-mem wf-list-row" data-id="${escapeHtml(w.id)}" role="group" aria-label="${escapeHtml(w.name)}">
-        <span class="kn-mem-content wf-row-title"><strong>${escapeHtml(w.name)}</strong> <span class="settings-hint">· starts ${escapeHtml(w.trigger)} · ${w.enabled ? (w.scheduler_enabled === false && w.trigger !== 'manual' ? 'on, but scheduled runs are off in this Sangam — it will not run by itself' : 'on') : 'off'}</span></span>
+      <div class="kn-mem wf-list-row" data-id="${escapeHtml(w.id)}" data-enabled="${w.enabled ? '1' : '0'}" role="group" aria-label="${escapeHtml(w.name)}">
+        <span class="kn-mem-content wf-row-title"><strong>${escapeHtml(w.name)}</strong> <span class="settings-hint">· starts ${escapeHtml(triggerLabel(w.trigger))} · ${w.enabled ? (w.scheduler_enabled === false && w.trigger !== 'manual' ? 'on, but scheduled runs are off in this Sangam — it will not run by itself' : 'on') : 'off'}</span></span>
         <label class="switch wf-toggle" title="${w.enabled ? 'Switch off' : 'Switch on'}">
           <input type="checkbox" class="wf-enabled-toggle"${w.enabled ? ' checked' : ''} aria-label="Workflow ${escapeHtml(w.name)} on">
           <span class="settings-hint">${w.enabled ? 'On' : 'Off'}</span>
         </label>
         <div class="wf-row-run">
           <input type="text" class="provider-key-input wf-run-input flex-1" placeholder='Input for this run, e.g. {"name": "Ada"}' aria-label="Input for running ${escapeHtml(w.name)}">
-          <button class="btn-secondary wf-run-btn" type="button" aria-label="Run ${escapeHtml(w.name)}">Run</button>
-          <button class="btn-secondary wf-bulk-btn" type="button" aria-label="Run many: ${escapeHtml(w.name)}" title="Run once for each item in a list in the input box (max 20)">Run many</button>
+          <button class="btn-secondary wf-run-btn" type="button" aria-label="Run ${escapeHtml(w.name)}"${w.enabled ? '' : ' disabled title="Switch it on first — you will be shown any send steps to confirm — then run it."'}>Run</button>
+          <button class="btn-secondary wf-bulk-btn" type="button" aria-label="Run many: ${escapeHtml(w.name)}" title="${w.enabled ? 'Run once for each item in a list in the input box (max 20)' : 'Switch it on first, then run it.'}"${w.enabled ? '' : ' disabled'}>Run many</button>
         </div>
         <div class="wf-row-actions">
           <button class="btn-secondary wf-canvas-btn" type="button" aria-label="Open canvas for ${escapeHtml(w.name)}">Open canvas</button>
@@ -919,6 +920,25 @@ function syncRunDrafts(state) {
   setWorkspaceDraftStatus(state.list, [...state.drafts.values()].some(({ value, submitted }) => value !== submitted));
 }
 
+// H4: rows said "starts manual" / "starts daily@09:00" /
+// "starts event:email" — say it the way the canvas picker does.
+function triggerLabel(trigger) {
+  const known = {
+    manual: 'when you run it', hourly: 'every hour',
+    'event:email': 'when new email arrives',
+    'event:calendar': "when today's calendar changes",
+    'event:file': 'when a file changes',
+    'event:chat': 'when you send a chat message',
+  };
+  if (known[trigger]) return known[trigger];
+  const day = /^(daily|weekdays|weekends)(?:@(\d{2}:\d{2}))?$/.exec(trigger || '');
+  if (day) {
+    const base = day[1] === 'daily' ? 'every day' : day[1];
+    return day[2] ? `${base} at ${day[2]}` : base;
+  }
+  return trigger ? `on your schedule code (${trigger})` : 'when you run it';
+}
+
 function runStatusLabel(status) {
   // Plain language for terminal states (P11-AUTO-AGENT).
   return status === 'succeeded_with_errors'
@@ -936,7 +956,11 @@ function syncRunControls(state) {
   for (const row of state.list.querySelectorAll('.wf-list-row')) {
     const { id } = row.dataset;
     const pending = state.pending.has(id);
-    row.querySelector('.wf-run-btn').disabled = pending;
+    // H4: a switched-off workflow's Run stays disabled — it
+    // used to look ready and only refuse after the click.
+    row.querySelector('.wf-run-btn').disabled = pending || row.dataset.enabled !== '1';
+    const bulk = row.querySelector('.wf-bulk-btn');
+    if (bulk) bulk.disabled = pending || row.dataset.enabled !== '1';
     row.querySelector('.wf-del-btn').disabled = pending;
     const status = row.querySelector('[data-wf-row-status]');
     const message = state.status.get(id) || '';
@@ -949,7 +973,8 @@ function syncRunControls(state) {
   const canvasRun = state.canvas.querySelector('#wfCanvasRunBtn');
   if (canvasRun) {
     canvasRun.disabled = state.pending.has(state.canvas.dataset.workflowId)
-      || state.canvas.hasAttribute('data-workspace-pending-action');
+      || state.canvas.hasAttribute('data-workspace-pending-action')
+      || canvasRun.dataset.stayDisabled === '1';
   }
 }
 
@@ -1482,7 +1507,8 @@ async function openCanvas(bodyEl, workflowId) {
   let planSets = null; // {rerun:Set, reuse:Set} preview colouring
   let saved = JSON.stringify(def);
   let busy = false;
-  let statusText = '';
+  let statusText = wf.enabled ? ''
+    : 'This workflow is switched off, so Run is unavailable. Switch it on in the list above first.';
   let zoom = 1;
   // Small screens start in list view — dragging tiny nodes is hostile.
   let viewMode = window.matchMedia?.('(max-width: 640px)').matches ? 'list' : 'canvas';
@@ -1502,7 +1528,8 @@ async function openCanvas(bodyEl, workflowId) {
     const save = box.querySelector('#wfCanvasSaveBtn');
     const run = box.querySelector('#wfCanvasRunBtn');
     if (save) save.disabled = busy;
-    if (run) run.disabled = busy || state.pending.has(workflowId);
+    if (run) run.disabled = busy || state.pending.has(workflowId)
+      || run.dataset.stayDisabled === '1';
   }
 
   function showStatus(message) {
@@ -1668,10 +1695,10 @@ async function openCanvas(bodyEl, workflowId) {
             <button class="btn-secondary wf-zoom-btn" id="wfCanvasZoomIn" type="button" aria-label="Zoom in" title="Zoom in"${zoom >= 2 ? ' disabled' : ''}>+</button>
           </span>
           <span class="wf-toolbar-spacer"></span>
-          <button class="btn-secondary" id="wfCanvasRunBtn"${busy || state.pending.has(workflowId) ? ' disabled' : ''}>Run</button>
+          <button class="btn-secondary" id="wfCanvasRunBtn"${busy || state.pending.has(workflowId) || !wf.enabled ? ' disabled' : ''}${wf.enabled ? '' : ' data-stay-disabled="1" title="This workflow is switched off. Switch it on in the list above first — you will be shown any send steps to confirm — then run it."'}>Run</button>
           <button class="btn-primary" id="wfCanvasSaveBtn"${busy ? ' disabled' : ''}>Save canvas</button>
         </div>
-        <p class="settings-hint wf-canvas-status" id="wfCanvasStatus" role="status"></p>
+        <p class="settings-hint wf-canvas-status" id="wfCanvasStatus" role="status">${wf.enabled ? '' : 'This workflow is switched off, so Run is unavailable. Switch it on in the list above first.'}</p>
         <div id="wfPlanOut"></div>
       ${viewMode === 'canvas' ? `
       <div class="wf-canvas" id="wfCanvasArea" tabindex="0" role="region" aria-label="Workflow canvas. Tab to a step, arrow keys move it, Enter selects it.">
@@ -1932,7 +1959,7 @@ async function openCanvas(bodyEl, workflowId) {
         <button class="btn-secondary" id="wfEdTest" type="button">Test this step</button>
         <span class="settings-hint" id="wfEdTestOut" role="status"></span>
       </div>
-      <details class="diag-group">
+      <details class="diag-group"${invalidConfigs.has(node.id) ? ' open' : ''}>
         <summary>Advanced: expressions, pinned sample data, JSON</summary>
         <label><input type="checkbox" id="wfEdPinToggle"${'pinned_output' in node ? ' checked' : ''}> Pin sample data (step does not run; later steps use this)</label>
         <textarea id="wfEdPin" class="provider-key-input w-full font-mono" rows="3" spellcheck="false" autocapitalize="off" aria-label="Pinned sample data (JSON)">${escapeHtml('pinned_output' in node ? JSON.stringify(node.pinned_output) : '{"sample": true}')}</textarea>
@@ -2353,7 +2380,12 @@ async function openCanvas(bodyEl, workflowId) {
     box.querySelector('#wfCanvasSaveBtn').addEventListener('click', async () => {
       if (busy) return;
       if (invalidConfigs.size) {
-        showStatus('Fix the invalid node configuration before saving.');
+        const badId = [...invalidConfigs.keys()][0];
+        showStatus(`Step "${badId}" has settings that are not valid yet. Fix them in the Advanced box for that step, then save.`);
+        selectedId = badId;
+        render();
+        const cfg = box.querySelector('#wfEdConfig');
+        if (cfg) { cfg.focus(); cfg.scrollIntoView({ block: 'nearest' }); }
         return;
       }
       const submitted = JSON.stringify(def);
@@ -2388,13 +2420,41 @@ async function openCanvas(bodyEl, workflowId) {
         showToast({ type: 'success', title: 'Workflow saved' });
         void loadWorkflows(bodyEl);
       } catch (err) {
-        if (ownsCanvas()) showStatus(`Save failed: ${err?.message || String(err)}`);
+        if (ownsCanvas()) {
+          showStatus(`Save failed: ${err?.message || String(err)}`);
+          // H4: point at the blamed step and its first empty
+          // field instead of leaving the person to hunt.
+          const blamed = /Step '([^']+)'/.exec(String(err?.message || ''))?.[1];
+          if (blamed && def.nodes.some((n) => n.id === blamed)) {
+            selectedId = blamed;
+            render();
+            showStatus(`Save failed: ${err?.message || String(err)}`);
+            const empty = [...box.querySelectorAll('[data-wf-field]')]
+              .find((f) => !String(f.value || '').trim());
+            const target = empty || box.querySelector('[data-wf-field]');
+            if (target) {
+              target.setAttribute('aria-invalid', 'true');
+              target.addEventListener('input',
+                () => target.removeAttribute('aria-invalid'), { once: true });
+              target.focus();
+              target.scrollIntoView({ block: 'nearest' });
+            }
+          }
+        }
       } finally {
         if (ownsCanvas()) setBusy(false);
       }
     });
     box.querySelector('#wfCanvasRunBtn').addEventListener('click', async () => {
       if (busy) return;
+      // H4: Run runs the saved workflow. Unsaved edits used to
+      // be silently left out, so the result did not match the
+      // canvas in front of the person.
+      if (invalidConfigs.size || JSON.stringify(def) !== saved) {
+        showStatus('Save the canvas first — Run uses the saved workflow, and your unsaved edits would be left out.');
+        box.querySelector('#wfCanvasSaveBtn')?.focus();
+        return;
+      }
       const release = beginWorkflowRun(state, workflowId, 'Running workflow…');
       if (!release) return;
       const workflow = { id: workflowId, name: wf.name };

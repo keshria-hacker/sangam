@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import get_current_user
 from ..calendar_events import (
     CalendarError,
+    _safe_reminders,
     CalendarEvent,
     CalendarSubscription,
     encrypt_subscription_url,
@@ -100,6 +101,7 @@ async def list_calendar_events(start: str | None = None, end: str | None = None,
             CalendarEvent.location, CalendarEvent.all_day,
             CalendarEvent.color, CalendarEvent.starts_at,
             CalendarEvent.ends_at, CalendarEvent.timezone,
+            CalendarEvent.reminder_minutes_json,
             CalendarEvent.recurrence_json).where(
             CalendarEvent.user_id == user.id,
             or_(CalendarEvent.title.icontains(needle, autoescape=True),
@@ -133,6 +135,13 @@ async def list_calendar_events(start: str | None = None, end: str | None = None,
             "event_id": ev.id, "title": ev.title,
             "location": ev.location, "all_day": bool(ev.all_day),
             "color": ev.color,
+            # H3: the screen needs the event's own timezone to
+            # name an all-day event's date (it is not the
+            # viewer's date when the zones differ), and its
+            # reminders to label them honestly.
+            "timezone": ev.timezone,
+            "reminder_minutes": _safe_reminders(
+                ev.reminder_minutes_json),
             "occurrence_start": iso_utc(start),
             "occurrence_end": iso_utc(end),
             "recurring": bool(ev.recurrence_json),

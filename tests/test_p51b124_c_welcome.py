@@ -18,13 +18,13 @@ def test_welcome_anywhere_click_includes_outside_card():
     assert "overlay?.addEventListener('click'" in WELCOME
     assert "if (stage !== 'welcome') return;" in WELCOME
     # Language picker stays a picker, never a trap door.
-    assert "e.target.closest('select, label, button, a, input')" in WELCOME
+    assert "e.target.closest('select, label, button, a, input, .auth-lang-picker')" in WELCOME
 
 
 def test_welcome_enter_works_from_body():
     assert "document.addEventListener('keydown'" in WELCOME
     assert "overlay.classList.contains('hidden')" in WELCOME
-    assert "e.target.closest?.('select, button, a, input, textarea')" in WELCOME
+    assert "e.target.closest?.('select, button, a, input, textarea, .auth-lang-picker')" in WELCOME
 
 
 def test_corrected_forgot_username_carries_back():

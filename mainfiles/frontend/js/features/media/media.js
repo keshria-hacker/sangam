@@ -10,6 +10,7 @@
 import { apiFetch, apiPost } from '../../shared/http.js';
 import { escapeHtml, setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 
 // FIX7-SCREENS: the local-edit and ref2 panels both ask what this
 // computer can do when Media opens — one shared answer (in-flight
@@ -38,6 +39,16 @@ const KIND_LABELS = {
   storyboard_video: 'Storyboard film',
 };
 const kindLabel = (kind) => KIND_LABELS[kind] || String(kind || 'Media');
+
+// H4: gallery chips showed raw status codes ("awaiting_approval",
+// "succeeded"); say what state the job is in, plainly.
+const STATUS_LABELS = {
+  pending: 'Waiting', running: 'Working…',
+  awaiting_approval: 'Waiting for your approval',
+  succeeded: 'Done', failed: 'Failed', cancelled: 'Cancelled',
+};
+const statusLabel = (status) => STATUS_LABELS[status]
+  || String(status || '').replaceAll('_', ' ');
 
 // P24-UI17: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking a file clears it.
@@ -504,9 +515,15 @@ async function loadJobs(bodyEl) {
       if (j.status === 'succeeded' && r.images) resultHtml = r.images.map((im) => `<img src="${escapeHtml(im.url || '')}" alt="Generated image" class="media-result-img">`).join('');
       if (j.status === 'failed' && j.error) resultHtml = `<br>Error: ${escapeHtml(j.error.slice(0, 600))}`;
       if (j.status === 'cancelled') resultHtml = `<br>Cancelled — completed work was kept.`;
-      return `<article class="sg-card" data-job-id="${escapeHtml(j.id)}"><div class="sg-card-head"><strong>${escapeHtml(kindLabel(j.kind))}</strong><span class="kn-chip">${escapeHtml(j.status)}</span></div><div class="sg-card-body">${resultHtml}</div><div class="sg-card-foot"><span class="settings-hint">Code: <code>${escapeHtml(j.id)}</code></span>
+      return `<article class="sg-card" data-job-id="${escapeHtml(j.id)}"><div class="sg-card-head"><strong>${escapeHtml(kindLabel(j.kind))}</strong><span class="kn-chip">${escapeHtml(statusLabel(j.status))}</span></div><div class="sg-card-body">${resultHtml}</div><div class="sg-card-foot"><span class="settings-hint">Code: <code>${escapeHtml(j.id)}</code>${r.media_id ? ` · copy this code to edit or transcribe the result` : ''}</span>
+        ${j.status === 'awaiting_approval'
+          ? `<button class="btn-primary btn-sm mj-approve-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Approve ${escapeHtml(kindLabel(j.kind))} job ${escapeHtml(j.id)}">Approve and continue</button>` : ''}
+        ${['pending', 'running', 'awaiting_approval'].includes(j.status)
+          ? `<button class="btn-secondary btn-sm mj-cancel-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Cancel ${escapeHtml(kindLabel(j.kind))} job ${escapeHtml(j.id)}">Cancel</button>` : ''}
         ${['failed', 'cancelled'].includes(j.status)
           ? `<button class="btn-secondary btn-sm mj-retry-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Retry ${escapeHtml(kindLabel(j.kind))} job ${escapeHtml(j.id)}">Retry</button>` : ''}
+        ${['succeeded', 'failed', 'cancelled'].includes(j.status)
+          ? `<button class="btn-secondary btn-sm mj-delete-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Delete ${escapeHtml(kindLabel(j.kind))} job ${escapeHtml(j.id)} from the gallery">Delete</button>` : ''}
         <button class="btn-secondary btn-sm mj-refresh-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Refresh ${escapeHtml(kindLabel(j.kind))} job ${escapeHtml(j.id)}">Refresh</button></div></article>`;
     }).join('');
     box.querySelectorAll('.mj-refresh-btn').forEach((btn) => {
@@ -533,6 +550,65 @@ async function loadJobs(bodyEl) {
             bodyEl.removeAttribute('data-workspace-pending-action');
           }
         } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+    // H4: the gallery had no way to approve, cancel or delete a
+    // job — an approval-paused job announced itself and then
+    // stranded the person here.
+    box.querySelectorAll('.mj-approve-btn, .mj-cancel-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (btn.disabled) return;
+        const approve = btn.classList.contains('mj-approve-btn');
+        btn.disabled = true;
+        try {
+          await apiPost(`/media-jobs/${encodeURIComponent(btn.dataset.jobId)}/${approve ? 'approve' : 'cancel'}`, {});
+          showToast({ type: 'success',
+            title: approve ? 'Approved — the job continues' : 'Cancelling the job' });
+          await loadJobs(bodyEl);
+          if (approve) watchJob(bodyEl, bodyEl.querySelector('#mjCreateStatus'), btn.dataset.jobId);
+        } catch (err) {
+          showToast({ type: 'error',
+            title: approve ? 'Could not approve the job' : 'Could not cancel the job',
+            message: err?.message || String(err) });
+          btn.disabled = false;
+        }
+      });
+    });
+    box.querySelectorAll('.mj-delete-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (btn.disabled) return;
+        const approved = await showConfirmDialog({
+          title: 'Delete this from the gallery?',
+          message: 'You can undo this straight after deleting. The result file stays on this computer; only this gallery card goes.',
+          confirmLabel: 'Delete',
+        });
+        if (!approved) return;
+        btn.disabled = true;
+        try {
+          const deleted = await (await apiFetch(
+            `/media-jobs/${encodeURIComponent(btn.dataset.jobId)}`,
+            { method: 'DELETE' })).json().catch(() => ({}));
+          showToast({ type: 'success', title: 'Deleted from the gallery',
+            ...(deleted.undo_journal_id ? { action: { label: 'Undo', run: async () => {
+              try {
+                const result = await (await apiFetch(
+                  `/undo/${encodeURIComponent(deleted.undo_journal_id)}`,
+                  { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: '{}' })).json();
+                showToast({ type: 'success', title: 'Undone',
+                  message: result.message || '' });
+                await loadJobs(bodyEl);
+              } catch (err) {
+                showToast({ type: 'error', title: 'Could not undo',
+                  message: err?.message });
+              }
+            } } } : {}) });
+          await loadJobs(bodyEl);
+        } catch (err) {
+          showToast({ type: 'error', title: 'Delete failed',
+            message: err?.message || String(err) });
           btn.disabled = false;
         }
       });

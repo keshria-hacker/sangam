@@ -81,7 +81,9 @@ function entryLine(entry) {
   if (entry.amount != null) bits.push(`${escapeHtml(entry.currency)} ${entry.amount}`);
   if (entry.category) bits.push(escapeHtml(entry.category));
   if (entry.note) bits.push(escapeHtml(entry.note));
-  if (entry.due_at) bits.push(`due ${escapeHtml(new Date(entry.due_at).toLocaleString('en-IN'))}`);
+  // H3: the due label was hardcoded to one locale; use the
+  // person's own, with the weekday so "due" reads plainly.
+  if (entry.due_at) bits.push(`due ${escapeHtml(new Date(entry.due_at).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}`);
   if (entry.overdue) bits.push('<strong>overdue</strong>');
   return `<li>${entry.done ? '<s>' : ''}${bits.join(' · ')}${entry.done ? '</s>' : ''}
     <button type="button" class="btn-secondary btn-sm" data-life-action data-life-edit="${escapeHtml(entry.id)}"
@@ -285,14 +287,35 @@ export async function renderLifeSection(container) {
             const name = btn.getAttribute('aria-label')?.replace(/^Delete /, '') || 'this entry';
             if (!await showConfirmDialog({
               title: 'Delete this entry?',
-              message: `"${name}" will be permanently removed.`,
+              message: `"${name}" will be removed. You can undo straight after deleting.`,
               confirmLabel: 'Delete',
             })) return;
             try {
-              await apiDelete(`/life/entries/${btn.dataset.lifeDel}`).then(jsonOrThrow);
+              const deleted = await apiDelete(
+                `/life/entries/${btn.dataset.lifeDel}`).then(jsonOrThrow);
               await load();
               (listEl.querySelector('[data-life-del]')
                 || wrap.querySelector('[data-life-search]'))?.focus();
+              // H3: the delete already journaled an undo; the
+              // screen threw the handle away.
+              showToast({ type: 'success', title: 'Entry deleted',
+                message: deleted.undo_journal_id
+                  ? 'Undo brings it back.'
+                  : 'It was too large to keep an undo copy.',
+                ...(deleted.undo_journal_id ? { action: {
+                  label: 'Undo', run: async () => {
+                    try {
+                      const result = await apiPost(
+                        `/undo/${encodeURIComponent(deleted.undo_journal_id)}`,
+                        {}).then(jsonOrThrow);
+                      showToast({ type: 'success', title: 'Undone',
+                        message: result.message || '' });
+                      await load();
+                    } catch (err) {
+                      showToast({ type: 'error',
+                        title: 'Could not undo', message: err.message });
+                    }
+                  } } } : {}) });
             } catch (err) { fail(err); }
           });
         });

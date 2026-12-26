@@ -171,7 +171,9 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
         await refreshRows();
       } catch (err) {
         showToast({ type: 'error', title: 'Could not save key', message: err?.message || String(err) });
-        btn.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i>';
+        // H5: a failed save put a check mark on the button and
+        // erased its word — restore the honest label.
+        btn.textContent = btn.getAttribute('aria-label')?.startsWith('Replace') ? 'Replace' : 'Save';
       } finally {
         setPending(false);
       }

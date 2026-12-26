@@ -252,9 +252,12 @@ export async function renderKnowledgeTab(bodyEl) {
         <h3><i class="fa-solid fa-book" aria-hidden="true"></i> Notebooks</h3>
         <p class="settings-hint">Notes and sources you add here can be used in chat answers, the way you set each source.</p>
         <div class="kn-mem-controls">
-          <input type="text" id="nbName" class="provider-key-input" placeholder="Notebook name" aria-label="Notebook name">
-          <input type="text" id="nbDesc" class="provider-key-input flex-1" placeholder="Description (optional)" aria-label="Notebook description">
+          <input type="text" id="nbName" class="provider-key-input" placeholder="Notebook name" aria-label="Notebook name" maxlength="200">
+          <input type="text" id="nbDesc" class="provider-key-input flex-1" placeholder="Description (optional)" aria-label="Notebook description" maxlength="2000">
           <button class="btn-secondary" id="nbCreateBtn">Create notebook</button>
+        </div>
+        <div class="kn-mem-controls">
+          <input type="search" id="nbSearch" class="provider-key-input flex-1" placeholder="Search notebooks…" aria-label="Search notebooks by name or description" maxlength="200">
         </div>
         <div id="nbList" class="kn-mem-list"></div>
         <div id="nbDetail"></div>

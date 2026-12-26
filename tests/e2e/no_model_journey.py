@@ -107,6 +107,11 @@ def workflow(page: Page):
     page.click("#wfCanvasSaveBtn")
     expect(version).to_have_text("Version 2")
     page.fill(".wf-run-input", '{"name":"Mira"}')
+    # H4: a template starts switched off and Run stays disabled
+    # until the owner switches it on.
+    expect(page.locator(".wf-run-btn")).to_be_disabled()
+    page.click(".wf-toggle")
+    expect(page.locator(".wf-run-btn")).to_be_enabled()
     page.click(".wf-run-btn")
     expect(page.locator("#wfRuns")).to_contain_text("2 completed · 0 failed · 0 skipped")
     page.reload()

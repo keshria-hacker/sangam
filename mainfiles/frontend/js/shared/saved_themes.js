@@ -410,12 +410,20 @@ export function checkThemeContrastPairs(values) {
   const textRgb = parseColorToRgb(values?.textPrimary);
   const bgRgb = parseColorToRgb(values?.bgBase);
   if (accentRgb && bgRgb) {
-    // P6-B: the accent is also text (links, selected states) on the
-    // page ground. A derived on-accent always passes, but a pale
-    // accent on a light ground (yellow on paper: 1.05:1) left links
-    // unreadable with no warning — measure that pair too.
-    const ratio = contrastRatio(accentRgb.slice(0, 3), bgRgb.slice(0, 3));
-    out.push({ pair: 'accent-text', ratio, passes: ratio >= CONTRAST_AA_MIN, derived: false });
+    // H5: links/selected words do not use the raw accent — they use
+    // --accent-text, the accent mixed 30% toward the ink
+    // (P51B122-I), so a white/yellow accent's links stay readable.
+    // Measuring the raw accent claimed links were 1.17:1 when the
+    // words on screen were ~6:1. Measure the mix when the ink is
+    // known; the raw accent still shows as marks (selected
+    // outlines, progress, checkboxes), a non-text pair at 3:1.
+    const mix = textRgb
+      ? accentRgb.slice(0, 3).map((v, i) => v * 0.3 + textRgb[i] * 0.7)
+      : accentRgb.slice(0, 3);
+    const ratio = contrastRatio(mix, bgRgb.slice(0, 3));
+    out.push({ pair: 'accent-text', ratio, passes: ratio >= CONTRAST_AA_MIN, derived: Boolean(textRgb) });
+    const mark = contrastRatio(accentRgb.slice(0, 3), bgRgb.slice(0, 3));
+    out.push({ pair: 'accent-mark', ratio: mark, passes: mark >= 3, derived: false });
   }
   if (textRgb && bgRgb) {
     const ratio = contrastRatio(textRgb.slice(0, 3), bgRgb.slice(0, 3));

@@ -39,8 +39,12 @@ def test_focus_ring_alpha_clears_non_text_contrast():
 
 
 def test_tab_close_desktop_hit_area_24px():
-    assert "position:relative" in _rule(".tab .tab-close")
+    # H seam re-pin: close is absolutely placed in the tab now, and a
+    # later rule grows it to 24px with a -6px hit halo (36px target).
+    assert "position:absolute" in _rule(".tab .tab-close")
     assert "inset:-2px" in _rule(".tab .tab-close::after")
+    assert ".tab .tab-close{width:24px; height:24px;}" in CSS
+    assert ".tab .tab-close::after{inset:-6px;}" in CSS
 
 
 def test_sidebar_hint_link_hit_height():
@@ -156,4 +160,7 @@ console.log(JSON.stringify({{yellow, amber}}));
     amber_text = [p for p in data["amber"] if p["pair"] == "accent-text"]
     assert amber_text and amber_text[0]["passes"] is True
     studio = _js("features/settings/theme_tokens.js")
-    assert "accent colour as text" in studio
+    # H5: links use the ink-mixed --accent-text, not the raw accent;
+    # the warning names links/selected words and accent marks.
+    assert "links and selected words on the page background" in studio
+    assert "accent marks (selected outlines and progress)" in studio

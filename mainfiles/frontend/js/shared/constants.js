@@ -22,7 +22,6 @@ export const PROVIDER_COLORS = {
 export const FILE_ICON_MAP = {
   pdf:  { icon: 'fa-file-pdf',     color: '#F26D6D' },
   docx: { icon: 'fa-file-word',    color: '#2F80ED' },
-  doc:  { icon: 'fa-file-word',    color: '#2F80ED' },
   txt:  { icon: 'fa-file-lines',   color: '#9AA1AC' },
   md:   { icon: 'fa-file-lines',   color: '#9AA1AC' },
   csv:  { icon: 'fa-file-csv',     color: '#4ADE80' },

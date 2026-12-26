@@ -1947,9 +1947,11 @@ def _plain_echo_detail(echo: re.Match) -> str | None:
         sentence = (f"{that} {thing} could not be "
                     "accepted. Check it and try again.")
     elif kind == "Unsupported":
-        sentence = (f"{that} {thing} is not supported "
-                    "here. Choose another option, then "
-                    "try again.")
+        # H2: a file is not an "option" — name the real next step.
+        choose = ("Choose a different file, then try again."
+                  if "file" in thing else
+                  "Choose another option, then try again.")
+        sentence = f"{that} {thing} is not supported here. {choose}"
     else:
         sentence = (f"{that} {thing} could not be "
                     "recognised. Choose it again, then "

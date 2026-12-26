@@ -631,7 +631,7 @@ class SearchTavilyTests(unittest.IsolatedAsyncioTestCase):
             from backend.websearch import _search_tavily
             with self.assertRaises(RuntimeError) as cm:
                 await _search_tavily("query", 5)
-            self.assertIn("tavily search request failed", str(cm.exception).lower())
+            self.assertIn("tavily search could not run", str(cm.exception).lower())
 
 
 class SearchBraveTests(unittest.IsolatedAsyncioTestCase):
@@ -776,8 +776,8 @@ class SearchBraveTests(unittest.IsolatedAsyncioTestCase):
             from backend.websearch import _search_brave
             with self.assertRaises(RuntimeError) as cm:
                 await _search_brave("query", 5)
-            self.assertIn("brave search request failed", str(cm.exception).lower())
-            self.assertIn("HTTP 429", str(cm.exception))
+            self.assertIn("brave search could not run", str(cm.exception).lower())
+            self.assertNotIn("HTTP 429", str(cm.exception))
             self.assertNotIn("synthetic-private-query", str(cm.exception))
 
 
@@ -831,7 +831,8 @@ class DuckDuckGoSearchTests(unittest.IsolatedAsyncioTestCase):
         mock_client = AsyncMock()
         mock_client.__aenter__.return_value = mock_client
         # Both DuckDuckGo endpoints fail (D-OPT6-1 fallback): Lite
-        # first, then the HTML endpoint — the error must name both.
+        # first, then the HTML endpoint — H2: the customer error is
+        # plain words; endpoint detail is log-only.
         mock_client.stream = MagicMock(
             side_effect=httpx.HTTPError("Connection failed"))
         mock_client_class.return_value = mock_client
@@ -839,9 +840,8 @@ class DuckDuckGoSearchTests(unittest.IsolatedAsyncioTestCase):
         from backend.websearch import _search_duckduckgo
         with self.assertRaises(RuntimeError) as cm:
             await _search_duckduckgo("query", 5)
-        self.assertIn("web search request failed", str(cm.exception).lower())
-        self.assertIn("lite.duckduckgo.com", str(cm.exception))
-        self.assertIn("html.duckduckgo.com", str(cm.exception))
+        self.assertIn("web search could not run", str(cm.exception).lower())
+        self.assertNotIn("duckduckgo.com", str(cm.exception))
 
 
 if __name__ == "__main__":

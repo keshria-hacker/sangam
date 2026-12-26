@@ -1197,8 +1197,6 @@ export function renderSettingsPage(bodyEl) {
       const headerActions = HEADER_ACTIONS.filter(([label, , , terms]) =>
         matchesSettingsQuery(query, [label, terms]));
       const search = query;
-      const baseCount = defs.length + sections.length + controls.length
-        + headerActions.length;
       titleEl.textContent = 'Search results';
       const hintEl = bodyEl.querySelector('#spCatHint');
       if (hintEl) hintEl.textContent = 'Each result goes to the one place that setting lives.';
@@ -1256,27 +1254,48 @@ export function renderSettingsPage(bodyEl) {
       // (Allow remote benchmark) never leads its own category.
       const kind = (category, weight) =>
         namedCategory && category === namedCategory.id ? weight : 0;
-      const ranked = [
+      // H5: one typed word that exactly names a place must not
+      // also list prefix lookalikes ('mic' -> Microsoft 365,
+      // 'lan' -> Language, 'key' -> keyboard rows). A result
+      // whose only match is a longer label word starting with the
+      // typed word drops when an exact label/terms match exists;
+      // partial typing with no exact match ('notif', 'art')
+      // still finds its places.
+      const exactHit = (label, terms) => hit(label, true) || hit(terms, true);
+      const lookalike = (label, terms, desc) => qwords.length === 1
+        && !exactHit(label, terms) && !hit(desc, true) && hit(label);
+      let ranked = [
         ...headerActions.map((action) => ({
-          el: headerResult(action),
+          el: headerResult(action), look: lookalike(action[0], action[3], action[1]),
+          exact: exactHit(action[0], action[3]),
           s: score(action[0], action[3], action[1]) })),
         ...controls.map(({ section, control }) => ({
           el: sectionResult(section, control),
+          look: lookalike(control[0], control[3], control[1]),
+          exact: exactHit(control[0], control[3]),
           s: score(control[0], control[3], control[1], section.category)
             + kind(section.category, 0.3) })),
         ...sections.map((section) => ({ el: sectionResult(section),
+          look: lookalike(section.label, section.terms, section.description),
+          exact: exactHit(section.label, section.terms),
           s: score(section.label, section.terms, section.description,
             section.category) + kind(section.category, 0.6)
             + (namedSection(section) ? 1 : 0) })),
         ...defs.map((def) => ({
           el: settingRow(def, { showCategory: true }),
+          look: lookalike(def.label,
+            (def.options || []).map((o) => o.l).join(' '), def.description),
+          exact: exactHit(def.label,
+            (def.options || []).map((o) => o.l).join(' ')),
           s: score(def.label,
             (def.options || []).map((o) => o.l).join(' '),
             def.description, def.category) + kind(def.category, 0.15) })),
       ].sort((a, b) => b.s - a.s);
+      const exactExists = ranked.some((r) => r.exact);
+      if (exactExists) ranked = ranked.filter((r) => !r.look);
       for (const { el, s } of ranked) el.dataset.searchScore = s;
       rowsEl.append(...ranked.map(({ el }) => el), connectedResults, empty);
-      announce(baseCount);
+      announce(ranked.length);
       connectorSearch ??= readConnectorStatuses().catch(() => []);
       connectorSearch.then((items) => {
         if (!connectedResults.isConnected) return;
@@ -1284,7 +1303,10 @@ export function renderSettingsPage(bodyEl) {
         // Name only: generic connect terms made every connected
         // service a result for 'connect' (23 results).
         const matches = items.filter(({ name, label }) =>
-          matchesSettingsQuery(search, [name, label]));
+          matchesSettingsQuery(search, [name, label])
+          && !(exactExists && lookalike(label,
+            'connect disconnect authorization service',
+            'View the connection status or manage access to this service.')));
         // P51B104-C: connected services rank with everything else —
         // an exact 'Slack' result used to append below every other
         // match because it arrived asynchronously.
@@ -1302,7 +1324,7 @@ export function renderSettingsPage(bodyEl) {
             && Number(child.dataset.searchScore || 0) < s) || empty;
           rowsEl.insertBefore(el, before);
         }
-        announce(baseCount + matches.length);
+        announce(ranked.length + matches.length);
       });
       return;
     } else {

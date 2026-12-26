@@ -7,55 +7,55 @@
  */
 export const PACK_META = {
   "en": {
-    "translated": 163,
+    "translated": 164,
     "greeting": "Hello"
   },
   "hi": {
-    "translated": 163,
+    "translated": 164,
     "greeting": "नमस्ते"
   },
   "bn": {
-    "translated": 163,
+    "translated": 164,
     "greeting": "নমস্কার"
   },
   "ta": {
-    "translated": 163,
+    "translated": 164,
     "greeting": "வணக்கம்"
   },
   "te": {
-    "translated": 163,
+    "translated": 164,
     "greeting": "నమస్కారం"
   },
   "mr": {
-    "translated": 163,
+    "translated": 164,
     "greeting": "नमस्कार"
   },
   "gu": {
-    "translated": 163,
+    "translated": 164,
     "greeting": "નમસ્તે"
   },
   "kn": {
-    "translated": 163,
+    "translated": 164,
     "greeting": "ನಮಸ್ಕಾರ"
   },
   "ml": {
-    "translated": 163,
+    "translated": 164,
     "greeting": "നമസ്കാരം"
   },
   "pa": {
-    "translated": 163,
+    "translated": 164,
     "greeting": "ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ"
   },
   "or": {
-    "translated": 163,
+    "translated": 164,
     "greeting": "ନମସ୍କାର"
   },
   "as": {
-    "translated": 163,
+    "translated": 164,
     "greeting": "নমস্কাৰ"
   },
   "ur": {
-    "translated": 163,
+    "translated": 164,
     "greeting": "آداب"
   },
   "sa": {

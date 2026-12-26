@@ -739,7 +739,7 @@ if (location.protocol === 'file:') {
   </div>
 
   <!-- P9-FLOW: pure welcome first; Begin reveals sign-in. -->
-  <form class="auth-card auth-card--welcome hidden" id="authForm" data-stage="welcome">
+  <form class="auth-card auth-card--welcome hidden" id="authForm" data-stage="welcome" novalidate>
     <section class="auth-stage auth-stage--welcome" id="authWelcomeStage" aria-labelledby="authWelcomeGreeting">
     <div class="auth-welcome-art" id="authWelcomeArt">
       <figure class="auth-welcome-figure">
@@ -771,7 +771,8 @@ if (location.protocol === 'file:') {
     <p id="authDescription" data-i18n="sign_in_desc">Sign in with your account on this device to pick up your chats.</p>
     <div class="auth-field">
       <label for="authUsername" data-i18n="username">Username</label>
-      <input id="authUsername" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" minlength="3" required>
+      <input id="authUsername" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" minlength="3" maxlength="64" required>
+      <p class="auth-note hidden" id="authUsernameRules" data-i18n="username_rules">3–64 characters: letters, numbers, dots, hyphens or underscores. No spaces or @.</p>
     </div>
     <div class="auth-field">
       <label for="authPassword" data-i18n="password">Password</label>

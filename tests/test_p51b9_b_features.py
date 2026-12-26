@@ -124,7 +124,7 @@ def test_media_gen_status_plain(monkeypatch):
     for kind in ("video", "music"):
         detail = status[kind]["detail"]
         assert "_GEN_" not in detail and "_URL" not in detail, detail
-        assert "Studio panel" in detail, detail
+        assert "Multi-step media" in detail, detail
 
 
 def test_hindi_instant_twins():

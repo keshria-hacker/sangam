@@ -163,8 +163,24 @@ def is_virtual_model(model_id: Any) -> bool:
     return "::" not in model_id and not model_id.startswith("ollama:")
 
 
-def auto_model_entries() -> list[dict[str, Any]]:
+def _image_capable(candidates: Any) -> bool:
+    """True only when a real candidate model accepts chat images.
+
+    H2: virtual entries used to claim image input unconditionally,
+    so the composer let the user attach an image to Auto and the
+    send then failed with "cannot receive these images" whenever
+    no connected model could actually see it. The claim now follows
+    the connected models; unknown means not claimed."""
+    return any(
+        bool(_capabilities(candidate).get("chat_image_input"))
+        for candidate in candidates or []
+    )
+
+
+def auto_model_entries(
+        candidates: Any = None) -> list[dict[str, Any]]:
     """Picker entries for the auto variants (provider ``auto``)."""
+    image = _image_capable(candidates)
     return [
         {
             "id": model_id,
@@ -177,7 +193,7 @@ def auto_model_entries() -> list[dict[str, Any]]:
             "capabilities": {
                 "streaming": True, "tools": True, "reasoning": True,
                 "reasoning_efforts": ["low", "medium", "high"],
-                "vision": True, "chat_image_input": True,
+                "vision": image, "chat_image_input": image,
                 "documents": True, "citations": True,
                 "structured_output": True,
             },
@@ -911,10 +927,38 @@ async def _resolve_combo(requested, name, combos, db, *, user_id, needs,  # noqa
 
 def virtual_model_entries(
     combos: list[dict[str, Any]], aliases: dict[str, str],
+    candidates: Any = None,
 ) -> list[dict[str, Any]]:
-    """Picker entries for the user's combos and aliases."""
+    """Picker entries for the user's combos and aliases.
+
+    Image input is claimed only when a model the combo/alias can
+    actually route to accepts chat images (see ``_image_capable``).
+    """
+    by_id = {_field(c, "id"): c for c in candidates or []}
+    combo_steps = {c["name"]: c.get("steps") or [] for c in combos}
+
+    def image_for(model_id: Any, seen: frozenset = frozenset()) -> bool:
+        if not isinstance(model_id, str) or model_id in seen:
+            return False
+        seen = seen | {model_id}
+        if model_id in AUTO_MODELS:
+            return _image_capable(candidates)
+        if model_id.startswith(COMBO_PREFIX):
+            return any(image_for(step, seen)
+                       for step in combo_steps.get(
+                           model_id[len(COMBO_PREFIX):], []))
+        if model_id in aliases:
+            return image_for(aliases[model_id], seen)
+        candidate = by_id.get(model_id)
+        return bool(candidate is not None
+                    and _capabilities(candidate).get("chat_image_input"))
+
     entries: list[dict[str, Any]] = []
     for combo in combos:
+        # A combo may land on any step (strategy order, fallbacks),
+        # so image input is claimed only when every step can take it.
+        steps = combo.get("steps") or []
+        image = bool(steps) and all(image_for(step) for step in steps)
         entries.append({
             "id": f"{COMBO_PREFIX}{combo['name']}",
             "name": f"Combo · {combo['name']}",
@@ -928,10 +972,11 @@ def virtual_model_entries(
             "capabilities": {
                 "streaming": True, "tools": True, "reasoning": True,
                 "reasoning_efforts": ["low", "medium", "high"],
-                "vision": True, "chat_image_input": True,
+                "vision": image, "chat_image_input": image,
             },
         })
     for alias, target in sorted(aliases.items()):
+        image = image_for(target)
         entries.append({
             "id": alias,
             "name": f"Alias · {alias}",
@@ -943,7 +988,7 @@ def virtual_model_entries(
             "capabilities": {
                 "streaming": True, "tools": True, "reasoning": True,
                 "reasoning_efforts": ["low", "medium", "high"],
-                "vision": True, "chat_image_input": True,
+                "vision": image, "chat_image_input": image,
             },
         })
     return entries

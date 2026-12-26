@@ -79,17 +79,10 @@ export class ApiError extends Error {
   }
 }
 
-// P18-UI11/FIX18-CONTENT: generic server wording ("Request
-// validation failed", "Internal Server Error", a bare status text,
-// any 5xx detail) must not reach beginners verbatim — on the
-// streaming path either, which used to bypass this. A specific
-// authored 4xx detail still wins; the raw detail stays on
-// error.detail for developer depth.
-// FIX49-E/P51B117-A: a 422's first field error says what to
-// fix, but naming the field rebuilt jargon ("Milestone id is
-// required") and echoed typed dictionary keys. The backend
-// detail already names the thing plainly and wins above; this
-// last-resort fallback states only the rule, never the field.
+// Generic server wording / raw 5xx detail must not reach
+// beginners verbatim (streaming path too). Authored 4xx detail
+// wins; raw stays on error.detail. A 422 fallback states only
+// the rule, never the field name (jargon / echoed keys).
 function plainFieldMessage(errors) {
   const msg = Array.isArray(errors) ? errors[0]?.msg : null;
   if (typeof msg !== 'string') return null;
@@ -121,6 +114,15 @@ export function plainApiMessage(status, detail, statusText, errors) {
     503: 'Sangam is not ready for that yet. Try again in a moment.',
   };
   const raw = typeof detail?.message === 'string' ? detail.message : detail;
+  // H5: an authored plain-sentence 502/503 detail is the fix the
+  // person needs; "try again" alone sent them retrying forever.
+  // Raw exception text still never shows.
+  if ((status === 502 || status === 503) && typeof raw === 'string'
+      && raw.length >= 20 && raw.length <= 320 && /^[A-Z]/.test(raw)
+      && raw.trimEnd().endsWith('.')
+      && !/[_/\\{}<>=]|:\/\/|traceback|exception|errno|\.py\b|sql/i.test(raw)) {
+    return raw;
+  }
   const generic = status >= 500
     || typeof raw !== 'string' || !raw.trim()
     || ['Request validation failed', 'Internal Server Error',

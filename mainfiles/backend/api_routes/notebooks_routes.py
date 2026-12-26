@@ -71,6 +71,8 @@ from ..models import (
     NotebookSavedTransform,
     NotebookSource,
     NotebookTransform,
+    ProjectNote,
+    ProjectWebpage,
     UploadedFile,
 )
 from ..notebook_sources import notebook_chat_file_filter  # noqa: F401 — re-export (Q3-PERF)
@@ -103,6 +105,7 @@ __all__ = [
     "delete_notebook", "add_notebook_source", "list_notebook_sources",
     "set_source_context", "retrieve_notebook", "create_notebook_note",
     "list_notebook_notes", "get_notebook_note", "note_from_chat",
+    "delete_notebook_note", "delete_notebook_source",
     "run_notebook_transform", "list_notebook_transforms", "get_note_backlinks",
     "create_saved_transform", "list_saved_transforms",
     "list_notebook_insights", "save_insight_as_note",
@@ -887,28 +890,59 @@ async def update_notebook(
     return _nb_out(row)
 
 
+async def _project_link_rows(db: AsyncSession, model, field: str,
+                             target_ids: list[str]) -> list[dict]:
+    if not target_ids:
+        return []
+    rows = (await db.execute(
+        select(model).where(getattr(model, field).in_(target_ids))
+    )).scalars().all()
+    return [{"project_id": link.project_id, field: getattr(link, field),
+             "source_priority": link.source_priority,
+             "source_trusted": bool(link.source_trusted)}
+            for link in rows]
+
+
 @router.delete("/notebooks/{nb_id}")
 async def delete_notebook(
     nb_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     row = await _get_notebook(db, user.id, nb_id)
-    # FIX24-E2E: notebook delete had no undo at all.
+    # H3: journal the children too — Undo used to bring back an
+    # empty shell while notes/sources/transforms stayed deleted.
+    # The rows are loaded for the snapshot; the deletes below stay
+    # bulk. Over the journal cap nothing is journaled and the
+    # caller offers no Undo (honest, never a broken one).
     from ..undo_journal import journal_add, notebook_snapshot
+    children: dict[str, list] = {}
+    for kind, table in (("notes", NotebookNote),
+                        ("sources", NotebookSource),
+                        ("transforms", NotebookTransform),
+                        ("saved_transforms", NotebookSavedTransform),
+                        ("insights", NotebookInsight)):
+        children[kind] = (await db.execute(
+            select(table).where(table.notebook_id == row.id)
+            .order_by(table.created_at, table.id))).scalars().all()
+    children["project_note_links"] = await _project_link_rows(
+        db, ProjectNote, "note_id",
+        [note.id for note in children["notes"]])
+    children["project_webpage_links"] = await _project_link_rows(
+        db, ProjectWebpage, "source_id",
+        [source.id for source in children["sources"]])
     entry = await journal_add(
         db, user.id, action="delete_notebook",
         surface="work.notebooks",
         label=f"Deleted notebook '{row.name}'",
         inverse_kind="notebook_restore",
         payload={"mode": "recreate",
-                 "notebook": notebook_snapshot(row)},
+                 "notebook": notebook_snapshot(row, children)},
         actor="user")
-    # FIX12-PERF: bulk deletes — the old path loaded every child
-    # row whole (note/insight/transform text included) and ORM-
-    # deleted one by one. Five statements now, same order.
     for table in (NotebookSource, NotebookNote, NotebookTransform,
                   NotebookSavedTransform, NotebookInsight):
         await db.execute(sa_delete(table).where(
             table.notebook_id == row.id))
+    await db.execute(sa_delete(NoteLinkIndex).where(
+        NoteLinkIndex.notebook_id == row.id))
     await db.delete(row)
     await db.commit()
     out = {"deleted": nb_id}
@@ -1159,6 +1193,36 @@ async def set_source_context(
     await db.commit()
     await db.refresh(row)
     return _source_out(row)
+
+
+@router.delete("/notebooks/{nb_id}/sources/{source_id}")
+async def delete_notebook_source(
+    nb_id: str, source_id: str,
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    """H3: remove one source (there was no way at all — a wrong
+    link stayed in retrieve forever). The ingested file itself
+    stays in Files; only the notebook's pointer goes. Journaled
+    with its project links so Undo brings both back."""
+    await _get_notebook(db, user.id, nb_id)
+    row = await _get_source(db, user.id, nb_id, source_id)
+    from ..undo_journal import journal_add, notebook_source_snapshot
+    links = await _project_link_rows(db, ProjectWebpage, "source_id",
+                                     [row.id])
+    entry = await journal_add(
+        db, user.id, action="delete_notebook_source",
+        surface="work.notebooks",
+        label=f"Removed source '{row.ref}'",
+        inverse_kind="notebook_source_restore",
+        payload={"mode": "recreate",
+                 "source": notebook_source_snapshot(row, links)},
+        actor="user")
+    await db.delete(row)
+    await db.commit()
+    out = {"deleted": source_id}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 @router.get("/notebooks/{nb_id}/retrieve")
@@ -1501,9 +1565,18 @@ async def create_notebook_note(
 
 @router.get("/notebooks/{nb_id}/notes")
 async def list_notebook_notes(
-    nb_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+    nb_id: str, q: str = "",
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     notebook = await _get_notebook(db, user.id, nb_id)
+    # H3: search this notebook's notes by title or full text —
+    # the screen could only scroll, and a client filter over the
+    # 120-char previews would miss matches deeper in a note.
+    needle = q.strip()
+    if len(needle) > 200:
+        raise HTTPException(
+            status_code=422,
+            detail="That search is too long. Use a shorter search.")
     # FIX34-D: light list — the notebook screen shows title +
     # content[:120] and loads the full note (with outgoing
     # links) from the detail route on View. Hauling every note
@@ -1522,7 +1595,12 @@ async def list_notebook_notes(
                NotebookNote.source_chat_id,
                NotebookNote.source_message_id,
                NotebookNote.created_at)
-        .where(NotebookNote.notebook_id == notebook.id)
+        .where(NotebookNote.notebook_id == notebook.id,
+               *([or_(NotebookNote.title.icontains(
+                        needle, autoescape=True),
+                      NotebookNote.content.icontains(
+                        needle, autoescape=True))]
+                 if needle else []))
         .order_by(NotebookNote.created_at, NotebookNote.id)
     )).all()
     return {"notes": [{
@@ -1543,6 +1621,38 @@ async def get_notebook_note(
     await _get_notebook(db, user.id, nb_id)
     row = await _get_note(db, user.id, nb_id, note_id)
     return _note_out(row, with_links=True)
+
+
+@router.delete("/notebooks/{nb_id}/notes/{note_id}")
+async def delete_notebook_note(
+    nb_id: str, note_id: str,
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    """H3: delete one note (there was no way at all). Journaled
+    with its project links; the link index is rebuilt in the
+    same transaction so backlinks never point at a gone note."""
+    await _get_notebook(db, user.id, nb_id)
+    row = await _get_note(db, user.id, nb_id, note_id)
+    from ..undo_journal import journal_add, notebook_note_snapshot
+    links = await _project_link_rows(db, ProjectNote, "note_id",
+                                     [row.id])
+    entry = await journal_add(
+        db, user.id, action="delete_notebook_note",
+        surface="work.notebooks",
+        label=f"Deleted note '{row.title}'",
+        inverse_kind="notebook_note_restore",
+        payload={"mode": "recreate",
+                 "note": notebook_note_snapshot(row, links)},
+        actor="user")
+    await db.delete(row)
+    await db.flush()
+    from ..undo_journal import _rebuild_note_index_in_txn
+    await _rebuild_note_index_in_txn(db, nb_id)
+    await db.commit()
+    out = {"deleted": note_id}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 @router.get("/notes")

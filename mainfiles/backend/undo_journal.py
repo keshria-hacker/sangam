@@ -94,6 +94,13 @@ INVERSE_KINDS = frozenset({
     # customer delete with no journal entry — permanent, no Undo,
     # while chat/memory/notebook deletes all restore.
     "uploaded_file_restore",
+    # H3: a single notebook note/source delete (the notebook
+    # screen offered no way to remove either at all).
+    "notebook_note_restore", "notebook_source_restore",
+    # H4: trigger / result-connection / media-job deletes were
+    # permanent with no Undo, unlike automation/workflow deletes.
+    "run_trigger_restore", "automation_integration_restore",
+    "media_job_restore",
 })
 
 #: Plain-words retention, surfaced in the API/tool/UI so pruning is
@@ -584,11 +591,76 @@ def project_fields(project: Any) -> dict[str, Any]:
             "archived": project.archived_at is not None}
 
 
-def notebook_snapshot(notebook: Any) -> dict[str, Any]:
-    """FIX24-E2E: shell only — sources/notes/insights cascade-
-    deleted with the notebook are not journaled (agent precedent)."""
-    return {"id": notebook.id, "name": notebook.name or "",
-            "description": notebook.description or ""}
+def _row_snapshot(row: Any, fields: tuple[str, ...]) -> dict[str, Any]:
+    snap: dict[str, Any] = {}
+    for field in fields:
+        value = getattr(row, field, None)
+        snap[field] = _iso(value) if isinstance(value, datetime) else value
+    return snap
+
+
+_NOTEBOOK_CHILD_FIELDS = {
+    "notes": ("id", "title", "content", "source_chat_id",
+              "source_message_id", "created_at"),
+    "sources": ("id", "kind", "ref", "context_mode", "summary_text",
+                "file_id", "ingest_status", "ingest_error", "created_at"),
+    "transforms": ("id", "name", "prompt", "output", "source_ids",
+                   "created_at"),
+    "saved_transforms": ("id", "name", "prompt", "apply_default",
+                         "created_at"),
+    "insights": ("id", "source_id", "transform_name", "content",
+                 "created_at"),
+}
+
+
+def notebook_snapshot(notebook: Any,
+                      children: dict[str, Any] | None = None,
+                      ) -> dict[str, Any]:
+    """H3: the notebook AND everything cascade-deleted with it.
+
+    FIX24-E2E journaled the shell only, so Undo brought back an
+    empty notebook while its notes/sources/transforms stayed
+    deleted — an Undo that did not undo. Callers that delete the
+    children pass them (plus the project links that cascade with
+    notes/webpages); a shell-only snapshot stays readable for
+    older journal entries. Over the payload cap nothing is
+    journaled and no Undo is offered (journal_add decides)."""
+    snap: dict[str, Any] = {
+        "id": notebook.id, "name": notebook.name or "",
+        "description": notebook.description or "",
+        "created_at": _iso(getattr(notebook, "created_at", None)),
+        "updated_at": _iso(getattr(notebook, "updated_at", None))}
+    if children is not None:
+        for kind, fields in _NOTEBOOK_CHILD_FIELDS.items():
+            snap[kind] = [_row_snapshot(row, fields)
+                          for row in children.get(kind, [])]
+        snap["project_note_links"] = list(
+            children.get("project_note_links", []))
+        snap["project_webpage_links"] = list(
+            children.get("project_webpage_links", []))
+    return snap
+
+
+def notebook_note_snapshot(note: Any,
+                           project_links: list[dict] | None = None,
+                           ) -> dict[str, Any]:
+    """H3: one note + the project links that cascade with it."""
+    snap = _row_snapshot(note, _NOTEBOOK_CHILD_FIELDS["notes"])
+    snap["notebook_id"] = note.notebook_id
+    snap["project_links"] = list(project_links or [])
+    return snap
+
+
+def notebook_source_snapshot(source: Any,
+                             project_links: list[dict] | None = None,
+                             ) -> dict[str, Any]:
+    """H3: one source + the project links that cascade with it.
+    The ingested file itself is not deleted with a source, so
+    only the row (and its file_id pointer) needs keeping."""
+    snap = _row_snapshot(source, _NOTEBOOK_CHILD_FIELDS["sources"])
+    snap["notebook_id"] = source.notebook_id
+    snap["project_links"] = list(project_links or [])
+    return snap
 
 
 def prompt_snapshot(prompt: Any) -> dict[str, Any]:
@@ -599,19 +671,33 @@ def prompt_snapshot(prompt: Any) -> dict[str, Any]:
             "use_count": int(prompt.use_count or 0)}
 
 
-def project_snapshot(project: Any) -> dict[str, Any]:
-    """FIX24-E2E: the project row only — chats/tasks were detached
-    (kept, unscoped) at delete and stay that way on restore; file/
-    document links cascade-deleted are not recreated."""
-    return {"id": project.id, "name": project.name or "",
-            "instructions": project.instructions,
-            "archive_retention_days": project.archive_retention_days,
-            "default_model": project.default_model,
-            "allow_model_tools": bool(project.allow_model_tools),
-            "memory": project.memory,
-            "use_conversation_memory":
-                bool(project.use_conversation_memory),
-            "archived_at": _iso(project.archived_at)}
+def project_snapshot(project: Any,
+                     links: dict[str, Any] | None = None,
+                     ) -> dict[str, Any]:
+    """H3: the project row plus what delete removes or detaches.
+
+    FIX24-E2E journaled the row only: Undo returned an empty
+    project — chats/tasks stayed unscoped, source links and plan
+    items stayed deleted, and untrusted instructions came back
+    trusted (the field was never journaled). Callers that delete
+    pass the link/plan snapshot; sharing members and published
+    links are deliberately NOT journaled (Undo must not silently
+    re-grant access or revive a revoked link)."""
+    snap: dict[str, Any] = {
+        "id": project.id, "name": project.name or "",
+        "instructions": project.instructions,
+        "instructions_trusted":
+            bool(getattr(project, "instructions_trusted", True)),
+        "archive_retention_days": project.archive_retention_days,
+        "default_model": project.default_model,
+        "allow_model_tools": bool(project.allow_model_tools),
+        "memory": project.memory,
+        "use_conversation_memory":
+            bool(project.use_conversation_memory),
+        "archived_at": _iso(project.archived_at)}
+    if links is not None:
+        snap["links"] = links
+    return snap
 
 
 def memory_snapshot(record: Any) -> dict[str, Any]:
@@ -656,6 +742,61 @@ def uploaded_file_snapshot(record: Any,
         if record.stored_path else "",
         "original_b64": base64.b64encode(original).decode("ascii")
         if original is not None else None,
+    }
+
+
+def run_trigger_snapshot(row: Any) -> dict[str, Any]:
+    """H4: trigger config only. The webhook secret hash is never
+    journaled — a restored webhook trigger comes back switched
+    off with no secret, so the old address stays dead."""
+    try:
+        config = json.loads(row.config_json or "{}")
+    except (ValueError, RecursionError):
+        config = {}
+    if not isinstance(config, dict):
+        config = {}
+    return {
+        "id": row.id, "name": row.name or "", "kind": row.kind or "cron",
+        "target_kind": row.target_kind or "automation",
+        "target_id": row.target_id,
+        "config": scrub_payload(config),
+        "cron_expr": row.cron_expr,
+        "concurrency_policy": row.concurrency_policy or "skip",
+        "catchup_policy": row.catchup_policy or "skip",
+        "was_protected": bool(row.webhook_token_hash),
+    }
+
+
+def automation_integration_snapshot(row: Any) -> dict[str, Any]:
+    """H4: connection shape only. The encrypted secret is never
+    journaled — restore comes back switched off, secret cleared,
+    for the owner to paste again. Post attempts are not kept."""
+    return {
+        "id": row.id, "type": row.type or "", "name": row.name or "",
+        "target": row.target or "", "trigger_id": row.trigger_id,
+        "was_protected": bool(row.secret_encrypted),
+    }
+
+
+def media_job_snapshot(job: Any) -> dict[str, Any]:
+    """H4: a finished media job's record. Input/result are
+    scrubbed structured data (a per-job provider key is never
+    stored on the row, and scrubbing is the second lock). The
+    result file itself is not deleted with the job, so undo
+    brings the gallery card back pointing at the same file."""
+    def _loads(raw):
+        try:
+            value = json.loads(raw or "{}")
+        except (ValueError, RecursionError):
+            return {}
+        return value if isinstance(value, dict) else {}
+    return {
+        "id": job.id, "kind": job.kind or "", "status": job.status or "",
+        "input": scrub_payload(_loads(job.input_json)),
+        "result": scrub_payload(_loads(job.result_json)),
+        "error": job.error,
+        "created_at": _iso(job.created_at),
+        "updated_at": _iso(job.updated_at),
     }
 
 
@@ -2127,9 +2268,105 @@ async def _restore_chat(db: AsyncSession, user_id: str,
     return f"Chat '{chat.title}' is back with its messages."
 
 
+def _child_row(model: Any, snap: dict, notebook_id: str,
+               user_id: str) -> Any:
+    values: dict[str, Any] = {"notebook_id": notebook_id,
+                              "user_id": user_id}
+    for field in _NOTEBOOK_CHILD_FIELDS[
+            {"NotebookNote": "notes", "NotebookSource": "sources",
+             "NotebookTransform": "transforms",
+             "NotebookSavedTransform": "saved_transforms",
+             "NotebookInsight": "insights"}[model.__name__]]:
+        value = snap.get(field)
+        values[field] = (_parse_dt(value) if field == "created_at"
+                         else value)
+    if values.get("created_at") is None:
+        values.pop("created_at", None)
+    return model(**values)
+
+
+async def _restore_project_links(db: AsyncSession, user_id: str,
+                                 links: list, model: Any,
+                                 target_field: str) -> int:
+    """Recreate project->note/webpage links whose project is
+    still the user's own. Returns how many came back."""
+    from .models import Project
+
+    restored = 0
+    for link in links or []:
+        if not isinstance(link, dict):
+            continue
+        project_id = str(link.get("project_id") or "")
+        target_id = str(link.get(target_field) or "")
+        if not project_id or not target_id:
+            continue
+        project = await db.get(Project, project_id)
+        if project is None or project.user_id != user_id:
+            continue
+        if await db.get(model, (project_id, target_id)) is not None:
+            continue
+        db.add(model(
+            project_id=project_id, **{target_field: target_id},
+            source_priority=str(link.get("source_priority")
+                                or "normal")[:9],
+            source_trusted=bool(link.get("source_trusted"))))
+        restored += 1
+    if restored:
+        await db.flush()
+    return restored
+
+
+async def _rebuild_note_index_in_txn(db: AsyncSession,
+                                     notebook_id: str) -> None:
+    """Rebuild the note link index inside the undo transaction.
+
+    The routes' rebuild commits/rolls back the whole session,
+    which would break undo's exactly-once claim — so this twin
+    runs under a savepoint and never commits. Best-effort: the
+    index is derived data and the next note write rebuilds it."""
+    try:
+        from sqlalchemy import or_ as sa_or
+
+        from .models import NotebookNote
+        from .note_graph import (NoteLinkIndex, index_note_rows,
+                                 lower_title_index)
+
+        async with db.begin_nested():
+            title_rows = (await db.execute(
+                select(NotebookNote.id, NotebookNote.title).where(
+                    NotebookNote.notebook_id == notebook_id))).all()
+            notes_by_title = {title: nid for nid, title in title_rows}
+            content_rows = (await db.execute(
+                select(NotebookNote.id, NotebookNote.content).where(
+                    NotebookNote.notebook_id == notebook_id,
+                    sa_or(NotebookNote.content.contains(
+                              "[[", autoescape=True),
+                          NotebookNote.content.contains(
+                              "](", autoescape=True))))).all()
+            lower_index = lower_title_index(notes_by_title)
+            link_rows: list[dict] = []
+            for nid, content in content_rows:
+                link_rows.extend(index_note_rows(
+                    {"id": nid, "notebook_id": notebook_id,
+                     "content": content or ""},
+                    notes_by_title, lower_index))
+            await db.execute(
+                NoteLinkIndex.__table__.delete().where(
+                    NoteLinkIndex.notebook_id == notebook_id))
+            for start in range(0, len(link_rows), 500):
+                await db.execute(
+                    NoteLinkIndex.__table__.insert(),
+                    link_rows[start:start + 500])
+    except Exception:  # noqa: BLE001 — derived data, never fatal
+        pass
+
+
 async def _restore_notebook(db: AsyncSession, user_id: str,
                             payload: dict[str, Any]) -> str:
-    from .models import Notebook
+    from .models import (Notebook, NotebookInsight, NotebookNote,
+                         NotebookSavedTransform, NotebookSource,
+                         NotebookTransform, ProjectNote,
+                         ProjectWebpage)
 
     snap = payload.get("notebook") or {}
     nb_id = str(snap.get("id") or "")
@@ -2142,10 +2379,101 @@ async def _restore_notebook(db: AsyncSession, user_id: str,
     row = Notebook(id=nb_id, user_id=user_id,
                    name=str(snap.get("name") or "Untitled notebook")[:200],
                    description=str(snap.get("description") or ""))
+    for field in ("created_at", "updated_at"):
+        parsed = _parse_dt(snap.get(field))
+        if parsed is not None:
+            setattr(row, field, parsed)
     db.add(row)
     await db.flush()
-    return (f"Notebook '{row.name}' is back. Its sources and notes "
-            "were deleted with it and are not restored.")
+    if "notes" not in snap:
+        # Older shell-only journal entry: say so plainly.
+        return (f"Notebook '{row.name}' is back. Its sources and notes "
+                "were deleted with it and are not restored.")
+    models = {"notes": NotebookNote, "sources": NotebookSource,
+              "transforms": NotebookTransform,
+              "saved_transforms": NotebookSavedTransform,
+              "insights": NotebookInsight}
+    counts: dict[str, int] = {}
+    skipped = 0
+    for kind, model in models.items():
+        counts[kind] = 0
+        for child in snap.get(kind) or []:
+            if not isinstance(child, dict) or not child.get("id"):
+                skipped += 1
+                continue
+            if await db.get(model, str(child["id"])) is not None:
+                skipped += 1
+                continue
+            db.add(_child_row(model, child, nb_id, user_id))
+            counts[kind] += 1
+        await db.flush()
+    await _restore_project_links(
+        db, user_id, snap.get("project_note_links"),
+        ProjectNote, "note_id")
+    await _restore_project_links(
+        db, user_id, snap.get("project_webpage_links"),
+        ProjectWebpage, "source_id")
+    # Notes are linked again, not just present.
+    if counts["notes"]:
+        await _rebuild_note_index_in_txn(db, nb_id)
+    parts = [f"{counts[kind]} {label}" for kind, label in (
+        ("notes", "notes"), ("sources", "sources"),
+        ("transforms", "transforms")) if counts[kind]]
+    message = f"Notebook '{row.name}' is back"
+    message += f" with {', '.join(parts)}." if parts else "."
+    if skipped:
+        message += (f" {skipped} item{'s' if skipped != 1 else ''} "
+                    "already existed again and was not overwritten.")
+    return message
+
+
+async def _restore_notebook_note(db: AsyncSession, user_id: str,
+                                 payload: dict[str, Any]) -> str:
+    from .models import Notebook, NotebookNote, ProjectNote
+
+    snap = payload.get("note") or {}
+    note_id = str(snap.get("id") or "")
+    nb_id = str(snap.get("notebook_id") or "")
+    notebook = await db.get(Notebook, nb_id) if nb_id else None
+    if not note_id or notebook is None or notebook.user_id != user_id:
+        raise UndoError(
+            "That note's notebook is gone, so the note cannot be "
+            "brought back. Nothing was changed.")
+    if await db.get(NotebookNote, note_id) is not None:
+        raise UndoError(
+            "A note with that identity exists again, so undo will "
+            "not overwrite it. Nothing was changed.")
+    db.add(_child_row(NotebookNote, snap, nb_id, user_id))
+    await db.flush()
+    await _restore_project_links(
+        db, user_id, snap.get("project_links"), ProjectNote, "note_id")
+    await _rebuild_note_index_in_txn(db, nb_id)
+    return f"Note '{snap.get('title') or 'Untitled'}' is back."
+
+
+async def _restore_notebook_source(db: AsyncSession, user_id: str,
+                                   payload: dict[str, Any]) -> str:
+    from .models import Notebook, NotebookSource, ProjectWebpage
+
+    snap = payload.get("source") or {}
+    source_id = str(snap.get("id") or "")
+    nb_id = str(snap.get("notebook_id") or "")
+    notebook = await db.get(Notebook, nb_id) if nb_id else None
+    if not source_id or notebook is None \
+            or notebook.user_id != user_id:
+        raise UndoError(
+            "That source's notebook is gone, so the source cannot "
+            "be brought back. Nothing was changed.")
+    if await db.get(NotebookSource, source_id) is not None:
+        raise UndoError(
+            "A source with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
+    db.add(_child_row(NotebookSource, snap, nb_id, user_id))
+    await db.flush()
+    await _restore_project_links(
+        db, user_id, snap.get("project_links"),
+        ProjectWebpage, "source_id")
+    return "That source is back in the notebook."
 
 
 async def _restore_prompt(db: AsyncSession, user_id: str,
@@ -2174,7 +2502,12 @@ async def _restore_prompt(db: AsyncSession, user_id: str,
 
 async def _restore_project(db: AsyncSession, user_id: str,
                            payload: dict[str, Any]) -> str:
-    from .models import Project
+    from .goal_models import Task
+    from .models import (Artifact, Chat, Message, NotebookNote,
+                         NotebookSource, Project, ProjectDocument,
+                         ProjectFile, ProjectNote, ProjectPlanItem,
+                         ProjectSavedReply, ProjectWebpage,
+                         UploadedFile)
 
     snap = payload.get("project") or {}
     project_id = str(snap.get("id") or "")
@@ -2198,8 +2531,110 @@ async def _restore_project(db: AsyncSession, user_id: str,
         archived_at=_parse_dt(snap.get("archived_at")))
     db.add(row)
     await db.flush()
-    return (f"Project '{row.name}' is back. Its chats and tasks "
-            "were kept unscoped at delete and are not re-linked.")
+    links = snap.get("links")
+    if not isinstance(links, dict):
+        # Older row-only journal entry: say so plainly.
+        return (f"Project '{row.name}' is back. Its chats and tasks "
+                "were kept unscoped at delete and are not re-linked.")
+    relinked = 0
+    for chat_id in links.get("chats") or []:
+        chat = await db.get(Chat, str(chat_id))
+        # Only a still-unscoped chat of the owner's rejoins; a
+        # chat moved into another project since is never stolen.
+        if chat is not None and chat.project_id is None \
+                and chat.owner_id == user_id:
+            chat.project_id = project_id
+            relinked += 1
+    for task_id in links.get("tasks") or []:
+        task = await db.get(Task, str(task_id))
+        if task is not None and task.project_id is None \
+                and task.user_id == user_id:
+            task.project_id = project_id
+            relinked += 1
+    await db.flush()
+    link_models = (
+        ("files", ProjectFile, "file_id", UploadedFile,
+         lambda target: target.owner_id in (None, user_id)
+         and not target.deletion_pending),
+        ("documents", ProjectDocument, "artifact_id", Artifact,
+         lambda target: target.user_id == user_id),
+        ("notes", ProjectNote, "note_id", NotebookNote,
+         lambda target: target.user_id == user_id),
+        ("webpages", ProjectWebpage, "source_id", NotebookSource,
+         lambda target: target.user_id == user_id),
+    )
+    for kind, model, field, target_model, owned in link_models:
+        for link in links.get(kind) or []:
+            if not isinstance(link, dict):
+                continue
+            target_id = str(link.get(field) or "")
+            target = await db.get(target_model, target_id) \
+                if target_id else None
+            if target is None or not owned(target):
+                continue
+            if await db.get(model, (project_id, target_id)) is not None:
+                continue
+            db.add(model(
+                project_id=project_id, **{field: target_id},
+                source_priority=str(link.get("source_priority")
+                                    or "normal")[:9],
+                source_trusted=bool(link.get("source_trusted"))))
+            relinked += 1
+        await db.flush()
+    plan_items = [item for item in links.get("plan_items") or []
+                  if isinstance(item, dict) and item.get("id")]
+    restored_plan: set[str] = set()
+    for item in plan_items:
+        if await db.get(ProjectPlanItem, str(item["id"])) is not None:
+            continue
+        db.add(ProjectPlanItem(
+            id=str(item["id"]), project_id=project_id,
+            milestone_id=None,
+            kind=str(item.get("kind") or "task")[:12],
+            title=str(item.get("title") or "")[:120],
+            state=str(item.get("state") or "todo")[:12],
+            checkpoint=str(item.get("checkpoint") or ""),
+            revision=int(item.get("revision") or 1),
+            created_at=_parse_dt(item.get("created_at")) or _now(),
+            completed_at=_parse_dt(item.get("completed_at"))))
+        restored_plan.add(str(item["id"]))
+    await db.flush()
+    for item in plan_items:
+        milestone = str(item.get("milestone_id") or "")
+        if milestone and str(item["id"]) in restored_plan \
+                and milestone in restored_plan:
+            plan_row = await db.get(ProjectPlanItem, str(item["id"]))
+            if plan_row is not None:
+                plan_row.milestone_id = milestone
+    for reply in links.get("saved_replies") or []:
+        if not isinstance(reply, dict):
+            continue
+        message_id = str(reply.get("message_id") or "")
+        artifact_id = str(reply.get("artifact_id") or "")
+        if not message_id or not artifact_id:
+            continue
+        if await db.get(Message, message_id) is None \
+                or await db.get(Artifact, artifact_id) is None:
+            continue
+        if await db.get(ProjectSavedReply,
+                        (project_id, message_id)) is not None:
+            continue
+        db.add(ProjectSavedReply(project_id=project_id,
+                                 message_id=message_id,
+                                 artifact_id=artifact_id))
+    await db.flush()
+    message = f"Project '{row.name}' is back"
+    bits = []
+    if relinked:
+        bits.append(f"{relinked} linked item"
+                    f"{'s' if relinked != 1 else ''} rejoined it")
+    if restored_plan:
+        bits.append(f"{len(restored_plan)} plan item"
+                    f"{'s' if len(restored_plan) != 1 else ''} restored")
+    message += f" — {', '.join(bits)}." if bits else "."
+    message += (" Sharing and published links were not restored; "
+                "share it again if you still want that.")
+    return message
 
 
 async def _restore_memory(db: AsyncSession, user_id: str,
@@ -2349,6 +2784,104 @@ async def _restore_uploaded_file(db: AsyncSession, user_id: str,
             f"notebook links were not restored.{note}")
 
 
+async def _restore_run_trigger(db: AsyncSession, user_id: str,
+                               payload: dict[str, Any]) -> str:
+    from .run_guardrail_models import RunTrigger
+
+    snap = payload.get("trigger") or {}
+    row_id = str(snap.get("id") or "")
+    if not row_id:
+        raise UndoError("That journal entry has no trigger to restore.")
+    existing = await db.get(RunTrigger, row_id)
+    if existing is not None:
+        raise UndoError(
+            "A trigger with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
+    row = RunTrigger(
+        id=row_id, user_id=user_id,
+        name=str(snap.get("name") or "Untitled trigger")[:200],
+        kind=str(snap.get("kind") or "cron")[:32],
+        target_kind=str(snap.get("target_kind") or "automation")[:32],
+        target_id=snap.get("target_id"),
+        config_json=json.dumps(_drop_redacted(snap.get("config") or {})),
+        cron_expr=snap.get("cron_expr"),
+        # Quarantine: restored OFF, no webhook secret, no schedule.
+        enabled=False, webhook_token_hash=None,
+        concurrency_policy=str(snap.get("concurrency_policy") or "skip")[:32],
+        catchup_policy=str(snap.get("catchup_policy") or "skip")[:32],
+        last_fired_at=None, next_fire_at=None)
+    db.add(row)
+    await db.flush()
+    note = (" Its old secret web address stays dead — edit it to "
+            "make a new secret before switching it on."
+            if snap.get("was_protected") else "")
+    return (f"Trigger '{row.name}' is back, switched off. "
+            f"Review it, then turn it on when ready.{note}")
+
+
+async def _restore_automation_integration(db: AsyncSession, user_id: str,
+                                          payload: dict[str, Any]) -> str:
+    from .automation_integration_models import AutomationIntegration
+
+    snap = payload.get("integration") or {}
+    row_id = str(snap.get("id") or "")
+    if not row_id:
+        raise UndoError("That journal entry has no connection to restore.")
+    existing = await db.get(AutomationIntegration, row_id)
+    if existing is not None:
+        raise UndoError(
+            "A connection with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
+    row = AutomationIntegration(
+        id=row_id, user_id=user_id,
+        type=str(snap.get("type") or "")[:32],
+        name=str(snap.get("name") or "Untitled connection")[:200],
+        target=str(snap.get("target") or "")[:500],
+        # Quarantine: restored OFF with no secret — undo must
+        # never revive a sender on the old credential.
+        secret_encrypted=None, trigger_id=snap.get("trigger_id"),
+        enabled=False)
+    db.add(row)
+    await db.flush()
+    note = (" Paste its secret again before switching it on."
+            if snap.get("was_protected") else "")
+    return (f"Connection '{row.name}' is back, switched off. "
+            f"Its past send attempts were not restored.{note}")
+
+
+async def _restore_media_job(db: AsyncSession, user_id: str,
+                             payload: dict[str, Any]) -> str:
+    from .models import MediaJob
+
+    snap = payload.get("job") or {}
+    job_id = str(snap.get("id") or "")
+    if not job_id:
+        raise UndoError("That journal entry has no media job to restore.")
+    existing = await db.get(MediaJob, job_id)
+    if existing is not None:
+        raise UndoError(
+            "A media job with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
+    status = str(snap.get("status") or "failed")
+    if status not in ("succeeded", "failed", "cancelled"):
+        status = "failed"
+    job = MediaJob(
+        id=job_id, user_id=user_id,
+        kind=str(snap.get("kind") or "")[:32], status=status,
+        input_json=json.dumps(_drop_redacted(snap.get("input") or {})),
+        result_json=json.dumps(_drop_redacted(snap.get("result") or {})),
+        error=snap.get("error"))
+    created = _parse_dt(snap.get("created_at"))
+    if created is not None:
+        job.created_at = created
+    updated = _parse_dt(snap.get("updated_at"))
+    if updated is not None:
+        job.updated_at = updated
+    db.add(job)
+    await db.flush()
+    return "That media job is back in your gallery."
+
+
 _RESTORERS = {
     "setting_restore": _restore_setting,
     "note_delete": _delete_note,
@@ -2378,6 +2911,11 @@ _RESTORERS = {
     "project_restore": _restore_project,  # FIX24-E2E
     "memory_restore": _restore_memory,  # SAFE-0 Batch 2
     "uploaded_file_restore": _restore_uploaded_file,  # G2
+    "notebook_note_restore": _restore_notebook_note,  # H3
+    "notebook_source_restore": _restore_notebook_source,  # H3
+    "run_trigger_restore": _restore_run_trigger,  # H4
+    "automation_integration_restore": _restore_automation_integration,
+    "media_job_restore": _restore_media_job,  # H4
 }
 
 
