@@ -16,7 +16,25 @@ import { openSettings } from '../settings/open.js';
 import { restoreWorkspaceSession } from '../tabs/tabs.js';
 import { clearDraftRecoveryForLogout, initDraftRecovery } from '../chat/draft_recovery.js';
 import { initTunePresetAccount } from '../composer/popovers.js';
-import { initDocumentDraftRecovery, setDocumentDraftRecoveryEnabled } from '../create/document_drafts.js';
+
+// RK-E speed: document-draft recovery is only needed after sign-in
+// (and when a document workspace opens), so it lazy-loads instead of
+// riding first load. One shared promise keeps init/disable ordered:
+// a logout queued after sign-in runs after init on the same chain.
+let _documentDrafts = null;
+function loadDocumentDrafts() {
+  _documentDrafts ??= import('../create/document_drafts.js')
+    .catch(() => null);
+  return _documentDrafts;
+}
+function initDocumentDraftRecovery(username) {
+  void loadDocumentDrafts().then((m) => m?.initDocumentDraftRecovery(username));
+}
+function setDocumentDraftRecoveryEnabled(enabled) {
+  if (_documentDrafts) {
+    void _documentDrafts.then((m) => m?.setDocumentDraftRecoveryEnabled(enabled));
+  }
+}
 
 
 let elements = {};

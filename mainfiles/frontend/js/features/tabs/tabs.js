@@ -17,9 +17,9 @@ import { getMode, getPinnedSampling, isChatPreset, validatedTuneValues } from '.
 import {
   discardWorkspaceChatDrafts, readWorkspaceDrafts,
 } from '../chat/draft_recovery.js';
-import {
-  discardWorkspaceDocumentDrafts, hasWorkspaceDocumentDrafts,
-} from '../create/document_drafts.js';
+// RK-E speed: create/document_drafts.js lazy-loads in closeTabs
+// (its only use here) instead of riding first load; if it was never
+// loaded, no document drafts exist yet, so the checks are no-ops.
 import { resolveFeature, getFeatureRenderer, featuresByGroup, GROUP_LABELS, prefetchFeature, loadFeatureDescriptions } from './features.js';
 // FIX10-PERF: shared/surface.js (7.7 KB gz) is only needed when a
 // non-chat tab first mounts, so it is dynamic-imported in mountTab
@@ -1245,7 +1245,10 @@ async function closeTabs(requested, keep = 'main') {
   if (!closing.length) return;
   const mountIds = new Set(closing.map((tab) => `tabbody-${tab.id}`));
   const mounts = [...mountIds].map((id) => document.getElementById(id));
-  const documentsDirty = mounts.some(hasUnsavedDocument) || [...mountIds].some(hasWorkspaceDocumentDrafts);
+  const documentDrafts = await import('../create/document_drafts.js')
+    .catch(() => null);
+  const documentsDirty = mounts.some(hasUnsavedDocument)
+    || [...mountIds].some((id) => documentDrafts?.hasWorkspaceDocumentDrafts(id));
   const notesDirty = mounts.some(hasUnsavedNote);
   const workDirty = mounts.some(hasWorkspaceDraft) || closing.some(hasRestorableChatDraft);
   const dirty = documentsDirty || notesDirty || workDirty;
@@ -1285,7 +1288,7 @@ async function closeTabs(requested, keep = 'main') {
     if (tab.tool === CHAT_WORKSPACE) discardWorkspaceChatDrafts(tab.id);
     if (tab.tool) sectionActivators.delete(tab.tool);
     const mountId = `tabbody-${tab.id}`;
-    discardWorkspaceDocumentDrafts(mountId);
+    documentDrafts?.discardWorkspaceDocumentDrafts(mountId);
     document.getElementById(mountId)?.remove();
     openTabs.splice(index, 1);
   }
