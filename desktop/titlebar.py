@@ -959,13 +959,25 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
     background-position:center;filter:var(--logo-filter);
     transform:translateY(3px)}
   h1{margin:0;font-size:26px;font-weight:700;letter-spacing:-.01em}
-  p{margin:0;font-size:14px;color:var(--text-secondary);max-width:560px;line-height:1.55;
-    white-space:pre-wrap;overflow-wrap:anywhere}
-  .spinner{width:26px;height:26px;border-radius:50%;margin-top:6px;
-    border:3px solid var(--border);border-top-color:var(--accent);
-    animation:spin .9s linear infinite}
-  @keyframes spin{to{transform:rotate(360deg)}}
-  @media (prefers-reduced-motion: reduce){.spinner{animation:none}}
+  p{margin:0;font-size:14px;color:var(--text-secondary);max-width:400px;line-height:1.55;
+    white-space:pre-wrap;overflow-wrap:anywhere;max-height:34vh;overflow-y:auto}
+  /* Honest loading: an indeterminate bar that visibly moves while
+     Sangam really is starting — never a fake percentage. */
+  .progress{width:220px;max-width:80vw;height:5px;border-radius:99px;
+    background:var(--bg-active);overflow:hidden;margin-top:4px}
+  .progress-fill{width:40%;height:100%;border-radius:99px;
+    background:var(--accent);animation:sg-slide 1.2s ease-in-out infinite}
+  @keyframes sg-slide{0%{transform:translateX(-110%)}
+    100%{transform:translateX(280%)}}
+  @media (prefers-reduced-motion: reduce){
+    .progress-fill{animation:none;transform:none;width:40%}}
+  .sg-actions{display:flex;gap:10px;justify-content:center}
+  .sg-actions button{padding:9px 18px;border:1px solid var(--border);
+    border-radius:9px;background:var(--bg-surface);
+    color:var(--text-primary);font:inherit;font-size:14px;cursor:pointer}
+  .sg-actions #sg-retry-main{background:var(--accent);
+    color:var(--on-accent);border-color:var(--accent);font-weight:600}
+  button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 </style>
 </head>
 <body class="__SANGAM_LOGO_CLASS__">
@@ -977,9 +989,6 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
     <button type="button" id="sg-min" aria-label="Minimize" title="Minimize">
       <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10"
         stroke="currentColor" stroke-width="1"/></svg></button>
-    <button type="button" id="sg-max" aria-label="Maximize" title="Maximize">
-      <svg viewBox="0 0 10 10" aria-hidden="true"><rect x="0.5" y="0.5"
-        width="9" height="9" fill="none" stroke="currentColor"/></svg></button>
     <button type="button" id="sg-close" aria-label="Close" title="Close">
       <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 0l10 10M10 0L0 10"
         stroke="currentColor" stroke-width="1"/></svg></button>
@@ -989,11 +998,12 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
   <div class="logo" aria-hidden="true">__SANGAM_LOGO__</div>
   <h1>Sangam</h1>
   <p id="sg-status" role="status" aria-live="polite">Starting Sangam&hellip;</p>
-  <div class="spinner" id="sg-spinner" aria-hidden="true"></div>
-  <button type="button" id="sg-close-main" hidden
-    style="padding:9px 18px;border:1px solid var(--border);border-radius:9px;
-    background:var(--bg-surface);color:var(--text-primary);font:inherit;
-    font-size:14px;cursor:pointer">Close Sangam</button>
+  <div class="progress" id="sg-spinner" role="progressbar"
+    aria-label="Sangam is starting"><div class="progress-fill"></div></div>
+  <div class="sg-actions">
+    <button type="button" id="sg-retry-main" hidden>Try again</button>
+    <button type="button" id="sg-close-main" hidden>Close Sangam</button>
+  </div>
 </main>
 <script>
   function sgApi(){ return (window.pywebview && window.pywebview.api) || null; }
@@ -1007,7 +1017,16 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
      terminal startup error owns it — without refreshing the
      watchdog's freshness clock (startup silence still judges). */
   function sgFail(text){
-    if (typeof sgSplashError !== 'undefined' && sgSplashError) return;
+    /* In the error state the failure words own the status line —
+       except a failed Try again/Close, which appends its own line
+       so the button never dies silently. */
+    if (typeof sgSplashError !== 'undefined' && sgSplashError) {
+      var el0 = document.getElementById('sg-status');
+      if (el0 && el0.textContent.indexOf(text) === -1) {
+        el0.textContent = el0.textContent + '\n' + text;
+      }
+      return;
+    }
     var el = document.getElementById('sg-status');
     if (el) el.textContent = text;
   }
@@ -1043,35 +1062,9 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
       'Sangam could not minimize the window yet. Wait a moment and try again.',
       true);
   });
-  var sgMax = document.getElementById('sg-max');
-  var sgIconMax = sgMax.innerHTML;
-  var sgIconRestore = '<svg viewBox="0 0 10 10" aria-hidden="true"><rect x="2.5" y="0.5" width="7" height="7" fill="none" stroke="currentColor"/><path d="M0.5 2.5v7h7" fill="none" stroke="currentColor"/></svg>';
-  var sgMaximized = false;
-  window.__sangamSplashSetMaximized = function (maximized) {
-    sgMaximized = !!maximized;
-    sgMax.innerHTML = sgMaximized ? sgIconRestore : sgIconMax;
-    sgMax.setAttribute('aria-label', sgMaximized ? 'Restore' : 'Maximize');
-    sgMax.title = sgMaximized ? 'Restore' : 'Maximize';
-  };
-  sgMax.addEventListener('click', function(){
-    /* toggle_maximize returns the new state; unchanged (or not a
-       boolean) is the shell saying it could not — say so plainly
-       instead of a dead button (P51B118-D, same rule as the
-       in-app bar). */
-    var wasMax = sgMaximized;
-    var failText = 'Sangam could not change the window size yet. ' +
-      'Wait a moment and try again.';
-    sgCall('toggle_maximize', function (maximized) {
-      if (typeof maximized !== 'boolean' || maximized === wasMax) {
-        sgFail(failText);
-        return;
-      }
-      window.__sangamSplashSetMaximized(maximized);
-    }, failText);
-  });
-  document.querySelector('.sg-drag').addEventListener('dblclick', function(){
-    sgMax.click();
-  });
+  /* The splash is a small fixed window (like Android Studio's):
+     no maximize — the main window opens at its remembered size
+     only when Sangam is ready. */
   var sgCloseFail = 'Sangam could not close the window yet. ' +
     'Wait a moment and try again, or close Sangam from the taskbar.';
   document.getElementById('sg-close-main').addEventListener('click', function(){
@@ -1080,10 +1073,43 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
   document.getElementById('sg-close').addEventListener('click', function(){
     sgCall('close_window', null, sgCloseFail, true);
   });
+  document.getElementById('sg-retry-main').addEventListener('click', function(){
+    /* Try again: Python restarts or keeps waiting, honestly. The
+       error state clears only when Python accepts the retry. */
+    sgCall('retry_startup', function (accepted) {
+      if (accepted === false) return;
+      sgSplashError = false;
+      sgLastStatusAt = Date.now();
+      var spinner = document.getElementById('sg-spinner');
+      if (spinner) spinner.hidden = false;
+      var retry = document.getElementById('sg-retry-main');
+      if (retry) retry.hidden = true;
+      var close = document.getElementById('sg-close-main');
+      if (close) close.hidden = true;
+      var el = document.getElementById('sg-status');
+      if (el) el.textContent = 'Trying again\u2026';
+    }, 'Sangam could not try again yet. Wait a moment, or close ' +
+       'Sangam and open it again.', true);
+  });
   /* P51B112-D: on the splash there are no tabs yet, but Chrome's
      close/new-window/tab keys must still not reach the webview
      default or die silently during a slow start. */
   document.addEventListener('keydown', function (ev) {
+    /* Keyboard: Esc closes the splash, Enter tries again when a
+       failure is showing (unless focus is on a button, where Enter
+       already presses that button). */
+    if (ev.key === 'Escape' && !ev.repeat) {
+      ev.preventDefault(); ev.stopPropagation();
+      document.getElementById('sg-close').click();
+      return;
+    }
+    if (ev.key === 'Enter' && !ev.repeat &&
+        typeof sgSplashError !== 'undefined' && sgSplashError &&
+        !(ev.target && ev.target.tagName === 'BUTTON')) {
+      ev.preventDefault(); ev.stopPropagation();
+      document.getElementById('sg-retry-main').click();
+      return;
+    }
     /* P51B118-D: F11 and the rest of the Chrome tab keys
        (Ctrl+Tab / PgUp / PgDn / 1-9 / Shift+T) also died
        silently or reached the webview default on the splash. */
@@ -1131,8 +1157,10 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
       // the one useful action appears and takes focus.
       var spinner = document.getElementById('sg-spinner');
       if (spinner) spinner.hidden = true;
+      var retry = document.getElementById('sg-retry-main');
+      if (retry) { retry.hidden = false; retry.focus(); }
       var close = document.getElementById('sg-close-main');
-      if (close) { close.hidden = false; close.focus(); }
+      if (close) close.hidden = false;
     } else if (kind === 'slow') {
       // Alive but never ready (bootstrap escalation, log tail in the
       // text): keep the spinner (it is still trying) but offer Close.
@@ -1170,6 +1198,8 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
       'SangamData/logs/desktop-backend.log (next to Sangam.exe) says why.';
     var close = document.getElementById('sg-close-main');
     if (close) close.hidden = false;
+    var retry = document.getElementById('sg-retry-main');
+    if (retry) retry.hidden = false;
   };
   setTimeout(function () {
     sgWatchdog();

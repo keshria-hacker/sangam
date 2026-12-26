@@ -54,12 +54,14 @@ def test_splash_watchdog_judges_silence_not_total_time():
     assert "if (sgSplashError || sgSplashSlow) return;" not in SPLASH_HTML
 
 
-def test_os_maximize_restore_syncs_splash_button_too():
+def test_os_maximize_restore_syncs_main_button_only():
+    # The splash is now a small fixed window with no maximize
+    # button to sync; OS maximize/restore syncs the main window.
     src = Path(shell.__file__).read_text(encoding="utf-8")
     for name in ("def on_maximized", "def on_restored"):
         seg = src.split(name, 1)[1][:900]
         assert "__sangamSetMaximized" in seg
-        assert "__sangamSplashSetMaximized" in seg
+        assert "__sangamSplashSetMaximized" not in seg
 
 
 @pytest.mark.parametrize("kw", [

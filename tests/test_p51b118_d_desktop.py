@@ -404,7 +404,7 @@ function makeWorld(api) {
       focus() {} };
     els[id] = el; return el;
   };
-  ['sg-min', 'sg-max', 'sg-close', 'sg-close-main', 'sg-status', 'sg-spinner']
+  ['sg-min', 'sg-close', 'sg-close-main', 'sg-retry-main', 'sg-status', 'sg-spinner']
     .forEach(mk);
   els['sg-status'].textContent = 'Starting Sangam…';
   const drag = mk('drag');
@@ -431,14 +431,22 @@ function key(w, ev) {
 }
 const out = {};
 (async () => {
-  let w = makeWorld({ toggle_maximize: () => Promise.resolve(false) });
-  w.els['sg-max'].click(); await tick();
-  out.splash_max_fail_status = w.els['sg-status'].textContent;
-  out.splash_max_fail_label = w.els['sg-max'].getAttribute('aria-label');
-  w = makeWorld({ toggle_maximize: () => Promise.resolve(true) });
-  w.els['sg-max'].click(); await tick();
-  out.splash_max_ok_label = w.els['sg-max'].getAttribute('aria-label');
-  out.splash_max_ok_status = w.els['sg-status'].textContent;
+  // Small fixed splash: no maximize; error shows Try again/Close,
+  // Enter retries, Esc closes.
+  let retryCalls = 0, closeCalls = 0;
+  let w = makeWorld({
+    retry_startup: () => { retryCalls++; return Promise.resolve(true); },
+    close_window: () => { closeCalls++; return Promise.resolve(true); },
+  });
+  global.window.__sangamSplashStatus('Sangam stopped while starting.', 'error');
+  out.splash_error_retry_shown = w.els['sg-retry-main'].hidden === false;
+  out.splash_error_close_shown = w.els['sg-close-main'].hidden === false;
+  out.splash_error_spinner_hidden = w.els['sg-spinner'].hidden === true;
+  key(w, { key: 'Enter', target: { tagName: 'BODY' } }); await tick();
+  out.splash_enter_retries = retryCalls;
+  out.splash_retry_status = w.els['sg-status'].textContent;
+  key(w, { key: 'Escape' }); await tick();
+  out.splash_esc_closes = closeCalls;
 
   w = makeWorld({});
   out.splash_f11 = key(w, { key: 'F11' })._pd === true;
@@ -564,11 +572,13 @@ def test_shell_toggle_contract_the_js_relies_on():
     assert bridge.is_fullscreen() is False
 
 
-def test_splash_maximize_failure_and_dead_keys(splash_probe):
-    assert "could not change the window size yet" in \
-        splash_probe["splash_max_fail_status"]
-    assert splash_probe["splash_max_ok_label"] == "Restore"
-    assert "could not" not in splash_probe["splash_max_ok_status"]
+def test_splash_error_retry_close_keys_and_dead_keys(splash_probe):
+    assert splash_probe["splash_error_retry_shown"] is True
+    assert splash_probe["splash_error_close_shown"] is True
+    assert splash_probe["splash_error_spinner_hidden"] is True
+    assert splash_probe["splash_enter_retries"] == 1
+    assert "Trying again" in splash_probe["splash_retry_status"]
+    assert splash_probe["splash_esc_closes"] == 1
     assert splash_probe["splash_f11"] is True
     assert "Full screen opens after Sangam loads" in \
         splash_probe["splash_f11_status"]

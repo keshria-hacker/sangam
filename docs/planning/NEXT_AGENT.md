@@ -97,22 +97,28 @@ retest is the real proof.
 
 ## Exact next step
 
-0. Defect lanes A/B/C + refine lanes A–H merged
+0. Desktop splash startup lane `splash-startup` (2026-12-26,
+   local only): small splash first, main window hidden until
+   backend + frontend + page ack prove ready, Try again/Close on
+   failure/timeout, second click focuses the existing window.
+   Detail in CURRENT_STATE Exact next step 0. Windows splash
+   paint still owner-laptop proof only.
+1. Defect lanes A/B/C + refine lanes A–H merged
    2026-12-26 (4,309 working-branch commits). Local only,
    not pushed; `development` synced tree-equal (4,311).
-1. Gate R6 on `d25def2c1` closed **NOT PASSED**
+2. Gate R6 on `d25def2c1` closed **NOT PASSED**
    (2026-12-25, `packet0/PREOWNER_GATE_R6_CLOSEOUT.md`):
    LOCAL PASS §1/§2 (secret 0/2,877), §4–§6 frozen PASS
    Linux, §7 static, §8 reconciled 14,383/14,270/0/113,
    §10 sets 20+14; WINDOWS-OWED §3 archive, §7 execution,
    §11 owner proof, real provider/model/phone. Merge
    lanes 39–46 landed records, `development` tree-equal.
-2. **Exact next step: no identical local gate loop.**
+3. **Exact next step: no identical local gate loop.**
    Windows-proof leg when owner/main chat says proceed;
    ready sequence `packet0/OWNER_WINDOWS_PROOF_READY.md`
    (do not send yet). Code fix = new candidate, local
    evidence restarts for touched sections.
-3. Owner not testing yet. Local commits only, no push/ZIP.
+4. Owner not testing yet. Local commits only, no push/ZIP.
 
 Then: TRUST-KERNEL-1 → beginner joins / Hindi floor → full
 backup → automation trust. After that, polish in this spirit:
