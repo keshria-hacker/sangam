@@ -70,8 +70,7 @@ def _request(etag=None):
 def test_first_load_dead_css_gone_sidebar_fingerprint():
     total, _names = _first_load()
     assert total <= 455_000, total  # budget unchanged, never raised
-    assert total == 453_832, total  # RM-A re-pin: chat plain labels (budget 455,000, headroom 1,168 B)
-    assert total == 453_930, total  # RM-E re-pin: nested-Back + native-dialog registration (budget 455,000, headroom 1,070 B)
+    assert total == 454_380, total  # RM seam re-pin: A+E first-load (budget 455,000, headroom 620 B)
     assert total < 455_000  # headroom 651, budget unchanged
     css = (_FE / "css/style.css").read_text(encoding="utf-8")
     for dead in (".agent-step{", ".agent-thought", ".ca-step{",

@@ -2965,7 +2965,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
 
             assert route_for('routing-workspace-fixture') == 'mock::alternate-route'
             route_rows.first.get_by_role('button', name='Edit rule').press('Enter')
-            expect(rule_form.get_by_role('option', name='mock::alternate-route (saved, unavailable)')).to_have_count(1)
+            expect(rule_form.get_by_role('option', name='alternate route (Mock, not connected now) (saved, unavailable)')).to_have_count(1)
             rule_form.get_by_role('textbox', name='Keywords').fill('alternative')
             rule_form.get_by_role('button', name='Save').press('Enter')
             expect(settings.locator('#spSaveStatus')).to_have_text('Settings saved.')
@@ -2982,7 +2982,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(combo.get_by_role('combobox', name='Model step 2')).to_be_focused()
             combo.get_by_role('combobox', name='Model step 2').select_option('mock::smoke-test')
             combo.get_by_role('button', name='Save').click()
-            expect(routes_section.locator('#comboList')).to_contain_text('mock::smoke-test → mock::smoke-test')
+            expect(routes_section.locator('#comboList')).to_contain_text('Mock (smoke test) → Mock (smoke test)')
             routes_section.locator('#comboList').get_by_role('button', name='Delete combo').click()
             print('PASS: Routing preserves a draft through catalog failure and search, then saves real catalog models', flush=True)
             save_state = settings.locator('#spSaveStatus')
