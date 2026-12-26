@@ -338,14 +338,30 @@ async def list_memories(
     try:
         col = _get_collection()
         where = _memory_where(kind, user_id, include_installation, exclude_chat_ids)
-        document = {"where_document": {"$regex": "(?i)" + re.escape(text_query)}} if text_query else {}
+        # RJ-F: the shared search rule (split_search) — every word
+        # must match, a quoted search is one phrase. The whole typed
+        # string used to be one regex substring, so memories disagreed
+        # with chats/documents on the same knowledge-search query.
+        # Chroma's regex has no lookahead, so narrow on the longest
+        # word in the store and require the rest in Python; a wider
+        # pool keeps the post-filter from starving the page.
+        from ..search_depth import split_search
+
+        terms = split_search(text_query) if text_query else []
+        document = ({"where_document": {"$regex": "(?i)" + re.escape(
+            max(terms, key=len))}} if terms else {})
+        fetch = 200 if len(terms) > 1 else min(max(1, limit), 200)
         result = col.get(
             where=where,
-            limit=min(max(1, limit), 200),
+            limit=fetch,
             include=["documents", "metadatas"],
             **document,
         )
         records = _memory_records(result)
+        if len(terms) > 1:
+            lowered = [t.casefold() for t in terms]
+            records = [r for r in records
+                       if all(t in r.content.casefold() for t in lowered)]
         # P8-MEM-1: scope/status are post-filters — legacy rows have
         # no such metadata, so a Chroma `where` would drop them.
         if scope is not None:
@@ -355,6 +371,8 @@ async def list_memories(
         if status is not None:
             records = [r for r in records if r.status == clean_status(status)]
         records.sort(key=lambda r: r.last_accessed, reverse=True)
+        if len(terms) > 1:
+            records = records[:max(1, limit)]
         return records
     except Exception as exc:  # noqa: BLE001
         logger.warning("list_memories failed: %s", exc)

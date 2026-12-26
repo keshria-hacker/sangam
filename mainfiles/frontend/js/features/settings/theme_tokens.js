@@ -466,6 +466,7 @@ export function renderThemeTokensSection(container) {
     const opacity = Number(getSetting('tabBarOpacity'));
     const pct = Math.round((Number.isFinite(opacity) ? Math.min(1, Math.max(0, opacity)) : 1) * 100);
     tabbarStrength.value = String(pct);
+    tabbarStrength.setAttribute('aria-valuetext', `${pct} percent`);
     tabbarStrength.disabled = style === 'transparent';
     tabbarStrengthValue.textContent = `${pct}%`;
     syncRovingTabStops(wrap.querySelector('[aria-label="Tab bar look"]'),
@@ -477,6 +478,7 @@ export function renderThemeTokensSection(container) {
   });
   tabbarStrength.addEventListener('input', () => {
     tabbarStrengthValue.textContent = `${tabbarStrength.value}%`;
+    tabbarStrength.setAttribute('aria-valuetext', `${tabbarStrength.value} percent`);
     // Live drag without a re-render (see suppressRenderOnce).
     suppressRenderOnce = true;
     setSetting('tabBarOpacity', Number(tabbarStrength.value) / 100);
@@ -860,7 +862,7 @@ export function renderThemeTokensSection(container) {
             })();
             return `<input type="range" min="0" max="64" step="1" data-token-range="${escapeHtml(token.name)}"
                  value="${escapeHtml(px === '' ? '0' : String(Math.min(64, Number(px))))}"
-                 aria-label="Adjust ${escapeHtml(token.label)}" class="studio-range">
+                 aria-label="Adjust ${escapeHtml(token.label)}" aria-valuetext="${escapeHtml(px === '' ? '0' : String(Math.min(64, Number(px))))} pixels" class="studio-range">
                <input type="number" min="0" max="999" step="1" data-token-input="${escapeHtml(token.name)}"
                  value="${escapeHtml(px)}" placeholder="${escapeHtml(current || token.name)}"
                  aria-label="Your own size for ${escapeHtml(token.label)} in pixels" class="theme-token-input studio-number">`;
@@ -950,6 +952,7 @@ export function renderThemeTokensSection(container) {
         const name = range.dataset.tokenRange;
         const number = body.querySelector(`[data-token-input="${CSS.escape(name)}"]`);
         if (number) number.value = range.value;
+        range.setAttribute('aria-valuetext', `${range.value} pixels`);
         const next = readStoredMap();
         next[name] = `${range.value}px`;
         const checked = validateThemeTokens(next);
@@ -1226,16 +1229,16 @@ export function renderThemeTokensSection(container) {
         </span></span>`).join('')}
       ${label === 'Messages' ? '<span class="design-control"><span class="design-control-name">Sangam replies</span><span class="settings-hint">On the background — no white box, no black box.</span></span>' : ''}
       ${label === 'Text' ? `<span class="design-control"><label class="design-control-name" for="design-font-size">Text size</label>
-        <input type="range" id="design-font-size" data-design-font-size min="11" max="20" step="1" value="${fontSize}" class="studio-range" aria-label="Text size in pixels">
+        <input type="range" id="design-font-size" data-design-font-size min="11" max="20" step="1" value="${fontSize}" class="studio-range" aria-label="Text size" aria-valuetext="${fontSize} pixels">
         <span class="settings-hint" data-design-font-size-value>${fontSize}px</span></span>
         <span class="design-control"><label class="design-control-name" for="design-ui-scale">Interface size</label>
-        <input type="range" id="design-ui-scale" data-design-ui-scale min="0.9" max="1.5" step="0.05" value="${uiScale}" class="studio-range" aria-label="Interface size">
+        <input type="range" id="design-ui-scale" data-design-ui-scale min="0.9" max="1.5" step="0.05" value="${uiScale}" class="studio-range" aria-label="Interface size" aria-valuetext="${Math.round(uiScale * 100)} percent">
         <span class="settings-hint" data-design-ui-scale-value>${Math.round(uiScale * 100)}%</span></span>` : ''}
       ${label === 'Mode' ? `<span class="design-control" data-colour-vision-preview><span class="design-control-name">Status colours</span>
         <span class="settings-hint">${['success', 'warning', 'danger', 'info'].map((k) => `<span style="color:var(--${k});font-weight:650">● ${k[0].toUpperCase() + k.slice(1)}</span>`).join(' · ')}</span>
         <span class="settings-hint">Colour vision keeps these tellable apart without red versus green alone; icons and words stay too. Saved themes and Reset design never switch it off.</span></span>` : ''}
       ${label === 'Background' ? `<span class="design-control"><label class="design-control-name" for="design-bg-strength">Background strength</label>
-        <input type="range" id="design-bg-strength" data-design-bg-strength min="0" max="100" step="5" value="${bgPct}" class="studio-range" aria-label="Background artwork strength">
+        <input type="range" id="design-bg-strength" data-design-bg-strength min="0" max="100" step="5" value="${bgPct}" class="studio-range" aria-label="Background artwork strength" aria-valuetext="${bgPct} percent">
         <span class="settings-hint" data-design-bg-value>${bgPct}%</span></span>` : ''}
       </div>`).join('')}</div>`;
     // P51B101-C: 121 segment buttons were 121 Tab stops. Each
@@ -1258,6 +1261,7 @@ export function renderThemeTokensSection(container) {
     const size = host.querySelector('[data-design-font-size]');
     size?.addEventListener('input', () => {
       host.querySelector('[data-design-font-size-value]').textContent = `${size.value}px`;
+      size.setAttribute('aria-valuetext', `${size.value} pixels`);
       suppressRenderOnce = true;
       setSetting('fontSize', Number(size.value));
       refreshCurrentMarks();
@@ -1265,6 +1269,7 @@ export function renderThemeTokensSection(container) {
     const scale = host.querySelector('[data-design-ui-scale]');
     scale?.addEventListener('input', () => {
       host.querySelector('[data-design-ui-scale-value]').textContent = `${Math.round(Number(scale.value) * 100)}%`;
+      scale.setAttribute('aria-valuetext', `${Math.round(Number(scale.value) * 100)} percent`);
       suppressRenderOnce = true;
       setSetting('uiScale', Number(scale.value));
       refreshCurrentMarks();
@@ -1272,6 +1277,7 @@ export function renderThemeTokensSection(container) {
     const bg = host.querySelector('[data-design-bg-strength]');
     bg?.addEventListener('input', () => {
       host.querySelector('[data-design-bg-value]').textContent = `${bg.value}%`;
+      bg.setAttribute('aria-valuetext', `${bg.value} percent`);
       suppressRenderOnce = true;
       setSetting('chatBackgroundOpacity', Number(bg.value) / 100);
       refreshCurrentMarks();

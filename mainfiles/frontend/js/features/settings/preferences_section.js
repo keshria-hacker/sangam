@@ -384,7 +384,8 @@ export function renderDefaultModelsSection(container) {
     pinHost.innerHTML = shown.map((m) => `<label class="settings-check">
         <input type="checkbox" data-pin-model="${escapeHtml(m.id)}" ${pinned.includes(m.id) ? 'checked' : ''}>
         Pin ${escapeHtml(m.name || m.id)} (${escapeHtml(m.provider === 'ollama' ? 'Ollama' : getProviderInfo(m.provider).label)})</label>`).join('')
-      || '<p class="settings-note">No models match that search.</p>';
+      || (models.length && q
+        ? '<p class="settings-note">No models match that search.</p>' : '');
     pinShowing.textContent = models.length > 40
       ? `Showing ${shown.length} of ${matches.length} matching models (${models.length} connected). Search to pin any of them.` : '';
     pinHost.querySelectorAll('[data-pin-model]').forEach((box) => {

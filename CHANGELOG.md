@@ -1,5 +1,128 @@
 # Sangam changelog
 
+- Round J lane A restore/import quarantine residual
+  (2026-12-27, local lane branch `rj-a` only; no
+  merge/push/ZIP): a restored/copied database revived
+  integration rows with stored credentials live —
+  result-posting connections (Slack/GitHub/webhook),
+  notification channels (Telegram/email/Gotify), email
+  and CalDAV accounts, private calendar subscriptions,
+  watched folder/repo syncs, telemetry export, provider
+  connections, public embed widgets and published-page
+  links — while the plain summary said nothing needed
+  switching off (reproduced on a scratch restored DB).
+  Quarantine now switches those rows off (notification
+  channels via the existing auto-disable with a plain
+  reason Settings already shows; saving or a successful
+  test turns them back on), revokes published-page
+  links (republish mints a fresh one), keeps every row
+  and encrypted credential for deliberate re-enable,
+  counts only rows that were actually live, and names
+  each kind in the restore summary. The Backups hint
+  now says restored connections that can send, sync or
+  spend come back switched off with saved keys kept.
+  Tests: new `test_rj_a_restore_integrations` (4) +
+  RI-D/SB-04 (20 passed isolated); backup/restore,
+  channels, integrations, Gotify and distribution
+  suites 48 passed isolated; first-load budget pin
+  green.
+- Round J lane B onboarding + model setup + login focus
+  (2026-12-27, local lane branch `rj-b` only; no
+  merge/push/ZIP): Back to welcome → Begin returns to
+  the field being typed in (password characters no
+  longer land in the filled username); a failed
+  sign-in selects the wrong password so retyping
+  replaces it instead of appending; register/reset
+  check all password rules before submit; the submit
+  button no longer disables itself and drops keyboard
+  focus while signing in. First-run setup starts in
+  parallel with boot and probes in parallel (appeared
+  3.1 s after sign-up here, was 12–21 s), Back keeps
+  the chosen provider and pasted key (memory only),
+  the name greeting follows typing, path buttons say
+  "online provider" / "free model on this computer",
+  and "Check Ollama" no longer claims Ollama is
+  running when it is not (backend reachable header).
+  "Connect a provider" and Overview's "Add a key or
+  local model" land on Provider API keys, not the
+  empty model catalogue; no more "No models match
+  that search" with no search typed. Verified in
+  real Chromium desktop + 390px, fresh no-model
+  backend, overflow 0, no page errors. First-load
+  source within the unchanged 455,000 B gz budget.
+- Round J lane C chat history/search + artifacts panel +
+  code runner (2026-12-27, local lane branch `rj-c` only;
+  no merge/push/ZIP): searching CAFÉ now shows the matched
+  snippet explaining the chat result (snippet query was
+  single-form; SQLite LIKE folds ASCII case only), and
+  artifact list search CAFÉ finds "Café notes" by title
+  and content (same variant-OR chat search already used,
+  now shared as `case_variants`). Verified in real
+  Chromium desktop 1280 + 390px: sidebar search/snippet/
+  no-results, open chat, Run Python (output/error/timeout/
+  truncation/non-Python refusal), Edit code -> version kept
+  -> Run edited, Open code in Documents panel, chat
+  delete -> Undo. No frontend change; first-load unchanged.
+- Round J lane D image/design gallery + automation
+  templates + notifications/telling (2026-12-27, local
+  lane branch `rj-d` only; no merge/push/ZIP): the
+  telling strip now shows on open (the next-open digest
+  response was treated as JSON, so finished-work updates
+  hid until the minute poll); switching on a manual
+  workflow says it runs only when you press Run and to
+  change Starts on the canvas to run by itself, and the
+  daily 9:00 start is labelled world time (UTC); a
+  manual run's notification no longer claims it was
+  scheduled; template and Monday-routine cards speak
+  plain words (no node/subgraph/approval-value/endpoint
+  jargon, no "Monday morning" for 09:00 UTC, no
+  "0 event(s)"); the image gallery can remove a card
+  with Undo (file stays), Re-run is honestly off when
+  no prompt was saved, design's empty preview points
+  above not left, and title-less notifications never
+  show a raw kind code. Templates/routines still start
+  switched off. Verified in real Chromium desktop +
+  390px (overflow 0). First-load unchanged (lazy
+  modules only), within the 455,000 B gz budget.
+
+- Round J lane E settings design customisation + phone
+  gestures/nav + accessibility screen-reader labels
+  (2026-12-27, local lane branch `rj-e` only; no
+  merge/push/ZIP): "Larger touch areas" now means 44px
+  everywhere (it measured the default 40px on desktop,
+  tabs 32px); the phone drawer swipes away and a sideways
+  swipe on chat no longer becomes the browser's swipe-back
+  out of Sangam; the open drawer is modal for screen
+  readers (dialog + inert page behind, welcome inert
+  untouched); design sliders announce the shown words
+  (105 percent, 14 pixels) not raw stored numbers; the
+  phone theme button names the current theme; resizing
+  phone to desktop with the drawer open no longer drops
+  focus to the page body. Verified in real Chromium
+  desktop + 390px. First-load 454,740 / 455,000 B gz.
+- Round J lane F habit Undo + knowledge search/speed
+  (2026-12-27, local lane branch `rj-f` only; no
+  merge/push/ZIP): deleting a habit now journals an
+  Undo (habit + whole tick history, same ids,
+  conflict-guarded, refuses plainly into a full
+  100-habit list) and the screen offers it — it was
+  the remaining permanent delete beside life entries
+  that restore. Knowledge search agrees with itself:
+  every word must match (quoted = one phrase) for
+  documents, memories and notes, as chats already
+  did — "cat budget" missed the document holding
+  both words and '"budget review"' found nothing
+  outside chats. Snippets no longer flatten/haul
+  whole texts: window-first snippet (~200 ms ->
+  ~2-15 ms per 1.1 MB text), SQL substr window for
+  file snippets, first matching message per chat
+  chosen in SQL (chat-list + knowledge search).
+  Seeded knowledge search (20 x 1.1 MB documents +
+  3,000 matching messages) ~3.9 s -> ~0.32-0.41 s
+  on the throttled VM (later rerun under heavier
+  lane load 0.61-1.39 s; document leg still scans
+  extracted_text, opt-in FTS unchanged). First-load
+  unchanged 453,859 / 455,000 B gz (life.js lazy).
 - Round I lane A memory/personalisation + goals/habits
   (2026-12-27, local lane branch `ri-a` only; no
   merge/push/ZIP): memory chips/counts plain

@@ -96,18 +96,16 @@ function keyLinkFor(providerId, label) {
  * working chat. Either signal means a working answer is possible.
  */
 async function providerReady() {
-  try {
-    const providers = await (await apiFetch('/providers')).json();
-    if (Array.isArray(providers)) {
-      if (providers.some((p) => p.state === 'online' || p.state === 'local')) return true;
-    }
-  } catch { /* fall through to the models check */ }
-  try {
-    const catalog = await (await apiFetch('/models')).json();
-    const models = Array.isArray(catalog) ? catalog : catalog?.models;
-    if (Array.isArray(models) && models.length) return true;
-  } catch { /* offline: setup cannot verify, so it shows */ }
-  return false;
+  // RJ-B: both probes together — in series they kept the first-run
+  // panel waiting behind two round trips before it could appear.
+  const [providers, catalog] = await Promise.all([
+    apiFetch('/providers').then((r) => r.json()).catch(() => null),
+    apiFetch('/models').then((r) => r.json()).catch(() => null),
+  ]);
+  if (Array.isArray(providers)
+      && providers.some((p) => p.state === 'online' || p.state === 'local')) return true;
+  const models = Array.isArray(catalog) ? catalog : catalog?.models;
+  return Array.isArray(models) && models.length > 0;
 }
 
 function removeSetup() {
@@ -154,7 +152,9 @@ function showBanner() {
   chatColumn.prepend(banner);
   window.dispatchEvent(new Event('sangam:setup-settled'));
   banner.querySelector('#setupBannerBtn').addEventListener('click', () => {
-    showToolSection('settings', 'models');
+    // RJ-B: "Connect a provider" lands on the keys themselves, not
+    // the model catalogue a beginner cannot use yet.
+    showToolSection('settings', 'provider-keys');
   });
   // REF-3: the banner × is the wizard dismissal, persisted — it never
   // returns after this, on reload or otherwise.
@@ -209,22 +209,36 @@ function wireRecheckListeners() {
   window.addEventListener('sangam:model-catalog-state', () => void recheckFirstRunSetup());
 }
 
-export async function maybeShowFirstRunSetup() {
+let _setupShowing = null;
+export function maybeShowFirstRunSetup() {
+  // RJ-B: boot now starts setup early and the late boot call may
+  // race it — one panel, one set of probes.
+  if (!_setupShowing) {
+    _setupShowing = showFirstRunSetup()
+      .catch(() => {})
+      .finally(() => { _setupShowing = null; });
+  }
+  return _setupShowing;
+}
+
+async function showFirstRunSetup() {
   wireRecheckListeners();
   try {
     // REF-3: one persisted dismissal — done or dismissed means nothing
     // is shown again, including the banner on reload.
     if (localStorage.getItem(DONE_KEY) || localStorage.getItem(DISMISSED_KEY)) return;
   } catch { return; }
-  if (await providerReady()) { markDone(); return; }
   const chatColumn = document.getElementById('chatColumn');
   if (!chatColumn || document.getElementById('firstRunSetup')) return;
+  // RJ-B: provider list and readiness together, not in series.
+  const optionsPromise = apiFetch('/settings/providers')
+    .then((r) => r.json()).catch(() => null);
+  if (await providerReady()) { markDone(); return; }
+  if (document.getElementById('firstRunSetup')) return;
 
   let providerOptions = [];
-  try {
-    const keys = await (await apiFetch('/settings/providers')).json();
-    if (Array.isArray(keys)) providerOptions = keys;
-  } catch { /* fall back to the known provider list */ }
+  const keys = await optionsPromise;
+  if (Array.isArray(keys)) providerOptions = keys;
   if (!providerOptions.length) {
     const names = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini',
       deepseek: 'DeepSeek', groq: 'Groq', mistral: 'Mistral',
@@ -288,6 +302,9 @@ export async function maybeShowFirstRunSetup() {
     promptBtn.textContent = `Try asking: “${firstPromptFor(code)}”`;
   };
   paintSetupWords();
+  // RJ-B: the greeting follows the name as it is typed, not only
+  // after leaving the field.
+  nameInput.addEventListener('input', paintSetupWords);
   nameInput.addEventListener('change', () => {
     setSetting('displayName', nameInput.value.trim().slice(0, 80));
     paintSetupWords();
@@ -343,16 +360,21 @@ export async function maybeShowFirstRunSetup() {
     setStep(1, 'Step 1 of 2 — choose how to connect');
     body.innerHTML = `
       <div class="setup-paths">
-        <button type="button" class="btn-primary setup-path" data-path="cloud">Use a cloud provider</button>
-        <button type="button" class="btn-secondary setup-path" data-path="ollama">Use a free local model</button>
+        <button type="button" class="btn-primary setup-path" data-path="cloud">Use an online provider</button>
+        <button type="button" class="btn-secondary setup-path" data-path="ollama">Use a free model on this computer</button>
         <button type="button" class="btn-secondary setup-path" data-path="tour">Look around first</button>
       </div>
-      <p class="settings-hint">Cloud needs one API key. Local needs Ollama running with a downloaded model. Looking around needs nothing — chat won't answer until a provider is connected, but notes, documents and automations already work without AI, and you can type a draft below.</p>`;
+      <p class="settings-hint">Online needs one API key (a password-like code from the provider). Free on this computer needs Ollama — a free app Sangam can download models through. Looking around needs nothing — chat won't answer until a model is connected, but notes, documents and automations already work without AI, and you can type a draft below.</p>`;
     body.querySelectorAll('[data-path]').forEach((btn) => {
       btn.addEventListener('click', () => { stepped = true; renderStep2(btn.dataset.path); });
     });
     focusStepStart();
   }
+
+  // RJ-B: going Back to compare paths used to throw away the
+  // chosen provider and the pasted key. Kept in memory only for
+  // this panel — never stored anywhere.
+  const cloudDraft = { provider: '', key: '' };
 
   // --- Step 2: only the chosen path's single action.
   function renderStep2(path) {
@@ -373,16 +395,25 @@ export async function maybeShowFirstRunSetup() {
         </div>
         <p class="settings-hint" id="setupKeyStatus" role="status"></p>`;
       const providerSelect = body.querySelector('#setupProvider');
+      if (cloudDraft.provider
+          && [...providerSelect.options].some((o) => o.value === cloudDraft.provider)) {
+        providerSelect.value = cloudDraft.provider;
+      }
       const linkEl = body.querySelector('#setupKeyLink');
       const refreshLink = () => {
         linkEl.innerHTML = keyLinkFor(providerSelect.value, labelFor(providerSelect.value))
           || 'This provider needs no key page — see its own docs for where keys live.';
       };
-      providerSelect.addEventListener('change', refreshLink);
+      providerSelect.addEventListener('change', () => {
+        cloudDraft.provider = providerSelect.value;
+        refreshLink();
+      });
       refreshLink();
       body.querySelector('#setupBack').addEventListener('click', () => { stepped = true; renderStep1(); });
       const saveBtn = body.querySelector('#setupSaveKey');
       const keyInput = body.querySelector('#setupKey');
+      keyInput.value = cloudDraft.key;
+      keyInput.addEventListener('input', () => { cloudDraft.key = keyInput.value; });
       keyInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') { e.preventDefault(); saveBtn.click(); }
       });
@@ -464,11 +495,17 @@ export async function maybeShowFirstRunSetup() {
           const res = await apiFetch('/models/ollama');
           const data = await res.json().catch(() => ({}));
           const models = data.models || data || [];
+          // RJ-B: an empty list alone cannot say whether Ollama is
+          // running — the backend now says so in a header. Without
+          // it, never claim "reachable".
+          const reachable = res.headers.get('x-sangam-ollama-reachable');
           if (res.ok && Array.isArray(models) && models.length) {
             showToast({ type: 'success', title: 'Ollama ready', message: `${models.length} local ${models.length === 1 ? 'model' : 'models'} found.` });
             markDone();
-          } else if (res.ok) {
-            status.textContent = 'Ollama is reachable but has no models yet. Download one in Sangam (Settings → Models for this computer), or pull one with `ollama pull llama3.1`, then check again.';
+          } else if (res.ok && reachable === '1') {
+            status.textContent = 'Ollama is running but has no models yet. Download one in Sangam (Settings → Models for this computer), or pull one with `ollama pull llama3.1`, then check again.';
+          } else if (res.ok && reachable === null) {
+            status.textContent = 'No local models found yet. Download one in Sangam (Settings → Models for this computer), then check again.';
           } else {
             status.textContent = 'Ollama is not reachable on this machine. Start it in Sangam via Settings → Models for this computer, check the connection in Connection check, or start it with `ollama serve` and download a model — or use a cloud key instead.';
           }

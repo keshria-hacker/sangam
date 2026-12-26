@@ -90,6 +90,32 @@ function addToGallery(item, key = LEGACY_GALLERY_KEY) {
   catch { return false; }
 }
 
+// RJ-D: the gallery had attach/download but no way to remove a
+// card, so a wrong or private image stayed listed forever (the
+// media gallery already has delete + Undo). Removal takes the
+// card out of the saved lists only; the file stays, and Undo
+// puts the exact entry back where it was.
+function galleryEntryMatches(a, b) {
+  return a.id === b.id && (a.ts || 0) === (b.ts || 0)
+    && (a.url || '') === (b.url || '');
+}
+function removeGalleryEntry(key, img) {
+  const list = getGallery(key);
+  const idx = list.findIndex((entry) => galleryEntryMatches(entry, img));
+  if (idx < 0) return null;
+  const [removed] = list.splice(idx, 1);
+  try { localStorage.setItem(key, JSON.stringify(list)); }
+  catch { return null; }
+  return { key, idx, removed };
+}
+function restoreGalleryEntry({ key, idx, removed }) {
+  const list = getGallery(key);
+  list.splice(Math.min(idx, list.length), 0, removed);
+  try { localStorage.setItem(key, JSON.stringify(list.slice(0, 60))); }
+  catch { /* the toast already offered Undo; a full browser store
+             leaves the card out, which the refresh shows honestly */ }
+}
+
 function secureImageApiBase() {
   const base = getApiBaseUrl();
   try {
@@ -100,7 +126,7 @@ function secureImageApiBase() {
   return null;
 }
 
-function renderGallery(bodyEl, hostedGallery) {
+function renderGallery(bodyEl, hostedGallery, hostedKey = null) {
   const grid = bodyEl.querySelector('#imageGallery');
   const g = [...getGallery(), ...hostedGallery].sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 60);
   if (!g.length) {
@@ -110,12 +136,14 @@ function renderGallery(bodyEl, hostedGallery) {
     return;
   }
   const totalImages = getGallery().length + hostedGallery.length;
+  const label = (img) => escapeHtml((img.prompt || 'Generated image').slice(0, 80));
   grid.innerHTML = g.map((img, i) => `
     <div class="gallery-item" data-idx="${i}">
       <button type="button" class="gallery-open" aria-label="Open image: ${escapeHtml((img.prompt || 'Generated image').slice(0, 80))}"><img ${/^[a-f0-9]{12}$/.test(img.id) ? '' : `src="${escapeHtml(img.url)}"`} alt="${escapeHtml(img.prompt || 'Generated image')}"></button>
       <div class="gallery-item-actions">
         ${/^[a-f0-9]{12}$/.test(img.id) ? `<button class="icon-btn" data-act="attach" title="Attach to main Chat" aria-label="Attach to main Chat: ${escapeHtml((img.prompt || 'Generated image').slice(0, 80))}"><i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i></button>` : ''}
-        <button class="icon-btn" data-act="download" title="Download" aria-label="Download image: ${escapeHtml((img.prompt || 'Generated image').slice(0, 80))}"><i class="fa-solid fa-download" aria-hidden="true"></i></button>
+        <button class="icon-btn" data-act="download" title="Download" aria-label="Download image: ${label(img)}"><i class="fa-solid fa-download" aria-hidden="true"></i></button>
+        <button class="icon-btn" data-act="remove" title="Remove from gallery" aria-label="Remove from gallery: ${label(img)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       </div>
     </div>`).join('');
   if (totalImages > g.length) {
@@ -137,6 +165,39 @@ function renderGallery(bodyEl, hostedGallery) {
       switchTab('main');
       if (attachStudioImage(img)) showToast({ type: 'success', title: 'Image attached to main Chat' });
       else showToast({ type: 'error', title: 'Could not attach the image', message: 'Open Chat and try attaching it again.' });
+    });
+    el.querySelector('[data-act="remove"]')?.addEventListener('click', (event) => {
+      const hadFocus = document.activeElement === event.currentTarget;
+      const removals = [removeGalleryEntry(LEGACY_GALLERY_KEY, img),
+        hostedKey ? removeGalleryEntry(hostedKey, img) : null].filter(Boolean);
+      let sessionRemoval = null;
+      if (!hostedKey) {
+        const idx = hostedGallery.findIndex((entry) => galleryEntryMatches(entry, img));
+        if (idx >= 0) sessionRemoval = { idx, removed: hostedGallery.splice(idx, 1)[0] };
+      }
+      if (!removals.length && !sessionRemoval) {
+        showToast({ type: 'error', title: 'Could not remove it from the gallery',
+          message: 'The saved gallery list could not be changed in this browser.' });
+        return;
+      }
+      const detail = bodyEl.querySelector('#imageDetail');
+      if (detail && detail.dataset.imgId === img.id) detail.hidden = true;
+      const refresh = bodyEl._sangamRefreshGallery;
+      if (typeof refresh === 'function') refresh();
+      if (hadFocus) {
+        (bodyEl.querySelector('#imageGallery .gallery-open')
+          || bodyEl.querySelector('.gallery-title'))?.focus();
+      }
+      showToast({ type: 'success', title: 'Removed from gallery',
+        message: 'Only this gallery card goes — the image file stays on this computer.',
+        action: { label: 'Undo', run: () => {
+          removals.forEach(restoreGalleryEntry);
+          if (sessionRemoval) {
+            hostedGallery.splice(Math.min(sessionRemoval.idx, hostedGallery.length),
+              0, sessionRemoval.removed);
+          }
+          if (typeof refresh === 'function') refresh();
+        } } });
     });
     el.querySelector('[data-act="download"]')?.addEventListener('click', async (event) => {
       const btn = event.currentTarget;
@@ -201,6 +262,8 @@ function openImageDetail(bodyEl, img) {
   const rows = recipeRows(img.recipe);
   const stored = /^[a-f0-9]{12}$/.test(img.id);
   detail.hidden = false;
+  detail.dataset.imgId = img.id;
+  const canRerun = Boolean(String(img.recipe?.prompt || '').trim());
   detail.innerHTML = `
     <h3 class="gallery-title">Image detail</h3>
     <div class="image-detail-body">
@@ -212,7 +275,8 @@ function openImageDetail(bodyEl, img) {
           <span class="recipe-value ${cls}">${escapeHtml(value)}</span></div>`).join('')
         : '<p class="settings-hint">Recipe unknown — this image was generated before recipe capture, or its recipe was never recorded.</p>'}
         <div class="image-gen-row">
-          <button class="btn-primary btn-sm" type="button" data-act="rerun">Re-run</button>
+          <button class="btn-primary btn-sm" type="button" data-act="rerun"${canRerun ? '' : ' disabled title="This image has no saved prompt to re-run. Use Vary below with your own words."'}>Re-run</button>
+          ${canRerun ? '' : '<span class="settings-hint">No saved prompt, so Re-run is off — Vary below works with your own words.</span>'}
         </div>
         <div class="vary-form">
           <label for="varyPrompt">Vary the prompt</label>
@@ -355,6 +419,7 @@ export async function renderImageTab(bodyEl) {
   const sessionImages = [];
   const refreshGallery = () => renderGallery(
     bodyEl, account?.signal.aborted ? [] : hostedGalleryKey ? getGallery(hostedGalleryKey) : sessionImages,
+    account?.signal.aborted ? null : hostedGalleryKey,
   );
   bodyEl._sangamRefreshGallery = refreshGallery;
   bodyEl.innerHTML = `
@@ -481,7 +546,7 @@ export async function renderImageTab(bodyEl) {
         <div id="opsDescribeOut"></div>
       </div>
       </details>
-      <h3 class="gallery-title">Gallery</h3>
+      <h3 class="gallery-title" tabindex="-1">Gallery</h3>
       <div class="image-gallery" id="imageGallery"></div>
       <div id="imageDetail" class="image-detail" hidden></div>
     </div>`;

@@ -368,6 +368,7 @@ async def get_provider_models(
     provider: str,
     warm: str | None = None,
     request: Request = None,
+    response: Response = None,
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -402,7 +403,16 @@ async def get_provider_models(
         entries, _incomplete, _stale = await _cached_catalog(
             db, user.id)
     elif provider == "ollama":
-        entries = [_to_model_info(m) for m in await fetch_ollama_models()]
+        # RJ-B: an empty list cannot distinguish "Ollama running, no
+        # models yet" from "Ollama not running" — first-run setup
+        # claimed the former either way. Say which, in a header, so
+        # the list shape every other caller reads is unchanged.
+        incomplete: set[str] = set()
+        entries = [_to_model_info(m) for m in
+                   await fetch_ollama_models(incomplete=incomplete)]
+        if response is not None:
+            response.headers["X-Sangam-Ollama-Reachable"] = (
+                "0" if "ollama" in incomplete else "1")
     else:
         entries = [_to_model_info(m) for m in await llm.list_models(db, user_id=user.id)]
     # FIX36-D: ?warm= loads a local model into memory — a read

@@ -92,7 +92,9 @@ from ..models import Chat, UploadedFile as UserFile
 from .common import (
     account_allows_web_search,
     chat_text_matches,
+    file_match_snippets,
     file_text_matches,
+    first_matching_messages,
     match_snippet,
     router,
     search_terms,
@@ -1618,7 +1620,10 @@ async def search_knowledge(
             if (note_type or tag) and not frontmatter_matches(
                     fields, note_type=note_type, tag=tag):
                 continue
-            in_name = q.lower() in file.filename.lower()
+            # RJ-F: every searched word in the name (quoted phrase
+            # counts as one), not the raw typed string with quotes.
+            in_name = all(t.lower() in file.filename.lower()
+                          for t in search_terms(q))
             documents.append({
                 "type": "document", "id": file.id, "label": file.filename,
                 "score": score(file.filename),
@@ -1679,32 +1684,20 @@ async def search_knowledge(
     terms = search_terms(q)
     doc_ids = [r["id"] for r in page if r["type"] == "document"]
     if doc_ids:
-        texts = dict((await db.execute(
-            select(UserFile.id, UserFile.extracted_text).where(
-                UserFile.id.in_(doc_ids),
-                UserFile.extracted_text.is_not(None))
-        )).all())
+        # RJ-F: SQL window around the match, not the whole text.
+        snippets = await file_match_snippets(db, doc_ids, terms)
         for item in page:
             if item["type"] == "document":
-                item["snippet"] = match_snippet(texts.get(item["id"]), terms)
+                item["snippet"] = snippets.get(item["id"])
     chat_ids = [r["id"] for r in page if r["type"] == "chat"]
     if chat_ids:
-        from ..models import Message
-        from sqlalchemy import or_ as _or
-
-        matched = (await db.execute(
-            select(Message.chat_id, Message.content).where(
-                Message.chat_id.in_(chat_ids),
-                _or(*(Message.content.icontains(t, autoescape=True)
-                      for t in terms)),
-            ).order_by(Message.chat_id, Message.created_at, Message.id)
-        )).all()
-        by_chat: dict[str, str] = {}
-        for chat_id, content in matched:
-            if chat_id not in by_chat:
-                snippet = match_snippet(content, terms)
-                if snippet:
-                    by_chat[chat_id] = snippet
+        # RJ-F: first matching message per chat, chosen in SQL —
+        # not every matching message's content hauled into Python.
+        by_chat = {
+            chat_id: match_snippet(content, terms)
+            for chat_id, content in (
+                await first_matching_messages(db, chat_ids, terms)
+            ).items()}
         for item in page:
             if item["type"] == "chat":
                 item["snippet"] = by_chat.get(item["id"])

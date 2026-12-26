@@ -76,9 +76,13 @@ export function applyAppearance() {
 
   // D-SB-2: every theme toggle in the DOM (the mobile-topbar button —
   // the sidebar-footer one is gone) shows the current theme's icon.
+  // RJ-E: label names the current theme for screen readers.
   for (const toggle of document.querySelectorAll('[data-theme-toggle]')) {
     const themeIcon = toggle.querySelector('i');
     if (themeIcon) themeIcon.className = effective === 'light' ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
+    const now = THEME_LABELS[theme] || THEME_LABELS[effective] || 'Light';
+    toggle.setAttribute('aria-label', `Change theme (now ${now})`);
+    toggle.setAttribute('title', `Theme: ${now} — tap to change (Ctrl+Shift+T)`);
   }
 
   const fontSize = getSetting('fontSize') ?? 14;
@@ -348,7 +352,7 @@ export function initAppearance() {
   document.addEventListener('sangam:settings-changed', (e) => {
     const key = e.detail?.key;
     applyPreferences();
-    if (!key || key === '*' || ['theme', 'accentColor', 'fontFamily', 'fontSize', 'codeTheme', 'density', 'reduceMotion', 'customThemeTokens', 'cornerStyle', 'colourVision'].includes(key)) {
+    if (!key || key === '*' || ['theme', 'accentColor', 'fontFamily', 'fontSize', 'codeTheme', 'density', 'reduceMotion', 'customThemeTokens', 'cornerStyle', 'colourVision', 'language', 'labelOverrides'].includes(key)) {
       applyAppearance();
     }
   });

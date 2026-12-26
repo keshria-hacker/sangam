@@ -398,7 +398,7 @@ export async function renderHome(bodyEl) {
         </div>`;
       setupEl.querySelector('#homeWriteBtn')?.addEventListener('click', () => showTool('create.documents'));
       setupEl.querySelector('#homeConnectBtn')?.addEventListener('click', () => {
-        import('../tabs/tabs.js').then((m) => m.showToolSection('settings', 'models'))
+        import('../tabs/tabs.js').then((m) => m.showToolSection('settings', 'provider-keys'))
           .catch(() => showToast({ type: 'error', title: 'Could not open model settings', message: 'Reload Sangam and try again.' }));
       });
     } else {
@@ -420,7 +420,7 @@ export async function renderHome(bodyEl) {
         </div>`;
     setupEl.querySelector('#homeWriteBtn')?.addEventListener('click', () => showTool('create.documents'));
     setupEl.querySelector('#homeConnectBtn')?.addEventListener('click', () => {
-      import('../tabs/tabs.js').then((m) => m.showToolSection('settings', 'models'))
+      import('../tabs/tabs.js').then((m) => m.showToolSection('settings', 'provider-keys'))
         .catch(() => showToast({ type: 'error', title: 'Could not open model settings', message: 'Reload Sangam and try again.' }));
     });
   }

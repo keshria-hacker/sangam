@@ -51,8 +51,10 @@ from backend.artifact_staging import (
 )
 from .chat_media import prune_generated_media
 from .common import (
+    case_variants,
     chat_text_matches,
     content_disposition,
+    first_matching_messages,
     get_user_preference,
     json_body,
     match_snippet,
@@ -530,18 +532,13 @@ async def list_chats(  # noqa: PLR0913, PLR0917 — FastAPI route: request + fil
     if q.strip() and rows[:limit]:
         terms = search_terms(q)
         page_ids = [row[0] for row in rows[:limit]]
-        matched = (await db.execute(
-            select(Message.chat_id, Message.content).where(
-                Message.chat_id.in_(page_ids),
-                or_(*(Message.content.icontains(t, autoescape=True)
-                      for t in terms)),
-            ).order_by(Message.chat_id, Message.created_at, Message.id)
-        )).all()
-        for chat_id, content in matched:
-            if chat_id not in snippets:
-                snippet = match_snippet(content, terms)
-                if snippet:
-                    snippets[chat_id] = snippet
+        # RJ-F: first matching message per chat, chosen in SQL.
+        for chat_id, content in (
+                await first_matching_messages(db, page_ids, terms)
+        ).items():
+            snippet = match_snippet(content, terms)
+            if snippet:
+                snippets[chat_id] = snippet
     items = [
         ChatOut(
             id=row[0],

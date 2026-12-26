@@ -20,7 +20,19 @@ the backend serves anything:
 - public chat/message snapshot links: deleted (RI-D);
 - scheduled/webhook run triggers: switched off, webhook
   secret cleared (RI-D);
-- MCP/OpenAPI tool servers: disabled until re-approved.
+- MCP/OpenAPI tool servers: disabled until re-approved;
+- integration rows that hold a stored credential and can act
+  outward on their own (RJ-A): result-posting connections
+  (Slack/GitHub/webhook), email and CalDAV accounts, private
+  calendar subscriptions, watched folder/repo syncs, telemetry
+  export, provider connections and public embed widgets are
+  switched off; notification channels (Telegram/email/Gotify)
+  are auto-disabled with a plain reason the Settings page
+  already shows; published-page links are revoked (republish
+  mints a fresh link). The rows and their encrypted credentials
+  are kept, so the owner reviews and turns back on only what
+  they still want — nothing posts, sends, syncs, exports or
+  spends just because a backup file was copied in.
 
 Content (chats, notes, files, the workflows themselves) is kept.
 Only authority is quarantined. Every table/column is checked for
@@ -84,7 +96,118 @@ _STATEMENTS: tuple[tuple[str, str], ...] = (
     ("run_triggers_off",
      "UPDATE run_triggers SET enabled=0, next_fire_at=NULL "
      "WHERE enabled NOT IN (0, '0', 'false', 'False')"),
+    # RJ-A: integration rows with a stored credential must not
+    # come back able to act outward by themselves. Switched off,
+    # never deleted — the encrypted credential stays for the
+    # owner to review and re-enable deliberately.
+    ("automation_integrations_off",
+     "UPDATE automation_integrations SET enabled=0 "
+     "WHERE enabled NOT IN (0, '0', 'false', 'False')"),
+    ("email_accounts_off",
+     "UPDATE email_accounts SET enabled=0 "
+     "WHERE enabled NOT IN (0, '0', 'false', 'False')"),
+    ("caldav_accounts_off",
+     "UPDATE caldav_accounts SET enabled=0 "
+     "WHERE enabled NOT IN (0, '0', 'false', 'False')"),
+    ("calendar_subscriptions_off",
+     "UPDATE calendar_subscriptions SET enabled=0 "
+     "WHERE enabled NOT IN (0, '0', 'false', 'False')"),
+    ("watched_folders_off",
+     "UPDATE watched_folders SET enabled=0 "
+     "WHERE enabled NOT IN (0, '0', 'false', 'False')"),
+    ("telemetry_configs_off",
+     "UPDATE telemetry_configs SET enabled=0 "
+     "WHERE enabled NOT IN (0, '0', 'false', 'False')"),
+    ("provider_keys_off",
+     "UPDATE provider_keys SET enabled=0 "
+     "WHERE enabled NOT IN (0, '0', 'false', 'False')"),
+    ("embed_widgets_off",
+     "UPDATE embed_widgets SET enabled=0 "
+     "WHERE enabled NOT IN (0, '0', 'false', 'False')"),
+    # RJ-A: a published-page link is public share authority, like
+    # the chat links RI-D deletes; revoke it (the page record and
+    # its content stay, republish mints a fresh link).
+    ("published_pages_revoked",
+     "UPDATE published_pages SET revoked_at=:now "
+     "WHERE revoked_at IS NULL"),
 )
+
+# RJ-A: notification channels have no ``enabled`` column — they
+# send when an event toggle is on. Quarantine uses the existing
+# auto-disable the Settings page already explains in plain
+# words; saving the channel (or a successful test) turns it
+# back on. Only channels that could actually send are counted.
+_RESTORE_DISABLED_REASON = (
+    "Switched off after a restore, so restored data cannot send "
+    "messages by itself. Check this channel, then save it or "
+    "send a successful test to turn it back on.")
+
+_GOTIFY_TOGGLES = (
+    "notify_run_finished", "notify_run_failed",
+    "notify_agent_needs_input", "notify_scheduled_task_done",
+    "notify_backup_succeeded", "notify_backup_failed",
+    "notify_system_alert", "notify_calendar_reminder",
+)
+
+
+def _quarantine_notify_channels(conn, tables, counts):
+    """Auto-disable live notification channels (RJ-A).
+
+    Column-adaptive: old backups missing ``disabled_reason``
+    still switch off. Rows are judged in Python and updated by
+    id with literal SQL (no interpolated identifiers).
+    """
+    def is_off(value):
+        return value is None or value in (0, "0", "false", "False")
+    if "notify_channels" in tables:
+        columns = _columns(conn, "notify_channels")
+        if {"auto_disabled", "events_json"} <= columns:
+            rows = conn.execute(
+                "SELECT rowid, auto_disabled, events_json "
+                "FROM notify_channels").fetchall()
+            live = [r[0] for r in rows
+                    if is_off(r[1]) and "true" in (r[2] or "")]
+            for row_id in live:
+                if "disabled_reason" in columns:
+                    conn.execute(
+                        "UPDATE notify_channels SET auto_disabled=1, "
+                        "disabled_reason=:reason WHERE rowid=:id",
+                        {"reason": _RESTORE_DISABLED_REASON,
+                         "id": row_id})
+                else:
+                    conn.execute(
+                        "UPDATE notify_channels SET auto_disabled=1 "
+                        "WHERE rowid=:id", {"id": row_id})
+            if live:
+                counts["notify_channels_off"] = len(live)
+    if "gotify_channels" in tables:
+        columns = _columns(conn, "gotify_channels")
+        toggles = [t for t in _GOTIFY_TOGGLES if t in columns]
+        if "auto_disabled" in columns and toggles:
+            # Toggle names are module constants; select * and
+            # judge by name in Python, never interpolate SQL.
+            cursor = conn.execute("SELECT rowid, * FROM gotify_channels")
+            names = [d[0] for d in cursor.description]
+            live = []
+            for row in cursor.fetchall():
+                record = dict(zip(names, row))
+                if is_off(record.get("auto_disabled")) and any(
+                        not is_off(record.get(t)) for t in toggles):
+                    live.append(record["rowid"])
+            for row_id in live:
+                if "disabled_reason" in columns:
+                    conn.execute(
+                        "UPDATE gotify_channels SET auto_disabled=1, "
+                        "disabled_reason=:reason WHERE rowid=:id",
+                        {"reason": _RESTORE_DISABLED_REASON,
+                         "id": row_id})
+                else:
+                    conn.execute(
+                        "UPDATE gotify_channels SET auto_disabled=1 "
+                        "WHERE rowid=:id", {"id": row_id})
+            if live:
+                counts["gotify_channels_off"] = len(live)
+
 
 # Optional-column clears, applied only when the column exists.
 _OPTIONAL_CLEARS: tuple[tuple[str, str, str], ...] = (
@@ -180,6 +303,7 @@ def quarantine_authority_db(db_path: str | Path) -> dict[str, int]:
                 if cursor.rowcount and cursor.rowcount > 0:
                     key = f"{table}_{column}_cleared"
                     counts[key] = counts.get(key, 0) + cursor.rowcount
+            _quarantine_notify_channels(conn, tables, counts)
     finally:
         conn.close()
     return counts
@@ -208,6 +332,21 @@ def plain_quarantine_summary(counts: dict[str, int]) -> str:
         "chat_shares_deleted": "public conversation link(s) removed",
         "chat_message_shares_deleted": "public message link(s) removed",
         "run_triggers_off": "scheduled/webhook trigger(s) switched off",
+        "automation_integrations_off":
+            "result-posting connection(s) switched off",
+        "email_accounts_off": "email account(s) switched off",
+        "caldav_accounts_off": "calendar sync account(s) switched off",
+        "calendar_subscriptions_off":
+            "private calendar subscription(s) switched off",
+        "watched_folders_off": "watched folder/repo sync(s) switched off",
+        "telemetry_configs_off": "telemetry export(s) switched off",
+        "provider_keys_off":
+            "provider connection(s) switched off (saved keys kept; "
+            "turn them back on in Settings)",
+        "embed_widgets_off": "public embed widget(s) switched off",
+        "published_pages_revoked": "published page link(s) revoked",
+        "notify_channels_off": "notification channel(s) switched off",
+        "gotify_channels_off": "Gotify channel(s) switched off",
     }
     parts = [f"{count} {labels[key]}" for key, count in counts.items()
              if key in labels]

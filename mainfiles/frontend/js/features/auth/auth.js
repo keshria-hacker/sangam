@@ -29,6 +29,8 @@ let _prevFocus = null;
 let _releasePopupTrap = null;
 /** P51B108-C: a finished reset makes the typed sign-in password stale. */
 let _resetDone = false;
+/* RJ */
+let _authSubmitting = false;
 
 /**
  * Initialize DOM references.
@@ -120,7 +122,20 @@ function showAuthError(errorEl, fields, message) {
       else field.removeAttribute('aria-describedby');
     }, { once: true });
   }
-  fields.find(Boolean)?.focus();
+  const target = fields.find(Boolean);
+  target?.focus();
+  // RJ
+  try { target?.select?.(); } catch { /* ok */ }
+}
+
+/* RJ */
+function passwordRuleError(password) {
+  const rules = [[password.length >= 10, 'at least 10 characters'],
+    [/\p{Lu}/u.test(password), 'at least one uppercase letter'],
+    [/\p{Ll}/u.test(password), 'at least one lowercase letter'],
+    [/\p{Nd}/u.test(password), 'at least one digit']];
+  const bad = rules.find(([ok]) => !ok);
+  return bad ? `Password must contain ${bad[1]}.` : null;
 }
 
 /** Plain words for a failed auth request. The sign-in submit used
@@ -620,6 +635,7 @@ export function setStartApplicationCallback(fn) {
  */
 async function submitAuthForm(event) {
   event.preventDefault();
+  if (_authSubmitting) return;
   // Enter on the pure-welcome step means "Begin", never a submit.
   if (elements.authForm.dataset.stage === 'welcome') {
     _welcomeFlow?.advance();
@@ -640,10 +656,14 @@ async function submitAuthForm(event) {
       + 'hyphens or underscores — no spaces or @.');
     return;
   }
-  if (!password || (registering && password.length < 10)) {
+  if (!password) {
     showAuthError(elements.authError, [elements.authPassword],
-      password ? 'Password must be at least 10 characters.'
-        : 'Please enter your password.');
+      'Please enter your password.');
+    return;
+  }
+  if (registering && passwordRuleError(password)) {
+    showAuthError(elements.authError, [elements.authPassword],
+      passwordRuleError(password));
     return;
   }
   if (registering && password !== elements.authConfirmPassword.value) {
@@ -653,7 +673,7 @@ async function submitAuthForm(event) {
     return;
   }
 
-  elements.authSubmit.disabled = true;
+  _authSubmitting = true;
   elements.authSubmit.setAttribute('aria-busy', 'true');
   elements.authSubmit.textContent = registering ? 'Creating account…' : 'Signing in…';
 
@@ -725,7 +745,7 @@ async function submitAuthForm(event) {
     showAuthError(elements.authError, fields,
       plainAuthMessage(err, err.httpStatus, err.detail));
   } finally {
-    elements.authSubmit.disabled = false;
+    _authSubmitting = false;
     elements.authSubmit.removeAttribute('aria-busy');
     elements.authSubmit.textContent = t(elements.authForm.dataset.mode === 'register' ? 'welcome_create' : 'welcome_signin_btn');
   }
@@ -740,6 +760,8 @@ function showLoginForm() {
   // P51B117-C: Back landed on the already-filled username; the next
   if (!_resetDone && elements.authUsername.value.trim()) {
     elements.authPassword.focus();
+    // RJ
+    try { elements.authPassword.select(); } catch { /* ok */ }
   }
   clearAuthError(elements.authResetError,
     [elements.authResetToken, elements.authResetPassword,
@@ -927,10 +949,10 @@ export function initAuth() {
         [elements.authResetToken], 'Please enter the reset code.');
       return;
     }
-    if (password.length < 10) {
+    if (passwordRuleError(password)) {
       showAuthError(elements.authResetError,
         [elements.authResetPassword],
-        'Password must be at least 10 characters.');
+        passwordRuleError(password));
       return;
     }
     if (password !== confirm) {

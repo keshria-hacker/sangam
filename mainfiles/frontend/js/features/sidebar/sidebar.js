@@ -106,6 +106,22 @@ function applySidebarState() {
   elements.sidebarToggle?.setAttribute('aria-label', label);
   elements.sidebarToggle?.setAttribute('title', label);
   elements.mobileSidebarToggle?.setAttribute('aria-expanded', String(mobile && open));
+  // RJ-E: open drawer is modal for screen readers too (dialog +
+  // inert page behind; auth overlay owns inert before sign-in).
+  const drawerOpen = mobile && open;
+  if (drawerOpen) {
+    elements.sidebar?.setAttribute('role', 'dialog');
+    elements.sidebar?.setAttribute('aria-modal', 'true');
+  } else {
+    elements.sidebar?.removeAttribute('role');
+    elements.sidebar?.removeAttribute('aria-modal');
+  }
+  if (!elements.appShell?.hasAttribute('inert')) {
+    for (const el of document.querySelectorAll('.main-panel, .mobile-topbar')) {
+      el.toggleAttribute('inert', drawerOpen);
+    }
+    elements.sidebarToggle?.toggleAttribute('inert', drawerOpen);
+  }
 }
 
 export function setSidebarOpen(open) {
@@ -136,12 +152,14 @@ export function openMobileSidebar() {
 
 export function closeMobileSidebar() {
   const mobile = mobileSidebarLayout.matches;
+  const focusInside = mobile && elements.sidebar?.contains(document.activeElement);
   releaseDrawerFocus?.();
   releaseDrawerFocus = null;
-  if (mobile && elements.sidebar?.contains(document.activeElement)) elements.mobileSidebarToggle?.focus();
   elements.sidebar?.classList.remove('mobile-open');
   elements.sidebarScrim?.classList.remove('show');
+  // RJ-E: un-inert before focus restore (inert focus() is a no-op).
   applySidebarState();
+  if (focusInside) elements.mobileSidebarToggle?.focus();
 }
 
 // P38-CUSTOMIZE: sidebar width/open are per-user settings (server
@@ -200,7 +218,12 @@ function initSidebarLayout() {
     closeProfilePopup();
     const focusInside = elements.sidebar?.contains(document.activeElement);
     closeMobileSidebar();
-    if (focusInside && elements.sidebar?.hasAttribute('inert')) {
+    // RJ-E: focus restored to the hidden phone toggle fell to
+    // <body>; land on the toggle this layout shows.
+    const active = document.activeElement;
+    const lost = !active || active === document.body
+      || active.offsetParent === null;
+    if (focusInside && (elements.sidebar?.hasAttribute('inert') || lost)) {
       (mobileSidebarLayout.matches ? elements.mobileSidebarToggle : elements.sidebarToggle)?.focus();
     }
   });
@@ -1392,6 +1415,32 @@ export function initSidebar() {
     // to restore; land on the menu button like every other close.
     elements.mobileSidebarToggle?.focus();
   });
+  // RJ-E: swipe drawer/scrim toward its edge to close (RTL flips);
+  // vertical scroll and taps untouched.
+  let drawerSwipe = null;
+  const onDrawerTouchStart = (event) => {
+    const touch = event.changedTouches?.[0];
+    drawerSwipe = touch && elements.sidebar?.classList.contains('mobile-open')
+      ? { x: touch.clientX, y: touch.clientY } : null;
+  };
+  const onDrawerTouchEnd = (event) => {
+    const touch = event.changedTouches?.[0];
+    if (!drawerSwipe || !touch) return;
+    const dx = touch.clientX - drawerSwipe.x;
+    const dy = touch.clientY - drawerSwipe.y;
+    drawerSwipe = null;
+    const closing = document.documentElement.dir === 'rtl' ? dx : -dx;
+    if (closing > 56 && closing > Math.abs(dy) * 1.5) {
+      closeMobileSidebar();
+      elements.mobileSidebarToggle?.focus();
+    }
+  };
+  for (const el of [elements.sidebar, elements.sidebarScrim]) {
+    el?.addEventListener('touchstart', onDrawerTouchStart, { passive: true });
+    el?.addEventListener('touchend', onDrawerTouchEnd, { passive: true });
+    el?.addEventListener('touchcancel', () => { drawerSwipe = null; },
+      { passive: true });
+  }
   // P51B111-C: composing (IME) words are not a search yet —
   // searching mid-composition churned the list under the IME, and
   // Escape-to-cancel-composition cleared the whole search.

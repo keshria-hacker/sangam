@@ -252,17 +252,17 @@ async def record_workflow_run_notification(
     kind = workflow_kind_for_status(run.status)
     if kind == "workflow_completed":
         title = f"Workflow {workflow_name} finished"
-        body = "The scheduled workflow run completed successfully."
+        body = "The workflow run finished."
     elif run.status == "succeeded_with_errors":
         title = f"Workflow {workflow_name} finished with errors"
-        body = ("The scheduled workflow run finished, but "
+        body = ("The workflow run finished, but "
                 "some steps failed. " + _plain_detail(
                     run.error,
                     "Open the run to see which step needs "
                     "attention."))
     elif kind == "workflow_failed":
         title = f"Workflow {workflow_name} failed"
-        body = ("The scheduled workflow run failed. "
+        body = ("The workflow run failed. "
                 + _plain_detail(
                     run.error,
                     "Open the run to see what happened, "

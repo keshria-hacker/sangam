@@ -116,7 +116,7 @@ export function initTellingStrip() {
       html += `<div class="approval-strip-item"><div class="approval-strip-main">
         <span class="settings-hint">${info.length} update${info.length === 1 ? '' : 's'} finished while you were away.</span></div>
         <div class="approval-strip-actions">
-          <button class="btn-secondary btn-sm" data-telling-view aria-label="View this update">View</button>
+          <button class="btn-secondary btn-sm" data-telling-view aria-label="View ${info.length === 1 ? 'this update' : 'these updates'}">View</button>
           <button class="btn-secondary btn-sm" data-telling-dismiss-info>Dismiss</button>
         </div></div>`;
     }
@@ -176,7 +176,10 @@ export function initTellingStrip() {
     try {
       let data;
       if (collect) {
-        data = await apiPost('/telling/collect', {});
+        // RJ-D: apiPost returns the Response; treating it as the
+        // digest JSON left needs_you/info undefined, so the
+        // next-open strip never showed until the 60s poll.
+        data = await (await apiPost('/telling/collect', {})).json();
       } else {
         const res = await apiFetch('/telling', {
           headers: tellingEtag ? { 'X-Sangam-If-None-Match': tellingEtag } : {},
