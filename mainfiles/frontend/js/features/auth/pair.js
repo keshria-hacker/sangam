@@ -192,7 +192,8 @@ export function renderPairPage() {
     polling = false;
     body.innerHTML = `
       <p><strong></strong></p>
-      <p class="auth-note" data-pair-finished-text></p>`;
+      <p class="auth-note" data-pair-finished-text></p>
+      <a class="auth-submit pair-again-link" href="/pair">Type a new code instead</a>`;
     body.querySelector('strong').textContent = title;
     body.querySelector('[data-pair-finished-text]').textContent = text;
   }
