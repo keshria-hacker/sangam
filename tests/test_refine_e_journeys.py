@@ -58,7 +58,8 @@ def test_auth_tab_trap_skips_hidden_language_select():
 def test_model_menu_footer_stays_inside_menu():
     block = MODELS[MODELS.index("function fitModelDropdown()"):]
     block = block[:block.index("export function openModelDropdown()")]
-    assert "Math.max(160, Math.min(500," in block
+    # PPT-A4: 580 cap so whole rows + selected fit under the heading.
+    assert "Math.max(160, Math.min(580," in block
     assert "bottom - 14" in block
     assert ".model-dropdown{max-height:min(500px," in STYLE
     # The menu holds its height and the list flexes inside, so

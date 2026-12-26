@@ -1935,6 +1935,7 @@ function wireCustomActions(node, msg) {
       });
       menu.appendChild(btn);
     }
+    syncScrollFade(menu); // PPT10: late items can add hidden rows
   });
 }
 

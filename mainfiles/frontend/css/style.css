@@ -554,14 +554,14 @@ label:has(>input.sr-only[type="file"]):focus-within{outline:3px solid var(--focu
     --text-secondary:#E4DAC6; --text-tertiary:#E4DAC6; }
 }
 
-/* Keyboard focus styles for message elements */
-.assistant-response:focus-within,
-.code-block:focus-within,
-.msg-reasoning details:focus-within {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-  border-radius: var(--radius-sm);
-}
+/* PPT 7/8: :focus-within drew a brown bracket around the whole
+   Thought/code block on any mouse click inside it. Keyboard
+   focus rings the code block (a pre ring would clip to the same
+   bracket); Thought summary/buttons/links ring themselves. */
+.code-block:has(>pre:focus-visible){
+  outline:2px solid var(--focus-ring); outline-offset:2px;
+  border-radius:var(--radius-sm);}
+.code-block>pre:focus-visible{outline:none;}
 
 /* Skip link for main content */
 .skip-link {
@@ -1143,8 +1143,8 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
   background-image:linear-gradient(color-mix(in srgb, var(--accent) calc(var(--tab-bar-opacity,1) * 15%), transparent),color-mix(in srgb, var(--accent) calc(var(--tab-bar-opacity,1) * 15%), transparent)),linear-gradient(color-mix(in srgb, var(--bg-base) calc(var(--tab-bar-opacity,1) * 72%), transparent),color-mix(in srgb, var(--bg-base) calc(var(--tab-bar-opacity,1) * 72%), transparent));
 }
 .tab{
-  display:flex; align-items:center; gap:var(--space-3); flex:1 1 180px; min-width:72px; max-width:220px; min-height:32px;
-  padding:var(--space-1) var(--space-5); font-size:var(--text-meta); font-weight:500; color:var(--text-secondary);
+  display:flex; align-items:center; gap:var(--space-2); flex:1 1 160px; min-width:96px; max-width:200px; min-height:32px;
+  padding:var(--space-1) var(--space-4); font-size:var(--text-meta); font-weight:500; color:var(--text-secondary);
   background:transparent; border:none; border-radius:var(--radius-10) var(--radius-10) 0 0;
   cursor:pointer; white-space:nowrap; position:relative;
   border:1px solid transparent; border-bottom:none;
@@ -1165,9 +1165,15 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
 .tab-pinned{cursor:default;flex:none;min-width:0;}
 .tab[data-tab-drop="before"]{box-shadow:inset 2px 0 var(--accent);}
 .tab[data-tab-drop="after"]{box-shadow:inset -2px 0 var(--accent);}
+:is(.td-tight,.td-compact) .tab{padding-inline:var(--space-2)}
+:is(.td-tight,.td-compact) .tab>i{display:none}
+.td-tight .tab{min-width:40px}
+.td-tight .tab:not(.tab-active) .tab-close{display:none}
+.td-tight .tab-active{min-width:88px}
+.tab-active span{padding-right:18px}
 .tab .tab-close{
   display:flex; align-items:center; justify-content:center;
-  position:relative; width:20px; height:20px; border:none; border-radius:50%;
+  position:absolute; right:4px; top:50%; transform:translateY(-50%); width:20px; height:20px; border:none; border-radius:50%;
   background:transparent; color:var(--text-tertiary); cursor:pointer; font-size:var(--text-label);
 }
 .tab .tab-close::after{content:""; position:absolute; inset:-2px; border-radius:50%;}
@@ -1181,7 +1187,7 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
   color:var(--text-tertiary); cursor:pointer; font-size:var(--text-sm);
 }
 .tab-add:hover{background:var(--bg-hover); color:var(--text-primary);}
-.tab-list{display:flex; align-items:flex-end; gap:var(--space-2); flex:0 1 auto; min-width:0; overflow-x:auto; scrollbar-width:none;}
+.tab-list{display:flex; align-items:flex-end; gap:var(--space-2); flex:0 1 auto; min-width:0; overflow-x:auto; overflow-y:hidden; scrollbar-width:none;}
 .tab-list::-webkit-scrollbar{display:none}
 /* D-P4-A1-2: the overflow fade lives on the list itself — it is the */
 .tab-list[data-overflow-left="1"]{mask-image:linear-gradient(90deg, transparent, black 24px, black 100%);}
@@ -3048,6 +3054,16 @@ input[type="file"]{min-height:28px;}
 .toast.success{border-color:color-mix(in srgb, var(--success) 28%, var(--border));}
 .toast.error{border-color:color-mix(in srgb, var(--danger) 28%, var(--border));}
 .toast.info{border-color:color-mix(in srgb, var(--accent) 28%, var(--border));}
+/* PPT-A3: live countdown line (owner: dead popup without it). */
+.toast-progress{position:absolute;left:0;bottom:0;height:3px;width:100%;
+  background:var(--success);transform-origin:left;opacity:.85;
+  animation:toastBar var(--toast-ms,4200ms) linear forwards}
+.toast.error .toast-progress{background:var(--danger)}
+.toast.warning .toast-progress{background:var(--warning)}
+.toast.info .toast-progress{background:var(--accent)}
+@keyframes toastBar{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+.toast:hover .toast-progress,.toast:focus-within .toast-progress{animation-play-state:paused}
+@media (prefers-reduced-motion:reduce){.toast-progress{display:none}}
 @keyframes toastIn{from{opacity:0; transform:translateY(-10px) scale(.97);} to{opacity:1; transform:none;}}
 .toast.leaving{animation:toastOut 160ms var(--ease) forwards;}
 @keyframes toastOut{to{opacity:0; transform:translateY(-6px) scale(.98);}}
@@ -4389,12 +4405,7 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
   .sg-toolbar .sg-segmented{width:100%;}
 }
 
-/* P51B84-SETTINGS: Appearance order is DOM order now (Design first,
-   remaining rows after) — no visual-only reorder. */
-
-/* P7-11b preferences: bubble/widescreen/background/fade/hover/collapse/
-   banner/OLED/accessibility/quick-actions/ghost/trigger menu. Driven by
-   body[data-pref-*] + CSS vars set in settings/appearance.js. */
+/* P7-11b prefs: body[data-pref-*] + vars from appearance.js. */
 :root[data-theme="oled"]{--bg-base:#000;--bg-surface:#050505;--bg-elevated:#0a0a0a;--bg-elevated-2:#101010;--bg-elevated-3:#161616;
   /* SWARM-F: was warm-brown dark steps on black (disabled 2.74:1). */
   --bg-hover:#141414;--bg-active:#1f1f1f;--input-bg:#0a0a0a;
@@ -4404,8 +4415,7 @@ body{--ui-scale:1;--chat-bg-opacity:.35;--chat-bg-blur:0px;--chat-column-width:8
 body[data-pref-widescreen-mode="narrow"]{--chat-column-width:680px;}
 body[data-pref-widescreen-mode="wide"]{--chat-column-width:1180px;}
 body[data-pref-widescreen-mode="full"]{--chat-column-width:100%;}
-/* P51B21-C: line-height/corner presets in CSS (pre-painted
-   data-pref); custom radius tokens inline on :root still win. */
+/* P51B21-C: line-height/corner presets; inline tokens win. */
 body[data-pref-line-height="compact"]{--line-height:1.4;--line-height-prose:1.55}
 body[data-pref-line-height="roomy"]{--line-height:1.7;--line-height-prose:1.85}
 body[data-pref-line-height="extra"]{--line-height:1.9;--line-height-prose:2.05}
@@ -4419,9 +4429,7 @@ body[data-pref-message-spacing="compact"] .messages{gap:var(--space-6);}
 body[data-pref-message-spacing="roomy"] .messages{gap:var(--space-16);}
 body[data-pref-code-lines-wrap="true"] .code-block pre code{white-space:pre-wrap;overflow-wrap:anywhere;}
 .chat-scroll .messages{max-width:var(--chat-column-width);}
-/* FIX41-A: this preference painted the whole message row — the
-   assistant in a white/black card and the user in a huge brown box
-   */
+/* FIX41-A: bubble pref tints the user bubble only. */
 body[data-pref-chat-bubble="true"] .msg.user .msg-content{
   background:color-mix(in srgb,var(--accent) 7%,var(--user-bubble));
   border-color:var(--border-strong);}
@@ -4821,19 +4829,19 @@ a.btn-secondary,a.btn-primary{display:inline-flex; align-items:center;}
 .toast-close{width:32px; height:32px; min-width:32px;}
 
 .pill-control,.query-mode-toggle{padding-left:var(--space-4); padding-right:var(--space-4);}
-.query-mode-toggle input,.popover-check input[type="checkbox"]{
+.composer-more input[type="checkbox"],.query-mode-toggle input,.popover-check input[type="checkbox"]{
   appearance:none; -webkit-appearance:none; flex:0 0 auto; align-self:center;
   width:18px; height:18px; margin:0; border:1.5px solid var(--border-strong);
   border-radius:var(--radius-4); background:transparent; cursor:pointer; position:relative;
 }
 .popover-check{align-items:center}
 .popover-check input[type="checkbox"]{align-self:flex-start;margin-top:var(--space-1)}
-.query-mode-toggle input:checked,.popover-check input[type="checkbox"]:checked{background:var(--accent); border-color:var(--accent);}
-.query-mode-toggle input:checked::after,.popover-check input[type="checkbox"]:checked::after{
+.composer-more input[type="checkbox"]:checked,.query-mode-toggle input:checked,.popover-check input[type="checkbox"]:checked{background:var(--accent); border-color:var(--accent);}
+.composer-more input[type="checkbox"]:checked::after,.query-mode-toggle input:checked::after,.popover-check input[type="checkbox"]:checked::after{
   content:""; position:absolute; inset:2px 5px 5px 2px;
   border:solid var(--on-accent); border-width:0 2px 2px 0; transform:rotate(45deg);
 }
-.query-mode-toggle input:focus-visible,.popover-check input[type="checkbox"]:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+.composer-more input[type="checkbox"]:focus-visible,.query-mode-toggle input:focus-visible,.popover-check input[type="checkbox"]:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
 
 
 html[data-script="devanagari"]{--font-body:'Nirmala UI','Mangal','Devanagari MT','Noto Sans Devanagari','Hind',ui-sans-serif,system-ui,sans-serif;--font-display:'Nirmala UI','Noto Sans Devanagari',ui-sans-serif,system-ui,sans-serif;}
@@ -5059,8 +5067,6 @@ body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
 .send-btn[data-empty="true"]:hover:not(:focus-visible){background:var(--bg-hover);box-shadow:none}
 .send-btn[data-sending="true"]{opacity:.55;cursor:progress}
 
-/* P39-CHATFIX: calm composer + model box. Primary controls only in */
-/* P51-FIX: More is a compact grouped menu floating above the composer, not an inline row t */
 .composer-more{position:absolute;right:0;bottom:calc(100% + 8px);z-index:var(--z-overlay-low);
   display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--space-1);width:min(400px,92vw);
   max-height:min(52dvh,360px);overflow:auto;padding:var(--space-3);
@@ -5074,11 +5080,19 @@ body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
   background:transparent;min-height:36px;padding:var(--space-2) var(--space-3)}
 .composer-more .pill-control:hover{background:var(--bg-hover)}
 .composer-more .settings-hint{display:flex;align-items:center;gap:var(--space-2)}
+/* PPT-A5: workspace-tab More checkbox rows get the same designed
+   row as the main menu (was plain hint text, misaligned box). */
+.composer-more .settings-hint:has(>input[type="checkbox"]),
+.composer-more .model-tool-selection label{
+  display:flex;align-items:center;gap:var(--space-4);min-height:38px;
+  padding:var(--space-2) var(--space-4);border-radius:var(--radius-sm);
+  color:var(--text-primary);font-size:var(--text-sm);cursor:pointer}
+.composer-more .settings-hint:has(>input[type="checkbox"]):hover,
+.composer-more .model-tool-selection label:hover{background:var(--bg-hover)}
+.composer-more .model-tool-selection{padding:0}
 .composer-meta{display:flex;align-items:center;gap:var(--space-3);flex:1 1 auto;min-width:0;
   justify-content:flex-end;font-size:var(--text-meta);color:var(--text-tertiary)}
 .composer-controls>[data-format-toggle]{flex:none}
-@media (max-width:640px){
-}
 .composer-meta .token-counter{border-color:transparent;background:transparent;
   color:var(--text-tertiary);min-height:24px;padding:0 var(--space-2)}
 .composer-meta:not(:has(.composer-provider:not([hidden]))):not(:has([data-plan-pill]:not([hidden]))) .composer-usage{display:none}
@@ -6125,7 +6139,8 @@ input[type="range"]{accent-color:var(--accent);}
   border-radius:var(--radius-md);}
 .model-list{min-height:0;}
 .model-dropdown-search{padding:var(--space-4) var(--space-6);}
-.model-group-label{padding:var(--space-5) var(--space-5) var(--space-2);}
+.model-group-label{padding:var(--space-3) var(--space-5) var(--space-2);}
+.model-option{padding-top:var(--space-3);padding-bottom:var(--space-3);}
 
 /* 5. More was a ragged two-column grid on desktop (Chat|Tools, Tune alone, Voice|checkbox. */
 @media (min-width:641px){
@@ -6841,10 +6856,10 @@ input[type="range"]{accent-color:var(--accent);}
     .token-counter{height:38px;min-height:38px;}
 }
 
-/* FIX28-A: fades only while more sits beyond the edge. */
-:is(.model-list,.composer-more,.slash-menu,.trigger-menu,.msg-more-menu,.composer-more :is(#modePopover,#tunePopover,#toolsPopover)).menu-more-below{mask-image:linear-gradient(180deg,black calc(100% - 24px),transparent)}
-:is(.model-list,.composer-more,.slash-menu,.trigger-menu,.msg-more-menu,.composer-more :is(#modePopover,#tunePopover,#toolsPopover)).menu-more-above{mask-image:linear-gradient(180deg,transparent,black 24px)}
-:is(.model-list,.composer-more,.slash-menu,.trigger-menu,.msg-more-menu,.composer-more :is(#modePopover,#tunePopover,#toolsPopover)).menu-more-above.menu-more-below{mask-image:linear-gradient(180deg,transparent,black 24px,black calc(100% - 24px),transparent)}
+/* FIX28-A/PPT10: fade hiding edge; no model-list top fade. */
+:is(.model-list,.composer-more,.slash-menu,.trigger-menu,.msg-more-menu,.code-block pre,pre[data-stream-code],.composer-more :is(#modePopover,#tunePopover,#toolsPopover)).menu-more-below{mask-image:linear-gradient(180deg,black calc(100% - 24px),transparent)}
+:is(.composer-more,.slash-menu,.trigger-menu,.msg-more-menu,.code-block pre,pre[data-stream-code],.composer-more :is(#modePopover,#tunePopover,#toolsPopover)).menu-more-above{mask-image:linear-gradient(180deg,transparent,black 24px)}
+:is(.composer-more,.slash-menu,.trigger-menu,.msg-more-menu,.code-block pre,pre[data-stream-code],.composer-more :is(#modePopover,#tunePopover,#toolsPopover)).menu-more-above.menu-more-below{mask-image:linear-gradient(180deg,transparent,black 24px,black calc(100% - 24px),transparent)}
 
 /* FIX32-A: chat/composer premium placement (docs/planning/fix32/). */
 /* 1. Chips in flow: one row, message-column edge, fade while more

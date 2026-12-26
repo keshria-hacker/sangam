@@ -82,13 +82,23 @@ def _open_composer_more(scope):
     more = scope.get_by_role('button', name=re.compile(r'^More message options'))
     # P51-FIX: a chat load finishing after the click can reset the
     # menu closed; retry until it is actually open, as a user would.
+    # PPT merge seam: check this scope's own panel — a workspace
+    # pane's More is not the main composer's #composerMore.
     page = scope if hasattr(scope, 'wait_for_timeout') else scope.page
+    def _is_open():
+        if more.first.get_attribute('aria-expanded') != 'true':
+            return False
+        if page is scope:
+            return page.evaluate(
+                "document.querySelector('#composerMore')?.hidden === false")
+        panel = scope.locator('[data-chat-field="composerMore"]')
+        return bool(panel.count()) and panel.first.evaluate(
+            'el => el.hidden === false')
     for _ in range(20):
         page.wait_for_timeout(500)
         if not more.count():
             break
-        if more.first.get_attribute('aria-expanded') == 'true' and page.evaluate(
-                "document.querySelector('#composerMore')?.hidden === false"):
+        if _is_open():
             break
         if more.first.get_attribute('aria-expanded') != 'true':
             more.first.click()
@@ -3714,7 +3724,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.get_by_role('button', name='New Chat tab').click()
             new_mode_tab = page.locator('[data-tab-id="chat-workspace-1"]')
             new_mode_pane = page.locator('#tabbody-chat-workspace-1')
+            # PPT slides 11-15: Mode lives inside the pane's More.
+            _open_composer_more(new_mode_pane)
             expect(new_mode_pane.get_by_role('combobox', name='Task mode')).to_have_value('analyze')
+            new_mode_pane.get_by_role('button', name=re.compile(r'^More message options')).click()
             with page.expect_request(stream_route) as new_mode_request:
                 new_mode_pane.get_by_role('textbox', name='Message Sangam').fill('Analyze the fixture decision')
                 new_mode_pane.get_by_role('button', name='Send message').click()
@@ -4429,6 +4442,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert last_reply.get_attribute('data-id') == message_id
             assert document_id.startswith('art-')
             doc_tab = page.locator(f'[data-tab-id="{saved_doc_tab_id}"]')
+            # Tight tabs hide the inactive close (it would cover the
+            # label); activate first, then its close is shown.
+            doc_tab.click()
             doc_tab.get_by_role('button', name=re.compile('Close Documents')).click()
             page.locator('#newChatBtn').click()
             page.locator(f'#chatHistory [data-chat-id="{active_path}"]').click()
@@ -4550,7 +4566,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(beta.get_by_role('button', name=re.compile('^Model:'))).to_be_enabled()
             alpha_prompt.fill('Interrupt this smoke reply in Alpha')
             beta_prompt.fill('Parallel Beta smoke prompt')
+            # PPT slides 11-15: Mode lives inside the pane's More.
+            _open_composer_more(beta)
             beta.locator('[data-chat-field="chatWorkspaceMode"]').select_option('analyze')
+            beta.get_by_role('button', name=re.compile(r'^More message options')).click()
             expect(alpha.locator('[data-chat-field="chatWorkspaceMode"]')).to_have_value('chat')
             beta_prompt.press('Control+m')
             expect(beta.get_by_role('button', name=re.compile('^Model:'))).to_be_focused()
@@ -4599,6 +4618,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             beta_tune.get_by_role('button', name='Apply').click()
             expect(limit).to_have_value('1024')
             alpha_tune = alpha.locator('[data-chat-field="chatWorkspaceTune"]')
+            _open_composer_more(alpha)  # beta clicks closed alpha's More
             alpha_tune.get_by_role('button', name='Tune').click()
             expect(alpha_tune.get_by_label('Longest reply (max tokens)')).to_have_value('')
             alpha_tune.get_by_text('Saved presets', exact=True).click()
@@ -4688,6 +4708,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(alpha_picker).to_be_focused()
             expect(beta.locator('[data-chat-field="chatWorkspaceModel"]')).to_have_attribute(
                 'data-model-id', 'mock::smoke-test')
+            # PPT slides 11-15: Tune lives inside the pane's More.
+            _open_composer_more(alpha)
             alpha.get_by_role('button', name='Tune').click()
             expect(alpha.get_by_role('combobox', name='Thinking depth (reasoning effort)')).to_be_hidden()
             alpha.get_by_role('button', name='Tune').press('Escape')

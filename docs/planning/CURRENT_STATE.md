@@ -1,6 +1,6 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-26 (refine round 2, lane H docs-truth sweep;
+Updated 2026-12-26 (PPT re-verification merge seam;
 previously 2026-12-24 for a model switch (owner order 00:35 IST:
 maintain every document perfectly so another model can
 understand and continue; no unnecessary things). If any other
@@ -26,14 +26,44 @@ below still stand.
   at `769446cbb` (4,277 commits, full history); GitHub then
   gained Copilot commit `1c8d91587` on PR #25, reconciled
   locally best-of-both (see Exact next step 4). Local
-  `development` is synced tree-equal to the refine A–H
-  merge seam below (4,311 commits; previous tip
-  `c3eefbe65`). No push/merge without
+  `development` is synced tree-equal to the PPT
+  re-verification merge seam below (4,324 commits;
+  previous tip `afcc80094`). No push/merge without
   his fresh word; he said he is not merging PR #25.
 - **`development-one` — the internal working branch.** All new
   work starts and lands here (via short-lived lane branches
-  merged `--no-ff`); 4,309 commits at the refine round 2
-  merge seam (this commit). 2026-12-26 merges on top of
+  merged `--no-ff`); 4,323 commits at the PPT
+  re-verification merge seam (this commit). The owner was
+  right: re-checking his PPT slide by slide, many defects
+  were still present. Lanes A `632376c81` (slides 1–5),
+  B `ada5e9541` (6–10) and C `8c8b9d290` (11–15), each off
+  `development` `afcc80094`, merged serially `--no-ff`.
+  Already fixed: slide 1 welcome language, 2 create
+  account, 5 main More menu, 6 actions under Thinking,
+  10 message-menu fade. Still present, now fixed: 3 toast
+  countdown line restored, 4 model-picker heading snap,
+  5 workspace-tab More checkbox rows, 7/8 bracket outline
+  on mouse click (keyboard focus only now), 9 Continue
+  preamble/close+lead-in+reopen joins the one main code
+  block, 10 code-block fade at both ends, 11/12 many tabs
+  shrink with no overflow/scrollbar and + follows, 13
+  composer Mode/Tune inside More and native tooltip gone,
+  14 Delete account jump links in Settings General, 15
+  Colour vision moved under Accent in Appearance (deep on
+  phone, but searchable). Seam: CHANGELOG/CSS conflicts
+  kept both lanes (no model-list top fade + code fade);
+  browser e2e updated to Mode/Tune inside workspace-pane
+  More and activate-then-close for tight tabs; exact
+  first-load pins re-pinned to measured 454,375. Proof:
+  affected tests isolated 125 passed; browser release
+  exact CI command EXIT 0, 561 PASS, no SKIP (local
+  Python 3.12; CI 3.11); PoC gate 27 changed files, no
+  new validated HIGH (3 known baseline); secret-shaped
+  0 in 2,902 scanned files; first-load 454,375 / 455,000
+  B gz (625 B headroom, budget unchanged). Windows
+  GUI/installer/Search/taskbar/mic and owner phone/laptop
+  retest remain the real proof — not claimed.
+  2026-12-26 merges on top of
   the CI fixes: defect lanes A/B/C (all 14 owner
   screenshot defects: UI chrome, action bar + Continue
   same reply, delete account + colour-vision), refine
@@ -44,8 +74,9 @@ below still stand.
   + delete/slide Undo, phone composer/mic/QR, docs
   truth), merged serially `--no-ff` (E `790ea22d9`,
   F `b2acf3145`, G `0cfb8c34b`, H `407dbda70`).
-  First-load after the A–H merge seam: 454,959 / 455,000
-  B gz (41 B headroom; exact pins re-pinned). Merge lanes 28–30 (2026-12-25) merged the
+  First-load after the PPT merge seam: 454,375 / 455,000
+  B gz (625 B headroom; exact pins re-pinned; it was
+  454,959 after the refine A–H seam). Merge lanes 28–30 (2026-12-25) merged the
   Gate R4 evidence/fixes from candidate `67e793b7b`:
   lane 28 `packet0/gate-r4` `155914c2b` (§10 backup/restore
   PASS on Linux, first-session backup-identity defect fixed;
@@ -105,13 +136,13 @@ below still stand.
 **No push and no ZIP** without a fresh explicit owner
 instruction. All earlier push/delivery orders have expired.
 
-- **Full-history ZIP (owner order 2026-12-24 00:38 IST):**
-  after the work/gate — **not now** — the owner wants a ZIP
-  of the `development` branch **including `.git`**, with all
-  commits (4,311 on local `development` at 2026-12-26), so
-  he can push it himself. He already pushed once himself
-  2026-12-26 (see Branches); do not make or send another
-  ZIP until he says so — the no-push/no-ZIP gate above stands.
+- **Full-history ZIP:** owner approved a fresh package
+  2026-12-26; rebuilt that day from `development` only,
+  **including `.git`** with all 4,324 commits, fresh-unzip
+  verified (HEAD/count/clean/origin; owner docs zero
+  `development-one`), and sent by download link so he can
+  push it himself. Muse does not push. No further
+  ZIP/push without his fresh word.
 
 ## Where the programme stands
 
@@ -257,12 +288,14 @@ exact merged HEAD.
    `tests/test_desktop_splash_startup.py`; first-load unchanged
    (no frontend change). Windows GUI/WebView2 splash paint is
    still owner-laptop proof only — not claimed.
-1. **Defect lanes A/B/C and refine lanes A–H merged**
-   (2026-12-26, local only; 4,309 commits on the working
-   branch, `development` synced tree-equal at 4,311; see
-   Branches + CHANGELOG). Every merge creates a new
-   candidate; local evidence restarts for touched
-   sections. Owner laptop/phone retest still owed.
+1. **Defect lanes A/B/C, refine lanes A–H, splash
+   startup and PPT re-verification lanes A/B/C merged**
+   (2026-12-26, local only; 4,323 commits on the working
+   branch, `development` synced tree-equal at 4,324; see
+   Branches + CHANGELOG for which PPT slides were still
+   present). Every merge creates a new candidate; local
+   evidence restarts for touched sections. Owner
+   laptop/phone retest still owed.
 2. Gate R6 on `d25def2c1` closed **NOT PASSED** as a full
    gate (2026-12-25; close-out
    `packet0/PREOWNER_GATE_R6_CLOSEOUT.md`). LOCAL PASS on
@@ -374,12 +407,11 @@ full backup, automation trust.
 - Requirement registry `REQUIREMENT_REGISTRY.json` is
   generated by `scripts/build_requirement_registry.py` —
   regenerate, never hand-edit or hand-count.
-- First-load pin 454,959 / 455,000 B gz — 41 B headroom
-  (merge-seam re-pin after refine lanes A–H, 2026-12-26;
-  exact pins in tests). The budget is never raised to pass.
-- 1,642 test files (`scripts/count_docs_numbers.py`,
-  2026-12-26; 1,637 tracked `tests/test_*.py`), 3,090
-  tracked files at the refine A–H merge seam. Version 1.0.0.
+- First-load pin 454,375 / 455,000 B gz — 454,375 B gz used,
+  625 B headroom (PPT merge-seam re-pin, 2026-12-26; exact
+  pins in tests). The budget is never raised to pass.
+- 1,640 tracked `tests/test_*.py` files, 3,094 tracked
+  files at the PPT merge seam (2026-12-26). Version 1.0.0.
 
 ## Gates that stand until the owner overrides them
 

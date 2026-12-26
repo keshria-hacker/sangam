@@ -1,5 +1,91 @@
 # Sangam changelog
 
+- PPT re-verification lanes merged (2026-12-26, local only;
+  no push, no merge to main): owner re-verified his PPT
+  slide by slide and was right — many defects were still
+  present. Lanes A `632376c81` (slides 1–5), B `ada5e9541`
+  (6–10), C `8c8b9d290` (11–15), each off `development`
+  `afcc80094`, merged serially `--no-ff` into the working
+  branch. Already fixed: 1 welcome language, 2 create
+  account, 5 main More, 6 actions under Thinking, 10 menu
+  fade. Still present, now fixed: 3 toast green countdown
+  line restored, 4 model-picker heading snap, 5 workspace
+  More checkbox rows, 7/8 mouse-click bracket (keyboard
+  focus only), 9 Continue preamble/close+lead-in+reopen
+  joins main code, 10 code fade both ends, 11/12 many
+  tabs shrink/no overflow or scrollbar/+ follows, 13
+  composer Mode/Tune into More + native tooltip removed,
+  14 Delete account jump links in General, 15 Colour
+  vision under Accent in Appearance. Merge conflicts:
+  CHANGELOG kept all lane entries; scroll-fade CSS kept
+  no-model-list-top-fade plus code-block fade;
+  `test_defect_a_ui.py` tab-width pin auto-merged.
+  Seam: browser e2e now opens workspace-pane More for
+  Mode/Tune, activates tight tabs before closing, and the
+  More helper checks the pane's own panel; exact
+  first-load pins re-pinned to measured 454,375 / 455,000
+  B gz (625 B headroom, budget unchanged). Proof:
+  affected tests isolated 125 passed; browser release
+  exact CI command EXIT 0, 561 PASS, no SKIP (local
+  Python 3.12, CI 3.11); PoC gate 27 changed files, no
+  new validated HIGH (3 known baseline); secret-shaped
+  0/2,902. `development` synced tree-equal (4,324
+  commits) and the owner-approved full-history ZIP
+  rebuilt from it. Residuals: Windows GUI/installer/
+  Search/taskbar/mic proof and owner laptop/phone retest
+  still owed; phone Colour vision sits deep in Appearance
+  but is searchable. Not perfect, not gate-passed.
+
+- PPT defect re-verification lane A, slides 1–5 (2026-12-26,
+  local lane `ppt-reverify-a` off `development` `afcc80094`; no
+  push/merge/ZIP): re-checked the owner's exact screens in
+  Chromium desktop 1440×900 + phone 390×844 against a fresh
+  mock backend. Slide 1 welcome language: already fixed
+  (custom listbox inside the viewport, native select hidden).
+  Slide 2 create account: already fixed (`Username *`,
+  `Password *`, `Confirm password *`). Slide 3 toast: NOT
+  fixed — the countdown line had been removed, popup felt
+  dead; restored a 3px type-coloured line shrinking over the
+  dismiss duration, pausing on hover/focus, restarting on
+  dedup, hidden under reduced motion. Slide 4 model picker:
+  chips were pinned, but the sticky AUTO heading covered a
+  half-cut row and the top scroll-fade washed the heading
+  out; open-scroll now snaps back to a whole row, rows/heading
+  are tighter, menu cap 580, no top fade on the model list —
+  chips hit-test clean, first row and selected row whole on
+  desktop and phone. Slide 5 More menu: main menu already
+  fixed (18×18 custom box); the workspace-tab menu (image14)
+  rows were plain hint text with a misaligned native box —
+  now the same designed row/custom checkbox everywhere in
+  More. First-load 454,665 / 455,000 B gz on this lane
+  (stale comments trimmed, budget unchanged).
+
+- PPT defect re-verification lane B, slides 6-10 (2026-12-26,
+  local lane `ppt-reverify-b` from `development` `afcc80094`;
+  no push): slide 6 (actions under Thinking) and the message
+  menu fade (slide 10) were already fixed — re-proven in the
+  real UI desktop + 390px, main + Temporary. Slides 7/8 brown
+  bracket was still present: `:focus-within` outlined the whole
+  Thought/code block on any mouse click; now keyboard focus
+  only (summary/buttons/links ring themselves). Slide 9
+  Continue still split when the model wrote a multi-line
+  preamble or close + lead-in + reopened fence; those now join
+  the one main code block (backend + JS mirror, real prose
+  after code preserved). Slide 10 code block had no scroll
+  fade; it now fades only the edge hiding more lines, like
+  the menu. First load 454,689/455,000 B gz.
+
+- PPT slides 11-15 re-verification (2026-12-26, lane
+  `pptc-slides11-15` from `development` `afcc80094`; local only):
+  13 tabs now shrink Chrome-like (density by room per tab, icon/
+  close yield to the label, no strip scrollbar; no overflow at
+  1920/1366/1280/1024, + follows the last tab), chat-tab composer
+  row is model | Format | More with Mode/Tune inside More and no
+  native title tooltip over Send, Delete account jump link at the
+  top of Settings General > Profile & password, and Colour vision
+  (colour-blind) moved into Appearance > Mode under Accent.
+  First-load 454,980 B gz (budget 455,000).
+
 - Desktop splash startup (2026-12-26, local lane
   `splash-startup` from `development-one` `3d0f4f24d`; no push,
   no merge, no ZIP): small fixed splash window first (current
