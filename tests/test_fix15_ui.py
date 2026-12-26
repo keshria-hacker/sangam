@@ -91,9 +91,11 @@ def test_forgot_password_copy_is_truthful_plain():
     # Nothing is sent: the code is shown on screen. "Token" is
     # developer depth; the beginner word is "code".
     assert "Show my reset code" in INDEX
-    assert "Show my reset code" in AUTH
+    # Lane A: the dynamic label is the catalogue key, so the button
+    # reads in the chosen language, not hard-coded English.
+    assert "t('show_reset_code')" in AUTH
     assert "Send reset token" not in INDEX
     assert "Send reset token" not in AUTH
-    assert "one-time reset code here" in INDEX
+    assert "one-time reset code" in INDEX
     assert "Copy code" in INDEX
-    assert "<label for=\"authResetToken\">Reset code</label>" in INDEX
+    assert 'for="authResetToken" data-i18n="reset_code">Reset code</label>' in INDEX

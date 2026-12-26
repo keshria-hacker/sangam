@@ -2685,6 +2685,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const reply = { role: 'assistant', content: '', created_at: new Date().toISOString(), model: model.id };
     setMessages([...getMessages(), reply]);
     let node = buildMessageNode(reply);
+    node.classList.add('msg-enter');
     elements.messages?.appendChild(node);
     // FIX5-CHAT-VOICE: temporary replies get the same honest
     // Thinking panel as saved chat (real steps inside).
@@ -3565,6 +3566,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             setMessages([...getMessages(), userMsg, replyMsg]);
             const userNode = buildMessageNode(userMsg);
             const replyNode = buildMessageNode(replyMsg);
+            userNode.classList.add('msg-enter');
+            replyNode.classList.add('msg-enter');
             elements.messages?.appendChild(userNode);
             elements.messages?.appendChild(replyNode);
             if (saved && done.messageIds?.length === 2) {
@@ -3860,6 +3863,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     };
     setMessages([...getMessages(), userMsg]);
     const userNode = buildMessageNode(userMsg);
+    userNode.classList.add('msg-enter');
     elements.messages?.appendChild(userNode);
     setLastUserText(userMsg.content);
     // P4-G6: hold the exact typed text as pending before clearing the
@@ -4042,6 +4046,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           const asstMsg = { role: 'assistant', content: answer, created_at: new Date().toISOString() };
           setMessages([...getMessages(), asstMsg]);
           const replyNode = buildMessageNode(asstMsg);
+          replyNode.classList.add('msg-enter');
           elements.messages?.appendChild(replyNode);
           try {
             await persistTurn(asstMsg, replyNode);
@@ -4554,7 +4559,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       .forEach((b) => { b.disabled = true; });
 
     const typingNode = document.createElement('div');
-    typingNode.className = 'msg assistant';
+    typingNode.className = 'msg assistant msg-enter';
     typingNode.setAttribute('role', 'article');
     typingNode.setAttribute('aria-label', `Response from ${escapeHtml(model.name)}, generating`);
     typingNode.style.setProperty('--provider-color', info.color);
@@ -4979,7 +4984,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
               card.querySelectorAll('.clarify-btn').forEach((b) => (b.disabled = true));
               const userMsg = { role: 'user', content: text, created_at: new Date().toISOString(), webSearch, allowTools, toolNames };
               setMessages([...getMessages(), userMsg]);
-              elements.messages?.appendChild(buildMessageNode(userMsg));
+              const clarifyNode = buildMessageNode(userMsg);
+              clarifyNode.classList.add('msg-enter');
+              elements.messages?.appendChild(clarifyNode);
               setLastUserText(text);
               scrollToBottom(true);
               runGeneration({ content: text, fileIds: [], regenerate: false, webSearch, allowTools, toolNames });

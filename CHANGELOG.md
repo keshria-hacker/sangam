@@ -1,5 +1,22 @@
 # Sangam changelog
 
+- Lane A welcome/login + chat fixes (2026-12-26, local lane
+  `lane/chat-welcome` off `development` `6e058b833`; no push,
+  no merge to main): deep Chromium audit (desktop + 390px)
+  of welcome, login/create, forgot/reset, streaming,
+  Thinking, suggestions, Continue paths, composer, draft,
+  queue, error recovery. Fixed two reproduced defects:
+  (1) Hindi welcome led to a half-English sign-in and a fully
+  English forgot/reset flow — auth screens now use catalogue
+  keys (12 new keys translated in all 12 full packs, pack
+  meta regenerated); (2) the finished reply blinked faint
+  because `.msg:last-child` replayed fadeUp on every reply
+  rebuild — only a new live message (`.msg-enter`) animates
+  once. First-load re-pinned to measured 454,736 / 455,000
+  B gz (264 B headroom, budget unchanged). Residuals: auth
+  error messages and the TOTP label still English; Windows
+  and owner laptop/phone proof still owed. Not perfect.
+
 - PPT re-verification lanes merged (2026-12-26, local only;
   no push, no merge to main): owner re-verified his PPT
   slide by slide and was right — many defects were still

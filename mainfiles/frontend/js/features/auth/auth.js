@@ -574,12 +574,12 @@ export async function initializeAuth() {
   const paintAuthWords = () => {
     elements.authTitle.textContent = t(registering ? 'welcome_create_account' : 'welcome_sign_in');
     elements.authSubmit.textContent = t(registering ? 'welcome_create' : 'welcome_signin_btn');
+    // Lane A: description repaints with the language (was English-only).
+    elements.authDescription.textContent = t(registering
+      ? 'create_account_desc' : 'sign_in_desc');
   };
   elements.authForm.addEventListener('sangam:welcome-lang', paintAuthWords);
   paintAuthWords();
-  elements.authDescription.textContent = registering
-    ? 'Create your account on this device to protect your chats and settings.'
-    : 'Sign in to pick up your chats on this device.';
   elements.authConfirmWrap.classList.toggle('hidden', !registering);
   elements.authConfirmPassword.required = registering;
   // P7-2: the code field starts hidden; it appears only when the
@@ -826,7 +826,7 @@ export function initAuth() {
     elements.authTokenBox.classList.add('hidden');
     elements.authTokenText.textContent = '';
     elements.authForgotSubmit.classList.remove('hidden');
-    elements.authForgotSubmit.textContent = 'Show my reset code';
+    elements.authForgotSubmit.textContent = t('show_reset_code');
     elements.authForgotSubmit.disabled = false;
     elements.authForgotUsername.focus();
   });
@@ -847,7 +847,7 @@ export function initAuth() {
     }
     elements.authForgotError.classList.add('hidden');
     elements.authForgotSubmit.disabled = true;
-    elements.authForgotSubmit.textContent = 'Making your code…';
+    elements.authForgotSubmit.textContent = t('loading');
 
     try {
       const res = await apiFetch('/auth/forgot-password', {
@@ -892,7 +892,7 @@ export function initAuth() {
         plainAuthMessage(err, err.status, err.detail));
     } finally {
       elements.authForgotSubmit.disabled = false;
-      elements.authForgotSubmit.textContent = 'Show my reset code';
+      elements.authForgotSubmit.textContent = t('show_reset_code');
     }
   });
 
@@ -976,7 +976,7 @@ export function initAuth() {
     }
 
     elements.authResetSubmit.disabled = true;
-    elements.authResetSubmit.textContent = 'Resetting…';
+    elements.authResetSubmit.textContent = t('loading');
 
     try {
       const res = await apiFetch('/auth/reset-password', {
@@ -1002,7 +1002,7 @@ export function initAuth() {
         plainAuthMessage(err, err.status, err.detail));
     } finally {
       elements.authResetSubmit.disabled = false;
-      elements.authResetSubmit.textContent = 'Reset password';
+      elements.authResetSubmit.textContent = t('reset_password');
     }
   });
 

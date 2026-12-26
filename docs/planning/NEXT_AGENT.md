@@ -152,8 +152,8 @@ identity, no redesign, no AI slop.
   ```
 
 - Frozen first-open + main journeys before any ZIP/ready
-  claim. First-load budget 455,000 B gz (454,375 after
-  PPT merge seam, 625 B headroom).
+  claim. First-load budget 455,000 B gz (454,736 after
+  lane A welcome/chat fixes, 264 B headroom).
 - Preserve existing work: no destructive resets, force
   pushes, or rebases. Never stage `.venv-linux/`, `.env`,
   databases, or `SangamData/`.
