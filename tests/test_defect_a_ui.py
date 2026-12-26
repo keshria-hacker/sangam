@@ -51,7 +51,8 @@ def test_toast_entrance_bar_and_reduced_motion():
 
 
 def test_model_picker_chips_pinned_group_label_sticky():
-    assert ".model-provider-filters{display:flex;flex:none;position:relative;z-index:2" in CSS
+    # Refine C: chips wrap in their pinned lane instead of hiding sideways.
+    assert ".model-provider-filters{display:flex;flex:none;flex-wrap:wrap;position:relative;z-index:2" in CSS
     assert ".model-group-label{position:sticky" in CSS
     assert ".model-list{flex:1 1 auto;min-height:0" in CSS
 

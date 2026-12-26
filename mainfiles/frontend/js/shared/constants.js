@@ -15,7 +15,7 @@ export const PROVIDER_COLORS = {
   mistral: '#FF7000',
   gemini: '#4285F4',
   ollama: '#9A9A9A',
-  gateway: '#22C55E',
+  gateway: '#22C55E', azure: '#0078D4',
 };
 
 // File extension to icon/color mapping

@@ -10,6 +10,7 @@ import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { escapeHtml, plural } from '../../shared/utils.js';
 import { getModels } from '../../core/state.js';
+import { getProviderInfo } from '../models/models.js';
 import { getApiBaseUrl } from '../../shared/http.js';
 
 
@@ -302,37 +303,56 @@ export function renderDefaultModelsSection(container) {
   const models = getModels() || [];
   let pinned = [];
   try { pinned = JSON.parse(getSetting('pinnedModels') || '[]'); } catch { pinned = []; }
+  const savedDefault = getSetting('defaultModel') || '';
+  const defaultMissing = savedDefault && !models.some((m) => m.id === savedDefault);
   container.innerHTML = `
     <h3 class="sp-section-title">Default &amp; pinned models</h3>
     ${field('Default model for new chats', `<select data-default-model>
       <option value="">Last used model</option>
-      ${models.map((m) => `<option value="${escapeHtml(m.id)}" ${getSetting('defaultModel') === m.id ? 'selected' : ''}>${escapeHtml(m.name || m.id)}</option>`).join('')}
+      ${defaultMissing ? `<option value="${escapeHtml(savedDefault)}" selected>Unavailable: ${escapeHtml(savedDefault)} — choose another</option>` : ''}
+      ${models.map((m) => `<option value="${escapeHtml(m.id)}" ${savedDefault === m.id ? 'selected' : ''}>${escapeHtml(m.name || m.id)} (${escapeHtml(m.provider === 'ollama' ? 'Ollama · on this computer' : getProviderInfo(m.provider).label)})</option>`).join('')}
     </select>`)}
+    ${defaultMissing ? '<p class="settings-note" role="alert">Your saved default model is not listed now, so new chats cannot use it until its provider reconnects. Choose another above to change it.</p>' : ''}
+    ${models.length ? '' : '<p class="settings-note">No models connected yet. Add a key in Keys, or start Ollama in Local models — it needs no key.</p>'}
     <p class="settings-note" id="sp-pinned-note">Pinned models sort first in the model picker. <span data-pinned-count></span></p>
-    <div data-pinned-models class="sp-pinned-models" role="group" aria-label="Pinned models" aria-describedby="sp-pinned-note">
-      ${models.filter((m, i) => i < 40 || pinned.includes(m.id)).map((m) => `<label class="settings-check">
-        <input type="checkbox" data-pin-model="${escapeHtml(m.id)}" ${pinned.includes(m.id) ? 'checked' : ''}>
-        Pin ${escapeHtml(m.name || m.id)}</label>`).join('') || '<p class="settings-note">No models connected yet.</p>'}
-      ${models.length > 40 ? `<p class="settings-note">Showing the first 40 of ${models.length} models, plus any you already pinned. Pin from the model list in chat for the rest.</p>` : ''}
-    </div>`;
+    ${models.length > 40 ? '<label class="settings-field"><span>Search models to pin</span><input type="search" data-pin-search placeholder="Type a model or provider name"></label>' : ''}
+    <div data-pinned-models class="sp-pinned-models" role="group" aria-label="Pinned models" aria-describedby="sp-pinned-note"></div>
+    <p class="settings-note" data-pin-showing></p>`;
   container.querySelector('[data-default-model]').addEventListener('change', (e) => {
     setSetting('defaultModel', e.target.value);
-    showToast({ type: 'success', title: 'Default model saved' });
+    // Not "saved" yet: the settings save line above reports the truth.
+    showToast({ type: 'info', title: 'Default model chosen', message: 'Saving…' });
   });
   const pinnedCount = container.querySelector('[data-pinned-count]');
+  const pinHost = container.querySelector('[data-pinned-models]');
+  const pinShowing = container.querySelector('[data-pin-showing]');
   const syncPinnedCount = () => {
-    const n = container.querySelectorAll('[data-pin-model]:checked').length;
-    if (pinnedCount) pinnedCount.textContent = n ? `${n} pinned.` : 'None pinned yet.';
+    pinnedCount.textContent = pinned.length ? `${pinned.length} pinned.` : 'None pinned yet.';
+  };
+  const renderPins = (term = '') => {
+    const q = term.trim().toLowerCase();
+    const matches = models.filter((m) => pinned.includes(m.id)
+      || !q || `${m.name || ''} ${m.id} ${m.provider}`.toLowerCase().includes(q));
+    const shown = matches.slice(0, 40);
+    pinHost.innerHTML = shown.map((m) => `<label class="settings-check">
+        <input type="checkbox" data-pin-model="${escapeHtml(m.id)}" ${pinned.includes(m.id) ? 'checked' : ''}>
+        Pin ${escapeHtml(m.name || m.id)} (${escapeHtml(m.provider === 'ollama' ? 'Ollama' : getProviderInfo(m.provider).label)})</label>`).join('')
+      || '<p class="settings-note">No models match that search.</p>';
+    pinShowing.textContent = models.length > 40
+      ? `Showing ${shown.length} of ${matches.length} matching models (${models.length} connected). Search to pin any of them.` : '';
+    pinHost.querySelectorAll('[data-pin-model]').forEach((box) => {
+      box.addEventListener('change', () => {
+        pinned = box.checked
+          ? [...new Set([...pinned, box.dataset.pinModel])]
+          : pinned.filter((id) => id !== box.dataset.pinModel);
+        setSetting('pinnedModels', JSON.stringify(pinned));
+        syncPinnedCount();
+      });
+    });
   };
   syncPinnedCount();
-  container.querySelectorAll('[data-pin-model]').forEach((box) => {
-    box.addEventListener('change', () => {
-      const next = [...container.querySelectorAll('[data-pin-model]:checked')]
-        .map((b) => b.dataset.pinModel);
-      setSetting('pinnedModels', JSON.stringify(next));
-      syncPinnedCount();
-    });
-  });
+  renderPins();
+  container.querySelector('[data-pin-search]')?.addEventListener('input', (e) => renderPins(e.target.value));
 }
 
 const TUNING_FIELDS = [

@@ -1,12 +1,16 @@
 import { apiFetch } from '../../shared/http.js';
-import { readModelCatalog } from './models.js';
+import { getProviderInfo, readModelCatalog, selectModel } from './models.js';
+import { getSelectedModel } from '../../core/state.js';
+import { showToast } from '../../shared/toast.js';
 
+// Plain words first; developer terms live in the Details line.
 const CAPABILITY_LABELS = {
-  chat_image_output: 'Image replies',
-  chat_audio_output: 'Audio replies',
-  chat_audio_input: 'WAV input',
-  streaming: 'Streaming', tools: 'Tools', chart_tools: 'Chart generation', vision: 'Image input',
-  reasoning: 'Reasoning', structured_output: 'Structured output', documents: 'Documents', citations: 'Citations',
+  chat_image_output: 'make images',
+  chat_audio_output: 'speak replies',
+  chat_audio_input: 'hear audio',
+  tools: 'use tools', chart_tools: 'make charts', vision: 'see images',
+  reasoning: 'think step by step', structured_output: 'structured answers',
+  documents: 'read documents', citations: 'cite sources',
 };
 
 const SAMPLING_LABELS = {
@@ -56,9 +60,12 @@ export async function renderModelsWorkspace(body) {
   function display() {
     const term = input.value.trim().toLowerCase();
     const filtered = models.filter((model) => (!select.value || model.provider === select.value)
-      && `${model.name} ${model.id}`.toLowerCase().includes(term));
+      && `${model.name} ${model.id} ${getProviderInfo(model.provider).label} ${model.provider} ${
+        Object.entries(CAPABILITY_LABELS)
+          .filter(([key]) => model.capabilities?.[key] === true)
+          .map(([, label]) => label).join(' ')}`.toLowerCase().includes(term));
     const result = filtered.length
-      ? `${filtered.length.toLocaleString()} available model${filtered.length === 1 ? '' : 's'}`
+      ? `${filtered.length.toLocaleString()} listed model${filtered.length === 1 ? '' : 's'}`
         + (filtered.length > limit
           ? ` Showing ${Math.min(limit, filtered.length)} of ${filtered.length.toLocaleString()}.` : '')
       : term || select.value ? 'No matching models.' : 'No models to choose yet.';
@@ -73,12 +80,19 @@ export async function renderModelsWorkspace(body) {
       const details = document.createElement('details');
       const heading = document.createElement('summary');
       const metadata = document.createElement('p');
-      heading.textContent = model.name || model.id;
+      const info = getProviderInfo(model.provider);
+      const modelName = model.name || model.id;
+      heading.textContent = modelName.toLowerCase().includes(info.label.toLowerCase())
+        && model.provider !== 'ollama' ? modelName
+        : `${modelName} — ${model.provider === 'ollama'
+          ? 'Ollama · on this computer · free' : info.label}`;
       const capabilities = model.capabilities || {};
       const flags = Object.entries(CAPABILITY_LABELS).filter(([key]) => capabilities[key] === true).map(([, label]) => label);
-      const facts = [model.id, model.provider, model.catalogStale && 'Last listed', ...flags];
-      // P3-69: mark local models with their hardware fit; remote
-      // models consume no local memory and get no mark.
+      const plain = document.createElement('p');
+      plain.textContent = (flags.length ? `Can: ${flags.join(', ')}.` : 'Can: chat.')
+        + (model.catalogStale ? ' Last listed — may no longer be available.' : '');
+      // Developer depth one line deeper, never mixed into the plain line.
+      const facts = [`Model id: ${model.id}`, `Provider: ${model.provider}`];
       const fit = fitMarks.get(model.id);
       if (fit && fit.local && fit.fits_label) {
         facts.push(fit.est_memory_gb ? `${fit.fits_label} (est. ${fit.est_memory_gb} GB)` : fit.fits_label);
@@ -89,10 +103,23 @@ export async function renderModelsWorkspace(body) {
       }
       if (Array.isArray(capabilities.sampling_parameters) && capabilities.sampling_parameters.length) {
         const labels = capabilities.sampling_parameters.map((parameter) => SAMPLING_LABELS[parameter]).filter(Boolean);
-        if (labels.length) facts.push(labels.join(', '));
+        if (labels.length) facts.push(`Sampling: ${labels.join(', ')}`);
       }
-      metadata.textContent = facts.filter(Boolean).join(' · ');
-      details.append(heading, metadata);
+      metadata.textContent = `Details: ${facts.join(' · ')}`;
+      const use = document.createElement('button');
+      use.type = 'button';
+      use.className = 'btn-secondary btn-sm';
+      const selected = getSelectedModel()?.id === model.id;
+      use.textContent = selected ? 'Selected for chat' : 'Use this model';
+      use.disabled = selected;
+      use.setAttribute('aria-label', `Use ${model.name || model.id} for chat`);
+      use.addEventListener('click', () => {
+        selectModel(model);
+        showToast({ type: 'success', title: 'Model selected',
+          message: `${model.name || model.id} will answer your next message.` });
+        display();
+      });
+      details.append(heading, plain, use, metadata);
       item.append(details);
       list.append(item);
     }
@@ -118,11 +145,12 @@ export async function renderModelsWorkspace(body) {
     void providerRequest.then((statuses) => {
       if (revision !== refreshRevision) return;
       providerList.replaceChildren();
-      const labels = { online: 'Connected', local: 'On this computer' };
+      const labels = { online: 'Connected — key checked', local: 'On this computer — no key needed' };
       const entries = Array.isArray(statuses)
-        ? statuses.map((provider) => `${provider.label || provider.id} · ${labels[provider.state] || 'Status unavailable'}`)
-        : ['Provider status unavailable.'];
-      for (const entry of entries.length ? entries : ['No reachable providers.']) {
+        ? statuses.map((provider) => `${getProviderInfo(provider.id).label} · ${labels[provider.state] || 'Status unavailable — not proven ready'}`)
+        : ['Provider status unavailable — not proven ready.'];
+      for (const entry of entries.length ? entries
+        : ['No reachable providers yet. Add a key in Keys, or start Ollama (Local models) — it needs no key.']) {
         const item = document.createElement('li');
         item.textContent = entry;
         providerList.append(item);
@@ -137,7 +165,9 @@ export async function renderModelsWorkspace(body) {
       catalogError = '';
       const selection = select.value;
       const providers = [...new Set(models.map(({ provider }) => provider).filter(Boolean))].sort();
-      select.replaceChildren(new Option('All providers', ''), ...providers.map((id) => new Option(id, id)));
+      select.replaceChildren(new Option('All providers', ''),
+        ...providers.map((id) => new Option(
+          id === 'ollama' ? 'Ollama · on this computer' : getProviderInfo(id).label, id)));
       if (providers.includes(selection)) select.value = selection;
       // P32-UI25: a vanished provider filter reset silently, so the
       // list suddenly showed every provider with no explanation.

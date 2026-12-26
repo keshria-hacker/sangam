@@ -360,13 +360,13 @@ export async function maybeShowFirstRunSetup() {
     if (path === 'cloud') {
       const labelFor = (pid) => providerOptions.find((k) => k.provider_id === pid)?.label || pid;
       body.innerHTML = `
-        <p class="settings-hint">Paste one API key. Sangam tests it before saving it — a key the provider rejects is never stored.</p>
+        <p class="settings-hint">* Paste one API key for the provider you choose. Sangam tests it before saving it — a key the provider rejects is never stored.</p>
         <p class="settings-hint">An API key is the provider's password for your account: it is stored encrypted on this server, never sent anywhere except to that provider, and using it may incur charges on the provider's side.</p>
-        <select id="setupProvider" class="provider-key-input" aria-label="Provider">
+        <label>Provider * <select id="setupProvider" class="provider-key-input" aria-label="Provider (needed)">
           ${providerOptions.map((k) => `<option value="${escapeHtml(k.provider_id)}">${escapeHtml(k.label || k.provider_id)}</option>`).join('')}
-        </select>
+        </select></label>
         <p class="settings-hint" id="setupKeyLink">${keyLinkFor(body.querySelector('#setupProvider')?.value || providerOptions[0]?.provider_id, labelFor(providerOptions[0]?.provider_id))}</p>
-        <input type="password" id="setupKey" class="provider-key-input setup-key-input" placeholder="Paste API key…" aria-label="API key">
+        <label>API key * <input type="password" id="setupKey" class="provider-key-input setup-key-input" placeholder="Paste API key…" aria-label="API key (needed)" aria-required="true"></label>
         <div class="setup-step-actions">
           ${backButton()}
           <button type="button" class="btn-primary" id="setupSaveKey">Test key &amp; save it</button>
