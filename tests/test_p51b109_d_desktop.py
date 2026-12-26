@@ -302,10 +302,13 @@ def test_bridge_false_contract_the_js_relies_on():
 
 def test_splash_buttons_fail_plainly():
     assert "function sgFail(text)" in SPLASH_HTML
-    assert "sgSplashError) return" in SPLASH_HTML  # error stays terminal
+    # Error words own the status line; a failed Try again/Close
+    # appends its own line instead of dying silently.
+    assert "sgSplashError" in SPLASH_HTML
     assert "could not close the window yet" in SPLASH_HTML
     assert "could not minimize the window yet" in SPLASH_HTML
-    assert "could not change the window size yet" in SPLASH_HTML
+    assert "could not try again yet" in SPLASH_HTML
+    assert "could not change the window size yet" not in SPLASH_HTML
     assert "else { done(); sgFail(failText); }" in SPLASH_HTML  # queue exhausted (P51B123-D busy reset)
 
 

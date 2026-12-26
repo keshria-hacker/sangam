@@ -165,9 +165,13 @@ def test_second_launch_wait_wording_and_log_are_truthful():
     owner = run(False)
     assert owner and all("first start" in p for p in owner)
     src = (ROOT / "desktop/shell.py").read_text(encoding="utf-8")
-    assert "second launch attached to already-running backend" in src
+    assert "second launch found already-running backend" in src
     assert "no second backend started" in src
-    assert "attached=backend_proc is None" in src
+    assert "attached=attached" in src
+    # Second click focuses the existing window first; the attached
+    # window is only the no-ack fallback.
+    assert "request_focus(state_dir)" in src
+    assert "second launch focused the existing window" in src
 
 
 def test_install_scripts_ascii_crlf():

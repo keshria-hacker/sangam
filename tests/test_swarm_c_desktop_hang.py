@@ -128,11 +128,14 @@ def test_slow_start_message_surfaces_tail_and_log_path():
     assert "log is empty" in shell._slow_start_message(200, "")
 
 
-def test_bootstrap_escalates_and_rechecks_fast():
+def test_bootstrap_timeout_is_error_with_retry_not_endless_slow():
+    # Owner requirement 2026-12-26: a timeout is plain words on
+    # the splash with Try again / Close, never an endless slow
+    # splash. Try again keeps waiting on a live backend.
     src = (ROOT / "desktop" / "shell.py").read_text(encoding="utf-8")
     boot = src[src.index("def bootstrap():"):src.index("except Exception as exc:", src.index("def bootstrap():"))]
-    assert "escalated = True" in boot
+    assert "timeout_s=BACKEND_TIMEOUT_SECONDS" in boot
+    assert 'show_error("timeout")' in boot
     assert "_backend_log_tail(log_path)" in boot
-    assert '"slow"' in boot
-    assert "timeout_s=30.0 if escalated else READY_TIMEOUT_SECONDS" in boot
-    assert "bootstrap escalated" in boot  # startup log proves the phase
+    assert "retry_requested" in boot
+    assert "escalated = True" not in boot

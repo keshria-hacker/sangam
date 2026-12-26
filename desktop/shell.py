@@ -4,10 +4,21 @@ Shape (docs/planning/DESKTOP_APP_REQUIREMENT.md, option C — the
 recommended route): one Python program. This shell starts the existing
 Sangam backend (``backend.main:app`` — the same entry ``start.py``
 launches, which already serves the frontend same-origin) as a child
-process on a loopback port, waits for it to answer, and shows it in a
-frameless pywebview window (WebView2 on Windows, WKWebView on macOS,
-GTK/Qt on Linux) with Sangam's own minimal title bar injected
-(desktop/titlebar.py). ``start.py`` / web mode is untouched.
+process on a loopback port, and shows it in a frameless pywebview
+window (WebView2 on Windows, WKWebView on macOS, GTK/Qt on Linux)
+with Sangam's own minimal title bar injected (desktop/titlebar.py).
+``start.py`` / web mode is untouched.
+
+Startup (owner requirement 2026-12-26, like Android Studio): a
+small splash window appears first — before lock/orphan resolution,
+the backend spawn, or any modal dialog, all of which now run on the
+bootstrap thread while the splash paints — and the main window stays
+hidden until the backend answers as Sangam, the frontend page
+serves, and the loaded page's JavaScript acks the title bar. A
+failure or timeout is plain words on the splash with Try again /
+Close. Opening Sangam again brings the existing splash/main window
+to the front (focus request/ack, desktop/startup.py), falling back
+to an attached second window only when no ack comes back.
 
 Hard rules honoured here:
 
@@ -71,8 +82,56 @@ from urllib.parse import unquote as _url_unquote
 from urllib.parse import urlparse
 
 try:  # package import (python -m desktop) and frozen entry both work
+    from .startup import (
+        BACKEND_TIMEOUT_SECONDS,
+        FRONTEND_TIMEOUT_SECONDS,
+        PAGE_READY_TIMEOUT_SECONDS,
+        SPLASH_HEIGHT,
+        SPLASH_WIDTH,
+        STAGE_CLOSED,
+        STAGE_ERROR,
+        STAGE_OPENING_WORKSPACE,
+        STAGE_PREPARING,
+        STAGE_READY,
+        STAGE_STARTING_BACKEND,
+        STAGE_WAITING_BACKEND,
+        FocusWatcher,
+        SplashState,
+        error_text,
+        frontend_ready,
+        is_first_run,
+        request_focus,
+        retry_action,
+        status_text,
+        wait_for_focus_ack,
+        wait_for_frontend,
+    )
     from .titlebar import SPLASH_HTML, TITLEBAR_JS, splash_html
 except ImportError:  # pragma: no cover - direct script execution
+    from startup import (  # type: ignore[no-redef]
+        BACKEND_TIMEOUT_SECONDS,
+        FRONTEND_TIMEOUT_SECONDS,
+        PAGE_READY_TIMEOUT_SECONDS,
+        SPLASH_HEIGHT,
+        SPLASH_WIDTH,
+        STAGE_CLOSED,
+        STAGE_ERROR,
+        STAGE_OPENING_WORKSPACE,
+        STAGE_PREPARING,
+        STAGE_READY,
+        STAGE_STARTING_BACKEND,
+        STAGE_WAITING_BACKEND,
+        FocusWatcher,
+        SplashState,
+        error_text,
+        frontend_ready,
+        is_first_run,
+        request_focus,
+        retry_action,
+        status_text,
+        wait_for_focus_ack,
+        wait_for_frontend,
+    )
     from titlebar import SPLASH_HTML, TITLEBAR_JS, splash_html  # type: ignore[no-redef]
 
 APP_NAME = "Sangam"
@@ -1260,8 +1319,8 @@ def _check_port_message(preferred: int, port: int,
             f"Sangam is already running (or starting) on port "
             f"{running_port}. This was only a check; nothing was "
             "opened, and the running Sangam was not closed or "
-            "changed. Opening Sangam again would show a second "
-            "window on that same Sangam - no second background "
+            "changed. Opening Sangam again would bring that "
+            "window to the front - no second background "
             "service would start.")
     if port != preferred:
         return (
@@ -3541,6 +3600,104 @@ def _splash_html(root: Path, *, frozen: bool | None = None) -> str:
     return SPLASH_HTML
 
 
+
+class SplashBridge:
+    """``window.pywebview.api`` for the small splash window only.
+
+    Deliberately tiny: minimize, close, retry. The main window's
+    bridge (WindowBridge) is never exposed to the splash page, and
+    the splash has no maximize — it is a fixed small window; the
+    main window opens at its remembered size when Sangam is ready.
+    Every method is safe before the window exists."""
+
+    def __init__(self, on_close=None, on_retry=None):
+        self.window = None
+        self._on_close = on_close
+        self._on_retry = on_retry
+
+    def bind(self, window) -> None:
+        self.window = window
+
+    def minimize_window(self) -> bool:
+        if self.window is None:
+            return False
+        try:
+            self.window.minimize()
+            return True
+        except Exception:
+            return False
+
+    def close_window(self) -> bool:
+        # The callback owns the real close (it must also destroy
+        # the hidden main window, or webview.start would never
+        # return); destroying the splash alone is the fallback.
+        try:
+            if self._on_close is not None:
+                return bool(self._on_close())
+            if self.window is not None:
+                self.window.destroy()
+                return True
+        except Exception:
+            return False
+        return False
+
+    def retry_startup(self) -> bool:
+        try:
+            if self._on_retry is not None:
+                return bool(self._on_retry())
+        except Exception:
+            return False
+        return False
+
+
+def _preferred_background_color(reader=None) -> str:
+    """Window background matching the OS light/dark choice.
+
+    The fixed chalk-light background flashed white for dark-mode
+    users before the splash CSS painted. Windows records the choice
+    in the registry (AppsUseLightTheme); elsewhere the splash page's
+    own prefers-color-scheme rules take over once it paints, and
+    the light chalk is the honest default."""
+    if reader is None:
+        if os.name != "nt":
+            return "#F3EDE0"
+
+        def reader():  # noqa: F811 - Windows-only lazy registry read
+            import winreg  # noqa: PLC0415
+
+            with winreg.OpenKey(
+                    winreg.HKEY_CURRENT_USER,
+                    r"Software\Microsoft\Windows\CurrentVersion"
+                    r"\Themes\Personalize") as key:
+                return winreg.QueryValueEx(key, "AppsUseLightTheme")[0]
+    try:
+        return "#F3EDE0" if int(reader()) else "#1C1A17"
+    except Exception:
+        return "#F3EDE0"
+
+
+def _bring_window_to_front(window, *, minimized: bool = False) -> None:
+    """Show/restore a window and, on Windows, ask the OS to put it
+    in front. Best effort: pywebview show() alone does not raise a
+    window another process asked about, and Windows may refuse
+    foreground to a background process — the focus ack is only sent
+    when this returns without raising, and the clicker falls back
+    to an attached window when no ack comes back."""
+    window.show()
+    if minimized:
+        with contextlib.suppress(Exception):
+            window.restore()
+    if os.name == "nt":
+        with contextlib.suppress(Exception):
+            import ctypes  # noqa: PLC0415 - Windows-only, lazy
+
+            native = getattr(window, "native", None)
+            handle = getattr(native, "Handle", None)
+            hwnd = int(handle.ToInt64()) if handle is not None else 0
+            if hwnd:
+                ctypes.windll.user32.SetForegroundWindow(hwnd)
+
+
 def _ico_is_valid(path: Path) -> bool:
     """True only for a structurally complete .ico.
 
@@ -5088,116 +5245,29 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
     # P51B100-D: logged only for a real launch — --check used to
     # create SangamData/logs and write a misleading "shell start"
     # for a launch that never happened.
+    # Splash-first (2026-12-26): everything that used to block here
+    # before any window existed — data-folder creation, instance /
+    # orphan resolution (tasklist + HTTP probes), the modal
+    # port-busy and second-launch-conflict dialogs, the backend
+    # spawn — now runs on the bootstrap thread AFTER the small
+    # splash window is created and webview.start is painting it.
+    # The GUI thread never waits on the backend, so Windows has no
+    # frozen window to call "not responding". Phase lines below
+    # (entry / webview imported / lock resolved / backend spawned /
+    # splash created+shown+loaded / app loaded / titlebar ack) make
+    # the next slow-start log prove which phase ate the time.
+    first_run = is_first_run(state_dir)
     _startup_log(state_dir, "shell start")
-
-    try:
-        _ensure_dir(state_dir)  # P51B83-D: state-folder shape debris
-        if is_frozen():
-            ensure_data_dirs(root)
-    except Exception as exc:  # e.g. read-only program folder
-        _plain_startup_error(exc)
-        return 1
-    # ensure_master_key runs only in the lock owner below: two
-    # simultaneous first launches generating different keys raced,
-    # and the backend could read key A while the file ended with
-    # key B — every stored provider key unreadable next launch.
-
+    if first_run:
+        _startup_log(state_dir, "first run on this computer")
+    _startup_log(state_dir, "webview imported")
     lock = InstanceLock(state_dir)
-    attached_port = lock.existing_backend_port()
+    attached_port = None
     backend_proc = None
-    preferred_port = args.port
-    if attached_port is None:
-        # P51B81-D: a dead owner's backend may still be alive
-        # (serving or hung). Attach to a serving orphan, stop
-        # a proven hung orphan, or stop plainly — never start
-        # a second backend on the same data beside it.
-        orphan_action, orphan_port = _resolve_fresh_orphan(
-            lock,
-            log_fn=lambda phase: _startup_log(state_dir, phase))
-        if orphan_action == "attach" and orphan_port is not None:
-            attached_port = orphan_port
-        elif orphan_action == "blocked":
-            _plain_startup_error(RuntimeError(
-                "Sangam's background service from an earlier "
-                "window is still running but not answering, so "
-                "a second copy was not started against your "
-                "data. End Sangam in Task Manager, then open "
-                "Sangam again. Your chats and files are saved"))
-            return 1
-        elif orphan_port is not None:
-            preferred_port = orphan_port  # same origin as before
-    if attached_port is not None:
-        # Second launch: same backend, second window. Closing this
-        # window must not stop the backend the first window owns.
-        port = attached_port
-        _startup_log(
-            state_dir,
-            f"second launch attached to already-running backend "
-            f"port={port} (no second backend started)")
-    else:
-        # Probe the interface the backend will actually bind: with
-        # LAN on (0.0.0.0), a foreign app on the LAN address only
-        # passed the old 127.0.0.1 probe and the backend died on bind.
-        port = pick_port(preferred_port, host=host)
-        if lock.claim(port, lan=lan):
-            try:
-                ensure_master_key(root)
-                _startup_log(state_dir, f"backend spawn port={port}")
-                backend_proc = start_backend(root, host=host, port=port)
-                lock.set_backend_pid(backend_proc.pid)
-                if port != preferred_port:
-                    # P51B121-D: a foreign app on the usual port
-                    # silently changed Sangam's address, so the
-                    # window looked signed-out with no reason.
-                    _startup_log(
-                        state_dir,
-                        f"preferred port {preferred_port} busy, "
-                        f"using {port}")
-                    _plain_dialog(
-                        _port_busy_message(preferred_port, port))
-            except Exception as exc:
-                lock.release()
-                _plain_startup_error(exc)
-                return 1
-        else:
-            # Lost the simultaneous-launch race: the winner owns the
-            # backend (maybe still starting). Attach to its port
-            # instead of starting a second backend on the same data;
-            # bootstrap waits for it to answer.
-            attached_port = lock.existing_backend_port(
-                ready_fn=lambda _p: True
-            )
-            if attached_port is not None and (
-                lock.backend_dead() or lock.starting_too_long()
-            ):
-                _plain_startup_error(RuntimeError(
-                    "the other Sangam window's backend has stopped. "
-                    "Close that window, then open Sangam again"))
-                return 1
-            if attached_port is None:
-                _plain_startup_error(
-                    RuntimeError("another Sangam window is starting")
-                )
-                return 1
-            port = attached_port
-            _startup_log(
-                state_dir,
-                f"second launch attached to the starting window's "
-                f"backend port={port} (no second backend started)")
-
-    if attached_port is not None and backend_proc is None:
-        _conflict = _second_launch_conflict(
-            argv, attached_port, lock.record())
-        if _conflict is not None:
-            # Log the refusal too: the "second launch attached"
-            # line above alone made the log claim an attach
-            # that never opened a window (P51B127-D).
-            _startup_log(
-                state_dir,
-                "second launch refused: options differ from "
-                "the running Sangam (running Sangam untouched)")
-            _plain_dialog(_conflict)
-            return 1
+    port = args.port
+    app_url = ""
+    busy_note = ""
+    focused_existing = False
 
     try:
         # Window creation is a real first-open failure point (missing
@@ -5208,8 +5278,40 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         prefs = load_desktop_prefs(state_dir)
         bridge = WindowBridge(prefs=prefs,
                               prefs_sink=lambda p: _save_desktop_prefs_verified(state_dir, p))
-        bridge.app_port = port
         window_closed = threading.Event()
+        # Splash state machine + reveal gate (desktop/startup.py):
+        # the main window stays hidden until backend + frontend +
+        # page-ack all prove ready.
+        splash_state = SplashState()
+        retry_requested = threading.Event()
+        revealed = threading.Event()
+        titlebar_ready_event = threading.Event()
+        minimized_flags = {"splash": False, "main": False}
+        windows: dict = {}
+
+        def _close_from_splash() -> bool:
+            # Closing the splash before reveal closes Sangam: the
+            # hidden main window must go too, or webview.start
+            # would never return with nothing on screen.
+            window_closed.set()
+            splash_state.move(STAGE_CLOSED)
+            ok = False
+            for _name in ("splash", "main"):
+                _win = windows.get(_name)
+                if _win is not None:
+                    with contextlib.suppress(Exception):
+                        _win.destroy()
+                        ok = True
+            return ok
+
+        def _retry_from_splash() -> bool:
+            if window_closed.is_set() or revealed.is_set():
+                return False
+            retry_requested.set()
+            return True
+
+        splash_bridge = SplashBridge(on_close=_close_from_splash,
+                                     on_retry=_retry_from_splash)
         # P51B78-D start-hang watchdog: created for real once the
         # profile is known (just before webview.start); callbacks
         # below only run after start, so the holder is filled by
@@ -5305,20 +5407,6 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                 "If it keeps happening, the log "
                 "SangamData/logs/desktop-backend.log says why.")
 
-        # P51B80-D: supervisor exists for attached windows too
-        # (idle while backend_holder is None), so a takeover can
-        # arm it the moment this window becomes the owner.
-        supervisor_holder.append(_BackendSupervisor(
-            lambda: backend_holder[0], _restart_backend,
-            is_closed=window_closed.is_set,
-            log_fn=lambda phase: _startup_log(state_dir, phase),
-            on_give_up=_backend_gave_up,
-            # P51B81-D: hung (alive, silent) owned backend is
-            # restarted like a dead one; identity-checked
-            # auth-status probe, owner-tunable deadline.
-            health_fn=lambda: backend_ready(port),
-            hang_seconds=_backend_hang_seconds()))
-
         def _take_over_backend() -> bool:
             """Attached window becomes owner (P51B80-D): claim
             the lock, restart the backend on the same port.
@@ -5366,13 +5454,33 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             lock.release()
             return False
 
-        if backend_proc is None:
-            takeover_holder.append(_AttachedTakeover(
-                lambda: _attached_backend_state(lock, port),
-                _take_over_backend,
+        def _create_supervision() -> None:
+            # Created by bootstrap once the launch is resolved
+            # (owned vs attached is only known then). P51B80-D:
+            # supervisor exists for attached windows too (idle
+            # while backend_holder is None), so a takeover can arm
+            # it the moment this window becomes the owner.
+            if supervisor_holder:
+                return
+            supervisor_holder.append(_BackendSupervisor(
+                lambda: backend_holder[0], _restart_backend,
                 is_closed=window_closed.is_set,
                 log_fn=lambda phase: _startup_log(state_dir, phase),
-                on_give_up=_backend_gave_up))
+                on_give_up=_backend_gave_up,
+                # P51B81-D: hung (alive, silent) owned backend is
+                # restarted like a dead one; identity-checked
+                # auth-status probe, owner-tunable deadline.
+                health_fn=lambda: backend_ready(port),
+                hang_seconds=_backend_hang_seconds()))
+            supervisor_holder[0].start()
+            if backend_proc is None:
+                takeover_holder.append(_AttachedTakeover(
+                    lambda: _attached_backend_state(lock, port),
+                    _take_over_backend,
+                    is_closed=window_closed.is_set,
+                    log_fn=lambda phase: _startup_log(state_dir, phase),
+                    on_give_up=_backend_gave_up))
+                takeover_holder[0].start()
 
         # Startup-log proof the renderer + title bar really landed
         # (the 2026-12-20 hang had no such phase line). The ack
@@ -5380,6 +5488,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         # from here (P51B79-D).
         def _on_titlebar_ready(_gen):
             _startup_log(state_dir, "titlebar ready")
+            splash_state.note_page_ready()
+            titlebar_ready_event.set()
             _watchdog_note("note_titlebar_ready")
             if session_holder:
                 with contextlib.suppress(Exception):
@@ -5402,65 +5512,104 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         # the bridge (explicit click only) — not by pywebview defaults.
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
 
-        window = webview.create_window(
+        background = _preferred_background_color()
+        # Small splash first, main window hidden behind it. The
+        # splash is fixed-size with minimize/close only; the main
+        # window keeps its remembered geometry/maximized state and
+        # is shown by bootstrap only when the reveal gate passes.
+        splash_window = webview.create_window(
             APP_NAME,
             html=_splash_html(root),
+            js_api=splash_bridge,
+            width=SPLASH_WIDTH,
+            height=SPLASH_HEIGHT,
+            min_size=(SPLASH_WIDTH, SPLASH_HEIGHT),
+            resizable=False,
+            frameless=True,
+            easy_drag=False,  # drag only from the title bar strip
+            shadow=True,
+            background_color=background,
+            text_select=False,
+            zoomable=False,
+        )
+        splash_bridge.bind(splash_window)
+        windows["splash"] = splash_window
+        _startup_log(state_dir, "splash window created")
+        window = webview.create_window(
+            APP_NAME,
+            html="<!DOCTYPE html><title>Sangam</title>",
             js_api=bridge,
             width=geometry["width"],
             height=geometry["height"],
             x=geometry["x"],
             y=geometry["y"],
             min_size=(bridge.min_width, bridge.min_height),
+            hidden=True,
             frameless=True,
             easy_drag=False,  # drag only from the title bar strip
             shadow=True,
             on_top=prefs["always_on_top"],
             maximized=bridge.maximized,
-            background_color="#F3EDE0",  # chalk paper, matches splash
+            background_color=background,
             text_select=True,  # chat text must stay selectable/copyable
             zoomable=True,
         )
         bridge.bind(window)
-        app_url = f"http://127.0.0.1:{port}"
+        windows["main"] = window
+        _startup_log(state_dir, "main window created hidden")
         icon = _window_icon(root)
 
         def on_shown():
-            _startup_log(state_dir, "window shown")
+            _startup_log(state_dir, "main window shown")
             # Exact-size taskbar/caption icons (see
             # apply_windows_window_icon): pywebview's own form icon
             # is the .ico's smallest (16px) entry, upscaled blurry
             # by the taskbar. No-op off Windows.
             apply_windows_window_icon(window, icon)
 
+        def on_splash_shown():
+            _startup_log(state_dir, "splash shown")
+            apply_windows_window_icon(splash_window, icon)
+
+        def on_splash_loaded():
+            # Splash rendered: WebView2/profile proven alive,
+            # watchdog stands down for the backend wait.
+            apply_windows_window_icon(splash_window, icon)
+            _startup_log(state_dir, "splash loaded")
+            _watchdog_note("note_splash_loaded")
+            _splash_status(
+                splash_window,
+                status_text(STAGE_PREPARING, first_run=first_run,
+                            note=busy_note))
+
+        def on_splash_closing():
+            if not revealed.is_set():
+                # Owner closed the splash: close Sangam (the
+                # hidden main window goes too). Bootstrap sees
+                # window_closed and stops waiting.
+                window_closed.set()
+                splash_state.move(STAGE_CLOSED)
+                _watchdog_note("disarm")
+                with contextlib.suppress(Exception):
+                    window.destroy()
+                if backend_proc is not None:
+                    with contextlib.suppress(Exception):
+                        backend_proc.terminate()
+                lock.release()
+
         def on_loaded():
-            # Re-apply on load too: covers a DPI change since shown
-            # (window moved to a differently-scaled monitor); the
-            # same-DPI case is a cached no-op.
+            # Main window page loaded (hidden until reveal).
             apply_windows_window_icon(window, icon)
-            # Inject the title bar into Sangam itself (not the splash,
-            # which carries its own). Same-origin pages only — the window
-            # never navigates anywhere else.
             try:
                 current = window.get_current_url() or ""
             except Exception:
                 current = ""
-            if _is_app_url(current, app_url):
+            if app_url and _is_app_url(current, app_url):
+                _startup_log(state_dir, "app loaded")
                 # Frameless controls: own queue (P51B76-D), stuck
                 # bypass + acked retries (P51B77-D).
                 _inject_titlebar(window, bridge,
                                  is_closed=window_closed.is_set)
-            else:
-                # Splash rendered: WebView2/profile proven alive,
-                # watchdog stands down for the backend wait.
-                _startup_log(state_dir, "splash loaded")
-                _watchdog_note("note_splash_loaded")
-                # Splash page: its maximize icon must match a window that
-                # starts maximized, not claim "Maximize" while maximized.
-                _eval_js_async(
-                    window,
-                    "window.__sangamSplashSetMaximized && "
-                    f"window.__sangamSplashSetMaximized({str(bridge.maximized).lower()})",
-                )
 
         def on_maximized():
             bridge.maximized = True
@@ -5469,9 +5618,10 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             # not exist yet — the splash button kept saying
             # "Maximize" while maximized. Both setters, guarded:
             # each page defines exactly one of them.
-            _eval_js_async(window, "window.__sangamSetMaximized && window.__sangamSetMaximized(true);window.__sangamSplashSetMaximized && window.__sangamSplashSetMaximized(true)", key="maximized")
+            _eval_js_async(window, "window.__sangamSetMaximized && window.__sangamSetMaximized(true)", key="maximized")
 
         def on_minimized():
+            minimized_flags["main"] = True
             # P51B79-D: a minimized renderer may be suspended by
             # WebView2 — never judge it frozen.
             if session_holder:
@@ -5483,7 +5633,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             if session_holder:
                 with contextlib.suppress(Exception):
                     session_holder[0].note_restored()
-            _eval_js_async(window, "window.__sangamSetMaximized && window.__sangamSetMaximized(false);window.__sangamSplashSetMaximized && window.__sangamSplashSetMaximized(false)", key="maximized")
+            minimized_flags["main"] = False
+            _eval_js_async(window, "window.__sangamSetMaximized && window.__sangamSetMaximized(false)", key="maximized")
 
         def on_closing():
             # P51B24-D: no window_geometry() here — on_closing runs
@@ -5559,6 +5710,15 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             # throttled lead+trail, never per pixel.
             _geometry_throttle.call()
 
+        splash_window.events.loaded += on_splash_loaded
+        with contextlib.suppress(Exception):
+            splash_window.events.shown += on_splash_shown
+        splash_window.events.closing += on_splash_closing
+        with contextlib.suppress(Exception):
+            splash_window.events.minimized += (
+                lambda: minimized_flags.__setitem__("splash", True))
+            splash_window.events.restored += (
+                lambda: minimized_flags.__setitem__("splash", False))
         window.events.loaded += on_loaded
         with contextlib.suppress(Exception):
             window.events.shown += on_shown
@@ -5574,132 +5734,346 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         with contextlib.suppress(Exception):
             window.events.moved += on_moved
 
-        def bootstrap():
-            """Wait for the backend off the GUI thread, then swap the
-            splash for Sangam. Failure stays in-window, plainly worded."""
-            # Attached windows wait too: after a simultaneous launch the
-            # owning backend may still be starting, and loading the URL
-            # immediately would show a connection-refused page in-window.
-            # A timeout is not a failure while the backend process lives
-            # (cold first start on a slow disk): keep waiting with plain
-            # progress instead of a dead splash that never recovers even
-            # when the backend comes up seconds later. Only a backend
-            # that actually exited is terminal.
-            bootstrap_started = time.monotonic()
-            escalated = False
-            log_path = state_dir / "logs" / "desktop-backend.log"
-
-            def progress(text: str) -> None:
-                if escalated:
-                    # Keep the escalation (elapsed + fresh log tail)
-                    # on screen; the plain progress line would bury
-                    # the only diagnostic the owner can act on.
-                    _splash_status(
-                        window,
-                        _slow_start_message(
-                            time.monotonic() - bootstrap_started,
-                            _backend_log_tail(log_path)),
-                        "slow",
-                    )
+        def _resolve_launch() -> str | None:  # noqa: PLR0912,PLR0911,PLR0915 - one launch sequence
+            """Lock/orphan/port/backend resolution, on the bootstrap
+            thread while the splash paints. Returns plain error
+            words for the splash, or None when this launch may
+            proceed (owned backend spawned, or attached). Sets
+            focused_existing when a second click brought the
+            already-running Sangam to the front instead."""
+            nonlocal lock, attached_port, backend_proc, port, app_url
+            nonlocal busy_note, focused_existing
+            try:
+                _ensure_dir(state_dir)  # P51B83-D shape debris
+                if is_frozen():
+                    ensure_data_dirs(root)
+            except Exception as exc:  # e.g. read-only program folder
+                return (f"Sangam could not prepare its data folder. "
+                        f"{type(exc).__name__}: {exc}")
+            # ensure_master_key runs only in the lock owner below:
+            # two simultaneous first launches generating different
+            # keys raced, and the backend could read key A while
+            # the file ended with key B.
+            lock = InstanceLock(state_dir)
+            attached_port = lock.existing_backend_port()
+            backend_proc = None
+            backend_holder[0] = None
+            preferred_port = args.port
+            if attached_port is None:
+                # P51B81-D: a dead owner's backend may still be
+                # alive (serving or hung). Attach to a serving
+                # orphan, stop a proven hung orphan, or stop
+                # plainly — never a second backend on the same data.
+                orphan_action, orphan_port = _resolve_fresh_orphan(
+                    lock,
+                    log_fn=lambda phase: _startup_log(state_dir, phase))
+                if orphan_action == "attach" and orphan_port is not None:
+                    attached_port = orphan_port
+                elif orphan_action == "blocked":
+                    return ("Sangam's background service from an "
+                            "earlier window is still running but not "
+                            "answering, so a second copy was not "
+                            "started against your data. End Sangam in "
+                            "Task Manager, then try again. Your chats "
+                            "and files are saved.")
+                elif orphan_port is not None:
+                    preferred_port = orphan_port  # same origin
+            if attached_port is not None:
+                port = attached_port
+                _startup_log(
+                    state_dir,
+                    f"second launch found already-running backend "
+                    f"port={port} (no second backend started)")
+            else:
+                # Probe the interface the backend will actually
+                # bind: with LAN on (0.0.0.0), a foreign app on the
+                # LAN address only passed the old 127.0.0.1 probe
+                # and the backend died on bind.
+                port = pick_port(preferred_port, host=host)
+                if lock.claim(port, lan=lan):
+                    try:
+                        ensure_master_key(root)
+                        splash_state.move(STAGE_STARTING_BACKEND)
+                        _splash_status(
+                            splash_window,
+                            status_text(STAGE_STARTING_BACKEND,
+                                        first_run=first_run))
+                        _startup_log(state_dir,
+                                     f"backend spawn port={port}")
+                        backend_proc = start_backend(
+                            root, host=host, port=port)
+                        backend_holder[0] = backend_proc
+                        lock.set_backend_pid(backend_proc.pid)
+                        _startup_log(state_dir, "backend spawned")
+                        if port != preferred_port:
+                            # A foreign app on the usual port
+                            # silently changed Sangam's address, so
+                            # the window looked signed-out with no
+                            # reason. The plain words ride the
+                            # splash status now — no modal dialog
+                            # before the window exists.
+                            _startup_log(
+                                state_dir,
+                                f"preferred port {preferred_port} "
+                                f"busy, using {port}")
+                            busy_note = _port_busy_message(preferred_port, port)
+                    except Exception as exc:
+                        lock.release()
+                        backend_proc = None
+                        backend_holder[0] = None
+                        return (f"Sangam could not start its "
+                                f"background service. "
+                                f"{type(exc).__name__}: {exc}")
                 else:
-                    _splash_status(window, text)
+                    # Lost the simultaneous-launch race: the winner
+                    # owns the backend (maybe still starting).
+                    attached_port = lock.existing_backend_port(
+                        ready_fn=lambda _p: True)
+                    if attached_port is not None and (
+                            lock.backend_dead()
+                            or lock.starting_too_long()):
+                        return ("The other Sangam window's backend "
+                                "has stopped. Close that window, "
+                                "then try again.")
+                    if attached_port is None:
+                        return ("Another Sangam window is starting. "
+                                "Wait a moment, then try again.")
+                    port = attached_port
+                    _startup_log(
+                        state_dir,
+                        f"second launch attached to the starting "
+                        f"window's backend port={port} (no second "
+                        f"backend started)")
+            if attached_port is not None and backend_proc is None:
+                conflict = _second_launch_conflict(
+                    argv, attached_port, lock.record())
+                if conflict is not None:
+                    _startup_log(
+                        state_dir,
+                        "second launch refused: options differ from "
+                        "the running Sangam (running Sangam "
+                        "untouched)")
+                    return conflict
+                # Second click: bring the existing splash/main
+                # window to the front instead of opening a second
+                # window on the same backend/profile. No ack (an
+                # older Sangam, or a hung window) falls back to
+                # the attached second window below, so the click
+                # never does nothing.
+                _splash_status(
+                    splash_window,
+                    "Sangam is already open. Bringing it to the "
+                    "front…")
+                token = request_focus(state_dir)
+                if token and wait_for_focus_ack(state_dir, token):
+                    focused_existing = True
+                    _startup_log(
+                        state_dir,
+                        "second launch focused the existing window")
+                    return None
+                _startup_log(
+                    state_dir,
+                    "second launch: no focus ack, opening attached "
+                    "window on the same backend")
+            app_url = f"http://127.0.0.1:{port}"
+            bridge.app_port = port
+            _startup_log(state_dir, f"lock resolved port={port} "
+                         f"attached={backend_proc is None}")
+            return None
 
-            while True:
+        def bootstrap():  # noqa: PLR0912,PLR0911,PLR0915 - one launch sequence
+            """Resolve, wait, and reveal — all off the GUI thread.
+
+            The splash paints while this runs. The main window is
+            revealed only when the backend answers as Sangam, the
+            frontend page serves, and the loaded page acks the
+            title bar. Failure/timeout is plain words on the splash
+            with Try again / Close; Try again respawns a dead owned
+            backend, keeps waiting on a live one, rechecks an
+            attached one, or reloads the page — honestly, per
+            startup.retry_action."""
+            bootstrap_started = time.monotonic()
+            log_path = state_dir / "logs" / "desktop-backend.log"
+            log_shown = ("SangamData/logs/desktop-backend.log "
+                         "(next to Sangam)" if is_frozen()
+                         else str(log_path))
+            resolved = False
+
+            def elapsed() -> float:
+                return time.monotonic() - bootstrap_started
+
+            def show_error(kind: str, message: str = "") -> bool:
+                """Error on the splash; True when the owner chose
+                Try again, False when they closed Sangam."""
+                splash_state.move(STAGE_ERROR)
+                _watchdog_note("disarm")
+                _startup_log(state_dir, f"startup error kind={kind}")
+                text = message or error_text(
+                    kind, log_path=log_shown,
+                    tail=_backend_log_tail(log_path),
+                    elapsed_s=elapsed())
+                if message:
+                    text += ("\nClosing Sangam now will not delete "
+                             "your chats or files.\n"
+                             f"The log {log_shown} says why.")
+                _splash_status(splash_window, text, "error")
+                retry_requested.clear()
+                while not window_closed.is_set():
+                    if retry_requested.wait(0.25):
+                        retry_requested.clear()
+                        splash_state.move(STAGE_PREPARING)
+                        _startup_log(state_dir, "startup retry")
+                        return True
+                return False
+
+            while not window_closed.is_set():
+                if not resolved:
+                    splash_state.move(STAGE_PREPARING)
+                    _splash_status(
+                        splash_window,
+                        status_text(STAGE_PREPARING,
+                                    first_run=first_run))
+                    problem = _resolve_launch()
+                    if window_closed.is_set():
+                        return
+                    if focused_existing:
+                        # The running Sangam is in front now; this
+                        # launch's windows close quietly.
+                        window_closed.set()
+                        for _win in (splash_window, window):
+                            with contextlib.suppress(Exception):
+                                _win.destroy()
+                        return
+                    if problem is not None:
+                        if show_error("resolve", problem):
+                            continue
+                        return
+                    resolved = True
+                    _create_supervision()
+                attached = backend_proc is None
+                splash_state.move(STAGE_WAITING_BACKEND)
+                _splash_status(
+                    splash_window,
+                    status_text(STAGE_WAITING_BACKEND,
+                                elapsed_s=elapsed(),
+                                first_run=first_run,
+                                attached=attached, note=busy_note))
+
+                def progress(_text: str, attached=attached) -> None:
+                    _splash_status(
+                        splash_window,
+                        status_text(STAGE_WAITING_BACKEND,
+                                    elapsed_s=elapsed(),
+                                    first_run=first_run,
+                                    attached=attached,
+                                    note=busy_note))
+
                 status = wait_for_backend(
                     port, backend_proc,
-                    # First wait is patient (cold start); once
-                    # escalated, re-check every 30s so recovery (or
-                    # death) is noticed promptly, not 180s later.
-                    timeout_s=30.0 if escalated else READY_TIMEOUT_SECONDS,
-                    progress_fn=progress,
-                    attached=backend_proc is None,
-                )
-                if status == "ready":
-                    _startup_log(state_dir, "backend ready, loading page")
-                    # P51B79-D: from here a backend death is a
-                    # mid-session crash for the supervisor, not a
-                    # startup failure for the splash. Attached
-                    # windows arm takeover instead (P51B80-D);
-                    # their supervisor arms only if they take over.
-                    if backend_holder[0] is not None \
-                            and supervisor_holder:
-                        with contextlib.suppress(Exception):
-                            supervisor_holder[0].arm()
-                    if takeover_holder:
-                        with contextlib.suppress(Exception):
-                            takeover_holder[0].arm()
-                    # App stage: title bar must ack within the
-                    # watchdog deadline or the renderer is hung.
-                    _watchdog_note("note_loading_app")
-                    # Warm-up storm over: normal priority for the
-                    # session (P51B76-D), then swap splash -> app
-                    # with a guarded, retried navigation.
-                    _restore_backend_priority(backend_proc)
-                    if _load_app_url(window, app_url):
-                        return
-                    # Plain error + Close is on the splash; the
-                    # watchdog must not yank it away mid-read.
-                    _watchdog_note("disarm")
-                    _startup_log(state_dir, "load_url failed after retries")
-                    _splash_status(
-                        window,
-                        "Sangam started, but its window could not load "
-                        "the app. Close this window and open Sangam "
-                        "again.",
-                        "error",
-                    )
+                    timeout_s=BACKEND_TIMEOUT_SECONDS,
+                    progress_fn=progress, attached=attached)
+                if window_closed.is_set():
                     return
                 if status == "backend_exited":
-                    tail = _backend_log_tail(log_path)
-                    _splash_status(
-                        window,
-                        "Sangam stopped while starting. Close this window and "
-                        "open Sangam again. If it keeps happening, the log "
-                        "SangamData/logs/desktop-backend.log says why."
-                        + (f"\nLast log lines:\n{tail}" if tail else ""),
-                        "error",
-                    )
-                    return
-                if backend_proc is None and (
-                    lock.backend_dead()
-                    or lock.starting_too_long()
-                    or time.monotonic() - bootstrap_started
-                    > 2 * READY_TIMEOUT_SECONDS
-                ):
-                    _splash_status(
-                        window,
-                        "The other Sangam window's backend has stopped. "
-                        "Close both windows and open Sangam again.",
-                        "error",
-                    )
-                    return
-                if backend_proc is None and lock.existing_backend_port(
-                    ready_fn=lambda _p: True
-                ) is None:
-                    # Attached to a backend whose owner window has gone:
-                    # waiting would never succeed, say so plainly.
-                    _splash_status(
-                        window,
-                        "The other Sangam window closed while starting. "
-                        "Close this window and open Sangam again.",
-                        "error",
-                    )
-                    return
-                # Alive but never ready: escalate — elapsed time,
-                # Close offered ("slow" kind), and the backend log
-                # tail in-window, refreshed by progress() above.
-                # Still not terminal: a slow disk can yet deliver.
-                if not escalated:
-                    escalated = True
-                    _startup_log(state_dir, "bootstrap escalated: "
-                                 "backend alive but not ready")
+                    action = retry_action(
+                        owned=not attached, proc_alive=False,
+                        stage=STAGE_WAITING_BACKEND)
+                    if not show_error("backend_exited"):
+                        return
+                    if action == "respawn":
+                        resolved = False
+                        lock.release()
+                    continue
+                if status == "timeout":
+                    if attached and (
+                            lock.backend_dead()
+                            or lock.starting_too_long()
+                            or lock.existing_backend_port(
+                                ready_fn=lambda _p: True) is None):
+                        if not show_error("attached_dead"):
+                            return
+                        resolved = False
+                        continue
+                    if not show_error("timeout"):
+                        return
+                    # Owned + alive: keep waiting on the same
+                    # backend. Attached: recheck it. Either way
+                    # the loop above is the honest next step.
+                    continue
+                # Backend answering as Sangam.
+                splash_state.note_backend_ready()
+                _startup_log(state_dir, "backend ready")
+                if backend_holder[0] is not None and supervisor_holder:
+                    with contextlib.suppress(Exception):
+                        supervisor_holder[0].arm()
+                if takeover_holder:
+                    with contextlib.suppress(Exception):
+                        takeover_holder[0].arm()
+                splash_state.move(STAGE_OPENING_WORKSPACE)
                 _splash_status(
-                    window,
-                    _slow_start_message(
-                        time.monotonic() - bootstrap_started,
-                        _backend_log_tail(log_path)),
-                    "slow",
-                )
+                    splash_window,
+                    status_text(STAGE_OPENING_WORKSPACE,
+                                elapsed_s=elapsed(),
+                                first_run=first_run, note=busy_note))
+                front = wait_for_frontend(
+                    port, backend_proc,
+                    timeout_s=FRONTEND_TIMEOUT_SECONDS,
+                    ready_fn=frontend_ready,
+                    progress_fn=lambda _e: _splash_status(
+                        splash_window,
+                        status_text(STAGE_OPENING_WORKSPACE,
+                                    elapsed_s=elapsed(),
+                                    first_run=first_run,
+                                    note=busy_note)))
+                if window_closed.is_set():
+                    return
+                if front != "ready":
+                    kind = ("backend_exited" if front == "backend_exited"
+                            else "frontend")
+                    if not show_error(kind):
+                        return
+                    if kind == "backend_exited" and not attached:
+                        resolved = False
+                        lock.release()
+                    continue
+                splash_state.note_frontend_ready()
+                _startup_log(state_dir,
+                             "frontend ready, loading page")
+                _watchdog_note("note_loading_app")
+                _restore_backend_priority(backend_proc)
+                titlebar_ready_event.clear()
+                if not _load_app_url(window, app_url):
+                    _startup_log(state_dir,
+                                 "load_url failed after retries")
+                    if not show_error("load_failed"):
+                        return
+                    continue
+                # Reveal only when the page's own JavaScript acks
+                # (title bar landed): first paint is real, not a
+                # white window hoping.
+                deadline = time.monotonic() + PAGE_READY_TIMEOUT_SECONDS
+                while not titlebar_ready_event.is_set():
+                    if window_closed.is_set():
+                        return
+                    if time.monotonic() >= deadline:
+                        break
+                    titlebar_ready_event.wait(0.25)
+                if not splash_state.can_reveal:
+                    _startup_log(state_dir,
+                                 "page did not ack in time")
+                    if not show_error("frontend"):
+                        return
+                    continue
+                splash_state.move(STAGE_READY)
+                revealed.set()
+                _startup_log(state_dir, "revealing main window")
+                with contextlib.suppress(Exception):
+                    window.show()
+                    if bridge.maximized:
+                        window.maximize()
+                with contextlib.suppress(Exception):
+                    splash_window.destroy()
+                return
 
     except Exception as exc:
         if backend_proc is not None:
@@ -5737,6 +6111,29 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         if _holder:
             with contextlib.suppress(Exception):
                 _holder[0].start()
+    # Second click brings this splash/main window to the front
+    # (desktop/startup.py FocusWatcher). Polls a small request
+    # file; showing our own window is the only action it can take.
+    focus_stop = threading.Event()
+
+    def _show_for_focus() -> None:
+        target_name = "main" if revealed.is_set() else "splash"
+        _startup_log(state_dir,
+                     f"focus request: showing {target_name} window")
+        _bring_window_to_front(
+            windows[target_name],
+            minimized=minimized_flags.get(target_name, False))
+
+    focus_watcher = FocusWatcher(state_dir, _show_for_focus)
+
+    def _focus_poll() -> None:
+        while not focus_stop.is_set() and not window_closed.is_set():
+            with contextlib.suppress(Exception):
+                focus_watcher.poll_once()
+            focus_stop.wait(0.4)
+
+    threading.Thread(target=_focus_poll, name="sangam-focus",
+                     daemon=True).start()
     start_began = time.monotonic()
     try:
         # private_mode=False + storage_path: login, theme and
@@ -5779,6 +6176,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         _plain_startup_error(exc)
         return 1
     finally:
+        focus_stop.set()
         watchdog.disarm()
         for _holder in (session_holder, supervisor_holder,
                         takeover_holder):

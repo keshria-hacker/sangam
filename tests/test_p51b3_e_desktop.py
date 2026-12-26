@@ -185,7 +185,8 @@ def test_titlebar_js_depth_guards():
     # no longer swallowed.
     assert "could not resize the window" in js
     assert "swallow(" not in js
-    assert "__sangamSplashSetMaximized" in SPLASH_HTML
+    assert "__sangamSplashSetMaximized" not in SPLASH_HTML
+    assert "retry_startup" in SPLASH_HTML
 
 
 def test_spec_bundles_icon_all_platforms_and_required_collects():

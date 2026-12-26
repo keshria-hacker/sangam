@@ -231,13 +231,39 @@ exact merged HEAD.
 
 ## Exact next step
 
-0. **Defect lanes A/B/C and refine lanes A–H merged**
+0. **Desktop splash startup lane (2026-12-26, local only, branch
+   `splash-startup` from `development-one` `3d0f4f24d`; no push/
+   merge/ZIP):** owner requirement — small splash first like
+   Android Studio, main window only when ready. Root cause of the
+   old stuck look: the splash was the full-size main window, shown
+   only after lock/orphan resolution, modal port-busy/conflict
+   dialogs and the backend spawn, and it swapped to the app on
+   backend auth-status alone (frontend first paint ungated). Now:
+   small fixed splash (480×360, current logo, honest steps, moving
+   bar, no fake %) created before launch resolution; lock/orphan/
+   port/backend work runs on the bootstrap thread while it paints
+   (busy-port and conflict words ride the splash, no modal); main
+   window hidden until backend identity + frontend index + page
+   title-bar ack all prove ready; failure/timeout (180s) is plain
+   words on the splash with Try again (Enter) / Close (Esc), log
+   path + tail; first-run vs normal and slow-start reassurance;
+   second click brings the existing splash/main window to the
+   front (focus request/ack in `desktop/startup.py`), attached
+   second window only as no-ack fallback; dark-mode window
+   background; startup phase timings logged. No PyInstaller
+   native splash (it would flash for `--sangam-backend`/sandbox
+   child modes). Proof: desktop sweep 585 passed / 1 pre-existing
+   failure (also red on the base), new
+   `tests/test_desktop_splash_startup.py`; first-load unchanged
+   (no frontend change). Windows GUI/WebView2 splash paint is
+   still owner-laptop proof only — not claimed.
+1. **Defect lanes A/B/C and refine lanes A–H merged**
    (2026-12-26, local only; 4,309 commits on the working
    branch, `development` synced tree-equal at 4,311; see
    Branches + CHANGELOG). Every merge creates a new
    candidate; local evidence restarts for touched
    sections. Owner laptop/phone retest still owed.
-1. Gate R6 on `d25def2c1` closed **NOT PASSED** as a full
+2. Gate R6 on `d25def2c1` closed **NOT PASSED** as a full
    gate (2026-12-25; close-out
    `packet0/PREOWNER_GATE_R6_CLOSEOUT.md`). LOCAL PASS on
    this computer: §1 stamp, §2 secret 0/2,877, §4–§6
@@ -249,7 +275,7 @@ exact merged HEAD.
    execution, §11 owner proof, real provider/model/phone,
    service-worker cycle. Merge lanes 39–46 landed the R6
    records; `development` synced tree-equal after each.
-2. **Exact next step (engineer decision, recorded in the
+3. **Exact next step (engineer decision, recorded in the
    close-out): do not loop another identical local gate
    round.** Next gate movement is the Windows-proof leg
    once the owner/main chat says to proceed — ready
@@ -259,9 +285,9 @@ exact merged HEAD.
    local evidence for touched sections. If a folder is
    flagged needing the owner's yes, tell him plainly and
    keep unblocked work running.
-3. Owner is not testing yet; local commits only, no
+4. Owner is not testing yet; local commits only, no
    push/ZIP without his fresh word.
-4. **PR #25 CI fixes (2026-12-26, local only, not pushed):**
+5. **PR #25 CI fixes (2026-12-26, local only, not pushed):**
    owner pushed `development` `769446cbb` (4,277 commits)
    and opened PR #25 to `main`; Browser release checks and
    Security PoC gate failed, security passed, verify was

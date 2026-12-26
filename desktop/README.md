@@ -137,10 +137,9 @@ and does not pause; a quiet uninstall still keeps your data
 unless `-RemoveData` is given too. A misspelled option or a
 stray word is refused in plain words before anything is
 installed or removed, naming the options that do exist.
-Opening Sangam again while it is already open reuses the
-running copy (no second background service on your data);
-the new window says it is waiting for the first window if
-that one is still starting.
+Opening Sangam again while it is already open brings the
+running window to the front (no second background service on
+your data).
 
 If an install stops halfway (for example a file is locked by
 antivirus), it says so plainly — the install may be
@@ -255,12 +254,20 @@ words and is not repeated back if it could contain something private.
   free. If another app holds 8001, Sangam says so plainly and uses
   a free port instead of closing your other app; your chats and
   settings are safe, though you may need to sign in again that time.
-- A splash window shows instantly ("Starting Sangam…") while the
-  backend warms up, then swaps to Sangam. Never a dead white window.
-  If starting takes over 45 seconds the splash itself says so, offers
-  Close, and names the log (`SangamData/logs/desktop-backend.log`);
-  if the backend is alive but never ready, the splash shows the last
-  log lines in-window while it keeps trying.
+- A small splash window shows first ("Starting Sangam…", current
+  logo, honest status steps, a moving loading bar — never a fake
+  percentage) while Sangam starts. The main window stays hidden
+  and opens only when the background service answers, the page
+  serves, and the page itself is really running. Never a dead
+  white window, and the splash never blocks on the backend, so
+  Windows has no frozen window to call "not responding". A slow
+  start says so plainly (first start can take longer); a failure
+  or a timeout shows plain words on the splash with **Try again**
+  (Enter) and **Close Sangam** (Esc), names the log
+  (`SangamData/logs/desktop-backend.log`), and shows its last
+  lines. Closing or retrying never deletes your chats or files.
+  If another application holds the usual port, the splash says so
+  and Sangam opens on a different port instead.
 - The window is frameless with Sangam's own slim title bar, merged
   Chrome-style with Sangam's tabs in one row and minimize / maximize /
   close at the right end: drag any empty part of the row to move,
@@ -285,11 +292,14 @@ words and is not repeated back if it could contain something private.
   again.
 - Login, theme and customization persist between launches (the
   webview storage lives with your Sangam data, not in a temp folder).
-- Opening Sangam again while it is running opens a second window on
-  the **same** backend — never a second copy fighting over your data.
+- Opening Sangam again while it is running (or still on the
+  splash) brings the existing window to the front — never a
+  second copy fighting over your data. Only if that window does
+  not answer does a second window open on the **same** backend.
   If that second open asks for different phone-linking or port
-  options, Sangam says plainly that they were not applied (close
-  Sangam first to change them) instead of silently ignoring them.
+  options, Sangam says plainly on the splash that they were not
+  applied (close Sangam first to change them) instead of silently
+  ignoring them.
   If you then close the first window (or it dies), the second window
   notices within seconds, takes over, and restarts the background
   service itself — keep using it; no need to close and reopen. The
