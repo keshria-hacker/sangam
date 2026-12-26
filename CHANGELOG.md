@@ -1,5 +1,25 @@
 # Sangam changelog
 
+- Lane G1 chat provider errors plain + voice/mic
+  (2026-12-26, local lane branch only; no merge/push/ZIP):
+  "no credits" now classifies as quota/billing under any
+  status (was invalid-request/rate-limit guidance), a 403
+  model-access refusal no longer blames the API key,
+  temporary chat shares the saved-chat plain-error
+  classifier (401/no-credits were generic), the chat error
+  banner's real guidance survives a language repaint (was
+  overwritten with "connection dropped"), interrupted-stream
+  words are plain (no terminal-event jargon or raw browser
+  text), quota guidance names out-of-credits, and
+  read-aloud goes straight to the browser voice when no
+  server speech engine exists (was a doomed 503 first).
+  Verified in real Chromium desktop + 390px: mic visible,
+  dictation editable and never auto-sent, mic
+  denied/no-mic/no-engine plain, draft kept on every
+  provider error, Retry sends once, no-model draft survives
+  reload. First-load 454,864 / 455,000 B gz on this lane
+  (exact pins re-measured at seam). Windows mic/provider
+  proof remains the owner's laptop/phone — not claimed.
 - Fix-everything lanes A–F merged (2026-12-26, local only;
   no push, no merge to main, no ZIP): lanes A
   `lane/chat-welcome` `283d318ba`, B `lane/shell`

@@ -95,6 +95,13 @@ export async function speak(text, node = null) {
   const speedSetting = getSetting('voiceSpeed');
   const speed = typeof speedSetting === 'number' && speedSetting > 0
     ? Math.min(2, Math.max(0.5, speedSetting)) : null;
+  // G1: no server speech engine (voice status said so) — go
+  // straight to the browser voice instead of a doomed 503
+  // round-trip on every Speak tap. Unknown status still tries.
+  if (window.__sangamServerTts === false) {
+    browserSpeak(text, token, node);
+    return;
+  }
   setSpeechState('fetching', node);
 
   // FIX5-CHAT-VOICE: prefetch the next chunk while this one plays,

@@ -5207,7 +5207,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         streamError = {
           category: 'stream_error',
           code: 'incomplete_response',
-          message: 'The provider response ended before a terminal event was received.',
+          message: 'The reply stopped before it finished. Your message is kept — try again.',
           retryable: true,
         };
       } else if (replaceResponse && !streamError && (!replySaved || !responseMessageId)) {
@@ -5237,7 +5237,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         streamError = { category: apiCategory, message: err.message,
           retryable: err.status !== 401, status: err.status };
       } else if (responseController && err instanceof TypeError) {
-        streamError = { category: 'stream_error', code: 'incomplete_response', message: err.message, retryable: true };
+        // G1: raw browser error text — plain words instead.
+        streamError = { category: 'stream_error', code: 'incomplete_response', message: 'The reply stopped before it finished. Your message is kept — try again.', retryable: true };
       } else {
         streamError = { category: 'unknown', message: err.message, retryable: false };
       }
@@ -5363,7 +5364,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             ? `${providerLabel} is limiting requests. Wait at least ${delay} before retrying.`
             : `${providerLabel} is limiting requests. Wait a moment before retrying.`;
         } else if (quotaExceeded && !pendingBudgetRefusal) {
-          guidance = `${providerLabel} reached a usage or billing limit. Check your API account limits and balance.`;
+          guidance = `${providerLabel} reached a usage or billing limit — it may be out of credits. Check your API account balance and limits, or pick another model.`;
         } else if (category === 'model_not_found' || errLow.includes('not available') || errLow.includes('model not found') || errLow.includes('does not exist') || errLow.includes('requires a subscription') || errLow.includes('subscription required')) {
           guidance = `The model "${modelName}" is not available on ${providerLabel}. It may require a different subscription or have been deprecated. Try selecting a different model.`;
         } else if (category === 'authentication_error' || errLow.includes('invalid api key') || errLow.includes('incorrect api key') || errLow.includes('api key expired') || errLow.includes('authentication failed') || errLow.includes('unauthorized') || errLow.includes('http 401') || errLow.includes('status 401') || errLow.includes('no api key')) {
