@@ -8,6 +8,7 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,6 +29,11 @@ jobs:
         env:
           TEST_MODE: "1"
           PYTHONPATH: mainfiles
+          PYTHONUTF8: "1"
+          # Match the local isolated runner: never auto-start a provider
+          # process or probe a real Ollama during tests.
+          OLLAMA_AUTO_START: "false"
+          OLLAMA_BASE_URL: "http://127.0.0.1:1"
         run: python -m pytest tests -q --cov=backend --cov-report=term-missing
       - name: Enforce coverage gate
         run: python -m coverage report --fail-under=66

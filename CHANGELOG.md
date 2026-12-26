@@ -1,5 +1,23 @@
 # Sangam changelog
 
+- CI verify fix (2026-12-26, local only; no push, no
+  merge): owner photo CI #121 on `769446cbb` — security
+  passed, verify failed after 1h41m, browser failed.
+  Root cause: the SBOM test asserted byte-identical
+  regeneration from the running interpreter, but the
+  stored SBOM snapshots the development venv (desktop
+  extras, exact pip/setuptools) while CI installs only
+  requirements + requirements-dev, so it could never pass
+  there. Test now asserts the direct-dependency record
+  (pins/licenses/exact versions) in every environment;
+  chromadb assert relaxed to its range pin. Ten stale
+  first-load pins re-pinned 454,502 → measured 454,883
+  (budget 455,000 unchanged). Verify job env now matches
+  the isolated runner (no Ollama autostart/probe, UTF-8,
+  180m timeout). Coverage gate was not the cause (last
+  measured 86.39% vs gate 66). CI not green until GitHub
+  reruns.
+
 - Copilot-fix reconcile (2026-12-26, local only; owner
   approved comparing both fixes, no push, no merge):
   GitHub `development` commit `1c8d91587` merged into
