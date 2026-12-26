@@ -80,28 +80,41 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
   // preamble before a fence, bare reopened fence, CRLF and
   // whitespace-drifted restart (see backend continuation.py).
   const preambleRe = /^\s*(?:(?:sure|of course|certainly|great|okay|ok|absolutely|no problem)[!,.—–-]?\s+)?(?:sorry[^\n,]{0,40},\s*)?(?:\.\.\.|…)?\s*(?:here(?:'s| is)|continuing|continued|the (?:completed|complete|full|rest(?: of)?)|complete(?:d)? (?:code|reply|file)|full code|remaining (?:code|part))\b[^\n]{0,100}[:.]\s*\n/i;
+  // PPT lane B mirror: multi-line preamble before a reopened
+  // fence, and a preamble hidden behind a bare fence, drop to
+  // the missing remainder (see backend continuation.py).
+  const proseLine = (line) => line.length > 0 && line.length <= 120
+    && !/[{}();=<>]/.test(line)
+    && (/[:.!।]$/.test(line.trimEnd())
+      || /\b(?:here|continu\w*|rest|complete\w*|full|remaining|code|reply|file)\b/i
+        .test(line));
   const stripReopen = (value) => {
-    let text = value.replace(/^\n+/, '');
-    text = text.replace(preambleRe, '').replace(/^\n+/, '');
-    const lines = text.split('\n');
-    if (lines.length > 1) {
-      const fence = fenceLine.exec(lines[1]);
-      if (fence && fence[2] && !fence[2].includes(fence[1][0])
-          && lines[0].length > 0 && lines[0].length <= 100
-          && !/[{}();=<>]/.test(lines[0])
-          && (/[:.]$/.test(lines[0].trimEnd())
-            || /\b(?:here|continu\w*|rest|complete\w*|full|remaining|code|reply|file)\b/i
-              .test(lines[0]))) {
-        text = lines.slice(1).join('\n');
+    let text = value;
+    for (let pass = 0; pass < 3; pass += 1) {
+      const before = text;
+      text = text.replace(/^\n+/, '');
+      text = text.replace(preambleRe, '').replace(/^\n+/, '');
+      const lines = text.split('\n');
+      for (let at = 1; at < Math.min(5, lines.length); at += 1) {
+        const fence = fenceLine.exec(lines[at]);
+        if (fence && fence[2] && !fence[2].includes(fence[1][0])
+            && lines.slice(0, at).every(
+              (line) => proseLine(line) || !line.trim())
+            && lines.slice(0, at).some((line) => line.trim())) {
+          text = lines.slice(at).join('\n');
+          break;
+        }
+        if (lines[at].trim() && !proseLine(lines[at])) break;
       }
-    }
-    const [first, ...rest] = text.split('\n');
-    const match = fenceLine.exec(first);
-    if (match && !match[2].includes(match[1][0])) {
-      if (match[2]) text = rest.join('\n');
-      else if (rest.length && new RegExp(
-        `^[ \\t]*\\${match[1][0]}{3,}[ \\t]*$`, 'm')
-        .test(rest.join('\n'))) text = rest.join('\n');
+      const [first, ...rest] = text.split('\n');
+      const match = fenceLine.exec(first);
+      if (match && !match[2].includes(match[1][0])) {
+        if (match[2]) text = rest.join('\n');
+        else if (rest.length && new RegExp(
+          `^[ \\t]*\\${match[1][0]}{3,}[ \\t]*$`, 'm')
+          .test(rest.join('\n'))) text = rest.join('\n');
+      }
+      if (text === before) break;
     }
     return text;
   };
@@ -133,7 +146,14 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
     return null;
   };
   const mergeSplit = (text) => text.replace(
-    /\n(`{3,}|~{3,})[ \t]*\n[ \t]*\n?[ \t]*\1[^\n]*\n/g, '\n');
+    /\n(`{3,}|~{3,})[ \t]*\n[ \t]*\n?[ \t]*\1[^\n]*\n/g, '\n')
+    // PPT lane B mirror: close + lead-in prose + reopen is one
+    // block, not two (backend _merge_split_fences).
+    .replace(/\n(`{3,}|~{3,})[ \t]*\n((?:[^\n]{1,120}\n){1,2}?)[ \t]*\1[^\n]*\n/g,
+      (whole, _fence, between) => {
+        const lines = between.split('\n').filter((line) => line.trim());
+        return lines.length && lines.every(proseLine) ? '\n' : whole;
+      });
   const dropRepeatedTail = (text) => { if (/^\[\^[^\]]+\]:/.test(text)) return text; // P51B14-A footnote def
     if (prefix.endsWith('\n')) {
       const prefixLines = prefix.replace(/\n+$/, '').split('\n');

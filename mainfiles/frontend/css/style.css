@@ -554,14 +554,14 @@ label:has(>input.sr-only[type="file"]):focus-within{outline:3px solid var(--focu
     --text-secondary:#E4DAC6; --text-tertiary:#E4DAC6; }
 }
 
-/* Keyboard focus styles for message elements */
-.assistant-response:focus-within,
-.code-block:focus-within,
-.msg-reasoning details:focus-within {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-  border-radius: var(--radius-sm);
-}
+/* PPT 7/8: :focus-within drew a brown bracket around the whole
+   Thought/code block on any mouse click inside it. Keyboard
+   focus rings the code block (a pre ring would clip to the same
+   bracket); Thought summary/buttons/links ring themselves. */
+.code-block:has(>pre:focus-visible){
+  outline:2px solid var(--focus-ring); outline-offset:2px;
+  border-radius:var(--radius-sm);}
+.code-block>pre:focus-visible{outline:none;}
 
 /* Skip link for main content */
 .skip-link {
@@ -4399,12 +4399,7 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
   .sg-toolbar .sg-segmented{width:100%;}
 }
 
-/* P51B84-SETTINGS: Appearance order is DOM order now (Design first,
-   remaining rows after) — no visual-only reorder. */
-
-/* P7-11b preferences: bubble/widescreen/background/fade/hover/collapse/
-   banner/OLED/accessibility/quick-actions/ghost/trigger menu. Driven by
-   body[data-pref-*] + CSS vars set in settings/appearance.js. */
+/* P7-11b prefs: body[data-pref-*] + vars from appearance.js. */
 :root[data-theme="oled"]{--bg-base:#000;--bg-surface:#050505;--bg-elevated:#0a0a0a;--bg-elevated-2:#101010;--bg-elevated-3:#161616;
   /* SWARM-F: was warm-brown dark steps on black (disabled 2.74:1). */
   --bg-hover:#141414;--bg-active:#1f1f1f;--input-bg:#0a0a0a;
@@ -4414,8 +4409,7 @@ body{--ui-scale:1;--chat-bg-opacity:.35;--chat-bg-blur:0px;--chat-column-width:8
 body[data-pref-widescreen-mode="narrow"]{--chat-column-width:680px;}
 body[data-pref-widescreen-mode="wide"]{--chat-column-width:1180px;}
 body[data-pref-widescreen-mode="full"]{--chat-column-width:100%;}
-/* P51B21-C: line-height/corner presets in CSS (pre-painted
-   data-pref); custom radius tokens inline on :root still win. */
+/* P51B21-C: line-height/corner presets; inline tokens win. */
 body[data-pref-line-height="compact"]{--line-height:1.4;--line-height-prose:1.55}
 body[data-pref-line-height="roomy"]{--line-height:1.7;--line-height-prose:1.85}
 body[data-pref-line-height="extra"]{--line-height:1.9;--line-height-prose:2.05}
@@ -4429,9 +4423,7 @@ body[data-pref-message-spacing="compact"] .messages{gap:var(--space-6);}
 body[data-pref-message-spacing="roomy"] .messages{gap:var(--space-16);}
 body[data-pref-code-lines-wrap="true"] .code-block pre code{white-space:pre-wrap;overflow-wrap:anywhere;}
 .chat-scroll .messages{max-width:var(--chat-column-width);}
-/* FIX41-A: this preference painted the whole message row — the
-   assistant in a white/black card and the user in a huge brown box
-   */
+/* FIX41-A: bubble pref tints the user bubble only. */
 body[data-pref-chat-bubble="true"] .msg.user .msg-content{
   background:color-mix(in srgb,var(--accent) 7%,var(--user-bubble));
   border-color:var(--border-strong);}
@@ -6860,12 +6852,10 @@ input[type="range"]{accent-color:var(--accent);}
     .token-counter{height:38px;min-height:38px;}
 }
 
-/* FIX28-A: fades only while more sits beyond the edge. */
-:is(.model-list,.composer-more,.slash-menu,.trigger-menu,.msg-more-menu,.composer-more :is(#modePopover,#tunePopover,#toolsPopover)).menu-more-below{mask-image:linear-gradient(180deg,black calc(100% - 24px),transparent)}
-/* PPT-A4: no top fade on .model-list — it washed out the sticky
-   group heading, reading as chips/heading overlap. */
-:is(.composer-more,.slash-menu,.trigger-menu,.msg-more-menu,.composer-more :is(#modePopover,#tunePopover,#toolsPopover)).menu-more-above{mask-image:linear-gradient(180deg,transparent,black 24px)}
-:is(.composer-more,.slash-menu,.trigger-menu,.msg-more-menu,.composer-more :is(#modePopover,#tunePopover,#toolsPopover)).menu-more-above.menu-more-below{mask-image:linear-gradient(180deg,transparent,black 24px,black calc(100% - 24px),transparent)}
+/* FIX28-A/PPT10: fade hiding edge; no model-list top fade. */
+:is(.model-list,.composer-more,.slash-menu,.trigger-menu,.msg-more-menu,.code-block pre,pre[data-stream-code],.composer-more :is(#modePopover,#tunePopover,#toolsPopover)).menu-more-below{mask-image:linear-gradient(180deg,black calc(100% - 24px),transparent)}
+:is(.composer-more,.slash-menu,.trigger-menu,.msg-more-menu,.code-block pre,pre[data-stream-code],.composer-more :is(#modePopover,#tunePopover,#toolsPopover)).menu-more-above{mask-image:linear-gradient(180deg,transparent,black 24px)}
+:is(.composer-more,.slash-menu,.trigger-menu,.msg-more-menu,.code-block pre,pre[data-stream-code],.composer-more :is(#modePopover,#tunePopover,#toolsPopover)).menu-more-above.menu-more-below{mask-image:linear-gradient(180deg,transparent,black 24px,black calc(100% - 24px),transparent)}
 
 /* FIX32-A: chat/composer premium placement (docs/planning/fix32/). */
 /* 1. Chips in flow: one row, message-column edge, fade while more

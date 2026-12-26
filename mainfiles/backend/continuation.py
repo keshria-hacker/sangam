@@ -585,41 +585,61 @@ _PREAMBLE = re.compile(
     r"remaining (?:code|part))\b[^\n]{0,100}[:.]\s*\n")
 
 
+def _prose_line(line: str) -> bool:
+    # A preamble line, never code: short, no code punctuation, and
+    # sentence-shaped or carrying a lead-in word.
+    return (0 < len(line) <= 120
+            and not re.search(r"[{}();=<>]", line)
+            and (line.rstrip().endswith((":", ".", "!", "।"))
+                 or re.search(
+                     r"(?i)\b(?:here|continu\w*|rest|complete\w*|"
+                     r"full|remaining|code|reply|file)\b", line)))
+
+
 def _strip_reopen(text: str) -> str:
     """Drop a continuation preamble and/or reopened fence line."""
-    text = text.lstrip("\n")
-    preamble = _PREAMBLE.match(text)
-    if preamble:
-        text = text[preamble.end():].lstrip("\n")
-    # Refine A: a short plain line before a reopened fence is a
-    # preamble even without its colon ("Here is the rest of the
-    # code" / a Hindi lead-in) — code lines carry (){};=<> and a
-    # bare closing fence after a comment is never eaten.
-    lines = text.split("\n")
-    if len(lines) > 1:
-        fence = _FENCE_LINE.match(lines[1])
-        if fence and fence.group(2) \
-                and fence.group(1)[0] not in fence.group(2) \
-                and 0 < len(lines[0]) <= 100 \
-                and not re.search(r"[{}();=<>]", lines[0]) \
-                and (lines[0].rstrip().endswith((":", "."))
-                     or re.search(
-                         r"(?i)\b(?:here|continu\w*|rest|complete\w*|"
-                         r"full|remaining|code|reply|file)\b",
-                         lines[0])):
-            text = "\n".join(lines[1:])
-    first, sep, rest = text.partition("\n")
-    match = _FENCE_LINE.match(first)
-    if match and match.group(1)[0] not in (match.group(2) or ""):
-        if match.group(2):
-            text = rest if sep else ""
-        elif sep and re.search(
-                r"(?m)^[ \t]*" + re.escape(match.group(1)[0])
-                + r"{3,}[ \t]*$", rest):
-            # Refine A: a bare reopened fence (``` remainder ```)
-            # is a reopen, not a close — a later bare fence closes
-            # the block. Close-then-prose keeps its fence.
-            text = rest
+    # PPT lane B: loop — "```\\nHere is the rest:\\n```html" hid its
+    # preamble behind a bare fence, so one pass glued it into the
+    # code and left a second block. Each pass drops one layer.
+    for _ in range(3):
+        before = text
+        text = text.lstrip("\n")
+        preamble = _PREAMBLE.match(text)
+        if preamble:
+            text = text[preamble.end():].lstrip("\n")
+        # Refine A: a short plain line before a reopened fence is
+        # a preamble even without its colon. PPT lane B: small
+        # models write two or three such lines ("I will continue
+        # the code now. / The remaining part completes the game:")
+        # before the fence — up to four prose lines, all of them
+        # sentence-shaped, are the same preamble.
+        lines = text.split("\n")
+        for at in range(1, min(5, len(lines))):
+            fence = _FENCE_LINE.match(lines[at])
+            if fence and fence.group(2) \
+                    and fence.group(1)[0] not in fence.group(2) \
+                    and all(_prose_line(line) or not line.strip()
+                            for line in lines[:at]) \
+                    and any(line.strip() for line in lines[:at]):
+                text = "\n".join(lines[at:])
+                break
+            if lines[at].strip() and not _prose_line(lines[at]):
+                break
+        first, sep, rest = text.partition("\n")
+        match = _FENCE_LINE.match(first)
+        if match and match.group(1)[0] not in (match.group(2) or ""):
+            if match.group(2):
+                text = rest if sep else ""
+            elif sep and re.search(
+                    r"(?m)^[ \t]*" + re.escape(match.group(1)[0])
+                    + r"{3,}[ \t]*$", rest):
+                # Refine A: a bare reopened fence (``` remainder
+                # ```) is a reopen, not a close — a later bare
+                # fence closes the block. Close-then-prose keeps
+                # its fence.
+                text = rest
+        if text == before:
+            break
     return text
 
 
@@ -688,8 +708,23 @@ def _restart_tail(code: str, text: str) -> str | None:
 def _merge_split_fences(text: str) -> str:
     # Close + reopen of the same block mid-continuation
     # ("```\n```html\n") is one block, not two.
-    return re.sub(r"\n(`{3,}|~{3,})[ \t]*\n[ \t]*\n?[ \t]*\1[^\n]*\n",
+    text = re.sub(r"\n(`{3,}|~{3,})[ \t]*\n[ \t]*\n?[ \t]*\1[^\n]*\n",
                   "\n", text)
+    # PPT lane B: the same split with a lead-in between the fences
+    # ("```\nNow the rest:\n```html\n") stacked a second html block
+    # under the main code (owner PPT 9/10). One or two prose lines
+    # between close and reopen of the same fence are that lead-in,
+    # never a reason to split the file; real prose after code
+    # (no reopened fence) is untouched.
+    def _merge(match: re.Match) -> str:
+        lines = [line for line in match.group(2).split("\n")
+                 if line.strip()]
+        return "\n" if lines and all(
+            _prose_line(line) for line in lines) else match.group(0)
+
+    return re.sub(
+        r"\n(`{3,}|~{3,})[ \t]*\n((?:[^\n]{1,120}\n){1,2}?)"
+        r"[ \t]*\1[^\n]*\n", _merge, text)
 
 
 def _fence_join(prefix: str, continuation: str) -> str:

@@ -4,26 +4,13 @@
  * Supports streaming incremental rendering and final enhanced render pass.
  */
 
-import { copyTextToClipboard, escapeHtml } from './utils.js';
+import { copyTextToClipboard, escapeHtml, syncScrollFade } from './utils.js';
 import { showToast } from './toast.js';
 // FIX11-PERF: download helpers load on the Download click, not
 // on first load (they were eager through this module).
 
-// ---------------------------------------------------------------------------
-// OPT-8: lazy vendor loading (D-OPT8-2). Mermaid (2.9 MB) and KaTeX
-// (277 KB + fonts) used to load eagerly from index.html on every first
-// load, although most chats never render a diagram or an equation. Both
-// are now fetched on first use only, through these loaders:
-//
-// - One shared in-flight promise each: concurrent renders share one fetch.
-// - A failed load clears the promise, so a later render can retry instead
-//   of caching the failure forever.
-// - Same-origin scripts only (the page CSP is `script-src 'self'`), and the
-//   KaTeX script keeps the SRI hash index.html used to carry.
-// - KaTeX's stylesheet is injected on first math use; its fonts then load
-//   on demand through the stylesheet, as before.
-// - `auto-render.min.js` is NOT loaded: no caller of `renderMathInElement`
-//   exists in app code — markdown.js calls `window.katex.render` directly.
+// OPT-8: Mermaid/KaTeX load on first use only (shared promise,
+// failure clears for retry, same-origin + SRI, KaTeX CSS on demand).
 const KATEX_SCRIPT_INTEGRITY = 'sha384-XjKyOOlGwcjNTAIQHIpgOno0Hl1YQqzUOEleOLALmuqehneUG+vnGctmUb0ZY0l8';
 const KATEX_CSS_INTEGRITY = 'sha384-n8MVd4RsNIU0tAv4ct0nTaAbDJwPJzDEaqSD1odI+WdtXRGWt2kTvGFasHpSy3SV';
 
@@ -921,6 +908,7 @@ export function updateStreamMarkdown(container, markdown, showCursor = false) {
     container.append(incoming);
     incoming = next;
   }
+  container.querySelectorAll('pre').forEach((pre) => syncScrollFade(pre));
   if (scrolls.some(({ left, top }) => left || top)) {
     const now = [...container.querySelectorAll('pre, .table-scroll')];
     scrolls.forEach(({ left, top, head }, index) => {
@@ -934,6 +922,12 @@ export function updateStreamMarkdown(container, markdown, showCursor = false) {
 }
 
 function describeScrollableCode(pre) {
+  // PPT10: code fades at whichever edge hides more lines.
+  if (!pre.dataset.fadeWired) {
+    pre.dataset.fadeWired = '1';
+    pre.addEventListener('scroll', () => syncScrollFade(pre),
+      { passive: true });
+  }
   pre.tabIndex = 0;
   pre.setAttribute('role', 'region');
   pre.setAttribute('aria-label', 'Scrollable code sample');
@@ -1146,6 +1140,7 @@ export function enhanceCodeBlocks(container) {
       expand.setAttribute('aria-expanded', 'false');
       expand.hidden = true;
       function checkExpandedHeight() {
+        syncScrollFade(pre);
         if (!pre.clientHeight || codeBlock.classList.contains('code-expanded')) return;
         const overflow = pre.scrollHeight - pre.clientHeight;
         if (overflow > 0 && overflow <= 28) {
