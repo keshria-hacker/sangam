@@ -35,6 +35,31 @@
   1280 + phone 390 journeys, `tests/test_lane_g2_search_library.py`
   11 passed isolated; first-load 454,955 / 455,000 B gz (exact pins
   re-measured at seam, budget unchanged).
+- Lane G3 calendar/tasks/life + email safety labels
+  (2026-12-26, local lane branch only; no merge/push/ZIP):
+  life entries (task/money/shopping/…) and habits can now be
+  edited/renamed in place instead of delete + recreate
+  (streak/history kept, kind named and fixed, money in/out
+  labelled); habit "today" is the device's local day (IST
+  after midnight no longer ticks yesterday or reads as a
+  future date) and life "this month" money follows the
+  user's timezone offset; due life reminders notify in-app
+  automatically via the every-minute loop while Sangam runs
+  (manual button kept as a re-check; calendar hint says the
+  same); email compose/draft rows say plainly "Saving a
+  draft never sends it" / "Draft — not sent" / AI-vs-template
+  source, the send approval names From + To + Cc, and an
+  impossible send (no account / no SMTP) is refused before
+  any "Send now?" approval instead of failing after it.
+  Draft list rows now carry Cc for that approval. Proof:
+  real-browser desktop + 390px IST journeys (calendar
+  create/edit/delete, task/money edit, habit tick/rename/
+  delete, draft save/edit/send-refusal/delete) with no page
+  errors or horizontal overflow; `test_g3_life_email.py`
+  6 passed + first-load pin unchanged 454,782 / 455,000 B gz
+  (all touched frontend is lazy-loaded); affected
+  habit/life/draft tests 8 passed. Windows/owner retest
+  remains the real proof — not claimed perfect.
 - Fix-everything lanes A–F merged (2026-12-26, local only;
   no push, no merge to main, no ZIP): lanes A
   `lane/chat-welcome` `283d318ba`, B `lane/shell`

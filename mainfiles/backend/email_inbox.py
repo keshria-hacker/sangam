@@ -319,12 +319,15 @@ def attachment_out(att: EmailAttachment) -> dict:
 
 
 def draft_list_out(row) -> dict:
-    """FIX42-E light list row: no body/cc/attachments (omitted,
-    not emptied); the detail route returns draft_out whole."""
+    """FIX42-E light list row: no body/attachments (omitted,
+    not emptied); the detail route returns draft_out whole.
+    G3: cc rides along — the send confirmation must name every
+    recipient the user is approving, copies included."""
     return {
         "id": row.id, "account_id": row.account_id,
         "reply_to_message_id": row.reply_to_message_id,
         "to": _safe_json_list(row.to_json),
+        "cc": _safe_json_list(row.cc_json),
         "subject": row.subject, "source": row.source,
         "status": row.status, "sent_at": _iso(row.sent_at),
         "send_error": row.send_error,

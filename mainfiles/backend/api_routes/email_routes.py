@@ -524,12 +524,14 @@ async def list_email_drafts(q: str = "", limit: int = 50, offset: int = 0,
     offset = min(offset, 100_000_000)  # FIX30-BACKEND: SQLite overflow
     # FIX42-E: light list — rows show subject/to/status/source;
     # Edit loads the chosen draft whole from the detail route.
-    # Every listed row used to haul/ship body+cc+attachments
-    # whole (50 drafts in the bench: 1.02 MB). Those three are
-    # omitted, not emptied; search still matches them in SQL.
+    # Every listed row used to haul/ship body+attachments whole
+    # (50 drafts in the bench: 1.02 MB). Those are omitted, not
+    # emptied; search still matches them in SQL. G3: cc (small)
+    # rides along so the send confirmation names copy recipients.
     stmt = select(
         EmailDraft.id, EmailDraft.account_id,
         EmailDraft.reply_to_message_id, EmailDraft.to_json,
+        EmailDraft.cc_json,
         EmailDraft.subject, EmailDraft.source, EmailDraft.status,
         EmailDraft.sent_at, EmailDraft.send_error,
         EmailDraft.created_at, EmailDraft.updated_at).where(

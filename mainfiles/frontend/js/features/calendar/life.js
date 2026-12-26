@@ -57,14 +57,35 @@ async function jsonOrThrow(response) {
   return data;
 }
 
+// G3: the device's own calendar day (IST after midnight is
+// already tomorrow in UTC terms) for habit ticks/streaks.
+function localToday() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+function localInputValue(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+const KIND_LABEL = Object.fromEntries(KINDS);
+
 function entryLine(entry) {
-  const bits = [escapeHtml(entry.title)];
+  // G3: rows never said what kind they were (money in vs out
+  // looked identical) and could not be edited at all — fixing a
+  // typo or amount meant delete + recreate.
+  const bits = [`<strong>${escapeHtml(KIND_LABEL[entry.kind] || entry.kind)}</strong>`,
+    escapeHtml(entry.title)];
   if (entry.amount != null) bits.push(`${escapeHtml(entry.currency)} ${entry.amount}`);
   if (entry.category) bits.push(escapeHtml(entry.category));
   if (entry.note) bits.push(escapeHtml(entry.note));
-  if (entry.due_at) bits.push(`due ${escapeHtml(new Date(entry.due_at).toLocaleString())}`);
+  if (entry.due_at) bits.push(`due ${escapeHtml(new Date(entry.due_at).toLocaleString('en-IN'))}`);
   if (entry.overdue) bits.push('<strong>overdue</strong>');
   return `<li>${entry.done ? '<s>' : ''}${bits.join(' · ')}${entry.done ? '</s>' : ''}
+    <button type="button" class="btn-secondary btn-sm" data-life-action data-life-edit="${escapeHtml(entry.id)}"
+      aria-label="Edit ${escapeHtml(entry.title)}">Edit</button>
     <button type="button" class="btn-secondary btn-sm" data-life-action data-life-done="${escapeHtml(entry.id)}"
       data-done="${entry.done ? '0' : '1'}" aria-label="Mark ${escapeHtml(entry.title)} ${entry.done ? 'not done' : 'done'}">${entry.done ? 'Reopen' : 'Done'}</button>
     <button type="button" class="btn-secondary btn-sm" data-life-action data-life-del="${escapeHtml(entry.id)}" aria-label="Delete ${escapeHtml(entry.title)}">Delete</button></li>`;
@@ -100,6 +121,7 @@ export async function renderLifeSection(container) {
       </select>
     </div>
     <div data-life-list></div>
+    <div data-life-editor></div>
     <form data-life-calc class="calendar-io">
       <input type="text" name="expression" placeholder="Calculator, e.g. (1200+300)/5"
         aria-label="Calculator expression" maxlength="200">
@@ -116,7 +138,9 @@ export async function renderLifeSection(container) {
     <p><button type="button" class="btn-secondary btn-sm" data-life-export>Export my life data (JSON)</button>
     <label class="btn-secondary btn-sm">Import my life data
       <input type="file" data-life-import accept="application/json,.json" class="sr-only"></label>
-    <button type="button" class="btn-secondary btn-sm" data-life-notify>Notify me about due reminders</button></p>`;
+    <button type="button" class="btn-secondary btn-sm" data-life-notify>Notify me about due reminders</button></p>
+    <p class="settings-hint">Due reminders also notify you in-app automatically
+      while Sangam is running; the button above checks right now.</p>`;
   container.appendChild(wrap);
 
   const summaryEl = wrap.querySelector('[data-life-summary]');
@@ -127,6 +151,77 @@ export async function renderLifeSection(container) {
   // entries past the old 100 cap are reachable, not just mentioned.
   let lifeLimit = 50;
   let lifeLoadSeq = 0;
+  let entriesById = new Map();
+  const editorEl = wrap.querySelector('[data-life-editor]');
+
+  // G3: edit in place (the PATCH API always supported it; the
+  // page never offered it). Kind stays fixed and is named, so a
+  // money-out entry cannot silently become money-in.
+  function openEditor(entry) {
+    const moneyKind = ['expense', 'income'].includes(entry.kind);
+    editorEl.innerHTML = `
+      <form data-life-edit-form class="calendar-io">
+        <strong>Edit ${escapeHtml(KIND_LABEL[entry.kind] || entry.kind)}</strong>
+        <input type="text" name="title" aria-label="Title" required maxlength="200"
+          value="${escapeHtml(entry.title)}">
+        ${moneyKind ? `<input type="number" name="amount" aria-label="Amount"
+          step="0.01" min="0" required value="${entry.amount ?? ''}">` : ''}
+        <input type="text" name="category" placeholder="Category (optional)"
+          aria-label="Category" maxlength="60" value="${escapeHtml(entry.category || '')}">
+        <input type="text" name="note" placeholder="Note (optional)"
+          aria-label="Note (optional)" maxlength="2000" value="${escapeHtml(entry.note || '')}">
+        <input type="datetime-local" name="due_at" aria-label="Due (reminders)"
+          value="${localInputValue(entry.due_at)}">
+        <button type="submit" class="btn-primary btn-sm">Save changes</button>
+        <button type="button" class="btn-secondary btn-sm" data-life-edit-cancel>Cancel</button>
+        <span data-life-edit-status role="status"></span>
+      </form>`;
+    const form = editorEl.querySelector('[data-life-edit-form]');
+    form.elements.title.focus();
+    form.querySelector('[data-life-edit-cancel]').addEventListener('click', () => {
+      editorEl.innerHTML = '';
+      listEl.querySelector(`[data-life-edit="${CSS.escape(entry.id)}"]`)?.focus();
+    });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const release = guardSubmit(e);
+      if (!release) return;
+      const status = form.querySelector('[data-life-edit-status]');
+      try {
+        const title = form.elements.title.value.trim();
+        if (!title) {
+          status.textContent = 'Write what it is first.';
+          markInvalid(form.elements.title);
+          return;
+        }
+        const payload = {
+          title,
+          category: form.elements.category.value,
+          note: form.elements.note.value,
+          due_at: form.elements.due_at.value
+            ? new Date(form.elements.due_at.value).toISOString() : '',
+        };
+        if (moneyKind) {
+          const amount = Number(form.elements.amount.value);
+          if (form.elements.amount.value === ''
+              || !Number.isFinite(amount) || amount < 0) {
+            status.textContent = 'Money entries need an amount of zero or more.';
+            markInvalid(form.elements.amount);
+            return;
+          }
+          payload.amount = amount;
+        }
+        await apiPatch(`/life/entries/${entry.id}`, payload).then(jsonOrThrow);
+        editorEl.innerHTML = '';
+        showToast({ type: 'success', title: 'Entry saved' });
+        await load();
+        listEl.querySelector(`[data-life-edit="${CSS.escape(entry.id)}"]`)?.focus();
+      } catch (err) {
+        status.textContent = err.message;
+      } finally { release(); }
+    });
+    form.scrollIntoView({ block: 'nearest' });
+  }
   async function load() {
     const seq = ++lifeLoadSeq;
     try {
@@ -136,7 +231,7 @@ export async function renderLifeSection(container) {
         { limit: String(lifeLimit), sort });
       if (query) params.set('q', query);
       const [summary, data] = await Promise.all([
-        apiGet('/life/summary').then(jsonOrThrow),
+        apiGet(`/life/summary?tz_offset_minutes=${-new Date().getTimezoneOffset()}`).then(jsonOrThrow),
         apiGet(`/life/entries?${params}`).then(jsonOrThrow),
       ]);
       if (!wrap.isConnected || seq !== lifeLoadSeq) return;
@@ -162,7 +257,14 @@ export async function renderLifeSection(container) {
             await load();
           });
         });
+      entriesById = new Map(data.entries.map((entry) => [entry.id, entry]));
       syncRovingTabStops(listEl, '[data-life-action]');
+      listEl.querySelectorAll('[data-life-edit]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const entry = entriesById.get(btn.dataset.lifeEdit);
+          if (entry) openEditor(entry);
+        });
+      });
       listEl.querySelectorAll('[data-life-done]').forEach((btn) => {
         btn.addEventListener('click', () => {
           void onceBtn(btn, async () => {
@@ -1079,7 +1181,8 @@ export function renderEverydaySection(container) {
   async function loadHabits() {
     const seq = ++habitsSeq;
     try {
-      const data = await apiGet('/everyday/habits').then(jsonOrThrow);
+      const data = await apiGet(
+        `/everyday/habits?today=${localToday()}`).then(jsonOrThrow);
       if (!wrap.isConnected || seq !== habitsSeq) return;
       habitsEl.innerHTML = data.habits.length
         ? `<ul>${data.habits.map((habit) => `<li>
@@ -1090,6 +1193,10 @@ export function renderEverydaySection(container) {
               ${habit.checked_today ? 'Done today ✓' : 'Tick today'}</button>
             ${escapeHtml(habit.title)} · ${habit.streak} day streak
             · <span role="img" aria-label="Last 7 days: ${habit.last7.filter(Boolean).length} of 7 done">last 7 days <span aria-hidden="true">${habit.last7.map((d) => (d ? '●' : '○')).join(' ')}</span></span>
+            <button type="button" class="btn-secondary btn-sm"
+              data-ev-habit-rename="${escapeHtml(habit.id)}"
+              data-habit-title="${escapeHtml(habit.title)}"
+              aria-label="Rename habit ${escapeHtml(habit.title)}">Rename</button>
             <button type="button" class="btn-secondary btn-sm"
               data-ev-habit-del="${escapeHtml(habit.id)}"
               aria-label="Delete habit ${escapeHtml(habit.title)}">Delete</button>
@@ -1103,10 +1210,55 @@ export function renderEverydaySection(container) {
           void onceBtn(btn, async () => {
             try {
               await apiPost(
-                `/everyday/habits/${btn.dataset.evHabitCheck}/check`, {})
-                .then(jsonOrThrow);
+                `/everyday/habits/${btn.dataset.evHabitCheck}/check`,
+                { day: localToday() }).then(jsonOrThrow);
               await loadHabits();
             } catch (err) { fail(err); }
+          });
+        });
+      });
+      habitsEl.querySelectorAll('[data-ev-habit-rename]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          // G3: rename in place — streak and tick history stay.
+          const row = btn.closest('li');
+          if (!row || row.querySelector('[data-ev-habit-rename-form]')) return;
+          const form = document.createElement('form');
+          form.className = 'calendar-io';
+          form.setAttribute('data-ev-habit-rename-form', '');
+          form.innerHTML = `<input type="text" name="title" required maxlength="120"
+              aria-label="New habit name" value="${escapeHtml(btn.dataset.habitTitle || '')}">
+            <button type="submit" class="btn-primary btn-sm">Save name</button>
+            <button type="button" class="btn-secondary btn-sm"
+              data-ev-habit-rename-cancel>Cancel</button>
+            <span role="status"></span>`;
+          row.appendChild(form);
+          form.elements.title.focus();
+          form.elements.title.select();
+          form.querySelector('[data-ev-habit-rename-cancel]')
+            .addEventListener('click', () => { form.remove(); btn.focus(); });
+          form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const release = guardSubmit(e);
+            if (!release) return;
+            try {
+              const title = form.elements.title.value.trim();
+              if (!title) {
+                form.querySelector('[role="status"]').textContent =
+                  'Name the habit first.';
+                markInvalid(form.elements.title);
+                return;
+              }
+              await apiPatch(
+                `/everyday/habits/${btn.dataset.evHabitRename}?today=${localToday()}`,
+                { title }).then(jsonOrThrow);
+              showToast({ type: 'success', title: 'Habit renamed',
+                message: 'Your streak and tick history stayed.' });
+              await loadHabits();
+              habitsEl.querySelector(
+                `[data-ev-habit-rename="${CSS.escape(btn.dataset.evHabitRename)}"]`)?.focus();
+            } catch (err) {
+              form.querySelector('[role="status"]').textContent = err.message;
+            } finally { release(); }
           });
         });
       });

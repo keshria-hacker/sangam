@@ -90,10 +90,16 @@ def validate_entry(kind: object, title: object, amount: object,
     return kind_s, title_s, amount_f, currency_s
 
 
-def summarise(entries: list[LifeEntry], now: datetime | None = None) -> dict:
-    """Deterministic summary; month = current UTC month."""
+def summarise(entries: list[LifeEntry], now: datetime | None = None,
+              month_start: datetime | None = None,
+              month_label: str | None = None) -> dict:
+    """Deterministic summary. G3: the caller may pass the user's
+    local month start (as a UTC-naive instant) so an IST user's
+    'this month' money does not lag 5.5 hours behind their
+    calendar at month boundaries; default stays the UTC month."""
     now = now or _now()
-    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    month_start = month_start or now.replace(
+        day=1, hour=0, minute=0, second=0, microsecond=0)
     due_soon, overdue, open_shopping = [], [], []
     money: dict[str, dict] = {}
     counts = dict.fromkeys(KINDS, 0)
@@ -132,8 +138,47 @@ def summarise(entries: list[LifeEntry], now: datetime | None = None) -> dict:
         "open_shopping": [entry_out(e, now) for e in open_shopping[:50]],
         "open_shopping_total": len(open_shopping),
         "month_money": sorted(money.values(), key=lambda b: b["currency"]),
-        "month": now.strftime("%Y-%m"),
+        "month": month_label or now.strftime("%Y-%m"),
     }
+
+
+async def notify_due_life_reminders(db, user_id: str | None = None,
+                                    limit: int = 100) -> dict:
+    """One deduped in-app notification per due reminder per due
+    day (G3: shared by the manual button and the every-minute
+    reminder loop, so a due reminder tells the user without
+    them pressing anything, while Sangam is running). The
+    caller commits. Dedup keys are fetched in one IN query."""
+    from sqlalchemy import select  # noqa: PLC0415 — lazy: startup weight
+
+    from .models import Notification  # noqa: PLC0415
+
+    now = _now()
+    query = select(LifeEntry).where(
+        LifeEntry.kind == "reminder", LifeEntry.done.is_(False),
+        LifeEntry.due_at.is_not(None), LifeEntry.due_at <= now)
+    if user_id:
+        query = query.where(LifeEntry.user_id == user_id)
+    rows = (await db.execute(query.limit(limit))).scalars().all()
+    dedup_by_id = {
+        entry.id: f"life-reminder:{entry.id}:{entry.due_at.date().isoformat()}"
+        for entry in rows}
+    existing: set[str] = set()
+    if dedup_by_id:
+        existing = set((await db.scalars(select(Notification.dedup_key).where(
+            Notification.dedup_key.in_(dedup_by_id.values())))).all())
+    created = 0
+    for entry in rows:
+        dedup = dedup_by_id[entry.id]
+        if dedup in existing:
+            continue
+        db.add(Notification(
+            user_id=entry.user_id, dedup_key=dedup, kind="life_reminder",
+            title=f"Reminder: {entry.title}",
+            body=entry.note or "This reminder is due.",
+            source_type="life", source_id=entry.id, read=False))
+        created += 1
+    return {"due": len(rows), "notified": created}
 
 
 # Fixed unit table (exact factors where defined). Temperature is affine.
