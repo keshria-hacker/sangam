@@ -13,13 +13,14 @@ from fastapi import (
     APIRouter,  # All route modules register onto this shared router pair. The package
     HTTPException,
 )
-from sqlalchemy import and_, or_, text
+from sqlalchemy import and_, case, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database import chat_fts_ready, email_fts_ready, files_fts_ready
 from ..models import Chat, Message, UserPreference
 from ..media_store import safe_media_filename
 from ..response_events import ResponseEvent
+from ..search_depth import split_search  # noqa: F401 — re-exported search rule
 
 # ``__init__`` exposes them; api.py (the facade) mounts them.
 router = APIRouter()
@@ -220,12 +221,7 @@ def search_terms(term: str) -> list[str]:
     match somewhere (FIX8-CHAT). Snippets centre on these terms, so
     the explanation shown for a result is the match that found it.
     """
-    stripped = (term or "").strip()
-    if len(stripped) >= 2 and stripped[0] == stripped[-1] == '"' \
-            and stripped[1:-1].strip():
-        return [stripped[1:-1]]
-    return [w for w in stripped.split() if w][:32] or (
-        [stripped] if stripped else [])
+    return split_search(term)
 
 
 def match_snippet(text_value: str | None, terms: list[str],
@@ -237,28 +233,136 @@ def match_snippet(text_value: str | None, terms: list[str],
     there. Returns None when no term occurs in the text (a
     title/filename-only match needs no explanation). Whitespace is
     collapsed; ellipses mark a window cut from a longer text.
+
+    RJ-F: locate the term in the raw text first and flatten only a
+    window around it. Flattening the whole text first cost ~200 ms
+    per megabyte (regex over the full extracted text of every result
+    on the page — a seeded knowledge search over 20 big documents
+    took ~3.9 s, almost all of it here). The window is wide enough
+    that the visible snippet is the same one the old shape produced;
+    a phrase term still matches across newlines (whitespace in the
+    term matches any whitespace run, as the flattened search did).
     """
     if not text_value or not terms:
         return None
-    flat = re.sub(r"\s+", " ", str(text_value)).strip()
-    lowered = flat.casefold()
+    raw = str(text_value)
+    # casefold+find locates far cheaper than an IGNORECASE regex
+    # scan over a megabyte; a phrase term that only matches across
+    # a whitespace run falls back to the regex for that term. A
+    # casefold length change (ß -> ss) can shift the position by a
+    # character or two — the window below is ±2048, so the visible
+    # snippet is unaffected.
+    lowered_raw = raw.casefold()
     best: tuple[int, int] | None = None
     for term in terms:
-        at = lowered.find(term.casefold())
+        if not term:
+            continue
+        at = lowered_raw.find(term.casefold())
+        span = len(term)
+        if at < 0 and any(ch.isspace() for ch in term):
+            pattern = re.escape(term).replace(r"\ ", r"\s+")
+            match = re.search(pattern, raw, re.IGNORECASE)
+            if match:
+                at, span = match.start(), match.end() - match.start()
         if at >= 0 and (best is None or at < best[0]):
-            best = (at, len(term))
+            best = (at, span)
     if best is None:
         return None
     at, span = best
+    slice_start = max(0, at - 2048)
+    slice_end = min(len(raw), at + span + 2048)
+    flat = re.sub(r"\s+", " ", raw[slice_start:slice_end]).strip()
+    lowered = flat.casefold()
+    found: tuple[int, int] | None = None
+    for term in terms:
+        pos = lowered.find(" ".join(term.split()).casefold())
+        if pos >= 0 and (found is None or pos < found[0]):
+            found = (pos, len(" ".join(term.split())))
+    if found is None:
+        return None
+    at, span = found
     start = max(0, at - max(0, (width - span) // 2))
     end = min(len(flat), start + width)
     start = max(0, end - width)
     window = flat[start:end].strip()
-    if start > 0:
+    if start > 0 or slice_start > 0:
         window = "…" + window
-    if end < len(flat):
+    if end < len(flat) or slice_end < len(raw):
         window += "…"
     return window or None
+
+
+async def first_matching_messages(db: AsyncSession, chat_ids: list[str],
+                                  terms: list[str]) -> dict[str, str]:
+    """RJ-F: the first message containing a term, per chat — in SQL.
+
+    Both snippet enrichments (chat list search, knowledge search)
+    fetched EVERY matching message's full content for the page's
+    chats and kept the first per chat in Python: a common word in a
+    long history dragged thousands of messages across just to show
+    one snippet. A row_number window keeps exactly the row each
+    caller used (first by created_at, id; a matched message always
+    yields a snippet, so first-matched is first-with-snippet).
+    """
+    if not chat_ids or not terms:
+        return {}
+    ranked = select(
+        Message.chat_id, Message.content,
+        func.row_number().over(
+            partition_by=Message.chat_id,
+            order_by=(Message.created_at, Message.id)).label("rn"),
+    ).where(
+        Message.chat_id.in_(chat_ids),
+        or_(*(Message.content.icontains(t, autoescape=True)
+              for t in terms)),
+    ).subquery()
+    rows = (await db.execute(
+        select(ranked.c.chat_id, ranked.c.content)
+        .where(ranked.c.rn == 1))).all()
+    return {chat_id: content for chat_id, content in rows}
+
+
+async def file_match_snippets(db: AsyncSession, file_ids: list[str],
+                              terms: list[str]) -> dict[str, str | None]:
+    """RJ-F: matched-window snippet per file, without hauling text.
+
+    The enrichments fetched each result's whole extracted_text
+    (megabytes per big document, a page at a time) to show 140
+    characters. SQL substr cuts a window around the earliest term
+    position instead; only when that window yields no snippet and
+    the term shape could have hidden the match from SQLite's
+    ASCII-only lower()/instr (non-ASCII case, phrase across a
+    newline) does the full text come across, for those ids only.
+    """
+    from ..models import UploadedFile
+
+    if not file_ids or not terms:
+        return {}
+    body = func.coalesce(UploadedFile.extracted_text, "")
+    lowered = func.lower(body)
+    positions = []
+    for term in terms:
+        pos = func.instr(lowered, term.lower())
+        positions.append(case((pos > 0, pos), else_=2_147_483_647))
+    earliest = func.min(*positions) if len(positions) > 1 else positions[0]
+    window = func.substr(
+        body, func.max(1, earliest - 2048),
+        4096 + max(len(t) for t in terms))
+    rows = (await db.execute(
+        select(UploadedFile.id, window).where(
+            UploadedFile.id.in_(file_ids),
+            UploadedFile.extracted_text.is_not(None)))).all()
+    snippets = {fid: match_snippet(text_value, terms)
+                for fid, text_value in rows}
+    if any(not t.isascii() or " " in t for t in terms):
+        missing = [fid for fid in file_ids if not snippets.get(fid)]
+        if missing:
+            full = dict((await db.execute(
+                select(UploadedFile.id, UploadedFile.extracted_text)
+                .where(UploadedFile.id.in_(missing)))).all())
+            for fid in missing:
+                snippets[fid] = match_snippet(full.get(fid), terms)
+    return snippets
 
 
 def chat_text_matches(term: str):
@@ -286,20 +390,13 @@ def chat_text_matches(term: str):
     # FIX8-CHAT: a multi-word search means every word, anywhere in
     # the chat (title or any message, any order) — 'cat budget'
     # found nothing unless the exact phrase sat in one message.
-    # A quoted search keeps exact-phrase semantics.
-    stripped = term.strip()
-    if len(stripped) >= 2 and stripped[0] == stripped[-1] == '"' \
-            and stripped[1:-1].strip():
-        term = stripped[1:-1]
-    else:
-        # FIX9-CHAT: words past the eighth were silently ignored
-        # (false hits); an empty quoted search matched every chat
-        # (icontains ''). The cap is now generous, and '""' stays
-        # the literal quotes.
-        words = [w for w in stripped.split() if w][:32]
-        if len(words) > 1:
-            return and_(*(chat_text_matches(word) for word in words))
-        term = stripped
+    # A quoted search keeps exact-phrase semantics (split_search;
+    # FIX9-CHAT's generous word cap lives there, and '""' stays
+    # the literal quotes).
+    words = split_search(term)
+    if len(words) > 1:
+        return and_(*(chat_text_matches(word) for word in words))
+    term = words[0] if words else term.strip()
     # P22: the FTS narrowing + single LIKE form would re-exclude the
     # non-ASCII case variants, so non-ASCII terms take the plain
     # variant-OR scan below.
@@ -362,11 +459,20 @@ def file_text_matches(term: str):
 
     Opt-in FTS: SANGAM_FILES_FTS=1 (see database.py P15-PERF note
     for the measured disk cost); default is the plain LIKE scan.
+
+    RJ-F: the chat rule (split_search) — every word must match
+    somewhere in filename-or-text, a quoted search is one phrase.
+    The whole typed string used to be one substring, so documents
+    disagreed with chats on the same query in knowledge search.
     """
     from ..models import UploadedFile
 
+    words = split_search(term)
+    if len(words) > 1:
+        return and_(*(file_text_matches(word) for word in words))
     return _substring_matches(
-        term, (UploadedFile.filename, UploadedFile.extracted_text),
+        words[0] if words else term.strip(),
+        (UploadedFile.filename, UploadedFile.extracted_text),
         source="uploaded_files", fts="uploaded_files_fts",
         ready=files_fts_ready())
 

@@ -234,12 +234,14 @@ def search_memory_notes(query: str, limit: int, *, fuzzy: bool = False,
     from the strict full read.
     """
     from ..search_depth import (frontmatter_matches, fuzzy_matches,
-                                parse_frontmatter)
+                                parse_frontmatter, split_search)
 
     directory = notes_dir()
     if not directory.exists():
         return []
-    q_lower = query.lower()
+    # RJ-F: every searched word must appear (quoted = one phrase),
+    # the shared split_search rule — not the whole typed string.
+    q_terms = [t.lower() for t in split_search(query)]
     notes: list[dict] = []
     for path in sorted(directory.glob("*.md"), reverse=True):
         try:
@@ -253,8 +255,8 @@ def search_memory_notes(query: str, limit: int, *, fuzzy: bool = False,
             continue
         title = head_fields.get("title", path.stem)
         _fields, body = _frontmatter(raw)
-        haystack = f"{title} {body.strip()}"
-        if q_lower not in haystack.lower() and not (
+        haystack = f"{title} {body.strip()}".lower()
+        if not all(t in haystack for t in q_terms) and not (
                 fuzzy and fuzzy_matches(title, query)):
             continue
         fields = {"type": head_fields.get("type", "note"),

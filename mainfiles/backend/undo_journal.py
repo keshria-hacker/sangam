@@ -101,6 +101,10 @@ INVERSE_KINDS = frozenset({
     # permanent with no Undo, unlike automation/workflow deletes.
     "run_trigger_restore", "automation_integration_restore",
     "media_job_restore",
+    # RJ-F: habit delete was the remaining permanent delete — the
+    # habit and its whole tick history went with no way back, while
+    # the life entries beside it on the same screen restore.
+    "habit_restore",
 })
 
 #: Plain-words retention, surfaced in the API/tool/UI so pruning is
@@ -508,6 +512,22 @@ def life_snapshot(entry: Any) -> dict[str, Any]:
         "note": entry.note or "", "category": entry.category or "",
         "amount": entry.amount, "currency": entry.currency or "",
         "due_at": _iso(entry.due_at), "done": bool(entry.done),
+    }
+
+
+def habit_snapshot(habit: Any, checkins: Any) -> dict[str, Any]:
+    """RJ-F: the habit plus its tick history, compactly.
+
+    Checkins ride as [id, day, created_at] triples — even a decade
+    of daily ticks is ~150 KB of journal payload, far under the cap,
+    so a habit delete is practically always undoable; the cap branch
+    stays honest for the theoretical rest.
+    """
+    return {
+        "id": habit.id, "title": habit.title,
+        "created_at": _iso(habit.created_at),
+        "checkins": [[c.id, c.day.isoformat() if c.day else None,
+                      _iso(c.created_at)] for c in checkins],
     }
 
 
@@ -1663,6 +1683,72 @@ async def _restore_life(db: AsyncSession, user_id: str,
     db.add(entry)
     await db.flush()
     return f"Entry '{entry.title}' is back as it was."
+
+
+async def _restore_habit(db: AsyncSession, user_id: str,
+                         payload: dict[str, Any]) -> str:
+    """RJ-F: habit + tick history back, same ids, conflict-guarded."""
+    from datetime import date as _date
+
+    from sqlalchemy import func as _func
+
+    from .habit_models import Habit, HabitCheckin
+
+    snap = payload.get("habit") or {}
+    habit_id = str(snap.get("id") or "")
+    if not habit_id:
+        raise UndoError("That journal entry has no habit to restore.")
+    if await db.get(Habit, habit_id) is not None:
+        raise UndoError(
+            "A habit with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
+    # The create cap is an invariant too: restoring into a full
+    # list refuses plainly (the entry stays pending for a retry
+    # after deleting one) instead of silently making 101.
+    owned = (await db.execute(
+        select(_func.count()).select_from(Habit)
+        .where(Habit.user_id == user_id))).scalar_one()
+    if owned >= 100:
+        raise UndoError(
+            "That is 100 habits already — delete one first, "
+            "then undo again. Nothing was changed.")
+    checkins = []
+    seen_days: set = set()
+    for row in snap.get("checkins") or []:
+        if not isinstance(row, (list, tuple)) or len(row) != 3:
+            continue
+        checkin_id, day_text, created_text = row
+        try:
+            day = _date.fromisoformat(str(day_text))
+        except ValueError:
+            continue
+        if day in seen_days or not checkin_id:
+            continue
+        seen_days.add(day)
+        checkins.append((str(checkin_id)[:12], day,
+                         _parse_dt(created_text) or _now()))
+    if checkins:
+        clash = (await db.execute(
+            select(HabitCheckin.id).where(
+                HabitCheckin.id.in_([c[0] for c in checkins]))
+            .limit(1))).scalar_one_or_none()
+        if clash:
+            raise UndoError(
+                "Some of that habit's ticks exist again, so undo "
+                "will not overwrite them. Nothing was changed.")
+    habit = Habit(
+        id=habit_id, user_id=user_id,
+        title=str(snap.get("title") or "")[:120],
+        created_at=_parse_dt(snap.get("created_at")) or _now())
+    db.add(habit)
+    await db.flush()
+    db.add_all(HabitCheckin(
+        id=checkin_id, habit_id=habit_id, user_id=user_id,
+        day=day, created_at=created)
+        for checkin_id, day, created in checkins)
+    await db.flush()
+    return (f"Habit '{habit.title}' is back with its "
+            f"{len(checkins)} tick{'s' if len(checkins) != 1 else ''}.")
 
 
 async def _delete_task(db: AsyncSession, user_id: str,
@@ -2916,6 +3002,7 @@ _RESTORERS = {
     "run_trigger_restore": _restore_run_trigger,  # H4
     "automation_integration_restore": _restore_automation_integration,
     "media_job_restore": _restore_media_job,  # H4
+    "habit_restore": _restore_habit,  # RJ-F
 }
 
 

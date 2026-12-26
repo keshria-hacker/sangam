@@ -1291,15 +1291,36 @@ export function renderEverydaySection(container) {
             const name = btn.getAttribute('aria-label')?.replace(/^Delete habit /, '') || 'this habit';
             if (!await showConfirmDialog({
               title: 'Delete this habit?',
-              message: `"${name}" and its tick history will be permanently removed.`,
+              message: `"${name}" and its tick history will be removed. You can undo straight after deleting.`,
               confirmLabel: 'Delete',
             })) return;
             try {
-              await apiDelete(`/everyday/habits/${btn.dataset.evHabitDel}`)
+              const deleted = await apiDelete(
+                `/everyday/habits/${btn.dataset.evHabitDel}`)
                 .then(jsonOrThrow);
               await loadHabits();
               (habitsEl.querySelector('[data-ev-habit-del]')
                 || $('[data-ev-habit-add]').elements.title)?.focus();
+              // RJ-F: the delete journals an undo (habit + ticks);
+              // offer it like life entries already do.
+              showToast({ type: 'success', title: 'Habit deleted',
+                message: deleted.undo_journal_id
+                  ? 'Undo brings it back with its tick history.'
+                  : 'It was too large to keep an undo copy.',
+                ...(deleted.undo_journal_id ? { action: {
+                  label: 'Undo', run: async () => {
+                    try {
+                      const result = await apiPost(
+                        `/undo/${encodeURIComponent(deleted.undo_journal_id)}`,
+                        {}).then(jsonOrThrow);
+                      showToast({ type: 'success', title: 'Undone',
+                        message: result.message || '' });
+                      await loadHabits();
+                    } catch (err) {
+                      showToast({ type: 'error',
+                        title: 'Could not undo', message: err.message });
+                    }
+                  } } } : {}) });
             } catch (err) { fail(err); }
           });
         });
