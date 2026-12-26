@@ -96,9 +96,14 @@ from backend.single_call_once import (
 )
 from .common import (
     chat_text_matches,
+    file_match_snippets,
     file_text_matches,
+    first_matching_messages,
     get_user_preference,
+    match_snippet,
     router,
+    search_terms,
+    text_matches_any,
     visible_chat_scope,
 )
 
@@ -534,8 +539,10 @@ async def list_projects(archived: bool = False, shared: bool = False, q: str = "
     # long list meant scrolling. Archived/shared scoping is unchanged.
     state = Project.archived_at.is_not(None) if archived else Project.archived_at.is_(None)
     needle = q.strip()
-    match = or_(Project.name.icontains(needle, autoescape=True),
-                Project.instructions.icontains(needle, autoescape=True)) \
+    # RK-A: variant-OR, else CAFÉ misses "Café …" (LIKE folds
+    # ASCII case only).
+    match = text_matches_any(
+        needle, (Project.name, Project.instructions)) \
         if needle else None
     # FIX39-D: light list. Every consumer of the list reads
     # id/name; the projects screen also shows the first line of
@@ -963,24 +970,69 @@ async def search_project(
         .limit(limit + 1)
     )).mappings().all()
     latest_content = current_artifact_text()
-    documents = (await db.execute(_project_documents(project_id, owner_id).where(or_(
-        Artifact.title.icontains(term, autoescape=True),
-        latest_content.icontains(term, autoescape=True),
-    )).limit(limit + 1))).mappings().all()
-    notes = (await db.execute(_project_notes(project_id, owner_id).where(or_(
-        NotebookNote.title.icontains(term, autoescape=True),
-        NotebookNote.content.icontains(term, autoescape=True),
-    )).limit(limit + 1))).mappings().all()
+    # RK-A: variant-OR on every leg — searching café missed a
+    # document/note holding CAFÉ (single-form icontains; SQLite
+    # LIKE folds ASCII case only), while chats/files matched.
+    documents = (await db.execute(_project_documents(project_id, owner_id).where(
+        text_matches_any(term, (Artifact.title, latest_content)),
+    ).limit(limit + 1))).mappings().all()
+    notes = (await db.execute(_project_notes(project_id, owner_id).where(
+        text_matches_any(
+            term, (NotebookNote.title, NotebookNote.content)),
+    ).limit(limit + 1))).mappings().all()
     webpages = (await db.execute(_project_webpages(project_id, owner_id).where(or_(
-        NotebookSource.ref.icontains(term, autoescape=True),
+        text_matches_any(term, (NotebookSource.ref,)),
         file_text_matches(term),
     )).limit(limit + 1))).mappings().all()
+    # RK-A: body-only matches showed a bare title/filename, so
+    # the person could not tell why a result was there (the G2
+    # knowledge-search rule, missing here). Enrich only the
+    # returned page with the matched window; a snippet already
+    # visible in the title stays clean. Document/note text comes
+    # across one row at a time, never a page of full texts.
+    terms = search_terms(term)
+    chat_rows = [dict(chat) for chat in chats[:limit]]
+    if chat_rows:
+        by_chat = await first_matching_messages(
+            db, [row["id"] for row in chat_rows], terms)
+        for row in chat_rows:
+            snippet = match_snippet(by_chat.get(row["id"]), terms)
+            row["snippet"] = snippet if snippet and \
+                snippet.strip("…") not in (row["title"] or "") else None
+    file_rows = [dict(file) for file in files[:limit]]
+    page_rows = [dict(page) for page in webpages[:limit]]
+    file_ids = [row["id"] for row in file_rows] + \
+        [row["file_id"] for row in page_rows if row.get("file_id")]
+    if file_ids:
+        snippets = await file_match_snippets(db, file_ids, terms)
+        for row in file_rows:
+            row["snippet"] = snippets.get(row["id"])
+        for row in page_rows:
+            row["snippet"] = snippets.get(row.get("file_id"))
+    document_rows = [dict(document) for document in documents[:limit]]
+    for row in document_rows:
+        content = (await db.execute(
+            select(current_artifact_text()).where(
+                Artifact.id == row["id"],
+                Artifact.user_id == owner_id))).scalar_one_or_none()
+        snippet = match_snippet(content, terms)
+        row["snippet"] = snippet if snippet and \
+            snippet.strip("…") not in (row["title"] or "") else None
+    note_rows = [dict(note) for note in notes[:limit]]
+    for row in note_rows:
+        content = (await db.execute(
+            select(NotebookNote.content).where(
+                NotebookNote.id == row["id"],
+                NotebookNote.user_id == owner_id))).scalar_one_or_none()
+        snippet = match_snippet(content, terms)
+        row["snippet"] = snippet if snippet and \
+            snippet.strip("…") not in (row["title"] or "") else None
     response = {
-        "chats": [dict(chat) for chat in chats[:limit]],
-        "files": [dict(file) for file in files[:limit]],
-        "documents": [dict(document) for document in documents[:limit]],
-        "notes": [dict(note) for note in notes[:limit]],
-        "webpages": [dict(page) for page in webpages[:limit]],
+        "chats": chat_rows,
+        "files": file_rows,
+        "documents": document_rows,
+        "notes": note_rows,
+        "webpages": page_rows,
         "truncated": any(len(rows) > limit for rows in (chats, files, documents, notes, webpages)),
     }
     return JSONResponse(response, headers={"Cache-Control": "no-store"})
@@ -1746,10 +1798,8 @@ async def project_webpage_options(
     linked = select(ProjectWebpage.source_id).where(ProjectWebpage.project_id == project_id)
     query = _owned_webpages(user.id).where(NotebookSource.id.not_in(linked))
     if term := q.strip():
-        query = query.where(or_(
-            NotebookSource.ref.icontains(term, autoescape=True),
-            Notebook.name.icontains(term, autoescape=True),
-        ))
+        query = query.where(text_matches_any(
+            term, (NotebookSource.ref, Notebook.name)))
     pages = (await db.execute(query.limit(51))).mappings().all()
     return {"webpages": [dict(page) for page in pages[:50]], "has_more": len(pages) > 50}
 
@@ -1800,10 +1850,8 @@ async def project_note_options(
     linked = select(ProjectNote.note_id).where(ProjectNote.project_id == project_id)
     query = _owned_note_summaries(user.id).where(NotebookNote.id.not_in(linked))
     if term := q.strip():
-        query = query.where(or_(
-            NotebookNote.title.icontains(term, autoescape=True),
-            Notebook.name.icontains(term, autoescape=True),
-        ))
+        query = query.where(text_matches_any(
+            term, (NotebookNote.title, Notebook.name)))
     notes = (await db.execute(query.limit(51))).mappings().all()
     return {"notes": [dict(note) for note in notes[:50]], "has_more": len(notes) > 50}
 

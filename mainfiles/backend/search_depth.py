@@ -132,3 +132,71 @@ def linked_ids(graph: dict, node_id: str) -> set[str]:
             out.add(src)
             out.add(src.rsplit(":", 1)[-1])
     return out
+
+
+def match_snippet(text_value: str | None, terms: list[str],
+                  width: int = 140) -> str | None:
+    """One-line window of *text_value* around the first matched term.
+
+    G2: search results that matched only in body text showed just a
+    title/filename, so the person could not tell why the result was
+    there. Returns None when no term occurs in the text (a
+    title/filename-only match needs no explanation). Whitespace is
+    collapsed; ellipses mark a window cut from a longer text.
+
+    RJ-F: locate the term in the raw text first and flatten only a
+    window around it. Flattening the whole text first cost ~200 ms
+    per megabyte (regex over the full extracted text of every result
+    on the page — a seeded knowledge search over 20 big documents
+    took ~3.9 s, almost all of it here). The window is wide enough
+    that the visible snippet is the same one the old shape produced;
+    a phrase term still matches across newlines (whitespace in the
+    term matches any whitespace run, as the flattened search did).
+    """
+    if not text_value or not terms:
+        return None
+    raw = str(text_value)
+    # casefold+find locates far cheaper than an IGNORECASE regex
+    # scan over a megabyte; a phrase term that only matches across
+    # a whitespace run falls back to the regex for that term. A
+    # casefold length change (ß -> ss) can shift the position by a
+    # character or two — the window below is ±2048, so the visible
+    # snippet is unaffected.
+    lowered_raw = raw.casefold()
+    best: tuple[int, int] | None = None
+    for term in terms:
+        if not term:
+            continue
+        at = lowered_raw.find(term.casefold())
+        span = len(term)
+        if at < 0 and any(ch.isspace() for ch in term):
+            pattern = re.escape(term).replace(r"\ ", r"\s+")
+            match = re.search(pattern, raw, re.IGNORECASE)
+            if match:
+                at, span = match.start(), match.end() - match.start()
+        if at >= 0 and (best is None or at < best[0]):
+            best = (at, span)
+    if best is None:
+        return None
+    at, span = best
+    slice_start = max(0, at - 2048)
+    slice_end = min(len(raw), at + span + 2048)
+    flat = re.sub(r"\s+", " ", raw[slice_start:slice_end]).strip()
+    lowered = flat.casefold()
+    found: tuple[int, int] | None = None
+    for term in terms:
+        pos = lowered.find(" ".join(term.split()).casefold())
+        if pos >= 0 and (found is None or pos < found[0]):
+            found = (pos, len(" ".join(term.split())))
+    if found is None:
+        return None
+    at, span = found
+    start = max(0, at - max(0, (width - span) // 2))
+    end = min(len(flat), start + width)
+    start = max(0, end - width)
+    window = flat[start:end].strip()
+    if start > 0 or slice_start > 0:
+        window = "…" + window
+    if end < len(flat) or slice_end < len(raw):
+        window += "…"
+    return window or None

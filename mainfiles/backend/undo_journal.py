@@ -1217,8 +1217,21 @@ def _definition_send_effects(definition: Any) -> list:
 
 async def _restore_workflow(db: AsyncSession, user_id: str,
                             payload: dict[str, Any]) -> str:
-    from .automations import parse_schedule
     from .models import Workflow
+    from .workflows import WorkflowError, workflow_next_run
+
+    def _next_run_or_off(definition):
+        # RK-A: an unknown stored timezone never silently becomes
+        # UTC on restore — the workflow comes back off instead.
+        if not wf.enabled:
+            return None, ""
+        try:
+            return workflow_next_run(wf.trigger, definition), ""
+        except WorkflowError as exc:
+            wf.enabled = False
+            wf.effect_ack_hash = None
+            return None, (f" It is turned off: {exc} Fix the "
+                          "timezone, save, then switch it on.")
 
     snap = payload.get("workflow") or {}
     workflow_id = str(snap.get("id") or "")
@@ -1314,14 +1327,15 @@ async def _restore_workflow(db: AsyncSession, user_id: str,
                         "off: it can send things by itself, so "
                         "switch it on in Work > Workflows and "
                         "confirm the exact send steps first.")
-        wf.next_run = (parse_schedule(wf.trigger)
-                       if wf.enabled and wf.trigger != "manual"
-                       and not wf.trigger.startswith("event:")
-                       else None)
+        try:
+            _definition = json.loads(wf.definition_json or "{}")
+        except (ValueError, RecursionError):
+            _definition = {}
+        wf.next_run, _tz_note = _next_run_or_off(_definition)
         wf.updated_at = _now()
         await db.flush()
         state = "on" if wf.enabled else "off"
-        return f"Workflow '{wf.name}' is {state} again."
+        return f"Workflow '{wf.name}' is {state} again.{_tz_note}"
     expected = str(payload.get("after_fingerprint") or "")
     if expected and state_fingerprint(workflow_snapshot(wf)) != expected:
         raise _changed_since("Workflow", wf.name)
@@ -1366,12 +1380,12 @@ async def _restore_workflow(db: AsyncSession, user_id: str,
         wf.effect_ack_hash = None
     # FIX4-JARVIS: a manual/event trigger has no next run — keeping
     # the stale scheduled instant could fire it on the old schedule.
-    wf.next_run = (parse_schedule(wf.trigger)
-                   if wf.enabled and wf.trigger != "manual"
-                   and not wf.trigger.startswith("event:")
-                   else None)
+    wf.next_run, _tz_note = _next_run_or_off(_restored_def)
     wf.updated_at = _now()
     await db.flush()
+    if _tz_note:
+        return (f"Workflow '{wf.name}' is back to its previous "
+                f"steps.{_tz_note}")
     if _quarantined:
         return (f"Workflow '{wf.name}' is back to its previous "
                 "steps, turned off: it has send steps, so review "

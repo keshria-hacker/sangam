@@ -20,7 +20,7 @@ from ..database import chat_fts_ready, email_fts_ready, files_fts_ready
 from ..models import Chat, Message, UserPreference
 from ..media_store import safe_media_filename
 from ..response_events import ResponseEvent
-from ..search_depth import split_search  # noqa: F401 — re-exported search rule
+from ..search_depth import match_snippet, split_search  # noqa: F401 — re-exported search rule
 
 # ``__init__`` exposes them; api.py (the facade) mounts them.
 router = APIRouter()
@@ -227,74 +227,6 @@ def search_terms(term: str) -> list[str]:
     return split_search(term)
 
 
-def match_snippet(text_value: str | None, terms: list[str],
-                  width: int = 140) -> str | None:
-    """One-line window of *text_value* around the first matched term.
-
-    G2: search results that matched only in body text showed just a
-    title/filename, so the person could not tell why the result was
-    there. Returns None when no term occurs in the text (a
-    title/filename-only match needs no explanation). Whitespace is
-    collapsed; ellipses mark a window cut from a longer text.
-
-    RJ-F: locate the term in the raw text first and flatten only a
-    window around it. Flattening the whole text first cost ~200 ms
-    per megabyte (regex over the full extracted text of every result
-    on the page — a seeded knowledge search over 20 big documents
-    took ~3.9 s, almost all of it here). The window is wide enough
-    that the visible snippet is the same one the old shape produced;
-    a phrase term still matches across newlines (whitespace in the
-    term matches any whitespace run, as the flattened search did).
-    """
-    if not text_value or not terms:
-        return None
-    raw = str(text_value)
-    # casefold+find locates far cheaper than an IGNORECASE regex
-    # scan over a megabyte; a phrase term that only matches across
-    # a whitespace run falls back to the regex for that term. A
-    # casefold length change (ß -> ss) can shift the position by a
-    # character or two — the window below is ±2048, so the visible
-    # snippet is unaffected.
-    lowered_raw = raw.casefold()
-    best: tuple[int, int] | None = None
-    for term in terms:
-        if not term:
-            continue
-        at = lowered_raw.find(term.casefold())
-        span = len(term)
-        if at < 0 and any(ch.isspace() for ch in term):
-            pattern = re.escape(term).replace(r"\ ", r"\s+")
-            match = re.search(pattern, raw, re.IGNORECASE)
-            if match:
-                at, span = match.start(), match.end() - match.start()
-        if at >= 0 and (best is None or at < best[0]):
-            best = (at, span)
-    if best is None:
-        return None
-    at, span = best
-    slice_start = max(0, at - 2048)
-    slice_end = min(len(raw), at + span + 2048)
-    flat = re.sub(r"\s+", " ", raw[slice_start:slice_end]).strip()
-    lowered = flat.casefold()
-    found: tuple[int, int] | None = None
-    for term in terms:
-        pos = lowered.find(" ".join(term.split()).casefold())
-        if pos >= 0 and (found is None or pos < found[0]):
-            found = (pos, len(" ".join(term.split())))
-    if found is None:
-        return None
-    at, span = found
-    start = max(0, at - max(0, (width - span) // 2))
-    end = min(len(flat), start + width)
-    start = max(0, end - width)
-    window = flat[start:end].strip()
-    if start > 0 or slice_start > 0:
-        window = "…" + window
-    if end < len(flat) or slice_end < len(raw):
-        window += "…"
-    return window or None
-
-
 async def first_matching_messages(db: AsyncSession, chat_ids: list[str],
                                   terms: list[str]) -> dict[str, str]:
     """RJ-F: the first message containing a term, per chat — in SQL.
@@ -327,46 +259,109 @@ async def first_matching_messages(db: AsyncSession, chat_ids: list[str],
     return {chat_id: content for chat_id, content in rows}
 
 
+def text_matches_any(term: str, columns):
+    """Substring match over ``columns`` with non-ASCII case variants.
+
+    RK-A: project/notebook search used a single icontains form, so
+    searching "café" missed "CAFÉ" in a document/note and "CAFÉ"
+    missed the project "Café …" (SQLite LIKE folds ASCII case
+    only) — the chat/artifact/file surfaces already OR the case
+    forms via ``case_variants``. ASCII terms keep one predicate.
+    """
+    return or_(*(c.icontains(variant, autoescape=True)
+                 for variant in case_variants(term) for c in columns))
+
+
+# RK-A: above this extracted-text size, SQLite lower()+instr (which
+# copies and rescans the whole megabyte text in C at ~20 ms/MB on
+# the throttled VM) loses to fetching that one text and locating
+# the term in Python (~1.4 ms/MB casefold+find). Seeded 10 x
+# 1.1 MB documents, needle at the end: SQL window ~209 ms median,
+# sequential fetch+find ~30 ms. One text at a time bounds the haul
+# to a single document (extracted text caps at 2M chars), never a
+# whole page of them.
+_SNIPPET_SQL_WINDOW_MAX = 32_768
+
+
 async def file_match_snippets(db: AsyncSession, file_ids: list[str],
                               terms: list[str]) -> dict[str, str | None]:
-    """RJ-F: matched-window snippet per file, without hauling text.
+    """Matched-window snippet per file.
 
-    The enrichments fetched each result's whole extracted_text
-    (megabytes per big document, a page at a time) to show 140
-    characters. SQL substr cuts a window around the earliest term
-    position instead; only when that window yields no snippet and
+    RJ-F: SQL substr cuts a window around the earliest term
+    position instead of hauling every result's whole
+    extracted_text. RK-A: that window's lower()+instr over a
+    megabyte text was the document-search bottleneck (see
+    ``_SNIPPET_SQL_WINDOW_MAX``), so big texts come across one at
+    a time and Python locates the term; small texts keep the SQL
+    window. Only when a small text's window yields no snippet and
     the term shape could have hidden the match from SQLite's
     ASCII-only lower()/instr (non-ASCII case, phrase across a
-    newline) does the full text come across, for those ids only.
+    newline) does its full text come across.
     """
     from ..models import UploadedFile
 
     if not file_ids or not terms:
         return {}
-    body = func.coalesce(UploadedFile.extracted_text, "")
-    lowered = func.lower(body)
-    positions = []
-    for term in terms:
-        pos = func.instr(lowered, term.lower())
-        positions.append(case((pos > 0, pos), else_=2_147_483_647))
-    earliest = func.min(*positions) if len(positions) > 1 else positions[0]
-    window = func.substr(
-        body, func.max(1, earliest - 2048),
-        4096 + max(len(t) for t in terms))
-    rows = (await db.execute(
-        select(UploadedFile.id, window).where(
-            UploadedFile.id.in_(file_ids),
-            UploadedFile.extracted_text.is_not(None)))).all()
-    snippets = {fid: match_snippet(text_value, terms)
-                for fid, text_value in rows}
-    if any(not t.isascii() or " " in t for t in terms):
-        missing = [fid for fid in file_ids if not snippets.get(fid)]
-        if missing:
-            full = dict((await db.execute(
-                select(UploadedFile.id, UploadedFile.extracted_text)
-                .where(UploadedFile.id.in_(missing)))).all())
+    lengths = dict((await db.execute(
+        select(UploadedFile.id,
+               func.length(func.coalesce(
+                   UploadedFile.extracted_text, "")))
+        .where(UploadedFile.id.in_(file_ids),
+               UploadedFile.extracted_text.is_not(None)))).all())
+    snippets: dict[str, str | None] = {}
+    small = [fid for fid in file_ids
+             if lengths.get(fid, 0) <= _SNIPPET_SQL_WINDOW_MAX]
+    if small:
+        body = func.coalesce(UploadedFile.extracted_text, "")
+        lowered = func.lower(body)
+        positions = []
+        for term in terms:
+            pos = func.instr(lowered, term.lower())
+            positions.append(case((pos > 0, pos), else_=2_147_483_647))
+        earliest = func.min(*positions) if len(positions) > 1 \
+            else positions[0]
+        window = func.substr(
+            body, func.max(1, earliest - 2048),
+            4096 + max(len(t) for t in terms))
+        rows = (await db.execute(
+            select(UploadedFile.id, window).where(
+                UploadedFile.id.in_(small),
+                UploadedFile.extracted_text.is_not(None)))).all()
+        snippets.update({fid: match_snippet(text_value, terms)
+                         for fid, text_value in rows})
+        if any(not t.isascii() or " " in t for t in terms):
+            missing = [fid for fid in small if not snippets.get(fid)]
             for fid in missing:
-                snippets[fid] = match_snippet(full.get(fid), terms)
+                full = (await db.execute(
+                    select(UploadedFile.extracted_text)
+                    .where(UploadedFile.id == fid))).scalar_one_or_none()
+                snippets[fid] = match_snippet(full, terms)
+    # Big texts fetch in size-bounded groups (one round-trip per
+    # ~4M characters, peak haul bounded), not one query per file
+    # and never a whole page of megabyte texts at once.
+    group: list[str] = []
+    group_chars = 0
+
+    async def _flush_group() -> None:
+        if not group:
+            return
+        rows = (await db.execute(
+            select(UploadedFile.id, UploadedFile.extracted_text)
+            .where(UploadedFile.id.in_(group)))).all()
+        for fid, full in rows:
+            snippets[fid] = match_snippet(full, terms)
+        group.clear()
+
+    for fid in file_ids:
+        size = lengths.get(fid, 0)
+        if size <= _SNIPPET_SQL_WINDOW_MAX:
+            continue
+        if group and group_chars + size > 4_000_000:
+            await _flush_group()
+            group_chars = 0
+        group.append(fid)
+        group_chars += size
+    await _flush_group()
     return snippets
 
 
