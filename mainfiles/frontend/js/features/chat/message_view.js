@@ -56,7 +56,7 @@ function addCodeDocumentActions(response, chatId, messageId) {
     const controls = block.querySelector('.code-block-controls');
     if (!controls || !code?.textContent.trim() || controls.querySelector('.open-code-document-btn')) return;
     const content = code.textContent;
-    const language = /(?:^|\s)language-([a-z0-9_+.-]{1,32})(?=\s|$)/i.exec(code.className)?.[1] || '';
+    const language = /(?:^|\s)language-([a-z0-9_+#.-]{1,32})(?=\s|$)/i.exec(code.className)?.[1] || '';
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'copy-code-btn open-code-document-btn';
@@ -502,7 +502,8 @@ export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
   const whole = Number.isFinite(secs) ? Math.round(secs) : 0;
   // P51B8-A
   const usable = elapsedSec !== null && Number.isFinite(secs) && secs >= 0;
-  const took = !usable ? '' : secs < 10 ? `${secs.toFixed(1)}s`
+  const took = !usable ? '' : secs < 0.1 ? 'under a second'
+    : secs < 10 ? `${secs.toFixed(1)}s`
     : whole < 60 ? `${whole}s`
       : whole < 3600 ? `${Math.floor(whole / 60)}m ${whole % 60}s`
         : `${Math.floor(whole / 3600)}h ${Math.floor(whole % 3600 / 60)}m`;

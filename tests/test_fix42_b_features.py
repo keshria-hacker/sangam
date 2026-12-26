@@ -187,9 +187,10 @@ def test_analyze_numbers_instant_no_model():
                 "analyse 10, 20 and 30"):
         plan = parse_instant_command(ask)
         assert plan and plan["command"] == "analyze_numbers", ask
-    # Look-alikes still fall through to the model.
+    # Look-alikes still fall through to the model. (RM-A: a single
+    # stated number now earns plain instant guidance instead.)
     for ask in ("analyze my life story",
-                "analyze sales report essay", "analyze 100"):
+                "analyze sales report essay"):
         assert parse_instant_command(ask) is None, ask
     result = asyncio.run(run_instant_command(
         None, user_id="1", text="analyze sales 100 200 300"))

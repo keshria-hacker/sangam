@@ -2285,8 +2285,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   function handleFileSelection(fileList) {
     const accepted = [];
     let rejected = 0;
+    let rejectedName = '';
     let emptyFiles = 0;
     let blockedImages = 0;
+    let blockedName = '';
     let extraImages = 0;
     let extraFiles = 0;
     let extraAudio = 0;
@@ -2315,11 +2317,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       attachedKeys.add(dupKey);
       if (isAudio && audioCount >= MAX_CHAT_FILES) { extraAudio++; return; }
       if (isAudio) audioCount++;
-      if (isImage && !supportsComposerImages(model)) { blockedImages++; return; }
-      if (isImage && !acceptsChatImageExtension(ext, model)) { rejected++; return; }
+      if (isImage && !supportsComposerImages(model)) { blockedImages++; blockedName ||= name; return; }
+      if (isImage && !acceptsChatImageExtension(ext, model)) { rejected++; rejectedName ||= name; return; }
       if (isImage && mediaCount >= 10) { extraImages++; return; }
       if (!isImage && !isAudio && !FILE_ICON_MAP[ext]) {
-        rejected++;
+        rejected++; rejectedName ||= name;
         return;
       }
       if (isImage) mediaCount++;
@@ -2328,8 +2330,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       accepted.push({ file, name, ext, isImage, isAudio });
     });
 
-    if (rejected) showToast({ type: 'error', title: 'Unsupported file type', message: `${rejected} ${rejected === 1 ? 'file was' : 'files were'} skipped.` });
-    if (blockedImages) showToast({ type: 'info', title: 'Choose a model that accepts Chat images' });
+    if (rejected) showToast({ type: 'error', title: 'That file type cannot be read here', message: `${rejectedName}${rejected > 1 ? ` and ${rejected - 1} more` : ''} ${rejected === 1 ? 'was' : 'were'} skipped. Sangam can read PDF, Word (.docx), text, CSV, Excel, PowerPoint and code files.` });
+    if (blockedImages) showToast({ type: 'info', title: 'This model cannot look at pictures', message: `${blockedName} was not attached. Pick a model that can see images in the model box, then attach it again.` });
     if (extraImages) showToast({ type: 'info', title: 'Up to 10 media attachments per message' });
     if (extraFiles) showToast({ type: 'info', title: 'Up to 10 files per message' });
     if (extraAudio) showToast({ type: 'info', title: 'Up to 10 audio attachments per message' });
@@ -2505,7 +2507,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (!/^[a-f0-9]{12}$/.test(image?.id)) return false;
     const model = getWorkspaceModel();
     if (!supportsComposerImages(model)) {
-      showToast({ type: 'info', title: 'Choose a model that accepts Chat images' });
+      showToast({ type: 'info', title: 'This model cannot look at pictures', message: 'Pick a model that can see images in the model box, then try again.' });
       return false;
     }
     if (getChatHistoryLoad().status !== 'ready' || needsLatestHistory()) {
@@ -3745,7 +3747,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const uploadedImages = files.flatMap((file) => file.uploadedImage ? [file.uploadedImage] : []);
     const requireImageInput = uploadedImages.length > 0;
     if (requireImageInput && !supportsComposerImages()) {
-      showToast({ type: 'info', title: 'Choose a model that accepts Chat images' });
+      showToast({ type: 'info', title: 'This model cannot look at pictures', message: 'Pick a model that can see images in the model box, then try again.' });
       return;
     }
 
@@ -4486,7 +4488,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       return;
     }
     if (requireImageInput && !supportsComposerImages(model)) {
-      showToast({ type: 'info', title: 'Choose a model that accepts Chat images' });
+      showToast({ type: 'info', title: 'This model cannot look at pictures', message: 'Pick a model that can see images in the model box, then try again.' });
       return;
     }
     if (replyMedia && !supportsReplyMedia(model, replyMedia)) {
@@ -6829,6 +6831,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         if (card.dataset.needsFile === 'true' && getAttachedFiles().length === 0) {
           elements.messageInput.value = card.dataset.prompt || '';
           autoResizeTextarea();
+          showToast({ type: 'info', title: 'Attach the document first', message: 'Pick the file, then press Send — Sangam will summarize it.' });
           elements.fileInput?.click();
           elements.messageInput?.focus();
           return;
