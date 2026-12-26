@@ -26,7 +26,7 @@ decisions/approvals (plain, one-tap), never technical choices.
   name in owner docs). Owner pushed it himself 2026-12-26
   (`769446cbb`, 4,277 commits); Copilot `1c8d91587` (PR #25)
   reconciled locally best-of-both; local `development`
-  4,363 commits, synced tree-equal to the H-lane
+  4,364 commits at the seam, synced tree-equal to the H-lane
   merge seam (previous tip `cbc393d03`). Owner order
   2026-12-26 night: no file/push/merge, just fix. He is not
   merging PR #25; no push/merge without his fresh word.
