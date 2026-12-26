@@ -85,6 +85,21 @@
   390px (overflow 0). First-load unchanged (lazy
   modules only), within the 455,000 B gz budget.
 
+- Round J lane E settings design customisation + phone
+  gestures/nav + accessibility screen-reader labels
+  (2026-12-27, local lane branch `rj-e` only; no
+  merge/push/ZIP): "Larger touch areas" now means 44px
+  everywhere (it measured the default 40px on desktop,
+  tabs 32px); the phone drawer swipes away and a sideways
+  swipe on chat no longer becomes the browser's swipe-back
+  out of Sangam; the open drawer is modal for screen
+  readers (dialog + inert page behind, welcome inert
+  untouched); design sliders announce the shown words
+  (105 percent, 14 pixels) not raw stored numbers; the
+  phone theme button names the current theme; resizing
+  phone to desktop with the drawer open no longer drops
+  focus to the page body. Verified in real Chromium
+  desktop + 390px. First-load 454,740 / 455,000 B gz.
 - Round I lane A memory/personalisation + goals/habits
   (2026-12-27, local lane branch `ri-a` only; no
   merge/push/ZIP): memory chips/counts plain
