@@ -150,9 +150,12 @@ function renderDifferenceEvidence(chatId, message, signal, openEvidence) {
     const messageId = message.id;
     const openAttachment = (attachmentId, kind) => openEvidence(signal, tabs =>
       tabs.openChatAttachmentWorkspace({ chatId, messageId, attachmentId, kind }));
+    const fileNames = new Map((message.files || [])
+      .filter((file) => validId(file?.id) && file.filename)
+      .map((file) => [file.id, file.filename]));
     for (const [index, id] of (message.file_ids || []).entries()) {
       if (!validId(id)) continue;
-      evidence.append(evidenceDetails(`Attached file ${index + 1}`, async () => {
+      evidence.append(evidenceDetails(fileNames.get(id) || `Attached file ${index + 1}`, async () => {
         const path = `/chats/${chatId}/messages/${messageId}/attachments/${id}`;
         const file = await (await apiFetch(path, { signal })).json();
         return (body, title) => {

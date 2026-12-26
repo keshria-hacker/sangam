@@ -9,7 +9,7 @@ import { initElements as initModelsElements, loadProvidersAndModels, renderModel
 import { applyAppearance, initAppearance } from './features/settings/appearance.js';
 import { initElements as initAuthElements, initializeAuth, setStartApplicationCallback, initAuth } from './features/auth/auth.js';
 import { initTabs, openToolTab, showTool, showToolSub, registerTabRenderer, takeRememberedChatId, getChatWorkspaceActions, getActiveTabId, openChatWorkspace } from './features/tabs/tabs.js';
-import { trapFocus } from './shared/focus_trap.js';
+import { popOverlayHistory, pushOverlayHistory, trapFocus } from './shared/focus_trap.js';
 import { ensureLang, resolveInitialLang, setLang } from './shared/i18n.js';
 import { getSetting } from './shared/settings_store.js';
 // Shortcut matcher + offline banner load after boot, not in first
@@ -143,8 +143,10 @@ function openShortcutsModal() {
   refreshShortcutsModal();
   elements.shortcutsOverlay?.classList.remove('hidden');
   releaseShortcutsTrap = trapFocus(elements.shortcutsOverlay);
+  pushOverlayHistory(closeShortcutsModal); // RN-A: Back closes it
 }
 function closeShortcutsModal() {
+  popOverlayHistory(closeShortcutsModal);
   elements.shortcutsOverlay?.classList.add('hidden');
   releaseShortcutsTrap?.();
   releaseShortcutsTrap = null;

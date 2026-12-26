@@ -6,7 +6,7 @@
  * cancelled; rendering itself stays server-side for saved prompts
  * (the /use endpoint re-renders and refuses missing values).
  */
-import { trapFocus } from './focus_trap.js';
+import { popOverlayHistory, pushOverlayHistory, trapFocus } from './focus_trap.js';
 import { lockBodyScroll, unlockBodyScroll } from './utils.js';
 
 const TOKEN = /\\(\{\{[A-Za-z][A-Za-z0-9_-]{0,63}(?:=[^}]*)?\}\})|\{\{([A-Za-z][A-Za-z0-9_-]{0,63})(?:=([^}]*))?\}\}/g;
@@ -100,9 +100,11 @@ export function fillPromptVariables(title, body) {
 
     let settled = false;
     let releaseTrap = () => {};
+    const backClose = () => close(null);
     const close = (value) => {
       if (settled) return;
       settled = true;
+      popOverlayHistory(backClose);
       releaseTrap();
       overlay.remove();
       unlockBodyScroll();
@@ -150,6 +152,7 @@ export function fillPromptVariables(title, body) {
     }
     lockBodyScroll();
     document.body.appendChild(overlay);
+    pushOverlayHistory(backClose); // RN-A: Back cancels it
     releaseTrap = trapFocus(dialog);
     fields.values().next().value?.focus();
   });

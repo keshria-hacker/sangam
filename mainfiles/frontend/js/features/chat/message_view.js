@@ -1748,8 +1748,14 @@ export function wireChatAttachments(node, message, chatId) {
     files.className = 'chat-file-actions';
     files.setAttribute('role', 'group');
     files.setAttribute('aria-label', 'Attached files');
+    // RN-A: name each file; numbered label only when the name is
+    // unknown (deleted, or not this account's to open).
+    const names = new Map((message.files || [])
+      .filter((file) => validId(file?.id) && file.filename)
+      .map((file) => [file.id, file.filename]));
     fileIds.forEach((fileId, index) => files.append(action(fileId, 'file',
-      fileIds.length === 1 ? 'Open attached file' : `Open attached file ${index + 1}`)));
+      names.has(fileId) ? `Open ${names.get(fileId)}`
+        : fileIds.length === 1 ? 'Open attached file' : `Open attached file ${index + 1}`)));
     const before = body.querySelector(':scope > .msg-actions');
     body.insertBefore(files, before);
   }
@@ -1758,7 +1764,8 @@ export function wireChatAttachments(node, message, chatId) {
     if (!validId(media?.id) || (media.kind !== 'image' && media.kind !== 'audio')) continue;
     if (media.generated && media.kind === 'audio') wireInlineChatAudio(item, media, chatId, message.id);
     item.append(action(media.id, media.kind,
-      media.kind === 'image' ? 'Open image in tab' : 'Open audio in tab'));
+      media.filename ? `Open ${media.filename} in tab`
+        : media.kind === 'image' ? 'Open image in tab' : 'Open audio in tab'));
   }
 }
 

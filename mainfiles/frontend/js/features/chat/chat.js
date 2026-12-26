@@ -3879,6 +3879,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const userMsg = {
       role: 'user', content: prompt || (audioInput ? '(Sent with a WAV recording)' : '(Sent with attached files)'), created_at: new Date().toISOString(),
       file_ids: fileIds, media_ids: mediaIds, webSearch, allowTools, toolNames,
+      // RN-A: sent-file buttons name each file, as after reload.
+      files: files.filter((file) => file.id)
+        .map((file) => ({ id: file.id, filename: file.name, extension: file.ext || '' })),
       media: uploadedImages.map((image) => ({ ...image, vision_provider: originModel.provider })),
     };
     setMessages([...getMessages(), userMsg]);
