@@ -1,5 +1,6 @@
 import { apiFetch, apiGet, apiPost, apiPut } from '../../shared/http.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
+import { showToast } from '../../shared/toast.js';
 import { copyTextToClipboard, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { getSetting } from '../../shared/settings_store.js';
 import { getModels, getSelectedModel } from '../../core/state.js';
@@ -992,7 +993,16 @@ export async function renderProjectsWorkspace(body) {
       // expects included — a stale toggle refuses plainly.
       await apiPut(`/projects/${encodeURIComponent(id)}/${kind}/${encodeURIComponent(item)}`,
         { include, expected_include: !include });
-      if (projects.value === id) await showProject(id, true);
+      if (projects.value === id) {
+        await showProject(id, true);
+        // H3: Add/Remove landed silently; a Remove especially
+        // needs words (and the way back) where the person is.
+        const label = optionRequests[kind]?.label || kind;
+        status.textContent = include
+          ? `Added that ${label} to this project.`
+          : `Removed that ${label} from this project. `
+            + 'It still exists — add it again below if that was a mistake.';
+      }
     } catch (error) {
       if (projects.value === id) status.textContent = error.message;
     } finally {
@@ -1194,6 +1204,16 @@ export async function renderProjectsWorkspace(body) {
   editor.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (save.disabled || importing || pending || projects.disabled || reloadSettings.disabled) return;
+    if (!name.value.trim()) {
+      // H3: spaces passed the required check and the refusal
+      // named no field. Say it here and focus the name.
+      status.textContent = 'Give the project a name first.';
+      name.setAttribute('aria-invalid', 'true');
+      name.addEventListener('input',
+        () => name.removeAttribute('aria-invalid'), { once: true });
+      name.focus();
+      return;
+    }
     // SG-0732: an editor member sends only the fields they may change;
     // the server still enforces the restriction (403 otherwise).
     const payload = currentRole === 'editor'
@@ -1277,6 +1297,10 @@ export async function renderProjectsWorkspace(body) {
         ...(getSetting('newChatUsesSavedMemory') === false ? { disable_saved_memory: true } : {}),
       })).json();
       if (current !== request || !newChat.isConnected) return;
+      // H3: the sidebar still said "No conversations yet" after
+      // the first project chat was created and opened.
+      import('../sidebar/sidebar.js')
+        .then(({ loadChatList }) => loadChatList()).catch(() => {});
       const edited = chatTitle.value !== submittedTitle;
       if (!edited) newChat.reset();
       markMemberDrafts();
@@ -1381,9 +1405,13 @@ export async function renderProjectsWorkspace(body) {
       await apiPut(`/projects/${encodeURIComponent(id)}/archive`, { archived });
       selected = '';
       await showProject('');
-      projects.querySelector(`option[value="${CSS.escape(id)}"]`)?.remove();
+      // H3: same stale-list bug as delete — the archived/restored
+      // project stayed in the list above the form.
+      await loadProjects('').catch(() => {});
       projects.value = '';
-      status.textContent = archived ? 'Project archived.' : 'Project restored.';
+      status.textContent = archived
+        ? 'Project archived. Tick “Show archived projects” to bring it back.'
+        : 'Project restored.';
     } catch (error) {
       status.textContent = error.message;
     } finally {
@@ -1406,7 +1434,7 @@ export async function renderProjectsWorkspace(body) {
       <form hidden>
         <p><strong data-review-name></strong></p>
         <p data-review-summary></p>
-        <p>Project settings, plans and source links are removed. Conversations stay private to your account in Chat. Original files, saved documents, notes and webpages stay available.</p>
+        <p>Project settings, plans and source links are removed. Conversations stay private to your account in Chat. Original files, saved documents, notes and webpages stay available. You can undo straight after deleting — the project, its plan and its links come back. Sharing and published links are not restored.</p>
         <p data-unsaved-warning hidden>Unsaved project edits will be discarded.</p>
         <label>Type the project name
           <input class="provider-key-input" maxlength="80" required autocomplete="off">
@@ -1471,12 +1499,15 @@ export async function renderProjectsWorkspace(body) {
       const finishWrite = beginWrite();
       feedback.textContent = 'Deleting project…';
       let stale = false;
+      let undoId = '';
+      const deletedName = review.name;
       try {
-        await apiFetch(path, {
+        const result = await (await apiFetch(path, {
           method: 'DELETE',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ confirmation_name: field.value, review_revision: review.review_revision }),
-        });
+        })).json().catch(() => ({}));
+        undoId = result.undo_journal_id || '';
         deleted = true;
       } catch (error) {
         stale = error.status === 409;
@@ -1493,11 +1524,42 @@ export async function renderProjectsWorkspace(body) {
       import('../sidebar/sidebar.js').then(({ loadChatList }) => loadChatList()).catch(() => {});
       if (projects.isConnected && projects.value === id) {
         selected = projects.value = '';
-        projects.querySelector(`option[value="${CSS.escape(id)}"]`)?.remove();
         await showProject('');
+        // H3: the list above the form kept showing (and offering)
+        // the deleted project — only the select option was
+        // removed. Reload the list so it tells the truth.
+        await loadProjects('').catch(() => {});
         status.textContent = 'Project deleted. Its conversations are in Chat.';
       }
       if (dialog.open) dialog.close();
+      // H3: offer the Undo the journal supports, where the
+      // person already is. No journal entry (too large to keep)
+      // means no Undo button — never a broken one.
+      showToast({ type: 'success', title: 'Project deleted',
+        message: undoId
+          ? `“${deletedName}” is deleted. Undo brings it back with its plan and links.`
+          : `“${deletedName}” is deleted. It was too large to keep an undo copy.`,
+        ...(undoId ? { action: { label: 'Undo', run: async () => {
+          try {
+            const result = await (await apiFetch(
+              `/undo/${encodeURIComponent(undoId)}`,
+              { method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: '{}' })).json();
+            showToast({ type: 'success', title: 'Undone',
+              message: result.message || '' });
+            import('../sidebar/sidebar.js')
+              .then(({ loadChatList }) => loadChatList()).catch(() => {});
+            if (body.isConnected) {
+              selected = id;
+              await loadProjects(id).catch(() => {});
+              await showProject(id);
+            }
+          } catch (error) {
+            showToast({ type: 'error', title: 'Could not undo',
+              message: error?.message || '' });
+          }
+        } } } : {}) });
     });
     body.append(dialog);
     dialog.showModal();

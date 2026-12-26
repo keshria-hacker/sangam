@@ -1171,7 +1171,7 @@ async def review_project_deletion(project_id: ProjectPlanId, db: AsyncSession = 
     return JSONResponse(await _project_deletion_review(db, project), headers={"Cache-Control": "no-store"})
 
 
-@router.delete("/projects/{project_id}", status_code=204)
+@router.delete("/projects/{project_id}")
 async def delete_project(project_id: ProjectPlanId, payload: ProjectDeletionIn,
                          db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     await lock_owned_project(db, project_id, user.id)
@@ -1181,6 +1181,55 @@ async def delete_project(project_id: ProjectPlanId, payload: ProjectDeletionIn,
         raise HTTPException(409, "The project changed. Review the latest details before deleting it.")
     if payload.confirmation_name != project.name:
         raise HTTPException(422, "Enter the project name to confirm deletion.")
+    # H3: snapshot everything delete removes or detaches BEFORE
+    # touching it, so Undo restores the project whole (links,
+    # plan, chats/tasks rejoining) instead of an empty shell.
+    # Sharing members and published links are not journaled:
+    # Undo must not silently re-grant access or revive a link.
+    async def _link_rows(model, field):
+        rows = (await db.execute(
+            select(model).where(model.project_id == project.id)
+        )).scalars().all()
+        return [{field: getattr(link, field),
+                 "source_priority": link.source_priority,
+                 "source_trusted": bool(link.source_trusted)}
+                for link in rows]
+
+    plan_rows = (await db.execute(
+        select(ProjectPlanItem).where(
+            ProjectPlanItem.project_id == project.id)
+        .order_by(ProjectPlanItem.created_at, ProjectPlanItem.id)
+    )).scalars().all()
+    reply_rows = (await db.execute(
+        select(ProjectSavedReply).where(
+            ProjectSavedReply.project_id == project.id)
+    )).scalars().all()
+    links = {
+        "chats": list((await db.execute(
+            select(Chat.id).where(Chat.project_id == project.id)
+        )).scalars().all()),
+        "tasks": list((await db.execute(
+            select(Task.id).where(Task.project_id == project.id)
+        )).scalars().all()),
+        "files": await _link_rows(ProjectFile, "file_id"),
+        "documents": await _link_rows(ProjectDocument, "artifact_id"),
+        "notes": await _link_rows(ProjectNote, "note_id"),
+        "webpages": await _link_rows(ProjectWebpage, "source_id"),
+        "plan_items": [{
+            "id": item.id, "milestone_id": item.milestone_id,
+            "kind": item.kind, "title": item.title,
+            "state": item.state, "checkpoint": item.checkpoint,
+            "revision": item.revision,
+            "created_at": item.created_at.isoformat()
+            if item.created_at else None,
+            "completed_at": item.completed_at.isoformat()
+            if item.completed_at else None,
+        } for item in plan_rows],
+        "saved_replies": [{
+            "message_id": reply.message_id,
+            "artifact_id": reply.artifact_id,
+        } for reply in reply_rows],
+    }
     # A detached installation chat is visible to every account. Give retained
     # project chats an owner in the same transaction that removes their links.
     await db.execute(update(Chat).where(Chat.project_id == project.id).values(
@@ -1191,19 +1240,23 @@ async def delete_project(project_id: ProjectPlanId, payload: ProjectDeletionIn,
     # project link is context. No new stale pointer: project_id is
     # nulled, never left dangling.
     await db.execute(update(Task).where(Task.project_id == project.id).values(project_id=None))
-    # FIX24-E2E: project delete had no undo (only undo-create
-    # existed). Journal the row; chats/tasks stay detached.
     from ..undo_journal import journal_add, project_snapshot
-    await journal_add(
+    entry = await journal_add(
         db, user.id, action="delete_project",
         surface="work.projects",
         label=f"Deleted project '{project.name}'",
         inverse_kind="project_restore",
         payload={"mode": "recreate",
-                 "project": project_snapshot(project)},
+                 "project": project_snapshot(project, links)},
         actor="user")
     await db.delete(project)
     await db.commit()
+    # H3: 200 with the undo handle (was 204, so the screen could
+    # never offer the Undo the journal already supported).
+    out = {"ok": True, "deleted": project_id}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 @router.get("/projects/{project_id}/export")

@@ -79,6 +79,21 @@ export function initNotebooks(bodyEl) {
   for (const field of ['nbName', 'nbDesc']) {
     el(bodyEl, field).addEventListener('input', () => syncNoteDraftStatus(bodyEl));
   }
+  // H3: search notebooks by name/description (the list had no
+  // search at all). Filters the loaded list; no extra requests.
+  const search = el(bodyEl, 'nbSearch');
+  if (search) {
+    let timer = null;
+    search.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => renderNotebookList(bodyEl), 150);
+    });
+  }
+  // H3: the list loads once at page open; a notebook created
+  // elsewhere (chat, another tab, the API) stayed invisible until
+  // reload. Refresh whenever the Notebooks section is opened.
+  bodyEl.querySelector('[data-knsection="notebooks"]')
+    ?.addEventListener('click', () => loadNotebooks(bodyEl));
   loadNotebooks(bodyEl);
 }
 
@@ -155,60 +170,44 @@ async function saveNotebookDraft(bodyEl, id, kind, draft, path, payload, success
   }, currentControl);
 }
 
+// H3: one Undo toast shape for notebook/note/source deletes.
+// No journal id (too large to keep) means no Undo button and
+// plain words about it — never a broken Undo.
+function deletedToast(title, undoId, afterUndo) {
+  showToast({ type: 'success', title,
+    message: undoId ? 'Undo brings it back.'
+      : 'It was too large to keep an undo copy.',
+    ...(undoId ? { action: { label: 'Undo', run: async () => {
+      try {
+        const result = await (await apiFetch(
+          `/undo/${encodeURIComponent(undoId)}`,
+          { method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}' })).json();
+        showToast({ type: 'success', title: 'Undone',
+          message: result.message || '' });
+        if (afterUndo) await afterUndo();
+      } catch (err) {
+        showToast({ type: 'error', title: 'Could not undo',
+          message: errMessage(err) });
+      }
+    } } } : {}) });
+}
+
+const notebookCache = new WeakMap();
+
 async function loadNotebooks(bodyEl) {
   const box = el(bodyEl, 'nbList');
   if (!box?.isConnected) return;
   const isCurrent = beginRead(box);
-  box.innerHTML = '<p class="settings-hint" role="status">Loading notebooks…</p>';
+  if (!notebookCache.has(bodyEl)) {
+    box.innerHTML = '<p class="settings-hint" role="status">Loading notebooks…</p>';
+  }
   try {
     const data = await (await apiFetch('/notebooks')).json();
     if (!isCurrent()) return;
-    const items = data.notebooks || [];
-    if (!items.length) {
-      box.innerHTML = '<p class="settings-hint">No notebooks yet. Create one above to group sources, notes, and transforms.</p>';
-      return;
-    }
-    box.innerHTML = items.map((n) => `
-      <div class="nb-row">
-        <strong>${escapeHtml(n.name)}</strong>
-        <span class="settings-hint">${escapeHtml(n.description || '')}</span>
-        <button class="btn-secondary btn-sm" data-nb-open="${escapeHtml(n.id)}" data-nb-action aria-label="Open notebook ${escapeHtml(n.name)}">Open</button>
-        <button class="icon-btn" data-nb-del="${escapeHtml(n.id)}" data-nb-action title="Delete notebook ${escapeHtml(n.name)}" aria-label="Delete notebook ${escapeHtml(n.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
-      </div>`).join('');
-    syncRovingTabStops(box, '[data-nb-action]');
-    box.querySelectorAll('[data-nb-open]').forEach((btn) => {
-      btn.addEventListener('click', () => openNotebook(bodyEl, btn.dataset.nbOpen));
-    });
-    box.querySelectorAll('[data-nb-del]').forEach((btn) => {
-      const id = btn.dataset.nbDel;
-      const key = `delete:${id}`;
-      btn.disabled = noteDraftStates.get(bodyEl).pending.has(key);
-      btn.addEventListener('click', async () => {
-        const approvedDelete = await showConfirmDialog({
-          title: 'Delete this notebook?',
-          message: 'This notebook and its sources, notes, and transforms will be permanently removed.',
-          confirmLabel: 'Delete',
-        });
-        if (!approvedDelete) return;
-        return withNotebookWrite(bodyEl, key, async () => {
-          try {
-            await apiFetch(`/notebooks/${encodeURIComponent(id)}`, { method: 'DELETE' });
-            noteDraftStates.get(bodyEl).drafts.delete(id);
-            syncNoteDraftStatus(bodyEl);
-            showToast({ type: 'success', message: 'Notebook deleted' });
-            if (!box.isConnected) return;
-            const detail = el(bodyEl, 'nbDetail');
-            if (detail?.dataset.notebookId === id) {
-              delete detail.dataset.notebookId;
-              detail.replaceChildren();
-            }
-            await loadNotebooks(bodyEl);
-          } catch (err) {
-            showToast({ type: 'error', message: `Delete failed: ${errMessage(err)}` });
-          }
-        }, () => box.querySelector(`[data-nb-del="${CSS.escape(id)}"]`));
-      });
-    });
+    notebookCache.set(bodyEl, data.notebooks || []);
+    renderNotebookList(bodyEl);
   } catch {
     if (isCurrent()) {
       box.innerHTML = `<p class="settings-hint" role="alert">Notebooks could not be loaded just now.
@@ -216,6 +215,75 @@ async function loadNotebooks(bodyEl) {
       box.querySelector('[data-nb-retry]')?.addEventListener('click', () => loadNotebooks(bodyEl));
     }
   }
+}
+
+function renderNotebookList(bodyEl) {
+  const box = el(bodyEl, 'nbList');
+  if (!box?.isConnected) return;
+  const items = notebookCache.get(bodyEl) || [];
+  const needle = (el(bodyEl, 'nbSearch')?.value || '').trim().toLowerCase();
+  const shown = needle
+    ? items.filter((n) => `${n.name} ${n.description || ''}`
+        .toLowerCase().includes(needle))
+    : items;
+  if (!items.length) {
+    box.innerHTML = '<p class="settings-hint">No notebooks yet. Create one above to group sources, notes, and transforms.</p>';
+    return;
+  }
+  if (!shown.length) {
+    box.innerHTML = '<p class="settings-hint">No notebooks match that search.</p>';
+    return;
+  }
+  box.innerHTML = shown.map((n) => `
+    <div class="nb-row">
+      <strong>${escapeHtml(n.name)}</strong>
+      <span class="settings-hint">${escapeHtml(n.description || '')}</span>
+      <button class="btn-secondary btn-sm" data-nb-open="${escapeHtml(n.id)}" data-nb-action aria-label="Open notebook ${escapeHtml(n.name)}">Open</button>
+      <button class="icon-btn" data-nb-del="${escapeHtml(n.id)}" data-nb-action title="Delete notebook ${escapeHtml(n.name)}" aria-label="Delete notebook ${escapeHtml(n.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+    </div>`).join('');
+  syncRovingTabStops(box, '[data-nb-action]');
+  box.querySelectorAll('[data-nb-open]').forEach((btn) => {
+    btn.addEventListener('click', () => openNotebook(bodyEl, btn.dataset.nbOpen));
+  });
+  box.querySelectorAll('[data-nb-del]').forEach((btn) => {
+    const id = btn.dataset.nbDel;
+    const key = `delete:${id}`;
+    btn.disabled = noteDraftStates.get(bodyEl).pending.has(key);
+    btn.addEventListener('click', async () => {
+      const approvedDelete = await showConfirmDialog({
+        title: 'Delete this notebook?',
+        message: 'This notebook and its sources, notes, and transforms will be removed. You can undo straight after deleting.',
+        confirmLabel: 'Delete',
+      });
+      if (!approvedDelete) return;
+      return withNotebookWrite(bodyEl, key, async () => {
+        try {
+          const deleted = await (await apiFetch(
+            `/notebooks/${encodeURIComponent(id)}`,
+            { method: 'DELETE' })).json().catch(() => ({}));
+          noteDraftStates.get(bodyEl).drafts.delete(id);
+          syncNoteDraftStatus(bodyEl);
+          if (!box.isConnected) return;
+          const detail = el(bodyEl, 'nbDetail');
+          if (detail?.dataset.notebookId === id) {
+            delete detail.dataset.notebookId;
+            detail.replaceChildren();
+          }
+          await loadNotebooks(bodyEl);
+          // H3: focus landed on <body> after delete.
+          (box.querySelector('[data-nb-open]')
+            || el(bodyEl, 'nbName'))?.focus();
+          deletedToast('Notebook deleted', deleted.undo_journal_id,
+            async () => {
+              await loadNotebooks(bodyEl);
+              if (box.isConnected) openNotebook(bodyEl, id);
+            });
+        } catch (err) {
+          showToast({ type: 'error', message: `Delete failed: ${errMessage(err)}` });
+        }
+      }, () => box.querySelector(`[data-nb-del="${CSS.escape(id)}"]`));
+    });
+  });
 }
 
 async function createNotebook(bodyEl) {
@@ -258,11 +326,36 @@ async function createNotebook(bodyEl) {
 async function openNotebook(bodyEl, nbId) {
   const detail = el(bodyEl, 'nbDetail');
   if (!detail?.isConnected) return;
+  // H3: unsaved rename/description edits are not silently
+  // replaced by opening another notebook.
+  const currentPanel = detail.firstElementChild;
+  if (currentPanel && detail.dataset.notebookId
+      && detail.dataset.notebookId !== nbId
+      && currentPanel.dataset.nbEditDirty === 'true') {
+    const approved = await showConfirmDialog({
+      title: 'Discard your unsaved notebook changes?',
+      message: 'The name or description you typed has not been saved.',
+      confirmLabel: 'Discard my changes',
+    });
+    if (!approved) return;
+  }
   detail.dataset.notebookId = nbId;
   const path = `/notebooks/${encodeURIComponent(nbId)}`;
+  const cached = (notebookCache.get(bodyEl) || [])
+    .find((n) => n.id === nbId);
   detail.innerHTML = `
     <div class="nb-detail">
-      <h4>Notebook</h4>
+      <h4 data-nb-heading>${escapeHtml(cached?.name || 'Notebook')}</h4>
+      <form data-nb-edit class="kn-mem-controls">
+        <input type="text" id="nbEditName" class="provider-key-input" maxlength="200"
+          placeholder="Notebook name" aria-label="Notebook name"
+          value="${escapeHtml(cached?.name || '')}">
+        <input type="text" id="nbEditDesc" class="provider-key-input flex-1" maxlength="2000"
+          placeholder="Description (optional)" aria-label="Notebook description"
+          value="${escapeHtml(cached?.description || '')}">
+        <button type="submit" class="btn-secondary" id="nbEditSaveBtn">Save notebook</button>
+      </form>
+      <p class="settings-hint" data-nb-edit-status role="status"></p>
       <section>
         <h5>Sources</h5>
         <p class="settings-hint">Context mode controls what retrieval sees: excluded sources are skipped, summary uses a short summary, full uses the whole source.</p>
@@ -274,10 +367,10 @@ async function openNotebook(bodyEl, nbId) {
             <option value="chat">Chat</option>
           </select>
           <input type="text" id="nbSourceRef" class="provider-key-input flex-1" placeholder="URL, file id, note id, or chat id" aria-label="Source reference">
-          <select id="nbSourceMode" class="provider-key-input" aria-label="Context mode">
-            <option value="full">Full</option>
-            <option value="summary">Summary</option>
-            <option value="excluded">Excluded</option>
+          <select id="nbSourceMode" class="provider-key-input" aria-label="How much of the source Sangam uses">
+            <option value="full">Use everything</option>
+            <option value="summary">Use a summary</option>
+            <option value="excluded">Leave out</option>
           </select>
           <button class="btn-secondary" id="nbAddSourceBtn">Add source</button>
         </div>
@@ -295,7 +388,10 @@ async function openNotebook(bodyEl, nbId) {
       <section>
         <h5>Notes</h5>
         <div class="kn-mem-controls">
-          <input type="text" id="nbNoteTitle" class="provider-key-input" placeholder="Note title" aria-label="Note title">
+          <input type="search" id="nbNoteSearch" class="provider-key-input flex-1" placeholder="Search notes in this notebook…" aria-label="Search notes in this notebook" maxlength="200">
+        </div>
+        <div class="kn-mem-controls">
+          <input type="text" id="nbNoteTitle" class="provider-key-input" placeholder="Note title" aria-label="Note title" maxlength="200">
           <input type="text" id="nbNoteContent" class="provider-key-input flex-1" placeholder="Note content — use [[Other title]] to link" aria-label="Note content">
           <button class="btn-secondary" id="nbNoteBtn">Add note</button>
         </div>
@@ -338,6 +434,81 @@ async function openNotebook(bodyEl, nbId) {
       input.addEventListener('input', () => rememberDraft(bodyEl, nbId, kind, panel));
     });
   }
+  // H3: rename / edit description in place (the PUT existed;
+  // the screen never offered it and the heading was a generic
+  // "Notebook"). CAS on updated_at so a concurrent save refuses
+  // plainly instead of overwriting.
+  const editForm = panel.querySelector('[data-nb-edit]');
+  const editName = el(panel, 'nbEditName');
+  const editDesc = el(panel, 'nbEditDesc');
+  const editStatus = panel.querySelector('[data-nb-edit-status]');
+  let editBaseline = JSON.stringify([editName.value, editDesc.value]);
+  let editUpdatedAt = cached?.updated_at || null;
+  const syncEditDirty = () => {
+    panel.dataset.nbEditDirty = String(
+      JSON.stringify([editName.value, editDesc.value]) !== editBaseline);
+  };
+  editName.addEventListener('input', syncEditDirty);
+  editDesc.addEventListener('input', syncEditDirty);
+  // Refresh the heading/fields from the server (the cache can be
+  // stale after an edit elsewhere); never over typed edits.
+  apiFetch(path).then((r) => r.json()).then((nb) => {
+    if (!panel.isConnected || panel.dataset.nbEditDirty === 'true') return;
+    editName.value = nb.name || '';
+    editDesc.value = nb.description || '';
+    editUpdatedAt = nb.updated_at || editUpdatedAt;
+    editBaseline = JSON.stringify([editName.value, editDesc.value]);
+    panel.querySelector('[data-nb-heading]').textContent = nb.name || 'Notebook';
+    syncEditDirty();
+  }).catch(() => {
+    if (panel.isConnected) {
+      editStatus.textContent = 'Could not load this notebook’s name just now. The sections below still work.';
+    }
+  });
+  editForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const name = editName.value.trim();
+    if (!name) {
+      editStatus.textContent = 'Give the notebook a name first.';
+      markInvalid(editName);
+      return;
+    }
+    const button = el(panel, 'nbEditSaveBtn');
+    button.disabled = true;
+    try {
+      const nb = await (await apiFetch(path, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, description: editDesc.value.trim(),
+          ...(editUpdatedAt
+            ? { expected_updated_at: editUpdatedAt } : {}) }),
+      })).json();
+      editUpdatedAt = nb.updated_at || editUpdatedAt;
+      editName.value = nb.name;
+      editDesc.value = nb.description || '';
+      editBaseline = JSON.stringify([editName.value, editDesc.value]);
+      syncEditDirty();
+      panel.querySelector('[data-nb-heading]').textContent = nb.name;
+      editStatus.textContent = 'Notebook saved.';
+      await loadNotebooks(bodyEl);
+    } catch (err) {
+      editStatus.textContent = `Could not save: ${errMessage(err)}`;
+    } finally {
+      if (button.isConnected) button.disabled = false;
+    }
+  });
+  const noteSearch = el(panel, 'nbNoteSearch');
+  if (noteSearch) {
+    let timer = null;
+    noteSearch.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (panel.isConnected) {
+          loadNotes(bodyEl, panel, nbId, path, noteSearch.value.trim());
+        }
+      }, 250);
+    });
+  }
   panel.querySelector('#nbAddSourceBtn').addEventListener('click', () => addSource(bodyEl, panel, nbId, path));
   panel.querySelector('#nbRetrieveBtn').addEventListener('click', () => retrieveNotebook(panel, path));
   panel.querySelector('#nbRetrieveQ').addEventListener('keydown', (e) => {
@@ -346,8 +517,8 @@ async function openNotebook(bodyEl, nbId) {
   panel.querySelector('#nbNoteBtn').addEventListener('click', () => addNote(bodyEl, panel, nbId, path));
   panel.querySelector('#nbFromChatBtn').addEventListener('click', () => noteFromChat(bodyEl, panel, nbId, path));
   panel.querySelector('#nbTransformBtn').addEventListener('click', () => runTransform(bodyEl, panel, nbId, path));
-  panel.querySelector('#nbSeedLibraryBtn').addEventListener('click', () => seedTransformLibrary(panel, path));
-  await Promise.all([loadSources(bodyEl, panel, nbId, path), loadNotes(panel, path), loadTransforms(panel, path), loadTransformLibrary(panel, path)]);
+  panel.querySelector('#nbSeedLibraryBtn').addEventListener('click', () => seedTransformLibrary(bodyEl, panel, nbId, path));
+  await Promise.all([loadSources(bodyEl, panel, nbId, path), loadNotes(bodyEl, panel, nbId, path), loadTransforms(panel, path), loadTransformLibrary(bodyEl, panel, nbId, path)]);
 }
 
 async function loadSources(bodyEl, panel, id, path) {
@@ -362,10 +533,37 @@ async function loadSources(bodyEl, panel, id, path) {
       <div class="nb-row">
         <span class="kn-chip">${escapeHtml(s.kind)}</span>
         <span class="kn-mem-content">${escapeHtml(s.ref)}</span>
-        <select class="provider-key-input" data-nb-mode="${escapeHtml(s.id)}" aria-label="Context mode">
-          ${['full', 'summary', 'excluded'].map((m) => `<option value="${m}" ${s.context_mode === m ? 'selected' : ''}>${m}</option>`).join('')}
+        <select class="provider-key-input" data-nb-mode="${escapeHtml(s.id)}" aria-label="How much of ${escapeHtml(s.ref)} Sangam uses">
+          ${[['full', 'Use everything'], ['summary', 'Use a summary'], ['excluded', 'Leave out']].map(([m, label]) => `<option value="${m}" ${s.context_mode === m ? 'selected' : ''}>${label}</option>`).join('')}
         </select>
-      </div>`).join('') : '<p class="settings-hint">No sources yet.</p>';
+        <button class="btn-secondary btn-sm" data-nb-source-del="${escapeHtml(s.id)}" data-nb-source-ref="${escapeHtml(s.ref)}" aria-label="Remove source ${escapeHtml(s.ref)}">Remove</button>
+      </div>`).join('') : '<p class="settings-hint">No sources yet. Add a web link, note, file or chat above.</p>';
+    box.querySelectorAll('[data-nb-source-del]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const sourceId = btn.dataset.nbSourceDel;
+        const approved = await showConfirmDialog({
+          title: 'Remove this source?',
+          message: `“${btn.dataset.nbSourceRef}” will leave this notebook. The original stays where it was, and you can undo straight after removing.`,
+          confirmLabel: 'Remove',
+        });
+        if (!approved) return;
+        btn.disabled = true;
+        try {
+          const deleted = await (await apiFetch(
+            `${path}/sources/${encodeURIComponent(sourceId)}`,
+            { method: 'DELETE' })).json().catch(() => ({}));
+          await loadSources(bodyEl, panel, id, path);
+          (box.querySelector('[data-nb-source-del]')
+            || el(panel, 'nbSourceRef'))?.focus();
+          deletedToast('Source removed', deleted.undo_journal_id,
+            () => loadSources(bodyEl, panel, id, path));
+        } catch (err) {
+          showToast({ type: 'error',
+            message: `Remove failed: ${errMessage(err)}` });
+          if (btn.isConnected) btn.disabled = false;
+        }
+      });
+    });
     box.querySelectorAll('[data-nb-mode]').forEach((sel) => {
       const sourceId = sel.dataset.nbMode;
       const key = `mode:${id}:${sourceId}`;
@@ -432,12 +630,13 @@ async function retrieveNotebook(panel, path) {
   }
 }
 
-async function loadNotes(panel, path) {
+async function loadNotes(bodyEl, panel, id, path, query = '') {
   const box = el(panel, 'nbNotes');
   if (!box?.isConnected) return;
   const isCurrent = beginRead(box);
   try {
-    const data = await (await apiFetch(`${path}/notes`)).json();
+    const data = await (await apiFetch(
+      `${path}/notes${query ? `?q=${encodeURIComponent(query)}` : ''}`)).json();
     if (!isCurrent()) return;
     const items = data.notes || [];
     box.innerHTML = items.length ? items.map((n) => `
@@ -445,15 +644,50 @@ async function loadNotes(panel, path) {
         <strong>${escapeHtml(n.title)}</strong>
         <span class="kn-mem-content">${escapeHtml((n.content || '').slice(0, 120))}</span>
         <button class="btn-secondary btn-sm" data-nb-note-view="${escapeHtml(n.id)}" aria-label="View note ${escapeHtml(n.title)}">View</button>
-      </div>`).join('') : '<p class="settings-hint">No notes yet.</p>';
+        <button class="btn-secondary btn-sm" data-nb-note-del="${escapeHtml(n.id)}" data-nb-note-title="${escapeHtml(n.title)}" aria-label="Delete note ${escapeHtml(n.title)}">Delete</button>
+      </div>`).join('')
+      : `<p class="settings-hint">${query
+        ? 'No notes match that search.'
+        : 'No notes yet. Add one above.'}</p>`;
     box.querySelectorAll('[data-nb-note-view]').forEach((btn) => {
-      btn.addEventListener('click', () => viewNote(panel, path, btn.dataset.nbNoteView));
+      btn.addEventListener('click', () => viewNote(bodyEl, panel, id, path, btn.dataset.nbNoteView));
+    });
+    box.querySelectorAll('[data-nb-note-del]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const noteId = btn.dataset.nbNoteDel;
+        const approved = await showConfirmDialog({
+          title: `Delete note “${btn.dataset.nbNoteTitle}”?`,
+          message: 'The note will be removed from this notebook. You can undo straight after deleting.',
+          confirmLabel: 'Delete',
+        });
+        if (!approved) return;
+        btn.disabled = true;
+        try {
+          const deleted = await (await apiFetch(
+            `${path}/notes/${encodeURIComponent(noteId)}`,
+            { method: 'DELETE' })).json().catch(() => ({}));
+          const detailBox = el(panel, 'nbNoteDetail');
+          if (detailBox?.dataset.noteId === noteId) {
+            delete detailBox.dataset.noteId;
+            detailBox.replaceChildren();
+          }
+          await loadNotes(bodyEl, panel, id, path, query);
+          (box.querySelector('[data-nb-note-view]')
+            || el(panel, 'nbNoteSearch'))?.focus();
+          deletedToast('Note deleted', deleted.undo_journal_id,
+            () => loadNotes(bodyEl, panel, id, path, query));
+        } catch (err) {
+          showToast({ type: 'error',
+            message: `Delete failed: ${errMessage(err)}` });
+          if (btn.isConnected) btn.disabled = false;
+        }
+      });
     });
   } catch {
     if (isCurrent()) {
       box.innerHTML = `<p class="settings-hint" role="alert">Notes could not be loaded just now.
         <button type="button" class="btn-secondary btn-sm" data-nb-notes-retry>Try again</button></p>`;
-      box.querySelector('[data-nb-notes-retry]')?.addEventListener('click', () => loadNotes(panel, path));
+      box.querySelector('[data-nb-notes-retry]')?.addEventListener('click', () => loadNotes(bodyEl, panel, id, path, query));
     }
   }
 }
@@ -465,7 +699,7 @@ function addNote(bodyEl, panel, id, path) {
   const scope = `nb-note:${id}:${title}:${content}`;
   return saveNotebookDraft(bodyEl, id, 'note', draft, `${path}/notes`,
     { title, content, idempotency_key: intentKey(scope) },
-    'Note added', (visible) => loadNotes(visible, path), scope);
+    'Note added', (visible) => loadNotes(bodyEl, visible, id, path), scope);
 }
 
 function noteFromChat(bodyEl, panel, id, path) {
@@ -475,10 +709,10 @@ function noteFromChat(bodyEl, panel, id, path) {
   const scope = `nb-from-chat:${id}:${chatId}:${messageId}`;
   return saveNotebookDraft(bodyEl, id, 'chat', draft, `${path}/notes/from-chat`,
     { chat_id: chatId, message_id: messageId || null, idempotency_key: intentKey(scope) },
-    'Chat message saved as note', (visible) => loadNotes(visible, path), scope);
+    'Chat message saved as note', (visible) => loadNotes(bodyEl, visible, id, path), scope);
 }
 
-async function viewNote(panel, path, noteId) {
+async function viewNote(bodyEl, panel, id, path, noteId) {
   const box = el(panel, 'nbNoteDetail');
   if (!box?.isConnected) return;
   const isCurrent = beginRead(box);
@@ -489,10 +723,22 @@ async function viewNote(panel, path, noteId) {
     const backs = await (await apiFetch(`${path}/notes/${encodeURIComponent(noteId)}/backlinks`)).json();
     if (!isCurrent()) return;
     const links = backs.backlinks || [];
+    box.dataset.noteId = noteId;
     box.innerHTML = `
       <div class="nb-note-detail">
-        <h5>${escapeHtml(note.title)}</h5>
+        <h5 tabindex="-1" data-nb-note-heading>${escapeHtml(note.title)}</h5>
         <p>${escapeHtml(note.content || '')}</p>
+        <div id="nbEditNoteBox">
+          <strong>Edit note</strong>
+          <div class="kn-mem-controls">
+            <textarea id="nbEditNoteContent" class="provider-key-input flex-1" rows="4"
+              aria-label="Note content"></textarea>
+          </div>
+          <div class="kn-mem-controls">
+            <button class="btn-secondary btn-sm" id="nbEditNoteSaveBtn">Save note</button>
+            <span class="settings-hint" id="nbEditNoteStatus" role="status"></span>
+          </div>
+        </div>
         <div id="nbBacklinks">
           <strong>Backlinks (${links.length})</strong>
           ${links.length ? `<ul>${links.map((b) => `<li>${escapeHtml(b.title)}</li>`).join('')}</ul>` : '<p class="settings-hint">No notes link here yet.</p>'}
@@ -519,13 +765,39 @@ async function viewNote(panel, path, noteId) {
         <div id="nbRenameBox">
           <strong>Rename note</strong>
           <div class="kn-mem-controls">
-            <input type="text" id="nbRenameTitle" class="provider-key-input flex-1" placeholder="New title" aria-label="New note title">
+            <input type="text" id="nbRenameTitle" class="provider-key-input flex-1" placeholder="New title" aria-label="New note title" maxlength="200">
             <button class="btn-secondary btn-sm" id="nbRenamePreviewBtn">Preview rename</button>
             <button class="btn-secondary btn-sm" id="nbRenameApplyBtn">Apply rename</button>
           </div>
           <div id="nbRenamePreview" class="settings-hint"></div>
         </div>
       </div>`;
+    // H3: edit the note's words in place (only rename/rewrite
+    // existed). CAS on the title/content read here, so a note
+    // changed elsewhere refuses plainly instead of overwriting.
+    const editContent = el(box, 'nbEditNoteContent');
+    editContent.value = note.content || '';
+    el(box, 'nbEditNoteSaveBtn').addEventListener('click', async (event) => {
+      const button = event.currentTarget;
+      const status = el(box, 'nbEditNoteStatus');
+      button.disabled = true;
+      try {
+        await (await apiFetch(`${path}/notes/${encodeURIComponent(noteId)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ content: editContent.value,
+            expected_title: note.title,
+            expected_content: note.content || '' }),
+        })).json();
+        showToast({ type: 'success', message: 'Note saved' });
+        await viewNote(bodyEl, panel, id, path, noteId);
+        await loadNotes(bodyEl, panel, id, path);
+      } catch (err) {
+        status.textContent = `Could not save: ${errMessage(err)}`;
+        if (button.isConnected) button.disabled = false;
+      }
+    });
+    box.querySelector('[data-nb-note-heading]')?.focus();
     const previewBox = el(box, 'nbRenamePreview');
     el(box, 'nbRenamePreviewBtn').addEventListener('click', async () => {
       const newTitle = el(box, 'nbRenameTitle').value.trim();
@@ -597,8 +869,8 @@ async function viewNote(panel, path, noteId) {
             })).json();
             clearIntentKey(applyScope);
             showToast({ type: 'success', message: 'Rewrite applied' });
-            await viewNote(panel, path, noteId);
-            await loadNotes(panel, path);
+            await viewNote(bodyEl, panel, id, path, noteId);
+            await loadNotes(bodyEl, panel, id, path);
           } catch (err) {
             showToast({ type: 'error', message: `Apply failed: ${errMessage(err)}` });
           }
@@ -617,8 +889,8 @@ async function viewNote(panel, path, noteId) {
           body: JSON.stringify({ title: newTitle }),
         })).json();
         showToast({ type: 'success', message: `Renamed — links rewritten in ${plural(data.links_rewritten_in, 'note')}.` });
-        await viewNote(panel, path, noteId);
-        await loadNotes(panel, path);
+        await viewNote(bodyEl, panel, id, path, noteId);
+        await loadNotes(bodyEl, panel, id, path);
       } catch (err) {
         showToast({ type: 'error', message: `Rename failed: ${errMessage(err)}` });
       }
@@ -660,13 +932,13 @@ function runTransform(bodyEl, panel, id, path) {
     { name, prompt, idempotency_key: intentKey(scope) },
     'Transform saved as a note', (visible) => {
       loadTransforms(visible, path);
-      loadNotes(visible, path);
+      loadNotes(bodyEl, visible, id, path);
     }, scope);
 }
 
 // P3-28 (#31 open-notebook, ADAPT): built-in transform library —
 // seed the four named transforms, then run any of them in one click.
-async function loadTransformLibrary(panel, path) {
+async function loadTransformLibrary(bodyEl, panel, id, path) {
   const box = el(panel, 'nbTransformLibrary');
   if (!box?.isConnected) return;
   const isCurrent = beginRead(box);
@@ -702,7 +974,7 @@ async function loadTransformLibrary(panel, path) {
           clearIntentKey(scope);
           showToast({ type: 'success', message: `"${btn.dataset.nbLibraryName}" saved as a note` });
           await loadTransforms(panel, path);
-          await loadNotes(panel, path);
+          await loadNotes(bodyEl, panel, id, path);
         } catch (err) {
           showToast({ type: 'error', message: `Transform failed: ${errMessage(err)}` });
         } finally {
@@ -715,7 +987,7 @@ async function loadTransformLibrary(panel, path) {
   }
 }
 
-async function seedTransformLibrary(panel, path) {
+async function seedTransformLibrary(bodyEl, panel, id, path) {
   try {
     const scope = `nb-seed:${path}`;
     const data = await (await apiFetch(`${path}/transform-library/seed`, {
@@ -726,7 +998,7 @@ async function seedTransformLibrary(panel, path) {
     clearIntentKey(scope);
     const created = (data.created || []).length;
     showToast({ type: 'success', message: data.deduplicated || !created ? 'Built-in transforms already seeded' : `Seeded ${plural(created, 'built-in transform')}` });
-    await loadTransformLibrary(panel, path);
+    await loadTransformLibrary(bodyEl, panel, id, path);
   } catch (err) {
     showToast({ type: 'error', message: `Seed failed: ${errMessage(err)}` });
   }
