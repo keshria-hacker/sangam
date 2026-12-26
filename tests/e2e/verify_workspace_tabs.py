@@ -3403,7 +3403,8 @@ def verify_research_workspace(page, url):
                                ('Source notes', '[src-1] A finding'), ('Cited report', 'A cited finding [src-1].')]:
             page.get_by_text(group, exact=True).click()
             expect(page.get_by_text(content, exact=True)).to_be_visible()
-        expect(page.get_by_role('link', name='Primary source')).to_have_attribute('href', 'https://example.com/reference')
+        expect(page.get_by_role('link', name='[src-1] Primary source', exact=True)).to_have_attribute('href', 'https://example.com/reference')
+        expect(page.get_by_role('link', name='Source src-1: Primary source (opens in new tab)', exact=True)).to_have_attribute('href', 'https://example.com/reference')
         expect(page.locator('[data-results] b')).to_have_count(0)
         print('PASS: Research workspace reopens saved jobs with log, source links, notes and cited report')
         question = page.get_by_role('textbox', name='Research question')
@@ -3730,14 +3731,14 @@ def verify_workflow_drafts(page, url):
         run_input.fill('{"name":"Newer input"}')
         second_row.get_by_role('button', name='Activity').click()
         second_history = page.get_by_role('region', name='Workflow runs · Second workflow')
-        expect(second_history).to_contain_text('second-result: succeeded')
+        expect(second_history).to_contain_text('second-result: finished')
         pending_runs[0].fulfill(json={'status': 'succeeded'})
         pending_history[0].fulfill(json={'runs': [{'id': 'stale', 'status': 'failed'}]})
-        expect(row_status).to_have_text('Run succeeded.')
+        expect(row_status).to_have_text('Run finished.')
         expect(run_input).to_have_value('{"name":"Newer input"}')
         expect(list_root).to_have_attribute('data-workspace-draft', 'true')
         expect(list_root).not_to_have_attribute('data-workspace-pending-action', '')
-        expect(second_history).to_contain_text('second-result: succeeded')
+        expect(second_history).to_contain_text('second-result: finished')
         expect(run_btn).to_be_enabled()
         print('PASS: Workflow runs keep newer input, prevent duplicate requests and preserve the selected history')
         first_row.get_by_role('button', name='Activity').click()
@@ -3753,10 +3754,10 @@ def verify_workflow_drafts(page, url):
         with page.expect_request('**/workflows/wf-one/runs/wfr-one/replay'):
             replay.click()
         second_row.get_by_role('button', name='Activity').click()
-        expect(second_history).to_contain_text('second-result: succeeded')
+        expect(second_history).to_contain_text('second-result: finished')
         pending_replays[1].fulfill(json={'status': 'succeeded'})
         expect(row_status).to_have_text('Replay succeeded.')
-        expect(second_history).to_contain_text('second-result: succeeded')
+        expect(second_history).to_contain_text('second-result: finished')
         expect(list_root).not_to_have_attribute('data-workspace-pending-action', '')
         print('PASS: Workflow replay reports failure, accepts retry and leaves later navigation intact')
     finally:
@@ -3830,7 +3831,7 @@ def verify_workflow_task_controls(page, url):
         first_row.get_by_role('button', name='Activity').click()
         history = page.get_by_role('region', name='Workflow runs · First workflow')
         expect(history).to_contain_text('1 completed · 0 failed · 0 skipped · 1 pending')
-        expect(history).to_contain_text('Blocked on gate: Approve?')
+        expect(history).to_contain_text('Waiting at step “gate”: Approve?')
         expect(history.get_by_role('button', name='Pause')).to_be_visible()
         expect(history.get_by_role('button', name='Cancel')).to_be_visible()
         expect(history.get_by_role('button', name='Resume').first).to_be_visible()
@@ -11363,6 +11364,10 @@ def verify_restoration(page, url):
     page.evaluate("() => { void tabs.closeTab('tool-knowledge'); }")
     print('PASS: Close other tabs confirms once, keeps pins and preserves the requested tab')
     assert page.evaluate('mounts') == ['work', 'create']
+    # closeTab is async (lazy document-drafts check, RK-E): wait for
+    # the saved session to settle instead of racing the promise.
+    page.wait_for_function(
+        "(key) => JSON.parse(localStorage.getItem(key)).tabs.join() === 'create'", arg=key)
     assert page.evaluate('(key) => JSON.parse(localStorage.getItem(key)).tabs', key) == ['create']
     boot('bob')
     expect(page.locator('#mainTab')).to_have_attribute('aria-selected', 'true')
@@ -15414,9 +15419,9 @@ def verify_agents_tasks_view(page, url):
         expect(task_list).to_contain_text('Write the test')
         print('PASS: the Tasks status filter narrows the list')
         task_list.locator('select[aria-label="Status for Write the test"]').select_option('in_progress')
-        expect(page.locator('#toastContainer')).to_contain_text('Task in progress')
+        expect(page.locator('#toastContainer')).to_contain_text('Task: In progress')
         assert ('patch', {'status': 'in_progress'}) in calls, calls
-        expect(task_list).to_contain_text('in_progress')
+        expect(task_list).to_contain_text('In progress')
         print('PASS: advancing a task status PATCHes the task and re-renders it')
         root.locator('[data-task-title]').fill('New project task')
         root.locator('[data-task-project]').select_option('proj-1')
@@ -15450,7 +15455,7 @@ def verify_agents_tasks_view(page, url):
         expect(goal_list).to_contain_text('Polish the Agents page')
         expect(page.locator('#toastContainer')).to_contain_text('Goal added')
         expect(root.locator('[data-goal-filter]')).to_contain_text('Polish the Agents page')
-        expect(task_list).to_contain_text('No tasks match this filter.')
+        expect(task_list).to_contain_text('No tasks in this goal yet.')
         print('PASS: creating a goal POSTs to /goals, lists it, and selects it')
     finally:
         page.unroute('**/api/**', route_tasks)

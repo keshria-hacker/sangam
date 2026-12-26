@@ -80,5 +80,5 @@ def test_first_load_budget_unchanged():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 454_587, source_gz  # RK-B re-pin (budget 455,000, headroom 413 B)
+    assert source_gz == 453_382, source_gz  # RK seam re-pin: merged lanes A-E (budget 455,000, headroom 1,618 B)
     # (FIX46-F pin 454,874 went stale in later merges; budget 455k)

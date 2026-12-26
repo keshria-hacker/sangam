@@ -1689,10 +1689,17 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             attachment_preview.get_by_role('button', name='Close preview').click()
             expect(attachment_preview).to_have_count(0)
             page.unroute(file_route)
-            with page.expect_request('**/js/features/setup/setup.js'):
-                for route in pending_models:
-                    route.continue_()
+            # setup.js loads early at boot now (RJ-B parallel setup),
+            # so do not expect its request here — release the held
+            # model catalogue and assert setup settles: the mock
+            # model is ready, so no panel and setup marked done.
+            for route in pending_models:
+                route.continue_()
             page.unroute('**/api/models')
+            page.wait_for_function(
+                "() => localStorage.getItem('sangam:setup-done') === '1'",
+                timeout=30000)
+            expect(page.locator('#firstRunSetup')).to_have_count(0)
             expect(page.locator('#fileChips')).to_contain_text('early.txt')
             page.get_by_role('button', name='Remove early.txt').click()
             # D-SB-12: the rail is gone — Library opens from the palette;
@@ -2554,7 +2561,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             # accent swatches + segmented buttons, no duplicate rows.
             page.get_by_role('button', name='Blue accent preset').click()
             page.get_by_role('button', name='Text Font: Serif').click()
-            font_size = page.get_by_role('slider', name='Text size in pixels')
+            font_size = page.get_by_role('slider', name='Text size', exact=True)
             font_size.fill('18')
             font_size.press('Tab')
             page.get_by_role('button', name='Text Code colours: Light').click()

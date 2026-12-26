@@ -1,5 +1,25 @@
 # Sangam changelog
 
+- Round K merge seam (2026-12-27, local only; no
+  push/merge-to-main/ZIP): lanes A-E (each one commit
+  off `b7da9b426`) merged serially `--no-ff` into
+  `development-one`; CHANGELOG kept every lane entry,
+  first-load pins in 10 files re-measured on the merged
+  tree at 453,382 / 455,000 B gz (1,618 B headroom,
+  budget unchanged). Lane E (no separate entry above):
+  44px composer targets down to 341px with an
+  accessibility wrap, design-token literals, and lazy
+  document-drafts first-load reclaim. Seam proof: RK
+  tests 46 passed isolated; affected pin/design/
+  channels seam 84 passed isolated; browser release
+  exact CI command EXIT 0, 561 PASS, no SKIP (stale
+  e2e expectations updated for labelled citations,
+  plain run/task words, early setup load, slider
+  name and the async tab close — no check weakened);
+  PoC changed-files PASS, no new validated HIGH;
+  secret scan 0 in 2,935 files; frontend 199 modules
+  parse+link and node --check clean. Windows/phone/
+  owner retest remain the real proof.
 - Round K lane A residuals backend (2026-12-27, local lane
   branch `roundk-a` only; no merge/push/ZIP): project list/
   search and notebook note search now find non-ASCII case
