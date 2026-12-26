@@ -2090,8 +2090,9 @@ body[data-pref-code-lines-wrap="true"] .code-block pre code{width:auto;}
   .msg-action-btn{min-height:44px;}
 }
 .messages > .msg:not(:last-child) .regenerate-btn,
-.messages > .msg:not(:last-child) .continue-reply-btn,
-.messages[data-generating] :is(.regenerate-btn, .continue-reply-btn){display:none;}
+.messages > .msg:not(:last-child) .continue-reply-btn{display:none;}
+/* No actions while generating. */
+.messages[data-generating] :is(.msg-actions,.copy-code-btn){display:none;}
 .msg-action-btn{
   display:flex; align-items:center; gap:var(--space-3); padding:var(--space-3) var(--space-5); background:transparent; border:none;
   border-radius:var(--radius-sm); color:var(--text-tertiary); font-size:var(--text-meta);

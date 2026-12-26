@@ -1203,12 +1203,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
    */
   function setSendButtonState(generating) {
     const { sendBtn, stopBtn } = elements;
-    // P51B98-C: generation hides Continue/Regenerate (CSS), so a
-    // keyboard activation dropped focus to <body> for the whole
-    // reply. Hand it to the box first, like Retry (FIX35-A).
+    // Action bars hide while generating; focus goes to the box.
     const active = document.activeElement;
     if (generating && active && elements.messages?.contains(active)
-        && active.matches('.continue-reply-btn, .regenerate-btn')
+        && (active.closest('.msg-actions')
+          || active.matches('.continue-reply-btn,.copy-code-btn'))
         && (window.matchMedia('(pointer: fine)').matches
           || active.matches(':focus-visible'))) {
       elements.messageInput?.focus({ preventScroll: true });

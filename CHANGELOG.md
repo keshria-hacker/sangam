@@ -1,5 +1,26 @@
 # Sangam changelog
 
+- Defect lane B, chat behaviour (2026-12-26, local lane
+  `defect-b-chat` from `5f7e3dcf9`; no push/merge/ZIP):
+  (6) no message/code action bar while a reply is still
+  generating — one `data-generating` CSS rule covers main,
+  Temporary (which built a full empty message node, hence
+  copy/Speak under Thinking and "Nothing to read aloud"),
+  agent, council and Continue; focus in a hiding bar moves
+  to the composer. (9) Continue completes the same reply:
+  a preamble ("Here is the full code:") + reopened fence +
+  restarted file (past the old 2,000-char repeated-tail
+  window) now drops to the missing remainder inside the
+  one code block, a cut after a closing fence merges the
+  reopened block into it, and close+reopen mid-continuation
+  merges — backend and the lazy JS join mirror case for
+  case. Saved Continue also keeps the same message id,
+  labels, feedback, earlier versions and prefix
+  evidence/artifacts/media instead of minting a new id and
+  clearing them. First-load 454,869/455,000 B gz (trimmed,
+  budget unchanged; exact pins re-pinned); secret scan
+  0/2,888. Owner laptop retest still the real proof.
+
 - CI verify fix (2026-12-26, local only; no push, no
   merge): owner photo CI #121 on `769446cbb` — security
   passed, verify failed after 1h41m, browser failed.

@@ -43,7 +43,7 @@ def _first_load_gz():
 
 def test_first_load_reclaimed_within_budget():
     # Was 454,841 (159 B headroom); reclaim must be real, not a repin.
-    assert _first_load_gz() == 454_883  # CI-fix exact; budget 455,000
+    assert _first_load_gz() == 454_869  # CI-fix exact; budget 455,000
 
 
 def test_moved_surface_rules_live_in_deferred_sheet():
