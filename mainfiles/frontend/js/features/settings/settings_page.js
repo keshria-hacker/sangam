@@ -1183,10 +1183,7 @@ export function renderSettingsPage(bodyEl) {
         const q = qwords.map((w) => w.replace(/s$/, ''));
         return q.length && words.some((_, i) => q.every((w, j) => words[i + j] === w));
       };
-      // G5: the named-section exemption must not duplicate a control
-      // that already carries the section's exact name — 'background'
-      // and 'about' each listed Background artwork / About Sangam
-      // twice, two results for the one place.
+      // G5: no duplicate for a control named as its section.
       const sections = CUSTOM_SECTIONS.filter((section) =>
         (!controlSections.has(section.id) || (namedSection(section)
           && !controls.some(({ section: s, control }) =>

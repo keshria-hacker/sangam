@@ -188,8 +188,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') flushSettingsSave();
 });
 window.addEventListener('pagehide', flushSettingsSave);
-// G5: retries exhaust in seconds offline; reconnecting must retry
-// by itself, not wait for a hunt for the retry button.
+// G5: retry the save on reconnect.
 window.addEventListener('online', retrySettingsSave);
 
 function scheduleSave(delay = 800) {

@@ -95,9 +95,7 @@ export async function speak(text, node = null) {
   const speedSetting = getSetting('voiceSpeed');
   const speed = typeof speedSetting === 'number' && speedSetting > 0
     ? Math.min(2, Math.max(0.5, speedSetting)) : null;
-  // G1: no server speech engine (voice status said so) — go
-  // straight to the browser voice instead of a doomed 503
-  // round-trip on every Speak tap. Unknown status still tries.
+  // G1: no server TTS — browser voice, no doomed 503.
   if (window.__sangamServerTts === false) {
     browserSpeak(text, token, node);
     return;

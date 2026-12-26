@@ -1648,9 +1648,7 @@ export function switchTab(tabId) {
     detail: { tabId, destination: getActiveViewTool() || 'chat' },
   }));
   saveWorkspaceSession();
-  // G5 phone/browser Back: a tab switch is a history entry, so Back
-  // returns to the previous tab instead of leaving Sangam entirely
-  // (measured: Settings -> Back exited the app). Forward replays it.
+  // G5: Back returns to the previous tab, not out of Sangam.
   if (changed && !historyNav) history.pushState({ sangamTab: tabId }, '');
 }
 
@@ -1730,8 +1728,7 @@ function initPanelDivider() {
 }
 
 export function initTabs() {
-  // G5: seed the root entry so Back from the first tool tab lands
-  // here; Back at the root still leaves, as a browser should.
+  // G5: seed root history entry.
   history.replaceState({ sangamTab: activeTabId }, '');
   addEventListener('popstate', (event) => {
     const id = event.state?.sangamTab;

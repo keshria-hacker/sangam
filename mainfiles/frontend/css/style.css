@@ -944,8 +944,7 @@ body[data-pref-sidebar-border="clear"] .app-shell .sidebar{border-right-color:va
 .sidebar-search i{color:var(--text-tertiary); font-size:var(--text-sm);}
 .sidebar-search input{background:transparent; border:none; outline:none; flex:1; min-width:0; min-height:24px; font-size:var(--text-body); color:var(--text-primary);}
 .sidebar-search input::placeholder{color:var(--text-tertiary);}
-/* G2: the custom clear button is the one clear control — the
-   browser's native search × sat beside it (two × in one field). */
+/* G2: one clear control, not two. */
 .sidebar-search input::-webkit-search-cancel-button{display:none;}
 /* D-SB-5: Filters docked in the search field — one small funnel button,
    not a pill row. Tokens only; the count badge uses the accent fill /

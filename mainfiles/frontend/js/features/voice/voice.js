@@ -71,7 +71,6 @@ export async function initVoice() {
   const serverIn = !!(voiceStatus && voiceStatus.stt_engine);
   const serverOut = !!(voiceStatus && voiceStatus.tts_engine);
   window.__sangamVoice = browserOut || serverOut;
-  // G1: name the TTS lane so Speak skips a doomed 503.
   window.__sangamServerTts = serverOut;
   // P51-B: controller prefers local/server STT (offline), else
   // browser voice typing on explicit mic tap.

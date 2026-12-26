@@ -497,7 +497,6 @@ function queueContentSearch(value) {
         actions: (chats) => (Array.isArray(chats) ? chats : [])
           .filter((chat) => chat && chat.id).slice(0, 8).map((chat) => ({
           id: `chat:${chat.id}`, label: chat.title || 'Untitled chat',
-          // G2: body-text matches explain themselves with the snippet.
           hint: chat.match_snippet || 'Conversation',
           run: () => import('../sidebar/sidebar.js').then(({ openChat }) => openChat(chat.id)),
         })),

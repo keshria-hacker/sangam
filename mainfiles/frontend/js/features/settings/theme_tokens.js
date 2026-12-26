@@ -208,9 +208,7 @@ export function renderThemeTokensSection(container) {
         <span class="settings-hint" data-accent-state></span>
       </div>
       <p class="settings-hint" data-accent-derived></p>
-      <!-- G5: the warning must sit beside the control that caused
-           it; the only copy was ~5,500px below on a phone, while
-           the chip here said "readable". -->
+      <!-- G5: warning beside Accent too. -->
       <p class="settings-hint studio-warning" data-contrast-warnings role="status" hidden></p>
     </div>
     <div data-design-groups></div>
@@ -315,8 +313,7 @@ export function renderThemeTokensSection(container) {
       focusRing: effectiveValue('--focus-ring'),
     });
     const failing = pairs.filter((p) => !p.passes);
-    // G5: two warning homes (beside Accent, and by the fine-tune
-    // editor below) — both always say the same thing.
+    // G5: both warning homes stay in sync.
     const warningEls = wrap.querySelectorAll('[data-contrast-warnings]');
     if (!failing.length) {
       for (const el of warningEls) { el.hidden = true; el.textContent = ''; }

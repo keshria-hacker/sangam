@@ -1,5 +1,42 @@
 # Sangam changelog
 
+- G lanes G1–G6 merged (2026-12-26, local only; no push,
+  no merge to main, no ZIP): G1 `lane/g1-chat-voice`
+  `86573adf0`, G2 `lane/g2-search-library` `8a9fbfbab`,
+  G3 `lane/g3-life-email` `21395a413`, G4
+  `lane/g4-auto-create` `4e5990abd`, G5
+  `lane/g5-settings-phone` `cd2e09e44` and G6
+  `lane/g6-speed-splash` `ef1b4cc2e`, each one commit off
+  `dde940aec`, merged serially `--no-ff` into the working
+  branch (entries below). Seam: CHANGELOG conflicts kept
+  every lane entry; merged first-load measured 455,130
+  B gz, over the unchanged 455,000 budget, so lane
+  comments in first-load files were trimmed back (no
+  behaviour change) and exact pins re-pinned to measured
+  454,837 / 455,000 B gz (163 B headroom, budget
+  unchanged). Two pre-existing stale pins fixed:
+  settings schema count 182/105 -> 183/106
+  (`test_p51b85_settings`) and the `.tab` padding pin
+  space-5 -> space-4 with an anchored slice
+  (`test_bb_tabs_verification`). Browser e2e caught G4
+  media announcements/Retry/Refresh dropping the job id
+  and the `Error:` prefix — restored with the plain
+  kind labels kept; e2e expectations updated for
+  intentional G1/G2/G5 wording (quota out-of-credits,
+  match snippets, shared empty state, Escape-clears,
+  undoable Delete confirm, two contrast-warning homes).
+  Proof: lane + modified + pin tests isolated 237
+  passed; affected seam (undo, splash, knowledge/search,
+  automation safety, tabs) 83 passed; browser release
+  exact CI command EXIT 0, 561 PASS, no SKIP (local
+  Python 3.12; CI 3.11); PoC gate whole-tree PASS,
+  2,642 files, no new validated HIGH (223 known
+  baseline, baseline not grown); secret-shaped 0 in
+  2,913 scanned files; first-load 454,837 / 455,000
+  B gz. `development` synced tree-equal (previous tip
+  `443178082`). Windows GUI/installer/Search/taskbar/mic
+  and owner laptop/phone retest remain the real proof —
+  not claimed, not gate-passed, not perfect.
 - Lane G1 chat provider errors plain + voice/mic
   (2026-12-26, local lane branch only; no merge/push/ZIP):
   "no credits" now classifies as quota/billing under any

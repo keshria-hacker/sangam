@@ -1170,8 +1170,7 @@ function buildChatItem(chat, isPinned) {
 
   var iconClass = isPinned ? 'fa-solid fa-thumbtack' : 'fa-regular fa-message';
   // Phase 5: show the rolling summary as a subtitle when available.
-  // G2: a search match in message text shows the matched snippet
-  // instead — the bare title never said why the chat was listed.
+  // G2: show why a body-text match is listed.
   var sub = chat.match_snippet || chat.summary;
   var summaryHtml = sub
     ? '<span class="chat-item-summary">' + escapeHtml(sub.slice(0, 80)) + (sub.length > 80 ? '…' : '') + '</span>'

@@ -65,9 +65,9 @@ def test_tab_strip_stays_slim_with_destination_tabs_open():
     # destination tab opened — the 28px comfort-floor close button plus
     # space-3 vertical tab padding made destination tabs 41px tall.
     css = (ROOT / "mainfiles" / "frontend" / "css" / "style.css").read_text(encoding="utf-8")
-    tab_rule = css[css.index(".tab{"):css.index(".tab span{")]
-    # Refine B: inline padding space-6 -> space-5, label breathes.
-    assert "padding:var(--space-1) var(--space-5)" in tab_rule
+    tab_rule = css[css.index("\n.tab{\n"):css.index(".tab span{")]
+    # PPT lane: inline padding space-5 -> space-4 (many tabs shrink).
+    assert "padding:var(--space-1) var(--space-4)" in tab_rule
     assert "min-height:32px" in tab_rule
     # Close button is 24px now (28px pin was stale at HEAD;
     # refine B verified), hit overlay kept via ::after inset.

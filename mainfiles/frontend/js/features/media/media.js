@@ -353,7 +353,7 @@ const TERMINAL_JOB_STATUSES = new Set(['succeeded', 'failed', 'cancelled']);
 // initial load. The text always names the job id and status so a
 // repeated announcement is not suppressed as identical.
 function announceJobOutcome(statusEl, jobId, kind, jobStatus, error) {
-  const label = kind ? `${kindLabel(kind)} job` : 'Media job';
+  const label = kind ? `${kindLabel(kind)} job ${jobId}` : `Media job ${jobId}`;
   let text;
   let type;
   let title;
@@ -502,12 +502,12 @@ async function loadJobs(bodyEl) {
         resultHtml += `<br><a href="${escapeHtml(r.url)}" download>Download result</a>`;
       }
       if (j.status === 'succeeded' && r.images) resultHtml = r.images.map((im) => `<img src="${escapeHtml(im.url || '')}" alt="Generated image" class="media-result-img">`).join('');
-      if (j.status === 'failed' && j.error) resultHtml = `<br>${escapeHtml(j.error.slice(0, 600))}`;
+      if (j.status === 'failed' && j.error) resultHtml = `<br>Error: ${escapeHtml(j.error.slice(0, 600))}`;
       if (j.status === 'cancelled') resultHtml = `<br>Cancelled — completed work was kept.`;
       return `<article class="sg-card" data-job-id="${escapeHtml(j.id)}"><div class="sg-card-head"><strong>${escapeHtml(kindLabel(j.kind))}</strong><span class="kn-chip">${escapeHtml(j.status)}</span></div><div class="sg-card-body">${resultHtml}</div><div class="sg-card-foot"><span class="settings-hint">Code: <code>${escapeHtml(j.id)}</code></span>
         ${['failed', 'cancelled'].includes(j.status)
-          ? `<button class="btn-secondary btn-sm mj-retry-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Retry ${escapeHtml(kindLabel(j.kind))} job">Retry</button>` : ''}
-        <button class="btn-secondary btn-sm mj-refresh-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Refresh ${escapeHtml(kindLabel(j.kind))} job">Refresh</button></div></article>`;
+          ? `<button class="btn-secondary btn-sm mj-retry-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Retry ${escapeHtml(kindLabel(j.kind))} job ${escapeHtml(j.id)}">Retry</button>` : ''}
+        <button class="btn-secondary btn-sm mj-refresh-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Refresh ${escapeHtml(kindLabel(j.kind))} job ${escapeHtml(j.id)}">Refresh</button></div></article>`;
     }).join('');
     box.querySelectorAll('.mj-refresh-btn').forEach((btn) => {
       btn.addEventListener('click', () => loadJobs(bodyEl));

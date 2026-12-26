@@ -5237,7 +5237,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         streamError = { category: apiCategory, message: err.message,
           retryable: err.status !== 401, status: err.status };
       } else if (responseController && err instanceof TypeError) {
-        // G1: raw browser error text — plain words instead.
         streamError = { category: 'stream_error', code: 'incomplete_response', message: 'The reply stopped before it finished. Your message is kept — try again.', retryable: true };
       } else {
         streamError = { category: 'unknown', message: err.message, retryable: false };
