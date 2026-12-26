@@ -17,6 +17,20 @@
   crash the memory list sort and empty it silently.
   Verified in real Chromium desktop + 390px, IST.
   First-load unchanged 453,357 / 455,000 B gz.
+- Round I lane B approvals/compare/council honesty
+  (2026-12-27, local lane branch `ri-b` only; no
+  merge/push/ZIP): approval strip no longer offers
+  Always for delete/publish/spend/send tools (it
+  failed on click), tray Always works instead of
+  404ing, inbox cards name the note/page/query,
+  Agents > Approvals stops saying "Nothing needs
+  you" under waiting strip approvals and shows
+  plain tray/always words; council says about 9
+  calls to one model over 3 rounds (slower/costlier
+  than one reply) and Compare says each picked
+  model is a separately charged reply. Verified in
+  real Chromium desktop + 390px. First-load
+  453,467 / 455,000 B gz.
 
 - H lanes H1–H5 merged (2026-12-27, local only; owner
   order: no file, no push, no merge, just fix

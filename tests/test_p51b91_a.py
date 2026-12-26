@@ -43,7 +43,7 @@ def _first_load_gz():
 
 def test_first_load_reclaimed_within_budget():
     # Was 454,841 (159 B headroom); reclaim must be real, not a repin.
-    assert source_gz == 453_357, source_gz  # H-lane merge re-pin (budget 455,000, headroom 1,643 B)
+    assert source_gz == 453_467, source_gz  # RI-B re-pin (budget 455,000, headroom 1,533 B)
 
 
 def test_moved_surface_rules_live_in_deferred_sheet():
