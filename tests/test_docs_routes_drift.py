@@ -482,8 +482,8 @@ def test_docs_table_matches_live_routes():
     # pin 1358 -> 1359, row added too.
     # Defect 13: +1 route (POST /api/auth/delete-account) — pin
     # 1359 -> 1360, row added too.
-    assert len(live) == 1367, f"expected 1367 live routes, found {len(live)}"  # RS seam: 1366 +1 distribution/overview, row added
-    assert len(table) == 1367, f"expected 1367 §13.2 rows, found {len(table)}"
+    assert len(live) == 1368, f"expected 1368 live routes, found {len(live)}"  # RY-B: +1 distribution/publish-sources, row added
+    assert len(table) == 1368, f"expected 1368 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

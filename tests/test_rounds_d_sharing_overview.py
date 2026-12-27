@@ -131,7 +131,8 @@ def test_overview_carries_whole_section_owner_scoped(tmp_path, monkeypatch):
     assert resp.status_code == 200, resp.text
     data = resp.json()
     assert set(data) == {"pages", "widgets", "datasets", "artifacts",
-                         "notes", "tokens", "agents"}
+                         "notes", "publish_totals", "tokens", "agents"}
+    assert data["publish_totals"] == {"artifacts": 1, "notes": 1}
     assert data["pages"] == [] and data["widgets"] == []
     assert data["datasets"] == []
     # Dropdown rows: id + title/name only, own rows only.

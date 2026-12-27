@@ -1026,6 +1026,13 @@ async def delete_artifact(artifact_id: str, db: AsyncSession = Depends(get_db),
         select(ArtifactVersion)
         .where(ArtifactVersion.artifact_id == art.id)
         .order_by(ArtifactVersion.version))).scalars().all()
+    # Round Y-B: saved mini-app data cascades with the artifact;
+    # snapshot it or Undo silently drops it (versions only before).
+    kv_rows = (await db.execute(
+        select(ArtifactKVEntry)
+        .where(ArtifactKVEntry.artifact_id == art.id,
+               ArtifactKVEntry.user_id == user.id)
+        .order_by(ArtifactKVEntry.key))).scalars().all()
     from ..undo_journal import journal_add
     entry = await journal_add(
         db, user.id, action="delete_artifact",
@@ -1038,7 +1045,10 @@ async def delete_artifact(artifact_id: str, db: AsyncSession = Depends(get_db),
                               "language": art.language},
                  "versions": [
                      {"id": v.id, "version": v.version,
-                      "content": v.content} for v in versions]},
+                      "content": v.content} for v in versions],
+                 "kv": [{"id": r.id, "key": r.key,
+                         "value_json": r.value_json,
+                         "value_bytes": r.value_bytes} for r in kv_rows]},
         actor="user")
     await db.delete(art)
     await db.commit()
