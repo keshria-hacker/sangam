@@ -27,10 +27,12 @@ modified from its CDN bytes — every hash is pinned in
 `scripts/vendor_frontend_libs.py --check` / `tests/test_stab8_vendor_libs.py`.
 Ideas and interaction patterns adapted from public work were reimplemented
 natively; the complete per-path map is `docs/planning/ADAPTED_CODE_REGISTER.md`
-(copied code paths: the vendored files below; adapted ideas: rows A1–A136,
+(copied code paths: the vendored files below; adapted ideas: rows A1–A137,
 reimplemented natively, with source, licence and notice location — see §5
 and the register; A131–A136 are the fix round 46 reference toolkits from
-the 6 UI-reference posts given 2026-12-19). The full 122 given
+the 6 UI-reference posts given 2026-12-19; A137 is the verified-engineering
+working method from given #123, adapted into Muse's builder skill, not
+the product). The full 123 given
 links/projects are listed in `docs/planning/ALL_GIVEN_LINKS.md`.
 
 | Library | Version | Vendored as | License |
@@ -554,4 +556,6 @@ within third-party archives.
 
 | FIX46-K reference toolkit — signoff-ui, Ulika, Alloy CSS, tweakcn (record-only: dithercn, Velork, HyprMac, Superset/Paradev, MiroMiro) | Mechanism-only patterns (plain diff-review summary + token tints, plain approval copy, theme selected-state ring) reimplemented in Sangam tokens in lazy `surfaces.css` + lazy JS; verified live 2026-12-19, record in `docs/planning/fix46/FIX46-K.md`. No code copied, no names/branding in UI. | MIT / Apache-2.0 / proprietary-ideas-only as listed there; tweakcn presets and paid tiers not used. Ideas only. |
 
-Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A136 (A131–A136 = FIX46-F…K reference toolkits); Phase 30, verification, Phase 31, Phase 32, Phase 33, Phase 34, Phase 35, Phase 36, Phase 37, Phase 38, Phase 39, Phase 40, Phase 41, Phase 42, Phase 43, Phase 44, Phase 45, Phase 46, Phase 47, Phase 48, Phase 49, Phase 50 and Phase 51 added no new row).
+| RY-D verified-engineering method (given #123) — DeadInternetStudios/100x-engineer-skill, upstream pstack (Lauren Tan) | Mechanism only (testable brief/invariants, reproduce-first, fail-able checks, independent judge lane, evidence ledger/receipt) rewritten in Muse's own words into Muse's builder skill `verified_engineering_receipts`; verified read-only 2026-12-27 at commit `34b7ad35d6720ff07f96c878fab83cf2f52150c2`. No code, installer or scripts taken or run; not a Sangam feature, no name/branding in the product. Credit A137. | MIT (Copyright (c) 2026 Dead Internet Studios); pstack MIT (Lauren Tan). Ideas only. |
+
+Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A137 (A131–A136 = FIX46-F…K reference toolkits; A137 = given #123 method); Phase 30, verification, Phase 31, Phase 32, Phase 33, Phase 34, Phase 35, Phase 36, Phase 37, Phase 38, Phase 39, Phase 40, Phase 41, Phase 42, Phase 43, Phase 44, Phase 45, Phase 46, Phase 47, Phase 48, Phase 49, Phase 50 and Phase 51 added no new row).

@@ -90,6 +90,29 @@
   timezone-true. Unchecked: live mailbox/provider, real
   phone, Windows GUI, owner retest; gate not passed, not
   perfect; self-review only, no independent judge lane.
+- Round Y lane D settings/backup/import/share + given #123
+  docs (2026-12-27, local lane branch `ry-d` only; no
+  file/package/link/push/merge): fresh Chromium journeys
+  (desktop 1280 + phone 390, isolated DB) reproduced and
+  fixed three defects. (1) Fresh account Export package said
+  "Choose at least one…" with no chooser on screen — now
+  names the real state (nothing to export yet). (2) Importing
+  the same package twice silently duplicated every item —
+  now asks first in plain words, cancel changes nothing.
+  (3) A fresh account's own my-data file re-imported as "no
+  settings to restore" — now says the file is valid but
+  empty, and names Import conversations when it holds chats.
+  Clean: backup + restore-verified + focus, restore-by-hand
+  guide with quarantine words (one-click restore still not
+  built, not faked), publish/revoke public link, settings
+  roundtrip, 390px no overflow. Given entry #123
+  (100x-engineer-skill, MIT; pstack/Lauren Tan upstream)
+  appended with no renumbering, credit A137, recount stays
+  dated 2026-12-23; counts 122->123 in current-truth docs
+  (AGENTS/NEXT_AGENT/CURRENT_STATE left for seam). Proof:
+  lane + swarm-h + p51b105-d tests green isolated,
+  docs-drift green; browser after-checks pass. Not perfect;
+  owner retest owed.
 
 - Round X merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially `--no-ff`

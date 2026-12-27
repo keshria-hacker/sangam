@@ -42,10 +42,10 @@ def test_current_state_deadline_and_hang_fix():
     assert "729" in _text("README.md") and "733" in _text("README.md")
 
 
-def test_all_given_links_122_sequential():
+def test_all_given_links_123_sequential():
     rows = re.findall(r"^\| (\d+) \|", _text("ALL_GIVEN_LINKS.md"), re.M)
-    assert rows == [str(i) for i in range(1, 123)]
-    assert "122 given" in _text("requirements/README.md")
+    assert rows == [str(i) for i in range(1, 124)]
+    assert "123 given" in _text("requirements/README.md")
 
 
 def test_traceability_counts_match_docs():
@@ -68,12 +68,13 @@ def test_key_relative_links_resolve():
                 assert (path.parent / target).exists(), (name, url)
 
 
-def test_122_audit_recorded_in_handover():
+def test_123_audit_recorded_in_handover():
     h = _text("HANDOVER.md")
     for s in ("122", "PersonalJarvis = Dodaios", "orca", "A131–A136",
               "no user-visible", "A9/A10"):
         assert s in h, s
     rows = re.findall(r"^\| (\d+) \| [^|]+ \| (https?://[^ |]+)", _text("ALL_GIVEN_LINKS.md"), re.M)
     urls = [u for _, u in rows]
-    assert len(urls) == 116 and len(set(urls)) == 115
+    # RY-D: #123 (2026-12-27) is a new unique URL row.
+    assert len(urls) == 117 and len(set(urls)) == 116
     assert urls.count("https://github.com/stablyai/orca") == 2
