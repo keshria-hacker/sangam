@@ -80,21 +80,42 @@ def _is_within(target: Path, root: Path) -> bool:
         return False
 
 
+_QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’"}
+
+
 def clean_folder_path_input(raw: Any) -> str:
     """Clean a pasted folder path the way a beginner pastes it.
 
     RAA-A: Windows Explorer's "Copy as path" wraps the path in
     double quotes (``"D:\\projects\\my app"``) — that exact paste
-    was refused. Matching surrounding quotes (single or double)
-    and trailing slashes are removed here; every safety check in
-    ``validate_grant_path`` still runs on the cleaned path.
+    was refused. RAB-B: curly “smart” quotes from a document or
+    chat, and a ``file:///`` address from a browser, were
+    refused with a misleading "short name" message. Matching
+    surrounding quotes, a file:// address and trailing slashes
+    are cleaned here; every safety check in
+    ``validate_grant_path`` still runs on the cleaned path, so
+    cleaning never bypasses a refusal.
     """
     if not isinstance(raw, str):
         return ""
     text = raw.strip()
-    while len(text) >= 2 and text[0] == text[-1] \
-            and text[0] in "\"'":
+    while len(text) >= 2 and _QUOTE_PAIRS.get(text[0]) == text[-1]:
         text = text[1:-1].strip()
+    if text.lower().startswith("file://"):
+        from urllib.parse import unquote  # noqa: PLC0415
+
+        rest = text[len("file://"):]
+        host = ""
+        if not rest.startswith("/"):
+            host, _, tail = rest.partition("/")
+            rest = "/" + tail if tail else ""
+        rest = unquote(rest)
+        if host and host.lower() != "localhost":
+            text = "\\\\" + host + rest.replace("/", "\\")
+        elif re.match(r"^/[A-Za-z]:[\\/]", rest):
+            text = rest[1:]
+        else:
+            text = rest
     # Trailing slash is fine to paste; keep a bare root ("/",
     # "D:\\") intact so the whole-computer refusal can name it.
     trimmed = text.rstrip("/\\")
@@ -117,6 +138,13 @@ def _expand_known_home_prefix(text: str) -> str:
             rest = text[len(prefix):]
             if rest == "" or rest[0] in "/\\":
                 return home + rest.replace("\\", os.sep)
+    # %OneDrive% is where a beginner's Documents often live on
+    # Windows; expand only when this computer really sets it.
+    onedrive = os.environ.get("OneDrive") or os.environ.get("ONEDRIVE")
+    if onedrive and text.upper().startswith("%ONEDRIVE%"):
+        rest = text[len("%OneDrive%"):]
+        if rest == "" or rest[0] in "/\\":
+            return onedrive + rest.replace("\\", os.sep)
     for prefix in ("${HOME}", "$HOME"):
         if text.startswith(prefix):
             rest = text[len(prefix):]
@@ -172,6 +200,11 @@ def validate_grant_path(raw: Any) -> Path:
             "That network path is incomplete. It needs the "
             "computer name and the shared folder name, with a "
             "backslash between them.")
+    if re.match(r"^%[A-Za-z]+%[^\\/]", text):
+        raise FolderGrantError(
+            "That path is missing a backslash after the "
+            "percent part. Add the backslash, then the folder "
+            "name, or paste the full path with Copy as path.")
     text = _expand_known_home_prefix(text)
     expanded = str(Path(text).expanduser())
     if not Path(expanded).is_absolute():
