@@ -38,7 +38,7 @@ from ..calendar_events import (
     upsert_imported_events,
 )
 from ..database import get_db
-from .common import json_body, router
+from .common import json_body, refuse_unknown_body, refuse_unknown_query, router
 
 MAX_WINDOW_DAYS = 400
 
@@ -62,7 +62,8 @@ async def _own_subscription(db, user, sub_id: str) -> CalendarSubscription:
 
 
 @router.get("/calendar/events")
-async def list_calendar_events(start: str | None = None, end: str | None = None,
+async def list_calendar_events(request: Request,
+                               start: str | None = None, end: str | None = None,
                                q: str | None = None,
                                limit: int = 50, offset: int = 0,
                                db: AsyncSession = Depends(get_db),
@@ -77,6 +78,12 @@ async def list_calendar_events(start: str | None = None, end: str | None = None,
     P13-CAPABILITY the shown date is the next occurrence (or the
     last, when the series has finished), never the series start.
     """
+    # RAI-E: a misspelt "?strat=" silently showed the default
+    # window instead of the dates asked for.
+    refuse_unknown_query(
+        request, {"start", "end", "q", "limit", "offset"},
+        "That calendar detail is not understood — reload the "
+        "calendar and try again.")
     needle = (q or "").strip()
     if needle:
         if len(needle) > 200:
@@ -544,10 +551,21 @@ async def create_subscription(request: Request,
 
 
 @router.post("/calendar/subscriptions/{sub_id}/sync")
-async def sync_one_subscription(sub_id: str,
+async def sync_one_subscription(sub_id: str, request: Request,
                                 db: AsyncSession = Depends(get_db),
                                 user=Depends(get_current_user)):
     sub = await _own_subscription(db, user, sub_id)
+    await refuse_unknown_body(
+        request, set(),
+        "That sync detail is not accepted here — the calendar "
+        "link was not fetched.")
+    # RAI-E: saved switched off meant "not fetched until
+    # switched on", yet manual sync fetched it anyway.
+    if not sub.enabled:
+        raise HTTPException(
+            status_code=422,
+            detail="This calendar link is switched off, so it "
+                   "was not fetched. Switch it on first.")
     result = await sync_subscription(db, sub)
     return {**subscription_out(sub), "sync": result}
 
@@ -564,9 +582,14 @@ async def delete_subscription(sub_id: str,
 
 
 @router.post("/calendar/reminders/run")
-async def run_reminders(db: AsyncSession = Depends(get_db),
+async def run_reminders(request: Request,
+                        db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
     """Fire the caller's due reminders now (the loop does this minutely)."""
+    await refuse_unknown_body(
+        request, set(),
+        "That reminder detail is not accepted here — no "
+        "reminders were fired.")
     result = await fire_due_reminders(db, user_id=user.id)
     await db.commit()
     return {"ok": True, **result}

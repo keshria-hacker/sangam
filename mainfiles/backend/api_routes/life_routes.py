@@ -28,7 +28,7 @@ from ..life_data import (  # noqa: TID252
     summarise,
     validate_entry,
 )
-from .common import router
+from .common import refuse_unknown_body, refuse_unknown_query, router
 
 
 class LifeIn(BaseModel):
@@ -107,6 +107,7 @@ _LIFE_SORTS = ("newest", "oldest", "due", "title")
 
 @router.get("/life/entries")
 async def list_life_entries(  # noqa: PLR0913, PLR0917 — FastAPI route: query + deps
+                            request: Request,
                             kind: str | None = None, include_done: bool = True,
                             q: str = "", sort: str = "newest",
                             limit: int = 200, offset: int = 0,
@@ -117,6 +118,12 @@ async def list_life_entries(  # noqa: PLR0913, PLR0917 — FastAPI route: query 
     — the list used to stop at the newest 100 in the UI with no way
     to reach or even count older entries. Filtering happens in SQL
     before the cap, and id breaks ties so pages never repeat/skip."""
+    # RAI-E: a misspelt "?kindd=" silently listed everything.
+    refuse_unknown_query(
+        request,
+        {"kind", "include_done", "q", "sort", "limit", "offset"},
+        "That list detail is not understood — reload the list "
+        "and try again.")
     if kind is not None and kind not in KINDS:
         raise HTTPException(
             status_code=422,
@@ -257,9 +264,15 @@ async def delete_life_entry(entry_id: str, db: AsyncSession = Depends(get_db),
 
 
 @router.get("/life/summary")
-async def life_summary(tz_offset_minutes: int = 0,
+async def life_summary(request: Request, tz_offset_minutes: int = 0,
                        db: AsyncSession = Depends(get_db),
                        user=Depends(get_current_user)):
+    # RAI-E: a misspelt offset silently summarised in UTC, so
+    # "this month" was the wrong month near midnight IST.
+    refuse_unknown_query(
+        request, {"tz_offset_minutes"},
+        "That summary detail is not understood — reload the "
+        "page and try again.")
     # G3: minutes east of UTC for the user's device (IST = 330),
     # so "this month" follows their calendar, not UTC's.
     if not -720 <= tz_offset_minutes <= 840:
@@ -462,12 +475,17 @@ async def life_import(request: Request, db: AsyncSession = Depends(get_db),
 
 
 @router.post("/life/reminders/notify-due")
-async def notify_due_reminders(db: AsyncSession = Depends(get_db),
+async def notify_due_reminders(request: Request,
+                               db: AsyncSession = Depends(get_db),
                                user=Depends(get_current_user)):
     """One deduped inbox notification per due reminder per due
     day. G3: the every-minute loop runs the same helper for all
     accounts, so this button is now a manual re-check, not the
     only way a due reminder ever tells the user."""
+    await refuse_unknown_body(
+        request, set(),
+        "That reminder detail is not accepted here — no "
+        "reminders were sent.")
     from ..life_data import notify_due_life_reminders  # noqa: PLC0415
 
     out = await notify_due_life_reminders(db, user.id)
