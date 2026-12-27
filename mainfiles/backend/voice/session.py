@@ -622,6 +622,18 @@ def is_sensitive_tool(tool: str | None) -> bool:
             joined.endswith(("_cancel_delegation",
                              "_cancel_night_item")):
         return False
+    # RAC-A: a non-read-only dynamic MCP/OpenAPI tool is tap-only
+    # whatever its name says (mcp_x_write_thing) — the same SB-07
+    # tier the chat/agent gates ask on. Safe read-only stays
+    # voice-approvable; an unregistered dynamic name fails closed.
+    if raw.startswith(("api_", "mcp_")):
+        try:
+            from backend.permission_policy import dynamic_tool_tier
+
+            if dynamic_tool_tier(raw) in ("confirm", "caution"):
+                return True
+        except Exception:  # noqa: BLE001 — fail closed
+            return True
     return any(_token_is_sensitive(token) for token in tokens)
 
 

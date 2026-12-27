@@ -810,7 +810,21 @@ async def _chat_approval(tool_call, *, db, user_id) -> bool:
             pass
     if not user_id:
         return True
-    gated = tool_call.name in CHAT_APPROVAL_TOOLS or sensitive_setting
+    # RAC-A: SB-07 in chat too — a dynamic MCP/OpenAPI tool that
+    # is not safe read-only asks for this exact call (the agent
+    # loop already did; chat ran mcp_db_drop_table /
+    # mcp_fs_write_file unasked, and allow_always covered them).
+    try:
+        from backend.permission_policy import dynamic_tool_tier
+
+        dynamic_tier = dynamic_tool_tier(tool_call.name)
+    except Exception:  # noqa: BLE001 — fail closed on dynamic names
+        dynamic_tier = ("caution" if isinstance(tool_call.name, str)
+                        and tool_call.name.startswith(
+                            ("api_", "mcp_")) else None)
+    dynamic_ask = dynamic_tier in ("confirm", "caution")
+    gated = (tool_call.name in CHAT_APPROVAL_TOOLS
+             or sensitive_setting or dynamic_ask)
     # FIX5-REL per-tool semantics: the stored choice is read for
     # EVERY tool, not only gated ones. Before, deny_always / ask on
     # a non-gated tool was silently ignored in chat (the code-agent
@@ -845,7 +859,8 @@ async def _chat_approval(tool_call, *, db, user_id) -> bool:
             _workspace_root = None
     floor = is_never_always(tool_call.name, tool_call.arguments,
                             _workspace_root)
-    if choice == "allow_always" and not sensitive_setting and not floor:
+    if choice == "allow_always" and not sensitive_setting \
+            and not floor and not dynamic_ask:
         return True
     if not gated and not floor and choice != "ask":
         return True

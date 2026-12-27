@@ -59,6 +59,7 @@ reset windows, placeholder tier scores); nothing here invents one.
 from __future__ import annotations
 
 import json
+import math
 import random
 import re
 import time
@@ -307,6 +308,10 @@ def candidate_cost_usd(candidate: Any) -> float | None:
         in_price, out_price = float(in_price), float(out_price)
     except (TypeError, ValueError):
         return None
+    # RAC-A: NaN/inf prices are unknown, not a number — they
+    # produced NaN scores and invalid JSON in the decision.
+    if not (math.isfinite(in_price) and math.isfinite(out_price)):
+        return None
     if in_price < 0 or out_price < 0:
         return None
     return round(in_price * 1000 + out_price * 500, 10)
@@ -336,10 +341,16 @@ def _score_rows(
         caps = _capabilities(candidate)
         stat = stats.get(model_id) or {}
         latency = stat.get("avg_duration_ms")
-        latency = float(latency) if isinstance(latency, (int, float)) else None
+        latency = (float(latency) if isinstance(latency, (int, float))
+                   and not isinstance(latency, bool)
+                   and math.isfinite(latency) and latency >= 0
+                   else None)
         snap = quota.get(provider) or {}
         fraction = snap.get("remaining_fraction")
-        fraction = float(fraction) if isinstance(fraction, (int, float)) else None
+        fraction = (float(fraction)
+                    if isinstance(fraction, (int, float))
+                    and not isinstance(fraction, bool)
+                    and math.isfinite(fraction) else None)
         row = {
             "model": model_id,
             "name": _field(candidate, "name") or model_id,
@@ -462,7 +473,9 @@ def rank_auto_candidates(  # noqa: PLR0913 — one ranking call: candidates + va
             primary = (latency is None, latency if latency is not None else 0.0)
         elif prefer == "capability":
             context = row["context_window"]
-            primary = (-(context if isinstance(context, int) else 0),)
+            primary = (-(context if isinstance(context, int)
+                         and not isinstance(context, bool)
+                         and context > 0 else 0),)
         else:  # balanced
             primary = (-row["score"],)
         return (

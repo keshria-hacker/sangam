@@ -80,9 +80,14 @@ _STATEMENTS: tuple[tuple[str, str], ...] = (
     ("tool_permissions_ask",
      "UPDATE tool_permissions SET choice='ask' "
      "WHERE choice='allow_always'"),
+    # RAC-A: the policy gate reads strip/lower ``auto``/``never``
+    # as automatic too, so a restored agent spelled that way
+    # revived automatic approval past quarantine.
     ("agents_automatic_reset",
      "UPDATE custom_agents SET approval_policy='default' "
-     "WHERE approval_policy='automatic'"),
+     "WHERE lower(trim(replace(replace(approval_policy, "
+     "'-', ' '), '_', ' '))) IN ('automatic', 'auto', 'never', "
+     "'never ask', 'dont ask', 'do not ask', 'don''t ask')"),
     ("mcp_servers_off",
      "UPDATE mcp_servers SET enabled=0 "
      "WHERE enabled NOT IN (0, '0', 'false', 'False')"),

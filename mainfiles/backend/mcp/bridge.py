@@ -77,6 +77,82 @@ def model_safe_tool_name(server_name: str, tool_name: str) -> str:
     return f"{safe[:55]}_{digest}"
 
 
+def _clean_schema_node(node: Any, depth: int = 0) -> dict[str, Any]:
+    """One JSON-schema node, junk shapes dropped (RAC-A)."""
+    if not isinstance(node, dict) or depth > 6:
+        return {}
+    out: dict[str, Any] = {}
+    for key, value in list(node.items())[:50]:
+        if not isinstance(key, str):
+            continue
+        if key == "properties":
+            if isinstance(value, dict):
+                out[key] = {
+                    str(k): _clean_schema_node(v, depth + 1)
+                    for k, v in list(value.items())[:100]
+                    if isinstance(k, str)}
+            else:
+                out[key] = {}
+        elif key == "items":
+            out[key] = _clean_schema_node(value, depth + 1)
+        elif key in ("anyOf", "oneOf", "allOf"):
+            if isinstance(value, list):
+                cleaned = [_clean_schema_node(v, depth + 1)
+                           for v in value[:20]]
+                if cleaned:
+                    out[key] = cleaned
+        elif key == "required":
+            if isinstance(value, list):
+                names = [v for v in value if isinstance(v, str)]
+                if names:
+                    out[key] = names
+        elif key == "additionalProperties":
+            if isinstance(value, bool):
+                out[key] = value
+            elif isinstance(value, dict):
+                out[key] = _clean_schema_node(value, depth + 1)
+        elif key == "type":
+            if isinstance(value, str) and value in (
+                    "string", "number", "integer", "boolean",
+                    "object", "array", "null"):
+                out[key] = value
+            elif isinstance(value, list):
+                types = [v for v in value if v in (
+                    "string", "number", "integer", "boolean",
+                    "object", "array", "null")]
+                if types:
+                    out[key] = types
+        elif key == "enum":
+            if isinstance(value, list):
+                out[key] = [v for v in value[:100]
+                            if isinstance(v, (str, int, float, bool))
+                            or v is None]
+        elif isinstance(value, (str, int, float, bool)) or value is None:
+            out[key] = value[:2000] if isinstance(value, str) else value
+        elif isinstance(value, list) and all(
+                isinstance(v, (str, int, float, bool)) or v is None
+                for v in value):
+            out[key] = value[:100]
+    return out
+
+
+def _clean_object_schema(schema: dict) -> dict[str, Any]:
+    cleaned = _clean_schema_node(schema)
+    properties = cleaned.get("properties")
+    if not isinstance(properties, dict):
+        properties = {}
+    parameters: dict[str, Any] = {
+        "type": "object", "properties": properties}
+    required = [name for name in cleaned.get("required", [])
+                if name in properties]
+    if required:
+        parameters["required"] = required
+    if "additionalProperties" in cleaned:
+        parameters["additionalProperties"] = \
+            cleaned["additionalProperties"]
+    return parameters
+
+
 def mcp_tool_to_definition(server_name: str, tool: MCPTool, client: MCPClient) -> ToolDefinition:
     """Convert an MCPTool into a ToolDefinition wired to ``client.call_tool``.
 
@@ -88,15 +164,13 @@ def mcp_tool_to_definition(server_name: str, tool: MCPTool, client: MCPClient) -
     """
     name = model_safe_tool_name(server_name, tool.name)
     schema = tool.input_schema if isinstance(tool.input_schema, dict) else {}
-    parameters: dict[str, Any] = {
-        "type": "object",
-        "properties": schema.get("properties", {}),
-    }
-    if "required" in schema:
-        parameters["required"] = schema["required"]
-    if "additionalProperties" in schema:
-        parameters["additionalProperties"] = \
-            schema["additionalProperties"]
+    # RAC-A: a junk inputSchema (properties not an object, a
+    # property that is not a schema object, required not a list
+    # of known names) reached model APIs verbatim and one such
+    # tool broke the whole tool list — the RAB-A name lesson,
+    # for the schema half. Clean to a valid object schema; the
+    # server still receives the model's arguments unchanged.
+    parameters = _clean_object_schema(schema)
 
     async def _handler(**arguments: Any) -> Any:
         result = await client.call_tool(tool.name, arguments)
@@ -159,6 +233,22 @@ async def register_mcp_server(cfg: MCPServerConfig) -> int:
         definition = mcp_tool_to_definition(cfg.name, tool, client)
         if definition.name in names:
             continue
+        # RAC-A: the underscore join is ambiguous across servers
+        # (``a_b``+``c`` vs ``a``+``b_c`` both give mcp_a_b_c) —
+        # the second registration silently replaced the first
+        # server's tool, and unregistering one removed the
+        # other's. A name already held by someone else gets a
+        # hash suffix; the common case keeps its exact name.
+        if registry.get(definition.name) is not None:
+            digest = hashlib.sha256(
+                f"{cfg.name}\0{tool.name}".encode()).hexdigest()[:8]
+            definition.name = f"{definition.name[:55]}_{digest}"
+            if definition.name in names or \
+                    registry.get(definition.name) is not None:
+                logger.warning(
+                    "Skipping colliding MCP tool %r from '%s'",
+                    tool.name, cfg.name)
+                continue
         registry.register(definition)
         names.append(definition.name)
     _registered_tools[cfg.name] = names
