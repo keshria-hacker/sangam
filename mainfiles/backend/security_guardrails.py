@@ -82,9 +82,15 @@ def _canonical_host(host: str) -> str:
         import ipaddress
 
         try:
-            return ipaddress.IPv6Address(host).compressed
+            address = ipaddress.IPv6Address(host)
         except ValueError:
             return host
+        # RAG-C: an IPv4-mapped IPv6 spelling is the IPv4 host it
+        # embeds (::ffff:127.0.0.1 == 127.0.0.1) — judge one host,
+        # whichever spelling the owner or the target used.
+        if address.ipv4_mapped is not None:
+            return str(address.ipv4_mapped)
+        return address.compressed
     if host and re.fullmatch(
             r"(0[xX][0-9a-fA-F]+|\d+)"
             r"(\.(0[xX][0-9a-fA-F]+|\d+)){0,3}", host):
@@ -158,6 +164,12 @@ def check_scope(target: str, allowlist: list[str]) -> bool:
         return False
     port = _effective_port(parsed)
     scheme = (parsed.scheme or "").lower()
+    # RAG-C: scope is for http(s) self-tests only. A pinned port
+    # pattern admitted ftp://host:21 / file://host:443 /
+    # gopher://host:70 as "in scope" for the allowlisted host —
+    # a different protocol is never the approved target.
+    if scheme not in ("http", "https"):
+        return False
     default_port = 443 if scheme == "https" else 80 if scheme == "http" else None
     for pattern in allowlist:
         pat = (pattern or "").strip().lower()

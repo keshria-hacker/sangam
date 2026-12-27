@@ -1,5 +1,24 @@
 # Sangam changelog
 
+- Round AG lane C defensive/browser (2026-12-28, local `rag/c`
+  only; no file/push/merge): RoE scope is http(s)-only (pinned
+  port no longer admits ftp/file/gopher), IPv4-mapped IPv6 is
+  the named IPv4, driver scope mirrors Python (IPv6/trailing
+  dot); driver SSRF refuses 6to4/Teredo/ORCHID/benchmarking/
+  documentation IPv6 and blocks TikTok/Snapchat/Pinterest/
+  Reddit/HubSpot tracker subresources; robots space/%20 one
+  path; approval preview names endpoint/href/uri destinations,
+  hoists path/command/amount/payee over long siblings, and a
+  duplicate-padded recipient list names its true count;
+  paired phone refused calendar/quick-notes/chat-folder/
+  memory-summary whole-store exports; lowercase IBAN/GSTIN
+  scrubbed at the log boundary; restore cancels queued
+  durable/background/night work and removes project member
+  grants. Defensive only, no anti-detect. Evidence: lane
+  tests 12 failed-first then passed; lane+RAF-C+port-scope
+  29 passed, neighbours 130 passed, isolated
+  /dev/shm/rag-c. No frontend change.
+
 - Round AF seam (2026-12-28, local only; no file/push/merge):
   lanes A-F + independent judge merged serially (controller/
   agent/browser/MCP/model/file floors, beginner paste
