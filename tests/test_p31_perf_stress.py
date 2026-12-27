@@ -195,7 +195,7 @@ def test_openapi_and_tables_unchanged():
                  "/api/run-budgets", "/api/notes/shared",
                  "/api/workflows/{workflow_id}/webhook"):
         assert path in spec["paths"], path
-    assert len(Base.metadata.tables) == 188  # P32: +run_idempotency_claims
+    assert len(Base.metadata.tables) == 189  # P32: +run_idempotency_claims
 
 
 def test_new_lazy_first_hit_reaches_handler():
@@ -232,7 +232,7 @@ from backend.api import public_router, router
 from backend.database import Base
 assert len(router.routes) == 34  # SWARM-B: notifications lazy (-22)  # P36-PERF  # P35-PERF  # P34-PERF, len(router.routes)  # P33-PERF
 assert len(public_router.routes) == 0, len(public_router.routes)  # P35-PERF
-assert len(Base.metadata.tables) == 188
+assert len(Base.metadata.tables) == 189
 for mod in ("distribution_routes", "polish_routes",
             "deferred_routes", "run_guardrails_routes",
             "workflows_routes"):
@@ -266,7 +266,7 @@ from backend.api import public_router, router
 from backend.database import Base
 assert len(router.routes) == 1287  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18), len(router.routes)
 assert len(public_router.routes) == 20  # FIX5-SEC shared-agent card, len(public_router.routes)
-assert len(Base.metadata.tables) == 188  # P32: +run_idempotency_claims
+assert len(Base.metadata.tables) == 189  # P32: +run_idempotency_claims
 assert "get_workflow" in vars(api)
 print("eager-ok")
 """

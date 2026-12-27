@@ -1,5 +1,27 @@
 # Sangam changelog
 
+- Round Z lane A (2026-12-27, local lane branch `roundz-a`
+  only; no file/push/merge): owner-chosen shared folders,
+  backend only (Settings UI is Lane B). `folder_grants`
+  table (189 tables), owner-session-only CRUD at
+  `/api/folder-grants` (shape in
+  `api_routes/folder_grants_routes.py` docstring), plain
+  refusals for root/system/data-home/install/home paths,
+  one shared resolver for read/list/write/edit file tools
+  (workspace as before; absolute paths inside an active
+  grant; traversal/symlink escape refused; read grant never
+  writes), shared-folder writes on the never-Always floor
+  (`write` kind in effect_kernel; workspace writes keep
+  their policy), grant changes + granted writes in the undo
+  journal, paired phone/PAT cannot list/create/widen/
+  revoke, restore quarantine revokes grants and expires
+  their undo entries. Residuals: no UI yet, shell/code-exec
+  tools not confined by grants (approval + truthful label
+  remain the control), code-map/git tools workspace-only,
+  check-then-use symlink race not defended, route/path
+  count pins in perf-stress tests already stale at base
+  (1295 routes/2392 paths vs 1287/2382 pinned; this lane
+  adds exactly 4/4).
 - Round Y lane H (2026-12-27, local only, no push): CI
   browser-release failed late at the workspace-memory
   restart journey (New Chat, reload, old conversation

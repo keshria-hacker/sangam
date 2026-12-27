@@ -67,7 +67,7 @@ from backend.api import router
 from backend.database import Base
 from backend.main import app
 assert len(router.routes) == 34, len(router.routes)
-assert len(Base.metadata.tables) == 188, len(Base.metadata.tables)
+assert len(Base.metadata.tables) == 189, len(Base.metadata.tables)
 for table in ("telling_events", "undo_journal", "night_items"):
     assert table in Base.metadata.tables, table
 assert "backend.api_routes.notifications_routes" not in sys.modules

@@ -84,7 +84,7 @@ from backend.database import Base
 from backend.main import app
 assert len(router.routes) == 34  # SWARM-B: notifications lazy (-22), len(router.routes)
 assert len(public_router.routes) == 0, len(public_router.routes)
-assert len(Base.metadata.tables) == 188, len(Base.metadata.tables)
+assert len(Base.metadata.tables) == 189, len(Base.metadata.tables)
 for table in ("model_benchmarks", "run_approaches", "account_budgets",
               "usage_ledger", "team_messages", "group_conversations",
               "podcast_episodes", "trained_models", "eval_suites",
@@ -264,7 +264,7 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # 2,401,824 B. Record: docs/planning/phase51/P51B87-A.md.
     assert hashlib.sha256(blob).hexdigest() == (
         "5b519cdec95ab9e1d3825ea4408ec5c393aa758608c0ff2c57db85591496dee0")  # FIX8 seam re-base: FIX7-customer schema fields (NoteIn.content, AuthStatusOut session fields + Authorization header) landed after the FIX7 pin; FIX8 skills descriptions restored, spec byte-identical to FIX7-final tree; paths 2,374 unchanged
-    assert len(Base.metadata.tables) == 188
+    assert len(Base.metadata.tables) == 189
 
 
 def test_eager_kill_switch_registers_everything():
@@ -278,7 +278,7 @@ from backend.database import Base
 from backend.main import app  # noqa: F401
 assert len(router.routes) == 1287  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18), len(router.routes)
 assert len(public_router.routes) == 20  # FIX5-SEC shared-agent card, len(public_router.routes)
-assert len(Base.metadata.tables) == 188
+assert len(Base.metadata.tables) == 189
 print("kill-switch-ok")
 """
     result = subprocess.run(
