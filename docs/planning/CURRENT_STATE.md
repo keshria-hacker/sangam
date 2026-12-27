@@ -1,14 +1,23 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round AA lane F on
-`raa/f-computer-control`, unmerged: safe full computer
-controller — born off, owner-session only, per-action/session
-approval, never-Always floor, 8-step cap, kill switch +
-Esc-twice/mouse-grab stop, password/banking refusal, audit,
-restore quarantine; Windows ctypes unproven until owner
-laptop; 15 new tests passed, first load unchanged
-453,278/455,000 B gz. Detail in CHANGELOG top entry.
-Previously Round AA lane A on
+Updated 2026-12-27 (Round AA lanes F + G merged on
+`development-one`, local only, no file/push/merge to owner
+branch: lane F safe full computer controller — born off,
+owner-session only, per-action/session approval, never-Always
+floor, 8-step cap, kill switch + Esc-twice/mouse-grab stop,
+password/banking refusal, audit, restore quarantine; Windows
+ctypes unproven until owner laptop; 15 new tests passed.
+Lane G given #124 adapted defensive-only (A139) —
+hunt-campaign engagement plan: RoE confirmation + hash-bound
+plan approval (born unapproved, owner-session only,
+paired/PAT refused) before probe stages, blue-team fix-verify
+record, plan UI; boundary in SECURITY.md §15; given 124;
+12 new + 82 hunt/effect-kernel + 16 drift/docs tests passed
+isolated. Credit renumber at merge: F keeps A138, G is A139.
+First load 453,390/455,000 B gz merged (1,610 B headroom;
++112 B gz from the seam browser fix in tabs.js, already on
+HEAD before this merge; both lanes' UIs are lazy).
+Detail in CHANGELOG top entries. Previously Round AA lane A on
 `raa/a-folder-ux`, unmerged; Round Z merge seam; previously Round Y;
 Updated 2026-12-27 (Round AA lane E on `raa/e-journeys`:
 wrong-shape booleans in calendar/email/life refuse plainly,

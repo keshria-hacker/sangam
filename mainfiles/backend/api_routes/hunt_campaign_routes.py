@@ -58,6 +58,20 @@ patterns only): durable hunt-campaign API.
       Execute exactly the plan's operations; requires
       ``execute: true``. Executing without a plan, with another
       campaign's plan, or twice is a 422.
+  POST /hunt-campaigns/{id}/engagement-plan   (RAA-G, given #124)
+      Show the engagement plan: rules-of-engagement confirmations
+      (own/authorised only, no third party, defensive only), the
+      allowlisted defensive checks, stop conditions. Born
+      unapproved; owner-session only.
+  POST /hunt-campaigns/{id}/engagement-plan/approve
+      Approve the exact shown plan (hash-bound). Probe stages
+      (surface/hunt/validate) refuse until this is done, and a
+      changed plan/scope voids the approval. Owner-session only:
+      a paired phone or API key can never authorise a check.
+  POST /hunt-campaigns/{id}/fix-verify
+      Blue-team record: re-run the approved proof check over fixed
+      code and store an honest before/after verdict (counts only,
+      code never stored). Owner-session only.
   POST /memory/recall-with-mode
       The three-mode recall ladder: semantic (Chroma) -> SQLite FTS
       -> local keyword, with the mode that actually served recorded
@@ -100,10 +114,17 @@ from backend.hunt_campaign import (
     validate_transition,
 )
 from backend.run_history import RunOutcome, append_step, checkpoint_run, finish_run
+from backend.security_engagement import (
+    approve_engagement,
+    fix_verification_record,
+    new_engagement,
+    probe_refusal,
+    record_fix_verification,
+)
 from backend.security_guardrails import SecurityFinding
 from backend.security_poc import run_poc_review
 from backend.security_scan import scan_code
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -198,6 +219,28 @@ class DryRunPlanIn(BaseModel):
 
 class DryRunExecuteIn(BaseModel):
     execute: StrictBool = False
+
+
+class EngagementPlanIn(BaseModel):
+    # StrictBool: a truthy string/1 must not confirm the rules.
+    confirm_own_or_authorized: StrictBool = False
+    confirm_no_third_party: StrictBool = False
+    confirm_defensive_only: StrictBool = False
+    checks: list[str] = Field(default_factory=list, max_length=10)
+    stop_conditions: str = Field(default="", max_length=2000)
+    notes: str = Field(default="", max_length=2000)
+
+
+class EngagementApproveIn(BaseModel):
+    confirm: StrictBool = False
+    plan_hash: str = Field(default="", max_length=128)
+
+
+class FixVerifyIn(BaseModel):
+    code: str = Field(min_length=1, max_length=_MAX_CODE_CHARS)
+    language: str | None = Field(default=None, max_length=32)
+    filename: str | None = Field(default=None, max_length=256)
+    note: str = Field(default="", max_length=500)
 
 
 class RagRecallIn(BaseModel):
@@ -647,6 +690,109 @@ async def get_campaign(campaign_id: str,
     return await _campaign_detail(db, campaign)
 
 
+
+def _require_owner_session(request: Request) -> None:
+    """RAA-G: authorising a security check is owner-session only.
+    A paired phone or a personal API token can never confirm the
+    rules, approve a plan, run a probe stage or verify a fix."""
+    if getattr(request.state, "auth_kind", None) != "session":
+        raise HTTPException(
+            status_code=403,
+            detail="Security checks can only be approved from your "
+                   "signed-in session on this computer — not from "
+                   "a paired phone or an access key.")
+
+
+async def _save_engagement(db, campaign, engagement) -> None:
+    scope = _scope_of(campaign)
+    scope["engagement"] = engagement
+    campaign.scope_json = json.dumps(scope)
+    campaign.updated_at = datetime.now(UTC)
+    await db.commit()
+
+
+@router.post("/hunt-campaigns/{campaign_id}/engagement-plan")
+async def show_engagement_plan(campaign_id: str,
+                               payload: EngagementPlanIn,
+                               request: Request,
+                               db: AsyncSession = Depends(get_db),
+                               user=Depends(get_current_user)):
+    """Plan mode: record the rules + chosen checks. Born
+    unapproved — showing a plan authorises nothing, and replacing
+    a plan drops any earlier approval."""
+    _require_owner_session(request)
+    campaign = await _get_campaign(db, campaign_id, user.id)
+    scope = _scope_of(campaign)
+    try:
+        engagement = new_engagement(scope, payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await _save_engagement(db, campaign, engagement)
+    return {"engagement": engagement,
+            "scope": {k: scope.get(k) for k in
+                      ("kind", "target", "allowlist")}}
+
+
+@router.post("/hunt-campaigns/{campaign_id}/engagement-plan/approve")
+async def approve_engagement_plan(campaign_id: str,
+                                  payload: EngagementApproveIn,
+                                  request: Request,
+                                  db: AsyncSession = Depends(get_db),
+                                  user=Depends(get_current_user)):
+    """Approve the exact shown plan (hash-bound)."""
+    _require_owner_session(request)
+    campaign = await _get_campaign(db, campaign_id, user.id)
+    scope = _scope_of(campaign)
+    try:
+        engagement = approve_engagement(
+            scope, scope.get("engagement"),
+            payload.confirm, payload.plan_hash)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await _save_engagement(db, campaign, engagement)
+    return {"engagement": engagement}
+
+
+@router.post("/hunt-campaigns/{campaign_id}/fix-verify")
+async def fix_verify(campaign_id: str, payload: FixVerifyIn,
+                     request: Request,
+                     db: AsyncSession = Depends(get_db),
+                     user=Depends(get_current_user)):
+    """Blue-team fix verification: re-run the approved proof check
+    over the fixed code and record an honest before/after verdict.
+    Counts only — the code is never stored."""
+    _require_owner_session(request)
+    campaign = await _get_campaign(db, campaign_id, user.id)
+    scope = _scope_of(campaign)
+    refusal = probe_refusal(scope, "validate")
+    if refusal:
+        raise HTTPException(status_code=422, detail=refusal)
+    language = (payload.language or "").strip().lower() or None
+    if language == "auto":
+        language = None
+    if language is not None and language not in (
+            "python", "py", "javascript", "js", "typescript", "ts"):
+        raise HTTPException(
+            status_code=422,
+            detail="That language is not supported. Use Python, "
+                   "JavaScript, TypeScript, or auto.")
+    before = await db.scalar(
+        select(func.count()).select_from(HuntCampaignFinding).where(
+            HuntCampaignFinding.campaign_id == campaign.id,
+            HuntCampaignFinding.validation_status == "validated"))
+    review = await asyncio.to_thread(
+        run_poc_review, payload.code, language=language,
+        filename=payload.filename)
+    record = fix_verification_record(
+        before_validated=int(before or 0),
+        after_validated=len(review["validated"]),
+        after_unvalidated=len(review["unvalidated"]),
+        note=payload.note)
+    engagement = record_fix_verification(scope["engagement"], record)
+    await _save_engagement(db, campaign, engagement)
+    return {"fix_verification": record, "engagement": engagement}
+
+
 # ---------------------------------------------------------------------------
 # Stage machine
 # ---------------------------------------------------------------------------
@@ -654,7 +800,7 @@ async def get_campaign(campaign_id: str,
 
 @router.post("/hunt-campaigns/{campaign_id}/advance")
 async def advance_campaign(  # noqa: PLR0912, PLR0911, PLR0915 — one branch per stage of the fixed 12-stage machine
-        campaign_id: str, payload: AdvanceIn,
+        campaign_id: str, payload: AdvanceIn, request: Request,
                            db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
     """Advance the stage machine one step, running the stage's work."""
@@ -675,12 +821,12 @@ async def advance_campaign(  # noqa: PLR0912, PLR0911, PLR0915 — one branch pe
                    "for that to finish, then try again.")
     _ADVANCING.add(campaign_id)
     try:
-        return await _advance_claimed(db, campaign, payload, user)
+        return await _advance_claimed(db, campaign, payload, user, request)
     finally:
         _ADVANCING.discard(campaign_id)
 
 
-async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR0911, PLR0915
+async def _advance_claimed(db, campaign, payload, user, request):  # noqa: PLR0912, PLR0911, PLR0915
     # Conditional claim on the exact state read: a concurrent
     # advance/pause that already moved the campaign wins, this one
     # answers 409 instead of re-running the stage. The claim bumps
@@ -731,6 +877,15 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
         validate_transition(campaign.current_stage, target)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # RAA-G engagement gate: a probe stage (surface/hunt/validate)
+    # runs only under an approved, hash-matching plan naming that
+    # check, and only from the owner's own session. Checked before
+    # any stage work; refusal changes no stage.
+    refusal = probe_refusal(_scope_of(campaign), target)
+    if refusal:
+        raise HTTPException(status_code=422, detail=refusal)
+    if target in ("surface", "hunt", "validate"):
+        _require_owner_session(request)
     if payload.resume:
         campaign.status = "active"
     data = payload.payload or {}

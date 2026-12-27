@@ -106,22 +106,27 @@ def test_my_data_empty_settings_names_chats_and_importer():
 def test_given_entry_123_docs_and_credit():
     links = (_ROOT / "docs/planning/ALL_GIVEN_LINKS.md").read_text(
         encoding="utf-8")
-    assert "# Sangam — all given links/projects (123)" in links
+    assert "# Sangam — all given links/projects (124)" in links
     assert "| 123 | 100x-engineer-skill |" in links
     assert "https://github.com/DeadInternetStudios/100x-engineer-skill" in links
-    assert "Grand total given: 123" in links
+    assert "Grand total given: 124" in links
     assert "post-recount" in links
     register = (_ROOT / "docs/planning/ADAPTED_CODE_REGISTER.md").read_text(
         encoding="utf-8")
     assert "| A137 |" in register
+    # RAA merge renumber: F computer controller keeps A138,
+    # G defensive engagement (given #124) is A139, each once.
+    assert register.count("| A138 |") == 1
+    assert register.count("| A139 |") == 1
+    assert "credit A139" in links
     assert "pstack (Lauren Tan)" in register
     assert "verified_engineering_receipts" in register
     notices = (_ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
-    assert "rows A1–A137" in notices
-    assert "full 123 given" in notices
+    assert "rows A1–A139" in notices
+    assert "full 124 given" in notices
     readme = (_ROOT / "README.md").read_text(encoding="utf-8")
-    assert "The 123 given entries" in readme
-    assert "entry #123 (given 2026-12-27) is post-recount" in readme
+    assert "The 124 given entries" in readme
+    assert "entries #123 and #124 (given 2026-12-27) are post-recount" in readme
     # No branding inside the product UI code.
     for path in _FE.glob("*.js"):
         assert "100x-engineer" not in path.read_text(encoding="utf-8"), path

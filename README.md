@@ -604,15 +604,17 @@ changes, and it never claims more than the evidence shows.
 > - **Requirement registry:** **1,132 rows** in total —
 >   733 core requirements + 122 given entries + 240 big-app
 >   and other requirements + 37 programme and safety rows
->   (registry as built; given entry #123 arrived 2026-12-27,
->   after the registry and recount).
+>   (registry as built; given entries #123 and #124 arrived
+>   2026-12-27, after the registry and recount).
 >   See [docs/planning/REQUIREMENT_REGISTRY.md](docs/planning/REQUIREMENT_REGISTRY.md).
-> - **The 123 given entries** (117 URL rows, 116 unique URLs,
->   6 name-only — never "123 unique projects"). The first 122
+> - **The 124 given entries** (118 URL rows, 117 unique URLs,
+>   6 name-only — never "124 unique projects"). The first 122
 >   were recounted 2026-12-23 at freeze `84258f4a`: have 15,
 >   partial 84, missing 5, flagged 7, not-required 5,
 >   unverified 6 — quotable only with that date and freeze;
->   entry #123 (given 2026-12-27) is post-recount.
+>   entries #123 and #124 (given 2026-12-27) are post-recount;
+>   #124 was adapted defensive-only (engagement plan approval
+>   before Sangam checks the owner's own code; see SECURITY.md).
 > - **Latest local gate:** Gate R6, 2026-12-25, local run —
 >   14,383 collected / 14,270 passed / 0 failed / 113 skipped.
 >   These are **reconciled shards, not one single green run**,
@@ -746,7 +748,7 @@ Notes for people working on Sangam:
 | Requirements | [docs/planning/requirements/README.md](docs/planning/requirements/README.md) |
 | Requirement registry (1,132 rows) | [docs/planning/REQUIREMENT_REGISTRY.md](docs/planning/REQUIREMENT_REGISTRY.md) |
 | User journeys | [docs/planning/EPICS.md](docs/planning/EPICS.md) |
-| All 123 given entries | [docs/planning/ALL_GIVEN_LINKS.md](docs/planning/ALL_GIVEN_LINKS.md) |
+| All 124 given entries | [docs/planning/ALL_GIVEN_LINKS.md](docs/planning/ALL_GIVEN_LINKS.md) |
 | Feature-by-feature status | [docs/planning/FEATURE_TRACEABILITY.json](docs/planning/FEATURE_TRACEABILITY.json) |
 | Test evidence | [docs/TEST_EVIDENCE.md](docs/TEST_EVIDENCE.md) |
 | Security | [SECURITY.md](SECURITY.md) |

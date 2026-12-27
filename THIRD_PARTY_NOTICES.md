@@ -27,12 +27,13 @@ modified from its CDN bytes — every hash is pinned in
 `scripts/vendor_frontend_libs.py --check` / `tests/test_stab8_vendor_libs.py`.
 Ideas and interaction patterns adapted from public work were reimplemented
 natively; the complete per-path map is `docs/planning/ADAPTED_CODE_REGISTER.md`
-(copied code paths: the vendored files below; adapted ideas: rows A1–A137,
+(copied code paths: the vendored files below; adapted ideas: rows A1–A139,
 reimplemented natively, with source, licence and notice location — see §5
 and the register; A131–A136 are the fix round 46 reference toolkits from
 the 6 UI-reference posts given 2026-12-19; A137 is the verified-engineering
 working method from given #123, adapted into Muse's builder skill, not
-the product). The full 123 given
+the product; A138 is the RAA-F safe computer controller;
+A139 is the defensive engagement discipline from given #124). The full 124 given
 links/projects are listed in `docs/planning/ALL_GIVEN_LINKS.md`.
 
 | Library | Version | Vendored as | License |
@@ -560,4 +561,6 @@ within third-party archives.
 
 | RAA-F computer controller — codeWithNitish01/OpenUltron (Apache-2.0), built on OpenJarvis (Stanford Hazy Research / Scaling Intelligence Lab) | Safety mechanisms only (ask before post/send/buy/delete; Esc-twice/mouse-move stop; button/field text first, screenshot only when needed; 8-step cap then ask; refuse password/banking/payment contexts), reimplemented in Sangam-original code (`backend/computer_control*.py`, `tools/computer_tools.py`, lazy Settings UI). Owner gave the direct repo 2026-12-27, verified live at commit `79ee7b0c`; same reference as REQ-L, not double-counted as a new given entry. Installer/scripts not run, no code copied, no name/branding/persona in the product. Credit A138. | Apache-2.0. Ideas/mechanisms only with attribution here. |
 
-Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A138 (A131–A136 = FIX46-F…K reference toolkits; A137 = given #123 method; A138 = RAA-F computer controller); Phase 30, verification, Phase 31, Phase 32, Phase 33, Phase 34, Phase 35, Phase 36, Phase 37, Phase 38, Phase 39, Phase 40, Phase 41, Phase 42, Phase 43, Phase 44, Phase 45, Phase 46, Phase 47, Phase 48, Phase 49, Phase 50 and Phase 51 added no new row).
+| RAA-G defensive engagement discipline (given #124) — BitterSecurity/Decepticon | Mechanism only (operator-approved target/rules of engagement, plan mode — show plan, owner approves, then run — blue-team investigation/fix-verify record) reimplemented as Sangam-original code in `security_engagement.py` + hunt-campaign plan/approve/fix-verify routes; parent-verified Apache-2.0 2026-12-27. Defensive only: Sangam checks code the owner pastes in; no exploit/C2/lateral-movement/privilege-escalation/credential-theft tooling, no installer/scripts run, no code copied, no name/branding in the product. Credit A139. | Apache-2.0. Ideas only. |
+
+Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A139 (A131–A136 = FIX46-F…K reference toolkits; A137 = given #123 method; A138 = RAA-F computer controller; A139 = given #124 defensive engagement discipline); Phase 30, verification, Phase 31, Phase 32, Phase 33, Phase 34, Phase 35, Phase 36, Phase 37, Phase 38, Phase 39, Phase 40, Phase 41, Phase 42, Phase 43, Phase 44, Phase 45, Phase 46, Phase 47, Phase 48, Phase 49, Phase 50 and Phase 51 added no new row).

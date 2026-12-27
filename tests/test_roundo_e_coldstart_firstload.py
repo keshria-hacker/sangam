@@ -162,9 +162,11 @@ def test_first_load_real_headroom():
     # Was 454,812 (188 B headroom); reclaim is real, budget same.
     total = _first_load_gz()
     # RAA-F measured 453,278 on base and lane alike (computer
-    # control UI is lazy); the old 453,910 pin was stale.
-    assert total == 453_278, total
-    assert 455_000 - total >= 1_000  # 1,722 B headroom, budget unchanged
+    # control UI is lazy); the RAA seam browser fix (tabs.js
+    # discard-drafts) added 112 B gz eager, so the merged
+    # F+G tree measures 453,390. Budget unchanged.
+    assert total == 453_390, total
+    assert 455_000 - total >= 1_000  # 1,610 B headroom, budget unchanged
 
 
 def test_composer_chunk_failure_is_plain_not_silent():
