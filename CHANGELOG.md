@@ -1,5 +1,24 @@
 # Sangam changelog
 
+- Round O lane B research/documents/design/media
+  (2026-12-27, local lane branch `roundo-b` only; no
+  file/push/merge): real Chromium journeys desktop +
+  390px phone against an isolated backend — research
+  run/review-plan, document create/type/save/export
+  PDF, design generate with no model, poster
+  save/download PNG/add text, media storyboard film,
+  TTS with no engine, save-from-link unavailable.
+  One defect fixed: a failed research job re-showed
+  its plan card as a fresh "Review the plan" with no
+  hint that approving re-runs the search; it now says
+  "Try this research again", "The last run did not
+  finish", and "Approve and run again" (fresh plans
+  keep the old wording). research.js is lazy-loaded,
+  so first-load is unchanged. Proof: browser
+  re-verified desktop + phone, overflow 0, no page
+  errors; new
+  tests/test_roundo_b_research_retry_label.py plus
+  the P18 plan-surface test passed isolated.
 - Round N merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially into
   development-one, comment trim, first-load re-pinned

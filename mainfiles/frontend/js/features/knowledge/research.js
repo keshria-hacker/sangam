@@ -580,10 +580,15 @@ export async function renderResearchWorkspace(body) {
     card.className = 'ca-plan-card';
     card.setAttribute('aria-label', 'Review the research plan');
     const heading = document.createElement('h4');
-    heading.textContent = 'Review the plan';
+    // Round O-B: a failed job re-shows its plan as the retry path;
+    // say so plainly instead of presenting it as a fresh review.
+    const failed = job.status === 'failed';
+    heading.textContent = failed ? 'Try this research again' : 'Review the plan';
     const hint = document.createElement('p');
     hint.className = 'settings-hint';
-    hint.textContent = 'Edit any search, add a note (it joins that search, e.g. “only India”), or skip a search. Approving runs exactly this plan — skipped searches are not searched.';
+    hint.textContent = (failed
+      ? 'The last run did not finish. Edit any search, add a note (it joins that search, e.g. “only India”), or skip a search. Approving runs this plan again — skipped searches are not searched.'
+      : 'Edit any search, add a note (it joins that search, e.g. “only India”), or skip a search. Approving runs exactly this plan — skipped searches are not searched.');
     const list = document.createElement('ol');
     list.className = 'ca-plan-steps';
     const rows = steps.map((step, i) => {
@@ -633,7 +638,8 @@ export async function renderResearchWorkspace(body) {
     const syncLabel = () => {
       planDirty = isChanged();
       approveBtn.textContent = isChanged()
-        ? 'Approve with changes and run' : 'Approve and run';
+        ? (failed ? 'Approve with changes and run again' : 'Approve with changes and run')
+        : (failed ? 'Approve and run again' : 'Approve and run');
     };
     card.addEventListener('input', syncLabel);
     card.addEventListener('change', syncLabel);
