@@ -1,5 +1,41 @@
 # Sangam changelog
 
+- Round S lane A chat/code/model/voice plain words
+  (2026-12-27, local lane branch `rounds-a` only; no
+  merge/push/ZIP/file): real Chromium desktop 1280 + phone 390
+  journeys (fresh account, mock model, route fixtures only — no
+  live provider/mic). Fixed: (1) Auto/routing note under a reply
+  showed the raw model id, the pick twice, jargon and a double
+  full stop ("Routed to mock::smoke-test — Auto picked … quota
+  headroom: matches 1/1 needed capabilities (tools)…nothing..")
+  and Thinking repeated it after a raw slug — now one plain
+  sentence ("Auto picked Mock (smoke test) — the best balance of
+  price, speed and remaining allowance: it can do everything
+  this message needs (using tools); it runs on this computer, so
+  it costs nothing."), same plain words for Cheap/Fast/Coding/
+  Thrifty refusals, routing rules, combos and shortcuts, honest
+  numbers kept, saved still not tested. (2) A multi-line user
+  message (Shift+Enter) rendered as one line — the bubble now
+  keeps the line breaks the person typed, desktop and phone.
+  Proof: tests/test_rounds_a_chat_plain.py 7 tests (all failed
+  pre-fix) + auto-routing/routing-rules/Round R-A 52 passed
+  isolated; quota/chatfix/first-load 45 passed with the pin
+  re-measured down 453,624 -> 453,592/455,000 B gz (budget
+  unchanged, comment trim); frontend 199 modules parse+link;
+  Chromium re-verified both widths (plain note, 3-line bubble,
+  no overflow/page errors). Verified good, unchanged: suggestion
+  chips keep the draft with plain words, per-chat drafts +
+  reload, edit-branch keeps the original draft, regenerate
+  versions, failed send keeps draft and attachment on Retry and
+  on Enter, Stop, code Copy/Run/error words, model picker
+  search/Escape/arrows, mic "didn't hear anything" with draft
+  kept, Speak failure plain, key saved = not tested yet.
+  Residuals: focused --continue-retry-only smoke fails the same
+  at base bfd5614a4 (tool-call 'Failed' status, pre-existing in
+  focused mode; full browser release is the seam's run), live
+  provider/mic/Windows/owner retest owed; not perfect, gate not
+  passed.
+
 - Round R merge seam (2026-12-27, local only; no file, no
   push, no merge): lanes A-E merged serially `--no-ff`
   into `development-one` (CHANGELOG keep-both), seam
