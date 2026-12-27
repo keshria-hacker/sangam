@@ -3957,70 +3957,6 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
   .sg-panel,.lib-section,.kn-section{padding:var(--space-7);}
   .sg-panel-head{align-items:flex-start;}
 }
-/* Calendar (P7-8) — token-based only. (P10-UI: this section and the
-   Email/pairing rules after it sat inside the mobile query above for
-   want of that closing brace, so desktop layouts collapsed.) */
-.calendar-page{display:flex; flex-direction:column; gap:var(--space-4);}
-.calendar-toolbar{display:flex; justify-content:space-between; align-items:center; gap:var(--space-4); flex-wrap:wrap;}
-.calendar-nav{display:flex; align-items:center; gap:var(--space-2); flex-wrap:wrap;}
-.calendar-nav .active{border-color:var(--accent); font-weight:600;}
-.calendar-title{margin:0 var(--space-2); font-size:var(--text-title);}
-.calendar-weekdays{display:grid; grid-template-columns:repeat(7,1fr); gap:var(--space-2); margin-bottom:var(--space-2); font-size:var(--text-sm); opacity:.75;}
-.calendar-grid{display:grid; grid-template-columns:repeat(7,1fr); gap:var(--space-2);}
-.calendar-cell{display:flex; flex-direction:column; gap:var(--space-1); min-height:6.5rem; padding:var(--space-2); background:var(--bg-surface); border:1px solid var(--border-soft); border-radius:var(--radius-md); overflow:hidden;}
-.calendar-cell-dim{opacity:.68;}
-.calendar-cell-today{border-color:var(--accent);}
-.calendar-daynum{align-self:flex-start; background:none; border:none; color:inherit; font:inherit; font-weight:600; cursor:pointer; padding:0 var(--space-1); border-radius:var(--radius-sm);}
-.calendar-daynum:hover{background:var(--bg-hover);}
-.calendar-chip{text-align:left; background:var(--bg-secondary); color:inherit; border:1px solid var(--border-soft); border-left:3px solid var(--accent); border-radius:var(--radius-sm); padding:var(--space-1) var(--space-2); font-size:var(--text-sm); cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
-.calendar-chip:hover{background:var(--bg-hover);}
-.calendar-agenda{display:flex; flex-direction:column; gap:var(--space-2);}
-.calendar-agenda h4{margin:var(--space-4) 0 0;}
-.calendar-agenda-row{display:flex; justify-content:space-between; align-items:center; gap:var(--space-4); flex-wrap:wrap;}
-.calendar-panel{padding:var(--space-6); background:var(--bg-surface); border:1px solid var(--border-soft); border-radius:var(--radius-md); display:flex; flex-direction:column; gap:var(--space-4);}
-.calendar-panel h4{margin:0;}
-.calendar-panel h5{margin:var(--space-4) 0 0; font-size:var(--text-sm);}
-.calendar-editor label{display:flex; flex-direction:column; gap:var(--space-1); font-size:var(--text-sm);}
-.calendar-io{display:flex; gap:var(--space-3); flex-wrap:wrap; align-items:end;}
-.calendar-io :is(input,select){min-width:0; max-width:100%;}
-.calendar-panel textarea{width:100%; box-sizing:border-box;}
-.calendar-io input[type="url"]{flex:1 1 18rem;}
-/* P12-CAPABILITY: clickable month overflow + event search. */
-.calendar-more{align-self:flex-start; background:none; border:none; color:inherit; font:inherit; font-size:var(--text-sm); opacity:.8; cursor:pointer; padding:var(--space-1) var(--space-2); border-radius:var(--radius-sm); min-height:36px;}
-.calendar-more:hover{background:var(--bg-hover); opacity:1;}
-.calendar-io input[type="search"]{flex:1 1 16rem;}
-@media (max-width:760px){
-  .calendar-cell{min-height:4.5rem; padding:var(--space-1);}
-  .calendar-chip{font-size:var(--text-meta);}
-}
-
-/* Email (P7-9) — token-based only. */
-.email-page{display:flex; flex-direction:column; gap:var(--space-4);}
-.email-toolbar{display:flex; justify-content:space-between; align-items:center; gap:var(--space-4); flex-wrap:wrap;}
-.email-title{margin:0; font-size:var(--text-title);}
-.email-nav{display:flex; align-items:center; gap:var(--space-2); flex-wrap:wrap;}
-.email-layout{display:grid; grid-template-columns:minmax(16rem, 24rem) 1fr; gap:var(--space-4); align-items:start;}
-.email-list-panel,.email-reader,.email-panel{padding:var(--space-5); background:var(--bg-surface); border:1px solid var(--border-soft); border-radius:var(--radius-md);}
-.email-filters{display:flex; flex-direction:column; gap:var(--space-2); margin-bottom:var(--space-3);}
-.email-row{display:flex; flex-direction:column; gap:var(--space-1); width:100%; text-align:left; background:none; border:none; border-bottom:1px solid var(--border-soft); color:inherit; font:inherit; padding:var(--space-3) var(--space-2); cursor:pointer;}
-.email-row:hover{background:var(--bg-hover);}
-/* P12-CAPABILITY: bulk-select checkbox beside each message row. */
-.email-row-wrap{display:flex; align-items:flex-start; gap:var(--space-2);}
-.email-row-wrap .email-row{flex:1; min-width:0;}
-.email-row-wrap input[type="checkbox"]{margin-top:var(--space-4); width:20px; height:20px; flex:none;}
-.email-unread .email-row-subject{font-weight:700;}
-.email-row-top{display:flex; justify-content:space-between; gap:var(--space-2);}
-.email-row-snippet{font-size:var(--text-sm); opacity:.75; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
-.email-badge{align-self:flex-start; font-size:var(--text-sm); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:0 var(--space-2);}
-.email-badge-high{border-color:var(--accent); font-weight:600;}
-.email-reader-subject{margin:0 0 var(--space-2);}
-.email-body{white-space:pre-wrap; word-break:break-word; font:inherit; background:var(--bg-secondary); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4); max-height:28rem; overflow:auto;}
-.email-attachments{display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center; margin:var(--space-3) 0;}
-.email-panel h4{margin:0 0 var(--space-3);}
-.email-draft-row{display:flex; justify-content:space-between; align-items:center; gap:var(--space-3); flex-wrap:wrap; padding:var(--space-2) 0; border-bottom:1px solid var(--border-soft);}
-.email-editor{display:flex; flex-direction:column; gap:var(--space-3); margin-top:var(--space-4);}
-.email-editor label{display:flex; flex-direction:column; gap:var(--space-1); font-size:var(--text-sm);}
-@media (max-width:900px){ .email-layout{grid-template-columns:1fr;} }
 /* P7-2b mobile checklist: safe areas, no iOS input zoom, 44px targets */
 .lan-banner-global{display:flex;gap:var(--space-5);align-items:center;justify-content:center;flex-wrap:wrap}
 .lan-banner-dismiss{min-height:44px;padding:0 var(--space-6);border:1px solid currentColor;border-radius:var(--radius-sm);background:transparent;color:inherit;font-weight:600;cursor:pointer}
@@ -4874,7 +4810,6 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .calendar-daynum{min-width:44px;justify-content:center;}
   .calendar-chip{max-width:100%;}
   .email-check{min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;flex:none;cursor:pointer;}
-  .email-row-wrap input[type="checkbox"]{margin-top:0;}
   .automations .auto-toggle{min-width:44px;min-height:44px;align-items:center;justify-content:center;}
   .calendar-page :is(select,input:not([type="checkbox"]):not([type="color"])),
   .email-page :is(select,input:not([type="checkbox"]):not([type="file"])),
@@ -7145,3 +7080,20 @@ body .composer-controls>[data-format-toggle].pill-control{min-height:36px}}
 .sidebar-search-filter{min-width:44px;width:44px}
 .composer-more .pill-control,.composer-more .query-mode-toggle{min-height:44px}
 .tab{min-height:44px}}
+
+/* RAG-F: coarse-pointer 44px floors the earlier rules missed
+   (measured 390/768/1024px coarse: group export 40x40, design
+   segments 40, announcement close 40 at tablet widths, chat
+   panel tabs 37, palette modes 40 and Tune Reset 36 at tablet
+   widths, custom-section buttons 40 by specificity, colour
+   picker 32x40). Last in the sheet, coarse only; desktop and
+   fine-pointer geometry unchanged. */
+@media (pointer:coarse){
+.chat-group-export-btn{width:44px;height:44px;min-width:44px;min-height:44px}
+.sg-segment,.design-control .sg-segment{min-height:44px}
+.announcement-banner button{min-width:44px;min-height:44px}
+.chat-panel-tabs [role="tab"]{min-height:44px}
+.palette-modes button.btn-sm{min-height:44px}
+.composer-more .composer-popover .btn-sm{min-height:44px}
+.sp-custom-section .btn-sm{min-height:44px}
+.sp-custom-section .studio-picker{min-width:44px;min-height:44px}}

@@ -107,6 +107,26 @@
   5 passed isolated (/dev/shm/rag-e), neighbours 88 + 38
   passed, first-load unchanged 428,650/455,000 B gz.
   Windows/live/phone/owner retest owed; gate not passed.
+- Round AG lane F (2026-12-28, local `rag/f` only; no
+  file/push/merge): coarse-pointer 44px floors restored for
+  measured sub-44 controls (group export, design segments,
+  announcement close + palette modes + Tune Reset at tablet
+  widths, chat-panel tabs, custom-section buttons/colour
+  picker, poster layer pick, slide Present, create editor
+  bar, settings search-clear; slide resize handle back to
+  its intended 24px in the last-loading sheet), Calendar+
+  Email CSS deferred to surfaces.css, stale first-load pins
+  truthful; first-load 427,997/455,000 B gz (27,003
+  headroom, budget unchanged). Contrast (accent-text, link
+  host, faded calendar/email text) and cold-start import
+  (779 modules, no heavy stacks) pinned as measured guards.
+  Evidence: lane tests 4 failed-first then passed isolated
+  (/dev/shm/rag-f), lane+neighbours 53 passed, pin/screens
+  neighbours 107 passed + 1 pre-existing stale FIX46-K
+  section pin scoped to its block and rerun green;
+  Chromium coarse 390/768/1024 re-measured 44px (resize
+  24px), desktop fine unchanged. Gate not passed.
+
 - Round AF seam (2026-12-28, local only; no file/push/merge):
   lanes A-F + independent judge merged serially (controller/
   agent/browser/MCP/model/file floors, beginner paste
