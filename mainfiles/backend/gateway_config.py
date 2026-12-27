@@ -105,6 +105,11 @@ def clean_gateway_endpoint(endpoint: str) -> str:
     # copied address is wrapping, not part of the path.
     if "://" in ep:
         ep = ep.rstrip(".,;")
+    # RAI-B: a query/fragment copied with the address
+    # (…/chat/completions?api-version=…, …/v1#frag) is not part
+    # of the base address — Sangam appends /models itself, so
+    # keeping them probed a nonsense address.
+    ep = ep.split("#", 1)[0].split("?", 1)[0]
     ep = ep.rstrip("/")
     if not ep or any(ch.isspace() for ch in ep):
         raise ValueError(
