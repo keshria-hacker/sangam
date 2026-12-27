@@ -601,7 +601,8 @@ def test_memory_import_restores_legacy_refuses_foreign_imports_owned(client):
     body = r.json()
     # SB-06: imports are pending review, never live on import.
     assert body == {"imported": 3, "legacy": 2, "owned": 1,
-                    "ids": body["ids"], "pending_review": 3}
+                    "ids": body["ids"], "skipped_duplicates": 0,
+                    "pending_review": 3}
     assert len(body["ids"]) == 3
     restored = [_get_memory(mid) for mid in body["ids"]]
     assert [rec.user_id for rec in restored] == ["", alice_id, ""]

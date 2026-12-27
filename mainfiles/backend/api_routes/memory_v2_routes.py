@@ -30,7 +30,7 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -86,6 +86,10 @@ async def _resolve_text(
 
 
 class ExtractIn(KeyedIn):
+    # RAH-E: unknown/misspelt keys refuse plainly
+    # instead of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     text: str = ""
     chat_id: str = ""
     transcript_id: str | None = None
@@ -243,6 +247,10 @@ async def get_entity_timeline(
 
 
 class EntitiesExtractIn(KeyedIn):
+    # RAH-E: unknown/misspelt keys refuse plainly
+    # instead of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     text: str = ""
     transcript_id: str | None = None
 
@@ -310,6 +318,10 @@ async def extract_entities(
 
 
 class TranscriptIn(BaseModel):
+    # RAH-E: unknown/misspelt keys refuse plainly
+    # instead of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     chat_id: str = Field(min_length=1, max_length=64)
     role: Literal["user", "assistant"]
     text: str = Field(min_length=1)
@@ -353,6 +365,10 @@ async def get_transcript_row(
 
 
 class MemoryUpdateIn(BaseModel):
+    # RAH-E: unknown/misspelt keys refuse plainly
+    # instead of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     content: str | None = None
     importance: float | None = Field(default=None, ge=0.0, le=1.0)
     room: str | None = Field(default=None, max_length=64)
@@ -496,6 +512,10 @@ _parse_reflection = parse_reflection
 
 
 class ReflectIn(KeyedIn):
+    # RAH-E: unknown/misspelt keys refuse plainly
+    # instead of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     query: str = Field(min_length=1)
     top_k: int = Field(default=5, ge=1, le=20)
 

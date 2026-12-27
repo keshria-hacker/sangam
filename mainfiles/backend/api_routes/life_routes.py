@@ -358,6 +358,13 @@ async def life_import(request: Request, db: AsyncSession = Depends(get_db),
                    "different version of Sangam. Update "
                    "Sangam first, then import it. Nothing "
                    "was imported.")
+    # RAH-E: an unknown top-level detail was silently dropped.
+    if set(payload) - {"format", "version", "total", "entries"}:
+        raise HTTPException(
+            status_code=422,
+            detail="That file is not a Sangam life-data file. "
+                   "Export your life data from Sangam first, then "
+                   "import that file. Nothing was imported.")
     entries = payload["entries"]
     if not entries:
         raise HTTPException(
@@ -378,6 +385,15 @@ async def life_import(request: Request, db: AsyncSession = Depends(get_db),
     imported = duplicates = invalid = 0
     for raw in entries:
         if not isinstance(raw, dict):
+            invalid += 1
+            continue
+        # RAH-E: a misspelt row key ("due", a "timezone" beside
+        # a naive due_at) imported with the date dropped or
+        # read as UTC. Export keys stay welcome; any other key
+        # makes the row unreadable, counted plainly.
+        if set(raw) - {"id", "kind", "title", "note", "category",
+                       "amount", "currency", "due_at", "done",
+                       "overdue", "created_at", "updated_at"}:
             invalid += 1
             continue
         try:
@@ -461,6 +477,10 @@ async def notify_due_reminders(db: AsyncSession = Depends(get_db),
 
 
 class CalcIn(BaseModel):
+    # RAH-E: unknown/misspelt keys refuse plainly
+    # instead of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     # P51B114-A: loose on purpose — the handler refuses in
     # plain sentences, never field-name validation words
     # ("Expression is too short...").
@@ -495,6 +515,10 @@ async def life_calculate(payload: CalcIn, user=Depends(get_current_user)):
 
 
 class ConvertIn(BaseModel):
+    # RAH-E: unknown/misspelt keys refuse plainly
+    # instead of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     # P51B114-A: loose on purpose (see CalcIn) — plain
     # sentences from the handler, no field names, no echo;
     # true/false is not a number to convert (it used to

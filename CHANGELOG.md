@@ -1,5 +1,25 @@
 # Sangam changelog
 
+- Round AH lane E life/email/calendar/automations/goals/
+  memory (2026-12-28, local `rah/e` only; no file/push/
+  merge): unknown/misspelt keys refuse plainly instead of
+  silently dropping — goal/task create+patch (status/due_at
+  no longer vanish), memory create/move/edit/check/review/
+  sweep/forget/extract/transcript/reflect, life calculate/
+  convert, scheduled-runs and automation run-now, email
+  flags/triage/reply/send/duplicate (a misspelt bulk-triage
+  account no longer widens to all mail), life import
+  top-level/row keys (misspelt due/timezone rows counted
+  unreadable, export round-trip still dedupes), calendar
+  import wrapper keys, and memory import rows (export keys
+  named, exact duplicate rows import once and are counted
+  as skipped_duplicates, still born pending). IST truth,
+  born-off, never-auto-send and undo restore pinned.
+  Evidence: tests/test_rah_e.py 5 failed-first then passed
+  isolated; neighbour suites passed isolated (one harness
+  timeout under shared scratch rerun green). Gate not
+  passed.
+
 - Round AG seam (2026-12-28, local only; no file/push/merge):
   lanes A-F + independent judge merged serially; seam evidence
   RAG lane+judge 51 passed isolated, browser release EXIT 0
