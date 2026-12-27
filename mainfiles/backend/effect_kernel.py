@@ -2526,6 +2526,18 @@ _PAIRED_REFUSALS = (
      "read egress or proof records"),
     (_ANY, re.compile(r"^/privacy/chat-shares$"),
      "see shared-chat privacy"),
+    # RAK-C: wider doors than a PAT in the same classes —
+    # decision confirm / abstention verdict / memory review
+    # are attestation twins of proposal approve, and a
+    # research-job run is bulk engine spend like
+    # deep-research. Ordinary chat stays ordinary.
+    (_MUT, re.compile(
+        r"^/(decisions/[^/]+/confirm|"
+        r"ledgers/abstention/[^/]+/verdict|"
+        r"memory/[^/]+/review)$"),
+     "confirm decisions or record verdicts"),
+    (_MUT, re.compile(r"^/research/jobs/[^/]+/run$"),
+     "run bulk research work"),
 )
 
 

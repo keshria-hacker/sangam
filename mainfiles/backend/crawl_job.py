@@ -279,7 +279,10 @@ def _normalise_robots_path(value: str) -> str:
             pending.clear()
 
     i = 0
+    in_query = False
     while i < len(raw):
+        if raw[i] == "?":
+            in_query = True
         if raw[i] == "%" and i + 3 <= len(raw):
             try:
                 byte = int(raw[i + 1:i + 3], 16)
@@ -289,7 +292,16 @@ def _normalise_robots_path(value: str) -> str:
                 char = chr(byte)
                 if byte >= 128:
                     pending.append(byte)
-                elif char.isalnum() or char in "-._~":
+                elif char.isalnum() or char in "-._~" or (
+                        # RAK-C: in the path, a percent-encoded
+                        # sub-delim is the same page as the
+                        # literal (/a%2Bb == /a+b) — a Disallow
+                        # spelled either way must match. In the
+                        # query + and %2B are different values,
+                        # so they stay distinct there. %2F/%3F
+                        # stay encoded: they are data, not
+                        # separators.
+                        not in_query and char in "+,;=:@!&'()"):
                     flush()
                     out.append(char)
                 else:
@@ -372,9 +384,15 @@ def _parse_robots_groups(
                 # string never equalled "sangam", so its Disallow
                 # and Crawl-delay were silently ignored. A
                 # different token (SangamBot) stays different.
-                token = re.split(r"[/\s(]", value.lower(), maxsplit=1)[0]
-                if token:
-                    current_agents.append(token)
+                # RAK-C: a comma list ("Sangam, Other") and a
+                # quoted name ('"Sangam"') name the same group;
+                # the comma/quote glued to the token missed it.
+                for part in value.split(","):
+                    token = re.split(
+                        r"[/\s(]", part.strip().strip("\"'").lower(),
+                        maxsplit=1)[0].strip("\"'")
+                    if token:
+                        current_agents.append(token)
         elif key in ("allow", "disallow"):
             seen_rule = True
             if value:  # empty Disallow/Allow restricts nothing
@@ -386,10 +404,13 @@ def _parse_robots_groups(
             # negative value is ignored; the value is clamped so a
             # hostile file cannot park a fetch for a day.
             seen_rule = True
-            try:
-                delay = float(value)
-            except ValueError:
-                delay = -1.0
+            # RAK-C: "5s" and "2,5" are stated delays too —
+            # dropping them read as no pause asked for.
+            match = re.match(
+                r"(\d+(?:[.,]\d+)?)\s*(?:s|sec|seconds)?$",
+                value.strip().lower())
+            delay = (float(match.group(1).replace(",", "."))
+                     if match else -1.0)
             if delay >= 0:
                 clamped = min(delay, 3600.0)
                 current_delay = (clamped if current_delay is None

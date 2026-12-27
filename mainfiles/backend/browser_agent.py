@@ -590,6 +590,17 @@ def _is_credential_field(*labels: str) -> bool:
             return True
         if {"sort", "code"} <= set(segments):
             return True
+        # RAK-C: *-key credential fields (#encryption-key,
+        # #master-key, #license-key, #activation-key,
+        # #product-key, #serial-key) showed their values.
+        # Segment matching keeps #keyboard/#keynote/#hotkey
+        # and #key-title readable.
+        if "key" in segments and set(segments) & {
+                "encryption", "master", "license", "licence",
+                "activation", "product", "serial", "private",
+                "secret", "api", "access", "signing", "ssh",
+                "webhook", "jwt", "session", "auth"}:
+            return True
         # RAI judge: pair-shaped credential fields whose halves
         # are ordinary alone.
         if ({"credit", "card"} <= set(segments)
@@ -819,7 +830,9 @@ def consequential_action(action: dict) -> dict | None:
                   "drop", "shutdown", "logoff", "reset",
                   "restart", "overwrite", "unfollow",
                   # RAI judge: hiding ends a public act.
-                  "hide"}, "form"),
+                  # RAK-C: a bare Revert replaces state like
+                  # Revert changes.
+                  "hide", "revert"}, "form"),
                 ({"pay", "buy", "subscribe", "order", "book",
                   "donate", "transfer", "withdraw", "checkout",
                   "bid", "rent", "payment", "upgrade", "renew",
@@ -929,6 +942,8 @@ def consequential_action(action: dict) -> dict | None:
                 ({"discard", "changes"}, "form"),
                 ({"revert", "changes"}, "form"),
                 ({"connect", "account"}, "form"),
+                # RAK-C: Link account grants like Connect.
+                ({"link", "account"}, "form"),
                 ({"disconnect", "account"}, "form"),
                 ({"connect", "bank"}, "purchase"),
                 ({"disconnect", "bank"}, "purchase"),
@@ -979,6 +994,8 @@ def consequential_action(action: dict) -> dict | None:
                 ({"stop", "automation"}, "form"),
                 ({"trigger", "workflow"}, "form"),
                 ({"run", "automation"}, "form"),
+                # RAK-C: Run workflow arms like Run automation.
+                ({"run", "workflow"}, "form"),
                 ({"reboot", "device"}, "form"),
                 ({"shut", "down"}, "form"),
                 ({"reset", "device"}, "form"),

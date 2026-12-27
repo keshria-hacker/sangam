@@ -310,16 +310,62 @@ def audit_row(run_id: str, user_id: str, action: str, summary: str = "",
 
 # ------------------------------------------------- passive recon (v1, safe)
 
+def _recon_patterns(url: str) -> list[str]:
+    """The one host:port a recon fetch may talk to (RAK-C).
+
+    Derived from the fetch URL itself: the route already proved
+    the target allowlisted, so a redirect may only stay on that
+    exact host and port — never wander to another (possibly
+    private) host the owner never approved."""
+    parsed = urlparse((url or "").strip())
+    if parsed.scheme.lower() not in ("http", "https") \
+            or parsed.username or parsed.password \
+            or not parsed.hostname:
+        raise ValueError(
+            "recon URL must be http(s) with a host and no credentials")
+    host = _canonical_host(parsed.hostname)
+    port = _effective_port(parsed)
+    if port is None or port == -1:
+        raise ValueError("recon URL port is invalid")
+    shown = f"[{host}]" if ":" in host else host
+    return [f"{shown}:{port}"]
+
+
+class _ReconRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Re-validate every recon redirect hop (RAK-C): urllib's
+    default following let an allowlisted target 302 the fetch
+    to any other host and the body was read and returned."""
+
+    def __init__(self, patterns: list[str]):
+        self._patterns = list(patterns)
+        self._hops = 0
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        self._hops += 1
+        if self._hops > 5:
+            raise ValueError("recon redirected more than 5 times")
+        validate_download_url(newurl, self._patterns)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _recon_open(req, url: str, timeout: float):
+    patterns = _recon_patterns(url)
+    validate_download_url(url, patterns)
+    opener = urllib.request.build_opener(
+        _ReconRedirectHandler(patterns))
+    return opener.open(req, timeout=timeout)
+
+
 def _default_fetch_text(url: str, timeout: float = 10.0) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": "Sangam-Security-Recon/1.0"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 — allowlisted target only
+    with _recon_open(req, url, timeout) as resp:  # noqa: S310 — allowlisted target only
         return resp.read(65536).decode("utf-8", "replace")
 
 
 def default_fetch_headers(url: str) -> dict:
     req = urllib.request.Request(url, method="HEAD",
                                  headers={"User-Agent": "Sangam-Security-Recon/1.0"})
-    with urllib.request.urlopen(req, timeout=10.0) as resp:  # noqa: S310
+    with _recon_open(req, url, 10.0) as resp:  # noqa: S310
         return dict(resp.headers.items())
 
 
@@ -345,7 +391,23 @@ def run_passive_recon(target: str) -> dict:
     failed fetch is a recon result, not a crash.
     """
     host = extract_host(target)
-    base = target if "://" in target else f"https://{target}"
+    raw = target if "://" in target else f"https://{target}"
+    # RAK-C: robots.txt/sitemap live at the origin, and sign-in
+    # details in the target spelling must never ride along —
+    # appending to the target path/query fetched
+    # /app/page?x=1/robots.txt with the credentials attached.
+    parsed = urlparse(raw)
+    if parsed.hostname:
+        shown = (f"[{parsed.hostname}]" if ":" in parsed.hostname
+                 else parsed.hostname)
+        try:
+            port = parsed.port
+        except ValueError:
+            port = None
+        base = (f"{parsed.scheme.lower()}://{shown}"
+                + (f":{port}" if port else ""))
+    else:
+        base = raw
     out: dict = {"target": target, "host": host, "sections": {}}
     headers_fn = RECON_FETCHERS["headers"]  # type: ignore[operator]
     text_fn = RECON_FETCHERS["text"]  # type: ignore[operator]
