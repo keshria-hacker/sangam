@@ -113,7 +113,8 @@ def test_gallery_search_filters_cards():
 def test_backups_tell_how_restore_works():
     sections = _read("features/settings/sections.js")
     assert "Restoring is not a button here yet" in sections
-    assert "close Sangam first" in sections
+    assert "Close Sangam fully" in sections
+    assert "SangamData/history/sangam.db" in sections
     # Quarantine honesty stays beside it.
     assert "come back switched off until you review" in sections
 

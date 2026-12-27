@@ -7224,7 +7224,8 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
 }
 @media (max-width:640px){
   .design-control .studio-range{flex:1 1 auto;width:auto;min-width:0;}
-  .design-control .settings-hint{flex:none;margin:0;}
+  /* RN-E: flex:none clipped the long colour-vision hint at 390px. */
+  .design-control .settings-hint{flex:0 1 auto;min-width:0;margin:0;}
 }
 /* 2. <=380px: model name gets space (gaps close, pill may narrow to
    54px). RK-E measured 341-380px in Chromium: the full 44px coarse
