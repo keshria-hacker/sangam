@@ -195,15 +195,36 @@ _FLOOR_TOKENS = (
                           "restart", "reboot", "logoff",
                           # RAG-A: block/ban/suspend end access
                           # like disable.
-                          "block", "ban", "suspend", "revoke"})),
+                          "block", "ban", "suspend", "revoke",
+                          # RAH-A: clear/wipe/shred/kick/eject/
+                          # archive/freeze/unpair/blacklist and
+                          # reject/deny end or refuse access.
+                          "clear", "wipe", "shred", "kick", "eject",
+                          "archive", "freeze", "unpair",
+                          "blacklist", "reject", "deny",
+                          # RAH judge: decline/unpublish/yank/
+                          # rollback/demote/deprovision.
+                          "decline", "unpublish", "yank",
+                          "rollback", "demote",
+                          "deprovision"})),
     ("send", frozenset({"send", "post", "submit", "reply",
                         "forward", "message", "dispatch",
                         # RAG-A: invite/approve are authority
                         # acts, like submit.
-                        "invite", "approve"})),
+                        "invite", "approve",
+                        # RAH-A: broadcast/announce send.
+                        "broadcast", "announce"})),
     ("publish", frozenset({"publish", "share", "upload",
                            # RAG-A: deploy/merge/grant publish.
-                           "deploy", "merge", "grant"})),
+                           "deploy", "merge", "grant",
+                           # RAH-A: repost/retweet/impersonate/
+                           # whitelist/install publish or grant.
+                           "repost", "retweet", "impersonate",
+                           "whitelist", "install",
+                           # RAH judge: authorize/fork/reopen/
+                           # unarchive/unblock grant or restore.
+                           "authorize", "authorise", "fork",
+                           "reopen", "unarchive", "unblock"})),
     ("spend", frozenset({"buy", "pay", "purchase", "checkout",
                          "transfer", "withdraw", "donate",
                          "subscribe", "order", "payment", "renew",
@@ -211,7 +232,16 @@ _FLOOR_TOKENS = (
                          "upgrade", "book", "bid", "rent",
                          # RAG judge: refund/reserve/downgrade
                          # spend like withdraw/book.
-                         "refund", "reserve", "downgrade"})),
+                         "refund", "reserve", "downgrade",
+                         # RAH-A: redeem/debit/credit/bill/settle
+                         # and trade/sell/lend/borrow/repay/
+                         # charge/wire/invoice move money.
+                         "redeem", "debit", "credit", "bill",
+                         "settle", "trade", "sell", "lend",
+                         "borrow", "repay", "charge", "wire",
+                         "invoice",
+                         # RAH judge: lease/hire spend.
+                         "lease", "hire"})),
 )
 _FLOOR_PHRASES = (
     ("spend", "place order"), ("spend", "pay now"),
@@ -234,6 +264,67 @@ _FLOOR_PHRASES = (
     # RAG judge: credential reset / member grant phrases.
     ("delete", "reset password"), ("delete", "change password"),
     ("publish", "add member"),
+    # RAH-A: authority/money/legal phrases whose halves are
+    # ordinary alone.
+    ("delete", "factory reset"), ("delete", "empty cart"),
+    ("delete", "clear all"), ("delete", "logout all"),
+    ("delete", "restore backup"), ("delete", "restore version"),
+    ("delete", "format disk"), ("delete", "lock account"),
+    ("delete", "freeze account"), ("delete", "terminate account"),
+    ("delete", "discard changes"), ("delete", "revert changes"),
+    ("delete", "disconnect account"), ("delete", "disconnect bank"),
+    ("delete", "stop server"), ("delete", "restart server"),
+    ("delete", "rotate secret"), ("delete", "mint token"),
+    ("delete", "generate api key"), ("delete", "create api key"),
+    ("publish", "make admin"), ("publish", "assign role"),
+    ("publish", "change role"), ("publish", "pair device"),
+    ("publish", "export data"), ("publish", "import data"),
+    ("publish", "force push"), ("publish", "push changes"),
+    ("publish", "sign contract"), ("publish", "sign document"),
+    ("publish", "accept terms"), ("publish", "update dns"),
+    ("publish", "connect account"), ("publish", "connect bank"),
+    ("publish", "make public"), ("publish", "make private"),
+    ("publish", "go live"), ("publish", "start stream"),
+    ("publish", "allow access"), ("publish", "deny access"),
+    ("spend", "cash out"), ("spend", "add credits"),
+    ("spend", "claim reward"), ("spend", "register domain"),
+    ("spend", "set budget"), ("spend", "increase budget"),
+    ("spend", "launch campaign"), ("spend", "hold funds"),
+    ("spend", "dispute charge"), ("spend", "top up"),
+    ("spend", "add funds"), ("spend", "start free trial"),
+    ("spend", "confirm reservation"), ("spend", "save card"),
+    ("spend", "add card"), ("spend", "make offer"),
+    ("spend", "boost post"), ("spend", "promote post"),
+    # RAH judge: the dynamic/browser floor in label spelling.
+    ("send", "enable automation"), ("send", "activate workflow"),
+    ("send", "resume automation"), ("delete", "stop automation"),
+    ("send", "trigger workflow"), ("send", "run automation"),
+    ("delete", "reboot device"), ("delete", "reset device"),
+    ("delete", "update password"), ("delete", "change phone"),
+    ("spend", "mint nft"), ("spend", "generate video"),
+    ("spend", "generate audio"), ("publish", "create admin"),
+    ("publish", "add collaborator"),
+    ("publish", "connect gmail"), ("delete", "disconnect gmail"),
+    ("publish", "link bank"), ("delete", "unlink account"),
+    ("publish", "set to private"),
+    ("publish", "toggle visibility"),
+    ("publish", "create story"), ("publish", "create issue"),
+    ("delete", "roll back"), ("spend", "provision server"),
+    ("spend", "apply coupon"), ("spend", "dispute transaction"),
+    ("spend", "file a claim"), ("spend", "file claim"),
+    ("spend", "apply for loan"), ("publish", "sign agreement"),
+    ("spend", "accept offer"), ("delete", "add ssh key"),
+    ("delete", "add api key"), ("delete", "pause subscription"),
+    ("delete", "import contacts"),
+    ("delete", "restore snapshot"), ("publish", "export backup"),
+    ("publish", "download data"), ("delete", "open terminal"),
+    ("send", "text user"), ("send", "call user"),
+    ("delete", "update secret"), ("delete", "set variable"),
+    ("delete", "leave group"), ("publish", "join group"),
+    ("delete", "expire link"), ("publish", "enable actions"),
+    ("spend", "rerun workflow"), ("publish", "unprotect branch"),
+    ("publish", "protect branch"),
+    ("publish", "request changes"), ("spend", "start server"),
 )
 # Joined spellings ("sendmessage", "deletenow"): a floor verb
 # glued to one of these tails is still that verb.
@@ -254,11 +345,21 @@ def _label_floor(label: Any) -> str | None:
     # ordinary. Strong leading verbs still floor below.
     _raw = [t for t in re.split(r"[^a-z0-9]+",
              str(label or "").lower()) if t]
+    # RAH-A: a bare plural noun view (Archives/Bills/Trades)
+    # only reads — stemming floored it like the verb.
+    if len(_raw) == 1 and _raw[0] in {
+            "archives", "bills", "trades", "domains",
+            "campaigns", "budgets", "credits", "reposts"}:
+        return None
     if _raw and _raw[-1] in {"history", "methods", "settings",
                               "details", "list", "status"} \
             and _raw[0] in {"payment", "order", "book",
                             "booking", "refund", "billing",
-                            "subscription"}:
+                            "subscription",
+                            # RAH-A: Trade/Bill history reads.
+                            "trade", "trades", "bill", "bills",
+                            "credit", "debit", "archive",
+                            "archives"}:
         return None
     stemmed: set[str] = set()
     for token in tokens:
@@ -353,6 +454,17 @@ def detect_floor(action: str, args: dict | None) -> str | None:
         if "f12" in key_set or (
                 {"ctrl", "shift"} <= key_set
                 and key_set & {"i", "j", "c"}):
+            return "unknown"
+        # RAH-A: the Windows key is the Start menu / Run dialog
+        # (Win+R) / lock (Win+L) — the refused Run dialog and
+        # session ending by another spelling. Menu/Shift+F10
+        # opens an unverified context menu; PrintScreen captures
+        # the screen. All ask every time.
+        if key_set & {"win", "meta", "super", "cmd", "command",
+                      "windows", "menu", "contextmenu",
+                      "printscreen", "print_screen", "prtsc"}:
+            return "unknown"
+        if "f10" in key_set and "shift" in key_set:
             return "unknown"
         if key_set & {"capslock", "insert",
                       # RAG-A: NumLock/ScrollLock flip machine
@@ -453,7 +565,17 @@ _SHELL_APPS = frozenset({
     "odbcad32", "comexp", "dcomcnfg",
     # RAG judge: disk/ACL/ownership tools and the Run dialog
     # opened unrefused beside regedit.
-    "diskpart", "cipher", "takeown", "icacls", "run"})
+    "diskpart", "cipher", "takeown", "icacls", "run",
+    # RAH-A: remote-access/tunnel hosts hand the machine to
+    # someone else; firewall/BitLocker/update/environment/
+    # sign-in/apps-features/defragment/network/internet/system/
+    # power settings change the machine like the hosts above.
+    "anydesk", "teamviewer", "rustdesk", "ngrok",
+    "windowsfirewall", "firewall", "bitlocker",
+    "windowsupdate", "environmentvariables", "signinoptions",
+    "appsandfeatures", "defragmentandoptimizedrives",
+    "optimizedrives", "networkconnections", "internetoptions",
+    "systemproperties", "poweroptions", "fordevelopers"})
 # RAD-H: ShellExecute by bare name runs these file types as code
 # or system settings (services.msc, appwiz.cpl, evil.bat,
 # setup.msi) — an app name is not a script/installer/settings file.

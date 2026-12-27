@@ -14,6 +14,7 @@
  * rendered once from the creation response and never re-fetched.
  */
 import { apiDelete, apiGet, apiPost, apiPut } from '../../shared/http.js';
+import { addPasswordShowHide } from '../../shared/password_toggle.js';
 import { showToast } from '../../shared/toast.js';
 import { copyTextToClipboard, escapeHtml, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
@@ -411,6 +412,7 @@ export async function renderSecuritySection(container) {
         <div class="qp-actions">
           <button class="btn-secondary btn-sm" type="button" data-totp-disable>Turn off two-factor authentication</button>
         </div>`;
+      addPasswordShowHide(area.querySelector('[data-totp-disable-password]'));
       area.querySelector('[data-totp-disable]')?.addEventListener('click', (event) => {
         void once(event.currentTarget, async () => {
         const passwordInput = area.querySelector('[data-totp-disable-password]');
@@ -454,6 +456,7 @@ export async function renderSecuritySection(container) {
         <button class="btn-primary btn-sm" type="button" data-totp-enroll>Set up authenticator</button>
       </div>
       <div data-totp-enroll-area></div>`;
+    addPasswordShowHide(area.querySelector('[data-totp-enroll-password]'));
     area.querySelector('[data-totp-enroll]')?.addEventListener('click', (event) => {
       void once(event.currentTarget, async () => {
       const passwordInput = area.querySelector('[data-totp-enroll-password]');

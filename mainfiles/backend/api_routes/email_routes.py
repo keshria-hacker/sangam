@@ -62,6 +62,15 @@ def _bool_or_422(payload: dict, key: str, plain: str) -> bool:
     return value
 
 
+def _refuse_unknown_keys(payload: dict, allowed: set, plain: str):
+    """RAH-E: an unknown/misspelt key was silently dropped —
+    flags answered 200 unchanged, triage ran without the
+    model, and a misspelt bulk-triage account widened the
+    sort to all mail. Refuse plainly before any effect."""
+    if set(payload) - allowed:
+        raise HTTPException(status_code=422, detail=plain)
+
+
 def _password_or_422(payload: dict) -> str:
     """RAC-E: a list password was stored as the literal text
     "['app-pass']" — a different credential than given, so the
@@ -472,8 +481,12 @@ async def set_email_message_flags(message_id: str, request: Request,
                                   db: AsyncSession = Depends(get_db),
                                   user=Depends(get_current_user)):
     """Local seen/flagged state (not pushed back to IMAP in this batch)."""
-    msg = await _own_message(db, user, message_id)
     payload = await json_body(request)
+    _refuse_unknown_keys(
+        payload, {"seen", "flagged"},
+        "That message detail is not accepted here — choose "
+        "read/unread or flagged, so nothing changed.")
+    msg = await _own_message(db, user, message_id)
     # Validate both before changing either (no partial flag flip).
     updates = {}
     for key, plain in (
@@ -520,7 +533,6 @@ async def download_email_attachment(message_id: str, attachment_id: str,
 async def triage_email_message(message_id: str, request: Request,
                                db: AsyncSession = Depends(get_db),
                                user=Depends(get_current_user)):
-    msg = await _own_message(db, user, message_id)
     payload = {}
     try:
         payload = await json_body(request)
@@ -528,6 +540,11 @@ async def triage_email_message(message_id: str, request: Request,
         raise  # FIX18: json_body's plain 422 was swallowed; action ran with defaults
     except Exception:  # noqa: BLE001
         payload = {}
+    _refuse_unknown_keys(
+        payload, {"use_model"},
+        "That sorting detail is not accepted here — nothing "
+        "ran and nothing was spent.")
+    msg = await _own_message(db, user, message_id)
     return {"id": msg.id, "triage": await triage_message(
         db, msg, use_model=_bool_or_422(
             payload, "use_model",
@@ -548,6 +565,10 @@ async def triage_email_bulk(request: Request,
         raise  # FIX18: json_body's plain 422 was swallowed; action ran with defaults
     except Exception:  # noqa: BLE001
         payload = {}
+    _refuse_unknown_keys(
+        payload, {"account_id", "folder", "all"},
+        "That sorting detail is not accepted here — nothing "
+        "changed and no mail was sorted.")
     # RAF-E: an empty account/folder silently widened to all
     # mail, and the batch stopped at 500 with no word. An
     # explicit empty choice refuses plainly (omitted/null is
@@ -834,7 +855,7 @@ async def delete_email_draft(draft_id: str,
 
 
 @router.post("/email/drafts/{draft_id}/duplicate", status_code=201)
-async def duplicate_email_draft(draft_id: str,
+async def duplicate_email_draft(draft_id: str, request: Request,
                                 db: AsyncSession = Depends(get_db),
                                 user=Depends(get_current_user)):
     """P13-CAPABILITY: copy a draft to reuse it (monthly update, same
@@ -842,6 +863,10 @@ async def duplicate_email_draft(draft_id: str,
     and reply threading is dropped so it cannot thread into the old
     conversation by accident. Copying a sent draft is allowed: that
     is how you send the same letter again, after editing + confirm."""
+    _refuse_unknown_keys(
+        await json_body(request), set(),
+        "That copy detail is not accepted here — no copy was "
+        "made and nothing was sent.")
     draft = await _own_draft(db, user, draft_id)
     # Round U-C: copying a draft whose attachment content is
     # missing would silently make a second broken draft that
@@ -883,7 +908,6 @@ async def create_reply_draft(message_id: str, request: Request,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
     """Reply draft (optionally AI-written). NEVER sends."""
-    msg = await _own_message(db, user, message_id)
     payload = {}
     try:
         payload = await json_body(request)
@@ -891,6 +915,11 @@ async def create_reply_draft(message_id: str, request: Request,
         raise  # FIX18: json_body's plain 422 was swallowed; action ran with defaults
     except Exception:  # noqa: BLE001
         payload = {}
+    _refuse_unknown_keys(
+        payload, {"instruction", "use_model"},
+        "That reply detail is not accepted here — no draft "
+        "was made and nothing was sent or spent.")
+    msg = await _own_message(db, user, message_id)
     # RAD-E: a list instruction was stringified into the model
     # prompt and a long one silently cut to 500 there. Refuse
     # before any model spend; a reply draft still never sends.
@@ -939,6 +968,10 @@ async def send_email_draft(draft_id: str, request: Request,
         raise  # FIX18: json_body's plain 422 was swallowed; action ran with defaults
     except Exception:  # noqa: BLE001
         payload = {}
+    _refuse_unknown_keys(
+        payload, {"confirm"},
+        "That sending detail is not accepted here — nothing "
+        "was sent and the draft is unchanged.")
     if payload.get("confirm") is not True:
         raise HTTPException(
             status_code=422,

@@ -4,6 +4,7 @@
  * language first; secrets are write-only and never shown back.
  */
 import { apiFetch, apiPatch, apiPost } from '../../shared/http.js';
+import { addPasswordShowHide } from '../../shared/password_toggle.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { copyTextToClipboard, escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
@@ -356,6 +357,7 @@ export async function renderEverydaySection(container) {
         host.querySelector('[data-cd-user]').value = typed.user;
         host.querySelector('[data-cd-pass]').value = typed.pass;
       }
+      addPasswordShowHide(host.querySelector('[data-cd-pass]'));
       host.querySelector('[data-cd-add]').addEventListener('click', async (event) => {
         const btn = event.currentTarget;
         if (btn.disabled) return;
@@ -438,6 +440,7 @@ export async function renderEverydaySection(container) {
           <button type="button" class="btn-secondary btn-sm" data-tel-export>Export now</button>
         </div>
         ${cfg.last_error ? `<p class="settings-hint">Last error: ${escapeHtml(cfg.last_error)}</p>` : ''}`;
+      addPasswordShowHide(tel.querySelector('[data-tel-secret]'), 'secret');
       tel.querySelector('[data-tel-save]').addEventListener('click', async (event) => {
         const btn = event.currentTarget;
         if (btn.disabled) return;

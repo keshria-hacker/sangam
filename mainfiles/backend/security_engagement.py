@@ -307,7 +307,10 @@ def fix_verification_record(*, before_validated: int,
         # app.py), via normpath rather than prefix stripping.
         cleaned = posixpath.normpath(
             path.strip().replace("\\", "/"))
-        return "" if cleaned == "." else cleaned
+        # RAH-C: the owner's Windows spelling src/App.py is the
+        # same file as src/app.py — case alone read as a
+        # different file and refused an honest re-check.
+        return "" if cleaned == "." else cleaned.casefold()
 
     checked = _norm(checked_file) if isinstance(
         checked_file, str) else ""
@@ -319,7 +322,20 @@ def fix_verification_record(*, before_validated: int,
     # claimed "verified-fixed" for all of them — the other
     # files' confirmed problems were never re-checked.
     unchecked = sorted(known_files - {checked}) if checked else []
-    if before_validated > 0 and checked and known_files \
+    if before_validated > 0 and checked and not known_files:
+        # RAH-C: baseline findings with no file on record (the
+        # file field is optional when a finding is planted) plus
+        # a named checked file claimed "verified-fixed" for any
+        # tidy snippet — the different-file guard only fired
+        # when a baseline file was known. Unknown is not proof.
+        verdict = "unknown-baseline-file"
+        summary = (
+            "The confirmed problem(s) on record name no file, so "
+            f"checking {checked} cannot prove they are fixed. "
+            "Paste the fixed code without a filename, or record "
+            "which file each problem was found in and check that "
+            "file again.")
+    elif before_validated > 0 and checked and known_files \
             and checked not in known_files:
         verdict = "different-file"
         summary = (
@@ -357,6 +373,14 @@ def fix_verification_record(*, before_validated: int,
     if unchecked and verdict in ("partly-fixed", "still-present"):
         summary += (f" {', '.join(unchecked)} was not "
                     "re-checked either.")
+    if after_unvalidated and verdict in (
+            "verified-fixed", "partly-fixed", "not-fully-checked"):
+        # RAH-C: unconfirmed candidates still showing were
+        # silently dropped from the summary — "none confirmed"
+        # read as "all clear".
+        summary += (f" {after_unvalidated} unconfirmed "
+                    "candidate(s) still show: not proven "
+                    "problems, but not cleared either.")
     return {
         "at": _now_iso(),
         "before_validated": before_validated,

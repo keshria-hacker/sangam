@@ -1,5 +1,72 @@
 # Sangam changelog
 
+- Round AH independent judge (2026-12-28, local `rah/judge`
+  only; no file/push/merge): stranger spellings of the merged
+  seam — dynamic/browser/computer consequential floors aligned
+  (enable-automation, update-password, mint-NFT, connect-Gmail,
+  unpublish and kin ask/review on every surface), shell/code
+  remote-exec/mail/deploy/install/service/account/firewall/
+  disk/PowerShell/gh/cloud/SQL spellings ask, approval preview
+  names camelCase destinations/recipients/amounts, deep and
+  over-cap batches count honestly, paired phone loses the
+  share-token/MCP-agent/connector/workflow-test/skill-pack/
+  model-download/crawl wider doors, MCP header/env/URL junk
+  refuses, restore cancels waiting workflow/crawl/crew work
+  and drops eval/trained-model approval, invisible-edge
+  passwords refuse, code/folder paste wrapping cleans nested
+  shapes, unsafe sheet links are named in the export note,
+  settings search finds wifi/proxy/contrast/night mode/gmail/
+  whatsapp/video call/bluetooth. First-load re-pinned
+  427,671/455,000 B gz. Evidence: tests/test_rah_judge.py
+  15 failed-first, then 16 passed; RAH A-F + neighbours
+  passed isolated. Gate not passed.
+- Round AH lane C defensive/browser (2026-12-28, local
+  `rah/c` only; no file/push/merge): fix-verify no longer
+  claims verified-fixed when baseline findings name no file,
+  names unconfirmed candidates still showing, and reads
+  Windows case spellings as the same file; restore drops
+  security-run browser approvals; robots BOM group and
+  backslash paths honoured; private pinned hosts and
+  comma-carrying pin hosts refused under the SSRF guard,
+  driver WebSockets get the tracker/private judgement,
+  duplicate pdf/screenshot names uniquify; Terminate/Wipe/
+  Disconnect/Install/Logout and Clear-history/Factory-reset/
+  Sign-out/Allow-access clicks review, seed/passport/
+  verification fill fields redact; approval preview names
+  nested/other-spelling destinations and recipients, and
+  ?code=/?invite= query secrets scrub. Evidence:
+  tests/test_rah_c.py passed isolated (see lane report).
+  Gate not passed.
+- Round AH lane E life/email/calendar/automations/goals/
+  memory (2026-12-28, local `rah/e` only; no file/push/
+  merge): unknown/misspelt keys refuse plainly instead of
+  silently dropping — goal/task create+patch (status/due_at
+  no longer vanish), memory create/move/edit/check/review/
+  sweep/forget/extract/transcript/reflect, life calculate/
+  convert, scheduled-runs and automation run-now, email
+  flags/triage/reply/send/duplicate (a misspelt bulk-triage
+  account no longer widens to all mail), life import
+  top-level/row keys (misspelt due/timezone rows counted
+  unreadable, export round-trip still dedupes), calendar
+  import wrapper keys, and memory import rows (export keys
+  named, exact duplicate rows import once and are counted
+  as skipped_duplicates, still born pending). IST truth,
+  born-off, never-auto-send and undo restore pinned.
+  Evidence: tests/test_rah_e.py 5 failed-first then passed
+  isolated; neighbour suites passed isolated (one harness
+  timeout under shared scratch rerun green). Gate not
+  passed.
+- Round AH lane F speed/accessibility/phone (2026-12-28,
+  local `rah/f` only; no file/push/merge): composer More pill
+  back to 44px on coarse pointers at >=641px (measured 36px
+  at 641/768/1024/1280, phone already 44); settings search
+  finds Timezone/quiet hours, camera pairing, accent swatch
+  and translucent/glass; workflow/notebook/engineering CSS
+  deferred to surfaces.css with its wf-canvas overrides.
+  First-load 427,163/455,000 B gz (27,837 B headroom,
+  budget unchanged). Colour-vision first paint, contrast,
+  focus ring, phone Back and 390px overflow measured/guarded.
+
 - Round AG seam (2026-12-28, local only; no file/push/merge):
   lanes A-F + independent judge merged serially; seam evidence
   RAG lane+judge 51 passed isolated, browser release EXIT 0

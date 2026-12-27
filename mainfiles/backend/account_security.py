@@ -948,6 +948,24 @@ def totp_code_at(secret_b32: str, at_seconds: float) -> str:
     return _hotp(secret_b32, int(at_seconds // TOTP_STEP_SECONDS))
 
 
+def clean_pasted_code(code: str) -> str:
+    """Remove paste wrapping from a one-time code (RAH-B)."""
+    # RAH judge: invisible characters and (code)/[code] wrapping.
+    text = re.sub(r"[\s\u200b\ufeff\u2060\u00ad]+", "", code or "")
+    changed = True
+    while changed and len(text) >= 2:
+        changed = False
+        for opener, closer in (("**", "**"), ('"', '"'), ("'", "'"),
+                               ("`", "`"), ("\u201c", "\u201d"),
+                               ("(", ")"), ("[", "]"), ("{", "}")):
+            if text.startswith(opener) and text.endswith(closer) \
+                    and len(text) > len(opener) + len(closer):
+                text = text[len(opener):-len(closer)]
+                changed = True
+                break
+    return text
+
+
 def match_totp_counter(
     secret_b32: str,
     code: str,
@@ -958,7 +976,9 @@ def match_totp_counter(
     """Return the matched counter for ``code`` within the ±window, or
     None. Counters at or below ``last_counter`` are replays and never
     match (D-P72-4). Comparison is constant-time."""
-    candidate = (code or "").strip().replace(" ", "")
+    # RAH-B: paste wrapping (quotes/backticks/bold, wrapped-copy
+    # spaces) is not part of the code; a wrong code still refuses.
+    candidate = clean_pasted_code(code)
     if len(candidate) != TOTP_DIGITS or not candidate.isdigit():
         return None
     now = time.time() if at_seconds is None else at_seconds
@@ -1011,7 +1031,7 @@ def generate_recovery_codes(count: int = RECOVERY_CODE_COUNT) -> list[str]:
 
 
 def normalize_recovery_code(code: str) -> str:
-    return (code or "").strip().upper().replace("-", "").replace(" ", "")
+    return clean_pasted_code(code).upper().replace("-", "")
 
 
 def recovery_code_hash(code: str) -> str:
@@ -1042,7 +1062,7 @@ async def verify_totp_or_recovery(
     for any mismatch — callers must not distinguish the two kinds in
     error messages.
     """
-    candidate = (code or "").strip()
+    candidate = clean_pasted_code(code)
     if looks_like_recovery_code(candidate):
         # FIX13-SEC: claim atomically. The read-check-write let two
         # concurrent logins presenting the same recovery code both

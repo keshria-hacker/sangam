@@ -10,6 +10,7 @@
  * Actions: 'agent' (config: {task, model}) | 'chat' (config: {message}).
  */
 import { apiFetch, plainApiMessage } from '../../shared/http.js';
+import { addPasswordShowHide } from '../../shared/password_toggle.js';
 import { showToast } from '../../shared/toast.js';
 import { copyTextToClipboard, escapeHtml, plural, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
@@ -1645,6 +1646,7 @@ async function openIntegrationForm(bodyEl, integration) {
       </div>
     </form>`;
   wrap.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
+  addPasswordShowHide(wrap.querySelector('[name="secret"]'), 'secret');
   wrap.querySelector('[name="name"]')?.focus({ preventScroll: true });
   const typeSelect = wrap.querySelector('#intgType');
   typeSelect?.addEventListener('change', () => {

@@ -409,6 +409,14 @@ async def import_calendar(request: Request,
         except (ValueError, RecursionError):
             raise HTTPException(status_code=422,
                                 detail="That calendar file could not be read. Choose the .ics file again.") from None
+        # RAH-E: a wrapper "timezone"/unknown key was silently
+        # ignored while floating times read as UTC.
+        if isinstance(payload, dict) and set(payload) - {"ics_text"}:
+            raise HTTPException(
+                status_code=422,
+                detail="That calendar file could not be read. "
+                       "Choose the .ics file again. "
+                       "Nothing was imported.")
         # RAC-E: a list was stringified and parsed as garbage.
         raw_text = payload.get("ics_text") if isinstance(payload, dict) else None
         if raw_text is not None and not isinstance(raw_text, str):

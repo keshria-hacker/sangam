@@ -17,6 +17,7 @@ from __future__ import annotations
 import csv
 import html as html_lib
 import io
+import json
 import re
 from dataclasses import dataclass
 
@@ -1086,7 +1087,22 @@ def _deck_has_content(deck: dict) -> bool:
     return False
 
 
-def _rows(content: str, artifact_type: str) -> list[list[str]]:
+def _escape_cell(text: str) -> str:
+    """A sheet cell as literal words inside inline Markdown.
+
+    RAH-D: rich sheet exports (Word/OpenDocument/HTML/Markdown)
+    now carry a cell's link as a real link; every other cell
+    must stay literal, so Markdown-looking cell text
+    (``**not bold**``) is escaped, never reinterpreted.
+    """
+    # A line break inside a table cell/heading would break the
+    # Markdown row it rides in; it becomes a space.
+    text = re.sub(r"\s*\r?\n\s*", " ", text)
+    return re.sub(r"([\\`*_\[\]|~<])", r"\\\1", text)
+
+
+def _rows(content: str, artifact_type: str,
+          keep_links: bool = False) -> list[list[str]]:
     wb = _sheet_workbook(content, artifact_type)
     if wb is not None:
         # Computed, formatted values of the sheet the person was
@@ -1112,9 +1128,28 @@ def _rows(content: str, artifact_type: str) -> list[list[str]]:
                 "This sheet's filled cells span too wide an area to "
                 "export in one file; export as Excel instead.")
         from .spreadsheet import make_ref  # noqa: PLC0415 — lazy, same reason
-        return [[format_value(values.get(make_ref(r, c)),
-                               sheet["cells"].get(make_ref(r, c), {}).get("fmt", "general"))
-                 for c in range(1, max_col + 1)] for r in range(1, max_row + 1)]
+
+        def cell(r: int, c: int) -> str:
+            ref = make_ref(r, c)
+            stored = sheet["cells"].get(ref, {})
+            text = format_value(values.get(ref),
+                                stored.get("fmt", "general"))
+            if not keep_links:
+                return text
+            # RAH-D: a cell link vanished silently in Word/
+            # OpenDocument/PDF and was only named as lost in
+            # HTML/Markdown, though all four can carry a real
+            # link. Carry it as inline Markdown; plain cells
+            # stay literal (escaped above).
+            link = _safe_href(str(stored.get("link") or ""))
+            if not link:
+                return _escape_cell(text)
+            label = text if text and len(text) <= 400 else link
+            dest = f"<{link}>" if "(" in link or ")" in link else link
+            return f"[{_escape_cell(label)}]({dest})"
+
+        return [[cell(r, c) for c in range(1, max_col + 1)]
+                for r in range(1, max_row + 1)]
     # RK-C: any comma anywhere used to make prose "CSV" — a
     # document headed "# Title" with one comma in a sentence
     # exported to Excel/CSV with the literal "# Title" and the
@@ -1739,14 +1774,17 @@ def _to_docx(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0
                 run.italic = True
     elif artifact_type == "sheet":
         doc.add_heading(title, level=1)
-        rows = _rows(content, artifact_type)
+        rows = _rows(content, artifact_type, keep_links=True)
         table = doc.add_table(rows=0, cols=max(len(r) for r in rows))
         for row_idx, r in enumerate(rows):
             cells = table.add_row().cells
             for i, val in enumerate(r):
-                cells[i].text = val
-                if row_idx == 0 and cells[i].paragraphs[0].runs:
-                    cells[i].paragraphs[0].runs[0].bold = True
+                # RAH-D: _docx_fill so a cell link is a real Word
+                # hyperlink (plain cells arrive escaped, literal).
+                _docx_fill(cells[i].paragraphs[0], val, notes, sink)
+                if row_idx == 0:
+                    for run in cells[i].paragraphs[0].runs:
+                        run.bold = True
         if table.rows:  # heading row repeats on every printed page
             tr_pr = table.rows[0]._tr.get_or_add_trPr()
             from docx.oxml import OxmlElement
@@ -1987,11 +2025,13 @@ def _to_html(title: str, content: str, artifact_type: str,
         return content.encode()
     parts = []
     if artifact_type == "sheet":
-        rows = _rows(content, artifact_type)
+        # RAH-D: keep cell links as real links; plain cells
+        # arrive escaped so their words stay literal.
+        rows = _rows(content, artifact_type, keep_links=True)
         head = ("<thead><tr>" + "".join(
-            f"<th>{html_lib.escape(c)}</th>" for c in rows[0]) + "</tr></thead>")
+            f"<th>{_inline_html(c)}</th>" for c in rows[0]) + "</tr></thead>")
         body = "<tbody>" + "".join(
-            "<tr>" + "".join(f"<td>{html_lib.escape(c)}</td>" for c in r) + "</tr>"
+            "<tr>" + "".join(f"<td>{_inline_html(c)}</td>" for c in r) + "</tr>"
             for r in rows[1:]) + "</tbody>"
         parts.append(f"<h1>{html_lib.escape(title)}</h1><table>{head}{body}</table>")
         wb = _sheet_workbook(content, artifact_type)
@@ -3072,8 +3112,16 @@ def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915,PLR0
 
     def cell_text(row, col):
         ref = make_ref(row, col)
-        return format_value(values.get(ref),
-                            sheet["cells"].get(ref, {}).get("fmt", "general"))
+        stored = sheet["cells"].get(ref, {})
+        text = format_value(values.get(ref),
+                            stored.get("fmt", "general"))
+        # RAH-D: this PDF writer has no link annotations, so a
+        # cell link prints beside its label instead of vanishing
+        # silently (the plain-format rule everywhere else).
+        link = _safe_href(str(stored.get("link") or ""))
+        if link and link != text:
+            return f"{text} ({link})" if text else link
+        return text
 
     def fit(text, width):
         chars = max(3, int((width - 8) / 5.2))
@@ -3646,8 +3694,9 @@ def _to_odt(title: str, content: str, artifact_type: str,
     if artifact_type == "sheet":
         body = (f'<text:h text:style-name="Heading_20_1" '
                 f'text:outline-level="1">{esc(title)}</text:h>'
-                + _odt_table_xml(_rows(content, artifact_type), notes,
-                                 1, pictures, sink))
+                + _odt_table_xml(
+                    _rows(content, artifact_type, keep_links=True),
+                    notes, 1, pictures, sink))
     elif artifact_type == "slides":
         parts = []
         for raw_part in re.split(r"(?m)^\s*(?:---|\*\*\*)\s*$", content):
@@ -4146,6 +4195,74 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
             note = ("This format keeps the words and tables; the "
                     "shapes on the slides are not in it — export "
                     "PowerPoint, PDF or OpenDocument to keep them.")
+    # RAH-D: a chart artifact is JSON, and every format exported
+    # that raw JSON as the document words (the export menu offers
+    # every format for every artifact). Convert it to its title
+    # and numbers as a table first; HTML also draws the chart.
+    chart = None
+    if artifact_type == "chart":
+        from .artifact_capability import validate_chart_content  # noqa: PLC0415
+        from .document_capability import DocumentCapabilityError  # noqa: PLC0415
+        from .spreadsheet import format_value  # noqa: PLC0415
+        try:
+            chart = validate_chart_content(content)
+        except DocumentCapabilityError as exc:
+            raise DocumentExportError(
+                "This chart could not be read for export. "
+                "Fix it in the chart, then export again.") from exc
+        lines = [f"# {_escape_cell(chart['title'])}", "",
+                 "| Label | Value |", "|---|---|"]
+        lines += [
+            f"| {_escape_cell(row['label'])} | "
+            f"{format_value(row['value'], 'general')} |"
+            for row in chart["rows"]]
+        content = "\n".join(lines)
+        if fmt != "html":
+            note = (f"{note} This file holds the chart's numbers "
+                    "as a table, not the drawn chart.").strip()
+    # RAH-D: a sheet exported as PowerPoint/OpenDocument slides
+    # held the raw workbook JSON as slide words. Convert the
+    # viewed sheet to a Markdown table (links kept as words by
+    # the slide writers' plain pass) before those writers run.
+    sheet_wb = _sheet_workbook(content, artifact_type) \
+        if artifact_type == "sheet" else None
+    if artifact_type == "sheet" and fmt in ("pptx", "odp") \
+            and sheet_wb is not None:
+        rows = _rows(content, artifact_type, keep_links=True)
+        head = "| " + " | ".join(rows[0]) + " |"
+        sep = "|" + "---|" * len(rows[0])
+        body = ["| " + " | ".join(r) + " |" for r in rows[1:]]
+        parts = [f"# {_escape_cell(title)}", "", head, sep, *body]
+        # The sheet's charts ride too, as title + numbers (the
+        # raw JSON used to leak the title by accident).
+        from .spreadsheet import (  # noqa: PLC0415
+            SpreadsheetError,
+            chart_data,
+            format_value,
+        )
+        active = sheet_wb.get("active", 0)
+        for chart_item in sheet_wb["sheets"][active].get(
+                "charts") or []:
+            try:
+                data = chart_data(sheet_wb, active, chart_item)
+            except SpreadsheetError:
+                continue
+            series = data.get("series") or [
+                {"name": data["title"], "values": data["values"]}]
+            parts += ["", f"## {_escape_cell(str(data['title']))}",
+                      "", "| Label | " + " | ".join(
+                          _escape_cell(str(s["name"]))
+                          for s in series) + " |",
+                      "|" + "---|" * (len(series) + 1)]
+            for i, label in enumerate(data["labels"]):
+                cells = [_escape_cell(str(label))]
+                for s in series:
+                    value = s["values"][i] \
+                        if i < len(s["values"]) else None
+                    cells.append("" if value is None else
+                                 format_value(value, "general"))
+                parts.append("| " + " | ".join(cells) + " |")
+        content = "\n".join(parts)
     # Footnotes (P14-OFFICE): every format but Markdown (native syntax)
     # and the sheet formats turns [^label] into numbered notes.
     notes: list[str] = []
@@ -4202,6 +4319,15 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
         note = f"{note} {ods_note}".strip()
     elif fmt == "html":
         data = _to_html(title, content, artifact_type, notes)
+        if chart is not None:
+            # RAH-D: the web page draws the chart itself, with
+            # the numbers table under it.
+            svg = _chart_svg({
+                "kind": chart["kind"], "title": chart["title"],
+                "labels": [row["label"] for row in chart["rows"]],
+                "values": [row["value"] for row in chart["rows"]]})
+            data = data.replace(
+                b"</body>", f"{svg}</body>".encode(), 1)
     elif fmt == "csv":
         wb = _sheet_workbook(content, artifact_type)
         if wb is not None:
@@ -4250,7 +4376,7 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
             data = text.encode()
     else:  # md
         if _sheet_workbook(content, artifact_type) is not None:
-            rows = _rows(content, artifact_type)
+            rows = _rows(content, artifact_type, keep_links=True)
             head = "| " + " | ".join(rows[0]) + " |"
             sep = "|" + "---|" * len(rows[0])
             body = ["| " + " | ".join(r) + " |" for r in rows[1:]]
@@ -4270,7 +4396,9 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
     # (only CSV/HTML/text/Markdown named it). Name the sheet kept.
     if artifact_type == "sheet" and fmt in (
             "pdf", "docx", "pptx", "odt", "odp"):
-        wb = _sheet_workbook(content, artifact_type)
+        # RAH-D: sheet_wb, not content — pptx/odp content is
+        # already the converted Markdown table by here.
+        wb = sheet_wb
         if wb is not None and len(wb.get("sheets") or []) > 1:
             active = wb.get("active", 0)
             kept = wb["sheets"][active].get("name") or "Sheet1"
@@ -4279,6 +4407,20 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
             note = (f"{note} {which} ('{kept}') is in this file "
                     "— export as Excel or ODS to keep every "
                     "sheet.").strip()
+    # RAH-D: cell notes vanished silently in the rich formats
+    # (only CSV/HTML/text/Markdown named them). Name the loss;
+    # links are kept in these formats now, so they are not named.
+    if artifact_type == "sheet" and fmt in (
+            "pdf", "docx", "pptx", "odt", "odp"):
+        wb = sheet_wb
+        if wb is not None:
+            active = wb.get("active", 0)
+            cells = (wb["sheets"][active].get("cells") or {}).values()
+            if any(isinstance(c, dict) and c.get("note")
+                   for c in cells):
+                note = (f"{note} cell notes are not in this file "
+                        "— export as Excel or ODS to keep "
+                        "everything.").strip()
     # RAE-I: Word/OpenDocument-text carry the grid, not the
     # sheet's chart (PowerPoint/ODP/HTML/Excel/ODS draw it).
     if artifact_type == "sheet" and fmt in ("docx", "odt"):
@@ -4288,6 +4430,25 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
             note = (f"{note} The chart is not in this file "
                     "(the numbers behind it are) — export Excel "
                     "or PowerPoint to keep it.").strip()
+    # RAH judge: unsafe cell links dropped silently in rich
+    # formats too — name the loss.
+    if artifact_type == "sheet" and fmt not in ("csv", "txt") \
+            and "not included" not in note:
+        # Judge the raw stored cells: parsing already dropped
+        # the unsafe link, so the parsed workbook cannot see it.
+        try:
+            raw_wb = json.loads(content)
+        except (ValueError, TypeError):
+            raw_wb = None
+        if isinstance(raw_wb, dict) and any(
+                isinstance(c, dict) and c.get("link")
+                and _safe_href(str(c["link"])) is None
+                for sheet in raw_wb.get("sheets") or []
+                if isinstance(sheet, dict)
+                for c in (sheet.get("cells") or {}).values()):
+            note = (f"{note} cell links that are not web or "
+                    "mail links are not included in this "
+                    "file.").strip()
     if speaker_note:
         note = f"{note} {speaker_note}".strip()
     image_note = _image_export_note(content, artifact_type, fmt)

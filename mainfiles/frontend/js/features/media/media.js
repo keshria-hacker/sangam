@@ -12,7 +12,7 @@ import { escapeHtml, setWorkspaceDraftStatus, plural } from '../../shared/utils.
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import {
-  retryFormDraft, wireFormDraft,
+  retryFormDraft, saveExtraDraft, wireExtraDraft, wireFormDraft,
 } from '../../shared/inline_editor_back.js';
 
 // FIX7-SCREENS: the local-edit and ref2 panels both ask what this
@@ -287,6 +287,33 @@ function renderLocalEditPanel(bodyEl, panel, goTrack) {
     if (note) status.textContent = note;
   };
   opSel.addEventListener('change', syncFields);
+  // RAH-D: the numbers beside the kept edit pick/codes/format
+  // (trim start/end, speed, …) reset on reload — fieldValues
+  // only lived in memory. Keep them on this device, per edit,
+  // account-scoped like the form draft below.
+  fieldsBox.addEventListener('input', () => {
+    if (!shownOp) return;
+    fieldValues[shownOp] = {};
+    fieldsBox.querySelectorAll('[data-le-field]').forEach((input) => {
+      fieldValues[shownOp][input.dataset.leField] = input.value;
+    });
+    saveExtraDraft('media-local-edit-fields', fieldValues);
+  });
+  wireExtraDraft(panel, 'media-local-edit-fields', (saved) => {
+    if (!saved || typeof saved !== 'object') return;
+    for (const [op, values] of Object.entries(saved).slice(0, 40)) {
+      if (!values || typeof values !== 'object') continue;
+      fieldValues[op] = {};
+      for (const [key, value] of Object.entries(values).slice(0, 20)) {
+        if (typeof value === 'string' && value.length <= 40) {
+          fieldValues[op][key] = value;
+        }
+      }
+    }
+    // Re-render the shown edit from the kept numbers without
+    // capturing the on-screen defaults over them first.
+    if (shownOp) { shownOp = ''; syncFields(); }
+  });
   // RAE-D: edit pick/codes/format reset on reload beside the
   // kept media-job words. Keep them on this device; the
   // operation options load later, so that pick is held

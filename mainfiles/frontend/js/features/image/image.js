@@ -7,6 +7,7 @@
  */
 
 import { ApiError, apiFetch, apiPost, getApiBaseUrl } from '../../shared/http.js';
+import { addPasswordShowHide } from '../../shared/password_toggle.js';
 import { getFeatures } from '../../shared/features.js';
 import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
@@ -569,6 +570,7 @@ export async function renderImageTab(bodyEl) {
   const engineEl = bodyEl.querySelector('#studioEngine');
   const hostedPanel = bodyEl.querySelector('#studioHosted');
   const keyEl = bodyEl.querySelector('#studioOpenRouterKey');
+  addPasswordShowHide(keyEl, 'key');
   const modelEl = bodyEl.querySelector('#studioOpenRouterModel');
   const loadModelsBtn = bodyEl.querySelector('#studioLoadModels');
   const hostedStatus = bodyEl.querySelector('#studioHostedStatus');

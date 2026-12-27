@@ -154,12 +154,39 @@ function showAuthError(errorEl, fields, message) {
 
 /* RJ */
 function passwordRuleError(password) {
+  // RAH-B/judge: edge space/invisible char traps the account.
+  if (password !== password.trim()
+      || /^[\u200b-\u200d\ufeff\u2060\u00ad]|[\u200b-\u200d\ufeff\u2060\u00ad]$/.test(password)) {
+    return 'Your password starts or ends with a space or '
+      + 'invisible character — remove it and try again.';
+  }
   const rules = [[password.length >= 10, 'at least 10 characters'],
     [/\p{Lu}/u.test(password), 'at least one uppercase letter'],
     [/\p{Ll}/u.test(password), 'at least one lowercase letter'],
     [/\p{Nd}/u.test(password), 'at least one digit']];
   const bad = rules.find(([ok]) => !ok);
   return bad ? `Password must contain ${bad[1]}.` : null;
+}
+
+// RAH-B/judge: paste wrapping is not part of the reset code.
+function cleanResetCode(raw) {
+  let text = String(raw || '')
+    .replace(/[\s\u200b\ufeff\u2060\u00ad]+/g,'');
+  let changed = true;
+  while (changed && text.length >= 2) {
+    changed = false;
+    for (const [opener, closer] of [['**', '**'], ['"', '"'],
+        ["'", "'"], ['`', '`'], ['\u201c', '\u201d'], ['<', '>'],
+        ['(', ')'], ['[', ']'], ['{', '}']]) {
+      if (text.startsWith(opener) && text.endsWith(closer)
+          && text.length > opener.length + closer.length) {
+        text = text.slice(opener.length, -closer.length);
+        changed = true;
+        break;
+      }
+    }
+  }
+  return text;
 }
 
 /** Plain words for a failed auth request. The sign-in submit used
@@ -938,6 +965,16 @@ export function initAuth() {
         [elements.authForgotUsername], 'Please enter your username.');
       return;
     }
+    // RAH-B: an email address here only earned a vague "no code
+    // was made". Name the real problem before asking the server.
+    if (username.includes('@') || /\s/.test(username)) {
+      showAuthError(elements.authForgotError,
+        [elements.authForgotUsername],
+        'Sangam uses a username, not an email address — and it '
+        + 'has no spaces. Enter the username you chose when you '
+        + 'created your account.');
+      return;
+    }
     elements.authForgotError.classList.add('hidden');
     elements.authForgotSubmit.disabled = true;
     elements.authForgotSubmit.textContent = t('loading');
@@ -1033,7 +1070,7 @@ export function initAuth() {
 
   // Submit reset password
   elements.authResetSubmit?.addEventListener('click', async () => {
-    const token = elements.authResetToken.value.trim();
+    const token = cleanResetCode(elements.authResetToken.value);
     const password = elements.authResetPassword.value;
     const confirm = elements.authResetConfirm.value;
 

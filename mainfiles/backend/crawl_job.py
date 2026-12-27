@@ -261,7 +261,10 @@ def _normalise_robots_path(value: str) -> str:
     query string rides along for ``/*?sort=`` style rules."""
     import posixpath
 
-    raw = value or "/"
+    # RAH-C: a backslash in an http(s) path is the slash a
+    # browser/URL parser resolves it to (/\\private is
+    # /private), so it must not spell around a Disallow.
+    raw = (value or "/").replace("\\", "/")
     out: list[str] = []
     pending = bytearray()
 
@@ -335,8 +338,12 @@ def _parse_robots_groups(
     current_rules: list[tuple[str, bool]] = []
     current_delay: float | None = None
     seen_rule = False
-    for raw_line in robots_txt.splitlines():
-        line = raw_line.split("#", 1)[0].strip()
+    # RAH-C: a UTF-8 BOM (common when robots.txt is saved from
+    # a Windows editor) glued itself to the first User-agent
+    # key, so the whole first group — Disallow and Crawl-delay
+    # — was silently ignored.
+    for raw_line in robots_txt.lstrip("\ufeff").splitlines():
+        line = raw_line.split("#", 1)[0].strip().lstrip("\ufeff")
         if not line or ":" not in line:
             continue
         key, _, value = line.partition(":")

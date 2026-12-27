@@ -96,6 +96,8 @@ _URI_CREDENTIAL_PARAM_RE = re.compile(
     r"([?&](?:access[_-]?token|refresh[_-]?token|id[_-]?token|"
     r"api[_-]?key|apikey|token|secret|password|passwd|auth|"
     r"authorization|credential|session|signature|sig|"
+    # RAH-A: private_key/client_secret/aws keys rode unscrubbed.
+    r"private[_-]?key|client[_-]?secret|secret[_-]?key|"
     r"x-amz-signature|x-goog-signature)=)[^&\s\"'<>]+",
     re.IGNORECASE)
 
@@ -216,6 +218,79 @@ class MCPClient:
     ):
         if (command is None) == (url is None):
             raise ValueError("Exactly one of 'command' or 'url' is required")
+        # RAH-A: junk shapes crashed later (empty/string command
+        # IndexError/char-split argv, string args char-split,
+        # empty URL, zero/negative/infinite/NaN timeout hanging
+        # or expiring instantly, CRLF in the identity label
+        # splitting the X-Sangam-Client header). Refuse plainly
+        # at construction, where the caller can fix the config.
+        if command is not None and (
+                not isinstance(command, (list, tuple)) or not command
+                or not all(isinstance(part, str) and part
+                           for part in command)):
+            raise ValueError(
+                "MCP command must be a non-empty list of words")
+        if args is not None and (
+                not isinstance(args, (list, tuple))
+                or not all(isinstance(part, str) for part in args)):
+            raise ValueError("MCP args must be a list of words")
+        if url is not None and (not isinstance(url, str)
+                                or not url.strip()):
+            raise ValueError("MCP url must be a non-empty address")
+        if isinstance(timeout, bool) \
+                or not isinstance(timeout, (int, float)) \
+                or not timeout == timeout \
+                or timeout in (float("inf"), float("-inf")) \
+                or timeout <= 0:
+            raise ValueError("MCP timeout must be a positive number")
+        # RAH judge: headers/env/url junk in the same class —
+        # CRLF in a header value splits the request, non-text
+        # env pairs crash the spawn, a non-http(s) or spaced
+        # URL is not an MCP address, a NUL in argv crashes
+        # exec, and an effectively-infinite timeout hangs.
+        if headers is not None and (
+                not isinstance(headers, dict)
+                or not all(isinstance(k, str) and k
+                           and isinstance(v, str)
+                           and not any(ord(ch) < 32 or ord(ch) == 127
+                                       for ch in k + v)
+                           for k, v in headers.items())):
+            raise ValueError(
+                "MCP headers must be plain name/value text")
+        if env is not None and (
+                not isinstance(env, dict)
+                or not all(isinstance(k, str) and k
+                           and "=" not in k and "\x00" not in k
+                           and isinstance(v, str)
+                           and "\x00" not in v
+                           for k, v in env.items())):
+            raise ValueError(
+                "MCP environment must be plain name/value text")
+        if url is not None and isinstance(url, str):
+            from urllib.parse import urlparse  # noqa: PLC0415
+
+            parsed = urlparse(url.strip())
+            if url != url.strip() or any(
+                    ord(ch) < 32 or ord(ch) == 127 for ch in url) \
+                    or parsed.scheme not in ("http", "https") \
+                    or not parsed.hostname:
+                raise ValueError(
+                    "MCP url must be an http or https address")
+        if command is not None and isinstance(command, (list, tuple)) \
+                and any("\x00" in part for part in command
+                        if isinstance(part, str)):
+            raise ValueError(
+                "MCP command must be a non-empty list of words")
+        if isinstance(timeout, (int, float)) \
+                and not isinstance(timeout, bool) \
+                and timeout > 3600:
+            raise ValueError("MCP timeout must be a positive number")
+        if forward_identity is not None and (
+                not isinstance(forward_identity, str)
+                or any(ord(ch) < 32 or ord(ch) == 127
+                       for ch in forward_identity)):
+            raise ValueError(
+                "MCP identity label must be plain text")
         self.command = command
         self.args = args
         self.url = url
@@ -384,12 +459,26 @@ class MCPClient:
             if not isinstance(message_text, str):
                 message_text = "MCP error"
             code = err.get("code")
+            # RAH-A: a huge error data payload rode back
+            # unbounded beside the bounded message. Keep only a
+            # bounded rendering; junk shapes drop to None.
+            data = err.get("data")
+            if isinstance(data, str):
+                data = data[:2000]
+            elif data is not None and not isinstance(
+                    data, (int, float, bool)):
+                try:
+                    rendered = json.dumps(data, default=str)
+                except (TypeError, ValueError, RecursionError):
+                    data = None
+                else:
+                    data = data if len(rendered) <= 2000 else None
             future.set_exception(
                 MCPError(
                     message_text[:2000],
                     code=code if isinstance(code, int)
                     and not isinstance(code, bool) else None,
-                    data=err.get("data"),
+                    data=data,
                 )
             )
         else:
@@ -466,6 +555,7 @@ class MCPClient:
         # endless list is an honest MCPError, never a hang or a
         # silently partial tool list.
         tools: list[MCPTool] = []
+        seen_names: set[str] = set()
         cursor: str | None = None
         seen_cursors: set[str] = set()
         for _page in range(100):
@@ -508,9 +598,26 @@ class MCPClient:
                         "tools/list result")
                 if isinstance(description, str):
                     description = description[:2000]
+                # RAH-A: a whitespace/control name registered
+                # verbatim (" delete user \n") and a duplicate
+                # name shadowed the first tool in the bridge.
+                # Trim; a name still carrying whitespace/control
+                # is nameless (skipped by the bridge), and the
+                # first of a duplicate pair wins.
+                if isinstance(name, str):
+                    name = name.strip()
+                    if any(ch.isspace() or ord(ch) < 32
+                           or ord(ch) == 127 for ch in name):
+                        name = ""
+                else:
+                    name = ""
+                if name and name in seen_names:
+                    continue
+                if name:
+                    seen_names.add(name)
                 tools.append(
                     MCPTool(
-                        name=name if isinstance(name, str) else "",
+                        name=name,
                         description=description
                         if isinstance(description, str) else "",
                         input_schema=schema
@@ -526,6 +633,7 @@ class MCPClient:
             if next_cursor is None or next_cursor == "":
                 return tools
             if not isinstance(next_cursor, str) \
+                    or len(next_cursor) > 4096 \
                     or next_cursor in seen_cursors:
                 raise MCPError(
                     "MCP server returned a malformed tools/list "
@@ -546,7 +654,9 @@ class MCPClient:
             raise MCPError("MCP server returned a malformed tools/call result")
         return MCPToolResult(
             content=content,
-            is_error=bool(result.get("isError", False)),
+            # RAH-A: isError:"false" read as an error — only a
+            # real true counts, like destructiveHint.
+            is_error=result.get("isError") is True,
             structured_content=result.get("structuredContent"),
         )
 

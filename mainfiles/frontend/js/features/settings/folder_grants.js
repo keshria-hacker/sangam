@@ -63,10 +63,59 @@ export const FOLDER_SAFETY_WORDS = [
  */
 const QUOTE_PAIRS = { '"': '"', "'": "'", '“': '”', '‘': '’', '`': '`' };
 
+function looksLikeFullPath(text) {
+  return ['/', '\\', '~', '%'].includes(text[0])
+    || /^[A-Za-z]:[\\/]/.test(text);
+}
+
 export function cleanFolderPathInput(raw) {
-  let path = String(raw || '').trim();
-  while (path.length >= 2 && QUOTE_PAIRS[path[0]] === path[path.length - 1]) {
-    path = path.slice(1, -1).trim();
+  // RAH-B: mirror the server cleaning (RAG-B) on the page —
+  // invisible characters and bold / angle / paren / bracket
+  // wrapping were refused here as a "short name" and never
+  // reached the server that already cleans them. ZWJ/ZWNJ stay:
+  // they are part of real emoji/script folder names.
+  let path = String(raw || '')
+    .replace(/[\ufeff\u200b\u2060\u00ad]/g, '').trim();
+  // RAH judge: wrapping can nest (**<(/path)>**) — loop the
+  // quote + wrapper cleaning like the server, bounded. Only
+  // when the inside already looks like a full path (after
+  // unwrapping) — a folder really named **x** is untouched.
+  const unwrapProbe = (text) => {
+    let probe = text;
+    for (let i = 0; i < 6; i += 1) {
+      let stripped = probe;
+      while (stripped.length >= 2
+          && QUOTE_PAIRS[stripped[0]] === stripped[stripped.length - 1]) {
+        stripped = stripped.slice(1, -1).trim();
+      }
+      for (const [op, cl] of [['**', '**'], ['<', '>'],
+          ['(', ')'], ['[', ']']]) {
+        if (stripped.length > op.length + cl.length
+            && stripped.startsWith(op) && stripped.endsWith(cl)) {
+          stripped = stripped.slice(op.length, -cl.length).trim();
+          break;
+        }
+      }
+      if (stripped === probe) break;
+      probe = stripped;
+    }
+    return probe;
+  };
+  for (let round = 0; round < 6; round += 1) {
+    const before = path;
+    while (path.length >= 2 && QUOTE_PAIRS[path[0]] === path[path.length - 1]) {
+      path = path.slice(1, -1).trim();
+    }
+    for (const [opener, closer] of [['**', '**'], ['<', '>'],
+        ['(', ')'], ['[', ']']]) {
+      if (path.length > opener.length + closer.length
+          && path.startsWith(opener) && path.endsWith(closer)) {
+        const inner = path.slice(opener.length, -closer.length).trim();
+        if (looksLikeFullPath(unwrapProbe(inner))) path = inner;
+        break;
+      }
+    }
+    if (path === before) break;
   }
   const fileUrl = /^file:\/\//i.test(path);
   if (fileUrl) {
@@ -364,8 +413,8 @@ export async function renderFolderGrantsSection(container) {
             and choose <strong>“Copy as path”</strong>. On Mac: right-click,
             hold Option, choose “Copy … as Pathname”.</li>
           <li>Paste it in the box below exactly as copied — quotes like
-            <code>"D:\\projects\\my-project"</code>, curly quotes or backticks from a
-            document or chat, a <code>file:///</code> address, and
+            <code>"D:\\projects\\my-project"</code>, curly quotes, backticks or
+            <strong>bold</strong> from a document or chat, a <code>file:///</code> address, and
             a slash at the end are all fine, Sangam cleans them. Then tap
             <strong>Check folder</strong>.</li>
         </ol>

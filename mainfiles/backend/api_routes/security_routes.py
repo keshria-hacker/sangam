@@ -89,6 +89,7 @@ from ..browser_agent import (
     clear_cancel_marker,
     clear_pause_marker,
     consequential_action,
+    consume_browser_review,
     create_cancel_marker,
     create_pause_marker,
     detect_access_barrier,
@@ -103,6 +104,7 @@ from ..browser_agent import (
     pause_marker_path,
     plan_hash_for_actions,
     read_browser_progress,
+    restore_browser_review,
     redact_actions,
     redact_secrets_from_results,
     rehydrate_actions,
@@ -1157,6 +1159,7 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
                          if isinstance(a, dict)]
     raw_consequential = [c for c in raw_consequential if c is not None]
     confirmed_consequential: list[dict] = []
+    claimed_review: tuple[str, str] | None = None
     if raw_consequential:
         try:
             clean_actions = validate_actions(gate_actions, patterns=patterns,
@@ -1185,6 +1188,17 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
                 "the review does not match this action list — review "
                 f"the action list again ({review_url}) and pass its "
                 "review_id"))
+        # RAH-A: one review confirms one run — spend it
+        # atomically so the same review_id cannot confirm the
+        # same consequential plan again (or twice at once).
+        if not consume_browser_review(
+                run.id, payload.review_id, wanted_hash):
+            raise HTTPException(status_code=403, detail=(
+                "Consequential browser actions require confirmation: "
+                "the review was already used — review "
+                f"the action list again ({review_url}) and pass its "
+                "review_id"))
+        claimed_review = (payload.review_id, wanted_hash)
     profile_dir = _browser_profile_dir(run.id)
     # SG-0655: a stale cancel from a previous invocation must never
     # cancel this one — clear both homes for the flag up front. (The
@@ -1285,10 +1299,17 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
                         run_browser_actions, payload_mode, driver_actions,
                         profile_dir, patterns=patterns,
                         execution_mode=payload_execution_mode)
-                except BrowserActionError as exc:
-                    raise HTTPException(status_code=422, detail=str(exc)) from exc
-                except BrowserDriverUnavailable as exc:
-                    raise HTTPException(status_code=503, detail=str(exc)) from exc
+                except (BrowserActionError,
+                        BrowserDriverUnavailable) as exc:
+                    # RAH-A: the plan never ran — give the
+                    # claimed review back for an honest retry.
+                    if claimed_review is not None:
+                        restore_browser_review(
+                            run.id, *claimed_review)
+                    raise HTTPException(
+                        status_code=422
+                        if isinstance(exc, BrowserActionError)
+                        else 503, detail=str(exc)) from exc
                 # SG-0655: capture the cancel state synchronously
                 # here, with no await between the driver returning and
                 # this check, so a cancel that arrives after the
@@ -1647,6 +1668,10 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
         except Exception as exc:  # noqa: BLE001 — cleanup must never break the run
             import logging as _logging
             _logging.getLogger(__name__).warning("Browser profile cleanup failed: %s", exc)
+    if claimed_review is not None and (paused or cancelled):
+        # RAH-A: the plan did not complete — the claimed review
+        # goes back for the identical-plan retry/resume.
+        restore_browser_review(run.id, *claimed_review)
     return {"mode": result.mode, "results": result.results,
             "screenshot_paths": result.screenshot_paths,
             "pdf_paths": result.pdf_paths,
@@ -1836,6 +1861,7 @@ async def resume_browser(run_id: str, payload: ResumeIn,
     combined_consequential = [c for c in
                               (consequential_action(a) for a in combined)
                               if c is not None]
+    claimed_review: tuple[str, str] | None = None
     if combined_consequential:
         wanted_hash = plan_hash_for_actions(combined)
         review_url = f"POST /api/security/runs/{run.id}/browser/review"
@@ -1857,6 +1883,17 @@ async def resume_browser(run_id: str, payload: ResumeIn,
                 "the review does not match this action list — review "
                 f"the action list again ({review_url}) and pass its "
                 "review_id"))
+        # RAH-A: one review confirms one run — spend it
+        # atomically so the same review_id cannot confirm the
+        # same consequential plan again (or twice at once).
+        if not consume_browser_review(
+                run.id, payload.review_id, wanted_hash):
+            raise HTTPException(status_code=403, detail=(
+                "Consequential browser actions require confirmation: "
+                "the review was already used — review "
+                f"the action list again ({review_url}) and pass its "
+                "review_id"))
+        claimed_review = (payload.review_id, wanted_hash)
     # Consume the session before running: a second pause stores a
     # fresh one, and a fresh browser POST supersedes a stale one.
     # P3-17: consuming also drops the vault — a second pause stores
@@ -1913,10 +1950,14 @@ async def resume_browser(run_id: str, payload: ResumeIn,
                     run_browser_actions, mode, driver_actions,
                     profile_dir, patterns=patterns,
                     execution_mode=execution_mode)
-            except BrowserActionError as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
-            except BrowserDriverUnavailable as exc:
-                raise HTTPException(status_code=503, detail=str(exc)) from exc
+            except (BrowserActionError,
+                    BrowserDriverUnavailable) as exc:
+                if claimed_review is not None:
+                    restore_browser_review(run.id, *claimed_review)
+                raise HTTPException(
+                    status_code=422
+                    if isinstance(exc, BrowserActionError)
+                    else 503, detail=str(exc)) from exc
             cancelled = (result.cancelled
                          or is_browser_cancel_requested(run.id)
                          or cancel_marker_exists(profile_dir))
@@ -2018,6 +2059,8 @@ async def resume_browser(run_id: str, payload: ResumeIn,
             import logging as _logging
             _logging.getLogger(__name__).warning(
                 "Browser profile cleanup failed: %s", exc)
+    if claimed_review is not None and (paused or cancelled):
+        restore_browser_review(run.id, *claimed_review)
     return {"mode": result.mode, "results": result.results,
             "screenshot_paths": result.screenshot_paths,
             "pdf_paths": result.pdf_paths,

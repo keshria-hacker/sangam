@@ -534,6 +534,13 @@ _CREDENTIAL_SEGMENTS = frozenset({
     # #card-title readable.
     "cc", "iban", "ssn", "aadhaar", "aadhar", "ifsc", "expiry",
     "dob", "mnemonics",
+    # RAH-C: seed/passport/verification/swift/routing/maiden
+    # fields showed their values in the fill plan (#seed,
+    # #wallet-seed, #passport, #verification, #swift).
+    # Segment matching keeps #seedling readable; a passport
+    # field is identity material wherever it is named.
+    "seed", "passport", "verification", "swift", "routing",
+    "maiden",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -544,7 +551,10 @@ _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "bankaccount", "accountnumber",
                       "routingnumber", "seedphrase",
                       "recoveryphrase", "accesskey", "sshkey",
-                      "dateofbirth", "socialsecurity")
+                      "dateofbirth", "socialsecurity",
+                      # RAH-C: joined spellings of the same fields.
+                      "securityanswer", "maidenname", "seedwords",
+                      "walletseed", "swiftcode", "passportnumber")
 
 
 def _is_credential_field(*labels: str) -> bool:
@@ -626,7 +636,11 @@ def consequential_action(action: dict) -> dict | None:
                        "upload", "reply", "forward", "invite",
                        "unsubscribe", "approve", "revoke",
                        "subscribe", "donate", "transfer",
-                       "withdraw", "order", "book", "pay", "buy"}
+                       "withdraw", "order", "book", "pay", "buy",
+                       # RAH-C: terminating/wiping/disconnecting/
+                       # installing are the same effects in -ing.
+                       "terminate", "wipe", "disconnect",
+                       "unlink", "install"}
         for token in raw_tokens:
             for cand in (token[:-2] if token.endswith("es") else "",
                          token[:-1] if token.endswith("s") else "",
@@ -663,13 +677,31 @@ def consequential_action(action: dict) -> dict | None:
                 and _name_words[0] in ("order", "orders",
                                        "book", "booking",
                                        "bookings", "payment",
-                                       "payments"):
-            tokens -= {"order", "book", "payment"}
+                                       "payments",
+                                       # RAH-A: Trade/Bill history
+                                       # reads like Order history.
+                                       "trade", "trades", "bill",
+                                       "bills", "credit", "debit",
+                                       "archive", "archives"):
+            tokens -= {"order", "book", "payment", "trade",
+                       "bill", "credit", "debit", "archive"}
         elif a11y is None and tokens \
                 and tokens <= {"order", "book", "booking",
                                "payment", "payments"} | _view_words \
                 and tokens & _view_words:
             tokens -= {"order", "book", "payment"}
+        # RAH judge: a bare plural noun view (Offers/Issues/
+        # Automations) only reads — stemming floored Offers
+        # like the spend verb in "Make offer".
+        if len(_name_words) == 1 and _name_words[0] in {
+                "offers", "issues", "automations", "keys",
+                "groups", "variables", "coupons", "archives",
+                "bills", "trades", "domains", "campaigns",
+                "budgets", "credits", "reposts"}:
+            tokens -= {"offer", "issue", "automation", "key",
+                       "group", "variable", "coupon", "archive",
+                       "bill", "trade", "domain", "campaign",
+                       "budget", "credit", "repost"}
         cancel_things = {"subscription", "membership", "booking",
                          "reservation", "order", "payment", "plan",
                          "account"}
@@ -682,18 +714,52 @@ def consequential_action(action: dict) -> dict | None:
                 ({"delete", "remove", "destroy", "erase", "purge",
                   "trash", "unsubscribe", "approve", "authorize",
                   "authorise", "revoke", "deactivate", "disable",
-                  "block", "ban", "suspend"}, "form"),
+                  "block", "ban", "suspend",
+                  # RAH-A: clear/wipe/shred/kick/eject/archive/
+                  # terminate/freeze/uninstall/unpair/blacklist
+                  # and reject/deny end or refuse access.
+                  "clear", "wipe", "shred", "kick", "eject",
+                  "archive", "terminate", "freeze", "uninstall",
+                  "unpair", "blacklist", "reject", "deny",
+                  # RAH-C: Disconnect/Unlink end a connection
+                  # like Revoke; Install changes the machine;
+                  # Logout/Signout end sessions.
+                  "disconnect", "unlink", "install", "logout",
+                  "signout",
+                  # RAH judge: decline/unpublish/yank/rollback/
+                  # reboot/demote/deprovision end or withdraw a
+                  # live thing like reject/terminate.
+                  "decline", "unpublish", "yank", "rollback",
+                  "reboot", "demote", "deprovision"}, "form"),
                 ({"pay", "buy", "subscribe", "order", "book",
                   "donate", "transfer", "withdraw", "checkout",
                   "bid", "rent", "payment", "upgrade", "renew",
                   "offer",
                   # RAG judge: refund/deposit/reserve/downgrade
                   # move money or commit like pay/book.
-                  "refund", "deposit", "reserve", "downgrade"},
+                  "refund", "deposit", "reserve", "downgrade",
+                  # RAH-A: redeem/debit/credit/bill/settle and
+                  # trade/sell/lend/borrow/repay/charge/wire
+                  # move money like pay.
+                  "redeem", "debit", "credit", "bill", "settle",
+                  "trade", "sell", "lend", "borrow", "repay",
+                  "charge", "wire", "invoice",
+                  # RAH judge: lease/hire commit money.
+                  "lease", "hire"},
                  "purchase"),
                 ({"publish", "share", "upload", "grant", "deploy",
-                  "merge"}, "form"),
-                ({"reply", "forward", "invite"}, "message")):
+                  "merge",
+                  # RAH-A: repost/retweet/impersonate/whitelist/
+                  # install publish or grant access.
+                  "repost", "retweet", "impersonate", "whitelist",
+                  "install",
+                  # RAH judge: fork/reopen/unarchive/unblock
+                  # publish or restore access.
+                  "fork", "reopen", "unarchive", "unblock"},
+                 "form"),
+                ({"reply", "forward", "invite",
+                  # RAH-A: broadcast/announce send.
+                  "broadcast", "announce"}, "message")):
             # "Post" the button publishes; "Blog post" the link
             # only reads — exact accessible name, or a bare
             # #post selector with no name to judge.
@@ -735,7 +801,129 @@ def consequential_action(action: dict) -> dict | None:
                 ({"add", "card"}, "purchase"),
                 ({"save", "card"}, "purchase"),
                 ({"link", "bank"}, "purchase"),
-                ({"sign", "contract"}, "form")):
+                ({"sign", "contract"}, "form"),
+                # RAH-A: authority/money/legal pairs whose halves
+                # are ordinary alone.
+                ({"factory", "reset"}, "form"),
+                ({"empty", "cart"}, "form"),
+                ({"make", "admin"}, "form"),
+                ({"assign", "role"}, "form"),
+                ({"change", "role"}, "form"),
+                ({"pair", "device"}, "form"),
+                ({"logout", "all"}, "form"),
+                ({"sign", "out"}, "form"),
+                ({"export", "data"}, "form"),
+                ({"import", "data"}, "form"),
+                ({"restore", "backup"}, "form"),
+                ({"restore", "version"}, "form"),
+                ({"force", "push"}, "form"),
+                ({"push", "changes"}, "form"),
+                ({"restart", "server"}, "form"),
+                ({"stop", "server"}, "form"),
+                ({"start", "server"}, "form"),
+                ({"format", "disk"}, "form"),
+                ({"sign", "document"}, "form"),
+                ({"accept", "terms"}, "form"),
+                ({"lock", "account"}, "form"),
+                ({"discard", "changes"}, "form"),
+                ({"revert", "changes"}, "form"),
+                ({"connect", "account"}, "form"),
+                ({"disconnect", "account"}, "form"),
+                ({"connect", "bank"}, "purchase"),
+                ({"disconnect", "bank"}, "purchase"),
+                ({"make", "public"}, "form"),
+                ({"make", "private"}, "form"),
+                ({"go", "live"}, "form"),
+                ({"start", "stream"}, "form"),
+                ({"schedule", "post"}, "message"),
+                ({"schedule", "email"}, "message"),
+                ({"add", "credits"}, "purchase"),
+                ({"claim", "reward"}, "purchase"),
+                ({"register", "domain"}, "purchase"),
+                ({"update", "dns"}, "form"),
+                ({"set", "budget"}, "purchase"),
+                ({"increase", "budget"}, "purchase"),
+                ({"launch", "campaign"}, "purchase"),
+                ({"mint", "token"}, "form"),
+                ({"generate", "key"}, "form"),
+                ({"create", "key"}, "form"),
+                ({"rotate", "secret"}, "form"),
+                ({"hold", "funds"}, "purchase"),
+                ({"dispute", "charge"}, "purchase"),
+                ({"confirm", "reservation"}, "purchase"),
+                ({"confirm", "booking"}, "purchase"),
+                ({"boost", "post"}, "purchase"),
+                ({"promote", "post"}, "purchase"),
+                ({"allow", "access"}, "form"),
+                ({"deny", "access"}, "form"),
+                # RAH-C: erase/reset/sign-out pairs whose halves
+                # are ordinary alone (Clear history/data,
+                # Factory reset, Reset settings, Sign/Log out,
+                # Allow access).
+                ({"clear", "history"}, "form"),
+                ({"clear", "data"}, "form"),
+                ({"factory", "reset"}, "form"),
+                ({"reset", "settings"}, "form"),
+                ({"sign", "out"}, "form"),
+                ({"log", "out"}, "form"),
+                ({"allow", "access"}, "form"),
+                # RAH judge: arming/running an automation,
+                # credential/account changes, connecting a
+                # service, paid generation, offers/coupons/
+                # claims and the rest of the dynamic floor in
+                # button spelling.
+                ({"enable", "automation"}, "form"),
+                ({"activate", "workflow"}, "form"),
+                ({"resume", "automation"}, "form"),
+                ({"stop", "automation"}, "form"),
+                ({"trigger", "workflow"}, "form"),
+                ({"run", "automation"}, "form"),
+                ({"reboot", "device"}, "form"),
+                ({"shut", "down"}, "form"),
+                ({"reset", "device"}, "form"),
+                ({"update", "password"}, "form"),
+                ({"change", "phone"}, "form"),
+                ({"mint", "nft"}, "purchase"),
+                ({"generate", "video"}, "purchase"),
+                ({"generate", "audio"}, "purchase"),
+                ({"create", "admin"}, "form"),
+                ({"add", "collaborator"}, "form"),
+                ({"connect", "gmail"}, "form"),
+                ({"disconnect", "gmail"}, "form"),
+                ({"link", "bank"}, "purchase"),
+                ({"unlink", "account"}, "form"),
+                ({"set", "private"}, "form"),
+                ({"toggle", "visibility"}, "form"),
+                ({"create", "story"}, "form"),
+                ({"create", "issue"}, "form"),
+                ({"roll", "back"}, "form"),
+                ({"provision", "server"}, "purchase"),
+                ({"apply", "coupon"}, "purchase"),
+                ({"dispute", "transaction"}, "purchase"),
+                ({"file", "claim"}, "purchase"),
+                ({"apply", "loan"}, "purchase"),
+                ({"sign", "agreement"}, "form"),
+                ({"add", "ssh"}, "form"),
+                ({"add", "api"}, "form"),
+                ({"pause", "subscription"}, "form"),
+                ({"import", "contacts"}, "form"),
+                ({"restore", "snapshot"}, "form"),
+                ({"export", "backup"}, "form"),
+                ({"download", "data"}, "form"),
+                ({"open", "terminal"}, "form"),
+                ({"text", "user"}, "message"),
+                ({"call", "user"}, "message"),
+                ({"update", "secret"}, "form"),
+                ({"set", "variable"}, "form"),
+                ({"leave", "group"}, "form"),
+                ({"join", "group"}, "form"),
+                ({"expire", "link"}, "form"),
+                ({"enable", "actions"}, "form"),
+                ({"rerun", "workflow"}, "purchase"),
+                ({"unprotect", "branch"}, "form"),
+                ({"protect", "branch"}, "form"),
+                ({"request", "changes"}, "form"),
+                ({"turn", "off"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,
@@ -896,6 +1084,45 @@ def get_browser_review(run_id: str) -> dict[str, str] | None:
             _BROWSER_REVIEWS.pop(run_id, None)
             return None
         return dict(entry)
+
+
+def consume_browser_review(run_id: str, review_id: str,
+                           plan_hash: str) -> bool:
+    """Atomically spend a stored review exactly once (RAH-A).
+
+    A review confirms one consequential plan once: the routes
+    only read it, so the same review_id confirmed the same
+    submit repeatedly for the whole TTL. A mismatched
+    review/plan does not burn the stored review; a matched one
+    is removed under the lock, so concurrent double-submits
+    cannot both pass."""
+    with _BROWSER_LIVE_LOCK:
+        entry = _BROWSER_REVIEWS.get(run_id)
+        if entry is None or _review_expired(entry, datetime.now(UTC)):
+            _BROWSER_REVIEWS.pop(run_id, None)
+            return False
+        if entry.get("review_id") != review_id or \
+                entry.get("plan_hash") != plan_hash:
+            return False
+        _BROWSER_REVIEWS.pop(run_id, None)
+        return True
+
+
+def restore_browser_review(run_id: str, review_id: str,
+                           plan_hash: str) -> None:
+    """Give back a claimed review whose run never completed
+    (driver failure, pause, cancel) so an honest retry of the
+    identical plan needs no re-review. A completed run keeps
+    the review spent; a newer review is never overwritten."""
+    with _BROWSER_LIVE_LOCK:
+        if run_id not in _BROWSER_REVIEWS:
+            expires = (datetime.now(UTC).timestamp()
+                       + REVIEW_TTL_SECONDS)
+            _bounded_browser_put(_BROWSER_REVIEWS, run_id, {
+                "review_id": review_id, "plan_hash": plan_hash,
+                "expires_at": datetime.fromtimestamp(
+                    expires, UTC).isoformat(),
+            })
 
 
 def clear_browser_review(run_id: str) -> None:
@@ -1411,11 +1638,28 @@ def run_browser_actions(  # noqa: PLR0913, PLR0917 — established driver seam, 
     clean_pins: dict[str, str] = {}
     for pin_host, pin_ip in (pinned_hosts or {}).items():
         try:
-            ipaddress.ip_address(str(pin_ip))
+            pin_addr = ipaddress.ip_address(str(pin_ip))
         except ValueError:
             raise BrowserActionError(
                 f"pinned address for {pin_host!r} is not an IP") from None
-        if not pin_host or any(c.isspace() for c in str(pin_host)):
+        # RAH-C: under the private-request guard a pin is the
+        # one address the driver lets through unchecked, so a
+        # private/loopback pin (127.0.0.1) silently re-opened
+        # the SSRF door the guard exists to close. Callers pin
+        # an already-validated public address; anything else
+        # fails loudly here. (allow_local runs pass no guard
+        # and keep their explicit local opt-in.)
+        if block_private_requests and not pin_addr.is_global:
+            raise BrowserActionError(
+                f"pinned address for {pin_host!r} is not a "
+                "public address")
+        # RAH-C judge: the pin host rides into Chromium's
+        # --host-resolver-rules comma list, so a host carrying
+        # a comma (a.com,MAP,b.com) could inject a second
+        # resolver rule. Hostnames/IPs only.
+        if not pin_host or not re.fullmatch(
+                r"[A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\]|"
+                r"[0-9A-Fa-f]*:[0-9A-Fa-f:]+", str(pin_host)):
             raise BrowserActionError(f"pinned host {pin_host!r} is invalid")
         clean_pins[str(pin_host).lower()] = str(pin_ip)
     payload = {"actions": clean, "profileDir": str(profile),

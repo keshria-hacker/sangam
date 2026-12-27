@@ -21,7 +21,7 @@ importing this module from api.py (routes are not self-mounting).
 from __future__ import annotations
 
 from fastapi import Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import case, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -149,12 +149,20 @@ MAX_DESCRIPTION = 10_000
 
 
 class GoalIn(BaseModel):
+    # RAH-E: unknown/misspelt keys refuse plainly
+    # instead of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     title: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=MAX_DESCRIPTION)
     parent_id: str | None = None
 
 
 class GoalUpdateIn(BaseModel):
+    # RAH-E: unknown/misspelt keys refuse plainly
+    # instead of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     title: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = Field(default=None,
                                     max_length=MAX_DESCRIPTION)
@@ -269,6 +277,10 @@ async def update_goal(
 
 
 class TaskIn(BaseModel):
+    # RAH-E: unknown/misspelt keys refuse plainly
+    # instead of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     title: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=MAX_DESCRIPTION)
     parent_id: str | None = None
@@ -279,6 +291,10 @@ class TaskIn(BaseModel):
 
 
 class TaskUpdateIn(BaseModel):
+    # RAH-E: unknown/misspelt keys refuse plainly
+    # instead of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     title: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = Field(default=None,
                                     max_length=MAX_DESCRIPTION)

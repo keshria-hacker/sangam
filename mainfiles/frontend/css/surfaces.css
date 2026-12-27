@@ -10,6 +10,77 @@
    .slide-present-stage, narrow .sp-cats) were relocated with them.
    First-load source graph dropped from 462,211 B gz to under the
    455,000 B budget (measured in the seam commit). */
+/* RAH-F speed: workflow-canvas / notebooks / engineering
+   block moved from style.css — no wf-/nb-/eng- selector can
+   match the first screen (welcome/login/chat); those surfaces
+   open only after sign-in, by which time app.js has flipped
+   this sheet to media="all" (first pointer/key interaction
+   flips it before the click lands). Inserted first so
+   existing surfaces overrides still win; the two later
+   .wf-canvas min-height overrides from style.css relocated
+   right after the base so the moved base cannot clobber
+   them. The LAN banner can paint pre-auth and stays eager. */
+/* Batch 3 workflow canvas */
+.wf-canvas { position: relative; min-height: 420px; border: 1px solid var(--border); border-radius:var(--radius-10); overflow: auto; background: var(--bg-elevated); }
+.wf-canvas-edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.wf-edge { stroke: var(--text-tertiary); stroke-width: 1.5; }
+.wf-node { position: absolute; width: 140px; padding: var(--space-4) var(--space-5); border: 1px solid var(--border); border-radius:var(--radius-sm); background: var(--bg-secondary); cursor: grab; z-index:var(--z-raised); touch-action: none; }
+.wf-node span { display: block; font-size: var(--text-meta); color: var(--text-tertiary); }
+.wf-node-succeeded { border-color: var(--success); }
+.wf-node-failed { border-color: var(--danger); }
+.wf-node-skipped { opacity: 0.6; }
+.wf-canvas-editor { margin-top: var(--space-6); }
+/* P7-15 graph canvas: ports, plan colouring, list fallback, gallery */
+.wf-canvas-inner { position: relative; transform-origin: 0 0; min-height: 420px; }
+.wf-arrow { fill: var(--text-tertiary); }
+.wf-node-selected { outline: 2px solid var(--accent, var(--border)); outline-offset: 1px; }
+.wf-node-multi { box-shadow: 0 0 0 2px var(--accent, var(--border)); }
+.wf-node-rerun { border-color: var(--warning, var(--danger)); border-style: dashed; }
+.wf-node-reuse { border-color: var(--success); opacity: 0.75; }
+.wf-node-next { outline: 2px dashed var(--accent, var(--border)); outline-offset: 2px; }
+.wf-node-connecting { outline: 2px solid var(--warning, var(--border)); outline-offset: 1px; }
+.wf-node-awaiting_input { border-color: var(--warning, var(--border)); }
+.wf-node-pending { opacity: 0.7; }
+.wf-port { position: absolute; top: 50%; width: 14px; height: 14px; transform: translateY(-50%);
+  border-radius: var(--radius-pill); border: 2px solid var(--bg-secondary);
+  background: var(--text-tertiary); padding: 0; z-index:var(--z-raised-2); }
+.wf-port-in { left: -8px; }
+.wf-port-out { right: -8px; cursor: crosshair; background: var(--accent, var(--text-tertiary)); }
+.wf-port-out:hover, .wf-port-out:focus-visible { transform: translateY(-50%) scale(1.25); }
+.wf-template-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-6); }
+.wf-template-card { border: 1px solid var(--border); border-radius: var(--radius-10);
+  padding: var(--space-6); background: var(--bg-secondary); }
+.wf-template-card p { margin: var(--space-3) 0; }
+.wf-list-view { border: 1px solid var(--border); border-radius: var(--radius-10);
+  padding: var(--space-6); background: var(--bg-elevated); }
+.wf-list-nodes { margin: 0; padding-left: var(--space-10); display: grid; gap: var(--space-3); }
+.wf-list-node { width: 100%; text-align: left; }
+.wf-list-node-selected { outline: 2px solid var(--accent, var(--border)); }
+.wf-playground { margin-top: var(--space-8); border-top: 1px solid var(--border); padding-top: var(--space-6); }
+.wf-node-failed_continued { border-color: var(--warning, var(--danger)); border-style: dashed; }
+@media (max-width: 640px) {
+  .wf-canvas { min-height: 300px; }
+  .wf-template-grid { grid-template-columns: 1fr; }
+}
+
+/* Batch 4 notebooks + memory tools */
+.nb-row { display: flex; gap: var(--space-5); align-items: center; flex-wrap: wrap; padding: var(--space-4) 0; border-bottom: 1px solid var(--border); }
+.nb-row:last-child { border-bottom: none; }
+.nb-detail section { margin-top: var(--space-8); }
+.nb-detail h5 { margin: 0 0 var(--space-4); }
+.nb-note-detail { border: 1px solid var(--border); border-radius:var(--radius-sm); padding: var(--space-6); margin-top: var(--space-6); background: var(--bg-secondary); }
+.nb-note-detail ul { margin: var(--space-3) 0 0 var(--space-9); }
+
+/* Batch 5 engineering pipeline + skills v2 */
+.eng-card { margin-bottom: var(--space-6); }
+.eng-stages { margin-top: var(--space-4); }
+.eng-stage { border-top: 1px solid var(--border); padding: var(--space-4) 0; }
+.eng-stage pre { white-space: pre-wrap; word-break: break-word; }
+.eng-advance-form { margin-top: var(--space-4); display: flex; flex-direction: column; gap: var(--space-4); }
+.eng-advance-form textarea { width: 100%; min-height: 70px; }
+
+.wf-canvas{min-height:26rem;}
+@media (max-width:900px){.wf-canvas{min-height:18rem;}}
 /* Round O lane E: Design Studio / Code Agent / Image Studio tab
    rules moved from style.css — none match the first screen
    (welcome/login/chat); these tabs open only after sign-in, by

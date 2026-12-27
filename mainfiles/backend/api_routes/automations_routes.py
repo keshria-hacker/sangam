@@ -194,6 +194,10 @@ def _pat_automation_guard(request: Request, enabled: bool) -> None:
 
 
 class ScheduledRunsIn(BaseModel):
+    # RAH-E: unknown/misspelt keys refuse plainly
+    # instead of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     enabled: StrictBool
 
 
@@ -500,6 +504,10 @@ async def list_briefings(automation_id: str, limit: int = 50,
 
 
 class RunNowIn(BaseModel):
+    # RAH-E: unknown/misspelt keys refuse plainly
+    # instead of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     # P32-AUTO-AGENT: one key per user intent (see
     # run_guardrails.RunIdempotencyClaim). Optional so old
     # no-body callers keep working exactly as before.

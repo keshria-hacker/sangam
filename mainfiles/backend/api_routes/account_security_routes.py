@@ -124,9 +124,14 @@ async def _reset_attempt_budget(key: str) -> None:
 
 
 def _password_ok(user, password: str) -> bool:
-    return hmac.compare_digest(
-        user.password_hash, _hash_password(password, user.password_salt)
-    )
+    # RAH-B: a pasted edge space is not part of the password
+    # (exact stored password always works; wrong still refuses).
+    if hmac.compare_digest(
+            user.password_hash, _hash_password(password, user.password_salt)):
+        return True
+    trimmed = password.strip()
+    return bool(trimmed and trimmed != password and hmac.compare_digest(
+        user.password_hash, _hash_password(trimmed, user.password_salt)))
 
 
 # ---------------------------------------------------------------------------

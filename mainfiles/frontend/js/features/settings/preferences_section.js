@@ -229,6 +229,15 @@ export async function renderProfileSection(container, preserved = null) {
       markInvalid(currentPw.value ? newPw : currentPw);
       return;
     }
+    // RAH-B: a pasted edge space would trap the new password.
+    if (newPw.value !== newPw.value.trim()) {
+      showToast({ type: 'error', title: 'Password not changed',
+        message: 'Your new password starts or ends with a space. '
+          + 'That space is easy to miss when you sign in later — '
+          + 'remove it and try again.' });
+      markInvalid(newPw);
+      return;
+    }
     const confirmPw = container.querySelector('[data-pw-confirm]');
     if (confirmPw && confirmPw.value !== newPw.value) {
       showToast({ type: 'error', title: 'Password not changed',
