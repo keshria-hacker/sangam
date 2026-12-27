@@ -32,6 +32,19 @@ after shm disk-full (1 pre-existing sb03 settings-audit
 failure, untouched files); no frontend change, first-load
 428,701/455,000 B gz. Residuals: Windows/live/phone/owner
 laptop owed; gate not passed, not perfect. Previously
+Updated 2026-12-28 (Round AF lane E on `raf/e` from RAE
+seam `a43406155`, local only, no file/push/merge):
+life/email/calendar/automations IST no-silent-cut round —
+empty calendar timezone, naive exdates, impossible plain
+repeats, misspelt repeat/check keys, subscription born-off,
+.ics cut/reminder honesty, life import/tool due shapes,
+bulk triage exact + empty-scope refusal, attachment
+name/type, reply-tail note (never auto-send), IST stored
+Asia/Kolkata for automations/triggers/tool (born off),
+plain trigger refusals, tool wrong-shape drops. Evidence:
+RAF-E 4 passed isolated, lane+neighbours 138, automation/
+calendar neighbours 74, first-load 428,701/455,000 B gz
+unchanged. Gate not passed. Previously
 Updated 2026-12-28 (Round AE seam complete, local only, no
 Updated 2026-12-28 (Round AF lane D on `raf/d`, local only,
 no file/push/merge: create journeys -- document/slides

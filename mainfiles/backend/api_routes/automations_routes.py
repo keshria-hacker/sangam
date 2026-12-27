@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
 from ..automations import (
+    canonical_automation_timezone,
     compute_next_run,
     config_timezone,
     parse_expires_at,
@@ -93,6 +94,15 @@ def _validate(payload: AutomationIn) -> datetime | None:
                 status_code=422,
                 detail="Enter the message this automation "
                        "should deliver.")
+    # RAF-E: store the plain timezone name (IST ->
+    # Asia/Kolkata) so the card says India time plainly.
+    if isinstance(payload.config, dict) \
+            and payload.config.get("timezone") is not None:
+        canonical = canonical_automation_timezone(
+            payload.config.get("timezone"))
+        if canonical is not None:
+            payload.config = {**payload.config,
+                              "timezone": canonical}
     err = validate_automation(payload.trigger, payload.action)
     if err:
         raise HTTPException(status_code=422, detail=err)

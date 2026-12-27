@@ -30,6 +30,34 @@
   CSV 422); media revision-limit failure in plain words.
   Reproduced + re-verified in Chromium desktop 1280 + 390px,
   overflow 0. First-load 428,693/455,000 B gz.
+- Round AF lane E (2026-12-28, local `raf/e` only; no
+  file/push/merge): life/email/calendar/automations IST,
+  no silent cut/stringify, born off, never auto-send.
+  Reproduced first, then fixed — empty calendar timezone
+  silently became UTC, naive skipped dates in a repeat rule
+  read as UTC not the event timezone, "every 0/999 days"
+  saved one-off, misspelt repeat/check keys dropped, a
+  subscription asked off was born on and synced, .ics
+  over-cap fields cut / 90-second reminder became a minute /
+  extra reminders unreported (import toast now names unused
+  parts), life import due_at:"" dropped and the life tool
+  dropped/crashed on wrong-shape due dates, bulk mail triage
+  stopped at 500 and empty account/folder widened to all
+  mail, blank attachment names/bogus types renamed/retyped,
+  reply drafts silently dropped the quoted tail (now said
+  plainly, still never sent), IST refused for
+  automations/triggers while the calendar reads it as India
+  time (now stored Asia/Kolkata, 9am = 03:30 UTC, born off),
+  the automation tool had no timezone and cut long names,
+  trigger refusals echoed raw field words, and the
+  calendar/email tools dropped wrong-shape
+  end/repeat/reminder/reply shapes. Evidence:
+  `tests/test_raf_e_journeys.py` 4 passed isolated
+  (/dev/shm/raf-e), lane+neighbours 138 passed, automation/
+  calendar neighbours 74 passed, first-load unchanged
+  428,701/455,000 B gz. Windows/live mailbox/phone/owner
+  retest owed; gate not passed, not perfect.
+
 - Round AE seam (2026-12-28, local only; no file/push/merge):
   lanes A-I + judge + browserfix merged serially; owner
   approved formerly blocked sangam-raa-c/rad-a/rad-d and

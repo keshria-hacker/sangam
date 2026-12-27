@@ -494,14 +494,29 @@ async def create_subscription(request: Request,
     if parsed.username or parsed.password:
         raise HTTPException(status_code=422,
                             detail="That calendar link has a password inside it. Paste the link without a password.")
+    # RAF-E: enabled:false was ignored — the subscription was
+    # born on and synced anyway. A switched-off subscription
+    # is saved off and not fetched until switched on.
+    enabled_raw = payload.get("enabled", True)
+    if not isinstance(enabled_raw, bool):
+        raise HTTPException(
+            status_code=422,
+            detail="Choose whether this calendar link is on or "
+                   "off — that choice was not understood, so "
+                   "nothing was saved.")
     name = (name_raw or "").strip() or parsed.hostname
     sub = CalendarSubscription(
         user_id=user.id, name=name,
         url_encrypted=encrypt_subscription_url(url),
-        url_host=parsed.hostname)
+        url_host=parsed.hostname, enabled=enabled_raw)
     db.add(sub)
     await db.commit()
     await db.refresh(sub)
+    if not enabled_raw:
+        return {**subscription_out(sub), "sync": {
+            "ok": True, "disabled": True, "imported": 0,
+            "updated": 0, "removed": 0, "skipped": 0,
+            "unsupported": []}}
     sync = await sync_subscription(db, sub)
     return {**subscription_out(sub), "sync": sync}
 
