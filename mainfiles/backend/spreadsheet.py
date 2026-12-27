@@ -17783,7 +17783,9 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912,PLR0915 — 
             notes.append(f"{which} ('{sheet.get('name') or 'Sheet1'}') "
                          f"is in {label}")
         cells = sheet["cells"].values()
-        if any(c.get("link") for c in cells):
+        # RAH-D: HTML/Markdown keep cell links as real links
+        # now; only the plain grids still lose them.
+        if fmt in ("csv", "txt") and any(c.get("link") for c in cells):
             notes.append(f"cell links are not in {label}")
         if any(c.get("note") for c in cells):
             notes.append(f"cell notes are not in {label}")
