@@ -40,7 +40,7 @@ below still stand.
   his fresh word; he said he is not merging PR #25.
 - **`development-one` — the internal working branch.** All new
   work starts and lands here (via short-lived lane branches
-  merged `--no-ff`); 4,569 commits at the Round Y merge
+  merged `--no-ff`); 4,572 commits at the Round Y merge
   seam (this commit). Round Y lanes A-E, each one commit
   off `bc7eba124`, merged serially `--no-ff` (CHANGELOG
   conflicts resolved keep-both), applying the owner's
@@ -76,7 +76,7 @@ below still stand.
   (fresh agent, brief only): 3 accept + 2 defer, all
   fixed in RY-G (failed rename reverts, picker 44px,
   combo/alias delete asks, plain connector words;
-  routing-rule delete still instant, residual).
+  routing-rule delete still instant, residual). RY-H: explicit New Chat survives reload over held draft (pre-existing RW-B race found by browser release).
   Seam evidence below in
   CHANGELOG/CURRENT_STATE update; first-load pin
   452,972/455,000 B gz (2,028 B headroom, budget

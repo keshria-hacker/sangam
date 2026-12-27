@@ -32,7 +32,7 @@ decisions/approvals (plain, one-tap), never technical choices.
   merging PR #25; no push/merge without his fresh word.
 - **`development-one` — the internal working branch.** All
   new work starts and lands here (lane branches merged
-  `--no-ff`); 4,569 commits at the Round Y merge seam,
+  `--no-ff`); 4,572 commits at the Round Y merge seam,
   incl. 2026-12-26 defect lanes A/B/C (14
   owner defects), refine lanes A–H, splash startup, PPT
   re-verification A/B/C, fix-everything lanes A–F,
