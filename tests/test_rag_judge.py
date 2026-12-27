@@ -89,7 +89,7 @@ def test_shell_code_send_stranger_spellings_ask():
 
 def test_browser_computer_click_stranger_labels():
     from backend.browser_agent import consequential_action
-    from backend.computer_control import detect_floor
+    from backend.computer_control import detect_floor, detect_refusal
 
     for name in ("Refund", "Deposit", "Reserve", "Reset password",
                  "Change password", "Add member", "Downgrade",
@@ -106,6 +106,9 @@ def test_browser_computer_click_stranger_labels():
     for label in ("Reset password", "Revoke", "Refund", "Reserve",
                   "Add member", "Downgrade"):
         assert detect_floor("click", {"target_label": label}), label
+    for app in ("diskpart", "cipher", "takeown", "icacls", "Run"):
+        assert detect_refusal("open_app", {"app": app}), app
+    assert detect_refusal("open_app", {"app": "notepad"}) is None
     for label in ("Payment methods", "Order history", "Bookmarks",
                   "Next", "Cancel"):
         assert detect_floor(

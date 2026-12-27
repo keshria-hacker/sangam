@@ -450,7 +450,10 @@ _SHELL_APPS = frozenset({
     "diskmanagement", "programsandfeatures", "systeminformation",
     "localsecuritypolicy", "useraccounts",
     "windowsmemorydiagnostic", "netplwiz", "mdsched", "dfrgui",
-    "odbcad32", "comexp", "dcomcnfg"})
+    "odbcad32", "comexp", "dcomcnfg",
+    # RAG judge: disk/ACL/ownership tools and the Run dialog
+    # opened unrefused beside regedit.
+    "diskpart", "cipher", "takeown", "icacls", "run"})
 # RAD-H: ShellExecute by bare name runs these file types as code
 # or system settings (services.msc, appwiz.cpl, evil.bat,
 # setup.msi) — an app name is not a script/installer/settings file.
