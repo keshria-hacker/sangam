@@ -46,8 +46,10 @@ class AutomationIn(KeyedIn):
     # FIX45-B: enabled:"yes"/1 coerced to an active
     # automation; wrong shape is a plain 422.
     # SB-01 default-off: an automation is never born switched on
-    # (AI-drafted automations never auto-activate).
-    enabled: StrictBool = False
+    # (AI-drafted automations never auto-activate). RW-D: omitted
+    # on create means off; omitted on update keeps the current
+    # switch — a rename must never silently pause a schedule.
+    enabled: StrictBool | None = None
     expires_at: str | None = None  # ISO datetime or YYYY-MM-DD (end of day UTC)
 
 
@@ -152,13 +154,13 @@ def _serialize(a: Automation, scheduler: bool = False) -> dict:
     }
 
 
-def _pat_automation_guard(request: Request, payload: AutomationIn) -> None:
+def _pat_automation_guard(request: Request, enabled: bool) -> None:
     """FIX13-SEC: a PAT may draft a disabled automation for the
     owner to review; enabling one is scheduled execution that
     outlives the token (agent actions run with tools)."""
     from ..account_security import request_is_pat
 
-    if request_is_pat(request) and payload.enabled:
+    if request_is_pat(request) and enabled:
         raise HTTPException(
             status_code=403,
             detail="An API token cannot enable an automation — "
@@ -205,7 +207,7 @@ async def create_automation(payload: AutomationIn, request: Request,
     # response used to create a second enabled automation that
     # fired (and spent) on the same schedule.
     expires_at = _validate(payload)
-    _pat_automation_guard(request, payload)
+    _pat_automation_guard(request, bool(payload.enabled))
 
     async def _produce():
         auto = Automation(
@@ -215,7 +217,7 @@ async def create_automation(payload: AutomationIn, request: Request,
             trigger=payload.trigger,
             action=payload.action,
             config_json=json.dumps(payload.config),
-            enabled=payload.enabled,
+            enabled=bool(payload.enabled),
             created_at=datetime.now(UTC),
             expires_at=expires_at,
         )
@@ -355,7 +357,9 @@ async def update_automation(automation_id: str, payload: AutomationIn,
         auto.expires_at)
     journalable = edited and scrub_payload(
         old_config if isinstance(old_config, dict) else {}) == old_config
-    _pat_automation_guard(request, payload)
+    effective_enabled = bool(auto.enabled) \
+        if payload.enabled is None else payload.enabled
+    _pat_automation_guard(request, effective_enabled)
     result = await db.execute(
         update(Automation).where(
             Automation.id == automation_id,
@@ -370,7 +374,7 @@ async def update_automation(automation_id: str, payload: AutomationIn,
             trigger=payload.trigger,
             action=payload.action,
             config_json=json.dumps(payload.config),
-            enabled=payload.enabled, expires_at=expires_at,
+            enabled=effective_enabled, expires_at=expires_at,
             next_run=compute_next_run(
                 payload.trigger, expires_at,
                 tz_name=config_timezone(payload.config))))

@@ -82,6 +82,25 @@
   absent at base too), first-load pin unchanged 454,394/
   455,000 B gz. Live provider/media-engine legs, Windows/
   phone/owner retest still owed; gate not passed, not perfect.
+- Round W lane D update keeps the switch (2026-12-27, local lane
+  branch `lane/rw-d` only; no merge/push/ZIP/file): renaming a
+  switched-on automation, trigger or workflow through the
+  API/agent path without repeating `enabled` silently switched
+  it off (a workflow also lost its send acknowledgement) — the
+  connection sibling was fixed in Round V, these three were not.
+  Create omitting the switch stays born off; update omitting it
+  keeps the current state; an explicit on/off still wins; the
+  API-token guard now sees the effective switch, so a token
+  still cannot arm or edit an armed schedule. Proof:
+  tests/test_rw_d_update_keeps_switch.py (3 tests, reproduced
+  failing first), connection/automation-safety neighbours
+  13 passed isolated, real Chromium desktop 1280 + phone 390
+  (Asia/Kolkata) journey: automation born off, switched on,
+  renamed without the switch and stayed on, email draft saved
+  unsent, backups listed, no page errors or overflow.
+  First-load unchanged (backend only) at 454,394/455,000 B gz.
+  Live provider/mailbox legs, Windows/phone/owner retest still
+  owed; gate not passed, not perfect.
 
 - Round V lane A slide pictures shown, not named (2026-12-27,
   local lane branch `rv-a` only; no merge/push/ZIP/file):
