@@ -1,5 +1,33 @@
 # Sangam changelog
 
+- Round X lane A chat/code/model/voice (2026-12-27, local
+  lane branch `lane/rx-a` only; no merge/push/ZIP/file):
+  deep Chromium journeys (desktop 1280 + phone 390, mock
+  model, fake mic, no live provider) reproduced and fixed
+  three defects. (1) Chat tools menu painted under the
+  first message bubble on desktop — "Find in chat" could
+  not be clicked (elementFromPoint hit the bubble; the
+  compare bar's translateX trapped the menu's layer); the
+  bar now carries its own menu layer. (2) Choosing a model
+  with a draft waiting landed focus on the model button, so
+  Enter reopened the picker instead of sending; focus now
+  returns to the message box when a draft waits (no draft
+  keeps button focus, Esc/Back unchanged). (3) Code Open
+  demanded "Discard and open" before checking the file
+  exists; it now reads first, asks only on success, and
+  cancelling keeps the unsaved code with plain words.
+  Judge pass held: failed-send draft+Retry, table/code
+  scroll regions, plain code/voice/attachment errors,
+  dictation cancel, Esc focus returns, per-chat draft
+  across branch/reload, workspace-escape refusals.
+  Proof: tests/test_roundx_a_chat_code_model.py 3 passed
+  isolated; related fix41/round-o/models/round-q-b 64
+  passed + 1 first-load pin moved 452,668 -> 452,852/
+  455,000 B gz (seam re-pin owed, budget unchanged);
+  Chromium re-verification of all three fixes desktop +
+  390px, no page errors. Live provider/mic/Windows/owner
+  retest still owed; not perfect, gate not passed.
+
 - Round W merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially `--no-ff`
   (CHANGELOG keep-both); seam draft-map fixes + fixture
