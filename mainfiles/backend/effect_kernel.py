@@ -116,19 +116,29 @@ _DYNAMIC_FLOOR_TOKENS = (
                         # access exactly like disable/deactivate.
                         "ban", "suspend", "block",
                         # RAG judge: lock/freeze ends access too.
-                        "lock", "freeze"})),
+                        "lock", "freeze",
+                        # RAH-A: shred/kick/eject destroy or end
+                        # access like delete; blacklist blocks.
+                        "shred", "kick", "eject", "blacklist",
+                        "unpair"})),
     (PUBLISH, frozenset({"publish", "share", "grant", "upload",
                          "deploy", "public",
                          # RAG-A: merging lands code on the shared
                          # branch; releasing ships it — publish.
-                         "merge", "release"})),
+                         "merge", "release",
+                         # RAH-A: reposting/whitelisting/
+                         # impersonating publish or grant access.
+                         "repost", "retweet", "whitelist",
+                         "impersonate"})),
     (SEND, frozenset({"send", "email", "mail", "notify", "message",
                       "sms", "tweet", "webhook", "invite",
                       "submit", "reply", "forward", "dispatch",
                       "sent",
                       # RAG-A: approving is an authority act
                       # (approve_payment is spend, paired below).
-                      "approve"})),
+                      "approve",
+                      # RAH-A: broadcasting/announcing sends.
+                      "broadcast", "announce"})),
     (SPEND, frozenset({"pay", "charge", "purchase", "spend", "buy",
                        "transfer", "refund", "withdraw", "checkout",
                        "order", "book", "donate", "subscribe",
@@ -142,7 +152,14 @@ _DYNAMIC_FLOOR_TOKENS = (
                        "downgrade", "renew",
                        # RAG judge: topup (one word) and reserve
                        # spend like top_up / book.
-                       "topup", "reserve"})),
+                       "topup", "reserve",
+                       # RAH-A: redeem/debit/credit/bill/settle
+                       # and trade/sell/lend/borrow/repay move
+                       # money like pay. Noun views cancel beside
+                       # a read verb (get_credit/list_trades).
+                       "redeem", "debit", "credit", "bill",
+                       "settle", "trade", "sell", "lend",
+                       "borrow", "repay"})),
     (EXECUTE, frozenset({"execute", "eval", "spawn", "exec",
                          "invoke"})),
 )
@@ -158,8 +175,10 @@ _READ_TOKENS = frozenset({"list", "read", "get", "search", "fetch",
 # not — fetch_upload/search_invite act, list_uploads/list_invites
 # only read. Judged on the raw tokens, before stemming.
 _READ_CANCEL_STRONG_RAW = {
-    PUBLISH: frozenset({"upload", "deploy"}),
-    SEND: frozenset({"invite", "reply", "forward", "approve"}),
+    PUBLISH: frozenset({"upload", "deploy", "repost", "retweet"}),
+    SEND: frozenset({"invite", "reply", "forward", "approve",
+                     "broadcast", "announce"}),
+    SPEND: frozenset({"redeem", "sell", "trade"}),
 }
 _READ_CANCEL_STRONG = {
     # Noun-shaped tokens (uploads/invites/grants) cancel beside a
@@ -252,7 +271,36 @@ _BASH_DELETE_CORE = (
     # RAG judge: gh/kubectl/terraform deletes destroy exactly
     # like rm — they ran unasked beside it.
     r"|\bgh\s+repo\s+delete\b|\bkubectl\s+delete\b"
-    r"|\bterraform\s+destroy\b")
+    r"|\bterraform\s+destroy\b"
+    # RAH-A: the same destruction in its other spellings —
+    # release/helm/docker/cloud deletes, tag/worktree removal,
+    # unpublish/yank, package uninstalls, service/process stops,
+    # shutdown, user/registry/scheduled-task deletion, disk
+    # format/wipe tools, Windows rd/ri, and SQL/redis wipes.
+    r"|\bgh\s+release\s+delete\b|\bhelm\s+uninstall\b"
+    r"|\bdocker\s+(?:system\s+prune|rmi|image\s+rm|"
+    r"container\s+rm|volume\s+rm|network\s+rm)\b"
+    r"|\baws\s+\S+\s+delete[-\w]*\b"
+    r"|\baws\s+ec2\s+terminate-instances\b"
+    r"|\bgcloud\b[^;&|]*\sdelete\b|\baz\b[^;&|]*\sdelete\b"
+    r"|\bgit\b[^;&|]*\stag\s+(?:-d|--delete)\b"
+    r"|\bgit\b[^;&|]*\sworktree\s+remove\b"
+    r"|\bnpm\s+unpublish\b|\b(?:cargo|gem)\s+yank\b"
+    r"|\b(?:pip|pip3|apt|apt-get|brew|choco|winget|dnf|yum|"
+    r"pacman)\s+(?:uninstall|remove)\b"
+    r"|\bsystemctl\s+(?:stop|disable|mask)\b"
+    r"|\bservice\s+\S+\s+stop\b"
+    r"|(?<![\w-])(?:kill|killall|pkill|taskkill)\b"
+    r"|(?<![\w-])(?:shutdown|reboot|halt|poweroff)\b"
+    r"|\bnet\s+user\b[^;&|]*/delete\b|(?<![\w-])userdel\b"
+    r"|\breg\s+delete\b|\bschtasks\s+/delete\b"
+    r"|\bcrontab\s+-r\b|(?<![\w-])format\s+[A-Za-z]:"
+    r"|(?<![\w-])(?:diskpart|sdelete)\b|\bcipher\s+/w"
+    r"|(?<![\w-])(?:rd|ri)\s+\S"
+    r"|\b(?:psql|mysql|sqlite3|mariadb)\b[^;&|]*"
+    r"\b(?:DROP\s+(?:TABLE|DATABASE)|DELETE\s+FROM|"
+    r"TRUNCATE\s+TABLE)\b"
+    r"|\bredis-cli\b[^;&|]*\bFLUSH(?:ALL|DB)\b")
 _BASH_DELETE = re.compile(
     _BASH_DELETE_CORE + r"|(?<![\w-])(?:del|erase)\b",
     re.IGNORECASE)
@@ -276,7 +324,16 @@ _BASH_PUBLISH = re.compile(
     r"|\bpod\s+trunk\s+push\b"
     # RAE-G: a public gist / buildx push / uv publish publish too.
     r"|\bgh\s+gist\s+create\b|\buv\s+publish\b"
-    r"|\bdocker\s+buildx\s+build\b[^;&|]*--push\b",
+    r"|\bdocker\s+buildx\s+build\b[^;&|]*--push\b"
+    # RAH-A: cluster/chart mutation and authority grants publish
+    # exactly like apply/push — kubectl create/patch/scale,
+    # helm install/upgrade, adding a user/group member, a
+    # registry value or a scheduled task.
+    r"|\bkubectl\s+(?:create|patch|scale|rollout)\b"
+    r"|\bhelm\s+(?:install|upgrade)\b"
+    r"|\bnet\s+(?:user\b[^;&|]*/add|localgroup\b[^;&|]*/add)\b"
+    r"|(?<![\w-])(?:useradd|usermod)\b|\breg\s+add\b"
+    r"|\bschtasks\s+/create\b",
     re.IGNORECASE)
 # A shell HTTP write is a send: data leaves the machine.
 _BASH_SEND = re.compile(
@@ -319,7 +376,15 @@ _BASH_SEND = re.compile(
     r"(?:-X\s*|--method(?:\s+|=))(?:POST|PUT|PATCH|DELETE))\b"
     r"|\bkubectl\s+apply\b|\bterraform\s+apply\b"
     r"|(?<![\w-])(?:sendmail|mail)\s+[^;&|]*@"
-    r"|\bhttps?\s+(?:POST|PUT|PATCH|DELETE)\s+https?://",
+    r"|\bhttps?\s+(?:POST|PUT|PATCH|DELETE)\s+https?://"
+    # RAH-A: gh api with a field/input flag is a POST even with
+    # no -X; mutt sends like mail; xh/curlie write verbs and a
+    # raw telnet session send like httpie/nc.
+    r"|\bgh\s+api\b[^;&|]*(?:\s-f\s|\s-F\s|--field\b|"
+    r"--raw-field\b|--input\b)"
+    r"|(?<![\w-])mutt\b[^;&|]*@"
+    r"|\b(?:xh|curlie)\s+(?:post|put|patch|delete)\b"
+    r"|(?<![\w-])telnet\b",
     re.IGNORECASE)
 
 # RZ-G: execute_code runs a program, not a shell line — judge
@@ -329,14 +394,25 @@ _BASH_SEND = re.compile(
 # the UI words say a program under "Always" can still
 # delete/send, because Sangam cannot see inside every program.
 _CODE_DELETE = re.compile(
-    r"\b(?:os\.(?:remove|unlink|rmdir|removedirs)"
-    r"|shutil\.rmtree|\.unlink\s*\(\s*\)"
+    # RAH-A: the \b before the group could never match the
+    # dot alternatives (").unlink" has no word boundary), so
+    # Path('x').unlink() deleted unasked beside os.remove.
+    r"(?:\b(?:os\.(?:remove|unlink|rmdir|removedirs)"
+    r"|shutil\.rmtree)|\.unlink\s*\(\s*\)"
     r"|fs\.(?:rm|rmdir|unlink)(?:Sync)?\s*\("
     r"|fs['\"]\s*\)\s*\.\s*(?:rm|rmdir|unlink)(?:Sync)?\s*\("
     r"|File\.(?:delete|unlink)\b|FileUtils\.rm(?:_rf)?\b"
     # RAG-A: fs.promises.rm / Deno.remove delete like fs.rm.
     r"|fs\.promises\.(?:rm|rmdir|unlink)\s*\("
-    r"|Deno\.(?:remove|removeSync)\s*\()",
+    r"|Deno\.(?:remove|removeSync)\s*\("
+    # RAH-A: Path(...).unlink(missing_ok=True) (the empty-args
+    # pattern missed it), Ruby Dir.delete, PHP bare
+    # unlink()/rmdir(), and SQL deletes through a db handle.
+    r"|\.unlink\s*\([^)]*\)"
+    r"|Dir\.(?:delete|rmdir)\b"
+    r"|(?<![\w.])(?:unlink|rmdir)\s*\("
+    r"|\.execute\s*\(\s*['\"]\s*(?:DELETE\s+FROM|"
+    r"DROP\s+(?:TABLE|DATABASE)|TRUNCATE\s+TABLE)\b)",
     re.IGNORECASE)
 # RAE-G: code that shells out (os.system/subprocess) is judged
 # with the shell patterns — ``os.system('rm -rf x')`` deleted
@@ -345,7 +421,11 @@ _CODE_DELETE = re.compile(
 # ordinary subprocess call stays off the floor.
 _CODE_SHELL_API = re.compile(
     r"\b(?:os\.(?:system|popen)|subprocess\b|Popen\s*\("
-    r"|commands\.getoutput)", re.IGNORECASE)
+    r"|commands\.getoutput"
+    # RAH-A: __import__('os').system(...) shells out without
+    # ever spelling os.system.
+    r"|__import__\s*\([^)]*\)\s*\.\s*(?:system|popen)\s*\()",
+    re.IGNORECASE)
 _CODE_SEND = re.compile(
     r"\b(?:requests|httpx|aiohttp)\s*\.\s*"
     r"(?:post|put|patch|delete)\s*\("
@@ -364,7 +444,11 @@ _CODE_SEND = re.compile(
     r"|\$\.ajax\s*\([^)]*(?:type|method)\s*:\s*['\"]"
     r"(?:POST|PUT|PATCH|DELETE)['\"]"
     r"|\.open\s*\(\s*['\"](?:POST|PUT|PATCH|DELETE)['\"]"
-    r"|\bsendBeacon\s*\(",
+    r"|\bsendBeacon\s*\("
+    # RAH-A: jQuery $.post/$.put/... and webbrowser.open send
+    # data / a chosen address out like fetch POST.
+    r"|\$\.(?:post|put|patch|delete)\s*\("
+    r"|\bwebbrowser\.open\s*\(",
     re.IGNORECASE)
 
 
@@ -666,6 +750,71 @@ def classify_tool_effect(tool_name: Any,
         return DELETE
     if token_set & {"change", "set", "update"} and \
             token_set & {"plan", "price", "billing"}:
+        return SPEND
+    # RAH-A: two-token effects whose halves are ordinary alone —
+    # factory reset / restore backup / format disk destroy,
+    # minting a credential or pairing a device grants authority,
+    # signing/accepting binds legally, exporting sends the data
+    # out, force-push/install/update-dns publish, and the money
+    # pairs spend. Archive only floors with a thing it hides
+    # (get_archive is a read).
+    if "archive" in token_set and token_set & {
+            "chat", "project", "repository", "repo", "account",
+            "workspace", "channel", "post", "item"}:
+        return DELETE
+    if {"factory", "reset"} <= token_set or \
+            {"restore", "backup"} <= token_set or \
+            {"restore", "version"} <= token_set or \
+            {"format", "disk"} <= token_set or \
+            {"format", "drive"} <= token_set or \
+            {"logout", "all"} <= token_set or \
+            {"import", "data"} <= token_set or \
+            token_set & {"restart", "stop"} and \
+            token_set & {"server", "service"} or \
+            token_set & {"discard", "revert"} and \
+            "changes" in token_set or \
+            "disconnect" in token_set and \
+            token_set & {"account", "bank"} or \
+            "uninstall" in token_set and token_set & {
+                "app", "plugin", "extension", "package"}:
+        return DELETE
+    if token_set & {"generate", "mint", "issue"} and \
+            token_set & {"key", "token", "secret", "credential"}:
+        return DELETE
+    if token_set & {"make", "promote", "add"} and \
+            "admin" in token_set or \
+            token_set & {"assign", "set", "change"} and \
+            token_set & {"role", "permission", "permissions"} or \
+            "sign" in token_set and \
+            token_set & {"contract", "document"} or \
+            {"accept", "terms"} <= token_set or \
+            {"pair", "device"} <= token_set or \
+            {"force", "push"} <= token_set or \
+            {"push", "changes"} <= token_set or \
+            "install" in token_set and token_set & {
+                "app", "plugin", "extension", "package"} or \
+            token_set & {"update", "create"} and "dns" in token_set or \
+            {"create", "comment"} <= token_set or \
+            {"go", "live"} <= token_set or \
+            "connect" in token_set and \
+            token_set & {"account", "bank"} or \
+            "make" in token_set and \
+            token_set & {"public", "private"}:
+        return PUBLISH
+    if {"export", "data"} <= token_set or \
+            "schedule" in token_set and \
+            token_set & {"post", "email"}:
+        return SEND
+    if {"cash", "out"} <= token_set or \
+            {"add", "credits"} <= token_set or \
+            "claim" in token_set and \
+            token_set & {"reward", "prize"} or \
+            {"register", "domain"} <= token_set or \
+            {"launch", "campaign"} <= token_set or \
+            token_set & {"set", "increase"} and \
+            "budget" in token_set or \
+            token_set & {"boost", "promote"} and \
+            "post" in token_set:
         return SPEND
     # RAG judge: a noun view (payment_history, refund_status,
     # order_history) only reads — it asked as spend while
@@ -1161,6 +1310,59 @@ _PAIRED_REFUSALS = (
      "change who can access a project"),
     (_MUT, re.compile(r"^/artifacts/[^/]+/mcp/call$"),
      "call bound MCP tools directly"),
+    # RAH-A: minting doors spelled as reads. GET /devices and
+    # /devices/pairing return the live pairing code (a paired
+    # phone could pair another device), and GET connector
+    # authorize/callback mint OAuth state and store the exchanged
+    # token — the mutation-only rules above missed both, and a
+    # PAT is already refused each. Minting/consuming a
+    # phone-approval token is deciding an approval by another
+    # name; a background/worktree/sandbox command is host code
+    # execution like code-run; and credential-bearing account
+    # config (email/CalDAV/notification/telemetry/ext/tools/
+    # gateway aliases, calendar subscriptions, watched folders)
+    # pairs a destination with a stored secret a leaked phone
+    # could repoint. Feature/preset flips, skill run/delete,
+    # local-model pull/delete/start, a signed-in CLI ask and a
+    # caller-named voice-engine probe are the same authority
+    # class. Ordinary phone use (chat, deciding one approval,
+    # running an already-armed workflow) stays ordinary.
+    (_ANY, re.compile(r"^/devices(/|$)"),
+     "see pairing codes or manage paired devices"),
+    (_ANY, re.compile(r"^/connectors/[^/]+/(authorize|callback)$"),
+     "connect accounts"),
+    (_MUT, re.compile(r"^/teams/hooks/phone/(issue|consume)$"),
+     "mint or use phone approval tokens"),
+    (_MUT, re.compile(r"^/chats/[^/]+/background-command$"),
+     "run commands on the computer"),
+    (_MUT, re.compile(r"^/teams/worktrees(/|$)"),
+     "run commands on the computer"),
+    (_MUT, re.compile(r"^/agent/runtime/sandbox(/|$)"),
+     "run code on the computer"),
+    (_MUT, re.compile(r"^/(email/accounts|caldav/accounts|"
+                      r"notifications/channels|telemetry/config|"
+                      r"ext|tools|gateway/aliases)(/|$)"),
+     "change account connections or settings"),
+    (_MUT, re.compile(r"^/(calendar/subscriptions|"
+                      r"knowledge/watched-folders)(/|$)"),
+     "set up calendar or folder sync"),
+    (_MUT, re.compile(r"^/features/[^/]+$"),
+     "turn features on or off"),
+    (_MUT, re.compile(r"^/presets/[^/]+/(apply|undo)$"),
+     "apply setting presets"),
+    (_MUT, re.compile(r"^/skills/[^/]+/run$"),
+     "run skills"),
+    (frozenset({"DELETE"}), re.compile(r"^/skills/[^/]+$"),
+     "delete skills"),
+    (_MUT, re.compile(r"^/models/(ollama/(pull|copy|create)|"
+                      r"llama-cpp/(start|stop))$"),
+     "download or run local models"),
+    (frozenset({"DELETE"}), re.compile(r"^/models/ollama/[^/]+$"),
+     "delete local models"),
+    (_MUT, re.compile(r"^/system/subscription-clis/[^/]+/ask$"),
+     "spend a signed-in subscription"),
+    (_MUT, re.compile(r"^/voice/engine/test$"),
+     "probe voice engines"),
 )
 
 
