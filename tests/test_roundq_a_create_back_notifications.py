@@ -103,5 +103,5 @@ def test_first_load_within_budget():
                 for p in files)
     # RQ-A touched only lazy surfaces (create hub, section tabs,
     # notifications); first-load is unchanged from the Round P seam.
-    assert total == 447_713, total  # RAC-B beginner Back/password/draft-warning
+    assert total == 448_091, total  # RAC-B beginner Back/password/draft-warning
     assert total <= 455_000

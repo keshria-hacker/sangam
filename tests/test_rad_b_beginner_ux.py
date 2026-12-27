@@ -58,7 +58,8 @@ def test_chat_open_and_new_chat_arm_back_to_previous_place():
     # not a refused/superseded open, not reopening the same chat.
     assert "if (!fromBack && opened !== false && prevId !== chatId" in SIDEBAR
     # New chat from a saved chat records the new-chat place.
-    assert "if (prevId) pushChatPlace(null, !wasMain);" in SIDEBAR
+    # RAE-B: prevId also re-names the entry being left.
+    assert "if (prevId) pushChatPlace(null, !wasMain, prevId);" in SIDEBAR
 
 
 def test_setup_busy_back_says_why_and_skip_never_saves():

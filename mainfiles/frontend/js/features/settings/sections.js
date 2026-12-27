@@ -27,6 +27,31 @@ function markInvalid(field) {
   field.focus();
 }
 
+// RAE-B: Show/Hide beside each key box (sign-in passwords got
+// it in RAC-B) — a beginner pasting a long key could not check
+// it. Reuses the sign-in classes; stored keys are never shown.
+function addKeyShowHide(input) {
+  const wrap = document.createElement('span');
+  wrap.className = 'auth-pw-wrap';
+  input.replaceWith(wrap);
+  wrap.append(input);
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'auth-pw-toggle';
+  btn.textContent = 'Show';
+  btn.setAttribute('aria-label', 'Show key');
+  btn.setAttribute('aria-pressed', 'false');
+  btn.addEventListener('click', () => {
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    btn.textContent = show ? 'Hide' : 'Show';
+    btn.setAttribute('aria-label', show ? 'Hide key' : 'Show key');
+    btn.setAttribute('aria-pressed', String(show));
+    input.focus({ preventScroll: true });
+  });
+  wrap.append(btn);
+}
+
 // ---------------------------------------------------------------------------
 // Provider keys (was: settings.js loadAndRenderProviderKeys)
 // ---------------------------------------------------------------------------
@@ -209,6 +234,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
       </div>${poolRows}`;
   }).join('');
   for (const input of list.querySelectorAll('input[data-provider]')) {
+    addKeyShowHide(input);
     if (drafts.has(input.dataset.provider)) input.value = drafts.get(input.dataset.provider);
   }
   drafts.clear();
@@ -673,6 +699,7 @@ export function renderGatewaySection(container) {
 
   const endpointInput = wrap.querySelector('[data-or-endpoint]');
   const keyInput = wrap.querySelector('[data-or-key]');
+  addKeyShowHide(keyInput);
   const statusLine = wrap.querySelector('[data-or-status]');
   const save = wrap.querySelector('[data-or-save]');
   const sync = wrap.querySelector('[data-or-sync]');

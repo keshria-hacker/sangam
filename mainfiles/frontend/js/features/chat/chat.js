@@ -2040,6 +2040,22 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (seq === notebookPickerSeq) updateSourcesButton();
   }
 
+  // RAE-B: the first send creates the chat in place, but the
+  // current history entry still names the new-chat home — New
+  // chat then pushed another home place and Back landed on an
+  // entry equal to the current place, doing nothing (chat and
+  // draft hidden). Rename the entry to the chat it now shows.
+  function adoptCreatedChat(chatId) {
+    if (!chatId || getActiveChatId()) return;
+    setActiveChatId(chatId);
+    if (isPinned && history.state?.sangamTab === 'main'
+        && !history.state?.sangamOverlay
+        && history.state?.sangamChat == null) {
+      history.replaceState(
+        { sangamTab: 'main', sangamChat: chatId }, '');
+    }
+  }
+
   function rememberComposerDraft() {
     if (temporaryMode) return; // P7-1: temporary drafts are discarded
     const id = getActiveChatId();
@@ -3606,7 +3622,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
               activeChatId: getActiveChatId(), title: plainChatTitle(text) });
             const saved = settled.saved;
             if (saved && settled.chatId) {
-              if (!getActiveChatId()) setActiveChatId(settled.chatId);
+              adoptCreatedChat(settled.chatId);
               if (settled.revision) knownHistoryRevision = {
                 chatId: settled.chatId, revision: settled.revision };
               done.messageIds = settled.messageIds;
@@ -3961,7 +3977,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         chatId = created.id;
         if (getChatHistoryLoad() === history) {
           chatUsesSavedMemory = created.use_saved_memory !== false;
-          setActiveChatId(chatId);
+          adoptCreatedChat(chatId);
         }
         import('../sidebar/sidebar.js').then((m) => m.loadChatList()).catch(() => {});
       }
@@ -5343,7 +5359,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         typingNode.remove(); restorePreviousReply();
         if (newChatId && !getActiveChatId()) {
           chatUsesSavedMemory = newChatMemory ?? (getSetting('newChatUsesSavedMemory') !== false);
-          setActiveChatId(newChatId);
+          adoptCreatedChat(newChatId);
         }
         completePendingDraft(pendingDraftId);
         showHistoryConflict('The conversation was saved and part of the stream was interrupted. Load the conversation to see what was saved.');
@@ -5474,7 +5490,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         completePendingDraft(pendingDraftId);
         if (newChatId && !getActiveChatId()) {
           chatUsesSavedMemory = newChatMemory ?? (getSetting('newChatUsesSavedMemory') !== false);
-          setActiveChatId(newChatId);
+          adoptCreatedChat(newChatId);
         }
         import('../sidebar/sidebar.js').then((sidebar) => sidebar.loadChatList()).catch(() => {});
       } else if (collected.trim()) {
@@ -5485,7 +5501,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           if (newChatId && !getActiveChatId()) {
             chatUsesSavedMemory = newChatMemory ?? generation?.use_saved_memory
               ?? (getSetting('newChatUsesSavedMemory') !== false);
-            setActiveChatId(newChatId);
+            adoptCreatedChat(newChatId);
           }
           import('../sidebar/sidebar.js').then((m) => m.loadChatList()).catch(() => {});
         }
