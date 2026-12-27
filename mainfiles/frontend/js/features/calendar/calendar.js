@@ -610,7 +610,6 @@ export async function renderCalendarPage(bodyEl) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         })).json().catch(() => null);
-        // Round N-D: an edit journals its undo — offer it here.
         showToast({ type: 'success',
           title: target ? 'Event saved' : 'Event created',
           ...(saved?.undo_journal_id ? { action: {

@@ -504,7 +504,7 @@ function showContextMenu(chatId, x, y, trigger) {
   // closed on focusout, losing the user's place).
   releaseContextMenuTrap = trapFocus(_contextMenuEl,
     { focusOnOpen: false, restoreFocus: false });
-  pushOverlayHistory(closeContextMenu); // RN-A: Back closes it
+  pushOverlayHistory(closeContextMenu);
   buttons[0]?.focus({ preventScroll: true });
   _contextMenuEl.onkeydown = (event) => {
     if (event.key === 'Escape') {

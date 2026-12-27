@@ -50,4 +50,4 @@ def test_header_actions_searchable_but_focus_only():
     header = PAGE.split("function headerResult")[1].split("function renderList")[0]
     assert "target?.focus({ preventScroll: true })" in header
     assert ".click()" not in header
-    assert "+ headerActions.length" in PAGE
+    assert "...headerActions.map" in PAGE  # RN seam current shape

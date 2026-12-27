@@ -985,7 +985,7 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
     bar.querySelector('[data-p="next"]').addEventListener('click', () => go(index + 1));
     bar.querySelector('[data-p="stop"]').addEventListener('click', stop);
     draw();
-    pushOverlayHistory(stop); // RN-A: Back stops presenting
+    pushOverlayHistory(stop);
     overlay.focus();
     // Fullscreen is a nicety; presenting works without it.
     overlay.requestFullscreen?.().catch(() => {});

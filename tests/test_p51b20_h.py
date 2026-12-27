@@ -63,7 +63,7 @@ def test_first_load_exact_454621_under_budget():
     # Exact pin retired P51B90-G (seam repins each batch);
     # budget is the durable invariant.
     assert total < 455000
-    assert len(files) == 43
+    assert len(files) == 39  # RN seam: lazy split shrank first-load set
 
 
 def test_h_probe_covers_mic_snake_thinking_transparent_first_load():

@@ -611,8 +611,6 @@ export function matchesSettingsQuery(query, fields) {
   // P51B86-C: word-start match, not substring — "reset" matched
   // every "preset" (p-reset) and led search with six presets.
   // Prefix still works ("notif" finds notifications).
-  // RN-E: drop filler here too — "how do i backup" dead-ended at
-  // 0 while "the"/"a" flooded 38/84 prefix matches.
   const words = fields.join(' ').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   const typed = query.trim().toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   const terms = typed.filter((w) => !SEARCH_FILLER.has(w));

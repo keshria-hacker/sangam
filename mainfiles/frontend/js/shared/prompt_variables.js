@@ -152,7 +152,7 @@ export function fillPromptVariables(title, body) {
     }
     lockBodyScroll();
     document.body.appendChild(overlay);
-    pushOverlayHistory(backClose); // RN-A: Back cancels it
+    pushOverlayHistory(backClose);
     releaseTrap = trapFocus(dialog);
     fields.values().next().value?.focus();
   });

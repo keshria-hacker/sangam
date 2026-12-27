@@ -48,8 +48,6 @@ async function onceBtn(btn, run) {
   }
 }
 
-// Round N-D: edit saves journal an undo like deletes do —
-// offer it in the toast where the person already is.
 function undoAction(undoId, reload) {
   return undoId ? { action: { label: 'Undo', run: async () => {
     try {

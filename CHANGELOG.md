@@ -1,5 +1,13 @@
 # Sangam changelog
 
+- Round N merge seam (2026-12-27, local only; no
+  file/push/merge): lanes A-E merged serially into
+  development-one, comment trim, first-load re-pinned
+  454,812/455,000 B gz (188 B headroom, budget
+  unchanged), RN + pin tests 35 passed isolated, browser
+  release exact CI command EXIT 0 (561 PASS), PoC
+  changed-files PASS no new HIGH (44 files, 13 known
+  baseline), secret grep 0. Residuals in CURRENT_STATE.
 - Round N lane A residuals (2026-12-27, local lane branch
   `roundn-a` only; no merge/push/ZIP): sent-attachment buttons
   and div-modal Back, reproduced in real Chromium desktop +

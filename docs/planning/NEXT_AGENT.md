@@ -50,14 +50,13 @@ decisions/approvals (plain, one-tap), never technical choices.
 - `development` — **owner-facing branch** (only name in
   owner docs). Owner pushed it himself 2026-12-26
   (`769446cbb`, 4,277 commits); Copilot `1c8d91587` (PR #25)
-  reconciled locally; local `development` 4,364 commits at the seam,
-  synced tree-equal to the H-lane merge seam
-  (previous tip `cbc393d03`). He is not merging PR #25.
+  reconciled locally; local `development` synced tree-equal to the
+  Round N merge seam (previous tip `955112cce`). He is not merging PR #25.
   Owner order 2026-12-26 night: no file, no push, no
   merge — just fix everything, until he changes it.
 - `development-one` — **internal working branch**; all new
-  work starts and lands here. 4,361 commits at the
-  H-lane merge seam, incl. 2026-12-26 defect
+  work starts and lands here. 4,440 commits at the
+  Round N merge seam, incl. Round N lanes A-E and 2026-12-26 defect
   lanes A/B/C, refine lanes A–H, splash startup, PPT
   lanes A/B/C, fix-everything lanes A–F and G lanes
   G1–G6 (chat/voice, search/library, life/email,

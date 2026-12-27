@@ -383,9 +383,6 @@ const CUSTOM_CONTROLS = {
     ['Export package', 'Export a shared package.', '[data-pkg-export]', 'export package'],
     ['Import package', 'Import a shared package.', '[data-pkg-import]', 'import package'],
   ],
-  // RN-E: the public-link revoke place was unsearchable — "share"
-  // found only packages, "revoke" only paired devices, "public
-  // link" the wrong section. Its one home is Data overview.
   'privacy-overview': [
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot'],
@@ -1046,8 +1043,6 @@ export function renderSettingsPage(bodyEl) {
       if (revision !== listRevision || !target.isConnected || target.hidden || document.activeElement !== target) return;
       const field = target.querySelector(selector);
       if (!field?.getClientRects().length || field.matches(':disabled, [aria-disabled="true"]')) return;
-      // RN-E: landing on a collapsed summary (public links) left
-      // the thing searched for hidden behind one more tap.
       const details = field.closest('details');
       if (details && field.tagName === 'SUMMARY') details.open = true;
       field.focus({ preventScroll: true });

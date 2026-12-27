@@ -1748,8 +1748,6 @@ export function wireChatAttachments(node, message, chatId) {
     files.className = 'chat-file-actions';
     files.setAttribute('role', 'group');
     files.setAttribute('aria-label', 'Attached files');
-    // RN-A: name each file; numbered label only when the name is
-    // unknown (deleted, or not this account's to open).
     const names = new Map((message.files || [])
       .filter((file) => validId(file?.id) && file.filename)
       .map((file) => [file.id, file.filename]));

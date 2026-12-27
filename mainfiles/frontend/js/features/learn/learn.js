@@ -1058,9 +1058,6 @@ export function openSkillImporter(hostEl) {
     modal.remove();
     popOverlayHistory(backClose);
   };
-  // RN-A: Back closes it like Escape. A dirty draft asks first
-  // (the confirm stacks on top); refusing the discard keeps this
-  // modal open, so it registers for Back again.
   const backClose = () => {
     void close().then(() => {
       if (modal.isConnected) pushOverlayHistory(backClose);

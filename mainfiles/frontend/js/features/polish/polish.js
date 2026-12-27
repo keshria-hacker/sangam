@@ -84,8 +84,6 @@ export function initSearchEntry() {
 
 let closeSearchOverlay = null;
 async function openSearchOverlay(query, focus) {
-  // RN-A: close the previous overlay through its own close (which
-  // unregisters Back), never by silently removing its element.
   closeSearchOverlay?.();
   document.querySelector('[data-search-overlay]')?.remove();
   const overlay = document.createElement('div');
@@ -133,7 +131,7 @@ async function openSearchOverlay(query, focus) {
     window.history.replaceState(window.history.state, '', url);
   };
   closeSearchOverlay = close;
-  pushOverlayHistory(close); // RN-A: Back closes it
+  pushOverlayHistory(close);
   overlay.querySelector('[data-search-close]').addEventListener('click', close);
   overlay.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }

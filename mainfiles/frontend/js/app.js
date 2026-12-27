@@ -143,7 +143,7 @@ function openShortcutsModal() {
   refreshShortcutsModal();
   elements.shortcutsOverlay?.classList.remove('hidden');
   releaseShortcutsTrap = trapFocus(elements.shortcutsOverlay);
-  pushOverlayHistory(closeShortcutsModal); // RN-A: Back closes it
+  pushOverlayHistory(closeShortcutsModal);
 }
 function closeShortcutsModal() {
   popOverlayHistory(closeShortcutsModal);

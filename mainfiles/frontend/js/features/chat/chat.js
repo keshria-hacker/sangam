@@ -3879,7 +3879,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const userMsg = {
       role: 'user', content: prompt || (audioInput ? '(Sent with a WAV recording)' : '(Sent with attached files)'), created_at: new Date().toISOString(),
       file_ids: fileIds, media_ids: mediaIds, webSearch, allowTools, toolNames,
-      // RN-A: sent-file buttons name each file, as after reload.
       files: files.filter((file) => file.id)
         .map((file) => ({ id: file.id, filename: file.name, extension: file.ext || '' })),
       media: uploadedImages.map((image) => ({ ...image, vision_provider: originModel.provider })),
@@ -4787,7 +4786,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // finalized reply so the user sees the search was automatic.
     // Null when the turn did not auto-search.
     let pendingAutoSearch = null;
-    let pendingSearchNotice = null; // RN-C: failed/empty search, plain on the reply
+    let pendingSearchNotice = null;
     // P3-26: the route-level `provider_fallback` SSE event for this
     // turn (from/to model + provider, error category), rendered as a
     // small note on the finalized reply so the user sees the reply

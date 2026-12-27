@@ -1269,7 +1269,6 @@ async function openForm(bodyEl, auto) {
       // automation is saved switched off, never auto-activated.
       // Refine F: switched on is not enough when scheduled runs
       // are off; never promise a schedule that will not fire.
-      // Round N-D: an edit journals its undo — offer it here.
       // Undoing never turns it on (restored config stays off).
       deletedToast(
         updating ? 'Automation updated' : 'Automation created',
