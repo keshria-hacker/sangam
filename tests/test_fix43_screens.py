@@ -112,7 +112,7 @@ def test_devqa_starter_json_keyboard_region():
 
 def test_plain_words():
     routes = _read("js/features/routing/routes.js")
-    assert "picked by ability, recorded reply speed (latency)" in routes
+    assert "picked by what it can do, recorded reply speed" in routes
     assert "Recorded reply speed (latency) and cost" in routes
     assert "Detect local model servers (inference servers)" in _read(
         "js/features/create/fit.js")

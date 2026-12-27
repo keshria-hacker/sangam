@@ -12,6 +12,10 @@ import { apiFetch, plainApiMessage } from '../../shared/http.js';
 import { getFeatures } from '../../shared/features.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
+import {
+  armInlineEditorBack, disarmInlineEditorBack, editorVisible,
+} from '../../shared/inline_editor_back.js';
 import { getModels } from '../../core/state.js';
 
 // RM-B: plain human names everywhere in Automatic model choice —
@@ -391,16 +395,54 @@ function loadFormModels(form) {
   return fill;
 }
 
+/* RY-E: phone Back is these forms' Cancel, and Cancel itself no
+   longer throws typed words away silently (measured 390px: Back
+   hid the dirty routing/combo form unseen with no question, and
+   dirty Cancel removed it with no question). A form navigated
+   away from lets Back continue; a save in flight refuses; keeping
+   editing keeps the words and re-arms Back; focus returns to the
+   Add button. Save still closes at once via close(). */
 function protectFormDraft(form, addButton, hasChanges = () =>
   [...form.querySelectorAll('input, select')].some((control) => control.value.trim())) {
   const update = () => setWorkspaceDraftStatus(form, hasChanges());
   form.addEventListener('input', update);
   form.addEventListener('change', update);
-  return () => {
+  const words = () => JSON.stringify(
+    [...form.querySelectorAll('input, select')].map((c) => c.value));
+  const close = () => {
+    disarmInlineEditorBack(form);
     setWorkspaceDraftStatus(form, false);
     form.remove();
     addButton.focus();
   };
+  const arm = () => armInlineEditorBack(form, {
+    visible: () => editorVisible(form), close: cancel });
+  async function cancel(closer) {
+    if (form.querySelector('[type="submit"]')?.disabled) {
+      if (closer) arm();
+      return;
+    }
+    if (hasChanges()) {
+      const snapshot = words();
+      const approved = await showConfirmDialog({
+        title: 'Discard your unsaved words?',
+        message: 'What you typed in this form has not been saved '
+          + 'and will be permanently removed.',
+        confirmLabel: 'Discard changes', cancelLabel: 'Keep editing',
+      });
+      if (!approved || words() !== snapshot) {
+        if (approved) {
+          showToast({ type: 'info', title: 'Your newer words were kept',
+            message: 'The form changed while you were deciding, so nothing was discarded.' });
+        }
+        if (closer && form.isConnected) arm();
+        return;
+      }
+    }
+    close();
+  }
+  arm();
+  return { close, cancel };
 }
 
 const modelLoadStatus = `<span class="settings-hint" role="status" data-model-status></span>
@@ -430,11 +472,11 @@ function showRouteForm(bodyEl, selection) {
     modelInput.disabled = false;
     form.querySelector('[data-requires-models]').disabled = false;
   }
-  const close = protectFormDraft(form, bodyEl.querySelector('#routeAdd'), () =>
+  const { close, cancel } = protectFormDraft(form, bodyEl.querySelector('#routeAdd'), () =>
     kwInput.value.trim() !== (original?.keywords.trim() || '') || modelInput.value !== (original?.model_id || ''));
   loadFormModels(form);
   kwInput.focus();
-  form.querySelector('[data-route-cancel]').addEventListener('click', close);
+  form.querySelector('[data-route-cancel]').addEventListener('click', () => void cancel(null));
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const keywords = kwInput.value.split(',').map((value) => value.trim()).filter(Boolean).join(', ');
@@ -508,7 +550,10 @@ function showComboForm(bodyEl) {
     ${modelLoadStatus}`;
   list.before(form);
   const nameInput = form.querySelector('[data-combo-name]');
-  const close = protectFormDraft(form, bodyEl.querySelector('#comboAdd'));
+  const { close, cancel } = protectFormDraft(form, bodyEl.querySelector('#comboAdd'), () =>
+    Boolean(nameInput.value.trim()
+      || form.querySelector('[data-combo-strategy]').value !== 'priority'
+      || [...form.querySelectorAll('[data-combo-step]')].some((el) => el.value)));
   const fill = loadFormModels(form);
   nameInput.focus();
   form.querySelector('[data-combo-add-step]').addEventListener('click', () => {
@@ -524,7 +569,7 @@ function showComboForm(bodyEl) {
     steps.appendChild(step);
     step.focus();
   });
-  form.querySelector('[data-combo-cancel]').addEventListener('click', close);
+  form.querySelector('[data-combo-cancel]').addEventListener('click', () => void cancel(null));
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const name = nameInput.value.trim();
@@ -589,10 +634,12 @@ function showAliasForm(bodyEl) {
     ${modelLoadStatus}`;
   list.before(form);
   const nameInput = form.querySelector('[data-alias-name]');
-  const close = protectFormDraft(form, bodyEl.querySelector('#aliasAdd'));
+  const { close, cancel } = protectFormDraft(form, bodyEl.querySelector('#aliasAdd'), () =>
+    Boolean(nameInput.value.trim()
+      || form.querySelector('[data-alias-target]').value));
   loadFormModels(form);
   nameInput.focus();
-  form.querySelector('[data-alias-cancel]').addEventListener('click', close);
+  form.querySelector('[data-alias-cancel]').addEventListener('click', () => void cancel(null));
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const name = nameInput.value.trim().toLowerCase();
@@ -880,10 +927,10 @@ function showEvalTaskForm(bodyEl) {
     <button class="btn-secondary btn-sm" type="button" data-eval-cancel>Cancel</button>`;
   list.before(form);
   const nameInput = form.querySelector('[data-eval-name]');
-  const close = protectFormDraft(form, bodyEl.querySelector('#evalTaskAdd'), () =>
+  const { close, cancel } = protectFormDraft(form, bodyEl.querySelector('#evalTaskAdd'), () =>
     [...form.querySelectorAll('input')].some((control) => control.value.trim()));
   nameInput.focus();
-  form.querySelector('[data-eval-cancel]').addEventListener('click', close);
+  form.querySelector('[data-eval-cancel]').addEventListener('click', () => void cancel(null));
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const nameInput = form.querySelector('[data-eval-name]');

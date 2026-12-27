@@ -1,27 +1,25 @@
 import { $, createEl, addClass, removeClass, escapeHtml } from './utils.js';
 import { TOAST_TYPES, TOAST_ICONS } from './constants.js';
 
-const TOAST_CONTAINER_ID = 'toastContainer';
-const VISIBLE_TOASTS = new Map(); // dedupKey -> toast element
+const VISIBLE_TOASTS = new Map();
 
-// FIX19/RT-E: raw Error/HTTP/runtime wording never reaches the person.
+// FIX19/RT-E/RY-E: raw codes/HTTP/runtime wording never reach the person in any toast.
 function plainToastText(value) {
-  let text = value instanceof Error ? value.message : String(value ?? '');
-  text = text.replace(/^(?:ApiError|Error|TypeError|RangeError):\s*/, '');
-  if (/^HTTP \d{3}$/.test(text.trim())
-      || ['Internal Server Error', 'Internal server error',
-        'Request validation failed', 'Failed to fetch'].includes(text.trim())
-      || /^(?:Cannot (?:read|set|access)|\w+ is not (?:a function|defined)|Unexpected (?:token|end)|Failed to (?:fetch|load)|Load failed|\[object |\{)/.test(text.trim())
-      || /traceback|errno|SQLITE|ECONNREFUSED|\.py:\d+/i.test(text)) {
-    return 'Something went wrong in Sangam. Try again.';
-  }
-  return text;
+  const text = (value instanceof Error ? value.message
+    : String(value ?? '')).replace(/^\w+Error:\s*/, '');
+  const t = text.trim();
+  // Plain sentence + stuck-on codes: keep the sentence.
+  const stuck = t.match(/^(.+[.!:])\s*[a-z]\w*(_\w+)+\.?$/);
+  if (stuck?.[1].includes(' ')) return stuck[1].replace(/:$/, '.');
+  return /^(?:HTTP \d{3}\b|\d{3} (?:Bad|Unauthorized|Forbidden|Not|Conflict|Unprocessable|Too|Internal|Service|Gateway|Method|Payload)|[A-Za-z]\w*(_\w+)+(:.*)?$|(?:Internal [Ss]erver [Ee]rror|Request validation failed|Failed to fetch|undefined|null|NaN)$|Cannot (?:read|set|access)|\w+ is not (?:a function|defined)|Unexpected (?:token|end)|Failed to (?:fetch|load|execute)|Load failed|NetworkError|The (?:operation was|user) aborted|signal is aborted|QuotaExceeded|\[object |\{)/.test(t)
+    || /status code \d{3}|traceback|errno|SQLITE|ECONNREFUSED|\.py:\d+/i.test(t)
+    ? 'Something went wrong in Sangam. Try again.' : text;
 }
 
 export function showToast({ type = 'info', title = '', message = '', duration, action }) {
   title = plainToastText(title);
   message = plainToastText(message);
-  // One optional plain action (Undo); never steals focus.
+  // Optional action (Undo); never steals focus.
   const hasAction = action && typeof action.label === 'string'
     && action.label.trim() && typeof action.run === 'function';
   duration ??= Math.min(12000, Math.max(hasAction ? 10000 : 4200,
@@ -30,16 +28,14 @@ export function showToast({ type = 'info', title = '', message = '', duration, a
   document.dispatchEvent(new CustomEvent('sangam:toast', {
     detail: { type, title },
   }));
-  const container = $(`#${TOAST_CONTAINER_ID}`);
+  const container = $('#toastContainer');
   if (!container) {
     console.warn('Toast container not found');
     return;
   }
 
-  // An action toast is never deduped into an older one.
   const dedupKey = `${type}:${title}:${message}`;
   if (!hasAction && VISIBLE_TOASTS.has(dedupKey)) {
-    // Refresh existing toast timer
     const existing = VISIBLE_TOASTS.get(dedupKey);
     resetToastTimer(existing, duration);
     return;
@@ -54,7 +50,6 @@ export function showToast({ type = 'info', title = '', message = '', duration, a
   const toast = createEl('div', {
     class: `toast ${type}`,
     dataset: { dedup: dedupKey, testId: 'toast' },
-    // Each toast announces once, on itself.
     role: (type === 'error' || type === 'warning') ? 'alert' : 'status',
   }, `
     <span class="toast-icon" aria-hidden="true"><i class="fa-solid ${TOAST_ICONS[type] || TOAST_ICONS.info}" aria-hidden="true"></i></span>
@@ -121,12 +116,10 @@ export function showToast({ type = 'info', title = '', message = '', duration, a
       } finally { remove(); }
     });
   }
-  // Dismiss timer on the element so dedup resets can re-arm it;
-  // the countdown line pauses with hover/focus (CSS) like this timer.
+  // Countdown line pauses with hover/focus, like this timer.
   toast._remaining = duration;
   toast._startedAt = Date.now();
   toast._dismissTimer = setTimeout(remove, duration);
-  // Hover/focus pauses dismissal; leaving re-arms the remainder.
   const pause = () => {
     if (toast._paused) return;
     toast._paused = true;
@@ -153,7 +146,7 @@ export function showToast({ type = 'info', title = '', message = '', duration, a
 function resetToastTimer(toast, duration) {
   if (toast._dismissTimer) clearTimeout(toast._dismissTimer);
   const bar = toast.querySelector('.toast-progress');
-  if (bar) { // restart the countdown line with the new duration
+  if (bar) {
     bar.style.setProperty('--toast-ms', `${duration}ms`);
     bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = '';
   }
@@ -168,13 +161,7 @@ function resetToastTimer(toast, duration) {
   }
 }
 
-
 export function showError(message, title = '', duration) {
   showToast({ type: TOAST_TYPES.ERROR, title, message, duration });
 }
 
-
-
-export function initToasts() {
-  // Container is in HTML, nothing to do
-}
