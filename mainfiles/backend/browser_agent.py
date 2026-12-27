@@ -733,9 +733,14 @@ def consequential_action(action: dict) -> dict | None:
                                        # reads like Order history.
                                        "trade", "trades", "bill",
                                        "bills", "credit", "debit",
-                                       "archive", "archives"):
+                                       "archive", "archives",
+                                       # RAJ-A: Offer/Bid history
+                                       # reads like Order history.
+                                       "offer", "offers",
+                                       "bid", "bids"):
             tokens -= {"order", "book", "payment", "trade",
-                       "bill", "credit", "debit", "archive"}
+                       "bill", "credit", "debit", "archive",
+                       "offer", "bid"}
         elif a11y is None and tokens \
                 and tokens <= {"order", "book", "booking",
                                "payment", "payments"} | _view_words \
@@ -758,7 +763,10 @@ def consequential_action(action: dict) -> dict | None:
                          "account",
                          # RAI judge: cancelling a meeting/line
                          # ends a booked thing like a booking.
-                         "meeting", "line"}
+                         "meeting", "line",
+                         # RAJ-A: cancelling an appointment
+                         # likewise.
+                         "appointment"}
         # RAG-A: Make/Confirm payment, Deactivate/Disable/Block,
         # Deploy/Merge, Upgrade/Renew/Make offer spend or end
         # access exactly like Pay/Delete/Publish — they clicked
@@ -1119,7 +1127,23 @@ def consequential_action(action: dict) -> dict | None:
                 ({"export", "contacts"}, "form"),
                 ({"add", "contact"}, "form"),
                 ({"lock", "thread"}, "form"),
-                ({"pin", "post"}, "form")):
+                ({"pin", "post"}, "form"),
+                # RAJ-A: fresh authority/money/legal pairs in
+                # button spelling (the dynamic/computer floor).
+                ({"run", "payroll"}, "purchase"),
+                ({"train", "model"}, "purchase"),
+                ({"assume", "role"}, "form"),
+                ({"file", "taxes"}, "purchase"),
+                ({"dissolve", "company"}, "form"),
+                ({"rotate", "keys"}, "form"),
+                ({"forget", "device"}, "form"),
+                ({"reimburse", "expense"}, "purchase"),
+                ({"replace", "card"}, "purchase"),
+                ({"activate", "card"}, "purchase"),
+                ({"encrypt", "file"}, "form"),
+                ({"close", "ticket"}, "form"),
+                ({"assign", "task"}, "form"),
+                ({"refill", "prescription"}, "purchase")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,

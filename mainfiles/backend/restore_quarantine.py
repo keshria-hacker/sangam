@@ -313,8 +313,30 @@ _STATEMENTS: tuple[tuple[str, str], ...] = (
      "WHERE inverse_kind IN ('workflow_restore', "
      "'automation_restore', 'run_trigger_restore', "
      "'agent_restore', 'automation_integration_restore', "
-     "'media_job_restore', 'research_job_restore') "
+     "'media_job_restore', 'research_job_restore', "
+     # RAJ-A: a setting/telling undo can switch scheduled
+     # runs/telling back on, and a night requeue re-queues
+     # overnight spend — restored undo must not revive them.
+     "'setting_restore', 'telling_restore', "
+     "'night_requeue') "
      "AND status='pending'"),
+    # RAJ-A: a pending telling event speaks/notifies after
+    # the restore, and an approved proposal is ready to
+    # apply — both are authority the owner may have
+    # withdrawn after the backup. Content stays; approve
+    # again to apply.
+    ("telling_events_acknowledged",
+     "UPDATE telling_events SET status='acknowledged' "
+     "WHERE status='pending'"),
+    ("proposal_approvals_dropped",
+     "UPDATE eval_suite_proposals SET status='proposed' "
+     "WHERE status='approved'"),
+    ("proposal_approvals_dropped",
+     "UPDATE improvement_proposals SET status='proposed' "
+     "WHERE status='approved'"),
+    ("proposal_approvals_dropped",
+     "UPDATE team_skill_proposals SET status='proposed' "
+     "WHERE status='approved'"),
     ("security_browser_approvals_dropped",
      "UPDATE security_runs SET browser_automation_approved=0, "
      "browser_security_approved=0 "
@@ -470,13 +492,29 @@ def _quarantine_scheduled_runs(conn, tables, counts):
         if not isinstance(blob, dict):
             continue
         stored = blob.get("scheduled_runs")
+        changed = False
         if isinstance(stored, dict) and stored.get("enabled") is True:
             blob["scheduled_runs"] = {"enabled": False}
+            counts["scheduled_runs_off"] = \
+                counts.get("scheduled_runs_off", 0) + 1
+            changed = True
+        # RAJ-A: telling/night switches live in the same blob
+        # — a restored backup must not revive proactive
+        # speaking or overnight spend the owner switched off
+        # after the backup. Other prefs (quiet hours, caps)
+        # stay for review.
+        for key, count_key in (("telling", "telling_off"),
+                               ("night", "night_off")):
+            section = blob.get(key)
+            if isinstance(section, dict) \
+                    and section.get("enabled") is True:
+                blob[key] = {**section, "enabled": False}
+                counts[count_key] = counts.get(count_key, 0) + 1
+                changed = True
+        if changed:
             conn.execute(
                 "UPDATE user_preferences SET settings_json=? "
                 "WHERE user_id=?", (json.dumps(blob), user_id))
-            counts["scheduled_runs_off"] = \
-                counts.get("scheduled_runs_off", 0) + 1
 
 
 def _quarantine_engagement_approvals(conn, tables, counts):
@@ -646,6 +684,13 @@ def plain_quarantine_summary(counts: dict[str, int]) -> str:
             "computer-control undo entr(ies) expired",
         "notify_channels_off": "notification channel(s) switched off",
         "scheduled_runs_off": "scheduled runs switched off",
+        "telling_off": "telling switched off",
+        "night_off": "night work switched off",
+        "telling_events_acknowledged":
+            "waiting telling(s) acknowledged",
+        "proposal_approvals_dropped":
+            "proposal approval(s) dropped "
+            "(approve again to apply)",
         "gotify_channels_off": "Gotify channel(s) switched off",
         "durable_tasks_cancelled": "queued task(s) cancelled",
         "background_turns_cancelled":

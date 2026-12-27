@@ -66,7 +66,13 @@ import time
 from typing import Any
 
 #: Local providers run on the user's own machine: known $0 per run.
-LOCAL_PROVIDERS = frozenset({"ollama", "mock"})
+#: RAJ-A: the other local engines Sangam detects (local_engines
+#: ENGINE_SPECS) are known-free too — Thrifty refused an LM
+#: Studio / llama.cpp model as "not known to be free".
+LOCAL_PROVIDERS = frozenset({
+    "ollama", "mock", "lm-studio", "llama-cpp", "vllm", "jan",
+    "gpt4all", "koboldcpp", "text-gen-webui", "localai", "mlx",
+    "docker-model-runner"})
 
 AUTO_MODELS: dict[str, dict[str, Any]] = {
     "auto": {
@@ -188,7 +194,11 @@ _combo_state: dict[tuple[str, str], dict[str, Any]] = {}
 
 
 def is_auto_model(model_id: Any) -> bool:
-    return isinstance(model_id, str) and model_id in AUTO_MODELS
+    # RAJ-A: "Auto" / "AUTO" / " auto " are the same picker
+    # entry spelled by a person — they resolved as unknown
+    # models beside the exact spelling.
+    return isinstance(model_id, str) \
+        and model_id.strip().lower() in AUTO_MODELS
 
 
 def is_virtual_model(model_id: Any) -> bool:
@@ -200,7 +210,8 @@ def is_virtual_model(model_id: Any) -> bool:
     if not isinstance(model_id, str) or not model_id.strip():
         return False
     model_id = model_id.strip()
-    if model_id in AUTO_MODELS or model_id.startswith(COMBO_PREFIX):
+    if model_id.lower() in AUTO_MODELS \
+            or model_id.lower().startswith(COMBO_PREFIX):
         return True
     return "::" not in model_id and not model_id.startswith("ollama:")
 
@@ -490,6 +501,7 @@ def rank_auto_candidates(  # noqa: PLR0913 — one ranking call: candidates + va
     cooled_down_providers: frozenset[str] | set[str] | None = None,
     extra_needs: list[str] | None = None,
     prefer_override: str | None = None,
+    context_need_tokens: int | None = None,
 ) -> dict[str, Any]:
     """Rank connected models for one auto variant (pure, auditable).
 
@@ -538,6 +550,21 @@ def rank_auto_candidates(  # noqa: PLR0913 — one ranking call: candidates + va
     for row in rows:
         row["score"] = _balanced_score(row, rows)
 
+    # RAJ-A: a model whose known context window cannot hold
+    # the conversation ranks below one that fits (unknown
+    # window is neutral, between them) — Auto · Cheap picked
+    # a free 8k model for a 100k conversation and the send
+    # then failed/truncated.
+    context_need = int(_nonneg(context_need_tokens) or 0)
+
+    def _context_tier(row: dict[str, Any]) -> int:
+        if not context_need:
+            return 0
+        window = row["context_window"]
+        if not isinstance(window, int) or window <= 0:
+            return 1
+        return 0 if window >= context_need else 2
+
     def _key(row: dict[str, Any]) -> tuple:
         cost, latency = row["estimated_cost_usd"], row["avg_duration_ms"]
         fraction = row["quota_remaining_fraction"]
@@ -554,6 +581,7 @@ def rank_auto_candidates(  # noqa: PLR0913 — one ranking call: candidates + va
             primary = (-row["score"],)
         return (
             -row["capability_matches"],
+            _context_tier(row),
             *primary,
             -(fraction if fraction is not None else -1.0),
             cost is None, cost if cost is not None else 0.0,
@@ -935,19 +963,47 @@ def _needs_from_request(
             continue
         if message.get("saved_image_message_id"):
             needs.append("chat_image_input")
-            break
         for key in ("content_parts", "parts", "content"):
             parts = message.get(key)
-            if isinstance(parts, list) and any(
-                    isinstance(p, dict)
-                    and p.get("type") in _IMAGE_PART_TYPES
-                    for p in parts):
+            if not isinstance(parts, list):
+                continue
+            if any(isinstance(p, dict)
+                   and p.get("type") in _IMAGE_PART_TYPES
+                   for p in parts):
                 needs.append("chat_image_input")
-                break
-        else:
-            continue
-        break
+            # RAJ-A: an attached document/file part added no
+            # documents need, so Auto could pick a model that
+            # cannot read it (the picture precedent).
+            if any(isinstance(p, dict)
+                   and p.get("type") in ("document", "file", "pdf")
+                   for p in parts):
+                needs.append("documents")
     return list(dict.fromkeys(needs)), prefer
+
+
+def _estimate_context_need(messages: list[dict] | None) -> int:
+    """Rough token need of the conversation (chars/4, bounded).
+
+    Only a routing tier signal: a long conversation should not
+    land on a model whose known window cannot hold it."""
+    chars = 0
+    for message in messages or []:
+        if not isinstance(message, dict):
+            continue
+        for key in ("content", "text"):
+            value = message.get(key)
+            if isinstance(value, str):
+                chars += len(value)
+        for key in ("content_parts", "parts", "content"):
+            parts = message.get(key)
+            if isinstance(parts, list):
+                for part in parts:
+                    if isinstance(part, dict) \
+                            and isinstance(part.get("text"), str):
+                        chars += len(part["text"])
+        if chars > 4_000_000:
+            break
+    return min(chars // 4, 1_000_000)
 
 
 async def resolve_virtual_model(  # noqa: PLR0913 — request shape for needs inference
@@ -985,16 +1041,21 @@ async def resolve_virtual_model(  # noqa: PLR0913 — request shape for needs in
         reasoning_effort=reasoning_effort, allow_tools=allow_tools,
         messages=messages, routing_mode=routing_mode,
         needs_image_input=needs_image_input)
+    if context_need_tokens is None:
+        context_need_tokens = _estimate_context_need(messages)
 
     target = requested
     via: list[str] = []
     seen: set[str] = set()
     while True:
-        if target in AUTO_MODELS:
+        # RAJ-A: auto/combo spellings are case-insensitive
+        # ("Auto", "Combo:x"); combo/alias names stay exact.
+        if target.lower() in AUTO_MODELS:
             return await _resolve_auto(
-                requested, target, db, user_id=user_id, needs=needs,
-                prefer=prefer, via=via)
-        if target.startswith(COMBO_PREFIX):
+                requested, target.lower(), db, user_id=user_id,
+                needs=needs, prefer=prefer, via=via,
+                context_need_tokens=context_need_tokens)
+        if target.lower().startswith(COMBO_PREFIX):
             return await _resolve_combo(
                 requested, target[len(COMBO_PREFIX):], combos, db,
                 user_id=user_id, needs=needs,
@@ -1036,12 +1097,13 @@ async def resolve_virtual_model(  # noqa: PLR0913 — request shape for needs in
             }
 
 
-async def _resolve_auto(requested, variant, db, *, user_id, needs, prefer, via):  # noqa: PLR0913
+async def _resolve_auto(requested, variant, db, *, user_id, needs, prefer, via, context_need_tokens=None):  # noqa: PLR0913
     real, stats, quota, cooled = await _catalog_and_stats(db, user_id)
     ranked = rank_auto_candidates(
         real, variant, stats=stats, quota=quota,
         cooled_down_providers=cooled, extra_needs=needs,
-        prefer_override=prefer)
+        prefer_override=prefer,
+        context_need_tokens=context_need_tokens)
     if ranked["refused"] or not ranked["ordered"]:
         raise VirtualModelError(ranked["reason"])
     best = ranked["scores"][0]
