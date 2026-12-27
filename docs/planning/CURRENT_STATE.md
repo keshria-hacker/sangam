@@ -1,5 +1,25 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AE seam complete, local only, no
+file/push/merge: lanes A-I + independent judge + browserfix
+merged serially; owner approved formerly blocked
+sangam-raa-c/rad-a/rad-d 2026-12-27 23:46 IST and their work
+integrated -- confinement hardlink/TOCTOU/shell floors,
+controller/agent/MCP ownership+pinning/Auto/file honesty,
+create export honesty. Also controller/MCP/model/file,
+beginner Back/key Show-Hide/username case, defensive
+browser/RoE/PAT, create drafts whole, life/email/calendar/
+automation IST no-cut, first-load sidebar deferral, judge
+10 seam breaks fixed, Escape layering fixed. Seam evidence
+final tree: RAE lane+judge 65 passed isolated, browser
+release exact CI EXIT 0 562 PASS, PoC changed-files PASS no
+new HIGH (84 files, 3 baseline incl. 1 reviewed false
+positive added), secret grep 0, first-load 428,701/455,000
+B gz (26,299 headroom, budget unchanged). Residuals:
+Windows GUI/controller/confinement pinning, live
+provider/mailbox/media/mic, real phone/screen-reader,
+owner laptop, CI green post-push, pre-existing test_p48
+tool-count pin; gate not passed, not perfect. Previously
 Updated 2026-12-27 (Round AD seam complete, local only, no
 file/push/merge: lanes B/C/E/F + independent judge merged
 serially -- B beginner Back/setup/password, C defensive/
