@@ -432,9 +432,14 @@ export async function renderHome(bodyEl) {
 // ---------------------------------------------------------------------------
 
 function pill(status) {
-  const cls = status === 'ok' ? 'ok' : status === 'warn' || status === 'info' ? 'warn' : 'fail';
-  const label = status === 'ok' ? 'OK' : status === 'info' ? 'Not checked' : status === 'warn' ? 'Warning' : 'Failed';
-  return `<span class="doc-pill doc-${cls}">${label}</span>`;
+  // RR-A: optional extras (tool servers, extra voice engines) are
+  // not warnings — a fresh setup showed nine warnings, most for
+  // things the person never asked for.
+  const cls = status === 'ok' ? 'doc-ok' : status === 'warn' ? 'doc-warn'
+    : status === 'info' ? '' : 'doc-fail';
+  const label = status === 'ok' ? 'OK' : status === 'info' ? 'Optional'
+    : status === 'warn' ? 'Warning' : 'Failed';
+  return `<span class="doc-pill ${cls}">${label}</span>`;
 }
 
 function copyText(text, label) {
@@ -532,15 +537,33 @@ export async function renderDoctor(bodyEl, { focusRecheck = false, embedded = fa
   // exact remediation from GET /system/doctor.
   try {
     const doc = await (await apiFetch('/system/doctor')).json();
-    for (const c of doc.checks || []) {
-      // FIX34-C: stored check names are snake_case (mcp_servers,
-      // faster_whisper) — say them in plain words.
-      const plainName = String(c.name || '') === 'mcp_servers'
-        ? 'Tool servers (MCP)'
-        : String(c.name || '').replace(/^voice:/, 'voice: ')
+    const doctorChecks = doc.checks || [];
+    for (const c of doctorChecks) {
+      // RR-A: the providers row repeats the keys row (same fact,
+      // same fix) — one row is enough. Stored names are internal
+      // shorthand (keys, packs, voice:kokoro); title each check
+      // in plain words, no "Sangam check:" prefix.
+      if (c.name === 'providers'
+          && doctorChecks.some((other) => other.name === 'keys')) continue;
+      const plainName = {
+        keys: 'Provider keys',
+        providers: 'Model providers',
+        automations: 'Automations',
+        workspace: 'Your workspace folder',
+        packs: 'Skills',
+        mcp_servers: 'Tool servers (MCP)',
+        tools: 'Tools',
+        'voice:kokoro': 'Speaking voice (on this computer)',
+        'voice:faster-whisper': 'Listening voice (on this computer)',
+        'voice:openai': 'Online speech service',
+        'voice:local-speech': 'Local speech engine',
+        voice: 'Voice',
+      }[String(c.name || '')]
+        || String(c.name || '').replace(/^voice:/, 'Voice: ')
           .replace(/_/g, ' ');
-      checks.push({ name: `Sangam check: ${plainName}`,
-        status: c.status === 'ok' ? 'ok' : c.status === 'error' ? 'fail' : 'warn',
+      checks.push({ name: plainName,
+        status: c.status === 'ok' ? 'ok' : c.status === 'error' ? 'fail'
+          : c.status === 'info' ? 'info' : 'warn',
         // A leaked Python import error names faster_whisper; the
         // engine's plain name uses a hyphen.
         detail: ((c.detail || 'No detail reported.')
@@ -556,7 +579,7 @@ export async function renderDoctor(bodyEl, { focusRecheck = false, embedded = fa
   checksEl.removeAttribute('aria-busy');
   checksEl.innerHTML = checks.slice(0, 40).map((c) => `
     <div class="doc-check">
-      <i class="fa-solid ${c.status === 'ok' ? 'fa-circle-check doc-ic-ok' : c.status === 'warn' || c.status === 'info' ? 'fa-triangle-exclamation doc-ic-warn' : 'fa-circle-xmark doc-ic-fail'}" aria-hidden="true"></i>
+      <i class="fa-solid ${c.status === 'ok' ? 'fa-circle-check doc-ic-ok' : c.status === 'info' ? 'fa-circle-info' : c.status === 'warn' ? 'fa-triangle-exclamation doc-ic-warn' : 'fa-circle-xmark doc-ic-fail'}" aria-hidden="true"></i>
       <div class="doc-check-body">
         <div class="doc-check-head"><strong>${escapeHtml(c.name)}</strong>${pill(c.status)}</div>
         <p class="doc-check-detail">${escapeHtml(c.detail)}</p>

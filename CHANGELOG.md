@@ -1,5 +1,39 @@
 # Sangam changelog
 
+- Round R lane A chat/code/model/voice plain honesty
+  (2026-12-27, local lane branch `roundr-a` only; no
+  merge/push/ZIP/file): real Chromium desktop 1280 + phone 390
+  journeys (fresh account, mock provider, local route fixtures
+  only — no external provider/fake-key test). Fixed:
+  (1) Settings extra-key rows showed internal shorthand raw
+  ("Stopped: auth_invalid", "disabled · paused for:
+  gemini::gemini-2.5-pro (access_denied)") — now plain words
+  (rejected key, no credits, switched off, cannot use it),
+  unknown reasons generic, saved still not tested.
+  (2) Connection check on a fresh setup showed nine Warnings,
+  mostly optional extras (four voice engines, tool servers)
+  plus a duplicate providers row and "Sangam check: voice:
+  kokoro" titles with "(s)"/registry/pack-roots details —
+  optional extras now read Optional, duplicate row gone,
+  titles/details plain; real warnings (no model/key, Ollama
+  not running) stay (9 warnings -> 3 in the probe).
+  (3) Automatic-choice presets called a model matching none of
+  the needs the recommendation ("Vision: matches 0 of 1",
+  "Learning: 0 of 0", "Multimodal") — now "no connected model
+  can see pictures yet, closest is …" in plain words.
+  (4) Code page Run silently saved unsaved edits first (now
+  says so), large-file part-open and "Debt ledger" wording
+  plain ("Shortcut notes"). Proof:
+  tests/test_roundr_a_chat_model_voice.py + fix34/RL-B/pool/
+  routing/RQ-B/RP-B/RO-A 78 passed isolated; frontend 199
+  modules parse+link; first-load unchanged 453,627/455,000 B
+  gz (lazy surfaces + backend only, pin test green). Verified
+  good, unchanged: chat send/edit-branch/quote/failed-send
+  draft kept, code block Run, write-code save/run/refusals,
+  model picker, mic draft kept, Speak failure plain, phone
+  send/no overflow. Live provider/mic/Windows/owner retest
+  owed; not perfect, gate not passed.
+
 - Round Q merge seam (2026-12-27, local only; no file/push/merge):
   lanes A-E merged serially `--no-ff` into `development-one`
   (CHANGELOG keep-both). RQ-A create-hub/section-More Back +

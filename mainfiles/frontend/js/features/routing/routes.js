@@ -220,7 +220,7 @@ export async function renderRoutesTab(bodyEl) {
 
       <section class="routes-section">
         <h4>Model presets</h4>
-        <p class="settings-hint">One recommended model per task, picked by ability, recorded reply speed (latency), and estimated cost.</p>
+        <p class="settings-hint">The best connected model for each task, picked by what it can do, recorded reply speed, and estimated cost. If no connected model can do everything a task needs, Sangam says so instead of calling the closest one a recommendation.</p>
         <div id="routePresets"><p class="settings-hint">Loading…</p></div>
       </section>
 
@@ -675,8 +675,32 @@ async function loadPresets(bodyEl) {
       if (!decision) return `<p class="settings-hint">${escapeHtml(preset.label)}: could not load a recommendation.</p>`;
       if (decision.refused) return `<p><strong>${escapeHtml(preset.label)}</strong>: ${cap > 0 ? `no model fits the $${cap.toFixed(2)} per-run cost cap` : 'no model available'}.</p>`;
       const cost = decision.estimated_cost_usd == null ? 'cost unknown' : `est. $${Number(decision.estimated_cost_usd).toFixed(4)} per run`;
-      const latency = decision.avg_duration_ms == null ? 'no recorded runs' : `${decision.avg_duration_ms} ms avg`;
-      return `<p><strong>${escapeHtml(preset.label)}</strong>: ${escapeHtml(humanModelName(decision.model_id, candidates))} — matches ${decision.capability_matches} of ${preset.needs.length} things this task needs, ${escapeHtml(cost)}, ${escapeHtml(latency)}.</p>`;
+      const latency = decision.avg_duration_ms == null ? 'no recorded runs' : `about ${Math.round(decision.avg_duration_ms)} ms a reply`;
+      // RR-A: a model matching none of the needs was still shown
+      // as the recommendation ("Vision: X — matches 0 of 1"), and
+      // Learning read "matches 0 of 0". Say plainly when no
+      // connected model can do the task, and name what is missing.
+      const needWords = {
+        tools: 'use tools', reasoning: 'reason step by step',
+        citations: 'cite sources', documents: 'read documents',
+        structured_output: 'follow a set format',
+        chat_image_input: 'see pictures', chat_audio_input: 'hear sound',
+      };
+      const label = preset.task === 'multimodal' ? 'Pictures and sound'
+        : preset.task === 'vision' ? 'Seeing pictures' : preset.label;
+      const needs = Array.isArray(preset.needs) ? preset.needs : [];
+      const chosen = candidates.find((m) => m.id === decision.model_id);
+      const caps = chosen?.capabilities || {};
+      const missing = needs.filter((need) => !caps[need])
+        .map((need) => needWords[need] || 'do everything this task needs');
+      const name = escapeHtml(humanModelName(decision.model_id, candidates));
+      if (!needs.length) {
+        return `<p><strong>${escapeHtml(label)}</strong>: ${name} — picked for long study material, ${escapeHtml(cost)}, ${escapeHtml(latency)}.</p>`;
+      }
+      if (missing.length) {
+        return `<p><strong>${escapeHtml(label)}</strong>: no connected model can ${escapeHtml(missing.join(' and '))} yet. Closest is ${name}, ${escapeHtml(cost)}, ${escapeHtml(latency)}.</p>`;
+      }
+      return `<p><strong>${escapeHtml(label)}</strong>: ${name} — can do everything this task needs, ${escapeHtml(cost)}, ${escapeHtml(latency)}.</p>`;
     }).join('') : '<p class="settings-hint">No presets available.</p>';
   } catch {
     if (view.isConnected) view.textContent = 'Could not load presets.';
