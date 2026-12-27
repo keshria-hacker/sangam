@@ -13,6 +13,7 @@ import { apiFetch, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { copyTextToClipboard, escapeHtml, plural, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
+import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
 import { rememberedCount, rememberCount, skeletonCards } from '../../shared/surface.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
@@ -67,6 +68,41 @@ async function confirmDiscardForm(wrap, label) {
     return false;
   }
   return true;
+}
+// RV-E: phone Back is each form's Cancel — it closes only the
+// form (asking about unsaved changes exactly as Cancel does, and
+// staying armed while a save is in flight or the person keeps
+// editing) instead of switching tab underneath and leaving the
+// form open unseen (measured 390px: Back from New automation /
+// trigger / connection landed on Chat). Manual closes disarm, so
+// no dead Back remains.
+const formBackClosers = new WeakMap();
+function disarmFormBack(wrap) {
+  const close = formBackClosers.get(wrap);
+  if (close) { popOverlayHistory(close); formBackClosers.delete(wrap); }
+}
+function armFormBack(wrap, confirm, doClose) {
+  disarmFormBack(wrap);
+  const close = async () => {
+    const form = wrap.querySelector('form');
+    if (!form) return;
+    if (form.getAttribute('aria-busy') === 'true') {
+      pushOverlayHistory(close); return;
+    }
+    if (await confirm()) doClose();
+    else if (wrap.querySelector('form') === form) {
+      pushOverlayHistory(close);
+    }
+  };
+  formBackClosers.set(wrap, close);
+  pushOverlayHistory(close);
+}
+function closeFormWrap(wrap, opener) {
+  disarmFormBack(wrap);
+  const owned = wrap.contains(document.activeElement)
+    || document.activeElement === document.body;
+  wrap.innerHTML = '';
+  if (owned && opener?.isConnected) opener.focus();
 }
 // One card action at a time: fire/toggle/edit/delete (and the
 // integration equivalents) disable together, so contradictory
@@ -539,6 +575,8 @@ async function openTriggerForm(bodyEl, trigger) {
     </form>`;
   const form = wrap.querySelector('form');
   wireFormDirty(form);
+  armFormBack(wrap, () => confirmDiscardForm(wrap, 'trigger'),
+    () => closeFormWrap(wrap, bodyEl.querySelector('#trgNew')));
   // Only the fields the chosen kind/target uses are shown; typed
   // values in hidden fields are kept, never discarded.
   const syncTriggerFields = () => {
@@ -572,7 +610,7 @@ async function openTriggerForm(bodyEl, trigger) {
     loadRetry.disabled = false; syncWarning();
   });
   wrap.querySelector('[data-cancel]').addEventListener('click', async () => {
-    if (await confirmDiscardForm(wrap, 'trigger')) wrap.innerHTML = '';
+    if (await confirmDiscardForm(wrap, 'trigger')) closeFormWrap(wrap, bodyEl.querySelector('#trgNew'));
   });
   let saving = false;
   form.addEventListener('submit', async (event) => {
@@ -662,7 +700,7 @@ async function openTriggerForm(bodyEl, trigger) {
         form.dataset.dirty = 'true';
         form.querySelector('h4').textContent = 'Edit trigger';
         form.querySelector('[type="submit"]').textContent = 'Save trigger';
-      } else wrap.innerHTML = '';
+      } else closeFormWrap(wrap, bodyEl.querySelector('#trgNew'));
     } catch (err) {
       showToast({ type: 'error', title: 'Could not save trigger', message: err?.message });
       // H4: point at the blamed field, not just a toast.
@@ -1122,12 +1160,17 @@ async function openForm(bodyEl, auto) {
   let saving = false;
   const syncDraft = () => setWorkspaceDraftStatus(form, saving || fingerprint() !== baseline);
   const closeForm = () => {
+    disarmFormBack(wrap);
     const ownedFocus = form.contains(document.activeElement)
       || (document.activeElement === document.body && form.getClientRects().length > 0);
     setWorkspaceDraftStatus(form, false);
     wrap.replaceChildren();
     if (ownedFocus) bodyEl.querySelector('#autoNew').focus();
   };
+  armFormBack(wrap,
+    async () => fingerprint() === baseline
+      || confirmDiscardAutomationForm(form),
+    closeForm);
   form.addEventListener('input', syncDraft);
   form.addEventListener('change', syncDraft);
   syncDraft();
@@ -1583,6 +1626,8 @@ async function openIntegrationForm(bodyEl, integration) {
   });
   const form = wrap.querySelector('form');
   wireFormDirty(form);
+  armFormBack(wrap, () => confirmDiscardForm(wrap, 'connection'),
+    () => closeFormWrap(wrap, bodyEl.querySelector('#intgNew')));
   const warning = wrap.querySelector('[data-load-warning]');
   const loadRetry = wrap.querySelector('[data-load-retry]');
   const syncWarning = () => { warning.hidden = loadRetry.hidden = triggersLoaded; };
@@ -1601,7 +1646,7 @@ async function openIntegrationForm(bodyEl, integration) {
     loadRetry.disabled = false; syncWarning();
   });
   wrap.querySelector('[data-cancel]').addEventListener('click', async () => {
-    if (await confirmDiscardForm(wrap, 'connection')) wrap.innerHTML = '';
+    if (await confirmDiscardForm(wrap, 'connection')) closeFormWrap(wrap, bodyEl.querySelector('#intgNew'));
   });
   let saving = false;
   form.addEventListener('submit', async (event) => {
@@ -1655,7 +1700,7 @@ async function openIntegrationForm(bodyEl, integration) {
         form.querySelector('h4').textContent = 'Edit connection';
         form.querySelector('[type="submit"]').textContent = 'Save connection';
         form.elements.secret.value = '';
-      } else wrap.innerHTML = '';
+      } else closeFormWrap(wrap, bodyEl.querySelector('#intgNew'));
     } catch (err) {
       showToast({ type: 'error', title: 'Could not save connection', message: err?.message });
       const msg = String(err?.message || '').toLowerCase();

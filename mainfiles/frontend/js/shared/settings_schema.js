@@ -614,7 +614,14 @@ const SEARCH_FILLER = new Set(['about', 'the', 'a', 'an', 'to', 'of',
   // colour/language", "make it dark", "sign me out", "text too
   // small", "import from …", "clear all data", "backup every day".
   // These words carry no place; the remaining word names it.
-  'change', 'it', 'me', 'too', 'from', 'all', 'every']);
+  'change', 'it', 'me', 'too', 'from', 'all', 'every',
+  // RV-E: "on" was filler but "off" was not, so "sound off",
+  // "notifications off", "enable dark mode", "disable
+  // animations" and "stop notifications" all dead-ended while
+  // their "turn on …" twins worked (measured in Chromium).
+  // On/off words name a state, never a place.
+  'off', 'enable', 'disable', 'enabled', 'disabled',
+  'activate', 'deactivate', 'stop', 'allow', 'not']);
 
 /** The words in a search that name a place (filler dropped). */
 export function settingsSearchWords(query) {

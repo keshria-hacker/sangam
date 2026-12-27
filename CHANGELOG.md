@@ -1,5 +1,37 @@
 # Sangam changelog
 
+- Round V lane E phone Back/a11y/settings search
+  (2026-12-27, local lane branch `rv-e` only; no
+  merge/push/ZIP/file): phone Back from Work editors no
+  longer leaves the destination — New automation / New
+  trigger / New connection and Email Compose / Connect
+  account switched tab to Chat and left the form open
+  unseen (measured 390px in real Chromium); Back is now
+  each form's Cancel (clean closes only the form with
+  focus back on its button, dirty asks the same discard
+  question, keep-editing keeps typed words and re-arms,
+  save in flight refuses, no dead Back after). Settings
+  search state words fixed: "sound off", "notifications
+  off", "enable dark mode", "disable animations", "stop/
+  allow notifications" dead-ended ("on" was filler, "off"
+  was not); "cookies", "tracking", "permissions",
+  "spellcheck", "autocorrect", "offline" and "do not
+  disturb" now land on their one honest place (spellcheck
+  says there is no Sangam switch), and "feedback" leads
+  with Send feedback, not Haptic feedback. Drawer
+  breakpoint focus: shrinking 1280 -> 390 with focus on
+  the desktop sidebar toggle fell to <body>; it now lands
+  on the toggle the new layout shows, both ways. Audited
+  clean: subsections/Settings/Design at 390/320px (no
+  overflow, no sub-44px targets, no unnamed controls),
+  contrast >= 4.5:1 across Paper/Ink/OLED/high-contrast
+  x colour-vision modes; tool switches ~0.31s, Settings
+  open ~1.5-1.6s on the shared VM (no wider speed claim).
+  Proof: tests/test_round_v_e_phone_a11y.py; Chromium
+  re-check of every Back/search/resize journey above;
+  first-load 454,078/455,000 B gz (922 B headroom).
+  Live provider/mailbox/mic, Windows/phone/owner retest
+  still owed; gate not passed, not perfect.
 - Round U lane A model picker stale label (2026-12-27,
   local lane branch `round-u-a` only; no merge/push/ZIP/
   file): reproduced in real Chromium (mock model) — past
