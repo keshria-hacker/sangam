@@ -1,5 +1,26 @@
 # Sangam changelog
 
+- Round Z lane B (2026-12-27, local lane branch `roundz-b`
+  only, no file/push/merge): chosen-folder UI + diff preview.
+  Settings → Agents & Safety → Folders on this computer:
+  plain full-path entry (browser cannot reliably pick a
+  native folder) with Check-folder validation feedback,
+  read-only (default) or read + write, grant list, Remove
+  with plain confirm, safety words (write/delete always
+  ask with preview, never Always, paired phone cannot
+  widen). Code page shows which folders the agent may use
+  (read-only). Approval strip + inline run log name the
+  folder and file and show a plain unified diff before
+  Allow/Deny; no preview says so plainly; Always never
+  offered for file write/delete. Built against the assumed
+  Lane A API in docs/planning/ROUNDZ_FOLDER_UI.md (align at
+  seam; UI reads shapes defensively, explains plainly until
+  the backend lands). Lazy modules + deferred CSS:
+  first-load unchanged 452,972/455,000 B gz. Verified:
+  isolated tests (new 5 + neighbours, 25 passed) and real
+  Chromium 1280px + 390px with a mock folder-grants API
+  (add/check/revoke/diff, 0 overflow, 0 page errors).
+
 - Round Y lane H (2026-12-27, local only, no push): CI
   browser-release failed late at the workspace-memory
   restart journey (New Chat, reload, old conversation
