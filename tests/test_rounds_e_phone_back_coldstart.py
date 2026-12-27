@@ -140,5 +140,5 @@ def test_first_load_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in files)
-    assert total == 453_624, total  # RS-E lazy chunks only, unchanged
+    assert total == 453_592, total  # RS seam: RS-A comment trim, RS-E lazy only
     assert total <= 455_000

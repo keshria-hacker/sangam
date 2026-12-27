@@ -1,5 +1,16 @@
 # Sangam changelog
 
+- Round S merge seam (2026-12-27, local only; no
+  file/push/merge): lanes A-E merged serially `--no-ff`
+  into development-one (CHANGELOG keep-both), route pin
+  1366 -> 1367 (GET /api/distribution/overview row added
+  to ARCHITECTURE), first-load pin 453,592/455,000 B gz.
+  Seam evidence: RS + docs-drift 39 passed isolated,
+  browser release exact CI command EXIT 0 (561 PASS),
+  PoC changed-files PASS no new HIGH (38 files, 5 known
+  baseline), secret grep 0 real hits. Residuals in
+  CURRENT_STATE; gate not passed, not perfect.
+
 - Round S lane A chat/code/model/voice plain words
   (2026-12-27, local lane branch `rounds-a` only; no
   merge/push/ZIP/file): real Chromium desktop 1280 + phone 390

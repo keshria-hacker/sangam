@@ -1,6 +1,6 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round R merge seam; previously Round Q; previously Round P; previously Round O; previously Round N; previously Round M; previously Round L; previously Round K; previously Round J; previously Round I;
+Updated 2026-12-27 (Round S merge seam; previously Round R; previously Round Q; previously Round P; previously Round O; previously Round N; previously Round M; previously Round L; previously Round K; previously Round J; previously Round I;
 previously 2026-12-24 for a model switch (owner order 00:35 IST:
 maintain every document perfectly so another model can
 understand and continue; no unnecessary things). If any other
@@ -27,15 +27,53 @@ below still stand.
   gained Copilot commit `1c8d91587` on PR #25, reconciled
   locally best-of-both (see Exact next step 4). Local
   `development` is synced tree-equal to the
-  Round R merge seam below (tree-equal at the seam;
-  previous tip `ce5c8c463`). Owner order 2026-12-26
+  Round S merge seam below (tree-equal at the seam;
+  previous tip `c0bf88722`). Owner order 2026-12-26
   night: no file, no push, no merge — just fix
   everything; that order stands until he changes it. No push/merge without
   his fresh word; he said he is not merging PR #25.
 - **`development-one` — the internal working branch.** All new
   work starts and lands here (via short-lived lane branches
-  merged `--no-ff`); 4,484 commits at the Round R merge
-  seam (this commit). Round R lanes A-E, each one commit
+  merged `--no-ff`); 4,495 commits at the Round S merge
+  seam (this commit). Round S lanes A-E, each one commit
+  off `bfd5614a4`, merged serially `--no-ff` (CHANGELOG
+  conflicts resolved keep-both): RS-A Auto/routing notes
+  one plain sentence (no raw model id/jargon), user
+  bubble keeps typed line breaks; RS-B exports keep what
+  the preview shows (links keep addresses, tables/lists/
+  quotes/code survive, slide Word/plain exports stop
+  silent drops), media cards named by job prompt with
+  full-text reading, research plan dirty state honest,
+  design download packs its own files into one HTML;
+  RS-C monthly/yearly/29-Feb triggers schedule (next-fire
+  search to 4 years, stranded switched-on trigger heals
+  without catch-up fire, impossible dates plain refusal,
+  born off), email recipients dedupe To/Cc; RS-D Sharing
+  cold-load closed (one owner-scoped overview answer
+  replaces 7 requests/5 lazy modules, Privacy grouped
+  Your data/Security/Sharing, publish list refreshes in
+  place so revoke is reachable; ~6.9s -> ~1.2s usable
+  here, noisy VM), one-click restore still not built;
+  RS-E inspector + Learn mention list phone Back closes
+  top overlay only (was leaving Sangam, draft lost),
+  cold-start deferral 967 -> 951 import modules (CPU
+  saving inside VM noise, not claimed as seconds).
+  Seam: RS + docs-drift tests 39 passed isolated (route
+  pin 1366 -> 1367 for GET /api/distribution/overview,
+  ARCHITECTURE row added; first-load pin 453,592),
+  browser release exact CI command EXIT 0 (561 PASS),
+  PoC changed-files PASS no new HIGH (38 files, 5 known
+  baseline), secret grep 0 real hits in 1,302 non-test/
+  docs files, first-load 453,592/455,000 B gz (1,408 B
+  headroom, budget unchanged). Residuals: live provider/
+  mailbox/media/mic legs unexercised (one RS-A provider-
+  key approval timed out unanswered — not performed,
+  needs owner yes if wanted that way), pre-existing
+  test_clarification project-search 4 failures identical
+  at base, focused continue-retry smoke fail identical
+  at base, llm/httpx eager import is next cold slice,
+  Windows/phone/owner retest owed, gate not passed.
+  Before that, Round R lanes A-E, each one commit
   off `36b6b245c`, merged serially `--no-ff` (CHANGELOG
   conflicts resolved keep-both): RR-A plain extra-key rows
   (no raw auth_invalid/credits shorthand), Connection check
