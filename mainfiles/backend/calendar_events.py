@@ -392,7 +392,14 @@ def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = N
     tz_name = canonical_zone_name(
         str(pick("timezone", existing.timezone if existing else "UTC") or "UTC"))
     zone(tz_name)  # validate
-    all_day = bool(pick("all_day", existing.all_day if existing else False))
+    # RAA-E: bool("false") is True — a wrong-shape all_day turned a
+    # timed event all-day and shifted its dates. Only a real
+    # true/false counts; omitted/null keeps the current value.
+    all_day = pick("all_day", existing.all_day if existing else False)
+    if not isinstance(all_day, bool):
+        raise CalendarError(
+            "Choose all-day or timed for this event — that choice "
+            "was not understood, so nothing was saved.")
     title = str(pick("title", existing.title if existing else "") or "").strip()
     if not title:
         raise CalendarError("Enter an event title.")

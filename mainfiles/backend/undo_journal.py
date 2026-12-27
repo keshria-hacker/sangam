@@ -1631,8 +1631,11 @@ async def _restore_automation(db: AsyncSession, user_id: str,
             "changed.")
     # SAFE-0 restore quarantine: undo must not revive a spending/
     # sending automation (its config may have changed while off).
+    # RAA-E: backup writes files to its configured destination —
+    # the same authority class; it revived while the others
+    # quarantined. dependency-brief stays dry-run by design.
     if bool(payload.get("previous_enabled")) and auto.action in (
-            "agent", "chat", "briefing"):
+            "agent", "chat", "briefing", "backup"):
         auto.enabled = False
         auto.next_run = None
         await db.flush()

@@ -51,6 +51,17 @@ def _bad(exc: EmailError):
     raise HTTPException(status_code=422, detail=str(exc)) from None
 
 
+def _bool_or_422(payload: dict, key: str, plain: str) -> bool:
+    """RAA-E: only a real true/false counts — bool("false") is
+    True, so a wrong shape marked mail read, spent a model, or
+    triaged everything. Omitted means no; anything else refuses
+    plainly before any effect."""
+    value = payload.get(key, False)
+    if not isinstance(value, bool):
+        raise HTTPException(status_code=422, detail=plain)
+    return value
+
+
 def _limit_or_422(payload: dict) -> int:
     """Raw-body ``limit`` as an int, or the plain 422.
 
@@ -175,7 +186,16 @@ async def update_email_account(account_id: str, request: Request,
         setattr(acct, key, value)
     if payload.get("password"):
         acct.set_password(str(payload["password"]))
-    await db.commit()
+    try:
+        await db.commit()
+    except Exception:  # noqa: BLE001 — unique (user,address,host)
+        # RAA-E: editing onto an already-connected account 500'd
+        # with a raw database error; answer plainly like create.
+        await db.rollback()
+        raise HTTPException(
+            status_code=422,
+            detail="That account is already connected — this "
+                   "edit was not saved.") from None
     await db.refresh(acct)
     return account_out(acct)
 
@@ -402,10 +422,18 @@ async def set_email_message_flags(message_id: str, request: Request,
     """Local seen/flagged state (not pushed back to IMAP in this batch)."""
     msg = await _own_message(db, user, message_id)
     payload = await json_body(request)
-    if "seen" in payload:
-        msg.seen = bool(payload["seen"])
-    if "flagged" in payload:
-        msg.flagged = bool(payload["flagged"])
+    # Validate both before changing either (no partial flag flip).
+    updates = {}
+    for key, plain in (
+            ("seen", "Choose read or unread — that choice was not "
+                     "understood, so nothing changed."),
+            ("flagged", "Choose flagged or not flagged — that "
+                        "choice was not understood, so nothing "
+                        "changed.")):
+        if key in payload:
+            updates[key] = _bool_or_422(payload, key, plain)
+    for key, value in updates.items():
+        setattr(msg, key, value)
     await db.commit()
     return message_out(msg)
 
@@ -449,7 +477,10 @@ async def triage_email_message(message_id: str, request: Request,
     except Exception:  # noqa: BLE001
         payload = {}
     return {"id": msg.id, "triage": await triage_message(
-        db, msg, use_model=bool(payload.get("use_model")))}
+        db, msg, use_model=_bool_or_422(
+            payload, "use_model",
+            "Choose whether to use the model — that choice was "
+            "not understood, so nothing ran and nothing was spent."))}
 
 
 @router.post("/email/triage")
@@ -477,7 +508,11 @@ async def triage_email_bulk(request: Request,
             EmailMessageRow.account_id == payload["account_id"])
     if isinstance(payload.get("folder"), str) and payload["folder"]:
         stmt = stmt.where(EmailMessageRow.folder == payload["folder"])
-    if not payload.get("all"):
+    if not _bool_or_422(
+            payload, "all",
+            "Choose whether to sort all mail or only unsorted "
+            "mail — that choice was not understood, so nothing "
+            "changed."):
         stmt = stmt.where(EmailMessageRow.triage_source == "")
     rows = (await db.execute(stmt.limit(500))).scalars().all()
     # FIX19-SPEED: one commit for the batch (was one per message).
@@ -769,7 +804,11 @@ async def create_reply_draft(message_id: str, request: Request,
     except Exception:  # noqa: BLE001
         payload = {}
     note = None
-    if payload.get("use_model"):
+    if _bool_or_422(
+            payload, "use_model",
+            "Choose whether to use the model — that choice was "
+            "not understood, so no draft was made and nothing "
+            "was spent."):
         body, source, note = await ai_reply_body(
             db, msg, str(payload.get("instruction") or ""))
     else:

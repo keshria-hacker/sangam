@@ -2,6 +2,11 @@
 
 Updated 2026-12-27 (Round AA lane A on
 `raa/a-folder-ux`, unmerged; Round Z merge seam; previously Round Y;
+Updated 2026-12-27 (Round AA lane E on `raa/e-journeys`:
+wrong-shape booleans in calendar/email/life refuse plainly,
+undo never revives backup automations, duplicate email edit
+is plain 422; 5 new + 49 affected tests passed isolated.
+Round Z merge seam; previously Round Y;
 previously Round X;
 previously Round W;
 previously Round V;
