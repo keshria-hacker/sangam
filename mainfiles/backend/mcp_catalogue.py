@@ -300,15 +300,12 @@ def _code_fingerprints(command: list[str]) -> list[str]:
     re-approved. Directories (a folder the server may use) are not
     code and are covered by the command line itself.
     """
-    from pathlib import Path
-
     out = []
     for arg in command[1:]:
         try:
-            path = Path(arg)
-            if path.is_file():
-                digest = hashlib.sha256(path.read_bytes()).hexdigest()
-                out.append(f"code: {arg} sha256:{digest[:16]}")
+            with open(arg, "rb") as handle:
+                digest = hashlib.sha256(handle.read()).hexdigest()
+            out.append(f"code: {arg} sha256:{digest[:16]}")
         except OSError:
             continue
     return out

