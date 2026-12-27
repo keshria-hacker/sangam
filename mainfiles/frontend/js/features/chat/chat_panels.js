@@ -43,6 +43,62 @@ function openDialog(title, bodyHtml) {
   return dialog;
 }
 
+/* RY-A: Back/Escape/Close used to close a panel mid-write (rewrite
+   apply, keep, save) — the result or failure then landed unseen —
+   and silently threw away typed words (side question, edit text).
+   One guard for every panel: busy refuses in plain words in the
+   panel's own status line; dirty asks inline (a confirm overlay
+   would be inert under the modal). Programmatic success closes call
+   dialog.close() directly and are not second-guessed. */
+function requestPanelClose(dialog) {
+  if (dialog.requestClose) { dialog.requestClose(); return; }
+  if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) {
+    dialog.close();
+  }
+}
+function guardPanelClose(dialog, { busy, dirty, status }) {
+  let askRow = null;
+  dialog.addEventListener('cancel', (event) => {
+    if (askRow && !askRow.hidden) {
+      event.preventDefault();
+      askRow.hidden = true;
+      return;
+    }
+    if (busy?.()) {
+      event.preventDefault();
+      if (status) {
+        status.textContent = 'Wait a moment — this is still working. '
+          + 'Nothing is lost; close when it finishes.';
+      }
+      return;
+    }
+    if (!dirty?.()) return;
+    event.preventDefault();
+    if (!askRow) {
+      askRow = document.createElement('div');
+      askRow.className = 'chat-panel-actions';
+      askRow.innerHTML = '<span role="alert">Discard your typed words? '
+        + 'They have not been saved.</span>'
+        + '<button type="button" class="btn-secondary" data-guard-keep>'
+        + 'Keep editing</button>'
+        + '<button type="button" class="btn-secondary" data-guard-discard>'
+        + 'Discard my words</button>';
+      askRow.querySelector('[data-guard-keep]')
+        .addEventListener('click', () => {
+          askRow.hidden = true;
+          dialog.querySelector('textarea, input')?.focus();
+        });
+      askRow.querySelector('[data-guard-discard]')
+        .addEventListener('click', () => {
+          if (!busy?.()) dialog.close();
+        });
+      dialog.appendChild(askRow);
+    }
+    askRow.hidden = false;
+    askRow.querySelector('[data-guard-keep]').focus();
+  });
+}
+
 // Plain validation: say what is needed, mark the exact field, and
 // put the cursor there. Typing in the field clears the mark.
 function markInvalid(field, status, message) {
@@ -99,7 +155,9 @@ export function openSideChat({ chatId, messageId, modelId, onKept }) {
     }
   };
   q.addEventListener('input', syncSide);
-  dialog.querySelector('[data-side-close]').addEventListener('click', () => dialog.close());
+  dialog.querySelector('[data-side-close]').addEventListener('click', () => requestPanelClose(dialog));
+  guardPanelClose(dialog, { busy: () => sideBusy || keepBusy,
+    dirty: () => Boolean(q.value.trim() || last), status });
   keep.addEventListener('click', async () => {
     if (!last || keepBusy || sideBusy) return;
     keepBusy = true;
@@ -192,7 +250,10 @@ export function openMultiAsk({ chatId, initialPrompt, onKept }) {
   };
   promptBox.addEventListener('input', syncMulti);
   dialog.querySelector('.chat-panel-models').addEventListener('change', syncMulti);
-  dialog.querySelector('[data-multi-close]').addEventListener('click', () => dialog.close());
+  dialog.querySelector('[data-multi-close]').addEventListener('click', () => requestPanelClose(dialog));
+  guardPanelClose(dialog, { busy: () => multiBusy || keepBusy,
+    dirty: () => promptBox.value !== (initialPrompt || '')
+      || Boolean(askedSnapshot), status });
   askBtn.addEventListener('click', async () => {
     if (multiBusy || keepBusy) return;
     const prompt = promptBox.value.trim();
@@ -304,7 +365,9 @@ export function openEditAssistant({ chatId, message, onSaved }) {
   const status = dialog.querySelector('[data-edit-status]');
   const saveBtn = dialog.querySelector('[data-edit-save]');
   let saveBusy = false;
-  dialog.querySelector('[data-edit-close]').addEventListener('click', () => dialog.close());
+  dialog.querySelector('[data-edit-close]').addEventListener('click', () => requestPanelClose(dialog));
+  guardPanelClose(dialog, { busy: () => saveBusy,
+    dirty: () => textBox.value !== (message.content || ''), status });
   saveBtn.addEventListener('click', async () => {
     if (saveBusy) return;
     const content = textBox.value;
@@ -349,7 +412,7 @@ export async function openOverview({ chatId, onChanged }) {
       <button type="button" class="btn-secondary" data-ov-close>Close</button>
     </div>`);
   const closeBtn = dialog.querySelector('[data-ov-close]');
-  closeBtn.addEventListener('click', () => dialog.close());
+  closeBtn.addEventListener('click', () => requestPanelClose(dialog));
   const status = dialog.querySelector('[data-ov-status]');
   const body = dialog.querySelector('[data-ov-body]');
   const lockBtn = dialog.querySelector('[data-ov-lock]');
@@ -463,6 +526,8 @@ export async function openOverview({ chatId, onChanged }) {
       retryBtn.disabled = false;
     }
   }
+  guardPanelClose(dialog, {
+    busy: () => lockBusy || favBusy.size > 0, status });
   retryBtn.addEventListener('click', loadOverview);
   closeBtn.focus();
   await loadOverview();
@@ -492,7 +557,9 @@ export function openRewrite({ chatId, message, modelId, onSaved }) {
     dialog.querySelectorAll('[data-rw-style], [data-rw-drafts], [data-rw-use]')
       .forEach((btn) => { btn.disabled = rwBusy; });
   };
-  dialog.querySelector('[data-rw-close]').addEventListener('click', () => dialog.close());
+  dialog.querySelector('[data-rw-close]').addEventListener('click', () => requestPanelClose(dialog));
+  guardPanelClose(dialog, { busy: () => rwBusy,
+    dirty: () => Boolean(resultsBox.firstElementChild), status });
   dialog.querySelectorAll('[data-rw-style]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       if (rwBusy) return;
@@ -585,6 +652,8 @@ export function openBackgroundCommand({ chatId, modelId, onDone }) {
   const resumeBox = dialog.querySelector('[data-cmd-resume]');
   const runBtn = dialog.querySelector('[data-cmd-run]');
   let cmdBusy = false;
+  let cmdStarting = false;
+  let cmdStarted = false;
   // Confirmation belongs to the exact words that were judged risky.
   // Any edit (or flipping the model-continue choice) asks again.
   let confirmedFor = null;
@@ -596,13 +665,16 @@ export function openBackgroundCommand({ chatId, modelId, onDone }) {
   };
   input.addEventListener('input', clearConfirm);
   resumeBox.addEventListener('change', clearConfirm);
-  dialog.querySelector('[data-cmd-close]').addEventListener('click', () => dialog.close());
+  dialog.querySelector('[data-cmd-close]').addEventListener('click', () => requestPanelClose(dialog));
+  guardPanelClose(dialog, { busy: () => cmdStarting,
+    dirty: () => Boolean(input.value.trim()) && !cmdStarted, status });
   async function run() {
     if (cmdBusy) return;
     const command = input.value.trim();
     if (!command) { markInvalid(input, status, 'Type a command first.'); return; }
     const confirmAsk = confirmedFor === command;
     cmdBusy = true;
+    cmdStarting = true;
     runBtn.disabled = true;
     status.textContent = 'Starting…';
     try {
@@ -612,6 +684,8 @@ export function openBackgroundCommand({ chatId, modelId, onDone }) {
           resume_with_model: resumeBox.checked,
           model: modelId || null })).json();
       confirmedFor = null;
+      cmdStarting = false;
+      cmdStarted = true;
       status.textContent = 'Running in the background. The result will appear in this chat. You can close this panel.';
       const { apiFetch } = await import('../../shared/http.js');
       let polls = 0;
@@ -675,6 +749,7 @@ export function openBackgroundCommand({ chatId, modelId, onDone }) {
         status.textContent = `Could not start. ${error.message}`;
       }
       cmdBusy = false;
+      cmdStarting = false;
       runBtn.disabled = false;
     }
   }

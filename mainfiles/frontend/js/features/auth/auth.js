@@ -18,10 +18,8 @@ import { restoreWorkspaceSession } from '../tabs/tabs.js';
 import { clearDraftRecoveryForLogout, initDraftRecovery } from '../chat/draft_recovery.js';
 import { initTunePresetAccount } from '../composer/popovers.js';
 
-// RK-E speed: document-draft recovery is only needed after sign-in
-// (and when a document workspace opens), so it lazy-loads instead of
-// riding first load. One shared promise keeps init/disable ordered:
-// a logout queued after sign-in runs after init on the same chain.
+// Document-draft recovery lazy-loads after sign-in; one shared
+// promise keeps init/disable ordered.
 let _documentDrafts = null;
 function loadDocumentDrafts() {
   _documentDrafts ??= import('../create/document_drafts.js')
@@ -35,6 +33,13 @@ function setDocumentDraftRecoveryEnabled(enabled) {
   if (_documentDrafts) {
     void _documentDrafts.then((m) => m?.setDocumentDraftRecoveryEnabled(enabled));
   }
+}
+
+// Form words lazy-load like above.
+let _formDrafts = null;
+function initFormDraftAccount(username) {
+  _formDrafts ??= import('../../shared/inline_editor_back.js').catch(() => null);
+  void _formDrafts.then((m) => m?.initFormDraftAccount(username));
 }
 
 
@@ -212,6 +217,7 @@ export async function logout() {
       initSettingsAccount(null);
       clearDraftRecoveryForLogout();
       setDocumentDraftRecoveryEnabled(false);
+      initFormDraftAccount(null);
       initTunePresetAccount(null);
       localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
       // Reload the page to show the auth screen
@@ -549,6 +555,7 @@ export async function initializeAuth() {
     initSettingsAccount(username);
     initDraftRecovery(username);
     initDocumentDraftRecovery(username);
+    initFormDraftAccount(username);
     initTunePresetAccount(username);
     restoreWorkspaceSession(username);
     startApplication();
@@ -738,6 +745,7 @@ async function submitAuthForm(event) {
     if (registering) setSetting('language', storedWelcomeLang());
     initDraftRecovery(data.username);
     initDocumentDraftRecovery(data.username);
+    initFormDraftAccount(data.username);
     initTunePresetAccount(data.username);
     restoreWorkspaceSession(data.username);
     showToast({ type: 'success', title: registering ? 'Account created' : 'Signed in', message: `Welcome, ${data.username}.` });

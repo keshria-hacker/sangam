@@ -76,8 +76,9 @@ def test_notebook_note_back_is_close_note():
     assert 'id="nbCloseNoteBtn">Close note</button>' in src
     assert "el(box, 'nbCloseNoteBtn').addEventListener('click', () => void cancelNote(null));" in src
     assert "Your newer words were kept" in src
-    # Save in flight refuses Back and re-arms.
-    assert "if (el(box, 'nbEditNoteSaveBtn').disabled)" in src
+    # Any note write in flight refuses Back and re-arms (RY-A
+    # widened this from note save to rename/rewrite-apply too).
+    assert "if (noteBusy > 0) {" in src
     # Switching note or notebook asks before replacing dirty words.
     assert src.count("noteDetailDirty(") == 3  # definition + 2 guards
     # Focus returns to the note's View button.
@@ -124,5 +125,5 @@ def test_first_load_unchanged_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in files)
-    assert total == 453003, total  # Round X seam pin, budget 455000
+    assert total == 452972, total  # RY-H pin, budget 455000
     assert 455_000 - total >= 1_700  # budget unchanged, never raised

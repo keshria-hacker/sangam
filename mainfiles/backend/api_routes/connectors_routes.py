@@ -84,9 +84,16 @@ def _connector_out(d, granted: list[str] | None, connected: bool) -> dict:
         "granted_permissions": granted,
         "backend": ("mock" if get_mock_backend(d.name) is not None
                     else "live" if _has_live_backend(d.name) else "none"),
+        # RY-G: plain words for the person; the raw server
+        # setting names live one click deeper (developer detail).
         "setup_hint": (None if d.configured else
-                       f"Register your own {d.label} OAuth app and set "
-                       f"{d.client_id_env} and {d.client_secret_env}"),
+                       f"To connect {d.label}, its client ID and "
+                       "secret need to be added first by whoever "
+                       "runs this Sangam."),
+        "developer_setup_hint": (
+            None if d.configured or not d.client_id_env else
+            "Server settings (environment variables): "
+            f"{d.client_id_env} and {d.client_secret_env}."),
     }
 
 

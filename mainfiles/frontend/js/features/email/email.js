@@ -11,6 +11,7 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml, syncRovingTabStops, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
+import { wireFormDraft } from '../../shared/inline_editor_back.js';
 
 // P27-UI20: mark + focus the blamed field (toast/status words stay);
 // typing or picking clears it. Copied per lazy module, as rounds 17-19.
@@ -82,7 +83,7 @@ export async function renderEmailPage(bodyEl) {
       <div class="email-layout">
         <section class="email-list-panel" aria-label="Messages">
           <div class="email-filters">
-            <select data-email-folder aria-label="Folder: INBOX"></select>
+            <select data-email-folder data-no-form-draft aria-label="Folder: INBOX"></select>
             <input type="search" data-email-q placeholder="Search mail by sender, subject or words…"
               aria-label="Search mail">
             <button type="button" class="btn-secondary btn-sm" data-email="server-search"
@@ -125,6 +126,25 @@ export async function renderEmailPage(bodyEl) {
     </div>`;
 
   const $ = (sel) => bodyEl.querySelector(sel);
+
+  // RY-C: always-visible search/filter words survive Back,
+  // refresh and tab reopen (per-account device draft). Restored
+  // words sync state before the first load; a late restore (the
+  // account scope arriving after render) reloads the lists.
+  // The folder picker is server-driven and never restored.
+  let emailReady = false;
+  wireFormDraft(bodyEl.querySelector('.email-filters'), 'email-filters', {
+    onRestore: () => {
+      state.q = $('[data-email-q]').value.trim();
+      state.category = $('[data-email-category]').value;
+      state.unreadOnly = $('[data-email-unread]').checked;
+      if (emailReady) void loadMessages();
+    },
+  });
+  wireFormDraft($('[data-draft-search]').closest('label'),
+    'email-draft-search', {
+      onRestore: () => { if (emailReady) void loadDrafts(); },
+    });
 
   async function loadAccounts() {
     // FIX8-UIUX: this had no catch, so one failed accounts request
@@ -1339,6 +1359,7 @@ export async function renderEmailPage(bodyEl) {
 
   try {
     await refresh();
+    emailReady = true;
   } catch (err) {
     const list = $('[data-email-list]');
     list.innerHTML = `<p class="settings-hint" role="alert">Could not load your mail: ${escapeHtml(err?.message || String(err))}</p>

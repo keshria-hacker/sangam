@@ -555,6 +555,7 @@ export async function renderStudioSection(container) {
               `/media-jobs/${encodeURIComponent(id)}`,
               { method: 'DELETE' })).json().catch(() => ({}));
             showToast({ type: 'success', title: 'Deleted from the gallery',
+            ...(deleted.undo_journal_id ? {} : { message: 'It was too large to keep an undo copy.' }),
               ...(deleted.undo_journal_id ? { action: { label: 'Undo', run: async () => {
                 try {
                   const result = await (await apiFetch(

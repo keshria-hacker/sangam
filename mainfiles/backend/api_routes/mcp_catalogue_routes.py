@@ -171,9 +171,23 @@ async def enable_server(server_id: str, payload: EnableIn, request: Request,
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001 — connect failure, reported plainly
-        raise HTTPException(
-            status_code=502,
-            detail=f"Approved, but connecting failed: {str(exc)[:300]}") from exc
+        # RY-F: the raw exception text (Errno, paths) was scrubbed
+        # centrally into a generic "could not reach a service", so
+        # the owner never learned the launcher was missing. Author
+        # the plain sentence here; the raw text stays in the
+        # owner-scoped server status (last_error).
+        if isinstance(exc, FileNotFoundError):
+            detail = (
+                "Approved, but Sangam could not start that server: "
+                "its launcher program was not found on this "
+                "computer. Edit the command (for example python3 "
+                "instead of python), then enable it again.")
+        else:
+            detail = (
+                "Approved, but connecting to that server failed. "
+                "Check its command or address, then enable it "
+                "again; the server page shows the last error.")
+        raise HTTPException(status_code=502, detail=detail) from exc
     await db.refresh(row)
     out = server_out(row, connected=True)
     out["tool_count"] = count

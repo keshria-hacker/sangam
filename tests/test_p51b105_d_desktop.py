@@ -190,7 +190,7 @@ def test_export_plain_success_and_failure():
 
 def test_import_validates_file_before_confirm():
     assert "That file is not a Sangam my-data file." in PERSONAL
-    assert "That file has no settings to restore." in PERSONAL
+    assert "That file has no settings to restore" in PERSONAL  # RY-D: names chats/importer too
     assert "Nothing was restored — none of the settings" in PERSONAL
     assert "Restored: ${body.applied" not in PERSONAL
     # The file is checked before the replace-confirmation dialog.

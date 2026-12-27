@@ -1158,7 +1158,7 @@ async def _delete_note(db: AsyncSession, user_id: str,
 
 async def _restore_artifact(db: AsyncSession, user_id: str,
                             payload: dict[str, Any]) -> str:
-    from .models import Artifact, ArtifactVersion
+    from .models import Artifact, ArtifactKVEntry, ArtifactVersion
 
     snap = payload.get("artifact") or {}
     artifact_id = str(snap.get("id") or "")
@@ -1192,6 +1192,18 @@ async def _restore_artifact(db: AsyncSession, user_id: str,
                 version=int(version.get("version") or 1),
                 content=str(version.get("content") or ""),
                 created_at=_now()))
+        # Round Y-B: restore saved mini-app data snapshotted at
+        # delete; older journal entries simply have no kv key.
+        for row in payload.get("kv") or []:
+            if not isinstance(row, dict) or not row.get("key"):
+                continue
+            db.add(ArtifactKVEntry(
+                id=str(row.get("id") or uuid.uuid4().hex[:12])[:12],
+                artifact_id=artifact_id, user_id=user_id,
+                key=str(row["key"])[:128],
+                value_json=str(row.get("value_json") or "null"),
+                value_bytes=int(row.get("value_bytes") or 0),
+                created_at=_now(), updated_at=_now()))
         await db.flush()
         return f"Document '{artifact.title}' is back, with its history."
     # Update undo: previous title + previous content as a NEW

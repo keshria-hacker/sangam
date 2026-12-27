@@ -1,5 +1,234 @@
 # Sangam changelog
 
+- Round Y lane H (2026-12-27, local only, no push): CI
+  browser-release failed late at the workspace-memory
+  restart journey (New Chat, reload, old conversation
+  back). Root cause pre-existing, not Round Y: boot's
+  newest-draft rule reopened the chat just left for its
+  held draft, and the empty check only passed when that
+  reopen rendered slowly. Explicit New Chat now stamps
+  the new-chat home as newest (opening a saved chat
+  clears it; a later saved draft still wins; the held
+  draft is kept), and the smoke empty check settles
+  before asserting. Reproduced and verified in real
+  Chromium under CPU throttling; first-load pin
+  452,972/455,000 B gz.
+- Round Y seam (2026-12-27, local only, no push): lanes
+  A-G merged, independent judge findings fixed, entry
+  #123 credited (A137), capability audit truth recorded
+  in CURRENT_STATE. First-load pin 452,972/455,000 B gz.
+- Round Y lane F capability audit (2026-12-27, local lane
+  branch `ry-f` only; no file/package/link/push/merge):
+  judge-style audit of file editing, tool calling, MCP and
+  model calling through the real API with the mock model.
+  Worked already: chat/code create+edit+read in the
+  workspace, visible tool loop, ask/accept-edits/auto/
+  bypass approvals, delete floor asks even in bypass,
+  traversal refused, undo journal, MCP born-off + exact-
+  confirm enable, chat MCP call, Auto routing in chat.
+  Defects fixed: Agent mode could not write/edit files
+  (tools never offered) — now offered, ask-tier + undo,
+  shell/git stay code-only; enabled MCP/OpenAPI tools were
+  chat-only — now offered in Agent and Code (not plan
+  mode), per-call approval for non-read-only dynamic
+  tools unchanged; picker Auto/combo/alias failed in
+  Agent ("Unknown model") and Code (generic error) — both
+  resolve to a concrete model like chat, plain 400 when
+  unresolvable; ollama::<name> ids died bare in litellm —
+  normalised to ollama/<name>, and an unreachable Ollama
+  now says so instead of "does not support tool calling";
+  MCP enable failure detail was scrubbed generic — plain
+  authored sentence (missing launcher named as the fix).
+  Limits unchanged, honestly: files live in Sangam's
+  workspace folder only (no whole-computer folder pick;
+  traversal stays refused), computer control not built
+  (flagged), live provider/Ollama legs unexercised (no
+  key/engine here), tool selection still narrows to the
+  5 most relevant per turn. Tests: new
+  test_ry_f_capability_audit 5 passed; with test_mcp,
+  bb-flows, auto-routing, permission-matrix, p47-surface
+  51 passed isolated; agent-engine + ry-f 15 passed.
+  No frontend change; first-load pin unchanged. Not
+  perfect; Windows/owner retest owed.
+
+- Round Y lane G judge fixes (2026-12-27, local lane
+  branch `ry-g` only; no file/package/link/push/merge):
+  independent judge findings A2/A3/D1/D2, reproduced first
+  in real Chromium at 390px against a real isolated
+  backend (4 fails), then 14/14 checks pass. A2: a chat
+  rename whose save failed (PATCH 500) kept showing the
+  unsaved name until reload — the old name now returns
+  at once (a newer rename is never clobbered), plain
+  toast kept, later successful rename still saves. A3:
+  publish picker expiry select + description input were
+  40px beside 44px picker controls — now 44px. D1:
+  routing combo/alias delete removed the item instantly
+  — it now asks first naming the item, Cancel keeps it,
+  confirm deletes, and a change while deciding deletes
+  nothing with plain words. D2: Settings Keys /
+  Connected services showed raw OAUTH_* server setting
+  names — plain words now, raw names one click deeper
+  under Developer detail. New tests 5 failed at base
+  72048465d, 5 passed after. First load 453,101 ->
+  452,725 B gz (budget 455,000; sidebar comment trim
+  offset the eager rename fix). Residuals: exact
+  first-load pins in older lane tests were already stale
+  at base (453,003 vs 453,101) and need the seam re-pin;
+  live provider connect, Windows and owner phone/laptop
+  retest owed; not perfect.
+- Round Y lane A chat/code/model/voice (2026-12-27, local
+  lane branch `ry-a` only; no file/package/link/push/
+  merge): rename/rewrite-apply Back residual closed.
+  Reproduced in Chromium (390 + 1280, mock APIs): Back
+  mid notebook rename-apply asked to discard a change
+  already sent, Discard closed the note, then the apply
+  landed and reopened it; chat rename Back closed the
+  drawer and blur silently saved the typed name; chat
+  rewrite Back mid-apply closed the dialog and the
+  failure was silent. Fixed: one busy guard for every
+  notebook-note write (save/rename/rewrite + previews,
+  buttons disable, Back/Close refuse plainly, finished
+  apply never reopens a closed note); chat rename Back
+  is Cancel (dirty asks, keep re-arms/refocuses, the
+  question's blur never saves); all six chat panels
+  (side/multi/edit/overview/rewrite/background-command)
+  refuse Back/Close while a write runs and ask before
+  discarding typed words. Also: code save snapshots what
+  was sent (typing during save stays dirty, Run runs the
+  saved file) and notebook rename save keeps newer
+  words unsaved instead of overwriting them. Judge pass
+  clean: dirty keep/discard, clean Back, lock result
+  visible, mic-no-engine and model no-results plain
+  with draft kept, 44px guard buttons, no overflow.
+  First-load pin unchanged 453,003/455,000 B gz
+  (sidebar comment trim). Not perfect; live provider/
+  mic, Windows and owner phone retest owed.
+- Round Y lane B publish picker + delete-Undo truth
+  (2026-12-27, local lane branch `ry-b` only; no
+  merge/push/ZIP/file): Sharing publish picker reached only
+  the first 100 artifacts/notes — item 101+ was a dead end.
+  New owner-scoped GET /distribution/publish-sources
+  (title search, LIKE wildcards literal, offset/limit,
+  exact totals; route pin 1367 -> 1368, ARCHITECTURE row)
+  + overview publish_totals; picker shows honest
+  "Showing X of Y", search replaces, Load more appends
+  (44px controls), no-match plain state, failed load keeps
+  the list. Publish now asks first naming the item and
+  expiry (approval, never Always; cancel publishes
+  nothing). Fresh research/documents/design/media audit:
+  deleting a document/design artifact journaled versions
+  but not its saved mini-app data, so Undo silently
+  dropped it — KV rows now snapshot and restore; document
+  and media/studio deletes now say plainly when too large
+  to keep an undo copy instead of promising Undo then
+  staying silent. Proof: new tests 4 failed at base
+  bc7eba124, then 11 passed with overview+docs-drift and
+  31 passed with distribution/H4-design-media/first-load
+  budget isolated; real Chromium desktop 1280 + phone
+  390 with 105 seeded artifacts: Showing 100 of 105,
+  search found oldest (1 of 1), confirm shown, cancel
+  published nothing, Load more 105 of 105, 44px, no page
+  errors. First-load unchanged (lazy modules only,
+  budget test passed). Residuals: live provider/media/
+  mic, Windows/phone/owner retest owed; not perfect.
+- Round Y lane C automation/calendar/life/email (2026-12-27,
+  local lane branch `ry-c` only; no merge/push/ZIP/file):
+  always-visible forms keep their words. Reproduced in real
+  Chromium (390px + desktop 1280, isolated backend,
+  Asia/Kolkata) on `bc7eba124`: Back+Forward and section
+  switch kept typed words (tab DOM survives), but reload
+  re-rendered empty — life add title/note, calendar search,
+  life search and calculator all blank. Now those words are
+  kept in a per-account device draft (same scoping as chat
+  drafts, lazy helper in `inline_editor_back.js`, auth
+  lazy-inits it like document drafts) and restored when the
+  form next renders: life add, life search+sort, calculator,
+  converter, habit add, calendar search (restored words
+  re-run so results match) and subscribe, email filters and
+  draft search. A successful submit, emptying the box, or
+  Clear search forgets the words — submitted words never
+  resurrect; words typed while a life-add/habit save is in
+  flight are kept with plain words instead of being reset
+  away. Passwords/files are never stored (typed Wi-Fi
+  password verified absent from storage), the server-driven
+  email folder picker is never restored, and everyday-tools
+  text stays unwired (that page promises text is not
+  stored). Automations have no always-visible form; the
+  opened editor still dirty-asks on Back and a new
+  automation is born switched off (both re-verified);
+  compose editor Back dirty-ask re-verified; email search
+  without an account stays disabled with plain words.
+  Calendar/Email/Automations at 390px: no overflow, no
+  sub-44px visible targets. First load 453,003 -> 453,101 B
+  gz (budget 455,000 unchanged; exact-pin tests re-pin at
+  the seam). Safety floors unchanged: born off, email never
+  auto-sends, approval never Always, restore quarantine,
+  timezone-true. Unchecked: live mailbox/provider, real
+  phone, Windows GUI, owner retest; gate not passed, not
+  perfect; self-review only, no independent judge lane.
+- Round Y lane D settings/backup/import/share + given #123
+  docs (2026-12-27, local lane branch `ry-d` only; no
+  file/package/link/push/merge): fresh Chromium journeys
+  (desktop 1280 + phone 390, isolated DB) reproduced and
+  fixed three defects. (1) Fresh account Export package said
+  "Choose at least one…" with no chooser on screen — now
+  names the real state (nothing to export yet). (2) Importing
+  the same package twice silently duplicated every item —
+  now asks first in plain words, cancel changes nothing.
+  (3) A fresh account's own my-data file re-imported as "no
+  settings to restore" — now says the file is valid but
+  empty, and names Import conversations when it holds chats.
+  Clean: backup + restore-verified + focus, restore-by-hand
+  guide with quarantine words (one-click restore still not
+  built, not faked), publish/revoke public link, settings
+  roundtrip, 390px no overflow. Given entry #123
+  (100x-engineer-skill, MIT; pstack/Lauren Tan upstream)
+  appended with no renumbering, credit A137, recount stays
+  dated 2026-12-23; counts 122->123 in current-truth docs
+  (AGENTS/NEXT_AGENT/CURRENT_STATE left for seam). Proof:
+  lane + swarm-h + p51b105-d tests green isolated,
+  docs-drift green; browser after-checks pass. Not perfect;
+  owner retest owed.
+- Round Y lane E phone/accessibility/speed/plain errors
+  (2026-12-27, local lane branch `ry-e` only; no
+  file/push/merge): deep Chromium journeys (390/320px
+  coarse touch + desktop 1280, isolated backend)
+  reproduced and fixed two defects. (1) The four
+  Automatic-model-choice editors (routing rule, combo,
+  alias, evaluation task) had no phone Back layer and
+  dirty Cancel discarded silently: Back hid the dirty
+  form unseen, Cancel removed it with no question. All
+  four now share one guard — Back is Cancel, dirty
+  asks "Discard your unsaved words?" (Keep editing
+  keeps words and re-arms Back, newer-words guard), a
+  save in flight refuses, manual close disarms (Backs
+  leave Settings in the same count as with no form),
+  focus returns to the Add button, chat draft
+  untouched; the combo default strategy is not dirt,
+  so clean Cancel does not ask. (2) Toasts showed raw
+  codes/jargon verbatim (device_revoked, "HTTP 500: …",
+  "422 Unprocessable Entity", abort/network/quota/
+  runtime wording): the central toast filter now turns
+  them into the plain sentence, or keeps a plain
+  sentence and drops a stuck-on code; authored plain
+  sentences pass through unchanged. Audited clean:
+  390/320 overflow and 44px targets across chat,
+  settings and seven destinations (calendar day
+  buttons 36px at 320 are the deliberate whole-cell
+  design), colour-vision palettes in all modes
+  (status 5.87-15.63:1 vs surface), reduced motion
+  (0 animated), focus ring. Speed measured before/
+  after; machine-load variance dominates, no
+  improvement claimed; first load byte-identical at
+  453,003/455,000 B gz (toast hardening offset by
+  removing the no-op initToasts and stale comments;
+  routing editors are lazy). Proof: browser 19/19 +
+  judge 3/3 checks, isolated tests 32 passed in the
+  lane subset. Residuals: evaluation save-in-flight
+  refusal not browser-proven, live provider/mailbox/
+  media/mic, Windows and owner phone retest owed;
+  not perfect.
+
 - Round X merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially `--no-ff`
   (CHANGELOG keep-both), owner's reference-skill method

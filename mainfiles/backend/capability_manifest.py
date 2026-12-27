@@ -315,13 +315,12 @@ def manifest() -> dict[str, Any]:
 #: filtering narrows per prompt; that is relevance, recorded in
 #: capability_orchestration, not a mode loss).
 MODE_EXCLUSIONS: dict[str, dict[str, str]] = {
-    # Agent mode (CHAT_AGENT_TOOLS): no direct file writes/shell/git,
+    # Agent mode (CHAT_AGENT_TOOLS): no shell/git (code-only),
     # no image generation, no charts/calculator/programmatic runner.
+    # RY-F: write_file/edit_file ARE offered (ask-tier + undo).
     # P47: open/settings/model tools ARE offered — the assistant can
     # open and operate surfaces in agent mode too.
     "agent": {
-        "write_file": "agent mode does not write files directly",
-        "edit_file": "agent mode does not edit files directly",
         "run_bash": "agent mode does not run shell commands",
         "git_status": "agent mode has no git tools",
         "git_diff": "agent mode has no git tools",

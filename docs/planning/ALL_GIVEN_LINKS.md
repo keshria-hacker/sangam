@@ -1,4 +1,4 @@
-# Sangam — all given links/projects (122)
+# Sangam — all given links/projects (123)
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); re-verified batches
 19–22 (agent F), swarm H, swarm I, batch 24 (agent F) and
@@ -64,10 +64,16 @@ dated REQ-A status + evidence pointer verbatim from REQ-A
 explicitly. No URL was added or changed, and no upstream
 site was re-fetched — statuses are the dated repo record,
 not a fresh live verification.
+Entry #123 was given 2026-12-27, after the 2026-12-23 recount of
+the first 122 (freeze `84258f4a`); recount figures stay dated to
+that freeze and do not cover #123. The batch record above is
+dated history from when the count stood at 122.
+
 This is the complete in-repo record of every link/project the owner
-gave for Sangam, so no given reference is forgotten. **122 given =
+gave for Sangam, so no given reference is forgotten. **123 given =
 116 numbered links (#1–#116, source file below) + 6 UI-reference
-Instagram posts given 2026-12-19 (#117–#122).** Duplicates are
+Instagram posts given 2026-12-19 (#117–#122) + 1 given
+2026-12-27 (#123).** Duplicates are
 counted once (see Duplicates). No URL here is invented: #1–#116 are
 copied verbatim from the owner source list
 `~/workspace/your_files/sangam-all-project-links.txt` (116 links,
@@ -84,7 +90,7 @@ honestly, not reconstructed.
   what genuinely improves Sangam (mechanism/design, or code only
   after understanding it and only where the licence allows).
 - **Credit** what was taken in `docs/planning/ADAPTED_CODE_REGISTER.md`
-  (rows A1–A136, 134 rows — A9/A10 never assigned) and
+  (rows A1–A137, 135 rows — A9/A10 never assigned) and
   `THIRD_PARTY_NOTICES.md` §5 /
   `THIRD_PARTY_CREDITS.md`; **no other project name or branding
   appears inside Sangam** (UI, copy, or code identifiers).
@@ -102,7 +108,7 @@ honestly, not reconstructed.
   DeepSeek/Copilot/Codex) and `REQ-C-AGENTS-AUDIT.md`, with
   `REQ-D`…`REQ-L` for the later single references (#106–#116).
   Note REQ-A was written when the list stood at 105 links; this
-  file is the current 122 count.
+  file is the current 123 count.
 - Per-item "used/credited" detail is in the last column of every
   row (swarm K): #1–#105 carry the REQ-A (2026-12-17) status
   (have/partial/missing/flagged/not-required, plus UNVERIFIED
@@ -117,7 +123,7 @@ honestly, not reconstructed.
   quoting it as current. `REFERENCE_ASSESSMENT.md` /
   `REFERENCE_INVENTORY.json` (95 entries, largely
   2026-12-05/09) are stale for later additions — do not quote
-  them as the 122 picture (see their banners).
+  them as the 123 picture (see their banners).
 
 ## #1–#116 — the numbered source list
 
@@ -311,6 +317,12 @@ re-sends a post link, add it here verbatim.
 | 121 | @craftwork.design — UI libraries Part 2 | name-only (no URL in repo records) | FIX46-J; credit A135 + notices §5 FIX46-J. Adapted: transparent tool-approval strip, tabular numbers, wrapping suggestion chips, focus rings, accent caret/selection. Craftwork itself paid assets — design study only, never copy. |
 | 122 | @craftwork.design — Agentic Dev tools Part 13 | name-only (no URL in repo records) | FIX46-K; credit A136 + notices §5 FIX46-K. Adapted: plain agent-edit review summary + diff tints, plain approval consequence copy, Theme Studio selected ring. |
 
+## #123 — given 2026-12-27
+
+| # | Name | Link | Note / used & credited |
+|---:|---|---|---|
+| 123 | 100x-engineer-skill | https://github.com/DeadInternetStudios/100x-engineer-skill | Owner order 2026-12-27: Muse itself must use this and every given skill as its own builder toolkit, not only put them inside Sangam. Verified read-only (public, MIT, Copyright (c) 2026 Dead Internet Studios, commit `34b7ad35d6720ff07f96c878fab83cf2f52150c2`; its NOTICE credits pstack, MIT, Lauren Tan). Mechanism adapted in Muse's own words into Muse's builder skill `verified_engineering_receipts` (testable brief + invariants, reproduce-first, checks that can fail, independent judge lane, evidence ledger/receipt with unchecked list); credit A137 + notices §5. No code, installer or scripts taken or run; no name or branding inside Sangam. Post-recount: not covered by the 2026-12-23 recount figures. |
+
 ## Duplicates — counted once
 
 - **PersonalJarvis = Dodaios** (#52 = #59): same project, renamed;
@@ -344,7 +356,9 @@ re-sends a post link, add it here verbatim.
   #97–#99 Instagram lists + icon design 2026-12-14; #100–#105
   @python4dev post + 5 repos 2026-12-15 (#101 duplicate);
   #106–#116 single references 2026-12-17. Total numbered: **116**.
-- #117–#122 UI-reference posts 2026-12-19. **Grand total given: 122.**
+- #117–#122 UI-reference posts 2026-12-19; #123 given
+  2026-12-27 (post-recount). **Grand total given: 123**
+  (117 URL rows, 116 unique URLs, 6 name-only).
 - The list is not closed: when the owner gives more, append the
   next number here verbatim, verify live, credit in the register,
   and update the count in this file, `HANDOVER.md` and `RESUME.md`

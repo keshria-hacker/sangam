@@ -1339,6 +1339,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         const deleted = await (await apiDelete(`/artifacts/${a.id}`)).json().catch(() => ({}));
         discardDocumentDraft(workspace, a.id);
         showToast({ type: 'success', title: 'Deleted',
+          ...(deleted.undo_journal_id ? {} : { message: 'It was too large to keep an undo copy.' }),
           ...(deleted.undo_journal_id ? { action: { label: 'Undo', run: async () => {
             try {
               const result = await (await apiFetch(

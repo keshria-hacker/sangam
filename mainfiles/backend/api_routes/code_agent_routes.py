@@ -170,6 +170,45 @@ def _validate_ponytail_request(payload: CodeAgentIn) -> str:
     return mode
 
 
+async def _resolve_run_model(model_id, db, user_id, task):
+    """RY-F: Auto/combo/alias picks resolve in Agent/Code runs too.
+
+    Chat resolved virtual models; these runs passed "auto" straight
+    to the loop, so Agent answered "Unknown model" and Code failed
+    with a generic error — the picker offered a choice the run
+    surfaces could not call. Returns the concrete model id; a
+    virtual model that cannot resolve is a plain 400, never a
+    stream that dies mid-run.
+    """
+    from fastapi import HTTPException
+
+    from ..auto_routing import (
+        VirtualModelError,
+        is_virtual_model,
+        resolve_virtual_model,
+    )
+
+    if not is_virtual_model(model_id):
+        return model_id
+    try:
+        resolved = await resolve_virtual_model(
+            model_id, db, user_id=user_id,
+            messages=[{"role": "user", "content": task}],
+            allow_tools=True)
+    except VirtualModelError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not resolved:
+        # A bare unknown name is not virtual after all; the
+        # existing unknown-model refusal decides, unchanged.
+        return model_id
+    if not resolved.get("model"):
+        raise HTTPException(status_code=400, detail=(
+            "No model is connected for that Auto choice yet. "
+            "Add a provider key or start a local model, then "
+            "try again."))
+    return str(resolved["model"])
+
+
 @router.post("/code-agent/run")
 async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db),  # noqa: PLR0912, PLR0915 — one linear SSE loop + run recording; splitting would scatter the disconnect path
                          user=Depends(get_current_user)):
@@ -184,6 +223,7 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
         raise HTTPException(status_code=400, detail=(
             "No model available. Add a provider key or start a "
             "local model, then try again."))
+    model_id = await _resolve_run_model(model_id, db, user.id, task)
 
     max_iter = max(1, min(int(payload.max_iterations or 12), 25))
     requested_approvals = set(payload.require_approval or [])
@@ -745,6 +785,7 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
         raise HTTPException(status_code=400, detail=(
             "No model available. Add a provider key or start a "
             "local model, then try again."))
+    model_id = await _resolve_run_model(model_id, db, user.id, message)
 
     max_steps = max(1, min(int(payload.max_steps or 8), 15))
     # Only allow known-safe chat tools
@@ -767,11 +808,19 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
             # The catalog heuristic gives Ollama tools=False; the installed
             # model's advertised capabilities are the source of truth.
             try:
-                local_capabilities = ollama_chat_capabilities(
-                    await read_ollama_chat_details(model_id))
-                capabilities = local_capabilities
+                _details = await read_ollama_chat_details(model_id)
             except Exception:
-                pass
+                _details = {}
+            if not _details:
+                # RY-F: no answer from the local engine means it is
+                # not running or the model is not installed — say
+                # that, not the misleading "does not support tool
+                # calling" the empty capability set used to produce.
+                raise HTTPException(status_code=400, detail=(
+                    "Sangam could not reach that local model. Start "
+                    "Ollama and make sure the model is downloaded, "
+                    "or pick another model."))
+            capabilities = ollama_chat_capabilities(_details)
         if not (capabilities.tools or capabilities.chart_tools):
             raise HTTPException(
                 status_code=422,
@@ -844,6 +893,7 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
             async for step in run_agent(message, model_id, db,
                                         user_id=user_id,
                                         tool_names=tool_names,
+                                        include_dynamic_tools=True,
                                         max_iterations=max_steps,
                                         run_id=run_id,
                                         max_tokens=_max_tokens,

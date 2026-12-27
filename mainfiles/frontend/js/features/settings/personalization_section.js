@@ -449,7 +449,18 @@ export async function renderPersonalizationSection(container) {
     }
     const count = Object.keys(settings).length;
     if (!count) {
-      out.textContent = 'That file has no settings to restore. Nothing was changed.';
+      // RY-D: a fresh account's own my-data file has empty
+      // settings (defaults are not stored), so importing the
+      // file Sangam just made read as a refusal. Say what the
+      // file really holds and where its chats go.
+      const chatCount = Array.isArray(parsed.chats) ? parsed.chats.length : 0;
+      out.textContent = chatCount
+        ? `That file has no settings to restore, but it holds ${chatCount} `
+          + `chat${chatCount === 1 ? '' : 's'}. Bring those back with `
+          + '“Import conversations” in the chat sidebar. Nothing was changed here.'
+        : 'That file has no settings to restore — it is a Sangam my-data '
+          + 'file, but no settings or chats were saved in it yet. '
+          + 'Nothing was changed.';
       return;
     }
     // Import replaces current settings — ask first, plainly.

@@ -3058,6 +3058,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             combo.get_by_role('button', name='Save').click()
             expect(routes_section.locator('#comboList')).to_contain_text('Mock (smoke test) → Mock (smoke test)')
             routes_section.locator('#comboList').get_by_role('button', name='Delete combo').click()
+            combo_overlay = page.locator('[data-test-id="confirm-overlay"]')
+            expect(combo_overlay).to_contain_text('Routing fixture combo')
+            combo_overlay.get_by_role('button', name='Delete combo', exact=True).click()
+            expect(routes_section.locator('#comboList')).not_to_contain_text('Routing fixture combo')
             print('PASS: Routing preserves a draft through catalog failure and search, then saves real catalog models', flush=True)
             save_state = settings.locator('#spSaveStatus')
             expect(save_state).to_have_text('Settings saved.')
@@ -6370,6 +6374,10 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             page.reload(wait_until='domcontentloaded')
             expect(page.locator('#chatHistory [data-test-id="chat-item"]').filter(
                 has=page.get_by_text('Smoke test hello', exact=True))).to_be_visible(timeout=30000)
+            # RY-H: boot's reopen decision lands after the chat
+            # list; an immediate empty check race-passed while a
+            # held draft was still reopening the left chat.
+            page.wait_for_timeout(2500)
             expect(page.locator('#messages')).to_be_empty()
             print('PASS: workspace memory restores the active conversation and respects an explicit New Chat', flush=True)
             verify_workspace_browser_zoom(page)
