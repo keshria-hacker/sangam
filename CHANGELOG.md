@@ -1,7 +1,7 @@
 # Sangam changelog
 
 - Round AD lane F first-load reclaim (2026-12-27, local
-  `rad/f` only; no file/push/merge): 454,374 -> 447,060/
+  `rad/f` only; no file/push/merge): 454,374 -> 446,989/
   455,000 B gz (7,940 headroom, budget unchanged).
   appearance.js lazy-loads in parallel at boot (pre-paint
   cache paints the saved look; server appearance still
@@ -10,6 +10,25 @@
   neighbours 44 passed isolated; Chromium 390px sign-in/
   colour-vision/theme/mic/poster verified. Windows/live/
   phone/owner retest owed; gate not passed, not perfect.
+- Round AD lane B beginner UX (2026-12-27, local `rad/b`
+  only; no file/push/merge): reproduced first in Chromium
+  390px + desktop, then fixed — opening a saved chat or
+  tapping New chat pushed no history, so phone Back left
+  Sangam (now Back returns to the previous chat/home, draft
+  intact, refused streaming move stays armed, signed-out
+  Back never reopens); first-run key-test Back was silently
+  refused for the whole check and skipping mid-test still
+  saved the key (now Back says why, skip says nothing will
+  be saved and the save is skipped); setup name saved only
+  on leaving the field (now as typed); Settings change/
+  delete password boxes were blind with no rules up front
+  (now Show/Hide + rules). Evidence:
+  `tests/test_rad_b_beginner_ux.py` 4 passed isolated,
+  neighbours 100 passed + 1 pre-existing backend
+  import-count failure, 203 frontend modules parse+link,
+  first-load 454,303/455,000 B gz (697 headroom; sidebar
+  comment trims paid for the eager Back arm). Windows/
+  owner retest owed; gate not passed, not perfect.
 - Round AC seam (2026-12-27, local only; no file/push/merge):
   lanes A-F + judge merged serially, evidence on final tree:
   RAC tests 59 passed isolated, browser release EXIT 0

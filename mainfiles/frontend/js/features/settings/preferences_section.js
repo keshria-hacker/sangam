@@ -82,7 +82,7 @@ export async function renderProfileSection(container, preserved = null) {
     ${field('New password *', '<input type="password" data-pw-new autocomplete="new-password" aria-describedby="sp-pw-note" aria-required="true">')}
     ${field('New password again *', '<input type="password" data-pw-confirm autocomplete="new-password" aria-required="true">')}
     </div>
-    <p class="settings-note" id="sp-pw-note">Type the new password twice so a typing mistake cannot lock you out.</p>
+    <p class="settings-note" id="sp-pw-note">10+ characters, with uppercase, lowercase, and a digit. Type the new password twice so a typing mistake cannot lock you out.</p>
     <div class="sp-form-actions"><button type="button" class="btn-secondary" data-pw-save>Change password</button></div>
     <p class="settings-note">Your default and pinned models live in Settings › Models &amp; providers › All models.</p>
     <h3 class="sp-subhead" id="sp-sign-out" tabindex="-1">Sign out</h3>
@@ -101,6 +101,29 @@ export async function renderProfileSection(container, preserved = null) {
     <p class="settings-note" data-delete-account-status role="status"></p>
     <div class="sp-form-actions"><button type="button" class="btn-danger" data-delete-account disabled>Delete my account permanently</button></div>
 `;
+  // RAD-B: Show/Hide on every password box here too (sign-in got
+  // it in RAC-B; changing/deleting stayed blind typing, twice).
+  container.querySelectorAll('input[type="password"]').forEach((input) => {
+    const wrap = document.createElement('span');
+    wrap.className = 'auth-pw-wrap';
+    input.replaceWith(wrap);
+    wrap.append(input);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'auth-pw-toggle';
+    btn.textContent = 'Show';
+    btn.setAttribute('aria-label', 'Show password');
+    btn.setAttribute('aria-pressed', 'false');
+    btn.addEventListener('click', () => {
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      btn.textContent = show ? 'Hide' : 'Show';
+      btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      btn.setAttribute('aria-pressed', String(show));
+      input.focus({ preventScroll: true });
+    });
+    wrap.append(btn);
+  });
   // Avatar upload/remove re-renders this section; carry unsaved
   // name/avatar/bio edits across so they are not silently lost.
   const preserveProfileEdits = () => ({

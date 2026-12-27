@@ -330,7 +330,16 @@ async function showFirstRunSetup() {
   const body = panel.querySelector('#setupStepBody');
   const label = panel.querySelector('#setupStepLabel');
   const bar = panel.querySelector('#setupProgressBar');
-  panel.querySelector('#setupSkipLink').addEventListener('click', skipSetup);
+  panel.querySelector('#setupSkipLink').addEventListener('click', () => {
+    // RAD-B: skipping mid key-test used to save the key anyway
+    // when the test finished, overriding the newer "later" tap.
+    // Say plainly now; the save below checks the panel is gone.
+    if (stepBusy) {
+      showToast({ type: 'info', title: 'Setup skipped',
+        message: 'The check will finish in the background, but nothing will be saved. You can connect a provider later in Settings.' });
+    }
+    skipSetup();
+  });
 
   // P9-WELCOME: short friendly setup after sign-up — name, language
   // confirm, theme — all optional, applied as you choose, then the
@@ -360,8 +369,12 @@ async function showFirstRunSetup() {
   };
   paintSetupWords();
   // RJ-B: the greeting follows the name as it is typed, not only
-  // after leaving the field.
-  nameInput.addEventListener('input', paintSetupWords);
+  // after leaving the field. RAD-B: save as typed too — a reload
+  // before leaving the field used to throw the name away.
+  nameInput.addEventListener('input', () => {
+    setSetting('displayName', nameInput.value.trim().slice(0, 80));
+    paintSetupWords();
+  });
   nameInput.addEventListener('change', () => {
     setSetting('displayName', nameInput.value.trim().slice(0, 80));
     paintSetupWords();
@@ -419,7 +432,14 @@ async function showFirstRunSetup() {
   // showing again, so Back there still switches tabs.
   let stepBusy = false;
   const stepBack = () => {
-    if (stepBusy) { pushOverlayHistory(stepBack); return; }
+    if (stepBusy) {
+      // RAD-B: a silent refusal read as a dead Back button for
+      // the whole check (measured ~45s unreachable provider).
+      pushOverlayHistory(stepBack);
+      showToast({ type: 'info', title: 'Still checking',
+        message: 'Wait a moment for this check to finish, then Back works. Or tap “I’ll configure later”.' });
+      return;
+    }
     if (!panel.isConnected) return;
     if (panel.offsetParent === null) return 'suspend';
     popOverlayHistory(stepBack);
@@ -539,6 +559,9 @@ async function showFirstRunSetup() {
             status.textContent = `${labelFor(pid)} accepted the key but lists no models for it yet, so there is nothing to chat with. It was not saved — try another provider, or check the account has a model enabled.`;
             return;
           }
+          // RAD-B: skipped while testing — the newer tap wins,
+          // the key is not saved behind the person's back.
+          if (!panel.isConnected) return;
           const save = await apiFetch(`/settings/providers/${encodeURIComponent(pid)}/key`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },

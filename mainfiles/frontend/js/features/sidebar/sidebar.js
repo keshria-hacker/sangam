@@ -202,15 +202,13 @@ function initSidebarLayout() {
     }
   });
   mobileSidebarLayout.addEventListener('change', () => {
-    // P51B117-C: the profile popup lives outside the sidebar; across
-    // the breakpoint it floated over a closed drawer (or hid with
-    // aria-expanded=true). Close it first so focus lands truthfully.
+    // P51B117-C: close the profile popup first (it floats outside
+    // the sidebar across the breakpoint); focus lands truthfully.
     closeProfilePopup();
     const before = document.activeElement;
     const focusInside = elements.sidebar?.contains(before);
     closeMobileSidebar();
-    // RJ-E/RV-E: focus restored to a toggle this layout hides
-    // fell to <body>; land on the toggle this layout shows.
+    // RJ-E/RV-E: land on the toggle this layout shows.
     const active = document.activeElement;
     const lost = !active || active === document.body
       || active.closest?.('[inert]')
@@ -327,8 +325,7 @@ export async function loadChatList() {
     if (elements.searchChats?.value.trim() || archivedView || Object.keys(historyFilters).length) searchHistory();
   } catch {
     if (signal.aborted) return;
-    // P39-CHATFIX: one quiet retry — a cold backend or a just-upgraded
-    // database can refuse the first history read and answer the next.
+    // P39-CHATFIX: one quiet retry (cold backend may refuse first).
     if (!historyRetried) {
       historyRetried = true;
       setTimeout(() => { if (!signal.aborted) void loadChatList(); }, 1500);
@@ -364,10 +361,8 @@ async function renameChat(chatId, newTitle, previousTitle) {
     await loadChatList();
     showToast({ type: 'success', message: 'Chat renamed.' });
   } catch (err) {
-    // RY-G: the row already shows the typed name; a failed save
-    // must put the old name back, not leave the unsaved one
-    // looking saved until reload. Only revert if the row still
-    // shows this attempt's name (a newer rename wins).
+    // RY-G: a failed save puts the old name back (only if the row
+    // still shows this attempt's name; a newer rename wins).
     const span = elements.chatHistory?.querySelector(
       `[data-chat-id="${CSS.escape(chatId)}"] .chat-item-title`);
     if (span && span.textContent === t && previousTitle) {
@@ -390,9 +385,8 @@ async function archiveChat(chatId, archived, keyboard = false) {
       body: JSON.stringify({ archived }),
     });
     historySearchRequest?.abort();
-    // P51B124-C: keyboard Archive/Restore removed the row under the
-    // menu and dropped focus to <body> (Pin was fixed in P51B100-C,
-    // this was not). Remember the row's place to land beside it.
+    // P51B124-C: remember the row's place; Archive/Restore focus
+    // must land beside it, not on <body>.
     const rowIndex = [...elements.chatHistory.querySelectorAll('.chat-item')]
       .findIndex((row) => row.dataset.chatId === chatId);
     if (archived) setChats(getChats().filter((chat) => chat.id !== chatId));
@@ -546,9 +540,7 @@ function showContextMenu(chatId, x, y, trigger) {
       }
       else if (action === 'pin') {
         togglePin(chatId);
-        // P51B100-C: the re-render removed the focused menu row and
-        // dropped focus to <body>; land back on the chat's menu
-        // button, as the group dialog already does.
+        // P51B100-C: land focus back on the chat's menu button.
         elements.chatHistory.querySelector(
           `[data-chat-id="${CSS.escape(chatId)}"] .chat-item-menu-btn`)?.focus();
       }
@@ -593,9 +585,7 @@ function startInlineRename(chatId) {
 
   // P48-UI41: finishing is once-only (blur after Enter/Escape).
   let renameFinished = false;
-  // RY-A: Back is the rename's Cancel (dirty asks; the
-  // question's blur must not save) — never the drawer's,
-  // at any width, ever.
+  // RY-A: Back is the rename's Cancel, never the drawer's.
   let renameAsking = false;
   const renameBack = async () => {
     if (renameFinished) return;
@@ -630,9 +620,8 @@ function startInlineRename(chatId) {
     var restoredSpan = document.createElement('span');
     restoredSpan.className = 'chat-item-title';
     restoredSpan.textContent = save && val ? val : currentTitle;
-    // FIX33-A: removing the focused input dropped focus to <body>
-    // on Enter/Escape; return it to the chat row. A blur finish
-    // (click elsewhere) keeps the focus the user just chose.
+    // FIX33-A: Enter/Escape returns focus to the chat row; a blur
+    // finish keeps the focus the user just chose.
     var hadFocus = document.activeElement === input;
     input.replaceWith(restoredSpan);
     if (hadFocus) item.focus({ preventScroll: true });
@@ -1306,9 +1295,24 @@ function buildChatItem(chat, isPinned) {
   return item;
 }
 
-export async function openChat(chatId) {
+// RAD-B: chat moves pushed no history, so Back left Sangam.
+// One armed Back per move reopens the previous place (refused
+// moves stay armed; signed-out Back never reopens).
+function armChatBack(prevId) {
+  const back = async () => {
+    if (!getSettingsAccount()) return;
+    const ok = prevId ? await openChat(prevId, true)
+      : await callChatModule('startNewChat');
+    if (ok === false) pushOverlayHistory(back);
+    else if (!prevId) resetHistoryView();
+  };
+  pushOverlayHistory(back);
+}
+
+export async function openChat(chatId, fromBack = false) {
   closeProfilePopup();
   if ((getActiveTabId() !== 'main' || getActiveChatId() !== chatId) && focusChatWorkspace(chatId)) return;
+  const prevId = getActiveChatId();
   const chatModule = await getChatModule();
   // FIX34 seam: mode-aware guard before anything aborts/switches.
   // P51B80-A: clicking the ACTIVE chat mid-reply fell through
@@ -1324,7 +1328,10 @@ export async function openChat(chatId) {
   const load = beginChatHistoryLoad();
   switchTab('main');
   document.dispatchEvent(new CustomEvent('sangam:chat-switched'));
-  return chatModule.openConversation(chatId, load);
+  const opened = await chatModule.openConversation(chatId, load);
+  if (!fromBack && opened !== false && prevId !== chatId
+      && getActiveChatId() === chatId) armChatBack(prevId);
+  return opened;
 }
 
 // Helper functions to access chat module exports
@@ -1407,8 +1414,12 @@ export function initSidebar() {
   // saying so here keeps the phone drawer open on the reply.
   var newChatGuarded = async function() {
     closeProfilePopup();
+    const prevId = getActiveChatId();
     const started = await callChatModule('startNewChat');
-    if (started !== false) resetHistoryView();
+    if (started !== false) {
+      resetHistoryView();
+      if (prevId) armChatBack(prevId); // RAD-B: Back returns
+    }
     return started !== false;
   };
   // P51B126-H: New chat inside the phone drawer left the drawer and
