@@ -15,7 +15,7 @@ import { copyTextToClipboard } from '../../shared/utils.js';
 // FIX18-SPEED: the welcome panel lazy-loads (see initializeAuth);
 import { isReturningUser, markKnownUser, storedWelcomeLang } from './welcome_store.js';
 import { restoreWorkspaceSession } from '../tabs/tabs.js';
-import { clearDraftRecoveryForLogout, initDraftRecovery } from '../chat/draft_recovery.js';
+import { clearDraftRecoveryForLogout, hasSavedDraftsForLogout, initDraftRecovery } from '../chat/draft_recovery.js';
 import { initTunePresetAccount } from '../composer/popovers.js';
 
 // Document-draft recovery lazy-loads after sign-in; one shared
@@ -303,7 +303,9 @@ export function initProfilePopup() {
       // (privacy on a shared device) — say so before it happens.
       message: 'You will need to sign in again to use Sangam on this device.'
         + (document.getElementById('messageInput')?.value.trim()
-          ? ' Your unsent message in the box will be cleared.' : ''),
+          ? ' Your unsent message in the box will be cleared.'
+          : hasSavedDraftsForLogout()
+            ? ' Your unsent saved message(s) will be cleared.' : ''),
       confirmLabel: 'Sign out',
       danger: false,
     });

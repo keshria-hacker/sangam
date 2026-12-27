@@ -298,9 +298,20 @@ def fix_verification_record(*, before_validated: int,
     before_validated = max(0, int(before_validated))
     after_validated = max(0, int(after_validated))
     after_unvalidated = max(0, int(after_unvalidated))
-    checked = checked_file.strip() if isinstance(
+    def _norm(path: str) -> str:
+        # RAC judge: ./src/app.py and src\app.py are the same
+        # file as src/app.py (Windows spelling), not a different
+        # one; a same-named file in another folder still is.
+        cleaned = path.strip().replace("\\", "/")
+        while "//" in cleaned:
+            cleaned = cleaned.replace("//", "/")
+        while cleaned.startswith("./"):
+            cleaned = cleaned[2:]
+        return cleaned
+
+    checked = _norm(checked_file) if isinstance(
         checked_file, str) else ""
-    known_files = {f.strip() for f in baseline_files
+    known_files = {_norm(f) for f in baseline_files
                    if isinstance(f, str) and f.strip()} \
         if isinstance(baseline_files, (list, tuple, set)) else set()
     if before_validated > 0 and checked and known_files \

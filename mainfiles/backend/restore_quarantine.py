@@ -82,11 +82,16 @@ _STATEMENTS: tuple[tuple[str, str], ...] = (
      "WHERE choice='allow_always'"),
     # RAC-A: the policy gate reads strip/lower ``auto``/``never``
     # as automatic too, so a restored agent spelled that way
-    # revived automatic approval past quarantine.
+    # revived automatic approval past quarantine. RAC judge:
+    # Python strip() also eats tabs/newlines, SQLite trim()
+    # does not — normalise every whitespace spelling first.
     ("agents_automatic_reset",
      "UPDATE custom_agents SET approval_policy='default' "
-     "WHERE lower(trim(replace(replace(approval_policy, "
-     "'-', ' '), '_', ' '))) IN ('automatic', 'auto', 'never', "
+     "WHERE lower(trim(replace(replace(replace(replace(replace("
+     "replace(replace(replace(approval_policy, '-', ' '), "
+     "'_', ' '), char(9), ' '), char(10), ' '), char(13), ' '), "
+     "'  ', ' '), '  ', ' '), '  ', ' '))) "
+     "IN ('automatic', 'auto', 'never', "
      "'never ask', 'dont ask', 'do not ask', 'don''t ask')"),
     ("mcp_servers_off",
      "UPDATE mcp_servers SET enabled=0 "

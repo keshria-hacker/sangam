@@ -82,9 +82,17 @@ def _clean_schema_node(node: Any, depth: int = 0) -> dict[str, Any]:
     if not isinstance(node, dict) or depth > 6:
         return {}
     out: dict[str, Any] = {}
+
+    def _scalar(v: Any) -> bool:
+        # RAC judge: NaN/inf are not JSON — one such enum/default
+        # broke the whole tool list at strict model APIs.
+        return (isinstance(v, (str, int, bool)) or v is None
+                or (isinstance(v, float) and v == v
+                    and abs(v) != float("inf")))
+
     for key, value in list(node.items())[:50]:
-        if not isinstance(key, str):
-            continue
+        if not isinstance(key, str) or key.startswith("$"):
+            continue  # $ref/$defs: no external schema rides along
         if key == "properties":
             if isinstance(value, dict):
                 out[key] = {
@@ -124,14 +132,11 @@ def _clean_schema_node(node: Any, depth: int = 0) -> dict[str, Any]:
                     out[key] = types
         elif key == "enum":
             if isinstance(value, list):
-                out[key] = [v for v in value[:100]
-                            if isinstance(v, (str, int, float, bool))
-                            or v is None]
-        elif isinstance(value, (str, int, float, bool)) or value is None:
+                out[key] = [v for v in value[:100] if _scalar(v)]
+        elif _scalar(value):
             out[key] = value[:2000] if isinstance(value, str) else value
         elif isinstance(value, list) and all(
-                isinstance(v, (str, int, float, bool)) or v is None
-                for v in value):
+                _scalar(v) for v in value):
             out[key] = value[:100]
     return out
 

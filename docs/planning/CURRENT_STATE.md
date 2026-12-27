@@ -1,5 +1,17 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-27 (Round AC judge on `rac/judge`, local only,
+no file/push/merge; blocked sangam-raa-c untouched): merged
+tree breaks fixed — restore quarantine tab/newline automatic
+spellings, browser click judges selector AND accessible name,
+approval preview names all 8 batch hosts, MCP schema strict
+JSON (no NaN/inf/$ref), Auto overflow/bool/context finite,
+fix-verify same-file spellings, sign-out warns about saved
+drafts too; seam first-load pin made honest 454,374/455,000
+B gz (626 headroom, budget unchanged). Evidence: judge tests
+7 failed-first then passed; RAC A-F + judge + pin/effect
+neighbours 82 passed isolated. Windows/live/phone/owner
+retest owed; gate not passed, not perfect. Previously
 Updated 2026-12-27 (Round AC lane A on `rac/a`, unmerged,
 local only, no file/push/merge: chat/voice dynamic MCP/OpenAPI
 per-call ask, MCP collision + junk-schema cleaning, browser

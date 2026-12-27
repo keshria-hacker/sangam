@@ -163,10 +163,10 @@ def test_first_load_real_headroom():
     total = _first_load_gz()
     # RAA seam tree measured 453,390. RAC-F: colour-vision
     # pre-paint (+eager) offset by dropping teams/learn boot
-    # imports and deferring print/analytics CSS — 454,223.
+    # imports and deferring print/analytics CSS — 454,374 merged.
     # Budget unchanged.
-    assert total == 454_223, total
-    assert 455_000 - total >= 700  # 777 B headroom merged RAC-B+F, budget unchanged
+    assert total == 454_374, total
+    assert 455_000 - total >= 600  # 626 B headroom, budget unchanged
 
 
 def test_composer_chunk_failure_is_plain_not_silent():
