@@ -111,6 +111,35 @@
   isolated; affected g3/p7_9/p7_10/lane_c/p8/fix42/roundn_d
   46 passed + 1 stale fix42 cc pin to current truth, then
   green; first-load pin green (lazy modules only).
+- Round O lane D settings-search Back (2026-12-27, local
+  lane branch `roundo-d` only; no merge/push/ZIP): phone
+  Back from a settings-search result landing went straight
+  to the Chat tab and the next Back left Sangam (the Round
+  N residual), reproduced in real Chromium phone 390px +
+  desktop 1280px on an isolated backend; Back from the
+  results themselves did the same. The search now registers
+  with the shared overlay Back stack: Back from a landing
+  returns to the results with the words restored (desktop
+  refocuses the search box; a phone does not pop its
+  keyboard), Back from the results clears the search and
+  stays in Settings, and only then does Back leave
+  Settings. Clearing by tap/Escape/category/section chip
+  consumes the entry (no dead Back), leaving the Settings
+  tab disarms it, and a dialog over the landing still
+  closes first. Same probe also re-verified: colour-vision
+  modes change the palette and persist across reload,
+  backup run completes restore-verified, bad settings
+  import refuses in plain words, settings export
+  downloads, no 340px overflow. Proof:
+  tests/test_ro_d_settings_search_back.py (node harness
+  over the real focus_trap module + wiring pins) and
+  affected settings/Back suites isolated; first-load
+  unchanged (settings page is lazy; 454,812/455,000 B gz).
+  Residuals: public-links landing opens/focuses only
+  after the slow section settles (~3 s desktop); the
+  browser title can be overwritten by the pinned chat
+  while Settings is active (chat lane). Windows/phone/
+  owner retest remain the real proof.
 - Round N merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially into
   development-one, comment trim, first-load re-pinned
