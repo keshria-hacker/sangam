@@ -295,7 +295,10 @@ def test_inline_formatting_never_injects_html_or_bad_links():
     html = export_document("T", nasty, "doc", "html").data.decode()
     assert "<script>" not in html
     assert "javascript:" not in html
-    assert "<strong>bold &lt;b&gt;x&lt;/b&gt;</strong>" in html
+    # Round S-B: the simple <b> the preview renders is bold in
+    # the export too; script tags and script links stay inert.
+    assert "<strong>x</strong>" in html
+    assert "&lt;script&gt;" in html
 
 
 def test_markdown_speaker_notes_become_real_pptx_notes():

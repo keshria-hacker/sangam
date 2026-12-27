@@ -350,7 +350,7 @@ export async function renderStudioSection(container) {
       <article class="sg-card">
         <div class="sg-card-head"><strong>${escapeHtml(kindLabel(j.kind))}</strong>
           <span class="kn-chip">${escapeHtml(statusLabel(j.status))}</span></div>
-        <div class="sg-card-body"><span class="settings-hint">Code: <code>${escapeHtml(j.id)}</code></span>
+        <div class="sg-card-body">${j.title ? `<p class="settings-hint">${escapeHtml(j.title)}</p>` : ''}<span class="settings-hint">Code: <code>${escapeHtml(j.id)}</code></span>
         ${j.status === 'failed' && j.error
           ? `<p class="settings-hint">Error: ${escapeHtml(String(j.error).slice(0, 600))}</p>` : ''}
         ${j.status === 'cancelled'

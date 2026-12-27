@@ -17,8 +17,19 @@ _IMAGE_TYPES = {
     ".webp": "image/webp", ".avif": "image/avif", ".ico": "image/x-icon", ".svg": "image/svg+xml",
 }
 _STYLES = {".css": "text/css"}
-_SCRIPTS = {".js": "text/javascript"}
-_CSS_ASSET_TYPES = {**_IMAGE_TYPES, ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf"}
+_SCRIPTS = {".js": "text/javascript", ".mjs": "text/javascript"}
+_FONTS = {".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf"}
+# Round S-B: a design's own video/audio, poster, srcset pictures,
+# icon and preloaded font stayed as relative links in the inline
+# preview and in the one-file download, so they broke the moment
+# the file left Sangam. They pack like every other local asset,
+# under the same byte/reference caps.
+_MEDIA_TYPES = {
+    ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime",
+    ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg",
+    ".m4a": "audio/mp4",
+}
+_CSS_ASSET_TYPES = {**_IMAGE_TYPES, **_FONTS}
 _CSS_TOKENS = re.compile(
     r"""/\*.*?(?:\*/|\Z)|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|"""
     r"""(?<![\w-])url\(\s*(?:"(?P<double>[^"\\\r\n]+)"|'(?P<single>[^'\\\r\n]+)'|"""
@@ -47,37 +58,108 @@ class _AssetRewriter(HTMLParser):
     def handle_startendtag(self, tag, attrs):
         self._rewrite(tag, attrs, ending=" />")
 
+    def _srcset_url(self, value: str, types: dict[str, str]) -> str | None:
+        """A srcset with each local candidate packed, or None.
+
+        The data URL's own comma is percent-encoded, which is
+        how a data URL survives srcset candidate splitting."""
+        if "data:" in value:
+            return None
+        changed = False
+        candidates = []
+        for candidate in value.split(","):
+            candidate = candidate.strip()
+            if not candidate:
+                continue
+            url, _, descriptor = candidate.partition(" ")
+            data_url = self._asset_url(url, types, self.entry.parent)
+            if data_url is None:
+                candidates.append(candidate)
+                continue
+            changed = True
+            packed = data_url.replace(",", "%2C", 1)
+            candidates.append(
+                packed + (f" {descriptor.strip()}" if descriptor.strip()
+                          else ""))
+        return ", ".join(candidates) if changed else None
+
     def _rewrite(self, tag, attrs, ending):
         if tag == "base":
             self.base_declared = True
         if self.base_declared or self.references >= _MAX_ASSET_REFERENCES or self.remaining <= 0:
             return
-        if tag not in {"img", "link", "script"}:
-            return
-        values = dict(attrs)
-        script_type = (values.get("type") or "").strip().lower()
-        if tag == "link" and "stylesheet" in (values.get("rel") or "").lower().split():
-            key, types = "href", _STYLES
-        elif tag == "script" and script_type in ("", "text/javascript", "application/javascript"):
-            key, types = "src", _SCRIPTS
-        elif tag == "img" and not values.get("srcset"):
-            key, types = "src", _IMAGE_TYPES
-        else:
-            return
-        if not values.get(key) or sum(name == key for name, _ in attrs) != 1:
+        if tag not in {"img", "link", "script", "source", "video",
+                       "audio"}:
             return
         if any(not _ATTR_NAME.fullmatch(name) for name, _ in attrs):
             return
-        data_url = self._asset_url(values[key], types, self.entry.parent)
-        if data_url is None:
+        values = dict(attrs)
+        # (attribute, allowed types, is_srcset) to pack, and
+        # whether this tag may become an inline <style>/<script>.
+        jobs: list[tuple[str, dict[str, str], bool]] = []
+        inline_possible = False
+        if tag == "link":
+            rel = (values.get("rel") or "").lower().split()
+            if "stylesheet" in rel:
+                jobs = [("href", _STYLES, False)]
+                inline_possible = True
+            elif {"icon", "apple-touch-icon", "mask-icon"} & set(rel):
+                jobs = [("href", _IMAGE_TYPES, False)]
+            elif "modulepreload" in rel:
+                jobs = [("href", _SCRIPTS, False)]
+            elif "preload" in rel:
+                as_kind = (values.get("as") or "").strip().lower()
+                types = {"style": _STYLES, "script": _SCRIPTS,
+                         "font": _FONTS, "image": _IMAGE_TYPES,
+                         "video": _MEDIA_TYPES,
+                         "audio": _MEDIA_TYPES}.get(as_kind)
+                if types:
+                    jobs = [("href", types, False)]
+        elif tag == "script":
+            script_type = (values.get("type") or "").strip().lower()
+            if script_type in ("", "text/javascript",
+                               "application/javascript"):
+                jobs = [("src", _SCRIPTS, False)]
+                inline_possible = True
+            elif script_type == "module" and self.inline:
+                # A module kept relative resolves through the
+                # design route in the served preview, imports and
+                # all; only the packed one-file form (inline
+                # preview / download) needs it as a data URL.
+                jobs = [("src", _SCRIPTS, False)]
+        elif tag == "img":
+            jobs = [("src", _IMAGE_TYPES, False),
+                    ("srcset", _IMAGE_TYPES, True)]
+        elif tag == "source":
+            jobs = [("src", {**_IMAGE_TYPES, **_MEDIA_TYPES}, False),
+                    ("srcset", _IMAGE_TYPES, True)]
+        elif tag == "video":
+            jobs = [("src", _MEDIA_TYPES, False),
+                    ("poster", _IMAGE_TYPES, False)]
+        elif tag == "audio":
+            jobs = [("src", _MEDIA_TYPES, False)]
+        changed: dict[str, str] = {}
+        for key, types, is_srcset in jobs:
+            if not values.get(key) \
+                    or sum(name == key for name, _ in attrs) != 1:
+                continue
+            packed = self._srcset_url(values[key], types) if is_srcset \
+                else self._asset_url(values[key], types,
+                                     self.entry.parent)
+            if packed is not None:
+                changed[key] = packed
+        if not changed:
             return
-        inline_tag = self.inline and (tag == "link" or ending == ">")
-        replacement = self._inline_tag(tag, values, data_url) if inline_tag else None
+        replacement = None
+        if self.inline and inline_possible and len(changed) == 1 \
+                and (tag == "link" or ending == ">"):
+            key = next(iter(changed))
+            replacement = self._inline_tag(tag, values, changed[key])
         if replacement is None:
             encoded_attrs = []
             for name, value in attrs:
-                if name == key:
-                    value = data_url
+                if name in changed:
+                    value = changed[name]
                 encoded_attrs.append(f' {name}' if value is None else f' {name}="{escape(value, quote=True)}"')
             replacement = f"<{tag}{''.join(encoded_attrs)}{ending}"
         line, column = self.getpos()
@@ -147,6 +229,21 @@ class _AssetRewriter(HTMLParser):
             embedded = self._asset_url(value, _CSS_ASSET_TYPES, directory) if value else None
             return f'url("{embedded}")' if embedded else match[0]
 
+        # Round S-B: @import "theme.css" (the string form) stayed
+        # a relative link; only @import url(…) packed. The byte
+        # budget shrinks on every embed, so an import cycle ends.
+        def rewrite_import(match: re.Match) -> str:
+            embedded = self._asset_url(match.group(2), _STYLES,
+                                       directory)
+            if not embedded:
+                return match.group(0)
+            media = match.group(3).strip()
+            return f'@import url("{embedded}")' \
+                + (f" {media};" if media else ";")
+
+        source = re.sub(
+            r"""(?m)^[ \t]*@import[ \t]+(["'])([^"'\r\n]+)\1([^;\r\n]*);""",
+            rewrite_import, source)
         return _CSS_TOKENS.sub(rewrite, source).encode("utf-8")
 
 
