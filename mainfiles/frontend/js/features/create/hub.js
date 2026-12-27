@@ -27,6 +27,7 @@ import { discardDocumentDraft, getDocumentDraft, rememberDocumentDraft, saveDocu
 import { exportNoteText, wireChangeReview, wireRevisionDiff } from './revision_diff.js';
 import { mountSlideEditor } from './slide_editor.js';
 import { registerSectionActivator } from '../tabs/tabs.js';
+import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
 import { mountSpreadsheet } from './spreadsheet.js';
 import { evaluateWorkbook, formatValue, parseWorkbook, serializeWorkbook, sheetTemplate } from './spreadsheet_core.js';
 
@@ -206,6 +207,7 @@ const TEMPLATES = [
 let docClickWired = false;
 
 function closeAllMenus() {
+  popOverlayHistory(closeMenusForBack);
   document.querySelectorAll('.create-new-menu').forEach((menu) => {
     menu.classList.add('hidden');
     // P22-UI15: every opener, not only History — clicking elsewhere
@@ -213,6 +215,18 @@ function closeAllMenus() {
     menu.parentElement?.querySelector('[aria-expanded]')
       ?.setAttribute('aria-expanded', 'false');
   });
+}
+
+// RQ-A: New blank / History / Export were never Back-registered, so
+// phone Back left Create (or the editor) instead of closing the menu.
+// One stable closer for whichever menu is open, like RP-E's popovers:
+// Back closes only the menu and returns focus to its button; every
+// other close path unregisters through closeAllMenus / close().
+function closeMenusForBack() {
+  const open = document.querySelector('.create-new-menu:not(.hidden)');
+  const btn = open?.parentElement?.querySelector('[aria-expanded]');
+  closeAllMenus();
+  btn?.focus({ preventScroll: true });
 }
 
 // P22-UI15: one menu keyboard pattern for Create (the History menu
@@ -237,12 +251,14 @@ function wireMenuKeyboard(btn, menu, itemSelector) {
     .filter((el) => !el.disabled);
   const isOpen = () => !menu.classList.contains('hidden');
   const close = () => {
+    popOverlayHistory(closeMenusForBack);
     menu.classList.add('hidden');
     btn.setAttribute('aria-expanded', 'false');
   };
   const open = (edge) => {
     closeAllMenus();
     menu.classList.remove('hidden');
+    pushOverlayHistory(closeMenusForBack);
     btn.setAttribute('aria-expanded', 'true');
     clampMenuToScreen(menu);
     items().at(edge === 'ArrowUp' ? -1 : 0)?.focus();
@@ -472,6 +488,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       if (wasHidden) {
         menu.classList.remove('hidden');
         btn.setAttribute('aria-expanded', 'true');
+        pushOverlayHistory(closeMenusForBack);
         clampMenuToScreen(menu);
       }
     });
@@ -479,8 +496,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     menu.querySelectorAll('[data-newtype]').forEach((b) => {
       b.addEventListener('click', async (e) => {
         e.stopPropagation();
-        menu.classList.add('hidden');
-        btn.setAttribute('aria-expanded', 'false');
+        closeAllMenus();
         await createArtifact(b.dataset.newtype, '', '');
       });
     });
@@ -670,6 +686,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
   }
 
   function renderEditor() {
+    closeAllMenus(); // RQ-A: a re-render must not strand a Back entry
     historyRequest += 1;
     syncDirty();
     const wrap = root.querySelector('#createEditorWrap');
@@ -812,13 +829,12 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         { ...a, language: wrap.querySelector('#ceLang')?.value || a.language })})`;
       const wasHidden = exportMenu.classList.contains('hidden');
       closeAllMenus();
-      if (wasHidden) { exportMenu.classList.remove('hidden'); exportBtn.setAttribute('aria-expanded', 'true'); clampMenuToScreen(exportMenu); }
+      if (wasHidden) { exportMenu.classList.remove('hidden'); exportBtn.setAttribute('aria-expanded', 'true'); pushOverlayHistory(closeMenusForBack); clampMenuToScreen(exportMenu); }
     });
     wireMenuKeyboard(exportBtn, exportMenu, '[data-export], [data-export-source]');
     exportMenu?.querySelector('[data-export-source]')?.addEventListener('click', async (e) => {
       e.stopPropagation();
-      exportMenu.classList.add('hidden');
-      exportBtn.setAttribute('aria-expanded', 'false');
+      closeAllMenus();
       const ext = sourceExtension(
         { ...a, language: wrap.querySelector('#ceLang')?.value || a.language });
       const rawTitle = (wrap.querySelector('#ceTitle').value || a.title || 'source').trim();
@@ -840,8 +856,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         e.stopPropagation();
         if (exportingArtifact) return;
         exportingArtifact = true;
-        exportMenu.classList.add('hidden');
-        exportBtn.setAttribute('aria-expanded', 'false');
+        closeAllMenus();
         const formatButtons = [...exportMenu.querySelectorAll('[data-export]')];
         formatButtons.forEach((item) => { item.disabled = true; });
         exportBtn.disabled = true;
@@ -1448,6 +1463,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     const isOpen = () => !menu.classList.contains('hidden');
     const choices = () => [...menu.querySelectorAll('[data-ver]')];
     const close = () => {
+      popOverlayHistory(closeMenusForBack);
       menu.classList.add('hidden');
       btn.setAttribute('aria-expanded', 'false');
     };
@@ -1458,6 +1474,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       menu.innerHTML = '<span class="settings-hint" role="status" style="padding:var(--space-4)">Loading versions…</span>';
       menu.classList.remove('hidden');
       btn.setAttribute('aria-expanded', 'true');
+      pushOverlayHistory(closeMenusForBack);
       clampMenuToScreen(menu);
       try {
         const data = await (await apiFetch(`/artifacts/${documentState.id}/versions`)).json();

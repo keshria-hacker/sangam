@@ -85,6 +85,9 @@ function renderList(panel, notes) {
       life: ['work', 'calendar', 'Open calendar'],
       backup: ['settings', 'backups', 'Open backups'],
       agent_run: ['work', 'activity', 'Open activity'],
+      // RQ-A: a routed typed decision waits with the run's approval
+      // in Activity (the gate panel shows the decision there).
+      decision: ['work', 'activity', 'Open activity'],
     }[note.source_type];
     const openChatId = note.source_type === 'chat' && note.source_id
       ? note.source_id : null;
@@ -118,6 +121,16 @@ function renderList(panel, notes) {
         }
       });
       item.append(open);
+    } else if (note.source_type === 'ingress') {
+      // RQ-A: sent in from outside Sangam — there is no screen to
+      // open for it, so say so plainly instead of a dead button.
+      const hint = document.createElement('p');
+      hint.className = 'settings-hint';
+      const from = String(note.source_id || '').trim();
+      hint.textContent = from && from !== 'api'
+        ? `Sent in from outside Sangam (${from}) — nothing to open here.`
+        : 'Sent in from outside Sangam — nothing to open here.';
+      item.append(hint);
     }
     if (!note.read) {
       const mark = document.createElement('button');

@@ -1,5 +1,36 @@
 # Sangam changelog
 
+- Round Q lane A create-hub Back + notification Open + phone/a11y
+  sweep (2026-12-27, local lane branch `roundq-a` only; no
+  merge/push/ZIP/file): real Chromium desktop 1280 + phone 390/320
+  (coarse touch pointer, stubbed API). (1) Create-hub menus (New
+  blank, editor History, editor Export) and the section-strip More
+  expansion were never Back-registered — phone/browser Back left
+  Create/the editor for Chat instead of closing the top menu only.
+  Now one stable closer per surface (RP-E pattern): Back closes only
+  the menu/expansion, focus returns to its button, chat and editor
+  drafts kept; item pick, outside tap, Escape, focus-out, menu
+  switch and editor re-render all unregister, so no dead Back entry
+  (verified: second Back leaves to Chat, outside-tap close then
+  Back leaves at once, History->Export switch Back closes Export
+  only). (2) Decision notifications ("A typed decision needs you")
+  gain Open activity — Work > Activity, where the waiting approval
+  and its typed-decision panel live (verified navigating to the
+  "Needs you" section). Ingress notifications (sent in from outside
+  Sangam) have no in-app destination and now say so plainly with
+  the source named, no fake button. (3) Fresh sweep 390/320:
+  drawer, tabs, composer, Create menus, editor, notifications —
+  no overflow, no unnamed controls, all visible controls >=44px
+  with a coarse pointer, drawer focus/Escape/Tab-cycle correct,
+  reduced-motion zeroes drawer/menu transitions, sampled contrast
+  AA in light+dark x all three colour-vision modes; no further
+  genuine defect found, nothing changed for the sweep. Proof:
+  tests/test_roundq_a_create_back_notifications.py + Round P E/C +
+  RK-D notifications 23 passed isolated, ruff clean, frontend 199
+  modules parse+link. First-load unchanged 453,228/455,000 B gz
+  (lazy surfaces only; budget unchanged). Windows/phone/owner
+  retest still owed; not perfect, gate not passed.
+
 - Round P lane A shell residuals + welcome/chat/code/analyze
   (2026-12-27, local lane branch `roundp-a` only; no
   merge/push/ZIP/file): real Chromium desktop + 390px journeys
