@@ -74,6 +74,30 @@
   Back-to-previous-tab; busy save/approve Back-refusal
   source-guarded, not browser-timed. Gate not passed, not
   perfect.
+- Round X lane C canvas/life/goal Back (2026-12-27, local
+  lane branch `lane/rx-c` only; no merge/push/ZIP/file):
+  phone Back is now Cancel for the workflow canvas, app form,
+  life entry editor, habit rename and goal editor (dirty asks
+  the same discard question as Cancel/Close, decline keeps
+  words and re-arms, newer words during the question kept,
+  clean closes with focus on the opener, save/run in flight
+  refuses, manual close leaves no dead Back, navigated-away
+  Back lands back on the editor's tab still armed via shared
+  suspend/pass handling). Canvas gains a Close button;
+  trigger-only and typed AI/group/playground changes count as
+  unsaved; the app form asks before replacing a dirty canvas;
+  life/goal/habit Cancel asks when dirty; opening another life
+  entry asks; habit/goal reloads carry the open editor over.
+  Born-off/no-auto-send/no-auto-activate unchanged; closing
+  never saves or runs. Proof: real Chromium 390px + desktop
+  1280 journeys (reproduced on base, verified after fix,
+  incl. save-in-flight and newer-words judge cases);
+  Automations/Calendar/Email/Workflows 390px audit clean
+  (overflow/unnamed/sub-44px, sr-only excluded); first-load
+  452,811/455,000 B gz (2,189 B headroom, budget unchanged;
+  seam re-pins exact pins). Residuals: live provider/mailbox
+  legs unexercised, Windows/phone/owner retest owed, gate
+  not passed, not perfect.
 
 - Round W merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially `--no-ff`

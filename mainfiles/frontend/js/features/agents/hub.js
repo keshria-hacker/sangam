@@ -53,6 +53,70 @@ function disarmFormBack(wrap) {
   const rec = formBack.get(wrap);
   if (rec) popOverlayHistory(rec.closer);
 }
+// RX-C: same Back-is-Cancel for inline editors that live inside a
+// list row (goal edit), where several can be open at once and a
+// list reload must carry the form over instead of destroying its
+// typed words. Navigated away from by tap, Back first lands back
+// on this tab/section still armed ('suspend'); manual closes
+// disarm, so no dead Back remains.
+function inlineFormWords(form) {
+  return JSON.stringify([...form.querySelectorAll('input, select, textarea')]
+    .map((el) => (el.type === 'checkbox' ? el.checked : el.value)));
+}
+async function confirmDiscardInline(form, baseline, label) {
+  if (inlineFormWords(form) === baseline) return true;
+  const judged = inlineFormWords(form);
+  const ok = await showConfirmDialog({
+    title: `Discard your unsaved ${label} changes?`,
+    message: 'What you typed has not been saved. '
+      + 'Discarding loses those changes.',
+    confirmLabel: 'Discard my changes',
+  });
+  if (ok && form.isConnected && inlineFormWords(form) !== judged) {
+    showToast({ type: 'info', title: 'Your newer words were kept',
+      message: 'The editor changed while you were deciding, so nothing was discarded.' });
+    return false;
+  }
+  return ok;
+}
+function armInlineBack(form, handler) {
+  let armed = false;
+  let suspended = false;
+  let dead = false;
+  const rearm = () => {
+    if (!dead && !armed && form.isConnected) {
+      armed = true;
+      pushOverlayHistory(closer);
+    }
+  };
+  const closer = () => {
+    armed = false;
+    if (!form.isConnected) { history.back(); return undefined; }
+    if (!form.offsetParent) {
+      if (!suspended) { suspended = true; armed = true; return 'suspend'; }
+      return 'pass';
+    }
+    suspended = false;
+    return handler(rearm);
+  };
+  const onVisible = () => {
+    if (!form.isConnected) { disarm(); return; }
+    if (form.offsetParent) rearm();
+  };
+  const onTap = () => setTimeout(onVisible, 0);
+  document.addEventListener('sangam:tab-changed', onVisible);
+  document.addEventListener('sangam:section-selected', onVisible);
+  document.addEventListener('click', onTap, true);
+  rearm();
+  const disarm = () => {
+    dead = true;
+    document.removeEventListener('sangam:tab-changed', onVisible);
+    document.removeEventListener('sangam:section-selected', onVisible);
+    document.removeEventListener('click', onTap, true);
+    if (armed) { armed = false; popOverlayHistory(closer); }
+  };
+  return disarm;
+}
 function focusOpener(bodyEl, selector, wrap) {
   const owned = wrap.contains(document.activeElement)
     || document.activeElement === document.body;
@@ -2144,13 +2208,21 @@ async function renderTasksView(container) {
     void loadTasks();
   }
 
+  const goalEditDisarms = new Map();
   function renderGoals() {
     const more = container.querySelector('[data-goal-more]');
     if (more) more.hidden = !(goals.length < goalTotal);
     if (goals.length) {
       goalStatusEl.textContent = `Showing ${goals.length} of ${goalTotal} goals.`;
     }
+    // RX-C: a reload/selection used to destroy an open goal
+    // editor and its typed words; carry it over to the new row.
+    const openEdits = [...goalList.querySelectorAll('[data-goal-edit-form]')];
     if (!goals.length) {
+      for (const form of openEdits) {
+        goalEditDisarms.get(form.dataset.goalId)?.();
+        goalEditDisarms.delete(form.dataset.goalId);
+      }
       goalList.innerHTML = `<li><p class="settings-hint">${searchInput.value.trim()
         ? 'No goals match that search.'
         : 'No goals yet. Create one above to group your tasks.'}</p></li>`;
@@ -2159,6 +2231,7 @@ async function renderTasksView(container) {
     goalList.replaceChildren(...goals.map((goal) => {
       const item = document.createElement('li');
       item.className = 'hub-goal-item';
+      item.dataset.goalId = goal.id;
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'hub-goal-title';
@@ -2250,12 +2323,26 @@ async function renderTasksView(container) {
         const saveBtn = mkBtn('Save', `Save goal ${goal.title}`);
         saveBtn.type = 'submit';
         const cancelBtn = mkBtn('Cancel', 'Cancel editing goal');
-        cancelBtn.addEventListener('click', () => {
+        form.dataset.goalId = goal.id;
+        let baseline = null;
+        const closeGoalEditor = () => {
+          goalEditDisarms.get(goal.id)?.();
+          goalEditDisarms.delete(goal.id);
           form.remove();
-          editBtn.disabled = false;
-          editBtn.focus();
-        });
+          const edit = goalList.querySelector(
+            `[data-goal-id="${CSS.escape(goal.id)}"] [aria-label^="Edit goal"]`);
+          if (edit) { edit.disabled = false; edit.focus(); }
+        };
+        const cancelGoalEditor = async (rearm) => {
+          if (saveBtn.disabled) { rearm?.(); return; }
+          if (await confirmDiscardInline(form, baseline, 'goal')) {
+            closeGoalEditor();
+          } else if (form.isConnected) rearm?.();
+        };
+        cancelBtn.addEventListener('click',
+          () => void cancelGoalEditor(null));
         form.append(titleLabel, descLabel, statusLabel, saveBtn, cancelBtn);
+        baseline = inlineFormWords(form);
         form.addEventListener('submit', async (event) => {
           event.preventDefault();
           const title = titleIn.value.trim();
@@ -2268,6 +2355,7 @@ async function renderTasksView(container) {
           try {
             await patchGoal({ title, description: descIn.value.trim(),
               status: statusSel.value }, 'Goal saved');
+            closeGoalEditor();
           } catch (err) {
             saveBtn.disabled = false;
             showToast({ type: 'error', title: 'Could not save goal',
@@ -2275,6 +2363,7 @@ async function renderTasksView(container) {
           }
         });
         item.appendChild(form);
+        goalEditDisarms.set(goal.id, armInlineBack(form, cancelGoalEditor));
         titleIn.focus();
       });
       item.append(' ', editBtn);
@@ -2346,6 +2435,18 @@ async function renderTasksView(container) {
       item.append(' ', delBtn);
       return item;
     }));
+    for (const form of openEdits) {
+      const item = goalList.querySelector(
+        `[data-goal-id="${CSS.escape(form.dataset.goalId || '')}"]`);
+      if (item) {
+        item.appendChild(form);
+        const edit = item.querySelector('[aria-label^="Edit goal"]');
+        if (edit) edit.disabled = true;
+      } else {
+        goalEditDisarms.get(form.dataset.goalId)?.();
+        goalEditDisarms.delete(form.dataset.goalId);
+      }
+    }
   }
 
   async function loadGoals() {
