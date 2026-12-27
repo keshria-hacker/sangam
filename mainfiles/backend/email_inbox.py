@@ -1086,7 +1086,18 @@ def _check_recipients(values: Any, label: str) -> list[str]:
     if not isinstance(values, list) or len(values) > MAX_RECIPIENTS:
         raise EmailError(f"{label} must be a list of at most "
                          f"{MAX_RECIPIENTS} addresses")
-    return [_check_address(v, label) for v in values]
+    # Round S-C: the same address twice (any capitalisation)
+    # used to ride the draft as-is, so one confirmed send
+    # delivered two copies to that person. Keep the first
+    # spelling, drop the repeats.
+    out: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        address = _check_address(value, label)
+        if address.lower() not in seen:
+            seen.add(address.lower())
+            out.append(address)
+    return out
 
 
 def _check_draft_attachments(values: Any) -> list[dict]:
@@ -1153,9 +1164,16 @@ def merge_draft_attachments(existing_json: str, new_checked: list,
 def normalise_draft_payload(payload: dict) -> dict:
     if not isinstance(payload, dict):
         raise EmailError("Draft payload must be an object")
+    to = _check_recipients(payload.get("to"), "To")
+    # Round S-C: someone already in To does not also need Cc —
+    # keeping both sent them two copies of one confirmed send.
+    to_lower = {address.lower() for address in to}
+    cc = [address for address
+          in _check_recipients(payload.get("cc"), "Cc")
+          if address.lower() not in to_lower]
     return {
-        "to": _check_recipients(payload.get("to"), "To"),
-        "cc": _check_recipients(payload.get("cc"), "Cc"),
+        "to": to,
+        "cc": cc,
         "subject": _clean_header_text(payload.get("subject"), 500),
         "body": str(payload.get("body") or "")[:MAX_BODY_CHARS],
         "attachments": _check_draft_attachments(payload.get("attachments")),
@@ -1247,13 +1265,29 @@ def build_mime(acct: EmailAccount, draft: EmailDraft) -> MimeMessage:
         mime["From"] = formataddr(
             (from_name, _check_address(acct.email_address, "account"))) \
             if from_name else _check_address(acct.email_address, "account")
-        recipients = [_check_address(r, "To")
-                      for r in _safe_json_list(draft.to_json) if r]
+        # Round S-C: drafts saved before recipient dedupe can
+        # still carry repeats; one confirmed send must deliver
+        # one copy per person, so dedupe again at build time.
+        recipients = []
+        seen: set[str] = set()
+        for raw in _safe_json_list(draft.to_json):
+            if not raw:
+                continue
+            address = _check_address(raw, "To")
+            if address.lower() not in seen:
+                seen.add(address.lower())
+                recipients.append(address)
         if not recipients:
             raise EmailError("Draft has no readable recipients; not sending")
         mime["To"] = ", ".join(recipients)
-        cc = [_check_address(r, "Cc")
-              for r in _safe_json_list(draft.cc_json) if r]
+        cc = []
+        for raw in _safe_json_list(draft.cc_json):
+            if not raw:
+                continue
+            address = _check_address(raw, "Cc")
+            if address.lower() not in seen:
+                seen.add(address.lower())
+                cc.append(address)
         if cc:
             mime["Cc"] = ", ".join(cc)
         mime["Subject"] = _clean_header_text(draft.subject, 500)

@@ -4547,36 +4547,74 @@ def next_cron_fire(expr: str, after: datetime,
                    tz_name: str | None = None) -> datetime | None:
     """Next minute after ``after`` (exclusive) matching ``expr``.
 
-    Scans minute by minute up to 8 days out (covers weekly
-    schedules); returns None when nothing matches in that window,
-    which also means a malformed expression never schedules a fire.
-    With ``tz_name`` the cron fields are that zone's wall clock
-    (9am India time is 03:30 UTC) and the result stays a UTC
-    instant; wall times that do not exist (spring-forward gap)
-    are skipped, never fired at a shifted time.
+    Round S-C: the search used to stop 8 days out, so a monthly
+    trigger ("0 9 15 * *", salary day) was refused for most of
+    the month, a yearly or 29-February one almost always, and a
+    monthly trigger that did get created had its next fire set
+    to None after firing — switched on, silently dead. The
+    search now jumps month/day/hour at a time up to 4 years out
+    (the same horizon automations use), so only a truly
+    impossible date (30 February) or a malformed expression
+    returns None. With ``tz_name`` the cron fields are that
+    zone's wall clock (9am India time is 03:30 UTC) and the
+    result stays a UTC instant; wall times that do not exist
+    (spring-forward gap) are skipped, never fired shifted.
     """
     from .automations import automation_zone  # noqa: PLC0415
 
+    parts = (expr or "").strip().split()
+    if len(parts) != 5:
+        return None
+    minute_f, hour_f, dom_f, month_f, dow_f = parts
     zone = automation_zone(tz_name)
     if zone is None:
         candidate = (after + timedelta(minutes=1)).replace(
             second=0, microsecond=0)
-        for _ in range(8 * 24 * 60):
-            if cron_matches(expr, candidate):
-                return candidate
+    else:
+        if after.tzinfo is None:
+            after = after.replace(tzinfo=UTC)
+        candidate = (after.astimezone(zone)
+                     + timedelta(minutes=1)).replace(
+                         second=0, microsecond=0, tzinfo=None)
+    limit = candidate + timedelta(days=366 * 4 + 2)
+    while candidate <= limit:
+        if not _cron_field_matches(month_f, candidate.month, 1, 12):
+            year = candidate.year + (candidate.month == 12)
+            month = 1 if candidate.month == 12 else candidate.month + 1
+            candidate = candidate.replace(year=year, month=month, day=1,
+                                          hour=0, minute=0)
+            continue
+        dow_value = (candidate.weekday() + 1) % 7
+        dom_ok = _cron_field_matches(dom_f, candidate.day, 1, 31)
+        dow_ok = (_cron_field_matches(dow_f, dow_value, 0, 7)
+                  or (dow_f.strip() == "7" and dow_value == 0))
+        dom_restricted = dom_f.strip() != "*"
+        dow_restricted = dow_f.strip() != "*"
+        if dom_restricted and dow_restricted:
+            day_ok = dom_ok or dow_ok
+        elif dom_restricted:
+            day_ok = dom_ok
+        elif dow_restricted:
+            day_ok = dow_ok
+        else:
+            day_ok = True
+        if not day_ok:
+            candidate = (candidate + timedelta(days=1)).replace(
+                hour=0, minute=0)
+            continue
+        if not _cron_field_matches(hour_f, candidate.hour, 0, 23):
+            candidate = (candidate + timedelta(hours=1)).replace(minute=0)
+            continue
+        if not _cron_field_matches(minute_f, candidate.minute, 0, 59):
             candidate += timedelta(minutes=1)
-        return None
-    if after.tzinfo is None:
-        after = after.replace(tzinfo=UTC)
-    wall = (after.astimezone(zone) + timedelta(minutes=1)).replace(
-        second=0, microsecond=0, tzinfo=None)
-    for _ in range(8 * 24 * 60):
-        if cron_matches(expr, wall):
-            instant = wall.replace(tzinfo=zone).astimezone(UTC)
-            if instant > after and instant.astimezone(zone).replace(
-                    tzinfo=None) == wall:
-                return instant
-        wall += timedelta(minutes=1)
+            continue
+        if zone is None:
+            return candidate
+        instant = candidate.replace(tzinfo=zone).astimezone(UTC)
+        if instant > after and instant.astimezone(zone).replace(
+                tzinfo=None) == candidate:
+            return instant
+        candidate += timedelta(minutes=1)
     return None
 
 
@@ -4606,7 +4644,9 @@ def validate_trigger(  # noqa: PLR0911, PLR0913, PLR0917 — one arg per trigger
                         "like Asia/Kolkata, or leave it empty for "
                         "world time (UTC).")
         if next_cron_fire(cron_expr, datetime.now(UTC), timezone) is None:
-            return "Cron expression never fires in the next 8 days."
+            return ("That schedule can never happen — check the "
+                    "day and month in the schedule code (for "
+                    "example, February has no 30th).")
     return None
 
 
@@ -4644,6 +4684,30 @@ async def fire_due_triggers(db: Any, now: datetime | None = None) -> list[dict]:
     from .models import AgentRun
 
     now = now or datetime.now(UTC)
+    # Round S-C heal: a switched-on monthly trigger created
+    # before the 8-day search was fixed can sit enabled with
+    # next_fire_at None — on, but never firing, with nothing on
+    # screen saying so. Recompute its next slot from now (no
+    # surprise catch-up fire for slots missed while it was
+    # dead). Switched-off triggers are never touched.
+    stranded = await _guardrail_rows(
+        db,
+        select(RunTrigger).where(
+            RunTrigger.enabled.is_(True),
+            RunTrigger.kind == "cron",
+            RunTrigger.next_fire_at.is_(None),
+        ),
+    )
+    healed = False
+    for trigger in stranded:
+        nxt = (next_cron_fire(trigger.cron_expr, now,
+                              trigger_timezone(trigger.config_json))
+               if trigger.cron_expr else None)
+        if nxt is not None:
+            trigger.next_fire_at = nxt
+            healed = True
+    if healed:
+        await db.commit()
     rows = await _guardrail_rows(
         db,
         select(RunTrigger).where(

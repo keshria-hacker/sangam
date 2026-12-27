@@ -95,6 +95,32 @@
   Undo, gallery shows the newest 100 jobs with no
   load-older, design download cannot pack internet or
   very large files (hint says so). Windows/phone/owner
+- Round S lane C automation/calendar/life/email
+  (2026-12-27, local lane branch `rounds-c` only; no
+  merge/push/ZIP/file): real Chromium desktop 1280 + phone
+  390 (Asia/Kolkata) journeys plus API probes. Fixed:
+  (1) a monthly cron trigger ("0 9 15 * *", salary day) was
+  refused most of the month ("never fires in the next 8
+  days" — the next-fire search stopped 8 days out), yearly
+  and 29-February triggers almost always, and a monthly
+  trigger created inside the window went silently dead after
+  firing (next fire None while switched on). Search now
+  jumps month/day/hour up to 4 years like automations,
+  impossible dates refuse in plain words, the scheduler tick
+  heals a switched-on trigger stranded with no next fire
+  (recompute from now, no surprise catch-up; switched-off
+  untouched), and a blank trigger name can no longer be
+  saved through the API/agent path. Born off unchanged.
+  (2) An email draft with the same person twice in To, or in
+  both To and Cc, kept every copy, so one confirmed send
+  delivered two copies — recipients now dedupe at save/edit
+  and again at send-build for older drafts. Email still
+  never auto-sends. New tests 5 passed isolated; Round
+  R-C/Q-C + guardrails/email/automation-safety neighbours
+  128 passed isolated; monthly trigger created through the
+  real form on desktop and seen on phone, no overflow, no
+  page errors. No frontend change, first-load unchanged.
+  Residuals: live mailbox/provider, Windows and owner
   retest owed; not perfect, gate not passed.
 
 - Round R merge seam (2026-12-27, local only; no file, no
