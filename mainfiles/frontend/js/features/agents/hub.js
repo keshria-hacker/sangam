@@ -2830,7 +2830,7 @@ async function loadAlwaysList(container) {
       <div class="run-row" data-always-tool="${escapeHtml(t.tool)}">
         <div class="run-main"><strong>${escapeHtml(plainToolName(t.tool))}</strong>
           <span class="settings-hint">${t.choice === 'allow_always'
-            ? 'Always allowed — runs without asking. Delete, publish, spend and send still always ask.'
+            ? 'Always allowed — runs without asking. Recognised delete, publish, spend and send calls still always ask; a program under Always can itself delete or send.'
             : 'Always denied — never runs.'}</span></div>
         <button class="btn-secondary btn-sm" data-always-revoke aria-label="Revoke stored choice for ${escapeHtml(plainToolName(t.tool))}">Revoke</button>
       </div>`).join('');

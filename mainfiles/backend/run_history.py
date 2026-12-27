@@ -215,11 +215,19 @@ def step_to_dict(step: Any) -> dict:
     content = step.content
     if step.kind == "error":
         content = plain_stored_run_error(content) or content
+    # RZ-G: the step text embeds the call args
+    # (``write_file({json})``), so a secret-file write leaked its
+    # content in ``content`` even with tool_args redacted. Scrub
+    # both on the way to the client and the recorder.
+    content = redact_secret_write_content(
+        getattr(step, "tool_name", ""),
+        getattr(step, "tool_args", None), content)
     data: dict[str, Any] = {"kind": step.kind, "content": content}
     if getattr(step, "tool_name", ""):
         data["tool"] = step.tool_name
     if getattr(step, "tool_args", None):
-        data["tool_args"] = step.tool_args
+        data["tool_args"] = _redact_secret_write_args(
+            step.tool_name, step.tool_args)
     if getattr(step, "approval_id", ""):
         data["approval_id"] = step.approval_id
     if getattr(step, "stage", ""):
@@ -237,8 +245,17 @@ _WRITE_CONTENT_KEYS = frozenset({
 
 def _secret_write_target(tool: Any, tool_args: Any) -> bool:
     """True when a write/edit call targets a secret-shaped file."""
-    if tool not in ("write_file", "edit_file") or \
-            not isinstance(tool_args, dict):
+    if tool not in ("write_file", "edit_file"):
+        return False
+    if isinstance(tool_args, str):
+        # Wrapper-as-string args: judge the call inside.
+        try:
+            from .effect_kernel import _parse_jsonish_dict  # noqa: PLC0415
+
+            tool_args = _parse_jsonish_dict(tool_args)
+        except Exception:  # noqa: BLE001
+            tool_args = None
+    if not isinstance(tool_args, dict):
         return False
     try:
         from .effect_kernel import _arg_values  # noqa: PLC0415
@@ -318,6 +335,90 @@ def _redact_secret_write_args(tool: Any, tool_args: Any) -> Any:
     return clean(tool_args)
 
 
+def _secret_content_strings(tool_args: Any) -> list[str]:
+    """Raw write-content strings inside args (any wrapper)."""
+    found: list[str] = []
+
+    def walk(value: Any) -> None:
+        if isinstance(value, dict):
+            for key, item in value.items():
+                norm = "".join(
+                    ch for ch in str(key).lower() if ch.isalnum())
+                if norm in _WRITE_CONTENT_KEYS and \
+                        isinstance(item, str) and item:
+                    found.append(item)
+                else:
+                    walk(item)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item)
+
+    walk(tool_args)
+    return found
+
+
+def redact_secret_write_content(tool: Any, tool_args: Any,
+                                content: Any) -> Any:
+    """Step ``content`` with secret write material removed.
+
+    RZ-G (final judge): code_agent embeds the call in the step
+    text — ``write_file({"path": ".env", "content": "…"})`` —
+    so redacting ``tool_args`` alone still stored and replayed
+    the secret via ``content``. When the target is secret-shaped
+    (judged from the args, or from a path named in the text for
+    legacy steps whose args are gone) the embedded call is
+    rebuilt from the redacted args; the approval prefix and any
+    typed-decision suffix survive. Ordinary write text keeps
+    its content, with labelled secret shapes scrubbed.
+    """
+    if tool not in ("write_file", "edit_file") or \
+            not isinstance(content, str) or not content:
+        return content
+    secret_target = _secret_write_target(tool, tool_args)
+    named_path = None
+    if not secret_target:
+        # Legacy step: args redacted away or never stored, but
+        # the embedded call still names its target.
+        try:
+            from .permission_policy import (  # noqa: PLC0415
+                is_secret_file_path)
+
+            for match in re.finditer(
+                    r"""['"][A-Za-z_-]*path[A-Za-z_-]*['"]\s*:\s*"""
+                    r"""['"]([^'"]+)['"]""", content, re.IGNORECASE):
+                if is_secret_file_path(match.group(1)):
+                    secret_target = True
+                    named_path = match.group(1)
+                    break
+        except Exception:  # noqa: BLE001 — redaction must not break runs
+            pass
+    if not secret_target:
+        try:
+            from .response_events import redact_secrets  # noqa: PLC0415
+
+            return redact_secrets(content)
+        except Exception:  # noqa: BLE001
+            return content
+    marker = f"{tool}("
+    idx = content.find(marker)
+    if idx < 0:
+        # Not the embedded-call shape (e.g. a result line):
+        # scrub the exact secret strings, keep the rest.
+        out = content
+        for raw in _secret_content_strings(tool_args):
+            out = out.replace(raw, "***REDACTED***")
+            out = out.replace(
+                json.dumps(raw)[1:-1], "***REDACTED***")
+        return out
+    redacted = _redact_secret_write_args(tool, tool_args) \
+        if tool_args else {"path": named_path,
+                           "content": "***REDACTED***"}
+    suffix_at = content.find(" — Typed decision")
+    suffix = content[suffix_at:] if suffix_at > idx else ""
+    return (f"{content[:idx]}{marker}"
+            f"{json.dumps(redacted, default=str)[:200]}){suffix}")
+
+
 def append_step(steps: list[dict], data: dict) -> None:
     """Append one streamed step to the in-memory record.
 
@@ -331,6 +432,9 @@ def append_step(steps: list[dict], data: dict) -> None:
     _content = str(data.get("content") or "")
     if data.get("kind") == "error":
         _content = plain_stored_run_error(_content) or _content
+    # RZ-G: never store secret write content via the step text.
+    _content = redact_secret_write_content(
+        data.get("tool"), data.get("tool_args"), _content)
     entry: dict[str, Any] = {
         "kind": data.get("kind"),
         "content": _content[:_STEP_CONTENT_CAP],
@@ -723,13 +827,19 @@ def scrub_replay_value(value: Any, key: str = "") -> Any:
     # RZ-F: a legacy stored write step may carry raw secret
     # content in tool_args with no file_change preview; replay
     # must not hand it back (the run log fell back to it).
+    # RZ-G: the same content rides in the step ``content`` text
+    # (embedded call args) — scrub that too, args or no args.
     if isinstance(value, dict) and \
-            value.get("tool") in ("write_file", "edit_file") and \
-            isinstance(value.get("tool_args"), dict):
-        value = {**value, "tool_args": _redact_secret_write_args(
-            value.get("tool"), value["tool_args"])}
+            value.get("tool") in ("write_file", "edit_file"):
+        if "tool_args" in value:
+            value = {**value, "tool_args": _redact_secret_write_args(
+                value.get("tool"), value["tool_args"])}
+        if isinstance(value.get("content"), str):
+            value = {**value, "content": redact_secret_write_content(
+                value.get("tool"), value.get("tool_args"),
+                value["content"])}
         if _secret_write_target(value.get("tool"),
-                                value["tool_args"]) and \
+                                value.get("tool_args")) and \
                 isinstance(value.get("file_change"), dict):
             value = {**value, "file_change": {
                 **value["file_change"], "diff": ""}}
