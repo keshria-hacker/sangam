@@ -1,5 +1,34 @@
 # Sangam changelog
 
+- Round U lane B documents/media export pictures
+  (2026-12-27, local lane branch `round-u-b` only; no
+  merge/push/ZIP/file): a picture the preview shows no
+  longer vanishes from exports. Reproduced in real
+  Chromium (desktop 1280 + 390px, isolated data/mock):
+  preview showed three pictures, the HTML export had
+  none — web pictures became links to themselves and an
+  embedded picture became just its alt word, no note; a
+  long embedded picture leaked raw Markdown/base64 into
+  HTML. Now HTML/slide-HTML show real images, Word and
+  OpenDocument embed embedded pictures (web pictures
+  stay linked descriptions, never fetched), word-only
+  formats name pictures ("Pixel (embedded image)") and
+  every format that cannot show a picture says so in
+  the export note. Deck pictures survive Word/HTML
+  instead of "[Picture: alt]". Headings 4-6 keep their
+  level in HTML/Word/OpenDocument/PDF instead of
+  flattening to heading 3. The export-note header is
+  now CORS-exposed, so desktop (frontend/backend on
+  different origins) can actually read those warnings.
+  Unsafe picture sources keep only their description.
+  Proof: tests/test_round_u_b_documents_media.py
+  9 tests; Round S lane B export tests updated to the
+  picture contract; office/slides/research/media
+  regression files pass isolated; Chromium re-check
+  shows all three pictures in the HTML export at both
+  widths. Live provider/media/Windows/phone retest
+  still owed; gate not passed, not perfect.
+
 - Round T merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially `--no-ff`
   into development-one (CHANGELOG keep-both), first-load

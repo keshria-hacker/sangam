@@ -131,6 +131,29 @@ def _safe_href(url: str) -> str | None:
     return None
 
 
+_DATA_IMAGE_RE = re.compile(
+    r"^data:image/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$")
+
+
+def _safe_image_src(url: str) -> str | None:
+    """A picture source an exported file may carry, or None.
+
+    Round U-B: the preview shows ``![alt](src)`` as a picture, but
+    every export turned it into a link to the picture (HTML/Word/
+    OpenDocument) or, for an embedded ``data:`` picture, just its
+    alt word with no note — the picture silently vanished. A web
+    or relative address and an embedded raster picture (png/jpeg/
+    gif/webp, never svg/script) are safe to carry; anything else
+    keeps only its description.
+    """
+    if _DATA_IMAGE_RE.match(url):
+        return url
+    href = _safe_href(url)
+    if href and not href.lower().startswith("mailto:"):
+        return href
+    return None
+
+
 def _strip_links(text: str) -> str:
     """[label](url) / ![alt](url) -> label (url), in linear time.
 
@@ -168,7 +191,13 @@ def _strip_links(text: str) -> str:
                         # exported text. Balance parens, capped so
                         # bracket-heavy text stays near-linear.
                         depth, scan = 1, close + 2
-                        limit = min(n, close + 2 + 2048)
+                        # Round U-B: an embedded picture's base64
+                        # runs far past the ordinary link cap and
+                        # holds no parentheses, so its closing
+                        # paren is the next one, however far.
+                        limit = n if text[close + 2:close + 13] \
+                            == "data:image/" else min(
+                                n, close + 2 + 2048)
                         while scan < limit and depth:
                             if text[scan] == "(":
                                 depth += 1
@@ -183,7 +212,13 @@ def _strip_links(text: str) -> str:
                         display = url[7:] if url.lower().startswith(
                             "mailto:") else url
                         if start != i:  # ![alt](url) — a picture
-                            if href and label.strip():
+                            if url.startswith("data:image/") \
+                                    and _safe_image_src(url):
+                                out.append(
+                                    f"{label} (embedded image)"
+                                    if label.strip()
+                                    else "(embedded image)")
+                            elif href and label.strip():
                                 out.append(f"{label} (image: {display})")
                             elif href:
                                 out.append(f"(image: {display})")
@@ -515,7 +550,7 @@ def _table_separator(line: str, columns: int) -> bool:
 def _parse_blocks(content: str, rich: bool) -> list[tuple[str, object]]:
     """Markdown blocks shared by the plain and rich writers.
 
-    Kinds: h1-h3, para, quote (level, text), bullet (level, text), number
+    Kinds: h1-h6, para, quote (level, text), bullet (level, text), number
     (typed number, text, level), code, table, rule. Rich
     payloads keep inline Markdown for _inline_runs; plain
     payloads are cleaned by _clean_inline. One parser for both
@@ -565,7 +600,7 @@ def _parse_blocks(content: str, rich: bool) -> list[tuple[str, object]]:
         heading = re.match(
             r"^(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$", stripped)
         if heading:
-            blocks.append((f"h{min(len(heading.group(1)), 3)}",
+            blocks.append((f"h{len(heading.group(1))}",
                            payload(heading.group(2))))
             i += 1
             continue
@@ -650,7 +685,8 @@ def _inline_runs(text: str, bold: bool = False, italic: bool = False,  # noqa: P
     leaked or flattened in rich exports before.
     """
     plain = {"bold": bold, "italic": italic, "strike": strike,
-             "code": False, "href": None, "footnote": None}
+             "code": False, "href": None, "footnote": None,
+             "image": None}
     if depth > 4 or not any(mark in text for mark in
                             ("*", "_", "`", "](", "~", "<", "\\",
                              "\ue000FN")):
@@ -674,6 +710,14 @@ def _inline_runs(text: str, bold: bool = False, italic: bool = False,  # noqa: P
                 r"|(?P<{name}>" + url + r"{1,2000}))"
                 r"(?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^)\n]*\)))?"
                 r"\s*\)")
+        # Round U-B: an embedded picture's base64 destination is
+        # far longer than the 2000-char link cap; without its own
+        # pattern the raw Markdown (megabytes of base64) leaked
+        # into HTML/Word exports as literal text.
+        parts.append(
+            r"!\[(?P<alt_data>[^\]]{0,500})\]\(\s*"
+            r"(?P<img_data>data:image/(?:png|jpeg|gif|webp)"
+            r";base64,[A-Za-z0-9+/=]+)\s*\)")
         parts.append(r"!\[(?P<alt>[^\]]{0,500})\]"
                      + dest.replace("{name}", "img_url"))
         parts.append(r"\[(?P<label>[^\]]{1,500})\]"
@@ -714,15 +758,22 @@ def _inline_runs(text: str, bold: bool = False, italic: bool = False,  # noqa: P
         elif groups.get("fn"):
             runs.append({**plain, "text": "",
                          "footnote": int(groups["fn"])})
-        elif groups.get("alt") is not None:
-            # A picture keeps its words and, when safe, a link to
-            # the picture itself; no alt text still names it
-            # instead of vanishing (Round S-B).
-            href = _safe_href(groups.get("img_url_angle")
-                              or groups.get("img_url") or "")
-            runs.append({**plain,
-                         "text": groups["alt"] or "Image",
-                         "href": href})
+        elif groups.get("alt") is not None or \
+                groups.get("alt_data") is not None:
+            # Round U-B: a picture is a picture, not a link to
+            # itself. The run carries its source; each writer
+            # shows it (HTML), embeds it (Word/OpenDocument for
+            # an embedded picture), or links its description
+            # when the picture lives elsewhere and is never
+            # fetched. No alt text still names it (Round S-B).
+            src = groups.get("img_data") or _safe_image_src(
+                groups.get("img_url_angle")
+                or groups.get("img_url") or "")
+            alt = groups.get("alt_data")
+            if alt is None:
+                alt = groups["alt"]
+            runs.append({**plain, "text": alt or "Image",
+                         "image": src})
         elif groups.get("label") is not None:
             href = _safe_href(groups.get("url_angle")
                               or groups.get("url") or "")
@@ -766,7 +817,8 @@ def _inline_runs(text: str, bold: bool = False, italic: bool = False,  # noqa: P
         pos = match.end()
     if pos < len(text):
         runs.append({**plain, "text": text[pos:]})
-    return [run for run in runs if run["text"] or run["footnote"]]
+    return [run for run in runs
+            if run["text"] or run["footnote"] or run["image"]]
 
 
 def _inline_html(text: str) -> str:
@@ -776,6 +828,12 @@ def _inline_html(text: str) -> str:
     for run in _inline_runs(text):
         if run["footnote"]:
             out.append(f"\ue000FN{run['footnote']}\ue001")
+            continue
+        if run["image"]:
+            out.append(
+                f'<img src="{html_lib.escape(run["image"], quote=True)}"'
+                f' alt="{html_lib.escape(run["text"], quote=True)}"'
+                ' style="max-width:100%">')
             continue
         piece = html_lib.escape(run["text"])
         if run["code"]:
@@ -945,14 +1003,19 @@ def _split_speaker_notes(part: str) -> tuple[str, str]:
     return "\n".join(kept), "\n".join(n for n in notes if n)
 
 
-def _slides(content: str,
-            title: str) -> list[tuple[str, list[tuple[int, str]], str]]:
-    """(heading, [(nesting level, point)], speaker notes) per slide."""
+def _slides(content: str, title: str,
+            rich: bool = False) -> list[tuple[str, list[tuple[int, str]], str]]:
+    """(heading, [(nesting level, point)], speaker notes) per slide.
+
+    Rich points keep inline Markdown (Round U-B: the HTML slide
+    export escaped them plain, so a picture/link/emphasis on a
+    slide showed as words there while Word showed it properly).
+    """
     parts = re.split(r"(?m)^\s*(?:---|\*\*\*)\s*$", content)
     slides = []
     for raw_part in parts:
         part, notes = _split_speaker_notes(raw_part)
-        blocks = _blocks(part)
+        blocks = _rich_blocks(part) if rich else _blocks(part)
         head, bullets = "", []
         for kind, payload in blocks:
             if kind.startswith("h") and not head:
@@ -1012,7 +1075,8 @@ def _to_pdf(title: str, content: str, artifact_type: str,
             elif kind == "rule":
                 lines.append((12, ""))
             else:
-                lines.append(({"h1": 20, "h2": 16, "h3": 14}.get(kind, 12), str(payload)))
+                lines.append(({"h1": 20, "h2": 16, "h3": 14, "h4": 13, "h5": 12,
+                     "h6": 12}.get(kind, 12), str(payload)))
     lines = [(size, _footnote_brackets(text)) for size, text in lines]
     if notes:
         lines.append((14, "Notes"))
@@ -1092,6 +1156,31 @@ def _docx_fill(paragraph, text: str, notes: list[str]) -> None:
                 f'<w:footnoteReference {nsdecls("w")} '
                 f'w:id="{run_data["footnote"] + 1}"/>'))
             continue
+        if run_data["image"] and run_data["image"].startswith(
+                "data:image/"):
+            # Round U-B: embed the picture the preview shows.
+            # A web picture is never fetched (no SSRF surface);
+            # it stays a linked description below, and the
+            # export note says so.
+            raw = _image_bytes(run_data["image"])
+            embedded = False
+            if raw:
+                try:
+                    from docx.shared import Cm  # noqa: PLC0415
+                    run = paragraph.add_run()
+                    natural = _image_natural_cm(raw)
+                    width = Cm(min(natural[0], 15.0)) \
+                        if natural else Cm(10.0)
+                    run.add_picture(io.BytesIO(raw), width=width)
+                    embedded = True
+                except Exception:  # noqa: BLE001 — fall back to words
+                    embedded = False
+            if embedded:
+                continue
+            paragraph.add_run(run_data["text"])
+            continue
+        if run_data["image"]:
+            run_data = {**run_data, "href": run_data["image"]}
         if run_data["href"]:
             rel_id = paragraph.part.relate_to(
                 run_data["href"],
@@ -1154,7 +1243,7 @@ def _tracked_line(line: str) -> tuple[str | None, str]:
     stripped = line.strip()
     m = re.match(r"^(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$", stripped)
     if m:
-        return f"Heading {min(len(m.group(1)), 3)}", _clean_inline(m.group(2))
+        return f"Heading {len(m.group(1))}", _clean_inline(m.group(2))
     bullet = re.match(r"^(\s*)[-*+]\s+(.*)$", line)
     if bullet:
         return (_docx_list_style("bullet", _list_level(bullet.group(1))),
@@ -1567,11 +1656,11 @@ def _to_html(title: str, content: str, artifact_type: str,
             for chart in wb["sheets"][active].get("charts", []):
                 parts.append(_chart_svg(chart_data(wb, active, chart)))
     elif artifact_type == "slides":
-        for head, bullets, _notes in _slides(content, title):
+        for head, bullets, _notes in _slides(content, title, rich=True):
             listing = _html_list([
-                ("bullet", level, html_lib.escape(text), None)
+                ("bullet", level, _inline_html(text), None)
                 for level, text in bullets]) if bullets else ""
-            parts.append(f"<section><h2>{html_lib.escape(head)}</h2>"
+            parts.append(f"<section><h2>{_inline_html(head)}</h2>"
                          + listing + "</section>")
     else:
         blocks = _rich_blocks(content)
@@ -2818,6 +2907,15 @@ _ODT_STYLES = """<?xml version="1.0" encoding="UTF-8"?>
 <style:style style:name="Heading_20_3" style:display-name="Heading 3" style:family="paragraph" style:parent-style-name="Heading" style:class="text" style:default-outline-level="3">
 <style:text-properties fo:font-size="13pt"/>
 </style:style>
+<style:style style:name="Heading_20_4" style:display-name="Heading 4" style:family="paragraph" style:parent-style-name="Heading" style:class="text" style:default-outline-level="4">
+<style:text-properties fo:font-size="12pt"/>
+</style:style>
+<style:style style:name="Heading_20_5" style:display-name="Heading 5" style:family="paragraph" style:parent-style-name="Heading" style:class="text" style:default-outline-level="5">
+<style:text-properties fo:font-size="11pt"/>
+</style:style>
+<style:style style:name="Heading_20_6" style:display-name="Heading 6" style:family="paragraph" style:parent-style-name="Heading" style:class="text" style:default-outline-level="6">
+<style:text-properties fo:font-size="11pt" fo:font-style="italic"/>
+</style:style>
 <style:style style:name="Text_20_Body" style:display-name="Text Body" style:family="paragraph" style:class="text">
 <style:paragraph-properties fo:margin-bottom="0.25cm"/>
 </style:style>
@@ -2862,12 +2960,46 @@ _ODT_STYLES = """<?xml version="1.0" encoding="UTF-8"?>
 </office:document-styles>"""
 
 
-def _odf_inline(text: str, notes: list[str]) -> str:
+def _odf_inline(text: str, notes: list[str],
+                pictures: dict | None = None) -> str:
     """Inline Markdown -> ODF runs (spans, links, footnote notes)."""
     from .odf import esc, esc_attr  # noqa: PLC0415 — lazy, same reason
 
     out = []
     for run in _inline_runs(text):
+        if run["image"] and run["image"].startswith("data:image/") \
+                and pictures is not None:
+            # Round U-B: embed the picture, like the deck ODP
+            # writer; a web picture below stays a linked
+            # description and is never fetched.
+            raw = _image_bytes(run["image"])
+            if raw:
+                mime = run["image"].split(";", 1)[0].removeprefix(
+                    "data:")
+                ext = {"image/png": "png", "image/jpeg": "jpg",
+                       "image/gif": "gif",
+                       "image/webp": "webp"}.get(mime, "png")
+                name = f"Pictures/pic{len(pictures) + 1}.{ext}"
+                pictures[name] = (raw, mime)
+                natural = _image_natural_cm(raw) or (10.0, 7.5)
+                width = min(natural[0], 15.0)
+                height = natural[1] * width / natural[0] \
+                    if natural[0] else natural[1]
+                alt = esc_attr(run["text"])
+                out.append(
+                    '<draw:frame draw:style-name="fr1" '
+                    'text:anchor-type="as-char" '
+                    f'svg:width="{width:.2f}cm" '
+                    f'svg:height="{height:.2f}cm">'
+                    f'<draw:image xlink:href="{esc_attr(name)}" '
+                    'xlink:type="simple" xlink:show="embed" '
+                    'xlink:actuate="onLoad">'
+                    f'<svg:title>{alt}</svg:title>'
+                    f'<svg:desc>{alt}</svg:desc>'
+                    '</draw:image></draw:frame>')
+                continue
+        if run["image"]:
+            run = {**run, "href": run["image"]}
         if run["footnote"]:
             number = run["footnote"]
             if notes and 1 <= number <= len(notes):
@@ -2906,7 +3038,8 @@ def _odf_inline(text: str, notes: list[str]) -> str:
     return "".join(out)
 
 
-def _odt_table_xml(rows: list, notes: list[str], index: int) -> str:
+def _odt_table_xml(rows: list, notes: list[str], index: int,
+                   pictures: dict | None = None) -> str:
     cols = max(len(r) for r in rows)
     columns = (f'<table:table-column '
                f'table:number-columns-repeated="{cols}"/>')
@@ -2917,7 +3050,7 @@ def _odt_table_xml(rows: list, notes: list[str], index: int) -> str:
             cell_style = "TC-head" if row_idx == 0 else "TC"
             cells.append(
                 f'<table:table-cell table:style-name="{cell_style}">'
-                f"<text:p>{_odf_inline(str(value), notes)}</text:p>"
+                f"<text:p>{_odf_inline(str(value), notes, pictures)}</text:p>"
                 "</table:table-cell>")
         cells += ['<table:table-cell table:style-name="TC"><text:p/>'
                   "</table:table-cell>"] * (cols - len(row))
@@ -2928,7 +3061,8 @@ def _odt_table_xml(rows: list, notes: list[str], index: int) -> str:
             + columns + "".join(body) + "</table:table>")
 
 
-def _odt_list_xml(items: list, notes: list[str]) -> str:
+def _odt_list_xml(items: list, notes: list[str],
+                  pictures: dict | None = None) -> str:
     """Nested text:list for (kind, level, text, number) items —
     a child point stays a child in LibreOffice (Round S-B)."""
     def render(pos: int, level: int) -> tuple[str, int]:
@@ -2947,7 +3081,7 @@ def _odt_list_xml(items: list, notes: list[str]) -> str:
                 piece, pos = render(pos, items[pos][1])
                 nested += piece
             out.append(f"<text:list-item{start}><text:p>"
-                       + _odf_inline(text, notes)
+                       + _odf_inline(text, notes, pictures)
                        + "</text:p>" + nested + "</text:list-item>")
         out.append("</text:list>")
         return "".join(out), pos
@@ -2959,7 +3093,8 @@ def _odt_list_xml(items: list, notes: list[str]) -> str:
     return "".join(out)
 
 
-def _odt_blocks_xml(blocks: list, notes: list[str]) -> str:
+def _odt_blocks_xml(blocks: list, notes: list[str],
+                    pictures: dict | None = None) -> str:
     from .odf import esc  # noqa: PLC0415 — lazy, same reason
 
     out: list[str] = []
@@ -2979,17 +3114,17 @@ def _odt_blocks_xml(blocks: list, notes: list[str]) -> str:
                     number = None
                 items.append((item_kind, level, text, number))
                 i += 1
-            out.append(_odt_list_xml(items, notes))
+            out.append(_odt_list_xml(items, notes, pictures))
             continue
         if kind == "table":
             table_index += 1
-            out.append(_odt_table_xml(payload, notes, table_index))
+            out.append(_odt_table_xml(payload, notes, table_index, pictures))
         elif kind.startswith("h"):
             level = int(kind[1])
             out.append(
                 f'<text:h text:style-name="Heading_20_{level}" '
                 f'text:outline-level="{level}">'
-                + _odf_inline(str(payload), notes) + "</text:h>")
+                + _odf_inline(str(payload), notes, pictures) + "</text:h>")
         elif kind == "code":
             for line in str(payload).split("\n"):
                 leading = len(line) - len(line.lstrip(" "))
@@ -3006,12 +3141,15 @@ def _odt_blocks_xml(blocks: list, notes: list[str]) -> str:
                        + _odf_inline(text, notes) + "</text:p>")
         elif kind == "para":
             out.append('<text:p text:style-name="Text_20_Body">'
-                       + _odf_inline(str(payload), notes) + "</text:p>")
+                       + _odf_inline(str(payload), notes, pictures) + "</text:p>")
         i += 1
     return "".join(out)
 
 
 _ODT_AUTOMATIC_STYLES = """
+<style:style style:name="fr1" style:family="graphic" style:parent-style-name="Graphics">
+<style:graphic-properties style:vertical-pos="middle" style:vertical-rel="text" style:horizontal-pos="center" style:horizontal-rel="paragraph"/>
+</style:style>
 <style:style style:name="T-bold" style:family="text">
 <style:text-properties fo:font-weight="bold"/></style:style>
 <style:style style:name="T-italic" style:family="text">
@@ -3060,10 +3198,12 @@ def _to_odt(title: str, content: str, artifact_type: str,
 
     title, content = xml_safe(title), xml_safe(content)
     notes = [xml_safe(n) for n in (notes or [])]
+    pictures: dict = {}
     if artifact_type == "sheet":
         body = (f'<text:h text:style-name="Heading_20_1" '
                 f'text:outline-level="1">{esc(title)}</text:h>'
-                + _odt_table_xml(_rows(content, artifact_type), notes, 1))
+                + _odt_table_xml(_rows(content, artifact_type), notes,
+                                 1, pictures))
     elif artifact_type == "slides":
         parts = []
         for raw_part in re.split(r"(?m)^\s*(?:---|\*\*\*)\s*$", content):
@@ -3073,14 +3213,14 @@ def _to_odt(title: str, content: str, artifact_type: str,
                 continue
             if not any(k.startswith("h") for k, _ in blocks):
                 blocks = [("h1", title)] + blocks
-            parts.append(_odt_blocks_xml(blocks, notes))
+            parts.append(_odt_blocks_xml(blocks, notes, pictures))
             if speaker_notes:
                 parts.append(
                     '<text:p text:style-name="P-notes">Speaker notes: '
                     + esc(speaker_notes) + "</text:p>")
         body = "".join(parts)
     else:
-        body = _odt_blocks_xml(_rich_blocks(content), notes)
+        body = _odt_blocks_xml(_rich_blocks(content), notes, pictures)
     content_xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         f'<office:document-content {NS} office:version="1.2">'
@@ -3088,7 +3228,8 @@ def _to_odt(title: str, content: str, artifact_type: str,
         + "</office:automatic-styles>"
         "<office:body><office:text>" + body
         + "</office:text></office:body></office:document-content>")
-    return package("odt", content_xml, _ODT_STYLES.format(ns=NS), title)
+    return package("odt", content_xml, _ODT_STYLES.format(ns=NS), title,
+                   pictures=pictures or None)
 
 
 # --- ODP: 13.333x7.5in slides, positioned like the PowerPoint export.
@@ -3367,6 +3508,48 @@ def _deck_to_odp(title: str, deck: dict) -> tuple[bytes, str]:
     return builder.finish(xml_safe(title), pages, bg), _odp_note(builder)
 
 
+def _image_export_note(content: str, artifact_type: str,
+                       fmt: str) -> str:
+    """Plain words when this format cannot show a picture.
+
+    Round U-B: a picture the preview shows must never vanish
+    silently. HTML shows it and Markdown keeps its syntax;
+    Word/OpenDocument embed an embedded picture and link a web
+    picture's description (never fetched); the word-only formats
+    name it. Each of those last two says so in the export note.
+    """
+    if fmt in ("html", "md") or artifact_type in ("sheet", "html"):
+        return ""
+    sources = []
+    for kind, payload in _rich_blocks(content):
+        texts = []
+        if kind == "table":
+            texts = [str(cell) for row in payload for cell in row]  # type: ignore[union-attr]
+        elif kind in ("bullet", "number", "quote"):
+            texts = [str(payload[-2] if kind == "number"
+                         else payload[1])]  # type: ignore[index]
+        elif kind != "code":
+            texts = [str(payload)]
+        for text in texts:
+            sources.extend(run["image"] for run in _inline_runs(text)
+                           if run["image"])
+    if not sources:
+        return ""
+    if fmt in ("docx", "odt"):
+        embeddable = ("data:image/png", "data:image/jpeg",
+                      "data:image/gif", "data:image/webp") \
+            if fmt == "odt" else ("data:image/png",
+                                  "data:image/jpeg",
+                                  "data:image/gif")
+        if all(src.startswith(embeddable) for src in sources):
+            return ""
+        return ("A picture that lives on the web is linked by its "
+                "description in this file, not copied into it — "
+                "export HTML to keep the picture in place.")
+    return ("Pictures are named in words in this format, not shown "
+            "— export HTML or Word to keep them.")
+
+
 def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0915 — one branch per format
                     fmt: str) -> ExportResult:
     fmt = _check_text(fmt, "Format").strip().lower().lstrip(".")
@@ -3570,6 +3753,9 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
                 note = ("; ".join(left)
                         + " — export as Excel or ODS to keep "
                         "everything.")
+    image_note = _image_export_note(content, artifact_type, fmt)
+    if image_note:
+        note = f"{note} {image_note}".strip()
     return ExportResult(data=data, filename=_safe_name(title, fmt),
                         media_type=_MEDIA[fmt], note=note)
 

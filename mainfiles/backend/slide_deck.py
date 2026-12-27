@@ -509,9 +509,11 @@ def deck_to_markdown(deck: dict) -> str:
                 # the exported file (P11-STRESS).
                 alt = re.sub(r"[\[\]()\r\n]+", " ",
                              str(block.get("alt") or "Picture")).strip()
-                lines.append(f"![{alt or 'Picture'}]({block['src']})"
-                             if not block["src"].startswith("data:")
-                             else f"[Picture: {alt or 'image'}]")
+                # Round U-B: keep the picture itself. Exporters
+                # now embed an embedded picture (Word/ODT/HTML)
+                # and name it honestly where they cannot show
+                # it, instead of "[Picture: alt]" everywhere.
+                lines.append(f"![{alt or 'Picture'}]({block['src']})")
         if slide.get("notes", "").strip():
             # Quote every notes line, so a notes line that looks like
             # a slide separator or heading stays notes (P11-STRESS).

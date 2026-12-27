@@ -131,8 +131,10 @@ def test_html_export_structure_is_real():
     assert "<blockquote><p>Wise words here</p></blockquote>" in html
     assert "<pre>total = 42</pre>" in html
     assert "<hr>" in html
-    assert 'href="https://example.com/flow.png"' in html
-    assert ">Image</a>" in html  # empty alt still names the picture
+    # Round U-B: a picture is shown, not linked to itself; empty
+    # alt still names it, on the image itself.
+    assert '<img src="https://example.com/flow.png" alt="Flow chart"' in html
+    assert '<img src="https://example.com/empty.png" alt="Image"' in html
 
 
 def test_word_and_odt_exports_keep_levels_quote_and_strike():
