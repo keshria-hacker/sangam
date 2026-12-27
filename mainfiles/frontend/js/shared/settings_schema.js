@@ -743,3 +743,61 @@ export function searchSettings(query) {
   };
   return hits.sort((a, b) => score(a) - score(b));
 }
+
+// RAC-F: a one-word typo was a dead end — "passwrod" matched
+// nothing and the empty state only offered generic examples.
+// Suggest the closest real settings word (edit distance 1, or 2
+// for longer words; a swapped pair counts as one slip, the
+// commonest typo) and let one tap search it. Dictionary is the
+// words search itself knows: schema labels, section/control
+// labels and their plain-word terms, header actions — passed in
+// as extraTexts by the settings page, which owns those lists.
+let settingsWordCache = null;
+export function settingsSearchSuggestion(query, extraTexts = []) {
+  const typed = query.trim().toLowerCase();
+  if (!/^[a-z]{4,}$/.test(typed)) return null;
+  if (!settingsWordCache) {
+    const words = new Set();
+    const add = (text) => {
+      for (const w of String(text || '').toLowerCase()
+        .split(/[^a-z]+/)) {
+        if (w.length >= 4) words.add(w);
+      }
+    };
+    for (const def of SETTINGS_SCHEMA) add(def.label);
+    for (const text of extraTexts) add(text);
+    settingsWordCache = [...words];
+  }
+  const limit = typed.length >= 7 ? 2 : 1;
+  let best = null;
+  let bestDistance = limit + 1;
+  for (const word of settingsWordCache) {
+    if (Math.abs(word.length - typed.length) > limit) continue;
+    // Small Levenshtein with adjacent transposition = 1.
+    const rows = [Array.from({ length: word.length + 1 },
+      (_, i) => i)];
+    for (let i = 1; i <= typed.length; i += 1) {
+      const row = [i];
+      for (let j = 1; j <= word.length; j += 1) {
+        let cost = Math.min(
+          rows[i - 1][j] + 1,
+          row[j - 1] + 1,
+          rows[i - 1][j - 1] + (typed[i - 1] === word[j - 1] ? 0 : 1));
+        if (i > 1 && j > 1 && typed[i - 1] === word[j - 2]
+            && typed[i - 2] === word[j - 1]) {
+          cost = Math.min(cost, rows[i - 2][j - 2] + 1);
+        }
+        row.push(cost);
+      }
+      rows.push(row);
+    }
+    const distance = rows[typed.length][word.length];
+    if (distance > 0 && distance < bestDistance) {
+      best = word;
+      bestDistance = distance;
+      if (distance === 1 && word.length === typed.length) break;
+    }
+  }
+  return best;
+}
+

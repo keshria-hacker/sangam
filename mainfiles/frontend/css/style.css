@@ -2973,31 +2973,8 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .chat-item-menu-btn:hover{background:var(--bg-hover); color:var(--text-primary);}
 .chat-item-menu-btn:focus-visible{opacity:1; outline:2px solid var(--focus-ring); outline-offset:1px;}
 
-/* ---------- Analytics dashboard ---------- */
-.analytics-controls{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-5);}
-.analytics-note{font-size:var(--text-meta); color:var(--text-tertiary);}
-.budget-actions{display:flex; flex-wrap:wrap; gap:var(--space-4);}
-.analytics-usage{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr)); gap:var(--space-4); margin-block:var(--space-5);}
-.analytics-usage div{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4);}
-.analytics-usage dd{margin-inline-start:0; font-weight:600;}
-.analytics-table-scroll{overflow-x:auto; margin-block:var(--space-6);}
-.analytics-table-scroll caption{text-align:start; font-weight:600;}
-.analytics-table-scroll th[scope="row"]{text-align:start; overflow-wrap:anywhere;}
-.astat-total{display:flex; align-items:baseline; gap:var(--space-4);}
-.astat-total strong{font-size:var(--text-display); color:var(--text-primary);}
-.astat-total span{font-size:var(--text-meta); color:var(--text-tertiary);}
-.abar-chart{display:flex; flex-direction:column; gap:var(--space-2); margin-bottom:var(--space-3);}
-.abar-row{display:flex; align-items:center; gap:var(--space-4);}
-.abar-label{font-size:var(--text-xs); color:var(--text-tertiary); width:44px; flex:none;}
-.abar-track{flex:1; height:8px; background:var(--bg-hover); border-radius:var(--radius-xs); overflow:hidden;}
-.abar-fill{height:100%; background:var(--accent-text); border-radius:var(--radius-xs);}
-.abar-count{font-size:var(--text-xs); color:var(--text-secondary); width:28px; text-align:right; flex:none;}
-.analytics-cols{display:grid; grid-template-columns:1fr 1fr; gap:var(--space-8);}
-.astat-row{display:flex; justify-content:space-between; font-size:var(--text-meta); padding:var(--space-3) 0; border-bottom:1px solid var(--border-soft);}
-.astat-row span{color:var(--text-secondary);}
-.astat-row strong{color:var(--text-primary);}
-.analytics-empty{font-size:var(--text-sm); color:var(--text-tertiary);}
-
+/* Analytics dashboard CSS moved to surfaces.css (RAC-F): a
+   tool-tab surface, never the first screen. */
 /* ---------- Command palette ---------- */
 .palette-modal{max-width:520px; padding:0; overflow:hidden;}
 .palette-modes{display:flex; gap:var(--space-4); padding:var(--space-5) var(--space-8) 0;}
@@ -3622,7 +3599,6 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   .workspace-content{flex-direction:column;}
   .inspector-panel{width:100%; max-height:38dvh; border-left:none; border-top:1px solid var(--border);}
   .kn-detail{width:100%; min-width:0;}
-  .analytics-cols{grid-template-columns:1fr;}
   /* Composer popovers become bottom sheets that can't overflow the viewport */
   .composer-popover{position:fixed; left:12px; right:12px; bottom:90px; min-width:0; max-width:none;}
   .workspace-tune-panel{left:12px; right:12px; width:auto;}
@@ -4971,7 +4947,6 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
 
   .tab .tab-close::after{inset:-6px;}
   .sp-cat,.btn-sm,.pill-control{min-height:44px;}
-  .analytics-controls select,.analytics-controls button{min-height:44px;}
 
   .sidebar-search input{min-height:44px;}
 }
@@ -5585,21 +5560,10 @@ select,textarea{
 .tool-view-body:focus-visible,.chat-scroll:focus-visible,.chat-history:focus-visible,.diagrams-preview:focus-visible{outline:2px solid var(--focus-ring);outline-offset:-2px;}
 .chat-scroll:focus:not(:focus-visible),.messages:focus:not(:focus-visible),.chat-view:focus:not(:focus-visible),.tool-view-body:focus:not(:focus-visible),.msg-thinking summary:focus:not(:focus-visible){outline:none}
 
-/* FIX9-UI: printing printed the whole app chrome (sidebar, tabs, */
-@media print{
-  @page{margin:14mm;}
-  :root{--print-paper:#fff;--print-ink:#000;}
-  html,body{height:auto;overflow:visible;background:var(--print-paper);color:var(--print-ink);}
-  .sidebar,.sidebar-toggle,.sidebar-scrim,.tab-strip,.approval-strip,
-  .telling-strip,#composer,.toast-container,.skip-link,.modal-overlay,
-  .chat-compare-bar,.inspector-panel,.auth-overlay{display:none!important;}
-  .app-shell,.main-panel,.chat-view,.chat-scroll,.tool-view,
-  .tool-view-body,.settings-body{position:static!important;display:block!important;
-    height:auto!important;max-height:none!important;overflow:visible!important;}
-  .tool-view.hidden,.chat-view.hidden{display:none!important;}
-  body *{box-shadow:none!important;text-shadow:none!important;}
-  a{color:var(--print-ink);text-decoration:underline;}
-}
+/* FIX9-UI print block moved to surfaces.css (RAC-F): print rules
+   never match the first screen, so they leave the render-blocking
+   sheet. The surfaces link is media="print" until sign-in flips
+   it to "all", so printing works before and after the flip. */
 
 /* FIX10-UI */
 @media (pointer:coarse){
@@ -7236,8 +7200,6 @@ body[data-pref-accessibility-mode="true"] :is(button,select,input:not([type="che
 body[data-pref-accessibility-mode="true"] .composer-controls :is(button,input,select){min-height:44px;}
 body .composer-wrap{padding-inline:min(var(--space-3),calc(var(--space-px)*6));}
 body .composer-controls:has(>[data-format-toggle]){gap:0;}}
-@media (min-width:381px) and (max-width:640px){
-body[data-pref-accessibility-mode="true"] .composer-controls :is(button,input,select){min-height:44px;}}
 @media (max-width:340px){
 body[data-pref-composer-density="roomy"] .composer,body .composer{padding-inline:min(var(--space-3),calc(var(--space-px)*6));}
 body .composer-wrap{padding-inline:min(var(--space-2),calc(var(--space-px)*4));}

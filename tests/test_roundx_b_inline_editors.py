@@ -227,7 +227,7 @@ def test_first_load_pin_unchanged_lazy_editors():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in files)
-    assert total == 453390, total  # RAA F+G seam pin, budget 455000
+    assert total == 453188, total  # RAC-F pin, budget 455000
     assert 455_000 - total >= 1_600  # 1,610 headroom
 
 

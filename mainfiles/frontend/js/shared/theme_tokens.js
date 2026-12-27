@@ -560,6 +560,9 @@ export function applyColourVision(mode) {
   let style = document.getElementById('sangam-colour-vision');
   if (known === 'off') {
     style?.remove();
+    // RAC-F: the pre-paint cache (index.html) must not resurrect a
+    // palette the user turned off.
+    try { localStorage.removeItem('sangam:colour-vision'); } catch { /* storage unavailable */ }
     return known;
   }
   if (!style) {
@@ -569,5 +572,14 @@ export function applyColourVision(mode) {
   }
   const css = _paletteCss(known);
   if (style.textContent !== css) style.textContent = css;
+  // RAC-F: cache the exact palette for the index.html pre-paint
+  // script (same pattern as the bg-art cache). Without it every
+  // reload painted the default red/green status colours until
+  // settings loaded and this lazy module arrived — measured
+  // 94→760 ms of wrong colours for a deuteranopia user at 390px.
+  try {
+    localStorage.setItem('sangam:colour-vision',
+      JSON.stringify([known, css]));
+  } catch { /* storage unavailable: palette still applies live */ }
   return known;
 }

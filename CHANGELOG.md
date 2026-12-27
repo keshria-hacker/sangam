@@ -133,6 +133,37 @@
   OK. Live mailbox/provider, Windows and owner retest owed;
   gate not passed, not perfect.
 
+- Round AC lane F speed/a11y/search (2026-12-27, local
+  `rac/f` only; no file/push/merge): reproduced in real
+  Chromium at 390px coarse — a returning deuteranopia user
+  saw the default green status colour from ~94 ms to ~760 ms
+  on reload (palette lives in a lazy module; pre-paint never
+  applied it), every login fetched+parsed the teams+learn
+  chunks (92 KB decoded) for boot inits that only read a
+  flag nobody else reads, slide thumbnail move buttons
+  measured 36x44 (surfaces.css clobbered the coarse width
+  floor), and settings search "passwrod" was a dead end.
+  Fixes: theme_tokens caches the exact palette it applied
+  and index.html pre-paint applies only a validated cache
+  naming the saved mode (cleared when turned off); teams/
+  learn load on demand (agents hub / knowledge study /
+  Settings toggle re-init unchanged, mic/image boot inits
+  untouched); coarse 44px width restored for slide move
+  buttons; settings empty state offers a one-tap
+  did-you-mean (edit distance, transposition = one slip;
+  nonsense/multi-word gets no guess); print + analytics CSS
+  moved to the deferred surfaces sheet (analytics overrides
+  moved with it, in order). First load 453,188/455,000 B gz
+  (was 453,390; pins updated). Evidence:
+  `tests/test_rac_f_speed_a11y_search.py` + fix9/p51b49
+  17 passed isolated; a11y/coldstart/settings neighbours
+  30 passed, 1 pre-existing failure (p51b84 expects 35
+  settings sections, base already has 37); Chromium 390px
+  palette correct from 106 ms, boot requests 98→94, typo
+  suggestion searches + focus returns + Back clears, print
+  content-only, no horizontal overflow; 203 frontend
+  modules parse+link. Windows/live/owner retest owed;
+  gate not passed, not perfect.
 - Round AB seam (2026-12-27, local only, no file/push/merge):
   lanes A-F merged serially into development-one; RAB +
   docs-drift 44 passed isolated, browser release EXIT 0,
