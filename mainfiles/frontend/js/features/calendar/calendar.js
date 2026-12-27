@@ -670,11 +670,30 @@ export async function renderCalendarPage(bodyEl) {
       if (!(await confirmDiscardEditor())) return;
       setEditorBusy(true);
       try {
-        await apiFetch(`/calendar/events/${encodeURIComponent(ev.id)}/exceptions`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ occurrence_start: occurrenceStart }),
-        });
-        showToast({ type: 'success', title: 'Occurrence skipped' });
+        const skipped = await (await apiFetch(
+          `/calendar/events/${encodeURIComponent(ev.id)}/exceptions`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ occurrence_start: occurrenceStart }),
+          })).json().catch(() => ({}));
+        // Round Q-C: skipping journals an undo; offer it here —
+        // before, a skipped occurrence could not come back.
+        showToast({ type: 'success', title: 'Occurrence skipped',
+          ...(skipped.undo_journal_id ? { action: {
+            label: 'Undo', run: async () => {
+              try {
+                const result = await (await apiFetch(
+                  `/undo/${encodeURIComponent(skipped.undo_journal_id)}`,
+                  { method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: '{}' })).json();
+                showToast({ type: 'success', title: 'Undone',
+                  message: result.message || '' });
+                await load();
+              } catch (err) {
+                showToast({ type: 'error', title: 'Could not undo',
+                  message: err?.message || '' });
+              }
+            } } } : {}) });
         closeEditor();
         await load();
         bodyEl.querySelector('[data-cal="new"]')?.focus();

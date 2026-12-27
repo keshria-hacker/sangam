@@ -53,6 +53,32 @@
   no credits / rate limit. First-load 453,735/455,000 B gz
   (1,265 B headroom, budget unchanged). Live provider/mic and
   Windows/owner retest owed; not perfect, gate not passed.
+- Round Q lane C email/calendar/automation/life
+  (2026-12-27, local lane branch `roundq-c` only; no
+  merge/push/ZIP/file): real Chromium desktop + 390px
+  (Asia/Kolkata) journeys. Fixed: (1) saving an edit to an
+  email draft had no Undo (delete got one in Round P) — the
+  previous draft, attachments included, was overwritten for
+  good; the edit now journals it and Undo on the "Draft
+  saved" toast restores it exactly, fingerprint-guarded
+  against newer work, never sending (no-change saves journal
+  nothing). (2) Skipping one occurrence of a repeating
+  calendar event was irreversible from the screen; skipping
+  now journals an Undo that brings the occurrence back.
+  Sweep verified good, unchanged: workflow templates and
+  automations born off/paused, Run now disabled while off
+  with the plain reason visible, "09:00 India time (IST)"
+  labels, email send approval names subject/From/To/Cc/
+  attachments and impossible sends (no account, no SMTP)
+  are refused before approval, all-day + timed IST events,
+  grouped money, life/habit edit Undo. Proof: new
+  tests/test_roundq_c_email_calendar_automation_life.py
+  7 passed isolated; browser re-verified both widths (edit
+  -> Undo -> original back with attachment, no overflow, no
+  page errors). First-load unchanged 453,228/455,000 B gz
+  (email/calendar are lazy; budget unchanged). Live
+  mailbox/provider, Windows and owner retest still owed;
+  not perfect, gate not passed.
 - Round P lane A shell residuals + welcome/chat/code/analyze
   (2026-12-27, local lane branch `roundp-a` only; no
   merge/push/ZIP/file): real Chromium desktop + 390px journeys
