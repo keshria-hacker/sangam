@@ -417,6 +417,9 @@ read_file_tool = ToolDefinition(
 )
 
 
+_LIST_SCAN_CAP = 20000
+
+
 def _list_files_sync(target: Path, path: str = ".",
                      pattern: str = "*",
                      root: Path | None = None) -> dict[str, Any]:
@@ -460,7 +463,15 @@ def _list_files_sync(target: Path, path: str = ".",
                              "was listed."}
     files = []
     truncated = False
+    scanned = 0
     for item in target.glob(pattern):
+        # RAC-A: bound the walk itself — dropped entries (outside
+        # a symlinked folder) never counted toward the 500 cap,
+        # so a huge tree walked unbounded off-loop.
+        scanned += 1
+        if scanned > _LIST_SCAN_CAP:
+            truncated = True
+            break
         try:
             rel = item.relative_to(target)
         except ValueError:

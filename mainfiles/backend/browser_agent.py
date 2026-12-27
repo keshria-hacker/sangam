@@ -564,6 +564,28 @@ def consequential_action(action: dict) -> dict | None:
                 if a11y is not None:
                     hit["a11y"] = a11y
                 return hit
+        # RAC-A: a bare Delete/Pay/Buy/Publish control was not
+        # consequential (only buy-now/pay-now/send/submit were),
+        # so it clicked with no review. Judge whole word tokens
+        # (camelCase split too), so #deleted-items and
+        # #payment-methods — views, not effects — stay ordinary.
+        spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ",
+                        selector or str(
+                            (a11y or {}).get("name") or ""))
+        tokens = {t for t in re.split(
+            r"[^a-z0-9]+", spaced.lower()) if t}
+        for verbs, purpose in (
+                ({"delete", "remove", "destroy", "erase", "purge",
+                  "trash"}, "form"),
+                ({"pay", "buy"}, "purchase"),
+                ({"publish", "share"}, "form")):
+            if tokens & verbs:
+                hit = {"action": "click",
+                       "selector": selector or None,
+                       "purpose": purpose}
+                if a11y is not None:
+                    hit["a11y"] = a11y
+                return hit
     return None
 
 

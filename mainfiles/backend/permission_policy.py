@@ -2325,7 +2325,7 @@ def _default_blacklist() -> list[RiskRule]:
     return rules
 
 
-def _dynamic_tool_tier(tool_name: Any) -> str | None:
+def dynamic_tool_tier(tool_name: Any) -> str | None:
     """Effect tier of an untrusted dynamic tool, or None.
 
     Only ``api_*`` (imported OpenAPI) and ``mcp_*`` (external MCP
@@ -2353,6 +2353,10 @@ def _dynamic_tool_tier(tool_name: Any) -> str | None:
             and getattr(definition, "safety_level", "") == "safe":
         return "safe"
     return "caution"
+
+
+# Back-compat private spelling.
+_dynamic_tool_tier = dynamic_tool_tier
 
 
 @dataclass

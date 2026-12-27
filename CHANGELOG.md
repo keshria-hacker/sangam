@@ -1,5 +1,25 @@
 # Sangam changelog
 
+- Round AC lane A controller/agent/browser/MCP/model/file
+  (2026-12-27, local `rac/a` only; no file/push/merge):
+  reproduced first, then fixed — chat ran non-read-only dynamic
+  MCP/OpenAPI tools unasked (SB-07 ask now in chat + voice
+  tap-only, allow_always never covers), MCP cross-server name
+  collisions silently replaced tools and junk inputSchema broke
+  the tool list (hash-disambiguated, schema cleaned), browser
+  Delete/Pay/Buy/Publish clicks had no review gate, restore
+  quarantine missed automatic-policy spellings the gate reads
+  as automatic (`never`, ` Automatic `), Auto routing NaN/inf
+  prices/latency/quota made NaN scores + invalid JSON, computer
+  `control`+W/X/Q, reload (F5/Ctrl+R), lone-space typing and
+  middle click rode a session scope, and file listing walked
+  unbounded. Evidence: `tests/test_rac_a_controller_agent.py`
+  10 passed isolated (10 failed before); neighbours 124 passed
+  with 2 pre-existing failures in untouched frontend
+  settings_store node-stub tests (test_fix10_chat). No UI
+  touched. Windows/live provider/phone/owner retest owed;
+  gate not passed, not perfect.
+
 - Round AB seam (2026-12-27, local only, no file/push/merge):
   lanes A-F merged serially into development-one; RAB +
   docs-drift 44 passed isolated, browser release EXIT 0,

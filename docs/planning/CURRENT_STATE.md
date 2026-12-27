@@ -1,6 +1,16 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round AB seam complete, local only, no
+Updated 2026-12-27 (Round AC lane A on `rac/a`, unmerged,
+local only, no file/push/merge: chat/voice dynamic MCP/OpenAPI
+per-call ask, MCP collision + junk-schema cleaning, browser
+Delete/Pay/Buy/Publish review gate, restore automatic-spelling
+quarantine, Auto finite-number routing, computer key-alias/
+reload/space/middle-click floors, bounded file listing;
+10 new tests passed isolated, neighbours 124 passed + 2
+pre-existing frontend node-stub failures. Residuals: Windows
+GUI/controller, live provider/mailbox/media/mic, real phone,
+owner laptop, CI green post-push; gate not passed, not
+perfect. Previously Round AB seam complete, local only, no
 file/push/merge: lanes A-F merged serially -- A controller/
 agent/MCP/model/file floors, B beginner folder UX, C
 defensive self-test owner-session floors, D create drafts +
