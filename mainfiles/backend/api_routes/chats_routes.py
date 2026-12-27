@@ -24,7 +24,7 @@ from sqlalchemy.orm import selectinload
 from .. import llm
 from ..auth import get_current_user
 from ..conditional_json import conditional_body, conditional_json  # noqa: TID252
-from ..contracts import PaginationParams
+from ..pagination import PaginationParams  # light: contracts stays off cold start
 from ..database import get_db
 from ..jsonutil import loads_or
 from ..export_provenance import ExportProvenance, chat_provenance, provenance_is_legacy

@@ -108,10 +108,12 @@ def test_keyboard_focus_ring_not_suppressed():
     assert ":focus-visible{outline:3px solid var(--focus-ring)" in css
     # Textarea rules that sat after the global ring must only
     # suppress the mouse-focus outline, never keyboard focus.
+    # RO-E: Design/Image tab textarea rules live in surfaces.css.
+    surfaces = (_FE / "css/surfaces.css").read_text(encoding="utf-8")
     for sel in (".ds-brief-row textarea", ".ds-guide textarea",
                 ".image-studio-form textarea", ".vary-form textarea"):
-        assert f"{sel}:focus:not(:focus-visible)" in css, sel
-        assert f"{sel}:focus{{outline:none" not in css, sel
+        assert f"{sel}:focus:not(:focus-visible)" in surfaces, sel
+        assert f"{sel}:focus{{outline:none" not in surfaces, sel
     # Welcome language option: keyboard focus needs a ring, not
     # background tint alone.
     assert ".auth-lang-option:focus{background:var(--bg-hover);" \

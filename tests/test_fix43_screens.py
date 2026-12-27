@@ -130,7 +130,11 @@ def test_plain_words():
 
 def test_transparent_output_and_suggestion_floor():
     css = _read("css/style.css")
-    assert ".lib-skill-md,.ca-file-preview,.ca-map-out{background:transparent;" in css
+    # RO-E: ca preview/map rules + this override live in deferred
+    # surfaces.css now; lib-skill-md stays eager. Same look.
+    surfaces = _read("css/surfaces.css")
+    assert ".lib-skill-md{background:transparent;" in css
+    assert ".ca-file-preview,.ca-map-out{background:transparent;" in surfaces
     assert ".suggestion-card{min-height:44px;}" in css
 
 

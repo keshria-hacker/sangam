@@ -1,5 +1,38 @@
 # Sangam changelog
 
+- Round O lane E cold-start import slice + first-load trim +
+  plain errors (2026-12-27, local lane branch `roundo-e` only;
+  no merge/push/ZIP/file): fresh `import backend.main` was
+  compiling backend.contracts (157 KB, only for PaginationParams
+  via eager chats routes), backend.rag (218 KB, api re-exports +
+  chat-stream), memory.store/extract/retrieval and summarizer
+  before first paint, though the background warm-up already
+  loads memory/rag/contracts during welcome/sign-in.
+  PaginationParams/paginate now live in light
+  backend.pagination (contracts re-exports identical objects),
+  api rag re-exports resolve lazily, and chat-stream
+  memory/rag/summarizer names are call-time wrappers keeping
+  the historical patch points (load failure lands in the same
+  guarded degraded-memory/weak-evidence/skipped-summary paths).
+  Modules at import 974 -> 967, tables still 188; the removed
+  set's isolated import cost measured 26 ms CPU median on this
+  VM (whole-import CPU ~2.0-2.2 s is load-noise dominated, no
+  bigger claim). First load: Design Studio / Code Agent /
+  Image Studio tab CSS plus their equal-specificity later
+  overrides moved render-blocking style.css -> deferred
+  surfaces.css in original relative order (chat-first
+  .btn-danger/.file-chip-thumb/voice stay eager):
+  454,812 -> 452,694/455,000 B gz (188 -> 2,306 B headroom,
+  budget unchanged, exact pins in 10 files re-measured).
+  Plain errors: composer lazy chunks (slash/triggers/format/
+  ghost) failed silently — typing "/" did nothing with no hint;
+  they now say once, plainly, that some composer helpers could
+  not load and chat still works. Proof: new
+  tests/test_roundo_e_coldstart_firstload.py + first-load/CSS
+  pins 14 passed isolated; rag-to-thread, startup-defer,
+  project-memory scope and extension-contract suites 14 passed
+  isolated. Windows/phone/owner retest remain the real proof;
+  not perfect, gate not passed.
 - Round N merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially into
   development-one, comment trim, first-load re-pinned

@@ -614,52 +614,8 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; 
 .btn-primary:active{filter:brightness(.95);}
 .btn-primary:disabled{opacity:.8; cursor:not-allowed;}
 
-/* ---------- Design Studio tab ---------- */
-.design-studio{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr)); gap:var(--space-8); min-height:100%; max-width:1200px;}
-.ds-main{display:flex; flex-direction:column; gap:var(--space-6); min-width:0;}
-.ds-brief-row{display:flex; flex-wrap:wrap; gap:var(--space-5);}
-.ds-brief-row textarea{
-  flex:1 1 12rem; min-width:0; background:var(--input-bg); border:1px solid var(--border-soft); border-radius:var(--radius-sm);
-  padding:var(--space-5) var(--space-6); font-size:var(--text-body); color:var(--text-primary); resize:vertical; min-height:60px;
-}
-.ds-brief-row textarea:focus:not(:focus-visible){outline:none; border-color:var(--accent);}
-/* D-P4-A3 (F-P2-09): the log sizes to its content instead of stretching
-   the left pane to the preview's height (same pattern as .ca-log, D-P4-A2-4).
-   It grows with steps up to the cap, then scrolls. */
-.ds-log{
-  overflow-y:auto; display:flex; flex-direction:column; gap:var(--space-5);
-  background:var(--surface-sunken); border:1px solid var(--border-soft);
-  border-radius:var(--radius-sm); padding:var(--space-7); min-height:0; max-height:480px;
-}
-.ds-refine-row{display:flex; gap:var(--space-5);}
-.ds-refine-row input{flex:1; min-width:0;}
-.ds-preview{display:flex; flex-direction:column; border:1px solid var(--border-soft); border-radius:var(--radius-sm); overflow:hidden; min-width:0;}
-.ds-preview-bar{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--space-4); padding:var(--space-4) var(--space-6); background:var(--bg-elevated); border-bottom:1px solid var(--border-soft); font-size:var(--text-meta); font-weight:600; color:var(--text-secondary);}
-.ds-preview-bar > div{display:flex; gap:var(--space-2);}
-.ds-preview > .settings-hint{padding:var(--space-3) var(--space-6); margin:0;}
-.ds-preview-width{display:flex; align-items:center; gap:var(--space-3); max-width:100%;}
-.ds-preview-width select{width:auto; min-width:0; padding:var(--space-2) var(--space-4);}
-.ds-preview-viewport{flex:1; overflow:auto; min-height:400px; background:var(--surface-sunken);}
-.ds-preview-empty{padding:var(--space-10) var(--space-5); text-align:center; color:var(--text-tertiary); font-size:var(--text-sm);}
-/* D-POL-2 (R-21): while the preview is empty the iframe is hidden so the
-   viewport is one modest empty state, not a vast blank rectangle. */
-/* D-P4-A3 (F-P2-09): the empty viewport also collapses to its message
-   instead of holding a 400px min-height; it grows again the moment a
-   design loads (data-empty flips to false). */
-.ds-preview-viewport[data-empty="true"]{flex:none; min-height:0;}
-.ds-preview-viewport[data-empty="true"] .ds-frame{display:none;}
-.ds-examples{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3);}
-.ds-examples .settings-hint{margin:0;}
-.ds-guide{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6);}
-.ds-guide summary{cursor:pointer; font-weight:600; color:var(--text-secondary);}
-.ds-guide textarea{width:100%; box-sizing:border-box; margin-top:var(--space-4); background:var(--input-bg); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6); font-size:var(--text-sm); color:var(--text-primary); resize:vertical;}
-.ds-guide textarea:focus:not(:focus-visible){outline:none; border-color:var(--accent);}
-.ds-guide-row{display:flex; flex-wrap:wrap; gap:var(--space-3); align-items:center; margin-top:var(--space-4);}
-.ds-guide-findings{margin:var(--space-4) 0 0; padding-left:var(--space-8); color:var(--text-secondary); font-size:var(--text-sm);}
-.ds-guide-findings li{margin-top:var(--space-2);}
-.ds-preview-viewport:focus-visible{outline:2px solid var(--focus-ring); outline-offset:-2px;}
-.ds-frame{display:block; max-width:none; width:var(--ds-preview-width,100%); height:100%; min-height:400px; margin-inline:auto; border:none; background:var(--surface-raised);}
-
+/* Design Studio / Code Agent / Image Studio tab rules live in
+   css/surfaces.css (async, Round O lane E). */
 /* ---------- Agent mode ---------- */
 .msg-agent-badge{display:inline-flex; align-items:center; gap:var(--space-2); font-size:var(--text-label); font-weight:600; color:var(--accent-text); background:color-mix(in srgb, var(--accent) 12%, transparent); padding:var(--space-1) var(--space-4); border-radius:var(--radius-pill); margin-left:var(--space-4);}
 .think-elapsed{font-weight:400; color:var(--text-tertiary); font-size:var(--text-xs);}
@@ -710,117 +666,6 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; 
 .tool-tab-body.hidden{display:none;}
 .tool-picker-menu button[disabled]{opacity:.45; cursor:not-allowed;}
 
-/* ---------- Code Agent tab ---------- */
-.code-agent{display:flex; flex-direction:column; gap:var(--space-8); max-width:900px; height:100%;}
-.ca-input-row{display:flex; flex-direction:column; gap:var(--space-5);}
-.ca-input-row textarea{
-  background:var(--input-bg); border:1px solid var(--border-soft); border-radius:var(--radius-sm);
-  padding:var(--space-5) var(--space-6); font-size:var(--text-body); color:var(--text-primary); resize:vertical; min-height:70px;
-}
-.ca-input-row textarea:focus:not(:focus-visible){outline:none; border-color:var(--accent);}
-.ca-controls{display:flex; gap:var(--space-5); align-items:center; flex-wrap:wrap;}
-/* P3-11: approval-gate fieldset on the Code Agent view (shown only
-   with the lifecycle checkbox) and the live run board in the Runs
-   tab. Token-based only — no hardcoded colours. */
-.ca-gates{display:flex; flex-wrap:wrap; gap:var(--space-4); align-items:center; border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4) var(--space-5); font-size:var(--text-meta); color:var(--text-secondary);}
-.ca-gates legend{font-size:var(--text-meta); color:var(--text-secondary); padding:0 var(--space-3);}
-.ca-gates label{display:flex; align-items:center; gap:var(--space-3); cursor:pointer;}
-.run-board{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6); background:var(--surface-raised); margin-block:var(--space-5);}
-.run-board [data-board-stage][data-board-status="done"]{color:var(--success);}
-.run-board [data-board-stage][data-board-status="active"]{color:var(--accent-text);}
-.run-board [data-board-stage][data-board-status="interrupted"]{color:var(--danger);}
-.run-board [data-board-gate]{border-top:1px solid var(--border-soft); margin-top:var(--space-5); padding-top:var(--space-5);}
-.run-board [data-board-gate] textarea{width:100%; margin-block:var(--space-3);}
-.ca-iter{display:flex; align-items:baseline; gap:var(--space-4); font-size:var(--text-meta); color:var(--text-secondary); flex:none;}
-.ca-iter select{flex:none; width:7rem;}
-/* D-POL-2 (R-11): baseline alignment so the TDD tag sits on the
-   text baseline instead of floating above the checkbox line. */
-/* D-P4-A3 (F-P2-19): the tag still rode high — the global .settings-hint
-   negative top margin (calc(var(--space-3) * -1)) lifts the span above
-   the baseline despite align-items:baseline. Reset the margin here. */
-.ca-tdd{display:flex; align-items:baseline; gap:var(--space-3); font-size:var(--text-meta); color:var(--text-secondary); cursor:pointer;}
-.ca-tdd .settings-hint{margin:0;}
-.ca-log{
-  overflow-y:auto; display:flex; flex-direction:column; gap:var(--space-5);
-  background:var(--surface-sunken); border:1px solid var(--border-soft);
-  border-radius:var(--radius-sm); padding:var(--space-7); min-height:0; max-height:480px;
-}
-.ca-log .no-results{padding:var(--space-5) var(--space-6); text-align:left;}
-.ca-log .no-results strong{display:block; color:var(--text-secondary); font-weight:600; margin-bottom:var(--space-2);}
-.ca-result{border-top:1px solid var(--border-soft); padding:var(--space-4) 0; background:transparent;}
-.ca-result summary{cursor:pointer; font-size:var(--text-meta); color:var(--text-secondary);}
-.ca-result pre{margin:var(--space-4) 0 0; font-size:var(--text-xs); white-space:pre-wrap; max-height:300px; overflow-y:auto; color:var(--text-tertiary);}
-.ca-explore{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6); background:var(--surface-raised);}
-.ca-explore summary{cursor:pointer; font-size:var(--text-sm); font-weight:600; color:var(--text-secondary);}
-.ca-explore-row{display:flex; flex-wrap:wrap; gap:var(--space-4); margin-top:var(--space-5);}
-.ca-explore-row input{flex:1 1 12rem; min-width:0;}
-.ca-map-out{margin-top:var(--space-5); font-size:var(--text-xs); max-height:250px; overflow-y:auto; background:var(--surface-sunken); padding:var(--space-5); border-radius:var(--radius-xs); white-space:pre-wrap; overflow-wrap:anywhere;}
-/* P17-PLAN: inline plan annotation card — calm paper surface, one
-   primary action, comfortable targets, wraps on narrow screens. */
-.ca-plan-card{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-6); background:var(--surface-raised);}
-.ca-plan-card > h4{margin:0 0 var(--space-3); font-size:var(--text-sm); font-weight:600; color:var(--text-primary);}
-.ca-plan-steps{margin:var(--space-5) 0; padding-left:var(--space-7); display:flex; flex-direction:column; gap:var(--space-6);}
-.ca-plan-step{display:flex; flex-direction:column; gap:var(--space-3); min-width:0;}
-.ca-plan-step label{font-size:var(--text-meta); font-weight:600; color:var(--text-secondary); display:flex; flex-direction:column; gap:var(--space-2);}
-.ca-plan-step textarea,.ca-plan-step input[type="text"]{width:100%; box-sizing:border-box; font:inherit; font-weight:400; color:var(--text-primary);}
-.ca-plan-skip{flex-direction:row !important; align-items:center; cursor:pointer; font-weight:400 !important;}
-.ca-plan-actions{display:flex; flex-wrap:wrap; gap:var(--space-4); align-items:center;}
-
-/* Code workspace file preview; terminal/files/diff rules are
-   in surfaces.css (lazy Code Agent surface, FIX48 seam). */
-.ca-file-preview{margin-top:var(--space-4); font-size:var(--text-xs); max-height:250px; overflow-y:auto; background:var(--surface-sunken); padding:var(--space-5); border-radius:var(--radius-xs); white-space:pre-wrap; overflow-wrap:anywhere;}
-
-/* ---------- Image Studio tab ---------- */
-.image-studio{display:flex; flex-direction:column; gap:var(--space-8); max-width:900px;}
-.image-studio-form{display:flex; flex-direction:column; gap:var(--space-5);}
-.image-studio-form textarea{
-  background:var(--input-bg); border:1px solid var(--border-soft); border-radius:var(--radius-sm);
-  padding:var(--space-5) var(--space-6); font-size:var(--text-body); color:var(--text-primary); resize:vertical; min-height:70px;
-}
-.image-studio-form textarea:focus:not(:focus-visible){outline:none; border-color:var(--accent);}
-.gallery-title{font-size:var(--text-body); font-weight:600; margin:var(--space-4) 0 0; color:var(--text-secondary);}
-.image-gallery{display:grid; grid-template-columns:repeat(auto-fill, minmax(180px, 1fr)); gap:var(--space-6);}
-.gallery-item{position:relative; border-radius:var(--radius-sm); overflow:hidden; border:1px solid var(--border-soft); aspect-ratio:1;}
-.gallery-item img{width:100%; height:100%; object-fit:cover; display:block;}
-.gallery-open{display:block; width:100%; height:100%; padding:0; border:0; background:none; cursor:pointer;}
-.gallery-item-actions{
-  position:absolute; inset:auto 0 0 0; display:flex; gap:var(--space-3); justify-content:center;
-  padding:var(--space-4); background:linear-gradient(transparent, rgba(0,0,0,.6));
-  opacity:0; transition:opacity var(--dur-fast) var(--ease);
-}
-.gallery-item:hover .gallery-item-actions,.gallery-item:focus-within .gallery-item-actions{opacity:1;}
-@media (hover:none){.gallery-item-actions{opacity:1;}}
-.gallery-item-actions .icon-btn{background:rgba(0,0,0,.5); color:#fff;}
-
-/* ---------- Image generation dialog (uses .modal system) ---------- */
-.image-gen-row{display:flex; flex-wrap:wrap; gap:var(--space-4);}
-/* D-POL-2 (R-32): the availability message and its Check-again button
-   share one baseline — the button must not wrap onto its own line. */
-.image-avail-row{align-items:center; flex-wrap:nowrap;}
-.image-avail-row p{flex:1 1 auto; margin:0; min-width:0;}
-/* D-POL-2 (R-32b): the gallery empty state spans the grid and reads
-   left-aligned instead of a narrow centred column. */
-.image-gallery .no-results{grid-column:1 / -1; text-align:left;}
-/* P3-36: recipe detail panel — the artifact view for a generated
-   image: stored recipe rows plus Re-run / Vary. */
-.image-detail{margin-top:var(--space-6); border:1px solid var(--border-soft); border-radius:var(--radius-sm); background:var(--surface-raised); padding:var(--space-6);}
-.image-detail-body{display:flex; flex-wrap:wrap; gap:var(--space-6);}
-.image-detail-preview{width:220px; height:220px; object-fit:cover; border-radius:var(--radius-xs); border:1px solid var(--border-soft);}
-.image-detail-recipe{flex:1; min-width:260px; display:flex; flex-direction:column; gap:var(--space-4);}
-.image-detail-recipe h4{margin:0; font-size:var(--text-body); color:var(--text-primary);}
-.recipe-row{display:grid; grid-template-columns:12ch 1fr; gap:var(--space-4); font-size:var(--text-meta); line-height:1.5;}
-.recipe-label{color:var(--text-secondary); font-weight:600;}
-.recipe-value{color:var(--text-primary); overflow-wrap:anywhere; white-space:pre-wrap;}
-.vary-form{display:flex; flex-direction:column; gap:var(--space-4); align-items:flex-start;}
-.vary-form label{font-size:var(--text-meta); color:var(--text-secondary);}
-.vary-form textarea{
-  width:100%; background:var(--input-bg); border:1px solid var(--border-soft); border-radius:var(--radius-sm);
-  padding:var(--space-5) var(--space-6); font-size:var(--text-body); color:var(--text-primary); resize:vertical; min-height:70px;
-}
-.vary-form textarea:focus:not(:focus-visible){outline:none; border-color:var(--accent);}
-.image-gen-row > *{min-width:0; max-width:100%;}
-.image-gen-row .provider-key-input{flex:1;}
-.image-gen-status{font-size:var(--text-meta); color:var(--text-tertiary);}
 .file-chip-thumb{width:34px; height:34px; border-radius:var(--radius-xs); object-fit:cover; flex-shrink:0;}
 .btn-danger{
   background:var(--danger); color:var(--on-danger); border:none; padding:var(--space-4) var(--space-9);
@@ -4741,15 +4586,11 @@ body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
 .diag-group .diagrams-editor-actions{margin-bottom:0;}
 .diag-start-label{font-size:var(--text-sm); font-weight:600; color:var(--text-secondary); margin:0;}
 
-.design-studio{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr); max-width:none;}
-.ds-preview{position:sticky; top:var(--space-6); align-self:start;}
-.ds-log{max-height:16rem;}
 
 .wf-canvas{min-height:26rem;}
 .workflows-canvas-first{display:flex; flex-direction:column; gap:var(--space-8);}
 .workflows-canvas-first>section{margin:0;}
 
-.code-agent{max-width:75rem;}
 .ca-run-options{border-top:1px solid var(--border-soft); padding-top:var(--space-4);}
 .ca-run-options summary{cursor:pointer; font-size:var(--text-sm); font-weight:600;
   color:var(--text-secondary); min-height:2rem;}
@@ -4775,9 +4616,8 @@ body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
 .writing-count-row input{width:6rem;}
 
 @media (max-width:900px){
-  .diag-canvas,.design-studio,.ca-explorer-grid{grid-template-columns:minmax(0,1fr);}
+  .diag-canvas,.ca-explorer-grid{grid-template-columns:minmax(0,1fr);}
   .diag-stage{order:-1; position:static;}
-  .ds-preview{position:static;}
   .wf-canvas{min-height:18rem;}
 }
 
@@ -5240,8 +5080,6 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
 }
 @media (max-width:430px){
   .learn-controls>*{flex:1 1 auto;}
-  .image-gen-row{flex-wrap:wrap;}
-  .image-gen-row .provider-key-input{min-width:0;flex:1 1 140px;}
 }
 
 /* P44-UI37 mobile: Calendar day numbers/chips/"+N more", the Email */
@@ -5724,7 +5562,6 @@ i.fa-solid,i.fa-regular,i.fa-brands{width:1.25em;text-align:center;}
 #secScopeOut{min-height:1.6rem;}
 /* Image availability: settled words wrap to four lines on a
    phone (74px) from the one-line checking note; reserve them. */
-.image-avail-row{min-height:2.4rem;align-items:flex-start;}
 @media (max-width:760px){
   .image-studio-form .image-avail-row{min-height:4.8rem;}
 }
@@ -7174,7 +7011,7 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
   .composer-controls .composer-more-btn{flex:none;}
 }
 /* FIX43-C transparent previews; suggestion rows 44px coarse. */
-.lib-skill-md,.ca-file-preview,.ca-map-out{background:transparent;
+.lib-skill-md{background:transparent;
   border-radius:0; padding-inline:0;}
 @media (pointer:coarse){
   .suggestion-card{min-height:44px;}

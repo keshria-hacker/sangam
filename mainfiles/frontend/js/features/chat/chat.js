@@ -50,6 +50,14 @@ import {
 } from '../../shared/focus_trap.js';
 
 const PREVIEW_BYTES = 4096;
+// RO-E plain errors: composer lazy chunks failed silently
+// (typing "/" did nothing, no hint why). Say it once, plainly.
+let composerChunkWarned = false;
+function warnComposerChunk() {
+  if (composerChunkWarned) return;
+  composerChunkWarned = true;
+  showToast({ type: 'warning', title: 'Some composer helpers could not load', message: 'Chat still works. Reload Sangam; if it keeps happening, the app files may be out of date.' });
+}
 export function connectingStep(model) {
   if (['auto', 'combo', 'alias'].includes(model?.provider)) {
     return 'Asking Sangam to pick a model for this reply…';
@@ -6908,7 +6916,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     ];
     import('../composer/slash.js').then((m) => {
       m.initSlashMenu(elements.messageInput, signal, { workspaceCommands });
-    }).catch(() => {});
+    }).catch(warnComposerChunk);
     // P7-11b: @/#/$/: triggers + ghost Tab completion.
     import('../composer/triggers.js').then((m) => {
       m.initComposerTriggers(elements.messageInput, signal, {
@@ -6925,10 +6933,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           } catch (err) { showError(err?.message || String(err), 'Could not add that web page'); }
         },
       });
-    }).catch(() => {});
+    }).catch(warnComposerChunk);
     import('../composer/format_toolbar.js').then((m) => {
       m.initFormatToolbar(elements.messageInput, signal);
-    }).catch(() => {});
+    }).catch(warnComposerChunk);
     document.addEventListener('sangam:reload-active-chat', () => {
       const active = getActiveChatId();
       if (active && !getIsGenerating()) void openConversation(active);
@@ -6936,7 +6944,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     import('../composer/ghost.js').then((m) => {
       m.initGhostCompletion(elements.messageInput, signal,
         { getModel: () => getWorkspaceModel()?.id || null });
-    }).catch(() => {});
+    }).catch(warnComposerChunk);
     initPreferenceBehaviours(signal);
     syncComposerPrefs();
     document.addEventListener('sangam:settings-changed', syncComposerPrefs, { signal });
