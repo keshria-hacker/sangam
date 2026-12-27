@@ -1203,7 +1203,7 @@ function renderMcp(wrap, state) {
       <div class="lib-row">
         <i class="fa-solid fa-plug lib-row-icon" aria-hidden="true"></i>
         <div class="lib-row-main"><strong>${escapeHtml(srv.name)}</strong>
-        <span class="settings-hint">Set in MCP_SERVERS_JSON — managed outside Sangam.</span></div>
+        <span class="settings-hint">Set in MCP_SERVERS_JSON — managed outside Sangam. It starts off unless that setting says enabled: true.</span></div>
         <span class="lib-status ${srv.enabled ? 'on' : 'off'}">${srv.enabled ? 'Connected' : 'Off'}</span>
       </div>`).join('')}</div>` : ''}`;
 

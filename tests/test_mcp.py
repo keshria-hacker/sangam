@@ -176,7 +176,7 @@ def test_config_from_dict():
 
     minimal = config_from_dict({"name": "web", "url": "http://localhost:9000/mcp"})
     assert minimal.url == "http://localhost:9000/mcp"
-    assert minimal.enabled is True
+    assert minimal.enabled is False  # Round W: born off
     assert minimal.command is None
 
 
@@ -207,7 +207,7 @@ def test_mcp_tool_to_definition_conversion():
 
 async def test_register_wires_tools_into_executor(fake_server_path: Path):
     """End-to-end: fake server -> registry -> ToolExecutor dispatches handler."""
-    cfg = MCPServerConfig(name="fake", command=[sys.executable, str(fake_server_path)])
+    cfg = MCPServerConfig(name="fake", command=[sys.executable, str(fake_server_path)], enabled=True)
     count = await register_mcp_server(cfg)
     try:
         assert count == 1
@@ -228,7 +228,7 @@ async def test_setup_mcp_servers_never_raises_on_unreachable():
     """A dead server must not raise; it reports 0 tools and leaves no residue."""
     results = await setup_mcp_servers(
         [
-            {"name": "dead-server", "command": ["nonexistent-binary-xyz-123"]},
+            {"name": "dead-server", "command": ["nonexistent-binary-xyz-123"], "enabled": True},
             {"name": "disabled-one", "command": ["whatever"], "enabled": False},
         ]
     )

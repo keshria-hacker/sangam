@@ -32,7 +32,9 @@ class MCPServerConfig:
     args: list[str] | None = None
     url: str | None = None
     env: dict[str, str] | None = field(default=None)
-    enabled: bool = True
+    # Born off (Round W): a server config that omits the switch
+    # must not connect/spawn at startup; say enabled: true plainly.
+    enabled: bool = False
     forward_identity: str | None = None  # opt-in label, never a credential
 
 
@@ -44,7 +46,7 @@ def config_from_dict(d: dict) -> MCPServerConfig:
         args=d.get("args"),
         url=d.get("url"),
         env=d.get("env"),
-        enabled=d.get("enabled", True),
+        enabled=d.get("enabled") is True,
         forward_identity=d.get("forward_identity"),
     )
 

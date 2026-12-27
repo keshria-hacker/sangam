@@ -25,7 +25,8 @@ class ExtensionOut(BaseModel):
     version: str = Field(description="Semantic version MAJOR.MINOR.PATCH")
     kind: str = Field(description="Extension kind: tool | skill | provider | capability | mcp_server")
     description: str = ""
-    enabled: StrictBool = True
+    # Fail closed: a row built without a state reads off, never on.
+    enabled: StrictBool = False
 
 
 class ExtensionListOut(BaseModel):

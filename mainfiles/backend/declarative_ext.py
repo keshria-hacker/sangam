@@ -108,8 +108,11 @@ def validate_actions(payload: Any) -> list[dict[str, Any]]:
             "id": _clean_id(item.get("id")),
             "label": label,
             "prompt": prompt,
-            "send": bool(item.get("send")),
-            "enabled": item.get("enabled") is not False,
+            # Born off (Round W), strict: only a real True switches
+            # a new reply button on or makes it send straight away.
+            # The string "false" used to flip both ON via bool().
+            "send": item.get("send") is True,
+            "enabled": item.get("enabled") is True,
         })
     return out
 
@@ -175,8 +178,36 @@ def validate_filters(payload: Any) -> list[dict[str, Any]]:
             "pattern": pattern,
             "kind": kind,
             "replacement": replacement,
+            # Deliberate exception to born-off: a privacy filter
+            # starts ON, so text it was written to hide is hidden
+            # from the first send. Only an explicit False turns it
+            # off; an update omitting the switch keeps its state
+            # (preserve_switches, applied by the save route).
             "enabled": item.get("enabled") is not False,
         })
+    return out
+
+
+def preserve_switches(items: Any, stored: list[dict[str, Any]],
+                      keys: tuple[str, ...]) -> Any:
+    """Update-omitting-switch keeps state (Round W).
+
+    For each incoming item whose id matches a stored item, any of
+    ``keys`` it omits is filled from the stored item, so editing a
+    label/prompt/pattern can never silently flip a switch either
+    way. New items (no stored match) pass through untouched and
+    take their born state in validation. Non-list payloads pass
+    through for the validators to refuse plainly."""
+    if not isinstance(items, list):
+        return items
+    by_id = {str(s.get("id")): s for s in stored if isinstance(s, dict)}
+    out = []
+    for item in items:
+        if isinstance(item, dict) and str(item.get("id") or "") in by_id:
+            saved = by_id[str(item.get("id"))]
+            item = {**item, **{k: saved[k] for k in keys
+                                if k not in item and k in saved}}
+        out.append(item)
     return out
 
 

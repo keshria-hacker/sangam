@@ -51,7 +51,9 @@ class ExtensionManifest:
         entrypoint: Dotted path or locator for the backing implementation
             (e.g. ``backend.tools.builtin:web_search`` or a SKILL.md path).
         enabled_by_default: Whether the extension is active before any user
-            override is persisted.
+            override is persisted. Born off (Round W): a newly
+            registered extension starts switched off until the owner
+            turns it on; shipped surfaces opt in explicitly.
         config_schema: Optional JSON-schema-ish dict describing the
             extension's own configuration surface.
     """
@@ -61,7 +63,7 @@ class ExtensionManifest:
     kind: ExtensionKind
     description: str = ""
     entrypoint: str = ""
-    enabled_by_default: bool = True
+    enabled_by_default: bool = False
     config_schema: dict = field(default_factory=dict)
 
     def __post_init__(self) -> None:

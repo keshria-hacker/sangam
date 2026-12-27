@@ -1,5 +1,34 @@
 # Sangam changelog
 
+- Round W lane A extensions born off (2026-12-27, local lane
+  branch `lane/rw-a` only; no merge/push/ZIP/file): the Round V
+  residual "extensions route still defaults enabled" was real
+  and wider — a bare new extension manifest, the extensions
+  route's output row and the capability contract all defaulted
+  ON; a new declarative reply-button action was born shown and
+  the string "false" flipped both its show and
+  send-straight-away switches ON; an MCP server config omitting
+  `enabled` connected/spawned at startup. Now new
+  extensions/actions/MCP configs are born off (strict real-True
+  only), an actions/filters update omitting a switch keeps its
+  current state (ids now survive UI saves), and the screen says
+  plainly a new button starts off. Shipped tools/skills
+  projected into the catalogue stay on (already live by being
+  shipped or explicitly installed); a new privacy filter stays
+  born ON on purpose, so text it hides is hidden from the first
+  send. Sweep: skill packs/drafts, MCP catalogue, OpenAPI tool
+  servers and connector install were already born off /
+  not-connected. Proof:
+  tests/test_rw_a_extensions_born_off.py (failed before, passes
+  after); 124 passed isolated across it + extensions/contract/
+  MCP/declarative/contracts/skill-pack suites (2 route-count
+  pins in test_p41_perf_stress fail identically at the base);
+  real Chromium desktop 1280 + phone 390: Add action starts
+  unchecked with the plain words, saves off, catalogue still
+  lists shipped extensions on, no overflow. Live provider/
+  mailbox/mic legs unexercised; Windows/owner retest owed;
+  not perfect.
+
 - Round V lane A slide pictures shown, not named (2026-12-27,
   local lane branch `rv-a` only; no merge/push/ZIP/file):
   Markdown slides/documents exported to PowerPoint, OpenDocument

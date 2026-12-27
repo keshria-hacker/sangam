@@ -233,6 +233,11 @@ class ExtensionRegistry:
             kind=ExtensionKind.TOOL,
             description=getattr(tool_def, "description", "") or "",
             entrypoint=f"backend.tools:{tool_def.name}",
+            # Projection of an already-live tool (shipped builtin, or
+            # a dynamic tool registered only after its server/connector
+            # was explicitly enabled/connected) — stays on. A bare new
+            # manifest is born off (manifest default).
+            enabled_by_default=True,
         )
         self.register(manifest)
         return manifest
@@ -249,6 +254,9 @@ class ExtensionRegistry:
             kind=ExtensionKind.SKILL,
             description=getattr(skill_def, "description", "") or "",
             entrypoint=f"backend.skills:{skill_def.id}",
+            # Projection of an already-loaded skill (bundled, enabled
+            # pack, or explicitly previewed+installed) — stays on.
+            enabled_by_default=True,
         )
         self.register(manifest)
         return manifest

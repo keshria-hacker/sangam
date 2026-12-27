@@ -293,7 +293,8 @@ def test_declarative_validation_and_apply():
     )
 
     actions = validate_actions(
-        [{"label": "Table", "prompt": "Table: {{CONTENT}}", "send": True}])
+        [{"label": "Table", "prompt": "Table: {{CONTENT}}",
+          "send": True, "enabled": True}])
     assert actions[0]["send"] is True and actions[0]["enabled"] is True
     filters = validate_filters([
         {"label": "phone", "pattern": r"\d{10}", "kind": "regex"},
