@@ -7,6 +7,7 @@
  * an explicit confirm dialog. Nothing here auto-sends.
  */
 import { apiFetch } from '../../shared/http.js';
+import { addPasswordShowHide } from '../../shared/password_toggle.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, syncRovingTabStops, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
@@ -1143,6 +1144,7 @@ export async function renderEmailPage(bodyEl) {
     // FIX48-C: same lost-focus gap as Compose — bring the form and
     // the keyboard to the first field.
     wrap.scrollIntoView({ block: 'nearest' });
+    addPasswordShowHide(wrap.querySelector('[name="password"]'), 'app password');
     wrap.querySelector('[name="email_address"]')?.focus({ preventScroll: true });
     wrap.querySelector('[data-email="cancel-connect"]')
       .addEventListener('click', async () => {

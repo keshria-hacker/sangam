@@ -9,6 +9,7 @@
 // sources are refused by the backend honestly (no live bucket source
 // configured). Folders must live inside the workspace root.
 import { apiDelete, apiGet, apiPatch, apiPost } from '../../shared/http.js';
+import { addPasswordShowHide } from '../../shared/password_toggle.js';
 import { escapeHtml, syncRovingTabStops, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
@@ -111,6 +112,7 @@ export async function renderWatchedFoldersWorkspace(body) {
   const pathEl = body.querySelector('[data-wf-path]');
   const pathLabel = body.querySelector('[data-wf-path-label]');
   const githubEl = body.querySelector('[data-wf-github]');
+  addPasswordShowHide(body.querySelector('[name="token"]'), 'token');
   const syncKindFields = () => {
     const labels = {
       web: ['Web page address', 'https://example.com/page'],
