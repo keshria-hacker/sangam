@@ -206,7 +206,11 @@ _FLOOR_TOKENS = (
                           # rollback/demote/deprovision.
                           "decline", "unpublish", "yank",
                           "rollback", "demote",
-                          "deprovision"})),
+                          "deprovision",
+                          # RAI-A: flush/nuke/shadowban/mute/
+                          # timeout/expunge/sever end access.
+                          "flush", "nuke", "shadowban", "mute",
+                          "timeout", "expunge", "sever"})),
     ("send", frozenset({"send", "post", "submit", "reply",
                         "forward", "message", "dispatch",
                         # RAG-A: invite/approve are authority
@@ -224,7 +228,9 @@ _FLOOR_TOKENS = (
                            # RAH judge: authorize/fork/reopen/
                            # unarchive/unblock grant or restore.
                            "authorize", "authorise", "fork",
-                           "reopen", "unarchive", "unblock"})),
+                           "reopen", "unarchive", "unblock",
+                           # RAI-A: redeploying publishes again.
+                           "redeploy"})),
     ("spend", frozenset({"buy", "pay", "purchase", "checkout",
                          "transfer", "withdraw", "donate",
                          "subscribe", "order", "payment", "renew",
@@ -241,7 +247,10 @@ _FLOOR_TOKENS = (
                          "borrow", "repay", "charge", "wire",
                          "invoice",
                          # RAH judge: lease/hire spend.
-                         "lease", "hire"})),
+                         "lease", "hire",
+                         # RAI-A: deposit/burn/stake/swap move
+                         # money like withdraw.
+                         "deposit", "burn", "stake", "swap"})),
 )
 _FLOOR_PHRASES = (
     ("spend", "place order"), ("spend", "pay now"),
@@ -325,6 +334,59 @@ _FLOOR_PHRASES = (
     ("spend", "rerun workflow"), ("publish", "unprotect branch"),
     ("publish", "protect branch"),
     ("publish", "request changes"), ("spend", "start server"),
+    # RAI-A: fresh authority/money/legal phrases in label
+    # spelling (the dynamic/browser floor), plus the browser
+    # pairs computer missed (deposit/schedule email/counter
+    # offer/mark as paid/reset settings).
+    ("spend", "request money"), ("spend", "tip creator"),
+    ("spend", "switch plan"), ("spend", "move money"),
+    ("delete", "turn on two factor"), ("delete", "set up fa"),
+    ("delete", "add passkey"), ("delete", "create passkey"),
+    ("delete", "add authenticator"),
+    ("publish", "claim username"), ("publish", "make owner"),
+    ("publish", "add owner"), ("publish", "allow user"),
+    ("publish", "allow ip"), ("publish", "open port"),
+    ("publish", "add firewall rule"),
+    ("delete", "invalidate session"), ("delete", "end session"),
+    ("spend", "launch ad"), ("spend", "create ad"),
+    ("spend", "boost page"), ("spend", "promote page"),
+    ("spend", "scale up"), ("spend", "resize server"),
+    ("spend", "create server"), ("delete", "stop instance"),
+    ("spend", "back up now"), ("spend", "create snapshot"),
+    ("delete", "empty recycle bin"), ("delete", "hard reset"),
+    ("spend", "use points"), ("spend", "convert points"),
+    ("spend", "claim bonus"), ("spend", "file dispute"),
+    ("spend", "open dispute"), ("delete", "end stream"),
+    ("delete", "sign transaction"), ("publish", "add domain"),
+    ("publish", "verify domain"),
+    ("publish", "update nameservers"),
+    ("publish", "activate plugin"),
+    ("publish", "enable extension"),
+    ("delete", "run migration"), ("delete", "seed database"),
+    ("delete", "reset database"), ("spend", "create database"),
+    ("delete", "stop job"), ("spend", "retry job"),
+    ("spend", "schedule job"), ("spend", "add bank account"),
+    ("spend", "set default card"),
+    ("delete", "generate password"), ("delete", "close port"),
+    ("send", "schedule email"), ("spend", "counter offer"),
+    ("spend", "mark as paid"), ("delete", "enable fa"),
+    ("delete", "change email"), ("delete", "update email"),
+    ("delete", "verify phone"), ("delete", "add phone"),
+    ("delete", "set username"), ("delete", "change owner"),
+    ("delete", "run script"), ("delete", "execute code"),
+    ("publish", "hand over ownership"),
+    ("delete", "cut access"), ("delete", "bar user"),
+    ("publish", "escalate case"), ("publish", "resolve ticket"),
+    ("publish", "assign ticket"), ("delete", "move file"),
+    ("delete", "rename file"), ("delete", "save password"),
+    ("publish", "create webhook"), ("send", "test webhook"),
+    ("publish", "add dns record"),
+    ("publish", "activate extension"),
+    ("delete", "run query"), ("delete", "execute query"),
+    ("delete", "drop table"), ("delete", "truncate table"),
+    ("publish", "set permissions"), ("publish", "go public"),
+    ("send", "enable notifications"),
+    ("delete", "reset settings"),
 )
 # Joined spellings ("sendmessage", "deletenow"): a floor verb
 # glued to one of these tails is still that verb.
@@ -349,7 +411,17 @@ def _label_floor(label: Any) -> str | None:
     # only reads — stemming floored it like the verb.
     if len(_raw) == 1 and _raw[0] in {
             "archives", "bills", "trades", "domains",
-            "campaigns", "budgets", "credits", "reposts"}:
+            "campaigns", "budgets", "credits", "reposts",
+            # RAI-A: bare Billing/Messages/Invoices and the
+            # other plural noun views only read — stemming
+            # floored them like the verb.
+            "billing", "messages", "invoices", "notifications",
+            "subscriptions", "webhooks", "sessions", "members",
+            "files", "bookmarks", "history", "downloads",
+            "receipts", "plans", "plugins", "extensions",
+            "jobs", "tickets", "disputes", "streams",
+            "snapshots", "backups", "servers", "instances",
+            "settings", "profile", "search"}:
         return None
     if _raw and _raw[-1] in {"history", "methods", "settings",
                               "details", "list", "status"} \
@@ -366,7 +438,11 @@ def _label_floor(label: Any) -> str | None:
         stemmed.update(_stems(token))
     phrase = " ".join(tokens)
     for kind, text in _FLOOR_PHRASES:
-        if text in phrase or text.replace(" ", "") in stemmed:
+        # RAI-A: whole words only — "create ad" floored
+        # "Create address" and "open port" floored "Open
+        # portal" by substring.
+        if re.search(r"\b" + re.escape(text) + r"\b", phrase) \
+                or text.replace(" ", "") in stemmed:
             return kind
     for kind, verbs in _FLOOR_TOKENS:
         if stemmed & verbs:
@@ -451,6 +527,10 @@ def detect_floor(action: str, args: dict | None) -> str | None:
         # console — a terminal by another name, refused contexts
         # included — and CapsLock/Insert flip machine state that
         # outlives the session. All ask every time.
+        # RAI-A: Ctrl+Alt+T is the Linux terminal shortcut —
+        # a terminal by another spelling, like F12.
+        if {"ctrl", "alt", "t"} <= key_set:
+            return "unknown"
         if "f12" in key_set or (
                 {"ctrl", "shift"} <= key_set
                 and key_set & {"i", "j", "c"}):
@@ -575,7 +655,16 @@ _SHELL_APPS = frozenset({
     "windowsupdate", "environmentvariables", "signinoptions",
     "appsandfeatures", "defragmentandoptimizedrives",
     "optimizedrives", "networkconnections", "internetoptions",
-    "systemproperties", "poweroptions", "fordevelopers"})
+    "systemproperties", "poweroptions", "fordevelopers",
+    # RAI-A: file-transfer/remote, container/VM, packet
+    # capture and app-install hosts, plus the long system
+    # settings display names, opened unrefused beside regedit.
+    "winscp", "filezilla", "dockerdesktop", "virtualbox",
+    "vmware", "wireshark", "microsoftstore",
+    "remotedesktopconnection", "localusersandgroups",
+    "networkandsharingcenter",
+    "windowsdefenderfirewallwithadvancedsecurity",
+    "bitlockerdriveencryption", "useraccountcontrolsettings"})
 # RAD-H: ShellExecute by bare name runs these file types as code
 # or system settings (services.msc, appwiz.cpl, evil.bat,
 # setup.msi) — an app name is not a script/installer/settings file.
