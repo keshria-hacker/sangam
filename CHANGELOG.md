@@ -20,6 +20,26 @@
   Always grant writes unchanged. Tests
   `tests/test_raa_a_folder_ux.py` (5). Residual: Windows
   paint/owner retest owed; no native picker (honest).
+- Round AA lane B (2026-12-27, local lane branch
+  `raa/b-agent-loop` only; no file/push/merge): agent/tool/MCP
+  loop reliability, reproduced with a scripted model + a real
+  local MCP server through `run_agent`. (1) MCP tools returning
+  only `structuredContent` or image/audio/resource blocks came
+  back as an empty success (`{"result": ""}`) — the data now
+  reaches the model (structured as bounded JSON, media/files
+  described honestly, no base64 dump, empty results say so).
+  (2) Schema-invalid tool calls raised an approval card (a full
+  approval-timeout stall in unattended runs) before the executor
+  rejected them; arguments are now schema-checked before the
+  policy/approval gate, refused at once in plain words with the
+  exact problem handed to the model so it can self-correct.
+  Safety floors unchanged: MCP/file writes still ask per call,
+  never Always. Evidence: new `tests/test_raa_b_agent_loop.py`
+  3 defect tests failed on old code / 5 passed after; 48 passed
+  with MCP/RY-F/mock-loop/agent-engine; 187 passed across
+  auto-agent/guardrails/grants/judge-fix suites, isolated.
+  Residuals: live provider/Ollama quality, Windows/phone/owner
+  retest owed; not perfect, gate not passed.
 - Round Z seam (2026-12-27, local only, no file/push/merge):
   lanes A-G merged serially --no-ff. Chosen-folder workspace:
   owner grants a computer folder read or read+write in

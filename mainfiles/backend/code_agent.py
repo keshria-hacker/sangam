@@ -1924,6 +1924,42 @@ async def run_agent(task: str, model_id: str, db: Any,
                 if fname not in _used_tools:
                     _used_tools.append(fname)
                 continue
+            # Round AA-B: schema-check the arguments BEFORE the
+            # policy/approval gate. The executor always rejected an
+            # invalid call, but only after the user was asked to
+            # approve it — in an unattended run that meant a full
+            # approval-timeout stall for a call that could never
+            # execute, and the model could not self-correct until
+            # then. Refuse at once, in plain words, with the exact
+            # problem handed back to the model.
+            _definition = core.registry.definition(fname)
+            if _definition is not None:
+                from .tools.schemas import validate_tool_arguments
+
+                _valid, _validation_error = validate_tool_arguments(
+                    _definition, fargs)
+                if not _valid:
+                    detail = {"error": "Validation error: "
+                              f"{_validation_error}"}
+                    yield AgentStep(
+                        kind="tool_result",
+                        content=("One step was not carried out because "
+                                 "the model gave it the wrong details "
+                                 f"({_validation_error}). Sangam told "
+                                 "the model, so it can try again "
+                                 "correctly."),
+                        tool_name=fname)
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": _field(tc, "id", ""),
+                        "name": fname,
+                        "content": json.dumps(detail),
+                    })
+                    storm = breaker.record_error()
+                    if storm is not None:
+                        yield AgentStep(kind="error", content=storm)
+                        return
+                    continue
             # P3-3 shell guard: classify the command BEFORE the policy
             # evaluation. A `block` verdict is never executed and never
             # gated, under ANY policy. The policy-deny branch below

@@ -88,6 +88,10 @@ class MCPToolResult:
 
     content: list = field(default_factory=list)  # list of {"type": "text", "text": ...} dicts
     is_error: bool = False
+    # Round AA-B: many MCP tools return their real answer only as
+    # ``structuredContent``; dropping it turned the call into an
+    # empty success the model then answered from nothing.
+    structured_content: Any = None
 
     @property
     def text(self) -> str:
@@ -96,6 +100,66 @@ class MCPToolResult:
         for block in self.content:
             if isinstance(block, dict) and block.get("type") == "text":
                 parts.append(str(block.get("text", "")))
+        return "\n".join(parts)
+
+    @property
+    def display_text(self) -> str:
+        """Everything the tool returned, in words the model can use.
+
+        Text blocks verbatim; structured content as bounded JSON;
+        image/audio/resource blocks described honestly (type, size,
+        name) without dumping base64 into the conversation. A
+        result with nothing usable says so instead of looking like
+        an empty success.
+        """
+        parts = []
+        if self.text:
+            parts.append(self.text)
+        for block in self.content:
+            if not isinstance(block, dict):
+                continue
+            kind = block.get("type")
+            if kind == "text":
+                continue
+            if kind in ("image", "audio"):
+                data = block.get("data") or ""
+                size = len(data) * 3 // 4 if isinstance(data, str) else 0
+                mime = block.get("mimeType") or kind
+                parts.append(
+                    f"[{kind} result: {mime}, about {size} bytes — "
+                    "Sangam cannot show it inside this reply]")
+            elif kind == "resource":
+                resource = block.get("resource") or {}
+                if isinstance(resource, dict) and resource.get("text"):
+                    parts.append(str(resource["text"]))
+                else:
+                    name = ""
+                    if isinstance(resource, dict):
+                        name = str(resource.get("uri")
+                                   or resource.get("name") or "")
+                    parts.append(
+                        "[file result from the tool"
+                        + (f": {name}" if name else "")
+                        + " — Sangam cannot open it inside this reply]")
+            elif kind == "resource_link":
+                name = str(block.get("uri") or block.get("name") or "")
+                parts.append(
+                    "[linked file from the tool"
+                    + (f": {name}" if name else "") + "]")
+            elif kind:
+                parts.append(f"[{kind} result from the tool — "
+                             "Sangam cannot show it inside this reply]")
+        if self.structured_content is not None:
+            try:
+                rendered = json.dumps(self.structured_content,
+                                      ensure_ascii=False, default=str)
+            except (TypeError, ValueError):
+                rendered = str(self.structured_content)
+            if len(rendered) > 20000:
+                rendered = rendered[:20000] + "… (truncated)"
+            # Skip a structured copy that merely repeats the text.
+            if rendered.strip(' "') not in parts:
+                parts.append(rendered)
         return "\n".join(parts)
 
 
@@ -384,6 +448,7 @@ class MCPClient:
         return MCPToolResult(
             content=content,
             is_error=bool(result.get("isError", False)),
+            structured_content=result.get("structuredContent"),
         )
 
     async def __aenter__(self) -> MCPClient:
