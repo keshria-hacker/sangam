@@ -336,6 +336,11 @@ export async function renderDataSection(container) {
         if (event.metaKey || event.ctrlKey || event.shiftKey
             || event.altKey || event.button !== 0) return;
         event.preventDefault();
+        // RAK-D: a double-click downloaded the same file
+        // twice; refuse the second click while one is running,
+        // like the guarded media downloads.
+        if (link.dataset.downloading) return;
+        link.dataset.downloading = '1';
         try {
           const path = new URL(link.href).pathname
             .replace(/^.*(\/data-analysis\/)/, '/$1');
@@ -353,6 +358,8 @@ export async function renderDataSection(container) {
         } catch (err) {
           showToast({ type: 'error', title: 'Download failed',
             message: `${err?.message || String(err)} Nothing was downloaded.` });
+        } finally {
+          delete link.dataset.downloading;
         }
       });
     }

@@ -1,6 +1,13 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-28 (Round AJ seam complete, local only, no
+Updated 2026-12-28 (Round AK lane D on `rak/d`, unmerged,
+local only, no file/push/merge: create journeys -- motion
+video guarded download (title filename), writing-polish
+words unstored but ask before leaving, cleaned text Copy,
+data downloads refuse second click; test_rak_d 4
+failed-first then passed, neighbours 129 passed + 4
+skipped isolated, first-load unchanged 425,103/455,000 B
+gz. Previously 2026-12-28 (Round AJ seam complete, local only, no
 file/push/merge: lanes A/B/D/E/F + independent judge merged
 serially; lane C BLOCKED by classifier, raj/c no commits, not
 retried -- A fresh consequential verbs, shell/code spellings,
