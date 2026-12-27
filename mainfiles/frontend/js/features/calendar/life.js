@@ -9,6 +9,7 @@ import { showToast } from '../../shared/toast.js';
 import { copyTextToClipboard, escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
+import { wireFormDraft } from '../../shared/inline_editor_back.js';
 
 // RX-C: phone Back is each inline editor's Cancel (life entry,
 // habit rename) — it closes only the editor, asking about unsaved
@@ -252,6 +253,15 @@ export async function renderLifeSection(container) {
       while Sangam is running; the button above checks right now.</p>`;
   container.appendChild(wrap);
 
+  // RY-C: always-visible forms keep their words across Back,
+  // refresh and tab close/reopen (per-account device draft;
+  // a successful Add resets and forgets them).
+  wireFormDraft(wrap.querySelector('[data-life-add]'), 'life-add');
+  wireFormDraft(wrap.querySelector('[data-life-search]').closest('.sg-prompt-row'),
+    'life-search', { onRestore: () => wrap.querySelector('[data-life-search]')
+      .dispatchEvent(new Event('input', { bubbles: true })) });
+  wireFormDraft(wrap.querySelector('[data-life-calc]'), 'life-calc');
+  wireFormDraft(wrap.querySelector('[data-life-convert]'), 'life-convert');
   const summaryEl = wrap.querySelector('[data-life-summary]');
   const listEl = wrap.querySelector('[data-life-list]');
   const fail = (err) => showToast({ type: 'error', title: 'Your lists', message: err.message });
@@ -490,6 +500,7 @@ export async function renderLifeSection(container) {
         markInvalid(amountInput);
         return;
       }
+      const submittedWords = inlineFormWords(e.target);
       await apiPost('/life/entries', {
         kind: form.get('kind'), title: String(form.get('title')).trim(),
         amount: amount === '' || amount === null ? null : Number(amount),
@@ -497,7 +508,13 @@ export async function renderLifeSection(container) {
         note: form.get('note') || '',
         due_at: form.get('due_at') ? new Date(form.get('due_at')).toISOString() : null,
       }).then(jsonOrThrow);
-      e.target.reset();
+      // RY-C: reset used to wipe a next entry typed while saving.
+      if (inlineFormWords(e.target) === submittedWords) {
+        e.target.reset();
+      } else {
+        showToast({ type: 'info', title: 'Kept what you typed while saving',
+          message: 'It is still in the boxes above, not added yet.' });
+      }
       await load();
       titleInput.focus();
     } catch (err) { fail(err); } finally { release(); }
@@ -1516,6 +1533,7 @@ export function renderEverydaySection(container) {
         });
     }
   }
+  wireFormDraft($('[data-ev-habit-add]'), 'habit-add');
   $('[data-ev-habit-add]').addEventListener('submit', async (e) => {
     e.preventDefault();
     const release = guardSubmit(e);
@@ -1527,9 +1545,15 @@ export function renderEverydaySection(container) {
         markInvalid(habitTitleInput);
         return;
       }
+      const submittedHabit = habitTitleInput.value;
       await apiPost('/everyday/habits',
         { title: habitTitleInput.value.trim() }).then(jsonOrThrow);
-      e.target.reset();
+      if (habitTitleInput.value === submittedHabit) {
+        e.target.reset();
+      } else {
+        showToast({ type: 'info', title: 'Kept what you typed while saving',
+          message: 'It is still in the habit box, not added yet.' });
+      }
       await loadHabits();
       habitTitleInput.focus();
     } catch (err) { fail(err); } finally { release(); }

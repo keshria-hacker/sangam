@@ -14,6 +14,7 @@ import { showConfirmDialog } from '../../shared/confirm.js';
 import { renderLifeSection } from './life.js';
 import { getSetting } from '../../shared/settings_store.js';
 import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
+import { wireFormDraft } from '../../shared/inline_editor_back.js';
 
 // P27-UI20: mark + focus the blamed field (toast/status words stay);
 // typing or picking clears it. Copied per lazy module, as rounds 17-19.
@@ -1038,6 +1039,15 @@ export async function renderCalendarPage(bodyEl) {
       if (append) searchLoading = false;
     }
   }
+  // RY-C: search words survive Back/refresh/tab reopen, and the
+  // restored words re-run so results match what the box says.
+  wireFormDraft(bodyEl.querySelector('[data-cal-search-form]'),
+    'calendar-search', { onRestore: () => {
+      if (bodyEl.querySelector('[data-cal-search]').value.trim()) {
+        searchClear.hidden = false;
+        void runSearch();
+      }
+    } });
   bodyEl.querySelector('[data-cal-search-form]')
     .addEventListener('submit', (e) => {
       e.preventDefault();
@@ -1049,6 +1059,9 @@ export async function renderCalendarPage(bodyEl) {
     searchSeq += 1;
     bodyEl.querySelector('[data-cal-search-status]').textContent = '';
     bodyEl.querySelector('[data-cal-search]').value = '';
+    // RY-C: clearing also forgets the kept search words.
+    bodyEl.querySelector('[data-cal-search]')
+      .dispatchEvent(new Event('input', { bubbles: true }));
     searchResults.innerHTML = '';
     searchClear.hidden = true;
     searchTerm = '';
@@ -1085,6 +1098,8 @@ export async function renderCalendarPage(bodyEl) {
     }
   });
 
+  wireFormDraft(bodyEl.querySelector('[data-cal-subscribe]'),
+    'calendar-subscribe');
   bodyEl.querySelector('[data-cal-subscribe]').addEventListener('submit', async (e) => {
     e.preventDefault();
     const urlInput = e.target.querySelector('[name="url"]');

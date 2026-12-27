@@ -18,6 +18,7 @@
    This module is imported only by lazy feature modules, so
    it costs no first load. */
 import { popOverlayHistory, pushOverlayHistory } from './focus_trap.js';
+import { getApiBaseUrl } from './http.js';
 
 const records = new WeakMap();
 
@@ -72,4 +73,112 @@ export function wireDetailsBack(details) {
 
 export function wireAllDetailsBack(root) {
   root?.querySelectorAll('details').forEach(wireDetailsBack);
+}
+
+/* Round Y lane C: always-visible forms keep their words.
+   Opened editors above ask on Back; a form that is simply
+   always on the page (life add/search, calendar search and
+   subscribe, email search) had no such guard: Back + return
+   kept the words only because the tab DOM survives, but a
+   phone refresh, leaving Sangam and coming back, or closing
+   and reopening the tab re-rendered the form empty and the
+   typed words were gone (measured in real Chromium, 390px:
+   life title/note, calendar search, life search and the
+   calculator all came back empty after reload).
+   wireFormDraft keeps those words in this device's storage,
+   scoped to the signed-in account exactly like chat drafts,
+   and puts them back when the form next renders. It never
+   stores a password or a file, never restores a switch that
+   must be born off (callers mark such fields
+   data-no-form-draft), and forgets the words when the form
+   is reset after a successful submit or emptied by hand.
+   Everyday-tools text is deliberately not wired: that page
+   promises text is handled on the device and not stored. */
+let formDraftScope = null;
+const formDraftRoots = new Set();
+const FORM_DRAFT_MAX = 20000;
+
+export function initFormDraftAccount(username) {
+  formDraftScope = username
+    ? `sangam:form-drafts:${encodeURIComponent(getApiBaseUrl())}`
+      + `:${encodeURIComponent(username)}:`
+    : null;
+  if (formDraftScope) {
+    for (const rec of [...formDraftRoots]) {
+      if (rec.root.isConnected) restoreFormDraft(rec);
+      else formDraftRoots.delete(rec);
+    }
+  }
+}
+
+function formDraftFields(root) {
+  return [...root.querySelectorAll('input, select, textarea')]
+    .filter((el) => !['password', 'file', 'hidden'].includes(el.type)
+      && !el.readOnly && !el.hasAttribute('data-no-form-draft')
+      && (el.name || Object.keys(el.dataset).length));
+}
+const formDraftId = (el) => el.name || Object.keys(el.dataset)[0];
+const formDraftDefault = (el) => (el.type === 'checkbox'
+  ? el.defaultChecked : el.defaultValue);
+
+function saveFormDraft(rec) {
+  if (!formDraftScope) return;
+  const words = {};
+  for (const el of formDraftFields(rec.root)) {
+    const value = el.type === 'checkbox' ? el.checked : el.value;
+    if (value !== formDraftDefault(el) && value !== '') {
+      words[formDraftId(el)] = value;
+    }
+  }
+  try {
+    const raw = JSON.stringify(words);
+    if (!Object.keys(words).length || raw.length > FORM_DRAFT_MAX) {
+      localStorage.removeItem(formDraftScope + rec.key);
+    } else {
+      localStorage.setItem(formDraftScope + rec.key, raw);
+    }
+  } catch { /* storage full/blocked: words still live in the form */ }
+}
+
+function restoreFormDraft(rec) {
+  if (!formDraftScope || rec.restoredFor === formDraftScope) return;
+  rec.restoredFor = formDraftScope;
+  let words = null;
+  try {
+    words = JSON.parse(
+      localStorage.getItem(formDraftScope + rec.key) || 'null');
+  } catch { words = null; }
+  if (!words || typeof words !== 'object') return;
+  let changed = false;
+  for (const el of formDraftFields(rec.root)) {
+    const value = words[formDraftId(el)];
+    if (value === undefined) continue;
+    if (el.type === 'checkbox') {
+      if (typeof value === 'boolean' && el.checked !== value) {
+        el.checked = value; changed = true;
+      }
+    } else if (typeof value === 'string' && el.value !== value
+        && (el.tagName !== 'SELECT'
+          || [...el.options].some((o) => o.value === value))) {
+      el.value = value; changed = true;
+    }
+  }
+  if (changed) rec.onRestore?.();
+}
+
+export function wireFormDraft(root, key, { onRestore } = {}) {
+  if (!root || root.dataset.formDraftWired) return;
+  root.dataset.formDraftWired = key;
+  const rec = { root, key, onRestore, restoredFor: null };
+  formDraftRoots.add(rec);
+  root.addEventListener('input', () => saveFormDraft(rec));
+  root.addEventListener('change', () => saveFormDraft(rec));
+  // A successful submit resets the form; the kept words have
+  // become a record, so forget them instead of resurrecting
+  // them on the next visit.
+  root.addEventListener('reset', () => {
+    if (!formDraftScope) return;
+    try { localStorage.removeItem(formDraftScope + key); } catch {}
+  });
+  restoreFormDraft(rec);
 }
