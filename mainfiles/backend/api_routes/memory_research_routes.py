@@ -556,16 +556,32 @@ async def delete_research_job(job_id: str,
                               db: AsyncSession = Depends(get_db),
                               user=Depends(get_current_user)):
     """P13-CAPABILITY: delete one of your research jobs and its ledger
-    row. Another account's job is the same 404 as a missing one."""
+    row. Another account's job is the same 404 as a missing one.
+    Round T-B: the whole job + ledger journal in the same
+    transaction, so Undo brings it back whole — this delete used
+    to be permanent with no Undo, unlike calendar/life/habit/
+    email-draft deletes. Undo never re-runs or re-spends."""
     from backend.research.deep_research import ResearchRunLedger
+
+    from ..undo_journal import journal_add, research_job_snapshot
 
     job = await _get_job(db, _uid(user), job_id)
     ledger = await db.get(ResearchRunLedger, job.id)
+    entry = await journal_add(
+        db, _uid(user), action="delete_research_job",
+        surface="research",
+        label=f"Deleted research '{job.question[:80]}'",
+        inverse_kind="research_job_restore",
+        payload={"job": research_job_snapshot(job, ledger)},
+        actor="user")
     if ledger is not None:
         await db.delete(ledger)
     await db.delete(job)
     await db.commit()
-    return {"ok": True, "id": job_id}
+    out = {"ok": True, "id": job_id}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 @router.get("/research/jobs/{job_id}")
