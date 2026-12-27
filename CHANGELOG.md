@@ -1,5 +1,30 @@
 # Sangam changelog
 
+- Round U lane E phone/a11y (2026-12-27, local lane branch
+  `round-u-e` only; no merge/push/ZIP/file): two genuine
+  defects reproduced in real Chromium (390px/320px coarse +
+  desktop 1280, isolated backend, mock provider). (1) Settings
+  Models & providers "Get a <provider> key" links measured
+  19px tall beside 44px Save buttons; they now carry
+  `.provider-key-link` (40px desktop, 44px coarse; measured
+  97x44 phone, 97x40 desktop). (2) Colour-vision mode gave
+  success/error/info toasts their non-colour edge cues but
+  warning kept the 1px default border — the promised dashed
+  cue was never emitted; info toast icon/progress also used
+  the accent instead of the palette info colour. Both fixed
+  in the lazy palette module. Audited clean, no change:
+  chat/drawer/picker, Work/Create/Knowledge/Library
+  subsections and all Settings categories at 390px (no
+  document overflow, no other sub-44px targets, no unnamed
+  visible controls outside content-visibility-skipped cards),
+  Back closes notifications/model picker/profile-then-drawer
+  only with draft kept and focus returned, AA contrast in
+  light/dark/OLED, reduced motion clean. First-load
+  unchanged (fixes are in lazy surfaces.css/settings/
+  theme_tokens): 453,863/455,000 B gz, budget unchanged.
+  Live provider/mic/Windows/phone retest still owed; gate
+  not passed, not perfect.
+
 - Round T merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially `--no-ff`
   into development-one (CHANGELOG keep-both), first-load
