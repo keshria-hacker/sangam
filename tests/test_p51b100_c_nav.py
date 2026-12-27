@@ -20,7 +20,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles/frontend"
-CSS = (FE / "css/style.css").read_text(encoding="utf-8")
+CSS = ((FE / "css/style.css").read_text(encoding="utf-8")
+       + (FE / "css/surfaces.css").read_text(encoding="utf-8"))  # load order; RAK-F deferral
 AUTH = (FE / "js/features/auth/auth.js").read_text(encoding="utf-8")
 SIDEBAR = (FE / "js/features/sidebar/sidebar.js").read_text(encoding="utf-8")
 TABS = (FE / "js/features/tabs/tabs.js").read_text(encoding="utf-8")
@@ -87,8 +88,9 @@ def test_settings_navigation_moves_focus_like_other_pages():
 
 
 def test_menu_rows_keep_coarse_touch_floor():
-    assert ".chat-context-menu button,.tab-context-menu button{min-height:44px;}" in CSS
-    coarse = CSS.index(".chat-context-menu button,.tab-context-menu button")
+    assert ".tab-context-menu button{min-height:44px;}" in CSS
+    assert ".chat-context-menu button{min-height:44px;}" in CSS
+    coarse = CSS.index(".chat-context-menu button{min-height:44px;}")
     assert "@media (pointer:coarse){" in CSS[coarse - 400:coarse]
     # After the 36px menu-rhythm rule it must beat.
     assert coarse > CSS.index(".chat-context-menu button{min-height:36px;")
