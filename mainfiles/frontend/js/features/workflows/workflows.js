@@ -938,7 +938,8 @@ function triggerLabel(trigger, timezone) {
     const base = day[1] === 'daily' ? 'every day' : day[1];
     if (!day[2]) return base;
     // RK-A: say the real timezone — India time is not world time.
-    const zone = timezone === 'Asia/Kolkata' ? 'India time (IST)'
+    const zone = timezone === 'Asia/Kolkata' || timezone === 'Asia/Calcutta'
+      ? 'India time (IST)'
       : timezone ? `${timezone} time` : 'world time (UTC)';
     return `${base} at ${day[2]} ${zone}`;
   }

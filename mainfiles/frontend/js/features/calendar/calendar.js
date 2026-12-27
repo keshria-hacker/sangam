@@ -882,9 +882,13 @@ export async function renderCalendarPage(bodyEl) {
       if (unsubBtn.disabled) return;
       bodyEl.querySelectorAll('[data-cal-sub-action]')
         .forEach((b) => { b.disabled = true; });
+      const subName = unsubBtn.getAttribute('aria-label')
+        ?.replace('Remove subscription ', '') || 'this subscription';
       const ok = await showConfirmDialog({
-        title: 'Remove subscription?',
-        message: 'Its mirrored events will be removed too.',
+        title: `Remove “${subName}”?`,
+        message: 'Its mirrored events will be removed too, and Sangam '
+          + 'will forget the private calendar link. There is no undo — '
+          + 'to bring it back, paste the link again.',
         confirmLabel: 'Remove',
       });
       if (!ok) {
@@ -895,6 +899,8 @@ export async function renderCalendarPage(bodyEl) {
       try {
         await apiFetch(`/calendar/subscriptions/${encodeURIComponent(unsubBtn.dataset.calUnsub)}`,
           { method: 'DELETE' });
+        showToast({ type: 'success', title: `Removed “${subName}”`,
+          message: 'Its mirrored events are gone too.' });
         await Promise.all([load(), loadSubscriptions()]);
       } catch (err) {
         showToast({ type: 'error', title: 'Could not remove that subscription',

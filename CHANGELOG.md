@@ -1,5 +1,37 @@
 # Sangam changelog
 
+- Round R lane C automation triggers/calendar/life/email
+  (2026-12-27, local lane branch `roundr-c` only; no
+  merge/push/ZIP/file): real Chromium desktop + 390px
+  (Asia/Kolkata) journeys. Fixed: (1) cron triggers had no
+  timezone — the form said "0 9 * * * means 9am every day" but
+  it fired 9am world time (UTC), 2:30pm in India; the timezone
+  now rides the trigger config like an automation's, new
+  trigger/automation forms fill in the person's own timezone
+  (editing never silently re-zones), the card says "India time
+  (IST)" (incl. Chromium's Asia/Calcutta name), an unknown zone
+  refuses plainly, and existing no-timezone triggers keep UTC.
+  (2) A copied email draft kept the exact subject, leaving two
+  identical rows — the copy is "Copy of ...", still a draft,
+  never sent. (3) Removing a calendar subscription now names
+  it, says plainly there is no undo (private link forgotten,
+  paste it again), and confirms removal; life summary grammar
+  ("1 shopping item open"). Sweep verified good, unchanged:
+  templates/automations/triggers born off, workflow Run
+  disabled while off, life re-import dedupes, money/habit/
+  calendar IST labels, email compose draft-only without an
+  account. Proof: new
+  tests/test_roundr_c_trigger_timezone_email_calendar_life.py
+  4 passed isolated; Round Q-C + run-guardrails + automation
+  safety + P13 suites 123 passed with one stale duplicate-
+  subject expectation updated to the named copy (never-sends
+  assertion kept), then 5 passed; browser re-verified both
+  widths (IST prefill/card, grammar, copy subject, no
+  overflow/page errors); frontend 199 modules parse+link.
+  First-load unchanged (lazy surfaces only; budget unchanged).
+  Live mailbox/provider, Windows and owner retest still owed;
+  not perfect, gate not passed.
+
 - Round Q merge seam (2026-12-27, local only; no file/push/merge):
   lanes A-E merged serially `--no-ff` into `development-one`
   (CHANGELOG keep-both). RQ-A create-hub/section-More Back +

@@ -207,7 +207,8 @@ def test_email_draft_duplicate_never_sends(tmp_path, monkeypatch):
     assert copied.status_code == 201, copied.text
     copy = copied.json()
     assert copy["id"] != draft["id"]
-    assert copy["subject"] == "Monthly update"
+    # Round R-C: the copy is named, so the two rows are tellable apart.
+    assert copy["subject"] == "Copy of Monthly update"
     assert copy["body"] == "Hello again"
     assert copy["to"] == ["friend@example.com"]
     assert copy["status"] == "draft"  # a copy is never sent

@@ -4524,24 +4524,66 @@ def cron_matches(expr: str, when: datetime) -> bool:
     return True
 
 
-def next_cron_fire(expr: str, after: datetime) -> datetime | None:
+def trigger_timezone(config: Any) -> str | None:
+    """Validated timezone name from a trigger config, or None.
+
+    Round R-C: cron triggers had no timezone at all, so the form's
+    "0 9 * * * means 9am every day" fired at 9am world time (UTC) —
+    2:30pm for an India-time owner. The timezone now rides the
+    trigger config exactly like an automation's; absent means UTC,
+    so existing triggers keep their old behaviour.
+    """
+    from .automations import config_timezone  # noqa: PLC0415
+
+    if isinstance(config, str):
+        try:
+            config = json.loads(config or "{}")
+        except (ValueError, RecursionError):
+            return None
+    return config_timezone(config)
+
+
+def next_cron_fire(expr: str, after: datetime,
+                   tz_name: str | None = None) -> datetime | None:
     """Next minute after ``after`` (exclusive) matching ``expr``.
 
     Scans minute by minute up to 8 days out (covers weekly
     schedules); returns None when nothing matches in that window,
     which also means a malformed expression never schedules a fire.
+    With ``tz_name`` the cron fields are that zone's wall clock
+    (9am India time is 03:30 UTC) and the result stays a UTC
+    instant; wall times that do not exist (spring-forward gap)
+    are skipped, never fired at a shifted time.
     """
-    candidate = (after + timedelta(minutes=1)).replace(second=0, microsecond=0)
+    from .automations import automation_zone  # noqa: PLC0415
+
+    zone = automation_zone(tz_name)
+    if zone is None:
+        candidate = (after + timedelta(minutes=1)).replace(
+            second=0, microsecond=0)
+        for _ in range(8 * 24 * 60):
+            if cron_matches(expr, candidate):
+                return candidate
+            candidate += timedelta(minutes=1)
+        return None
+    if after.tzinfo is None:
+        after = after.replace(tzinfo=UTC)
+    wall = (after.astimezone(zone) + timedelta(minutes=1)).replace(
+        second=0, microsecond=0, tzinfo=None)
     for _ in range(8 * 24 * 60):
-        if cron_matches(expr, candidate):
-            return candidate
-        candidate += timedelta(minutes=1)
+        if cron_matches(expr, wall):
+            instant = wall.replace(tzinfo=zone).astimezone(UTC)
+            if instant > after and instant.astimezone(zone).replace(
+                    tzinfo=None) == wall:
+                return instant
+        wall += timedelta(minutes=1)
     return None
 
 
-def validate_trigger(kind: str, cron_expr: str | None, target_kind: str,
-                     concurrency_policy: str,
-                     catchup_policy: str) -> str | None:
+def validate_trigger(  # noqa: PLR0911, PLR0913, PLR0917 — one arg per trigger field
+        kind: str, cron_expr: str | None, target_kind: str,
+        concurrency_policy: str, catchup_policy: str,
+        timezone: str | None = None) -> str | None:
     """Return an error message or None when the trigger definition is valid."""
     if kind not in TRIGGER_KINDS:
         return f"Invalid trigger kind: {kind}. Use: {', '.join(TRIGGER_KINDS)}."
@@ -4556,7 +4598,14 @@ def validate_trigger(kind: str, cron_expr: str | None, target_kind: str,
     if kind == "cron":
         if not cron_expr or len(cron_expr.strip().split()) != 5:
             return "Cron triggers need a 5-field cron expression."
-        if next_cron_fire(cron_expr, datetime.now(UTC)) is None:
+        if timezone:
+            from .automations import automation_zone  # noqa: PLC0415
+
+            if automation_zone(timezone) is None:
+                return ("That timezone was not understood — write it "
+                        "like Asia/Kolkata, or leave it empty for "
+                        "world time (UTC).")
+        if next_cron_fire(cron_expr, datetime.now(UTC), timezone) is None:
             return "Cron expression never fires in the next 8 days."
     return None
 
@@ -4666,6 +4715,7 @@ async def _fire_trigger_once(db: Any, trigger: RunTrigger, now: datetime,
     trigger_id = trigger.id
     trigger_kind = trigger.kind
     trigger_cron = trigger.cron_expr
+    trigger_tz = trigger_timezone(trigger.config_json)
     # Concurrency: skip drops the fire when a previous run from this
     # trigger is still running. Queue/parallel proceed (queue is
     # honoured by the single-fire-per-tick shape: at most one fire
@@ -4682,7 +4732,7 @@ async def _fire_trigger_once(db: Any, trigger: RunTrigger, now: datetime,
         probe = next_fire
         while probe is not None and probe <= now and missed < MAX_CATCHUP_FIRES:
             missed += 1
-            probe = (next_cron_fire(trigger_cron or "", probe)
+            probe = (next_cron_fire(trigger_cron or "", probe, trigger_tz)
                      if trigger_cron else None)
         if trigger.catchup_policy == "skip":
             fires = 1
@@ -4706,7 +4756,7 @@ async def _fire_trigger_once(db: Any, trigger: RunTrigger, now: datetime,
     # due tick reschedules, so an explicit fire never skips a slot.
     trigger.last_fired_at = now
     if advance_schedule and trigger_kind == "cron" and trigger_cron:
-        trigger.next_fire_at = next_cron_fire(trigger_cron, now)
+        trigger.next_fire_at = next_cron_fire(trigger_cron, now, trigger_tz)
     await db.commit()
     return {"trigger_id": trigger_id, "fired": bool(fired_runs),
             "runs": fired_runs, "reason": reason,
