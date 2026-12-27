@@ -7658,26 +7658,70 @@ async def _fetch_once(url: str, max_bytes: int):
         raise ExtractError("network") from exc
 
 
+def _canonical_host_key(url: str) -> str:
+    """One key per site, however the address is spelled (RAC-C).
+
+    ``EXAMPLE.example``, ``example.example:443`` and
+    ``example.example.`` are the same host: keying the batch gate
+    and the robots cache on the raw netloc let a batch read the
+    same site in parallel past its Crawl-delay and fetch its
+    robots.txt once per spelling. A non-default port is a
+    different service and keeps its own key."""
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    try:
+        port = parsed.port
+    except ValueError:
+        port = None
+    default = 443 if parsed.scheme.lower() == "https" else 80
+    if port and port != default:
+        return f"{host}:{port}"
+    return host
+
+
+def _canonical_origin(url: str) -> str:
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if ":" in host:  # IPv6 literal needs its brackets back
+        host = f"[{host}]"
+    key = _canonical_host_key(url)
+    port_part = key[len((parsed.hostname or "").lower().rstrip(".")):]
+    return f"{parsed.scheme.lower()}://{host}{port_part}"
+
+
+async def _fetch_robots(origin: str) -> str | None:
+    try:
+        status, _headers, body = await _fetch_once(
+            f"{origin}/robots.txt", 512_000)
+    except ExtractError:
+        return None  # fail-open on robots, never on SSRF
+    if status == 200:
+        return body.decode("utf-8", errors="replace")
+    return None
+
+
 async def _robots_policy(url: str, cache: dict) -> tuple[bool, float | None]:
     """(allowed, crawl_delay_seconds) for one URL, robots cached per
-    origin in ``cache`` so a batch reads each host's robots once."""
+    origin in ``cache`` so a batch reads each host's robots once.
+
+    RAC-C: single-flight — parallel pages on one host all missed
+    the cache before the first robots fetch landed, so the batch
+    fetched robots.txt once per page, not once per host. The
+    cache holds the in-flight task; later pages await the same
+    read. Origin is canonical (case/default-port/trailing dot)."""
     from .crawl_job import robots_allowed, robots_crawl_delay  # noqa: PLC0415 — lazy: crawl_job pulls the DB layer
 
     parsed = urlparse(url)
-    origin = f"{parsed.scheme}://{parsed.netloc}"
-    if origin not in cache:
-        robots_txt = None
-        try:
-            status, _headers, body = await _fetch_once(
-                f"{origin}/robots.txt", 512_000)
-            if status == 200:
-                robots_txt = body.decode("utf-8", errors="replace")
-        except ExtractError:
-            robots_txt = None  # fail-open on robots, never on SSRF
-        cache[origin] = robots_txt
+    origin = _canonical_origin(url)
+    cached = cache.get(origin, False)
+    if cached is False:
+        cached = asyncio.ensure_future(_fetch_robots(origin))
+        cache[origin] = cached
+    robots_txt = await asyncio.shield(cached) \
+        if isinstance(cached, asyncio.Task) else cached
     robots_path = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
-    return (robots_allowed(cache[origin], robots_path),
-            robots_crawl_delay(cache[origin]))
+    return (robots_allowed(robots_txt, robots_path),
+            robots_crawl_delay(robots_txt))
 
 
 async def _robots_allowed(url: str, cache: dict) -> bool:
@@ -7907,7 +7951,7 @@ async def extract_url(url: str, *, _robots_cache: dict | None = None,
     seams (``extract_urls``): a shared robots cache and the per-host
     Crawl-delay gate. A lone read passes neither and never waits.
     """
-    url = (url or "").strip()
+    url = url.strip() if isinstance(url, str) else ""
     if not url:
         raise ExtractError("invalid_url", "Paste a web page address first.")
     robots_cache: dict = _robots_cache if _robots_cache is not None else {}
@@ -7917,7 +7961,7 @@ async def extract_url(url: str, *, _robots_cache: dict | None = None,
         if not allowed:
             raise ExtractError("robots")
         if _gate is not None:
-            async with _gate.turn(urlparse(current).netloc.lower(), delay):
+            async with _gate.turn(_canonical_host_key(current), delay):
                 status, headers, body = await _fetch_once(
                     current, MAX_BODY_BYTES)
         else:
@@ -7962,7 +8006,16 @@ async def extract_urls(urls: list[str], *,
     ``{url, ok: True, result}`` or ``{url, ok: False, error, kind}``
     (plus ``retry_after_seconds`` when the site stated one).
     """
-    cleaned = [(u or "").strip() for u in (urls or [])]
+    # RAC-C: junk shapes refuse plainly, never crash the batch
+    # (a non-text entry or a word for max_parallel raised
+    # AttributeError/ValueError out of the tool).
+    if not isinstance(urls, (list, tuple)) or any(
+            not isinstance(u, str) for u in urls):
+        raise ExtractError(
+            "invalid_url",
+            "Each page address must be text — check the list and "
+            "try again.")
+    cleaned = [u.strip() for u in urls]
     cleaned = [u for u in cleaned if u]
     if not cleaned:
         raise ExtractError("invalid_url", "Paste a web page address first.")
@@ -7970,7 +8023,14 @@ async def extract_urls(urls: list[str], *,
         raise ExtractError(
             "invalid_url",
             f"Sangam reads at most {MAX_BATCH_URLS} pages at a time.")
-    parallel = max(1, min(int(max_parallel or 1), MAX_BATCH_PARALLEL))
+    try:
+        parallel = int(max_parallel) \
+            if not isinstance(max_parallel, bool) else 1
+    except (TypeError, ValueError):
+        raise ExtractError(
+            "invalid_url",
+            "How many pages at once must be a number.") from None
+    parallel = max(1, min(parallel or 1, MAX_BATCH_PARALLEL))
     semaphore = asyncio.Semaphore(parallel)
     robots_cache: dict = {}
     gate = _HostGate()

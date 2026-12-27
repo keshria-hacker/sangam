@@ -282,13 +282,36 @@ def probe_refusal(scope: dict, stage: str) -> str | None:  # noqa: PLR0911 — o
 def fix_verification_record(*, before_validated: int,
                             after_validated: int,
                             after_unvalidated: int,
-                            note: str = "") -> dict:
+                            note: str = "",
+                            baseline_files: object = None,
+                            checked_file: object = None) -> dict:
     """Blue-team fix-verify verdict from counts only. The pasted
-    code itself is never stored."""
+    code itself is never stored.
+
+    RAC-C: counts alone let unrelated clean code "verify" a fix —
+    paste any tidy snippet under a different filename and the
+    record claimed verified-fixed. When the owner names the file
+    checked and it is none of the files the confirmed problems
+    were found in, the verdict says so instead of claiming a fix.
+    No filename named (the paste-in UI) keeps the counts verdict:
+    there is no file evidence either way."""
     before_validated = max(0, int(before_validated))
     after_validated = max(0, int(after_validated))
     after_unvalidated = max(0, int(after_unvalidated))
-    if before_validated <= 0:
+    checked = checked_file.strip() if isinstance(
+        checked_file, str) else ""
+    known_files = {f.strip() for f in baseline_files
+                   if isinstance(f, str) and f.strip()} \
+        if isinstance(baseline_files, (list, tuple, set)) else set()
+    if before_validated > 0 and checked and known_files \
+            and checked not in known_files:
+        verdict = "different-file"
+        summary = (
+            f"The confirmed problem(s) were found in "
+            f"{', '.join(sorted(known_files))}, but this check ran "
+            f"on {checked}. That cannot prove the fix — paste the "
+            "fixed code from the same file and check again.")
+    elif before_validated <= 0:
         verdict = "no-baseline"
         summary = ("No confirmed problem was on record before, so "
                    "this run cannot prove a fix. It only shows "
