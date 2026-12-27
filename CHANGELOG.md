@@ -1,5 +1,24 @@
 # Sangam changelog
 
+- Round AD lane E life/email/calendar/automation (2026-12-27,
+  local `rad/e` only; no file/push/merge; blocked
+  sangam-raa-c untouched): reproduced first, then fixed —
+  wrong-shape trigger timezone fired 9am India at 9am UTC
+  (name cut, list/oversize task saved), naive automation end
+  time stored as UTC, list check-file path stringified,
+  calendar repeat-until trailing words cut, all-day end
+  before start silently one day, empty repeat days silently
+  the start day, email attachment names stringified/cut,
+  reply instruction stringified/cut in the model prompt,
+  clearing a draft's sending account kept the old one,
+  since:/before: read as UTC days, sub-paise money rounded
+  (0.001 became zero), reminder amount dropped, list limit 0
+  became 1. Born-off, undo-quarantine and never-auto-send
+  pinned. Evidence: `tests/test_rad_e_journeys.py` 5 passed
+  isolated; neighbours 71 + 26 passed isolated. Backend
+  only, first-load unchanged 454,374/455,000 B gz (626
+  headroom). Live mailbox/provider, Windows, owner retest
+  owed; gate not passed, not perfect.
 - Round AC seam (2026-12-27, local only; no file/push/merge):
   lanes A-F + judge merged serially, evidence on final tree:
   RAC tests 59 passed isolated, browser release EXIT 0

@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 from fastapi import Depends, HTTPException, Request
@@ -363,9 +363,17 @@ async def list_email_messages(  # noqa: PLR0913, PLR0917 — query filters
                               limit: int = 50, offset: int = 0,
                               db: AsyncSession = Depends(get_db),
                               user=Depends(get_current_user)):
-    limit = max(1, min(limit, 200))
+    # RAD-E: limit 0 / a negative offset silently became 1 / 0
+    # (the RAC-E search-limit lesson). Over the cap still clamps:
+    # Load more grows past it and must keep working.
+    if limit < 1 or offset < 0:
+        raise HTTPException(
+            status_code=422,
+            detail="Show at least 1 message at a time, from the "
+                   "beginning of the list or later.")
+    limit = min(limit, 200)
     # FIX30-BACKEND: huge offset overflowed SQLite INTEGER (500).
-    offset = max(0, min(offset, 100_000_000))
+    offset = min(offset, 100_000_000)
     stmt = select(EmailMessageRow).where(
         EmailMessageRow.user_id == user.id)
     if account_id:
@@ -407,9 +415,16 @@ async def list_email_messages(  # noqa: PLR0913, PLR0917 — query filters
                             status_code=422,
                             detail=f"{key}: needs a date like 2026-12-01."
                         ) from None
+                    # RAD-E: the day is the person's local day
+                    # (like a life due time), stored mail times
+                    # are UTC — since:1 Jan in India used to
+                    # miss 12:30am IST mail and include the
+                    # previous evening.
+                    day_utc = day.astimezone(UTC).replace(tzinfo=None)
                     stmt = stmt.where(
-                        EmailMessageRow.date_at >= day if key == "since"
-                        else EmailMessageRow.date_at < day)
+                        EmailMessageRow.date_at >= day_utc
+                        if key == "since"
+                        else EmailMessageRow.date_at < day_utc)
                 elif key in ("from", "subject", "text"):
                     # P15-PERF: same predicates; opt-in FTS candidate
                     # filter when SANGAM_EMAIL_FTS=1, LIKE by default.
@@ -652,7 +667,11 @@ async def list_email_drafts(q: str = "", limit: int = 50, offset: int = 0,
         ))
     total = await db.scalar(
         stmt.with_only_columns(func.count())) or 0
-    limit = max(1, min(limit, 100))
+    if limit < 1:  # RAD-E: 0 silently became 1 (see messages)
+        raise HTTPException(
+            status_code=422,
+            detail="Show at least 1 draft at a time.")
+    limit = min(limit, 100)
     rows = (await db.execute(stmt.order_by(
         EmailDraft.updated_at.desc(), EmailDraft.id.desc())
         .limit(limit).offset(offset))).all()
@@ -705,8 +724,19 @@ async def update_email_draft(draft_id: str, request: Request,
             status_code=422,
             detail="This draft is being sent; wait for it to finish")
     payload = await json_body(request)
-    if payload.get("account_id"):
-        await _own_account(db, user, payload["account_id"])
+    # RAD-E: a list/number account answered a misleading 404,
+    # and choosing "no account" (null) silently kept the old
+    # sending account. Wrong shape refuses plainly; an explicit
+    # null/empty clears it; omitting the key keeps it.
+    if "account_id" in payload:
+        account_id = payload["account_id"]
+        if account_id is not None and not isinstance(account_id, str):
+            raise HTTPException(
+                status_code=422,
+                detail="Choose the sending account from the list, "
+                       "or leave it empty — nothing was saved.")
+        if account_id:
+            await _own_account(db, user, account_id)
     try:
         values = normalise_draft_payload(payload)
         # RO-C: append/remove-aware merge (see email_inbox);
@@ -728,8 +758,8 @@ async def update_email_draft(draft_id: str, request: Request,
     from ..undo_journal import (  # noqa: PLC0415 — lazy, startup weight
         email_draft_snapshot, journal_add, state_fingerprint)
     previous = email_draft_snapshot(draft)
-    if payload.get("account_id"):
-        draft.account_id = payload["account_id"]
+    if "account_id" in payload:
+        draft.account_id = payload["account_id"] or None
     draft.to_json = json.dumps(values["to"])
     draft.cc_json = json.dumps(values["cc"])
     draft.subject = values["subject"]
@@ -840,6 +870,17 @@ async def create_reply_draft(message_id: str, request: Request,
         raise  # FIX18: json_body's plain 422 was swallowed; action ran with defaults
     except Exception:  # noqa: BLE001
         payload = {}
+    # RAD-E: a list instruction was stringified into the model
+    # prompt and a long one silently cut to 500 there. Refuse
+    # before any model spend; a reply draft still never sends.
+    instruction = payload.get("instruction")
+    if instruction is not None and (
+            not isinstance(instruction, str) or len(instruction) > 500):
+        raise HTTPException(
+            status_code=422,
+            detail="Write the reply instruction as plain text, "
+                   "500 characters or fewer — no draft was made "
+                   "and nothing was spent.")
     note = None
     if _bool_or_422(
             payload, "use_model",
@@ -847,7 +888,7 @@ async def create_reply_draft(message_id: str, request: Request,
             "not understood, so no draft was made and nothing "
             "was spent."):
         body, source, note = await ai_reply_body(
-            db, msg, str(payload.get("instruction") or ""))
+            db, msg, instruction or "")
     else:
         body, source = None, "manual"
     values = reply_draft_values(msg, body=body)

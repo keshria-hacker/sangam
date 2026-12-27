@@ -87,6 +87,14 @@ def validate_entry(kind: object, title: object, amount: object,
         raise ValueError(
             "That currency name is too long — use a short code "
             "like INR, so nothing was saved.")
+    if kind_s not in MONEY_KINDS and amount is not None \
+            and amount != "":
+        # RAD-E: an amount typed on a reminder/shopping entry
+        # was silently dropped — the person believed it saved.
+        raise ValueError(
+            "An amount is only for money spent or received. "
+            "Remove the amount, or choose a money kind — "
+            "nothing was saved.")
     if kind_s in MONEY_KINDS:
         if isinstance(amount, bool):
             raise ValueError("Add an amount for this money entry.")
@@ -95,6 +103,21 @@ def validate_entry(kind: object, title: object, amount: object,
         except (TypeError, ValueError) as exc:
             raise ValueError(
                 "Add an amount for this money entry.") from exc
+        # RAD-E: 10.999 silently became 11.00 and 0.001 became a
+        # zero expense. Money is exact to the paise or refused.
+        if math.isfinite(amount_f):
+            from decimal import Decimal, InvalidOperation
+
+            try:
+                exact = Decimal(str(amount).strip())
+            except InvalidOperation:
+                exact = None
+            if exact is not None and exact.is_finite() \
+                    and exact != exact.quantize(Decimal("0.01")):
+                raise ValueError(
+                    "That amount has fractions of a paise. "
+                    "Write it to two decimal places, like "
+                    "10.99 — nothing was saved.")
         # FIX17-BACKEND: NaN comparisons are all False, so a NaN
         # amount slipped past the range check and SQLite stored
         # it as NULL — a money entry with no amount, silently.
