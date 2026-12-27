@@ -117,15 +117,35 @@ def clean_pasted_api_key(raw: Any) -> str:
     wrong. Wrapping alone cleans to "" (refused as blank upstream).
     """
     text = _KEY_INVISIBLE.sub("", str(raw or "")).strip()
+    # RAK-B: a YAML list line ("- api_key: …") and a sentence
+    # label ("Your API key is …" / "Your secret key is: …")
+    # saved the wrapping as part of the key. Only the known
+    # label shapes come off; arbitrary text is never mined.
+    text = re.sub(r"^-\s+", "", text)
+    text = re.sub(
+        r"^(?:your\s+)?(?:api\s+key|secret\s+key|access\s+token"
+        r"|key|token|secret)\s+is\s*:?\s+", "", text,
+        flags=re.IGNORECASE)
+    # RAK-B: the client line from setup docs
+    # (client = OpenAI(api_key="…")) — extract only the known
+    # secret argument inside the call, nothing else.
+    if "(" in text:
+        client_arg = re.search(
+            r"""\b(?:api[_-]?key|access[_-]?token)\s*=\s*"""
+            r"""["']([^"']+)["']""", text, re.IGNORECASE)
+        if client_arg:
+            text = client_arg.group(1).strip()
     # RAI-B: a JSON snippet from setup docs
     # ({"api_key": "…"}) — extract only a known secret field,
     # never mine arbitrary JSON for a value.
+    # RAK-B: other fields beside the secret ("model": …) do not
+    # stop the known-field extraction; unknown fields never do.
     json_field = re.match(
-        r"""^\{\s*["']?(?:api[_-]?key|access[_-]?token"""
+        r"""^\{.*?(?:api[_-]?key|access[_-]?token"""
         r"""|auth[_-]?token|key|token|secret|authorization"""
         r"""|password)["']?\s*:\s*"""
-        r"""["']([^"']+)["']\s*,?\s*\}$""",
-        text, re.IGNORECASE)
+        r"""["']([^"']+)["'].*\}$""",
+        text, re.IGNORECASE | re.DOTALL)
     if json_field:
         text = json_field.group(1).strip()
     # RAI-B: a curl header fragment copied from API docs
@@ -165,7 +185,9 @@ def clean_pasted_api_key(raw: Any) -> str:
         before = text
         text = _KEY_BEARER.sub("", text.strip())
         text = _KEY_HEADER.sub("", text)
-        text = text.rstrip(",;").strip()
+        # RAK-B: a sentence full stop glued on ("API key: ….")
+        # is wrapping; provider keys never end with one.
+        text = text.rstrip(",;.").strip()
         # RAG-B: markdown bold from a chat message, and the
         # angle brackets of a filled-in <your-key> placeholder.
         if len(text) >= 4 and text.startswith("**") \

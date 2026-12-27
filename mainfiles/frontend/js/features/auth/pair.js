@@ -66,7 +66,7 @@ export function renderPairPage() {
         ${secret ? '' : `<div class="auth-field">
           <label for="pairCode">6-digit code</label>
           <input id="pairCode" type="text" inputmode="numeric" autocomplete="one-time-code"
-                 pattern="[0-9]{6}" maxlength="6" placeholder="123456">
+                 maxlength="24" placeholder="123456">
         </div>`}
         ${fingerprint ? `<p class="auth-note">Laptop certificate fingerprint starts
           <code>${fingerprint.replace(/[^a-z0-9]/gi, '')}…</code> — if your browser warned
@@ -341,7 +341,11 @@ export function renderPairPage() {
     errorEl.classList.add('hidden');
     // RAJ-B: grouped typing ("123-456" / "123 456") is the same
     // six digits people read aloud; the server cleans it too.
+    // RAK-B: the box capped typing at 6 characters, so grouped
+    // "123-456" lost its last digit before this cleaning ran;
+    // a copied label ("Code: 123456") cleans here too.
     const code = (overlay.querySelector('#pairCode')?.value || '')
+      .replace(/^\s*(?:your\s+)?(?:pair(?:ing)?\s+code|code)\s*(?:is\s+|[:=]\s*)?/i, '')
       .replace(/[\s.-]/g, '');
     if (!secret && !/^\d{6}$/.test(code)) {
       showError('Type the 6-digit code shown on your laptop.',
