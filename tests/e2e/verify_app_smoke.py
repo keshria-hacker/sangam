@@ -1406,14 +1406,19 @@ def verify_design_without_preview_cookie(browser, frontend_url, backend_url, tok
             expect(design.locator('#dsPreviewStatus')).to_contain_text('still shows the previous design')
             expect(heading).to_be_visible()
             expect(design.get_by_role('button', name='Open in new window')).to_be_enabled()
+            # Round S-B: download fetches the same packed form as
+            # the preview, so lift the oversized fixture first;
+            # the packed download stays available either way.
+            viewer.unroute(oversized)
             with viewer.expect_download() as original:
                 design.get_by_role('button', name='Download HTML').press('Enter')
-            assert original.value.path().read_text(encoding='utf-8') == DESIGN_FIXTURE
-            viewer.unroute(oversized)
+            packed = original.value.path().read_text(encoding='utf-8')
+            assert 'Private Design fixture' in packed
+            assert 'href="styles/preview.css"' not in packed
             refresh.press('Enter')
             expect(design.locator('#dsPreviewStatus')).to_be_hidden()
             expect(design.get_by_role('button', name='Open in new window')).to_be_enabled()
-            print('PASS: an oversized prepared preview keeps the last result, supports retry and leaves the original download available', flush=True)
+            print('PASS: an oversized prepared preview keeps the last result, supports retry and leaves the packed download available', flush=True)
     finally:
         context.close()
     scope = 'Cross-host' if cross_host else 'Same-host'
@@ -1521,10 +1526,20 @@ def verify_design_previews(page, browser, frontend_url, backend_url, db_path=Non
     with page.expect_download() as design_download:
         design.get_by_role('button', name='Download HTML').press('Enter')
     assert design_download.value.suggested_filename == 'index.html'
-    assert design_download.value.path().read_text(encoding='utf-8') == DESIGN_FIXTURE
+    # Round S-B: Download packs the design's own style, script
+    # and pictures into the one HTML file, so it opens from
+    # disk instead of pointing at files left behind.
+    downloaded = design_download.value.path().read_text(encoding='utf-8')
+    assert 'Private Design fixture' in downloaded
+    assert 'rgb(27,66,99)' in downloaded.replace(' ', '')
+    assert "dataset.scriptReady = 'true'" in downloaded
+    assert 'data:image/png;base64,' in downloaded
+    assert 'href="styles/preview.css"' not in downloaded
+    assert 'src="preview.js"' not in downloaded
+    assert 'src="pixel.png"' not in downloaded
     page.locator('[data-tab-id="tool-create"]').press('Delete')
     page.locator('#mainTab').click()
-    print('PASS: Design loads local styles, scripts and images in the signed-in sandbox and downloads the exact original HTML', flush=True)
+    print('PASS: Design loads local styles, scripts and images in the signed-in sandbox and downloads one packed HTML file', flush=True)
     token = page.evaluate("localStorage.getItem('sangam-access-token')")
     for cross_host in (True, False):
         verify_design_without_preview_cookie(browser, frontend_url, backend_url, token, cross_host=cross_host)

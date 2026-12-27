@@ -1,5 +1,67 @@
 # Sangam changelog
 
+- Round S lane B research/documents/design/media/slides
+  (2026-12-27, local lane branch `rounds-b` only; no
+  merge/push/ZIP/file): exports now keep what the preview
+  shows. Fixed: (1) Document export silently dropped or
+  mangled strikethrough, setext headings, reference and
+  autolinks, link titles, escaped punctuation, closing
+  hashes, tables without outer pipes, nested list levels,
+  blockquotes, tilde/longer code fences and simple inline
+  HTML; plain formats dropped link addresses and image
+  URLs (a research report exported as text lost its
+  sources) — addresses now sit beside the label, unsafe
+  schemes still keep only the label. HTML lists are real
+  nested lists, Word/ODT keep list levels, quote style,
+  strike and the horizontal rule. (2) Slides to Word
+  silently dropped the second heading, code and quotes;
+  plain-format deck exports dropped shapes with no note
+  (now named); markdown-to-deck kept `##`/`>`/fence
+  markers as points, flattened nesting, and silently cut
+  over-long tables/notes (now a plain refusal naming the
+  limit; PowerPoint still carries them). (3) Media
+  gallery cards named only kind/status, so Approve was
+  blind — cards now show the job's own prompt/title and
+  say the job is paused; long result text was cut at 300
+  characters with no label or way to read the rest — now
+  labelled with a See-the-full-text button; text and
+  pictures no longer overwrite each other, pictures get a
+  download link, and Approve/Cancel lock the whole card
+  while one runs. (4) Research plan reopened after edits/
+  skips read as dirty untouched ("Approve with changes",
+  false discard prompt) — dirty now means changed since
+  loaded; source focus and pixel-read are read at approve
+  time, not when the plan card rendered. (5) Design
+  Download fetched the bare page, so a design split into
+  style/script/picture files opened broken from disk —
+  download now packs the design's own files into one
+  HTML file, and the packer covers video/audio/poster,
+  srcset, icons, preloads, CSS `@import "..."` and
+  `.mjs`; module scripts pack only in the one-file form
+  so served preview imports still resolve. (6) Test
+  harness: `real_pil` orphaned python-pptx's Pillow
+  reference, so a picture export after any earlier pptx
+  test silently skipped the picture — pptx now drops with
+  the Pillow swap. Two pinned expectations updated for
+  the intentional behaviour (plain link address, inline
+  `<b>`); one checkbox expectation was already stale at
+  base. Proof: new Round S-B tests 15 passed; wider
+  media/research/design/document batch 417 passed and
+  all office suites 374 passed, isolated; real Chromium
+  desktop 1366 + phone 390 journey (join, document
+  create, txt/Word download contents, media title/full
+  text, research plan reopen, design packed download, no
+  phone overflow) passed; browser release exact CI
+  command EXIT 0 / 561 PASS (two stale e2e expectations
+  updated to the packed download, assertions kept);
+  first-load
+  unchanged 453,624/455,000 B gz. Residuals: math stays
+  as typed source in exports, research delete has no
+  Undo, gallery shows the newest 100 jobs with no
+  load-older, design download cannot pack internet or
+  very large files (hint says so). Windows/phone/owner
+  retest owed; not perfect, gate not passed.
+
 - Round R merge seam (2026-12-27, local only; no file, no
   push, no merge): lanes A-E merged serially `--no-ff`
   into `development-one` (CHANGELOG keep-both), seam

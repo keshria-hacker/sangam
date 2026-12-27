@@ -214,7 +214,9 @@ def test_export_keeps_snake_case_multiplication_and_checkboxes():
 
     tasks = "- [x] done task\n- [ ] open task"
     txt = export_document("T", tasks, "document", "txt")
-    assert txt.data.decode() == "[x] done task\n[ ] open task"
+    # The bullet dash stays, like every other bullet (this
+    # expectation was already stale at the Round S base).
+    assert txt.data.decode() == "- [x] done task\n- [ ] open task"
     from backend.slide_deck import deck_to_markdown, markdown_to_deck
     deck_md = deck_to_markdown(markdown_to_deck("# S\n" + tasks))
     assert "- [x] done task" in deck_md

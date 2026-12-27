@@ -1362,16 +1362,32 @@ async def list_media_jobs(limit: int = 100, db: AsyncSession = Depends(get_db),
         "ELSE NULL END")
     result_fields = ("media_id", "url", "mime_type", "operation_label", "note",
                      "pipeline_state")
+    # Round S-B: gallery cards showed only the kind and status —
+    # two image jobs were indistinguishable, and "Approve and
+    # continue" asked for approval of an unnamed job. A short
+    # title head (the words the user typed) rides along, plus
+    # the full result-text length so a cut transcript can say
+    # it is cut instead of ending mid-sentence in silence.
+    title_fields = ("title", "prompt", "text", "url", "operation")
     rows = (await db.execute(
         select(
             MediaJob.id, MediaJob.kind, MediaJob.status, MediaJob.error,
             MediaJob.created_at, MediaJob.updated_at,
             _field_type(inp, "$.pipeline").label("pipeline_type"),
             _field(inp, "$.pipeline").label("pipeline"),
+            *[_field_type(inp, f"$.{name}").label(f"in_{name}_type")
+              for name in title_fields],
+            *[_field(inp, f"$.{name}",
+                     func.substr(func.json_extract(inp, f"$.{name}"),
+                                 1, 161)).label(f"in_{name}")
+              for name in title_fields],
             _field_type(res, "$.text").label("text_type"),
             _field(res, "$.text",
                    func.substr(func.json_extract(res, "$.text"), 1, 301)
                    ).label("text_head"),
+            _field(res, "$.text",
+                   func.length(func.json_extract(res, "$.text"))
+                   ).label("text_length"),
             _field_type(res, "$.images").label("images_type"),
             images.label("images"),
             *[_field_type(res, f"$.{name}").label(f"{name}_type")
@@ -1401,6 +1417,16 @@ async def list_media_jobs(limit: int = 100, db: AsyncSession = Depends(get_db),
         result = {}
         if row.text_type is not None:
             result["text"] = row.text_head
+            if row.text_type == "text" and row.text_length is not None:
+                result["text_truncated"] = row.text_length > 300
+                result["text_length"] = row.text_length
+        title = ""
+        for name in title_fields:
+            if getattr(row, f"in_{name}_type") == "text":
+                value = str(getattr(row, f"in_{name}") or "").strip()
+                if value:
+                    title = value[:160]
+                    break
         for name in result_fields:
             raw_type = getattr(row, f"{name}_type")
             if raw_type is not None:
@@ -1410,6 +1436,7 @@ async def list_media_jobs(limit: int = 100, db: AsyncSession = Depends(get_db),
                 if row.images_type == "array" else None
         jobs.append({
             "id": row.id, "kind": row.kind, "status": row.status,
+            "title": title,
             "input": job_input, "result": result, "error": row.error,
             "created_at": row.created_at.isoformat()
             if row.created_at else None,

@@ -535,22 +535,43 @@ async function loadJobs(bodyEl) {
     }
     box.innerHTML = jobs.map((j) => {
       const r = j.result || {};
-      let resultHtml = '';
-      if (j.status === 'succeeded' && r.text) resultHtml = `<br>${escapeHtml(r.text.slice(0, 300))}`;
+      // Round S-B: cards named only the kind — two jobs of one
+      // kind were indistinguishable, and approval was blind.
+      // The words the user typed now name the card.
+      const rawTitle = String(j.title || '').trim();
+      const title = j.kind === 'local_edit' && /^[a-z_]+$/.test(rawTitle)
+        ? rawTitle.replaceAll('_', ' ') : rawTitle;
+      let resultHtml = title
+        ? `<p class="settings-hint">${escapeHtml(title)}</p>` : '';
+      if (j.status === 'awaiting_approval') {
+        resultHtml += '<p class="settings-hint">This job is paused. Approve it to let it continue, or cancel it.</p>';
+      }
+      if (j.status === 'succeeded' && r.text) {
+        resultHtml += `<p data-mj-result-text>${escapeHtml(r.text.slice(0, 300))}</p>`;
+        // Round S-B: a long transcript ended mid-sentence with
+        // no sign it was cut and no way to read the rest.
+        if (r.text_truncated) {
+          resultHtml += `<p class="settings-hint">Showing the first part of ${escapeHtml(String(r.text_length || ''))} characters. `
+            + `<button class="btn-secondary btn-sm mj-full-text-btn" type="button" data-job-id="${escapeHtml(j.id)}">See the full text</button></p>`;
+        }
+      }
       if (j.status === 'succeeded' && r.url) {
         // P16-CAPABILITY: render by the real type — a trimmed video
         // is a video player, a GIF/poster is a picture, sound is audio.
         const mime = r.mime_type || '';
-        if (mime.startsWith('video/')) resultHtml = `<video class="media-result-video" controls src="${escapeHtml(r.url)}"></video>`;
-        else if (mime.startsWith('image/')) resultHtml = `<img src="${escapeHtml(r.url)}" alt="Edited picture" class="media-result-img">`;
-        else resultHtml = `<audio class="media-result-audio" controls src="${escapeHtml(r.url)}"></audio>`;
+        if (mime.startsWith('video/')) resultHtml += `<video class="media-result-video" controls src="${escapeHtml(r.url)}"></video>`;
+        else if (mime.startsWith('image/')) resultHtml += `<img src="${escapeHtml(r.url)}" alt="Edited picture" class="media-result-img">`;
+        else resultHtml += `<audio class="media-result-audio" controls src="${escapeHtml(r.url)}"></audio>`;
         if (r.operation_label) resultHtml += `<br>${escapeHtml(r.operation_label)} — done on this computer.`;
         if (r.note) resultHtml += `<br>${escapeHtml(r.note)}`;
         resultHtml += `<br><a href="${escapeHtml(r.url)}" download>Download result</a>`;
       }
-      if (j.status === 'succeeded' && r.images) resultHtml = r.images.map((im) => `<img src="${escapeHtml(im.url || '')}" alt="Generated image" class="media-result-img">`).join('');
-      if (j.status === 'failed' && j.error) resultHtml = `<br>Error: ${escapeHtml(j.error.slice(0, 600))}`;
-      if (j.status === 'cancelled') resultHtml = `<br>Cancelled — completed work was kept.`;
+      if (j.status === 'succeeded' && r.images) {
+        resultHtml += r.images.map((im) => `<img src="${escapeHtml(im.url || '')}" alt="Generated image" class="media-result-img">`
+          + (im.url ? `<br><a href="${escapeHtml(im.url)}" download>Download picture</a>` : '')).join('');
+      }
+      if (j.status === 'failed' && j.error) resultHtml += `<br>Error: ${escapeHtml(j.error.slice(0, 600))}`;
+      if (j.status === 'cancelled') resultHtml += `<br>Cancelled — completed work was kept.`;
       return `<article class="sg-card" data-job-id="${escapeHtml(j.id)}"><div class="sg-card-head"><strong>${escapeHtml(kindLabel(j.kind))}</strong><span class="kn-chip">${escapeHtml(statusLabel(j.status))}</span></div><div class="sg-card-body">${resultHtml}</div><div class="sg-card-foot"><span class="settings-hint">Code: <code>${escapeHtml(j.id)}</code>${r.media_id ? ` · copy this code to edit or transcribe the result` : ''}</span>
         ${j.status === 'awaiting_approval'
           ? `<button class="btn-primary btn-sm mj-approve-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Approve ${escapeHtml(kindLabel(j.kind))} job ${escapeHtml(j.id)}">Approve and continue</button>` : ''}
@@ -565,13 +586,51 @@ async function loadJobs(bodyEl) {
     box.querySelectorAll('.mj-refresh-btn').forEach((btn) => {
       btn.addEventListener('click', () => loadJobs(bodyEl));
     });
+    // Round S-B: one action at a time per card — Approve stayed
+    // clickable beside a running Cancel (and the other way
+    // round), so two opposite orders could race.
+    const lockCard = (btn) => {
+      const card = btn.closest('[data-job-id].sg-card');
+      card?.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+      return () => {
+        if (card?.isConnected) {
+          card.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+        }
+      };
+    };
+    box.querySelectorAll('.mj-full-text-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (btn.disabled) return;
+        btn.disabled = true;
+        btn.textContent = 'Loading the full text…';
+        try {
+          const data = await (await apiFetch(
+            `/media-jobs/${encodeURIComponent(btn.dataset.jobId)}`)).json();
+          const card = btn.closest('[data-job-id].sg-card');
+          const holder = card?.querySelector('[data-mj-result-text]');
+          if (holder && typeof data.result?.text === 'string') {
+            holder.textContent = data.result.text;
+            btn.closest('p')?.remove();
+          } else {
+            btn.disabled = false;
+            btn.textContent = 'See the full text';
+            showToast({ type: 'error', title: 'Could not load the full text' });
+          }
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = 'See the full text';
+          showToast({ type: 'error', title: 'Could not load the full text',
+            message: err?.message || String(err) });
+        }
+      });
+    });
     // SG-0379 (D-CR-11): a failed or cancelled job can start a fresh
     // attempt with the same kind + input; the original row stays as
     // the record. The retried job is watched like a fresh create.
     box.querySelectorAll('.mj-retry-btn').forEach((btn) => {
       btn.addEventListener('click', async () => {
         if (btn.disabled) return;
-        btn.disabled = true;
+        const unlock = lockCard(btn);
         bodyEl.setAttribute('data-workspace-pending-action', '');
         try {
           const data = await (await apiPost(`/media-jobs/${encodeURIComponent(btn.dataset.jobId)}/retry`, {})).json();
@@ -586,7 +645,7 @@ async function loadJobs(bodyEl) {
             bodyEl.removeAttribute('data-workspace-pending-action');
           }
         } finally {
-          btn.disabled = false;
+          unlock();
         }
       });
     });
@@ -597,7 +656,7 @@ async function loadJobs(bodyEl) {
       btn.addEventListener('click', async () => {
         if (btn.disabled) return;
         const approve = btn.classList.contains('mj-approve-btn');
-        btn.disabled = true;
+        const unlock = lockCard(btn);
         try {
           await apiPost(`/media-jobs/${encodeURIComponent(btn.dataset.jobId)}/${approve ? 'approve' : 'cancel'}`, {});
           showToast({ type: 'success',
@@ -608,7 +667,7 @@ async function loadJobs(bodyEl) {
           showToast({ type: 'error',
             title: approve ? 'Could not approve the job' : 'Could not cancel the job',
             message: err?.message || String(err) });
-          btn.disabled = false;
+          unlock();
         }
       });
     });
@@ -621,7 +680,7 @@ async function loadJobs(bodyEl) {
           confirmLabel: 'Delete',
         });
         if (!approved) return;
-        btn.disabled = true;
+        const unlock = lockCard(btn);
         try {
           const deleted = await (await apiFetch(
             `/media-jobs/${encodeURIComponent(btn.dataset.jobId)}`,
@@ -645,7 +704,7 @@ async function loadJobs(bodyEl) {
         } catch (err) {
           showToast({ type: 'error', title: 'Delete failed',
             message: err?.message || String(err) });
-          btn.disabled = false;
+          unlock();
         }
       });
     });
