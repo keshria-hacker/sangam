@@ -319,16 +319,29 @@ def detect_floor(action: str, args: dict | None) -> str | None:
             return "delete" if "shift" in key_set else "unknown"
         if "alt" in key_set and key_set & {"tab", "esc"}:
             return "unknown"
+        # RAF-A: F12 / Ctrl+Shift+I/J/C opens the developer
+        # console — a terminal by another name, refused contexts
+        # included — and CapsLock/Insert flip machine state that
+        # outlives the session. All ask every time.
+        if "f12" in key_set or (
+                {"ctrl", "shift"} <= key_set
+                and key_set & {"i", "j", "c"}):
+            return "unknown"
+        if key_set & {"capslock", "insert"}:
+            return "unknown"
         return None
     if action == "type":
         text = args.get("text")
-        if isinstance(text, str) and "\n" in text:
+        # RAF-A: Unicode line/paragraph separators and NEL break
+        # lines (and send, in chat apps) exactly like Enter.
+        if isinstance(text, str) and any(
+                c in text for c in "\n\u2028\u2029\u0085"):
             return "send"
         # RAC-A: typing only spaces activates the focused button
         # exactly like the Space key (RAB-A) — asks every time.
-        # Ordinary text with spaces stays session-scoped.
-        if isinstance(text, str) and text and not text.strip() \
-                and " " in text:
+        # RAF-A: tab-only typing moves focus to an unverified
+        # control the same way. Ordinary text stays session-scoped.
+        if isinstance(text, str) and text and not text.strip():
             return "unknown"
         return None
     if action == "open_app":
@@ -383,7 +396,14 @@ _SHELL_APPS = frozenset({
     "taskmgr", "mmc", "msconfig", "control", "compmgmt",
     "devmgmt", "diskmgmt", "eventvwr", "gpedit", "secpol",
     "lusrmgr", "services", "shutdown", "logoff", "appwiz",
-    "sysdm", "inetcpl", "taskmanager"})
+    "sysdm", "inetcpl", "taskmanager",
+    # RAF-A: Settings / remote-access / credential / scheduler /
+    # diagnostics hosts change the machine or hand it to someone
+    # else exactly like the hosts above — they opened unrefused.
+    "settings", "mssettings", "mstsc", "quickassist",
+    "credentialmanager", "certmgr", "taskschd", "msinfo32",
+    "optionalfeatures", "windowsfeatures", "cleanmgr",
+    "perfmon", "resmon", "dxdiag"})
 # RAD-H: ShellExecute by bare name runs these file types as code
 # or system settings (services.msc, appwiz.cpl, evil.bat,
 # setup.msi) — an app name is not a script/installer/settings file.
@@ -418,9 +438,9 @@ def detect_refusal(action: str, args: dict | None,
                     "instead.")
         if app_tokens & _SHELL_APPS or app_joined in _SHELL_APPS \
                 or raw_joined in _SHELL_APPS:
-            return ("Sangam will not open a terminal or system "
-                    "shell. Commands go through Sangam's own "
-                    "approval instead.")
+            return ("Sangam will not open a terminal, system "
+                    "settings or system shell app. Commands go "
+                    "through Sangam's own approval instead.")
         if app_tokens & _PASSWORD_MANAGERS or \
                 app_joined in _PASSWORD_MANAGERS or \
                 raw_joined in _PASSWORD_MANAGERS or \

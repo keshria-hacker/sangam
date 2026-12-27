@@ -365,7 +365,10 @@ class MCPClient:
                            str(message)[:200])
             return
         msg_id = message.get("id")
-        if msg_id is None or not isinstance(msg_id, (int, str)):
+        # RAF-A: bool is an int subclass and True == 1, so a
+        # reply with id:true resolved request 1.
+        if msg_id is None or isinstance(msg_id, bool) \
+                or not isinstance(msg_id, (int, str)):
             return  # notification / unsolicited event; ignore
         future = self._pending.pop(msg_id, None)
         if future is None or future.done():

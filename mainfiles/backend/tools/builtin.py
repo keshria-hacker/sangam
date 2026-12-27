@@ -509,6 +509,10 @@ def _list_files_sync(target: Path, path: str = ".",
     if not target.is_dir():
         return {"error": f"Not a directory: {path}"}
 
+    # RAF-A: a junk pattern type crashed the handler instead of
+    # a plain error; an absurd pattern length is refused too.
+    if not isinstance(pattern, str) or len(pattern) > 512:
+        return {"error": "pattern must be a short glob like \"*.py\""}
     # FIX5-JARVIS: pattern "../*" escaped the directory and
     # relative_to raised uncaught; "**/*" enumerated unbounded.
     if os.path.isabs(pattern) or ".." in Path(pattern).parts:
@@ -932,6 +936,12 @@ def _git_config_write_refusal(path: str, target: Path) -> dict[str, Any] | None:
 async def write_file_handler(path: str, content: str) -> dict[str, Any]:
     """Write (create or overwrite) a file in the workspace or in
     a folder the owner shared read-and-write (RZ-A)."""
+    # RAF-A: content was unbounded — one call could fill the
+    # disk. Same 16 MB ceiling edit_file already enforces on
+    # the file it edits; nothing is written past it.
+    if not isinstance(content, str) or len(content) > 16 * 1024 * 1024:
+        return {"error": "That content is too large to write in "
+                "one go (over 16 MB). Split it into smaller files."}
     resolved, error = await _resolve_tool_target(path, write=True)
     if error is not None:
         return error
@@ -1099,6 +1109,10 @@ async def edit_file_handler(path: str, old_text: str, new_text: str) -> dict[str
     """Replace old_text with new_text in a file (exact match required).
 
     Workspace or a read-and-write shared folder (RZ-A)."""
+    if not isinstance(new_text, str) \
+            or len(new_text) > 16 * 1024 * 1024:
+        return {"error": "That replacement is too large (over "
+                "16 MB). Split the edit into smaller pieces."}
     resolved, error = await _resolve_tool_target(path, write=True)
     if error is not None:
         return error

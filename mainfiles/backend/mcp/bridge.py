@@ -112,10 +112,13 @@ def _clean_schema_node(node: Any, depth: int = 0) -> dict[str, Any]:
             continue  # $ref/$defs: no external schema rides along
         if key == "properties":
             if isinstance(value, dict):
+                # RAF-A: a 100k-char property name rode every model
+                # request; an unusable name is dropped (required
+                # is filtered to surviving properties below).
                 out[key] = {
                     str(k): _clean_schema_node(v, depth + 1)
                     for k, v in list(value.items())[:100]
-                    if isinstance(k, str)}
+                    if isinstance(k, str) and len(k) <= 128}
             else:
                 out[key] = {}
         elif key == "items":
@@ -128,7 +131,8 @@ def _clean_schema_node(node: Any, depth: int = 0) -> dict[str, Any]:
                     out[key] = cleaned
         elif key == "required":
             if isinstance(value, list):
-                names = [v for v in value if isinstance(v, str)]
+                names = [v for v in value[:100]
+                         if isinstance(v, str) and len(v) <= 128]
                 if names:
                     out[key] = names
         elif key == "additionalProperties":
@@ -149,12 +153,18 @@ def _clean_schema_node(node: Any, depth: int = 0) -> dict[str, Any]:
                     out[key] = types
         elif key == "enum":
             if isinstance(value, list):
-                out[key] = [v for v in value[:100] if _scalar(v)]
+                # RAF-A: enum strings were the one uncapped string
+                # shape — 100 x 100k chars rode every request.
+                out[key] = [
+                    v[:2000] if isinstance(v, str) else v
+                    for v in value[:100] if _scalar(v)]
         elif _scalar(value):
             out[key] = value[:2000] if isinstance(value, str) else value
         elif isinstance(value, list) and all(
                 _scalar(v) for v in value):
-            out[key] = value[:100]
+            out[key] = [
+                v[:2000] if isinstance(v, str) else v
+                for v in value[:100]]
     return out
 
 
@@ -284,6 +294,14 @@ async def _register_mcp_server_locked(
     _owners[cfg.name] = owner
     names: list[str] = []
     seen_tool_names: set[str] = set()
+    # RAF-A: one server could register tens of thousands of tiny
+    # tools (the line cap is 8 MiB) into every model request.
+    # Cap per server and say so in the log, never silently.
+    if len(tools) > 256:
+        logger.warning(
+            "MCP server '%s' advertised %d tools; registering "
+            "the first 256", cfg.name, len(tools))
+        tools = tools[:256]
     for tool in tools:
         # RAB-A: a nameless tool can never be called, and a
         # duplicate name would silently overwrite the first

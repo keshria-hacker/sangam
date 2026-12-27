@@ -44,8 +44,12 @@ SEND = "send"
 # owner shared) overwrites the owner's own files, so it asks for
 # every call like a delete. Workspace writes keep their policy.
 WRITE = "write"
+# RAF-A: a dynamic tool that runs code/commands asks every time
+# like a delete — execute_command/run_script rode automatic.
+EXECUTE = "execute"
 
-NEVER_ALWAYS_KINDS = frozenset({DELETE, PUBLISH, SPEND, SEND, WRITE})
+NEVER_ALWAYS_KINDS = frozenset(
+    {DELETE, PUBLISH, SPEND, SEND, WRITE, EXECUTE})
 
 # Built-in tools whose effect is on the floor whatever the args say.
 _FLOOR_TOOLS: dict[str, str] = {
@@ -97,28 +101,82 @@ _ARMING_TOOLS = frozenset({"set_automation_enabled",
 # let ``sendEmail`` / ``deleteUser`` / ``payNow`` slip past the
 # floor and run unasked under the automatic policy (lane C audit).
 _DYNAMIC_FLOOR_TOKENS = (
+    # RAF-A: the whole verb family — drop/trash/cancel/close/kill
+    # delete, upload/deploy publish, invite/submit/reply/forward
+    # send, order/book/donate/subscribe spend, execute/run/eval
+    # run code. Only the first spelling of each effect was judged,
+    # so drop_table/order_food/execute_command ran unasked.
     (DELETE, frozenset({"delete", "remove", "destroy", "purge",
-                        "erase", "wipe", "truncate"})),
-    (PUBLISH, frozenset({"publish", "share", "grant", "revoke"})),
+                        "erase", "wipe", "truncate", "drop",
+                        "trash", "cancel", "close", "kill",
+                        "terminate", "disable", "deactivate",
+                        "unsubscribe", "discard", "revoke", "deleted",
+                        "removed"})),
+    (PUBLISH, frozenset({"publish", "share", "grant", "upload",
+                         "deploy"})),
     (SEND, frozenset({"send", "email", "mail", "notify", "message",
-                      "sms", "tweet", "webhook"})),
+                      "sms", "tweet", "webhook", "invite",
+                      "submit", "reply", "forward", "dispatch",
+                      "sent"})),
     (SPEND, frozenset({"pay", "charge", "purchase", "spend", "buy",
-                       "transfer", "refund", "withdraw", "checkout"})),
+                       "transfer", "refund", "withdraw", "checkout",
+                       "order", "book", "donate", "subscribe",
+                       "bid", "rent", "invoice", "paid"})),
+    (EXECUTE, frozenset({"execute", "eval", "spawn"})),
 )
 # Read/draft verbs that cancel a floor token in the same name:
-# ``email_list_messages`` reads mail, it does not send it. Only
-# the send tokens are cancelled this way — ``list_deleted`` still
-# says delete, and a name that both reads and sends asks.
+# ``email_list_messages`` reads mail, it does not send it;
+# ``search_orders``/``get_uploads`` read, they do not spend or
+# publish. Delete/execute are never cancelled this way —
+# ``list_deleted`` still says delete — and a name carrying a
+# strong effect verb beside a read verb still asks.
 _READ_TOKENS = frozenset({"list", "read", "get", "search", "fetch",
                           "draft", "view", "show", "count"})
+_READ_CANCEL_STRONG = {
+    # Noun-shaped tokens (uploads/invites/grants) cancel beside a
+    # read verb; the verb forms floor on their own without one.
+    SEND: frozenset({"send", "notify", "tweet", "submit", "sent"}),
+    PUBLISH: frozenset({"publish"}),
+    SPEND: frozenset({"pay", "buy", "charge", "purchase",
+                      "checkout", "paid", "donate", "subscribe"}),
+}
 
 
 def _name_tokens(tool_name: str) -> list[str]:
     """Word tokens of a tool name across naming conventions."""
     spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", tool_name)
+    # RAF-A: acronym-then-word (DELETEuser) and letter/digit
+    # joins (delete2, send2fa) tokenised as one unknown word.
+    # Acronym split runs first, or the camel rule below cuts
+    # DELET|Euser and the verb is lost.
+    spaced = re.sub(r"(?<=[A-Z]{2})(?=[a-z])", " ", spaced)
     spaced = re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", " ", spaced)
+    spaced = re.sub(r"(?<=[A-Za-z])(?=[0-9])|(?<=[0-9])(?=[A-Za-z])",
+                    " ", spaced)
     return [t for t in re.split(r"[^A-Za-z0-9]+", spaced.lower())
             if t]
+
+
+def _token_stems(token: str) -> set[str]:
+    """Plural/-ing stems: deletes/sending/ordering hit the floor.
+
+    No -ed stemming: ``get_shared_file`` is a read, and shared
+    must not stem to the publish verb share.
+    """
+    out = {token}
+    if token.endswith("ies") and len(token) > 4:
+        out.add(token[:-3] + "y")
+    if token.endswith("es") and len(token) > 3:
+        out.add(token[:-2])
+    if token.endswith("s") and len(token) > 3:
+        out.add(token[:-1])
+    if token.endswith("ing") and len(token) > 5:
+        stem = token[:-3]
+        out.add(stem)
+        out.add(stem + "e")  # deleting -> delete, inviting -> invite
+        if len(stem) > 2 and stem[-1] == stem[-2]:
+            out.add(stem[:-1])  # dropping -> drop
+    return out
 
 # Shell commands whose effect is a delete/publish even though the
 # tool name (run_bash) is generic. The destructive-target blacklist
@@ -509,15 +567,24 @@ def classify_tool_effect(tool_name: Any,
                     return kind
         return None
     tokens = _name_tokens(tool_name)
-    token_set = set(tokens)
+    token_set: set[str] = set()
+    for token in tokens:
+        token_set.update(_token_stems(token))
     # ``post`` publishes only as a leading verb (post_to_twitter,
     # postMessage); a trailing noun (blog_post) is just a thing.
     if tokens and tokens[0] == "post":
         return PUBLISH
+    # RAF-A: run_script/run_command run code; a bare run_* name
+    # (run_report) does not declare that by itself.
+    if "run" in token_set and token_set & {
+            "script", "command", "code", "shell", "program",
+            "process"}:
+        return EXECUTE
     for kind, verbs in _DYNAMIC_FLOOR_TOKENS:
         if token_set & verbs:
-            if kind == SEND and token_set & _READ_TOKENS and \
-                    not (token_set & {"send", "notify", "tweet"}):
+            strong = _READ_CANCEL_STRONG.get(kind)
+            if strong is not None and token_set & _READ_TOKENS \
+                    and not (token_set & strong):
                 continue
             return kind
     return None

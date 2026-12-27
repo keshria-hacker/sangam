@@ -328,7 +328,7 @@ def candidate_cost_usd(candidate: Any) -> float | None:
     Local models are a known $0. Catalog prices win; LiteLLM's
     bundled table is the fallback; anything else stays unknown."""
     provider = _field(candidate, "provider_id") or _field(candidate, "provider")
-    if provider in LOCAL_PROVIDERS:
+    if isinstance(provider, str) and provider in LOCAL_PROVIDERS:
         return 0.0
     in_price = _field(candidate, "input_price_per_token_usd")
     out_price = _field(candidate, "output_price_per_token_usd")
@@ -371,30 +371,45 @@ def _score_rows(
     needs: list[str],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """(eligible rows, excluded rows) with every number used attached."""
-    stats = stats or {}
-    quota = quota or {}
+    # RAF-A: junk stats/quota/provider shapes crashed ranking
+    # (list has no .get, unhashable provider) instead of reading
+    # as unknown; duplicate candidates were ordered twice.
+    stats = stats if isinstance(stats, dict) else {}
+    quota = quota if isinstance(quota, dict) else {}
     rows: list[dict[str, Any]] = []
     excluded: list[dict[str, Any]] = []
+    seen_models: set[str] = set()
     for candidate in candidates:
         model_id = _field(candidate, "id")
         if not isinstance(model_id, str) or not model_id:
             continue
+        if model_id in seen_models:
+            continue
+        seen_models.add(model_id)
         provider = _field(candidate, "provider_id") or _field(candidate, "provider") or ""
+        if not isinstance(provider, str):
+            provider = ""
         if provider in ("auto", "combo", "alias") or is_virtual_model(model_id) \
                 and "::" not in model_id:
             continue  # virtual entries never route to themselves
         caps = _capabilities(candidate)
-        stat = stats.get(model_id) or {}
+        stat = stats.get(model_id)
+        if not isinstance(stat, dict):
+            stat = {}
         latency = stat.get("avg_duration_ms")
         latency = (float(latency) if isinstance(latency, (int, float))
                    and not isinstance(latency, bool)
                    and math.isfinite(latency) and latency >= 0
                    else None)
-        snap = quota.get(provider) or {}
+        snap = quota.get(provider)
+        if not isinstance(snap, dict):
+            snap = {}
         fraction = _fraction(snap.get("remaining_fraction"))
         row = {
             "model": model_id,
-            "name": _field(candidate, "name") or model_id,
+            "name": (_field(candidate, "name")[:200]
+                     if isinstance(_field(candidate, "name"), str)
+                     and _field(candidate, "name") else model_id),
             "provider": provider,
             "local": provider in LOCAL_PROVIDERS,
             "estimated_cost_usd": candidate_cost_usd(candidate),
@@ -415,14 +430,17 @@ def _score_rows(
                 if isinstance(_field(candidate, "context_window"), int)
                 and not isinstance(
                     _field(candidate, "context_window"), bool)
-                and _field(candidate, "context_window") > 0
+                and 0 < _field(candidate, "context_window")
+                <= 100_000_000
                 else None),
             "quota_known": bool(snap.get("known")) and not snap.get("stale"),
             "quota_remaining_fraction": fraction,
             # RAD-H: absurd/ms/bool reset_at is unknown, never a
             # crash (OverflowError) or invalid JSON in the decision.
             "quota_reset_at": _reset_at(snap.get("reset_at")),
-            "quota_source": snap.get("source"),
+            "quota_source": (snap.get("source")[:100]
+                             if isinstance(snap.get("source"), str)
+                             else None),
         }
         if provider in cooled_down:
             excluded.append({**row, "excluded_reason":
