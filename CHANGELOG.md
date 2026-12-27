@@ -34,6 +34,31 @@
   No frontend change; first-load pin unchanged. Not
   perfect; Windows/owner retest owed.
 
+- Round Y lane G judge fixes (2026-12-27, local lane
+  branch `ry-g` only; no file/package/link/push/merge):
+  independent judge findings A2/A3/D1/D2, reproduced first
+  in real Chromium at 390px against a real isolated
+  backend (4 fails), then 14/14 checks pass. A2: a chat
+  rename whose save failed (PATCH 500) kept showing the
+  unsaved name until reload — the old name now returns
+  at once (a newer rename is never clobbered), plain
+  toast kept, later successful rename still saves. A3:
+  publish picker expiry select + description input were
+  40px beside 44px picker controls — now 44px. D1:
+  routing combo/alias delete removed the item instantly
+  — it now asks first naming the item, Cancel keeps it,
+  confirm deletes, and a change while deciding deletes
+  nothing with plain words. D2: Settings Keys /
+  Connected services showed raw OAUTH_* server setting
+  names — plain words now, raw names one click deeper
+  under Developer detail. New tests 5 failed at base
+  72048465d, 5 passed after. First load 453,101 ->
+  452,725 B gz (budget 455,000; sidebar comment trim
+  offset the eager rename fix). Residuals: exact
+  first-load pins in older lane tests were already stale
+  at base (453,003 vs 453,101) and need the seam re-pin;
+  live provider connect, Windows and owner phone/laptop
+  retest owed; not perfect.
 - Round Y lane A chat/code/model/voice (2026-12-27, local
   lane branch `ry-a` only; no file/package/link/push/
   merge): rename/rewrite-apply Back residual closed.

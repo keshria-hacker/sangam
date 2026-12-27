@@ -76,9 +76,7 @@ export function initElements() {
     sidebarResize: $('#sidebarResize'),
     sidebarScrim: $('#sidebarScrim'),
     mobileSidebarToggle: $('#mobileSidebarToggle'),
-    // D-SB-21: the collapse button's mobile role (drawer close) survives
-    // as this dedicated button — mobile-layout only, display:none on
-    // desktop. It is drawer chrome, not a nav destination.
+    // D-SB-21: mobile drawer-close button (hidden on desktop).
     drawerClose: $('#sidebarDrawerClose'),
     newChatBtn: $('#newChatBtn'),
     mobileNewChat: $('#mobileNewChat'),
@@ -86,9 +84,7 @@ export function initElements() {
     searchClear: $('#searchChatsClear'),
     historyStatus: $('#chatHistoryStatus'),
     chatHistory: $('#chatHistory'),
-    // D-SB-4/5: the Archived pill is gone (its view lives as a checkbox
-    // in the Filters dialog); Filters is the docked icon-button inside
-    // the search field (#chatHistoryFilters, same id, new home).
+    // D-SB-4/5: Archived lives in Filters; Filters docks in search.
     filterButton: $('#chatHistoryFilters'),
   };
 }
@@ -160,10 +156,8 @@ export function closeMobileSidebar() {
   if (focusInside) elements.mobileSidebarToggle?.focus();
 }
 
-// P38-CUSTOMIZE: sidebar width/open are per-user settings (server
-// persisted, plain controls in Settings → Appearance), not device-only
-// localStorage. Writes are change-guarded so the settings-changed
-// listener below never loops.
+// P38-CUSTOMIZE: width/open are per-user server settings;
+// change-guarded writes never loop the listener below.
 function saveSidebarLayout() {
   if (getSetting('sidebarWidth') !== sidebarWidth) setSetting('sidebarWidth', sidebarWidth);
   if (getSetting('sidebarStartsOpen') !== sidebarOpen) setSetting('sidebarStartsOpen', sidebarOpen);
@@ -176,9 +170,7 @@ function updateSidebarWidth(width) {
 }
 
 function initSidebarLayout() {
-  // Per-user settings win. The old device-only value is adopted once,
-  // only while the settings are still at their defaults, then removed
-  // so a later reset to defaults is never undone by the stale copy.
+  // Adopt the old device value once (only at defaults), then drop it.
   const width = getSetting('sidebarWidth');
   const startsOpen = getSetting('sidebarStartsOpen');
   if (Number.isFinite(width)) updateSidebarWidth(width);
@@ -233,10 +225,7 @@ function initSidebarLayout() {
   const handle = elements.sidebarResize;
   if (!handle || !elements.sidebar) return;
   let resize;
-  // P38 milestone: pointer capture does not stick in every Chromium
-  // build (proven in the tabs harness: capture released instantly,
-  // drag silently did nothing), so move/up also listen on the
-  // document for the length of the drag. Capture is still tried.
+  // P38: capture can release instantly; move/up also listen on document.
   function onDragMove(event) {
     if (resize?.pointer === event.pointerId) {
       // P51B10-C: in RTL the sidebar sits on the right and its inner
@@ -359,7 +348,7 @@ function togglePin(chatId) {
   renderChatHistory(elements.searchChats?.value || '');
 }
 
-async function renameChat(chatId, newTitle) {
+async function renameChat(chatId, newTitle, previousTitle) {
   const t = newTitle.trim();
   if (!t || t.length > 200) return;
   try {
@@ -375,6 +364,15 @@ async function renameChat(chatId, newTitle) {
     await loadChatList();
     showToast({ type: 'success', message: 'Chat renamed.' });
   } catch (err) {
+    // RY-G: the row already shows the typed name; a failed save
+    // must put the old name back, not leave the unsaved one
+    // looking saved until reload. Only revert if the row still
+    // shows this attempt's name (a newer rename wins).
+    const span = elements.chatHistory?.querySelector(
+      `[data-chat-id="${CSS.escape(chatId)}"] .chat-item-title`);
+    if (span && span.textContent === t && previousTitle) {
+      span.textContent = previousTitle;
+    }
     showToast({ type: 'error', title: 'Rename failed', message: err.message });
   }
 }
@@ -490,16 +488,11 @@ function showContextMenu(chatId, x, y, trigger) {
     `<button data-action="delete" class="ctx-menu-danger" aria-label="Delete chat: ${escapeHtml(chatTitle)}"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>`
   ].join('');
   _contextMenuEl.classList.add('show');
-  // FIX13-UITABS: x is the trigger's right edge; align the menu's
-  // right edge to it using the menu's real width (the old caller
-  // guessed 160px, so the wider menu landed at a random offset).
+  // FIX13-UITABS: align menu right edge to trigger's, real width.
   _contextMenuEl.style.left = Math.max(8, Math.min(x - _contextMenuEl.offsetWidth, window.innerWidth - _contextMenuEl.offsetWidth - 8)) + 'px';
   _contextMenuEl.style.top = Math.max(8, Math.min(y, window.innerHeight - _contextMenuEl.offsetHeight - 8)) + 'px';
   const buttons = [..._contextMenuEl.querySelectorAll('button')];
-  // P51B100-C: register with the shared trap stack so Tab cycles the
-  // menu; unregistered, Tab fell out (desktop: to the skip link;
-  // phone: the drawer trap yanked it to "Close menu" and the menu
-  // closed on focusout, losing the user's place).
+  // P51B100-C: trap stack keeps Tab cycling inside the menu.
   releaseContextMenuTrap = trapFocus(_contextMenuEl,
     { focusOnOpen: false, restoreFocus: false });
   pushOverlayHistory(closeContextMenu);
@@ -598,9 +591,7 @@ function startInlineRename(chatId) {
   input.focus();
   input.select();
 
-  // P48-UI41: Enter/Escape replace the input, and the blur that
-  // follows ran finish(true) again — a double rename, or a rename
-  // despite Escape. Finishing is once-only.
+  // P48-UI41: finishing is once-only (blur after Enter/Escape).
   let renameFinished = false;
   // RY-A: Back is the rename's Cancel (dirty asks; the
   // question's blur must not save) — never the drawer's,
@@ -634,7 +625,7 @@ function startInlineRename(chatId) {
         message: 'The old name is kept.' });
     }
     if (save && val && val !== currentTitle) {
-      renameChat(chatId, val);
+      renameChat(chatId, val, currentTitle);
     }
     var restoredSpan = document.createElement('span');
     restoredSpan.className = 'chat-item-title';

@@ -514,12 +514,31 @@ function renderComboList(bodyEl) {
   list.innerHTML = combos.length ? combos.map((c, i) => `
     <div class="route-row">
       <span><strong>${escapeHtml(c.name)}</strong> (${escapeHtml(strategyLabel(c.strategy))}): ${escapeHtml(c.steps.map((step) => humanModelName(step)).join(' → '))}</span>
-      <button class="icon-btn" data-del="${i}" aria-label="Delete combo"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+      <button class="icon-btn" data-del="${i}" aria-label="Delete combo ${escapeHtml(c.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
     </div>`).join('')
     : '<p class="settings-hint">No combos yet. Example: "Fast draft" = a small fast model first, then a stronger model if it fails.</p>';
-  list.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
+  list.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+    // RY-G: delete asks first, naming the combo (it deleted
+    // instantly with no confirm or undo).
+    const combo = getCombos()[Number(b.dataset.del)];
+    if (!combo) { renderComboList(bodyEl); return; }
+    const approved = await showConfirmDialog({
+      title: `Delete combo “${combo.name}”?`,
+      message: 'This removes the combo from your model choices. '
+        + 'The models themselves stay.',
+      confirmLabel: 'Delete combo',
+    });
+    if (!approved) return;
     const combos = getCombos();
-    combos.splice(Number(b.dataset.del), 1);
+    const index = combos.findIndex(
+      (c) => JSON.stringify(c) === JSON.stringify(combo));
+    if (index < 0) {
+      renderComboList(bodyEl);
+      showToast({ type: 'info', title: 'That combo changed',
+        message: 'Nothing was deleted. Review the refreshed list.' });
+      return;
+    }
+    combos.splice(index, 1);
     setSetting('modelCombos', JSON.stringify(combos));
     renderComboList(bodyEl);
     // Deleting dropped keyboard focus to the page top.
@@ -610,9 +629,26 @@ function renderAliasList(bodyEl) {
       <button class="icon-btn" data-alias-del="${escapeHtml(name)}" aria-label="Delete alias ${escapeHtml(name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
     </div>`).join('')
     : '<p class="settings-hint">No aliases yet. Example: "fast" → Auto · Fast.</p>';
-  list.querySelectorAll('[data-alias-del]').forEach((b) => b.addEventListener('click', () => {
+  list.querySelectorAll('[data-alias-del]').forEach((b) => b.addEventListener('click', async () => {
+    // RY-G: delete asks first, naming the alias.
+    const name = b.dataset.aliasDel;
+    const target = getAliases()[name];
+    if (target === undefined) { renderAliasList(bodyEl); return; }
+    const approved = await showConfirmDialog({
+      title: `Delete alias “${name}”?`,
+      message: `This removes the short name “${name}” `
+        + `(${humanModelName(target)}) from your model choices.`,
+      confirmLabel: 'Delete alias',
+    });
+    if (!approved) return;
     const aliases = getAliases();
-    delete aliases[b.dataset.aliasDel];
+    if (aliases[name] !== target) {
+      renderAliasList(bodyEl);
+      showToast({ type: 'info', title: 'That alias changed',
+        message: 'Nothing was deleted. Review the refreshed list.' });
+      return;
+    }
+    delete aliases[name];
     setSetting('modelAliases', JSON.stringify(aliases));
     renderAliasList(bodyEl);
     (list.querySelector('[data-alias-del]') || bodyEl.querySelector('#aliasAdd'))?.focus();
