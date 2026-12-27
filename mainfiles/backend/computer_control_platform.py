@@ -49,6 +49,7 @@ _VK = {
     "pageup": 0x21, "pagedown": 0x22,
     "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27,
     "ctrl": 0x11, "control": 0x11, "alt": 0x12, "shift": 0x10,
+    "return": 0x0D, "del": 0x2E, "spacebar": 0x20, "bksp": 0x08,
     "capslock": 0x14,
     **{f"f{i}": 0x6F + i for i in range(1, 13)},
 }

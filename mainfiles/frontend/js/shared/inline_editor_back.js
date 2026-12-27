@@ -96,6 +96,7 @@ export function wireAllDetailsBack(root) {
    promises text is handled on the device and not stored. */
 let formDraftScope = null;
 const formDraftRoots = new Set();
+const extraDraftRoots = new Map();
 const FORM_DRAFT_MAX = 20000;
 
 export function initFormDraftAccount(username) {
@@ -107,6 +108,12 @@ export function initFormDraftAccount(username) {
     for (const rec of [...formDraftRoots]) {
       if (rec.root.isConnected) restoreFormDraft(rec);
       else formDraftRoots.delete(rec);
+    }
+    for (const [root, keys] of [...extraDraftRoots]) {
+      if (!root.isConnected) { extraDraftRoots.delete(root); continue; }
+      for (const [key, onRestore] of keys) {
+        onRestore?.(readExtraDraft(key));
+      }
     }
   }
 }
@@ -124,8 +131,15 @@ function formDraftFields(rec) {
       && (!rec.only || el.matches(rec.only)));
 }
 const formDraftId = (el) => el.name || Object.keys(el.dataset)[0];
+// RAC-D: a <select> has no defaultValue, so every pick — even
+// the untouched default — was stored as a draft forever. The
+// default is the option marked selected, else the first one.
 const formDraftDefault = (el) => (el.type === 'checkbox'
-  ? el.defaultChecked : el.defaultValue);
+  ? el.defaultChecked
+  : el.tagName === 'SELECT'
+    ? (el.querySelector('option[selected]')?.value
+      ?? el.options[0]?.value ?? '')
+    : el.defaultValue);
 
 function saveFormDraft(rec) {
   if (!formDraftScope) return;
@@ -191,6 +205,18 @@ export function discardWorkspaceFormDrafts(mount) {
     try { localStorage.removeItem(formDraftScope + rec.key); } catch {}
     formDraftRoots.delete(rec);
   }
+  // RAC-D: extra drafts (poster page, motion steps) follow the
+  // same confirmed-discard rule, or they resurrect on reopen.
+  for (const [root, keys] of [...extraDraftRoots]) {
+    if (!mount.contains(root)) continue;
+    const flagged = root.closest('[data-workspace-draft="true"]')
+      || root.querySelector('[data-workspace-draft="true"]');
+    if (!flagged) continue;
+    for (const key of keys.keys()) {
+      try { localStorage.removeItem(formDraftScope + key); } catch {}
+    }
+    extraDraftRoots.delete(root);
+  }
 }
 
 /* RAB-D: some surfaces replace their words without typing —
@@ -231,4 +257,44 @@ export function wireFormDraft(root, key, { onRestore, only, max } = {}) {
     try { localStorage.removeItem(formDraftScope + key); } catch {}
   });
   restoreFormDraft(rec);
+}
+
+/* RAC-D: some kept work is not form fields — a poster page
+   (design JSON + name) and motion storyboard steps (dynamic
+   rows) vanished on reload while the words beside them were
+   kept. Extra drafts share the account scope, the confirmed-
+   discard forget above, and restore-on-account-init; callers
+   validate the shape and only restore over a pristine page.
+   saveExtraDraft returns false when nothing was kept (no
+   account yet, too large, storage full) so the caller can
+   keep warning on unload instead of promising a restore. */
+export function readExtraDraft(key) {
+  if (!formDraftScope) return null;
+  try {
+    return JSON.parse(localStorage.getItem(formDraftScope + key) || 'null');
+  } catch { return null; }
+}
+
+export function saveExtraDraft(key, value, max = 2000000) {
+  if (!formDraftScope) return false;
+  try {
+    if (value == null) {
+      localStorage.removeItem(formDraftScope + key);
+      return true;
+    }
+    const raw = JSON.stringify(value);
+    if (raw.length > max) {
+      localStorage.removeItem(formDraftScope + key);
+      return false;
+    }
+    localStorage.setItem(formDraftScope + key, raw);
+    return true;
+  } catch { return false; }
+}
+
+export function wireExtraDraft(root, key, onRestore) {
+  if (!root) return;
+  if (!extraDraftRoots.has(root)) extraDraftRoots.set(root, new Map());
+  extraDraftRoots.get(root).set(key, onRestore);
+  if (formDraftScope) onRestore?.(readExtraDraft(key));
 }

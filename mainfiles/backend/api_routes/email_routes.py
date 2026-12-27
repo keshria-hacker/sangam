@@ -62,6 +62,21 @@ def _bool_or_422(payload: dict, key: str, plain: str) -> bool:
     return value
 
 
+def _password_or_422(payload: dict) -> str:
+    """RAC-E: a list password was stored as the literal text
+    "['app-pass']" — a different credential than given, so the
+    account could never sign in and nothing said why."""
+    raw = payload.get("password")
+    if raw is None:
+        return ""
+    if not isinstance(raw, str) or len(raw) > 500:
+        raise HTTPException(
+            status_code=422,
+            detail="Paste the app password as plain text — "
+                   "nothing was saved.")
+    return raw
+
+
 def _limit_or_422(payload: dict) -> int:
     """Raw-body ``limit`` as an int, or the plain 422.
 
@@ -70,16 +85,15 @@ def _limit_or_422(payload: dict) -> int:
     (OverflowError) 500'd. Bool is not a limit either. Range
     clamping stays with sync/search_account."""
     raw = payload.get("limit")
-    if isinstance(raw, bool):
-        raise HTTPException(status_code=422,
-                            detail="limit must be an integer")
-    if not raw:
+    if raw is None:
         return 100
-    try:
-        return int(raw)
-    except (TypeError, ValueError, OverflowError):
-        raise HTTPException(status_code=422,
-                            detail="limit must be an integer") from None
+    # RAC-E: limit 0 silently became 100 and 1.9 became 1.
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 1:
+        raise HTTPException(
+            status_code=422,
+            detail="Choose how many messages to fetch as a "
+                   "whole number of 1 or more.")
+    return raw
 
 
 async def _own_account(db, user, account_id: str) -> EmailAccount:
@@ -140,7 +154,7 @@ async def create_email_account(request: Request,
     if (count or 0) >= MAX_ACCOUNTS:
         raise HTTPException(status_code=422,
                             detail=f"At most {MAX_ACCOUNTS} email accounts")
-    password = str(payload.get("password") or "")
+    password = _password_or_422(payload)
     if not password:
         raise HTTPException(
             status_code=422,
@@ -182,10 +196,11 @@ async def update_email_account(account_id: str, request: Request,
             normalise_account_payload, payload, existing=snapshot)
     except EmailError as exc:
         _bad(exc)
+    new_password = _password_or_422(payload)
     for key, value in values.items():
         setattr(acct, key, value)
-    if payload.get("password"):
-        acct.set_password(str(payload["password"]))
+    if new_password:
+        acct.set_password(new_password)
     try:
         await db.commit()
     except Exception:  # noqa: BLE001 — unique (user,address,host)
@@ -280,10 +295,32 @@ async def search_email_account(account_id: str, request: Request,
         raise  # FIX18: json_body's plain 422 was swallowed; action ran with defaults
     except Exception:  # noqa: BLE001
         payload = {}
+    # RAC-E: query/folder were stringified ("['rent']" was
+    # searched) and a long folder silently cut in search.
+    query_raw, folder_raw = payload.get("query"), payload.get("folder")
+    if query_raw is not None and not isinstance(query_raw, str):
+        raise HTTPException(
+            status_code=422,
+            detail="Write the search as plain text, like "
+                   "from:alice or rent.")
+    if folder_raw is not None and not isinstance(folder_raw, str):
+        raise HTTPException(
+            status_code=422,
+            detail="Choose the folder by its name, like INBOX.")
+    if len(query_raw or "") > 500:
+        raise HTTPException(
+            status_code=422,
+            detail="That search is too long — keep it to 500 "
+                   "characters or fewer.")
+    if len((folder_raw or "").strip()) > 200:
+        raise HTTPException(
+            status_code=422,
+            detail="That folder name is too long — choose the "
+                   "folder by its name, like INBOX.")
     try:
         return await search_account(
-            db, acct, str(payload.get("query") or ""),
-            folder=str(payload.get("folder") or "INBOX"),
+            db, acct, query_raw or "",
+            folder=(folder_raw or "INBOX"),
             limit=_limit_or_422(payload))
     except (EmailError, ValueError) as exc:
         _bad(exc if isinstance(exc, EmailError)

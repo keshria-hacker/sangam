@@ -544,6 +544,39 @@ def _redact_preview(value, key: str = "", depth: int = 0,
     return value
 
 
+def _destination_preview(args: dict) -> str | None:
+    """RAC-C: every destination of a batch-egress call, by host.
+
+    The generic preview caps at 500 chars, so an 8-page
+    extract_web_page batch showed the first two or three long
+    addresses and hid the rest — the owner approved egress to
+    sites they never saw (blind approval, SB-05 class). When the
+    call carries a ``urls`` list, the preview names the count and
+    every host (scrubbed, no path/query/secret can ride along);
+    the full addresses stay with the run as before."""
+    urls = args.get("urls")
+    if not isinstance(urls, (list, tuple)) or not urls:
+        return None
+    from urllib.parse import urlparse
+
+    hosts = []
+    for url in urls[:50]:
+        host = ""
+        if isinstance(url, str):
+            try:
+                host = (urlparse(url).hostname or "").lower()
+            except ValueError:
+                host = ""
+        hosts.append(_scrub_preview_text(host)[:253]
+                     if host else "(address unreadable)")
+    # RAC judge: the 500-char cap hid the last hosts of a full
+    # 8-page batch with long names — the blind approval this
+    # preview exists to prevent. Hosts only, deduped, room for
+    # every destination the batch tool can carry.
+    shown = ", ".join(dict.fromkeys(hosts))
+    return (f"Read {len(urls)} page(s) from: {shown}"[:2200])
+
+
 class AsyncApprovalChannel:
     """Tray for deferred approvals with exactly-once decisions.
 
@@ -581,6 +614,10 @@ class AsyncApprovalChannel:
         # paired device) — secret-looking values are redacted, the
         # rest stays readable so the user can judge the call.
         preview = "" if args is None else str(_redact_preview(args))[:500]
+        if isinstance(args, dict):
+            destinations = _destination_preview(args)
+            if destinations:
+                preview = destinations
         bounded_args = None
         if isinstance(args, dict):
             def _bound(value):
@@ -591,13 +628,22 @@ class AsyncApprovalChannel:
                             for k, v in list(value.items())[:50]
                             if isinstance(v, (str, int, float, bool))
                             or v is None}
+                if isinstance(value, (list, tuple)):
+                    # RAC-C: list arguments were dropped whole, so
+                    # the Always/voice judges saw {} for a batch
+                    # call (urls/paths/recipients invisible to the
+                    # floor). Keep a bounded scalar list.
+                    return [_bound(v) for v in list(value)[:50]
+                            if isinstance(v, (str, int, float, bool))
+                            or v is None]
                 return value
 
             bounded_args = {
                 str(key)[:80]: _bound(value)
                 for key, value in list(args.items())[:50]
                 if isinstance(value, (str, int, float, bool))
-                or value is None or isinstance(value, dict)}
+                or value is None
+                or isinstance(value, (dict, list, tuple))}
         with self._lock:
             return self._defer_locked(run_id, tool, preview, call_id,
                                       owner_id, file_change,

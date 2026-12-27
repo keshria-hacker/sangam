@@ -622,10 +622,9 @@ export async function startApplication() {
     import('./features/voice/voice.js').then((m) => m.initVoice()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // Image generation: show the composer button only when the flag is on.
     import('./features/image/image.js').then((m) => m.initImage()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
-    // Agent teams: show the teams button only when the flag is on.
-    import('./features/teams/teams.js').then((m) => m.initTeams()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
-    // Learning mode: show the learn button only when the flag is on.
-    import('./features/learn/learn.js').then((m) => m.initLearn()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
+    // RAC-F: no teams/learn boot import — their inits only read a
+    // flag nobody else reads, yet cost 92 KB decoded per login.
+    // Both load on demand; Settings toggle still re-inits them.
     // Analytics: show the usage button only when the flag is on.
     import('./features/analytics/analytics.js').then((m) => m.initAnalytics()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // OPT-7 (D-OPT7-6): notifications bell (sidebar footer + mobile topbar).

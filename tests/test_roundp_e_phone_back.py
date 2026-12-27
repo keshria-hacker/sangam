@@ -108,5 +108,5 @@ def test_first_load_within_budget():
                 for p in files)
     # 452,694 + 421 Back registration (RP-E) + 113 shell title/clip
     # (RP-A) in eager chat/tabs/popovers; budget never raised.
-    assert total == 453_910, total  # RU seam: RU-A model no-store fetch
+    assert total == 454_374, total  # RAC-B beginner Back/password/draft-warning
     assert total <= 455_000

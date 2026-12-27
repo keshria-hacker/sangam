@@ -1,6 +1,112 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round AB seam complete, local only, no
+Updated 2026-12-27 (Round AC seam complete, local only, no
+file/push/merge: lanes A-F + independent judge merged
+serially -- A controller/agent/MCP/browser floors, B beginner
+Back/password/draft UX, C defensive/browser/PAT floors, D
+create drafts + research download whole, E life/email/
+calendar/automation no-cut + IST, F colour-vision first
+paint/boot/44px/settings typo, judge 7 breaks fixed.
+Blocked sangam-raa-c untouched, confinement residuals stand.
+Seam evidence final tree: RAC A-F + judge + docs-drift 59
+passed isolated, first-load 454,374/455,000 B gz (626
+headroom, budget unchanged), browser release exact CI EXIT 0
+562 PASS (one routing-status flake rerun green), PoC
+changed-files PASS no new HIGH (65 files, 4 baseline),
+secret grep 0. Residuals: Windows GUI/controller, live
+provider/mailbox/media/mic, real phone, owner laptop, CI
+green post-push; gate not passed, not perfect. Previously
+Updated 2026-12-27 (Round AC judge on `rac/judge`, local only,
+no file/push/merge; blocked sangam-raa-c untouched): merged
+tree breaks fixed — restore quarantine tab/newline automatic
+spellings, browser click judges selector AND accessible name,
+approval preview names all 8 batch hosts, MCP schema strict
+JSON (no NaN/inf/$ref), Auto overflow/bool/context finite,
+fix-verify same-file spellings, sign-out warns about saved
+drafts too; seam first-load pin made honest 454,374/455,000
+B gz (626 headroom, budget unchanged). Evidence: judge tests
+7 failed-first then passed; RAC A-F + judge + pin/effect
+neighbours 82 passed isolated. Windows/live/phone/owner
+retest owed; gate not passed, not perfect. Previously
+Updated 2026-12-27 (Round AC lane A on `rac/a`, unmerged,
+local only, no file/push/merge: chat/voice dynamic MCP/OpenAPI
+per-call ask, MCP collision + junk-schema cleaning, browser
+Delete/Pay/Buy/Publish review gate, restore automatic-spelling
+quarantine, Auto finite-number routing, computer key-alias/
+reload/space/middle-click floors, bounded file listing;
+10 new tests passed isolated, neighbours 124 passed + 2
+pre-existing frontend node-stub failures. Residuals: Windows
+GUI/controller, live provider/mailbox/media/mic, real phone,
+owner laptop, CI green post-push; gate not passed, not
+perfect. Previously Round AB seam complete, local only, no
+Updated 2026-12-27 (Round AC lane B on `rac/b`, unmerged,
+local only, no file/push/merge: beginner UX judge pass —
+first-run Step 2 and forgot/reset Back return instead of
+leaving/dead, Temporary Back restores the draft with a
+kept-draft signpost, Show/Hide on password boxes, sign-out
+warns about the unsent draft; 5 new tests passed, neighbours
+67 passed + 1 pre-existing base failure, first-load
+454,423/455,000 B gz, Chromium desktop + 390px before/after.
+Windows/owner retest owed; gate not passed, not perfect.
+Previously Round AB seam complete, local only, no
+Updated 2026-12-27 (Round AC lane C on `rac/c`, unmerged,
+local only, no file/push/merge; blocked sangam-raa-c
+untouched): #124 fix-verify different-file honesty +
+stored dry-run plan re-validation, #125 batch reads
+canonical-host gate + single-flight robots + junk-shape
+refusals (no anti-detect/stealth), floors: batch approval
+preview names every destination + bounded list args, diff
+secret scrub, PAT security-run attestation doors closed.
+Evidence: new RAC-C tests 9 passed isolated, neighbours
+106 + 18 passed. Residuals: tracker service-worker fetches
+in non-guarded mode, no-filename fix-verify counts-only,
+Windows/live/phone/owner laptop owed; gate not passed,
+not perfect. Previously Round AB seam complete, local only, no
+Updated 2026-12-27 (Round AC lane D on `rac/d`, unmerged,
+local only, no file/push/merge: unsaved poster page kept on
+this device across reload — rename-only is dirty, too-large
+said plainly, saved/new/open forgets, confirmed discard
+forgets; writing tone/citation/language/style, motion
+quality + storyboard steps, data cleaning/fill/claim picks
+kept (RAB-D residuals closed); research downloads carry
+depth/scope/mode/passages/evidence/cost + screenshot notes
+whole; design download failures say nothing was
+downloaded. Evidence: lane tests inside isolated 42 + 79 +
+docs-drift 3 + first-load 1 passed; Chromium desktop 1280 +
+390px restore/save/no-resurrect, no errors/overflow;
+frontend 203 parse+link. Residuals: data column picks,
+media kind/model picks, one kept poster slot; live
+provider/media/mic, Windows/owner retest owed; gate not
+passed, not perfect. Previously Round AB seam complete,
+local only, no
+Updated 2026-12-27 (Round AC lane E on `rac/e`, unmerged,
+local only, no file/push/merge: life import never
+cuts/stringifies/500s, naive life due time is local wall
+time (9am IST = 03:30 UTC), automation end date ends in its
+own timezone with UI date in that zone, watched-folder/
+calendar-link/email-account names, tokens and passwords
+refuse wrong shapes plainly, email search/limit never
+silently changed; 6 new tests passed isolated, neighbours
+43 + 37 passed. Live mailbox/provider, Windows, owner
+retest owed; gate not passed, not perfect. Previously
+Round AB seam complete, local only, no
+Updated 2026-12-27 (Round AC lane F on `rac/f`, unmerged,
+local only, no file/push/merge: colour-vision palette now
+paints at first paint from a validated cache — a returning
+deuteranopia user no longer sees default red/green for the
+first ~0.7 s; teams/learn chunks (92 KB decoded) no longer
+fetch+parse on every login, they load on demand; slide move
+buttons 44x44 on coarse pointers; settings search offers a
+one-tap did-you-mean for a one-word typo; print + analytics
+CSS deferred to surfaces.css. First load 453,188/455,000 B
+gz. Evidence: lane + neighbours 17 passed isolated, a11y/
+coldstart/settings neighbours 30 passed with 1 pre-existing
+failure (p51b84 section count 37 vs 35, also on base);
+Chromium 390px verified palette from 106 ms, boot requests
+98→94 with mic visible, typo suggestion + Back, print,
+no overflow; 203 frontend modules parse+link. Residuals:
+Windows/live legs/owner retest owed; gate not passed, not
+perfect. Previously Round AB seam complete, local only, no
 file/push/merge: lanes A-F merged serially -- A controller/
 agent/MCP/model/file floors, B beginner folder UX, C
 defensive self-test owner-session floors, D create drafts +

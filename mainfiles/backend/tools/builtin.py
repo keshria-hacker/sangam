@@ -103,6 +103,20 @@ async def _resolve_tool_target(path: str, *, write: bool):
 MAX_FILE_DIFF_CHARS = 2000
 
 
+def _scrub_diff(diff: str) -> str:
+    """RAC-C: a diff is shown in approval cards (paired phone
+    included), run logs and telling notices. Only secret-NAMED
+    files were excluded; a key sitting in an ordinary config
+    file rode the context lines verbatim. Scrub secret shapes
+    from the diff text — the change stays readable, the value
+    does not travel."""
+    if not diff:
+        return diff
+    from backend.agent_runtime.approval import _scrub_preview_text
+
+    return _scrub_preview_text(diff)
+
+
 def _unified_diff(before: str, after: str, path: str) -> str:
     """Unified diff of two file contents, capped for streaming."""
     # P27-PERF: line_diff bounds the quadratic difflib case; the
@@ -111,7 +125,7 @@ def _unified_diff(before: str, after: str, path: str) -> str:
         before.splitlines(keepends=True), after.splitlines(keepends=True),
         fromfile=f"a/{path}", tofile=f"b/{path}", n=3,
     )
-    return "".join(lines)[:MAX_FILE_DIFF_CHARS]
+    return _scrub_diff("".join(lines)[:MAX_FILE_DIFF_CHARS])
 
 
 # RZ-E (judge A3/A5): the approval preview the UI promised.
@@ -274,7 +288,7 @@ async def file_change_preview(tool: str, args: Any,
     if len(diff) > MAX_PREVIEW_DIFF_CHARS:
         diff = diff[:MAX_PREVIEW_DIFF_CHARS]
         change["truncated"] = True
-    change["diff"] = diff
+    change["diff"] = _scrub_diff(diff)
     return change
 
 
@@ -417,6 +431,9 @@ read_file_tool = ToolDefinition(
 )
 
 
+_LIST_SCAN_CAP = 20000
+
+
 def _list_files_sync(target: Path, path: str = ".",
                      pattern: str = "*",
                      root: Path | None = None) -> dict[str, Any]:
@@ -460,7 +477,15 @@ def _list_files_sync(target: Path, path: str = ".",
                              "was listed."}
     files = []
     truncated = False
+    scanned = 0
     for item in target.glob(pattern):
+        # RAC-A: bound the walk itself — dropped entries (outside
+        # a symlinked folder) never counted toward the 500 cap,
+        # so a huge tree walked unbounded off-loop.
+        scanned += 1
+        if scanned > _LIST_SCAN_CAP:
+            truncated = True
+            break
         try:
             rel = item.relative_to(target)
         except ValueError:

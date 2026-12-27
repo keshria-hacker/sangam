@@ -250,9 +250,20 @@ def detect_floor(action: str, args: dict | None) -> str | None:
         # time, even when the label itself is benign.
         if action == "click" and args.get("clicks", 1) == 2:
             return "unknown"
+        # RAC-A: a middle click pastes / opens a link in a new
+        # tab — an effect, not a look. It asks every time.
+        if action == "click" and args.get("button", "left") == "middle":
+            return "unknown"
         return None
     if action == "keys":
-        keys = [str(k).strip().lower()
+        # RAC-A: judge the key the platform presses — ``control``
+        # is Ctrl (control+W closed the window past the floor),
+        # ``return``/``del``/``spacebar`` are Enter/Delete/Space.
+        _alias = {"control": "ctrl", "return": "enter",
+                  "del": "delete", "spacebar": "space",
+                  "bksp": "backspace", "escape": "esc"}
+        keys = [_alias.get(str(k).strip().lower(),
+                           str(k).strip().lower())
                 for k in (args.get("keys") or [])]
         key_set = set(keys)
         if "enter" in key_set or "return" in key_set:
@@ -268,11 +279,20 @@ def detect_floor(action: str, args: dict | None) -> str | None:
             return "delete"
         if "alt" in key_set and "f4" in key_set:
             return "delete"
+        # RAC-A: reload can resubmit a form (send/spend again).
+        if "f5" in key_set or ("ctrl" in key_set and "r" in key_set):
+            return "send"
         return None
     if action == "type":
         text = args.get("text")
         if isinstance(text, str) and "\n" in text:
             return "send"
+        # RAC-A: typing only spaces activates the focused button
+        # exactly like the Space key (RAB-A) — asks every time.
+        # Ordinary text with spaces stays session-scoped.
+        if isinstance(text, str) and text and not text.strip() \
+                and " " in text:
+            return "unknown"
         return None
     if action == "open_app":
         return _label_floor(args.get("app"))

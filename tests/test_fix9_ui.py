@@ -65,7 +65,10 @@ def test_light_semantic_and_syntax_tokens_aa_on_sunken_grounds():
 
 
 def test_print_is_content_only():
-    print_block = CSS.split("@media print{", 1)[1]
+    # RAC-F: the print block lives in the deferred surfaces sheet
+    # (its link is media="print" until sign-in flips it to "all").
+    surfaces = (FE / "css/surfaces.css").read_text(encoding="utf-8")
+    print_block = surfaces.split("@media print{", 1)[1]
     assert ".sidebar,.sidebar-toggle,.sidebar-scrim,.tab-strip" in print_block
     assert "#composer,.toast-container" in print_block
     assert "overflow:visible!important" in print_block

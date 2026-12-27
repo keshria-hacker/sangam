@@ -752,6 +752,15 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # authority under ordinary-write spelling. Hunt reads and
     # ordinary admin-lite writes unchanged; routes re-check.
     re.compile(r"^/hunt-campaigns(/|$)"),
+    # RAC-C: the security-run attestation doors were the same
+    # class under another name — an admin-lite PAT could plant a
+    # finding on a run, validate it PASS itself (the human
+    # verdict), advance the phase and build the report, exactly
+    # the self-attestation RAB-C closed for hunt campaigns.
+    # Creating a pending run (owner approves), browser
+    # cancel/pause (removes authority) and reads stay ordinary.
+    re.compile(r"^/security/runs/[^/]+/(phase|findings|report)$"),
+    re.compile(r"^/security/findings/[^/]+/validate$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

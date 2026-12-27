@@ -1196,6 +1196,10 @@
 .slide-thumb{border-radius:var(--radius-10);}
 .slide-thumb-move button{min-width:36px; min-height:36px;
   display:inline-flex; align-items:center; justify-content:center;}
+/* RAC-F: this sheet loads after style.css, so the 36px width above
+   clobbered style.css's coarse 44px floor — slide move buttons
+   measured 36x44 on a 390px phone. Width is half the target. */
+@media (pointer:coarse){.slide-thumb-move button{min-width:44px;}}
 .slide-thumb-move button:focus-visible{
   outline:3px solid var(--focus-ring); outline-offset:2px;}
 .slide-canvas{border-radius:var(--radius-12); box-shadow:var(--shadow-2);}
@@ -2248,3 +2252,50 @@ body[data-reduce-motion] .icon-btn.recording{animation:none;}
   .folder-suggestion-list .btn-sm{flex:1 1 auto}
   .file-diff{max-height:12rem}
 }
+
+/* FIX9-UI (moved from style.css, RAC-F): printing printed the
+   whole app chrome (sidebar, tabs, composer). Content only. */
+@media print{
+  @page{margin:14mm;}
+  :root{--print-paper:#fff;--print-ink:#000;}
+  html,body{height:auto;overflow:visible;background:var(--print-paper);color:var(--print-ink);}
+  .sidebar,.sidebar-toggle,.sidebar-scrim,.tab-strip,.approval-strip,
+  .telling-strip,#composer,.toast-container,.skip-link,.modal-overlay,
+  .chat-compare-bar,.inspector-panel,.auth-overlay{display:none!important;}
+  .app-shell,.main-panel,.chat-view,.chat-scroll,.tool-view,
+  .tool-view-body,.settings-body{position:static!important;display:block!important;
+    height:auto!important;max-height:none!important;overflow:visible!important;}
+  .tool-view.hidden,.chat-view.hidden{display:none!important;}
+  body *{box-shadow:none!important;text-shadow:none!important;}
+  a{color:var(--print-ink);text-decoration:underline;}
+}
+
+/* Analytics dashboard (moved from style.css, RAC-F) with its
+   later overrides, in original relative order. */
+/* ---------- Analytics dashboard ---------- */
+.analytics-controls{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-5);}
+.analytics-note{font-size:var(--text-meta); color:var(--text-tertiary);}
+.budget-actions{display:flex; flex-wrap:wrap; gap:var(--space-4);}
+.analytics-usage{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr)); gap:var(--space-4); margin-block:var(--space-5);}
+.analytics-usage div{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4);}
+.analytics-usage dd{margin-inline-start:0; font-weight:600;}
+.analytics-table-scroll{overflow-x:auto; margin-block:var(--space-6);}
+.analytics-table-scroll caption{text-align:start; font-weight:600;}
+.analytics-table-scroll th[scope="row"]{text-align:start; overflow-wrap:anywhere;}
+.astat-total{display:flex; align-items:baseline; gap:var(--space-4);}
+.astat-total strong{font-size:var(--text-display); color:var(--text-primary);}
+.astat-total span{font-size:var(--text-meta); color:var(--text-tertiary);}
+.abar-chart{display:flex; flex-direction:column; gap:var(--space-2); margin-bottom:var(--space-3);}
+.abar-row{display:flex; align-items:center; gap:var(--space-4);}
+.abar-label{font-size:var(--text-xs); color:var(--text-tertiary); width:44px; flex:none;}
+.abar-track{flex:1; height:8px; background:var(--bg-hover); border-radius:var(--radius-xs); overflow:hidden;}
+.abar-fill{height:100%; background:var(--accent-text); border-radius:var(--radius-xs);}
+.abar-count{font-size:var(--text-xs); color:var(--text-secondary); width:28px; text-align:right; flex:none;}
+.analytics-cols{display:grid; grid-template-columns:1fr 1fr; gap:var(--space-8);}
+.astat-row{display:flex; justify-content:space-between; font-size:var(--text-meta); padding:var(--space-3) 0; border-bottom:1px solid var(--border-soft);}
+.astat-row span{color:var(--text-secondary);}
+.astat-row strong{color:var(--text-primary);}
+.analytics-empty{font-size:var(--text-sm); color:var(--text-tertiary);}
+
+@media (max-width:900px){.analytics-cols{grid-template-columns:1fr;}}
+@media (pointer:coarse){.analytics-controls select,.analytics-controls button{min-height:44px;}}

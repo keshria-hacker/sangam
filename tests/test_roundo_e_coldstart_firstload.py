@@ -161,12 +161,12 @@ def test_tab_css_deferred_with_cascade_preserved():
 def test_first_load_real_headroom():
     # Was 454,812 (188 B headroom); reclaim is real, budget same.
     total = _first_load_gz()
-    # RAA-F measured 453,278 on base and lane alike (computer
-    # control UI is lazy); the RAA seam browser fix (tabs.js
-    # discard-drafts) added 112 B gz eager, so the merged
-    # F+G tree measures 453,390. Budget unchanged.
-    assert total == 453_390, total
-    assert 455_000 - total >= 1_000  # 1,610 B headroom, budget unchanged
+    # RAA seam tree measured 453,390. RAC-F: colour-vision
+    # pre-paint (+eager) offset by dropping teams/learn boot
+    # imports and deferring print/analytics CSS — 454,374 merged.
+    # Budget unchanged.
+    assert total == 454_374, total
+    assert 455_000 - total >= 600  # 626 B headroom, budget unchanged
 
 
 def test_composer_chunk_failure_is_plain_not_silent():

@@ -1,5 +1,191 @@
 # Sangam changelog
 
+- Round AC seam (2026-12-27, local only; no file/push/merge):
+  lanes A-F + judge merged serially, evidence on final tree:
+  RAC tests 59 passed isolated, browser release EXIT 0
+  562 PASS, PoC PASS no new HIGH, secret grep 0, first-load
+  454,374/455,000 B gz. Blocked sangam-raa-c untouched.
+  Gate not passed, not perfect.
+- Round AC judge (2026-12-27, local `rac/judge` only; no
+  file/push/merge): independent break pass over the merged
+  A-F tree. Fixed, each failing-test-first
+  (`tests/test_rac_judge.py`, 7 tests): restore quarantine
+  missed tab/newline automatic spellings (SQLite trim vs
+  Python strip), browser Delete/Pay/Publish beside an opaque
+  selector clicked unreviewed, batch approval preview hid
+  long hosts past 500 chars, MCP schema kept NaN/inf and
+  external $ref, Auto huge price overflowed to inf / bool
+  price / NaN context, fix-verify called ./src and src\
+  spellings a different file, sign-out warning missed saved
+  drafts. Seam first-load pin corrected honestly to
+  454,374/455,000 B gz (merged B+F spends F's reclaim;
+  budget unchanged). Evidence: RAC A-F + judge + neighbours
+  82 passed isolated. Windows/live/phone/owner retest owed;
+  gate not passed, not perfect.
+- Round AC lane A controller/agent/browser/MCP/model/file
+  (2026-12-27, local `rac/a` only; no file/push/merge):
+  reproduced first, then fixed — chat ran non-read-only dynamic
+  MCP/OpenAPI tools unasked (SB-07 ask now in chat + voice
+  tap-only, allow_always never covers), MCP cross-server name
+  collisions silently replaced tools and junk inputSchema broke
+  the tool list (hash-disambiguated, schema cleaned), browser
+  Delete/Pay/Buy/Publish clicks had no review gate, restore
+  quarantine missed automatic-policy spellings the gate reads
+  as automatic (`never`, ` Automatic `), Auto routing NaN/inf
+  prices/latency/quota made NaN scores + invalid JSON, computer
+  `control`+W/X/Q, reload (F5/Ctrl+R), lone-space typing and
+  middle click rode a session scope, and file listing walked
+  unbounded. Evidence: `tests/test_rac_a_controller_agent.py`
+  10 passed isolated (10 failed before); neighbours 124 passed
+  with 2 pre-existing failures in untouched frontend
+  settings_store node-stub tests (test_fix10_chat). No UI
+  touched. Windows/live provider/phone/owner retest owed;
+  gate not passed, not perfect.
+- Round AC lane B beginner UX (2026-12-27, local `rac/b`
+  only; no file/push/merge): reproduced in real Chromium
+  desktop 1280 + phone 390 on this worktree, then fixed —
+  first-run Step 2 phone Back returns to Step 1 instead of
+  leaving Sangam (busy key/Ollama check refuses and stays
+  armed, Settings jump suspends), forgot/reset password Back
+  returns to sign-in instead of being dead then leaving,
+  Temporary chat Back turns Temporary off and brings the
+  draft back (entering with a draft now says it is kept),
+  plain Show/Hide beside every password box (sign-in,
+  confirm, reset), and both sign-out dialogs warn when an
+  unsent draft will be cleared. Evidence:
+  `tests/test_rac_b_beginner_ux.py` 5 passed; neighbours
+  67 passed + 1 pre-existing base failure (coldstart routes
+  hash, also red on base bf88e453c); frontend 203 modules
+  parse+link; first-load 454,423/455,000 B gz (pins
+  updated, budget not raised); browser before/after both
+  sizes, no page errors, no horizontal overflow. Windows
+  GUI / owner laptop still owed; gate not passed, not
+  perfect.
+
+- Round AC lane C (2026-12-27, local `rac/c` only, no
+  file/push/merge; given #124 defensive self-test + #125
+  legitimate browser mechanisms, no anti-detect/stealth;
+  blocked sangam-raa-c untouched): reproduced first, then
+  fixed — fix-verify counts alone claimed "verified-fixed"
+  for unrelated clean code under a different filename (now a
+  plain different-file verdict naming both files; same-file
+  and no-filename paste-in flows unchanged); a crafted/
+  restored dry-run plan crashed execution 500 after the claim
+  (stored operations now re-validated exactly as creation,
+  cap included, before anything is claimed or deleted);
+  batch page reads keyed the per-host gate and robots cache
+  on the raw netloc, so case/default-port/trailing-dot
+  spellings of one site read in parallel past its Crawl-delay
+  and fetched robots.txt per spelling, and parallel same-host
+  pages each fetched robots (canonical host key + single-
+  flight robots; junk url/max_parallel shapes refuse plainly
+  instead of crashing); an 8-page batch approval preview hid
+  most destinations behind the 500-char cap and bounded
+  approval args dropped lists whole (preview now names the
+  count and every host, lists kept bounded for the Always/
+  voice judges); a secret value in an ordinary config file
+  rode diff context lines into approval cards/run logs
+  verbatim (diffs scrub secret shapes, change stays
+  readable); an admin-lite PAT could plant a security
+  finding, validate it PASS itself, advance the phase and
+  build the report (attestation doors session-only; creating
+  a pending run, browser cancel/pause and reads stay
+  ordinary). Evidence: new
+  `tests/test_rac_c_defensive_browser_floors.py` 9 passed
+  isolated (/dev/shm/rac-c scratch); neighbours RAB-C +
+  RAA-G + RAB-F + hunt-campaign + account-security 106
+  passed, approval neighbours 18 passed. Residuals: tracker
+  service-worker fetches in non-guarded browser mode (stated
+  A140 residual), fix-verify with no filename named still
+  counts-only by design, Windows/live provider/phone/owner
+  laptop unproven; gate not passed, not perfect.
+- Round AC lane D create journeys (2026-12-27, local `rac/d`
+  only, no file/push/merge): reproduced in real Chromium
+  desktop 1280 + phone 390 — an unsaved poster reopened as
+  the starter layout after reload and renaming one was not
+  even dirty; the RAB-D residuals reset beside kept words
+  (writing tone, motion quality + storyboard steps, data
+  cleaning switches). The unsaved poster page now keeps on
+  this device, account-scoped like chat drafts (extra-draft
+  helper beside form drafts; confirmed-discard tab close
+  forgets it; too large to keep says so and the leave
+  warning stays; saved/opened/new forgets it, no
+  resurrect), writing tone/citation/language/style, motion
+  quality + steps and data cleaning/fill/claim picks keep
+  too, and a select's untouched default no longer stores
+  as a draft forever. Research report downloads now carry
+  the shown depth/scope/mode/passages/evidence/cost lines
+  and screenshot-read notes whole; design guide/HTML
+  download failures say plainly nothing was downloaded
+  (empty file refused). Evidence:
+  `tests/test_rac_d_create_journeys.py` inside isolated runs
+  — 42 passed with RAB-D + research/design neighbours, 79
+  poster/design/data/writing, docs-drift 3, first-load
+  budget 1; frontend 203 modules parse+link; Chromium
+  desktop + 390px reload/restore/save/no-resurrect, no page
+  errors, no overflow. Residuals: data column picks and
+  media-studio kind/model picks start at defaults; one
+  kept poster slot per account; live provider/media/mic,
+  Windows/owner retest owed; gate not passed, not perfect.
+- Round AC lane E life/email/calendar/automations/knowledge
+  (2026-12-27, local `rac/e` only, unmerged; no
+  file/push/merge): reproduced first (6 new tests all failed),
+  then fixed — a life-data import silently cut long
+  titles/notes/categories, stringified wrong-shape values and
+  500'd on a list due date (unreadable rows now counted, good
+  rows still import); a naive life due time ("28 Jan 2027
+  9:00 am") was stored as 9am UTC so it showed/fired 2:30pm
+  in India (now wall time on this computer, API + agent tool;
+  explicit offsets unchanged); an automation end date ended
+  at end-of-day UTC, running until 5:29am IST next morning
+  (now end of day in the automation's timezone, badge/edit
+  date shown in that timezone; born off unchanged);
+  watched-folder name/kind/token, calendar-link name/url and
+  .ics text, and email account label/username/sender name/
+  app password were stringified ("['Notes']", a different
+  credential than given) or silently cut (plain 422, nothing
+  saved; watched-folder PATCH validates before mutating);
+  email search query/folder stringified and limit 0/1.9
+  silently became 100/1 (plain refusal before mailbox work;
+  no auto-send path touched). Evidence:
+  `tests/test_rac_e_journeys.py` 6 passed isolated
+  (/dev/shm/rac-e); neighbours 43 passed (RAA-E/RAB-E/life/
+  automations/natural-dates/G3) + 37 passed (email/calendar/
+  watched-folders/round Q+R); automations UI `node --check`
+  OK. Live mailbox/provider, Windows and owner retest owed;
+  gate not passed, not perfect.
+
+- Round AC lane F speed/a11y/search (2026-12-27, local
+  `rac/f` only; no file/push/merge): reproduced in real
+  Chromium at 390px coarse — a returning deuteranopia user
+  saw the default green status colour from ~94 ms to ~760 ms
+  on reload (palette lives in a lazy module; pre-paint never
+  applied it), every login fetched+parsed the teams+learn
+  chunks (92 KB decoded) for boot inits that only read a
+  flag nobody else reads, slide thumbnail move buttons
+  measured 36x44 (surfaces.css clobbered the coarse width
+  floor), and settings search "passwrod" was a dead end.
+  Fixes: theme_tokens caches the exact palette it applied
+  and index.html pre-paint applies only a validated cache
+  naming the saved mode (cleared when turned off); teams/
+  learn load on demand (agents hub / knowledge study /
+  Settings toggle re-init unchanged, mic/image boot inits
+  untouched); coarse 44px width restored for slide move
+  buttons; settings empty state offers a one-tap
+  did-you-mean (edit distance, transposition = one slip;
+  nonsense/multi-word gets no guess); print + analytics CSS
+  moved to the deferred surfaces sheet (analytics overrides
+  moved with it, in order). First load 453,188/455,000 B gz
+  (was 453,390; pins updated). Evidence:
+  `tests/test_rac_f_speed_a11y_search.py` + fix9/p51b49
+  17 passed isolated; a11y/coldstart/settings neighbours
+  30 passed, 1 pre-existing failure (p51b84 expects 35
+  settings sections, base already has 37); Chromium 390px
+  palette correct from 106 ms, boot requests 98→94, typo
+  suggestion searches + focus returns + Back clears, print
+  content-only, no horizontal overflow; 203 frontend
+  modules parse+link. Windows/live/owner retest owed;
+  gate not passed, not perfect.
 - Round AB seam (2026-12-27, local only, no file/push/merge):
   lanes A-F merged serially into development-one; RAB +
   docs-drift 44 passed isolated, browser release EXIT 0,

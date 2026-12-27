@@ -360,7 +360,14 @@ async def import_calendar(request: Request,
         except (ValueError, RecursionError):
             raise HTTPException(status_code=422,
                                 detail="That calendar file could not be read. Choose the .ics file again.") from None
-        text = str(payload.get("ics_text") or "") if isinstance(payload, dict) else ""
+        # RAC-E: a list was stringified and parsed as garbage.
+        raw_text = payload.get("ics_text") if isinstance(payload, dict) else None
+        if raw_text is not None and not isinstance(raw_text, str):
+            raise HTTPException(
+                status_code=422,
+                detail="That calendar file could not be read. "
+                       "Choose the .ics file again.")
+        text = raw_text or ""
     else:
         text = bytes(raw).decode("utf-8", "replace")
     if not text.strip():
@@ -410,7 +417,31 @@ async def create_subscription(request: Request,
                               db: AsyncSession = Depends(get_db),
                               user=Depends(get_current_user)):
     payload = await json_body(request)
-    url = str(payload.get("url") or "").strip()
+    # RAC-E: name/url were stringified or silently cut to 120.
+    url_raw, name_raw = payload.get("url"), payload.get("name")
+    if url_raw is not None and not isinstance(url_raw, str):
+        raise HTTPException(
+            status_code=422,
+            detail="Paste a calendar link that starts with "
+                   "https:// or webcal://.")
+    if name_raw is not None and not isinstance(name_raw, str):
+        raise HTTPException(
+            status_code=422,
+            detail="Write the calendar name as plain text — "
+                   "nothing was saved.")
+    if name_raw is not None and len(name_raw.strip()) > 120:
+        raise HTTPException(
+            status_code=422,
+            detail="That calendar name is too long — keep it "
+                   "to 120 characters or fewer, so nothing "
+                   "was saved.")
+    url = (url_raw or "").strip()
+    if len(url) > 2000:
+        raise HTTPException(
+            status_code=422,
+            detail="That calendar link is too long. Paste the "
+                   "link again, or ask the calendar owner for "
+                   "a shorter link.")
     if url.lower().startswith("webcal://"):
         url = "https://" + url[len("webcal://"):]
     parsed = urlparse(url)
@@ -421,7 +452,7 @@ async def create_subscription(request: Request,
     if parsed.username or parsed.password:
         raise HTTPException(status_code=422,
                             detail="That calendar link has a password inside it. Paste the link without a password.")
-    name = str(payload.get("name") or parsed.hostname)[:120]
+    name = (name_raw or "").strip() or parsed.hostname
     sub = CalendarSubscription(
         user_id=user.id, name=name,
         url_encrypted=encrypt_subscription_url(url),

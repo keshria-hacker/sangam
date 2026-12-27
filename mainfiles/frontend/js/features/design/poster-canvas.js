@@ -26,7 +26,9 @@ import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops } from '../../s
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { ARTWORK, artworkUrl } from '../../shared/artwork.js';
 import { contrastRatio, parseColorToRgb } from '../../shared/theme_tokens.js';
-import { wireAllDetailsBack, wireDetailsBack } from '../../shared/inline_editor_back.js';
+import {
+  saveExtraDraft, wireAllDetailsBack, wireDetailsBack, wireExtraDraft,
+} from '../../shared/inline_editor_back.js';
 
 
 const PRESETS = [
@@ -294,6 +296,7 @@ export async function renderPosterSection(bodyEl) {
   // save let the late save re-point the editor at the old poster
   // while the newly opened one was on screen.
   let opBusy = false;
+  let lastDraftRaw = '';
   let designEpoch = 0; // bumped when the page is replaced wholesale
   let scale = 0.4;
 
@@ -443,12 +446,46 @@ export async function renderPosterSection(bodyEl) {
   }
 
   function syncDirty() {
-    const dirty = savedJson !== designJson()
-      || (artifactId !== null && title !== savedTitle);
-    setWorkspaceDraftStatus(bodyEl, dirty);
+    // RAC-D: renaming an unsaved poster was not "dirty" at all
+    // (measured: no warning, name gone on reload), and the page
+    // itself was never kept — reload reopened the starter
+    // layout. Keep the unsaved page on this device, account-
+    // scoped like chat drafts; a clean page (saved, opened,
+    // new) forgets it. Too large to keep says so plainly and
+    // the leave-warning stays on.
+    const currentJson = designJson();
+    const dirty = currentJson !== savedJson || title !== savedTitle;
+    let kept = false;
+    let tooLarge = false;
+    if (dirty) {
+      const draft = {
+        designJson: currentJson, title, artifactId, version,
+        savedJson, savedTitle,
+      };
+      const raw = JSON.stringify(draft);
+      if (raw.length > 2000000) {
+        tooLarge = true;
+        saveExtraDraft('poster', null);
+        lastDraftRaw = '';
+      } else if (raw === lastDraftRaw) {
+        kept = true;
+      } else {
+        kept = saveExtraDraft('poster', draft);
+        if (kept) lastDraftRaw = raw;
+      }
+    } else {
+      saveExtraDraft('poster', null);
+      lastDraftRaw = '';
+    }
+    setWorkspaceDraftStatus(bodyEl, dirty,
+      { warnOnUnload: dirty && !kept });
+    const keptNote = kept ? ' — kept on this device'
+      : tooLarge
+        ? ' — too large to keep on this device, save before you leave'
+        : '';
     saveState.textContent = artifactId
-      ? (dirty ? 'Unsaved changes' : `Saved · version ${version}`)
-      : (dirty ? 'Not saved yet' : '');
+      ? (dirty ? `Unsaved changes${keptNote}` : `Saved · version ${version}`)
+      : (dirty ? `Not saved yet${keptNote}` : '');
     $('[data-poster-undo]').disabled = !history.length;
     $('[data-poster-undo]').title = history.length ? 'Undo the last change' : 'Nothing to undo yet';
     $('[data-poster-redo]').disabled = !future.length;
@@ -1769,6 +1806,46 @@ export async function renderPosterSection(bodyEl) {
   $('[data-poster-jpg]').addEventListener('click', () => download('jpg'));
   $('[data-poster-svg]').addEventListener('click', () => download('svg'));
 
+  // RAC-D: put the kept page back, but only over the pristine
+  // starter — never over work already on screen.
+  wireExtraDraft(bodyEl, 'poster', (saved) => {
+    if (!saved || artifactId || title !== 'Untitled poster'
+        || savedJson !== designJson() || history.length
+        || typeof saved.designJson !== 'string'
+        || typeof saved.title !== 'string' || saved.title.length > 200
+        || (saved.artifactId !== null
+          && typeof saved.artifactId !== 'string')
+        || (saved.version !== null
+          && !Number.isFinite(saved.version))
+        || (saved.savedJson !== null
+          && typeof saved.savedJson !== 'string')
+        || typeof saved.savedTitle !== 'string') return;
+    let parsed;
+    try { parsed = JSON.parse(saved.designJson); } catch { return; }
+    if (!isUsableDesign(parsed)) return;
+    design = parsed;
+    title = saved.title;
+    artifactId = saved.artifactId;
+    version = saved.version;
+    savedJson = saved.savedJson;
+    savedTitle = saved.savedTitle;
+    $('[data-poster-title]').value = title;
+    const match = PRESETS.find(
+      (presetOption) => presetOption.width === design.width
+        && presetOption.height === design.height);
+    preset = match || {
+      id: 'custom', label: 'My own size',
+      width: design.width, height: design.height,
+    };
+    const sizeField = $('[data-poster-size]');
+    if (sizeField) sizeField.value = match ? match.id : 'custom';
+    $('[data-poster-custom]')?.classList.toggle('hidden', Boolean(match));
+    selectedId = null;
+    history = [];
+    future = [];
+    renderAll();
+    announce('Your unsaved poster is back, as you left it.');
+  });
   renderAll();
   void refreshSavedList();
   void refreshFiles();

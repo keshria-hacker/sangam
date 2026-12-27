@@ -620,6 +620,16 @@ export function setDraftRecoveryEnabled(next) {
   }
 }
 
+// RAC judge: sign-out clears every saved draft, not only the
+// visible composer — the warning must know about all of them.
+export function hasSavedDraftsForLogout() {
+  if (!storageKey) return false;
+  const saved = readSnapshot();
+  return Boolean(saved && (saved.drafts.length || saved.pending.length
+    || saved.interrupted.length
+    || [...saved.workspaces.values()].some((w) => w.drafts.length)));
+}
+
 // Sign-out removes recoverable text from this browser without changing the
 // account's default-on/opt-out preference for the next sign-in.
 export function clearDraftRecoveryForLogout() {

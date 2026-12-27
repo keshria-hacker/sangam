@@ -107,6 +107,19 @@ if(k){const s=JSON.parse(localStorage[k]),b=document.body,
   bn.setAttribute('role','status');
   bn.dataset.type=s.announcementBannerType||'info';
   bn.textContent=bt;b.prepend(bn);}
+ /* RAC-F: colour-vision palette at first paint (lazy module was
+    too late: default red/green flashed). Only a cache naming the
+    saved mode, shaped like our palette, no markup, is trusted. */
+ const cv=s.colourVision;
+ if(['deuteranopia','protanopia','tritanopia'].includes(cv)){
+  r.dataset.colourVision=cv;
+  try{const c=JSON.parse(localStorage.getItem('sangam:colour-vision')||'null');
+   if(c&&c[0]===cv&&typeof c[1]==='string'&&c[1].length<6000
+    &&c[1].startsWith(':root[data-colour-vision="'+cv+'"]')
+    &&!c[1].includes('<')){
+    const st=document.createElement('style');
+    st.id='sangam-colour-vision';st.textContent=c[1];
+    document.head.appendChild(st);}}catch(e){}}
  try{const bg=JSON.parse(localStorage.getItem('sangam:bg-art')||'null');
   if(bg&&bg[0]===s.chatBackground){
    P('--chat-bg-image','url("'+String(bg[1]).replace(/"/g,'')+'")');
