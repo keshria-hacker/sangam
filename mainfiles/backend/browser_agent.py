@@ -534,6 +534,13 @@ _CREDENTIAL_SEGMENTS = frozenset({
     # #card-title readable.
     "cc", "iban", "ssn", "aadhaar", "aadhar", "ifsc", "expiry",
     "dob", "mnemonics",
+    # RAH-C: seed/passport/verification/swift/routing/maiden
+    # fields showed their values in the fill plan (#seed,
+    # #wallet-seed, #passport, #verification, #swift).
+    # Segment matching keeps #seedling readable; a passport
+    # field is identity material wherever it is named.
+    "seed", "passport", "verification", "swift", "routing",
+    "maiden",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -544,7 +551,10 @@ _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "bankaccount", "accountnumber",
                       "routingnumber", "seedphrase",
                       "recoveryphrase", "accesskey", "sshkey",
-                      "dateofbirth", "socialsecurity")
+                      "dateofbirth", "socialsecurity",
+                      # RAH-C: joined spellings of the same fields.
+                      "securityanswer", "maidenname", "seedwords",
+                      "walletseed", "swiftcode", "passportnumber")
 
 
 def _is_credential_field(*labels: str) -> bool:
@@ -626,7 +636,11 @@ def consequential_action(action: dict) -> dict | None:
                        "upload", "reply", "forward", "invite",
                        "unsubscribe", "approve", "revoke",
                        "subscribe", "donate", "transfer",
-                       "withdraw", "order", "book", "pay", "buy"}
+                       "withdraw", "order", "book", "pay", "buy",
+                       # RAH-C: terminating/wiping/disconnecting/
+                       # installing are the same effects in -ing.
+                       "terminate", "wipe", "disconnect",
+                       "unlink", "install"}
         for token in raw_tokens:
             for cand in (token[:-2] if token.endswith("es") else "",
                          token[:-1] if token.endswith("s") else "",
@@ -682,7 +696,14 @@ def consequential_action(action: dict) -> dict | None:
                 ({"delete", "remove", "destroy", "erase", "purge",
                   "trash", "unsubscribe", "approve", "authorize",
                   "authorise", "revoke", "deactivate", "disable",
-                  "block", "ban", "suspend"}, "form"),
+                  "block", "ban", "suspend",
+                  # RAH-C: Terminate/Wipe end or erase like
+                  # Delete; Disconnect/Unlink end a connection
+                  # like Revoke; Install changes the machine;
+                  # Logout/Signout end sessions. They clicked
+                  # with no review.
+                  "terminate", "wipe", "disconnect", "unlink",
+                  "install", "logout", "signout"}, "form"),
                 ({"pay", "buy", "subscribe", "order", "book",
                   "donate", "transfer", "withdraw", "checkout",
                   "bid", "rent", "payment", "upgrade", "renew",
@@ -735,7 +756,18 @@ def consequential_action(action: dict) -> dict | None:
                 ({"add", "card"}, "purchase"),
                 ({"save", "card"}, "purchase"),
                 ({"link", "bank"}, "purchase"),
-                ({"sign", "contract"}, "form")):
+                ({"sign", "contract"}, "form"),
+                # RAH-C: erase/reset/sign-out pairs whose halves
+                # are ordinary alone (Clear history/data,
+                # Factory reset, Reset settings, Sign/Log out,
+                # Allow access).
+                ({"clear", "history"}, "form"),
+                ({"clear", "data"}, "form"),
+                ({"factory", "reset"}, "form"),
+                ({"reset", "settings"}, "form"),
+                ({"sign", "out"}, "form"),
+                ({"log", "out"}, "form"),
+                ({"allow", "access"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,
@@ -1411,11 +1443,28 @@ def run_browser_actions(  # noqa: PLR0913, PLR0917 — established driver seam, 
     clean_pins: dict[str, str] = {}
     for pin_host, pin_ip in (pinned_hosts or {}).items():
         try:
-            ipaddress.ip_address(str(pin_ip))
+            pin_addr = ipaddress.ip_address(str(pin_ip))
         except ValueError:
             raise BrowserActionError(
                 f"pinned address for {pin_host!r} is not an IP") from None
-        if not pin_host or any(c.isspace() for c in str(pin_host)):
+        # RAH-C: under the private-request guard a pin is the
+        # one address the driver lets through unchecked, so a
+        # private/loopback pin (127.0.0.1) silently re-opened
+        # the SSRF door the guard exists to close. Callers pin
+        # an already-validated public address; anything else
+        # fails loudly here. (allow_local runs pass no guard
+        # and keep their explicit local opt-in.)
+        if block_private_requests and not pin_addr.is_global:
+            raise BrowserActionError(
+                f"pinned address for {pin_host!r} is not a "
+                "public address")
+        # RAH-C judge: the pin host rides into Chromium's
+        # --host-resolver-rules comma list, so a host carrying
+        # a comma (a.com,MAP,b.com) could inject a second
+        # resolver rule. Hostnames/IPs only.
+        if not pin_host or not re.fullmatch(
+                r"[A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\]|"
+                r"[0-9A-Fa-f]*:[0-9A-Fa-f:]+", str(pin_host)):
             raise BrowserActionError(f"pinned host {pin_host!r} is invalid")
         clean_pins[str(pin_host).lower()] = str(pin_ip)
     payload = {"actions": clean, "profileDir": str(profile),
