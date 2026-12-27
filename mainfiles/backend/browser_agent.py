@@ -724,7 +724,10 @@ def consequential_action(action: dict) -> dict | None:
                        # RAJ judge: Cheque book / Order book
                        # read (a bare Book button still asks —
                        # guarded by the two-word check below).
-                       "book"}
+                       "book",
+                       # RAK-A: Credit card offers reads like
+                       # Order history (Make offer still asks).
+                       "offers"}
         _name_words = [t for t in re.split(
             r"[^a-z0-9]+",
             str((a11y or {}).get("name") or "").lower()) if t]
@@ -747,7 +750,10 @@ def consequential_action(action: dict) -> dict | None:
                                        # RAJ judge: Wire history
                                        # / Cheque book read.
                                        "wire", "wires", "cheque",
-                                       "check"):
+                                       "check",
+                                       # RAK-A: Direct debit list
+                                       # reads like Order history.
+                                       "direct"):
             tokens -= {"order", "book", "payment", "trade",
                        "bill", "credit", "debit", "archive",
                        "offer", "bid", "wire"}
@@ -1174,7 +1180,28 @@ def consequential_action(action: dict) -> dict | None:
                 ({"pledge", "collateral"}, "purchase"),
                 ({"seal", "record"}, "form"),
                 ({"waive", "fee"}, "purchase"),
-                ({"forgive", "loan"}, "purchase")):
+                ({"forgive", "loan"}, "purchase"),
+                # RAK-A: fresh health/legal/cluster/agent pairs
+                # in button spelling (the dynamic floor).
+                ({"prescribe", "medication"}, "purchase"),
+                ({"admit", "patient"}, "form"),
+                ({"discharge", "patient"}, "form"),
+                ({"schedule", "surgery"}, "purchase"),
+                ({"sign", "nda"}, "form"),
+                ({"file", "patent"}, "purchase"),
+                ({"dmca", "takedown"}, "form"),
+                ({"scale", "cluster"}, "purchase"),
+                ({"make", "call"}, "message"),
+                ({"spawn", "agent"}, "form"),
+                ({"kill", "agent"}, "form"),
+                ({"pause", "agent"}, "form"),
+                ({"resume", "agent"}, "form"),
+                ({"file", "chargeback"}, "purchase"),
+                ({"issue", "certificate"}, "form"),
+                ({"failover", "database"}, "form"),
+                ({"stop", "service"}, "form"),
+                ({"drain", "node"}, "form"),
+                ({"snapshot", "volume"}, "purchase")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,

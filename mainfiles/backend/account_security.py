@@ -254,6 +254,14 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     re.compile(r"^/workflows/[^/]+/bundle$"),
     re.compile(r"^/distribution/packages/export$"),
     re.compile(r"^/security-review/export$"),
+    # RAK-A: account/password doors spelled without /auth and
+    # security-run downloads/screenshots are session-only for
+    # every scope — a leaked token must not end the account
+    # or take the findings. Single-item chat export and
+    # ordinary reads unchanged.
+    re.compile(r"^/(delete-account|change-password)$"),
+    re.compile(r"^/security/runs/[^/]+/(downloads|screenshots)"
+               r"(/|$)"),
 )
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (
@@ -800,6 +808,31 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
                r"templates/[^/]+/instantiate)$"),
     re.compile(r"^/workflows/[^/]+/versions/[^/]+/restore$"),
     re.compile(r"^/code-agent/depth/panes/[^/]+/act$"),
+    # RAK-A: the paired-phone floor already refuses these
+    # classes — install/stack-install plants code, run
+    # triggers mint scheduled authority, agent-version
+    # restore revives old authority, bulk imports plant bulk
+    # data, notebook seed/routing fallback/model-skill
+    # assignment rewrite saved authority, and trained-model/
+    # eval-dataset writes change serving/eval state. Reads,
+    # cancels and ordinary admin-lite writes unchanged.
+    re.compile(r"^/(install|stack-install)$"),
+    re.compile(r"^/run-triggers(/|$)"),
+    re.compile(r"^/agents/[^/]+/versions/[^/]+/restore$"),
+    re.compile(r"^/(calendar|chats|life|media|projects|"
+               r"quick-notes|diagrams)/import$"),
+    re.compile(r"^/diagrams/import-ir$"),
+    re.compile(r"^/design-systems/import-markdown$"),
+    re.compile(r"^/(eval-depth/corpus/import|"
+               r"eval-suites/[^/]+/import-jsonl|"
+               r"eval-suites/presets/[^/]+/import|"
+               r"teams/pipeline/goals/import)$"),
+    re.compile(r"^/notebooks/[^/]+/transform-library/seed$"),
+    re.compile(r"^/routing/fallback-chain$"),
+    re.compile(r"^/agents/model-skills(/|$)"),
+    re.compile(r"^/eval-depth/trained-models(/|$)"),
+    re.compile(r"^/distribution/eval-loop/datasets/[^/]+"
+               r"(/cases/[^/]+)?$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

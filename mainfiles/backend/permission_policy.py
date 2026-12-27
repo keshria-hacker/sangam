@@ -1967,6 +1967,13 @@ _SECRET_FILE_BASENAMES = frozenset({
     "netrc", "cookies", "login.keyring", "kwalletrc",
     "private.json", "tokens.json", "session.json",
     "cookies.txt", ".session",
+    # RAK-A: linode config, k8s admin.conf, ansible vault
+    # password, age key and shell/db history files (typed
+    # secrets live there) read whole beside .netrc.
+    ".linode-cli", "admin.conf", "vault-pass.txt",
+    "age-key.txt", ".bash_history", ".zsh_history",
+    ".python_history", ".node_repl_history", ".psql_history",
+    ".rediscli_history", ".mysql_history", ".sqlite_history",
 })
 _SECRET_FILE_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".kdbx",
                          ".keystore", ".jks",
@@ -2033,7 +2040,10 @@ def is_secret_file_path(path: str) -> bool:
     if name.endswith((".md", ".markdown", ".rst")) and any(
             word in name for word in (
                 "guide", "policy", "howto", "how-to", "readme",
-                "notes", "design", "economics")):
+                "notes", "design", "economics",
+                # RAK-A: secrets-management.md is the same
+                # reading material.
+                "management")):
         return False
     if ".git" in lowered[:-1] and "hooks" in lowered:
         return True
@@ -2049,6 +2059,20 @@ def is_secret_file_path(path: str) -> bool:
     # RAJ judge: 1Password keeps its settings two levels down
     # (.config/1Password/settings/settings.json).
     if "1password" in lowered[:-1]:
+        return True
+    # RAK-A: wallet/cloud credential stores by location at
+    # any depth (.electrum/wallets/*, .aws/cli/cache/*,
+    # .near-credentials/*, .foundry/keystores/*), and the
+    # solana/talos/chef/ansible/age/gcloud/aptos config
+    # files beside gh hosts.yml.
+    if {".electrum", ".near-credentials", ".foundry",
+            ".aws", ".azure"} & set(lowered[:-1]):
+        return True
+    if len(lowered) >= 2 and lowered[-2] in (
+            "solana", ".talos", ".chef", ".ansible", "age",
+            ".age", "gcloud", ".aptos") and name.startswith((
+                "config", "keys", "key", "knife", "vault",
+                "access", "id.")):
         return True
     if len(lowered) >= 2 and (
             # RAI-A: .aws/config, .azure/*, gh hosts.yml,
@@ -2109,8 +2133,11 @@ def is_secret_file_path(path: str) -> bool:
         return True
     # RAI-A: passwords.txt is a password file by name.
     # RAJ-A: keychain/seed/mnemonic/recovery/private-key and
-    # stream/bot token files likewise.
+    # stream/bot token files likewise. RAK-A:
+    # insecure_private_key carries the words in the middle,
+    # not only at the front.
     return "secret" in name or "credential" in name or \
+        "private_key" in name or "private-key" in name or \
         name.startswith((
             "password", "login.keychain", "seed.", "seed_",
             "seed-", "mnemonic",

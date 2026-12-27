@@ -72,7 +72,13 @@ from typing import Any
 LOCAL_PROVIDERS = frozenset({
     "ollama", "mock", "lm-studio", "llama-cpp", "vllm", "jan",
     "gpt4all", "koboldcpp", "text-gen-webui", "localai", "mlx",
-    "docker-model-runner"})
+    "docker-model-runner",
+    # RAK-A: the same local engines in their other provider-id
+    # spellings (no separator / dot / underscore / long name).
+    # A cloud twin (ollama-cloud) is not known-free.
+    "lmstudio", "lm_studio", "llama.cpp", "llama_cpp",
+    "llamacpp", "text-generation-webui", "oobabooga", "kobold",
+    "aphrodite", "tabbyapi", "mlx-lm"})
 
 AUTO_MODELS: dict[str, dict[str, Any]] = {
     "auto": {
@@ -158,6 +164,18 @@ def _num(value: Any) -> float | None:
         return None
     number = float(value)
     return number if math.isfinite(number) else None
+
+
+def _context_window(value: Any) -> int | None:
+    """Known context window, or None. RAK-A: a provider row
+    storing "8192" as text is a known small window, not an
+    unknown one — a long conversation routed onto it."""
+    if isinstance(value, str) and value.strip().isdigit():
+        value = int(value.strip())
+    if isinstance(value, int) and not isinstance(value, bool) \
+            and 0 < value <= 100_000_000:
+        return value
+    return None
 
 
 def _nonneg(value: Any) -> float | None:
@@ -339,7 +357,8 @@ def candidate_cost_usd(candidate: Any) -> float | None:
     Local models are a known $0. Catalog prices win; LiteLLM's
     bundled table is the fallback; anything else stays unknown."""
     provider = _field(candidate, "provider_id") or _field(candidate, "provider")
-    if isinstance(provider, str) and provider in LOCAL_PROVIDERS:
+    if isinstance(provider, str) \
+            and provider.strip().lower() in LOCAL_PROVIDERS:
         return 0.0
     in_price = _field(candidate, "input_price_per_token_usd")
     out_price = _field(candidate, "output_price_per_token_usd")
@@ -422,7 +441,7 @@ def _score_rows(
                      if isinstance(_field(candidate, "name"), str)
                      and _field(candidate, "name") else model_id),
             "provider": provider,
-            "local": provider in LOCAL_PROVIDERS,
+            "local": provider.strip().lower() in LOCAL_PROVIDERS,
             "estimated_cost_usd": candidate_cost_usd(candidate),
             "avg_duration_ms": latency,
             # RAE-A: negative/bool run counts are junk, not data.
@@ -436,14 +455,8 @@ def _score_rows(
                                "citations", "structured_output")
                 if caps.get(flag) is True) / 6.0,
             # RAC judge: NaN/float context rode the decision JSON.
-            "context_window": (
-                _field(candidate, "context_window")
-                if isinstance(_field(candidate, "context_window"), int)
-                and not isinstance(
-                    _field(candidate, "context_window"), bool)
-                and 0 < _field(candidate, "context_window")
-                <= 100_000_000
-                else None),
+            "context_window": _context_window(
+                _field(candidate, "context_window")),
             "quota_known": bool(snap.get("known")) and not snap.get("stale"),
             "quota_remaining_fraction": fraction,
             # RAD-H: absurd/ms/bool reset_at is unknown, never a
@@ -512,6 +525,10 @@ def rank_auto_candidates(  # noqa: PLR0913 — one ranking call: candidates + va
     rest follow as fallbacks. ``auto/thrifty`` refuses when no local
     or known-zero-cost candidate is eligible.
     """
+    # RAK-A: "AUTO/CHEAP " is an auto model to is_auto_model
+    # but was unknown here — one spelling rule for both.
+    if isinstance(variant, str):
+        variant = variant.strip().lower()
     spec = AUTO_MODELS.get(variant)
     if spec is None:
         raise ValueError(f"Unknown auto model: {variant!r}")
@@ -975,9 +992,22 @@ def _needs_from_request(
             # documents need, so Auto could pick a model that
             # cannot read it (the picture precedent).
             if any(isinstance(p, dict)
-                   and p.get("type") in ("document", "file", "pdf")
+                   and p.get("type") in ("document", "file", "pdf",
+                                         # RAK-A: input_file
+                                         # spelling.
+                                         "input_file")
                    for p in parts):
                 needs.append("documents")
+            # RAK-A: an audio/video part added no need, so
+            # Auto could pick a text-only model for it.
+            if any(isinstance(p, dict)
+                   and p.get("type") in ("audio", "input_audio")
+                   for p in parts):
+                needs.append("chat_audio_input")
+            if any(isinstance(p, dict)
+                   and p.get("type") in ("video", "input_video")
+                   for p in parts):
+                needs.append("vision")
     return list(dict.fromkeys(needs)), prefer
 
 
