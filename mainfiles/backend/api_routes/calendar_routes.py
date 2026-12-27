@@ -190,8 +190,14 @@ async def create_calendar_event(request: Request,
 
 
 @router.get("/calendar/events/{event_id}")
-async def get_calendar_event(event_id: str, db: AsyncSession = Depends(get_db),
+async def get_calendar_event(event_id: str, request: Request,
+                             db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read/delete silently widened, cut or ran anyway.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page and try again.")
     return event_out(await _own_event(db, user, event_id))
 
 
@@ -233,9 +239,15 @@ async def update_calendar_event(event_id: str, request: Request,
 
 
 @router.delete("/calendar/events/{event_id}")
-async def delete_calendar_event(event_id: str,
+async def delete_calendar_event(event_id: str, request: Request,
                                 db: AsyncSession = Depends(get_db),
                                 user=Depends(get_current_user)):
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read/delete silently widened, cut or ran anyway.
+    refuse_unknown_query(
+        request, set(),
+        "That delete detail is not understood — nothing was deleted.")
+
     ev = await _own_event(db, user, event_id)
     # P49-UNDO: the user's own delete journals too (actor=user),
     # so an accidental delete can be brought back from the undo
@@ -331,8 +343,15 @@ async def add_event_exception(event_id: str, request: Request,
 
 @router.delete("/calendar/events/{event_id}/exceptions")
 async def remove_event_exception(event_id: str, occurrence_start: str,
+                                 request: Request,
                                  db: AsyncSession = Depends(get_db),
                                  user=Depends(get_current_user)):
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read/delete silently widened, cut or ran anyway.
+    refuse_unknown_query(
+        request, {"occurrence_start"},
+        "That delete detail is not understood — nothing was deleted.")
+
     ev = await _own_event(db, user, event_id)
     if not ev.recurrence_json:
         raise HTTPException(status_code=422,
@@ -379,8 +398,15 @@ async def remove_event_exception(event_id: str, occurrence_start: str,
 
 
 @router.get("/calendar/export.ics")
-async def export_calendar(db: AsyncSession = Depends(get_db),
+async def export_calendar(request: Request,
+                          db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read/delete silently widened, cut or ran anyway.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page and try again.")
+
     rows = (await db.execute(select(CalendarEvent).where(
         CalendarEvent.user_id == user.id).order_by(CalendarEvent.starts_at))
     ).scalars().all()
@@ -458,8 +484,15 @@ async def import_calendar(request: Request,
 
 
 @router.get("/calendar/subscriptions")
-async def list_subscriptions(db: AsyncSession = Depends(get_db),
+async def list_subscriptions(request: Request,
+                             db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read/delete silently widened, cut or ran anyway.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page and try again.")
+
     # FIX49-D: light list — subscription_out never shows the
     # encrypted private iCal URL, but the full entity hauled its
     # ciphertext for every row (100 x 20 KB in the bench: ~2.3 MB
@@ -571,9 +604,15 @@ async def sync_one_subscription(sub_id: str, request: Request,
 
 
 @router.delete("/calendar/subscriptions/{sub_id}")
-async def delete_subscription(sub_id: str,
+async def delete_subscription(sub_id: str, request: Request,
                               db: AsyncSession = Depends(get_db),
                               user=Depends(get_current_user)):
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read/delete silently widened, cut or ran anyway.
+    refuse_unknown_query(
+        request, set(),
+        "That delete detail is not understood — nothing was deleted.")
+
     sub = await _own_subscription(db, user, sub_id)
     # Its events cascade-delete with the subscription row.
     await db.delete(sub)

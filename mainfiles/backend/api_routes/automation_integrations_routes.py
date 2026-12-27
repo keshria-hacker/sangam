@@ -15,7 +15,7 @@ integrations API (Sangam-native; no external product names in the API).
 import uuid
 from datetime import datetime, UTC
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from pydantic import ConfigDict, StrictBool
 from sqlalchemy import desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,7 +31,7 @@ from backend.automation_integrations import normalize_integration_type
 from ..database import get_db
 from ..run_guardrails import RunTrigger
 from backend.single_call_once import KeyedIn, PreEffectRefusal, run_create_once
-from .common import router
+from .common import refuse_unknown_query, router
 
 
 class IntegrationIn(KeyedIn):
@@ -150,8 +150,15 @@ async def create_integration(payload: IntegrationIn,
 
 
 @router.get("/automation-integrations")
-async def list_integrations(db: AsyncSession = Depends(get_db),
+async def list_integrations(request: Request,
+                            db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read/delete silently widened, cut or ran anyway.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page and try again.")
+
     # FIX48-D: light list — the full entity hauled every row's
     # secret ciphertext into memory just to answer secret_set
     # (100 rows x 20 KB legacy ciphertext in the bench: ~2.2 MB
@@ -182,9 +189,15 @@ async def list_integrations(db: AsyncSession = Depends(get_db),
 
 
 @router.get("/automation-integrations/{integration_id}")
-async def get_integration(integration_id: str,
+async def get_integration(integration_id: str, request: Request,
                           db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read/delete silently widened, cut or ran anyway.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page and try again.")
+
     row = await db.get(AutomationIntegration, integration_id)
     if not row or row.user_id != user.id:
         raise HTTPException(status_code=404, detail="Integration not found")
@@ -252,9 +265,15 @@ async def update_integration(integration_id: str, payload: IntegrationIn,
 
 
 @router.delete("/automation-integrations/{integration_id}")
-async def delete_integration(integration_id: str,
+async def delete_integration(integration_id: str, request: Request,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read/delete silently widened, cut or ran anyway.
+    refuse_unknown_query(
+        request, set(),
+        "That delete detail is not understood — nothing was deleted.")
+
     row = await db.get(AutomationIntegration, integration_id)
     if not row or row.user_id != user.id:
         raise HTTPException(status_code=404, detail="That connection could not be found. It may have been deleted.")
@@ -280,9 +299,15 @@ async def delete_integration(integration_id: str,
 
 
 @router.get("/automation-integrations/{integration_id}/attempts")
-async def list_attempts(integration_id: str,
+async def list_attempts(integration_id: str, request: Request,
                         db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read/delete silently widened, cut or ran anyway.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page and try again.")
+
     row = await db.get(AutomationIntegration, integration_id)
     if not row or row.user_id != user.id:
         raise HTTPException(status_code=404, detail="Integration not found")
@@ -291,8 +316,15 @@ async def list_attempts(integration_id: str,
             IntegrationPostAttempt.integration_id == integration_id)
         .order_by(desc(IntegrationPostAttempt.created_at)).limit(50)
     )).scalars().all()
+    # RAJ-E: the 50-row cap cut older attempts silently;
+    # state the exact total beside the page.
+    total = await db.scalar(
+        select(func.count(IntegrationPostAttempt.id)).where(
+            IntegrationPostAttempt.integration_id
+            == integration_id)) or 0
     return {"integration_id": integration_id,
-            "attempts": [_attempt_out(r) for r in rows]}
+            "attempts": [_attempt_out(r) for r in rows],
+            "total": total, "has_more": total > len(rows)}
 
 
 class IntegrationTestIn(KeyedIn):
