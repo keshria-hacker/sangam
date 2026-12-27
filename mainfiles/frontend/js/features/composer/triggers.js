@@ -14,6 +14,7 @@
 import { escapeHtml, replaceTextareaRange, syncScrollFade } from '../../shared/utils.js';
 import { apiFetch } from '../../shared/http.js';
 import { getModels, getProviderInfo } from '../../core/state.js';
+import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
 
 
 export const EMOJI = [
@@ -95,6 +96,7 @@ export function initComposerTriggers(textarea, signal, {
   menu.setAttribute('aria-label', 'Composer triggers');
   composer.appendChild(menu);
   signal?.addEventListener('abort', () => {
+    close();
     menu.remove(); delete textarea.dataset.triggersInit;
   }, { once: true });
 
@@ -103,6 +105,7 @@ export function initComposerTriggers(textarea, signal, {
   let current = null;
 
   function close() {
+    popOverlayHistory(close); // RP-E: Back closes the menu only
     menu.classList.add('hidden'); menu.innerHTML = ''; items = []; current = null;
     if (textarea.getAttribute('aria-controls') === menu.id) {
       textarea.removeAttribute('aria-controls');
@@ -138,6 +141,7 @@ export function initComposerTriggers(textarea, signal, {
       </button>`).join('')
       + '<div class="slash-hint">↑↓ navigate · Enter or Tab select · Esc close</div>';
     menu.classList.remove('hidden');
+    pushOverlayHistory(close);
     menu.style.maxHeight = `${Math.max(120, Math.min(320,
       composer.getBoundingClientRect().top - 16))}px`;
     menu.querySelector('.slash-item.active')?.scrollIntoView({ block: 'nearest' });
