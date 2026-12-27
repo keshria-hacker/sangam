@@ -1,6 +1,29 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-28 (Round AG seam complete, local only, no
+Updated 2026-12-28 (Round AH seam complete, local only, no
+file/push/merge: lanes A-F + independent judge merged
+serially -- A stranger consequential verbs/shell/code
+spellings, browser review consumed once, MCP junk bounds,
+paired minting doors, restore binding/media quarantine;
+B password edge-space trap, folder/forgot/reset paste
+mirrors, Show/Hide secret boxes, settings guides; C
+fix-verify honesty, robots BOM/backslash, browser
+SSRF/websocket guards, approval destinations; D sheet/chart
+exports whole+honest, media numbers survive reload; E
+misspelt keys refuse plainly, IST/born-off/never-auto-send
+pinned; F composer 44px coarse, settings timezone/camera,
+first-load reclaim; judge 8 break groups fixed
+failing-first. Seam evidence final tree: RAH A-F+judge
+70 passed isolated, browser release EXIT 0 562 PASS
+(fixtures copied from RAG seam after CDN 403), PoC
+changed-files PASS no new HIGH (70 files, 1 baseline),
+secret grep 0, first-load 427,671/455,000 B gz (27,329
+headroom, budget unchanged). Residuals: GET-query egress
+deferred (shell/code unconfined under Always stated in UI),
+dynamic-name judging name-based with per-call approval,
+Windows GUI/controller, live provider/mailbox/media/mic,
+real phone/screen-reader, owner laptop, CI green
+post-push; gate not passed, not perfect. Previously 2026-12-28 (Round AG seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially -- A compound/money/account dynamic floor verbs,
 shell/code send spellings, browser/computer consequential
