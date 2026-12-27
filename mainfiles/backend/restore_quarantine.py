@@ -147,6 +147,24 @@ _STATEMENTS: tuple[tuple[str, str], ...] = (
      "UPDATE undo_journal SET status='undone' "
      "WHERE inverse_kind='folder_grant_restore' "
      "AND status='pending'"),
+    # RAA-F: computer control is authority over this computer's
+    # mouse/keyboard/screen; a restored database must not revive
+    # it switched on, with a live session scope, or with approvals
+    # waiting. Off + session revoked + pending cancelled, and any
+    # undo entry that could revive it expires.
+    ("computer_control_off",
+     "UPDATE computer_control_state SET enabled=0, "
+     "session_expires_at=NULL, session_granted_at=NULL, "
+     "steps_since_approval=0 "
+     "WHERE enabled NOT IN (0, '0', 'false', 'False') "
+     "OR session_expires_at IS NOT NULL"),
+    ("computer_control_pending_cancelled",
+     "UPDATE computer_control_pending SET status='cancelled' "
+     "WHERE status IN ('pending', 'approved')"),
+    ("computer_control_undo_expired",
+     "UPDATE undo_journal SET status='undone' "
+     "WHERE inverse_kind LIKE 'computer_control%' "
+     "AND status='pending'"),
 )
 
 # RJ-A: notification channels have no ``enabled`` column — they
@@ -327,7 +345,9 @@ def quarantine_authority_db(db_path: str | Path) -> dict[str, int]:
                 needed = {"revoked_at", "next_run", "decided_at",
                           "choice", "approval_policy", "used",
                           "status", "enabled", "next_fire_at",
-                          "inverse_kind"}
+                          "inverse_kind", "session_expires_at",
+                          "session_granted_at",
+                          "steps_since_approval"}
                 referenced = needed & set(
                     sql.replace("=", " ").replace(",", " ").split())
                 if referenced - _columns(conn, table):
@@ -398,6 +418,13 @@ def plain_quarantine_summary(counts: dict[str, int]) -> str:
             "Settings if you still want Sangam to use them)",
         "folder_grant_undo_expired":
             "shared-folder undo entr(ies) expired",
+        "computer_control_off":
+            "computer control switched off (turn it on again in "
+            "Settings if you still want it)",
+        "computer_control_pending_cancelled":
+            "computer-control approval(s) cancelled",
+        "computer_control_undo_expired":
+            "computer-control undo entr(ies) expired",
         "notify_channels_off": "notification channel(s) switched off",
         "scheduled_runs_off": "scheduled runs switched off",
         "gotify_channels_off": "Gotify channel(s) switched off",

@@ -2187,6 +2187,20 @@ PERMISSION_MATRIX: dict[str, str] = {
     # can spend model budget.
     "update_automation": "ask",
     "run_automation_now": "ask",
+    # RAA-F computer controller: ask-tier in the agent loop; the
+    # handler enforces its own approval regardless of stored
+    # allow_always/automatic. computer_stop never waits.
+    "computer_screen": "ask",
+    "computer_screenshot": "ask",
+    "computer_move": "ask",
+    "computer_click": "ask",
+    "computer_scroll": "ask",
+    "computer_drag": "ask",
+    "computer_type": "ask",
+    "computer_keys": "ask",
+    "computer_open_app": "ask",
+    "computer_focus_window": "ask",
+    "computer_stop": "allow",
 }
 
 # Persisted per-tool choices (D-WF-9, SG-0639). "allow once" is NOT a

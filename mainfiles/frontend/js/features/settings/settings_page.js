@@ -145,6 +145,15 @@ const CUSTOM_SECTIONS = [
     },
     description: 'Let Sangam read, or read and change with your approval, files in folders you choose on this computer.',
     terms: 'folder folders computer local files directory path grant grants permission permissions access read only read write project workspace agent code choose chosen add remove revoke' },
+  // RAA-F: safe full computer controller (lazy module; born off,
+  // owner session only, asks before clicking/typing).
+  { id: 'computer-control', category: 'agents', label: 'Computer control',
+    render: async (host) => {
+      const { renderComputerControlSection } = await import('./computer_control.js');
+      await renderComputerControlSection(host);
+    },
+    description: 'Let Sangam see this screen and use the mouse and keyboard with your approval, with an instant stop.',
+    terms: 'computer control mouse keyboard screen screenshot click type pilot desktop windows apps stop approval session' },
   { id: 'features', category: 'agents', label: 'Features', render: renderFeatureTogglesSection,
     description: 'Enable or disable optional capabilities.', terms: 'feature flags toggles enable disable' },
   // REF-5 (D-REF-5-A3): Usage is its own entry now, not a section of Agents & Safety.

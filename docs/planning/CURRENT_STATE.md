@@ -1,6 +1,14 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round AA lane A on
+Updated 2026-12-27 (Round AA lane F on
+`raa/f-computer-control`, unmerged: safe full computer
+controller — born off, owner-session only, per-action/session
+approval, never-Always floor, 8-step cap, kill switch +
+Esc-twice/mouse-grab stop, password/banking refusal, audit,
+restore quarantine; Windows ctypes unproven until owner
+laptop; 15 new tests passed, first load unchanged
+453,278/455,000 B gz. Detail in CHANGELOG top entry.
+Previously Round AA lane A on
 `raa/a-folder-ux`, unmerged; Round Z merge seam; previously Round Y;
 Updated 2026-12-27 (Round AA lane E on `raa/e-journeys`:
 wrong-shape booleans in calendar/email/life refuse plainly,

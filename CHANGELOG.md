@@ -1,5 +1,35 @@
 # Sangam changelog
 
+- Round AA lane F (2026-12-27, local lane branch
+  `raa/f-computer-control` only; no file/push/merge): safe full
+  computer controller, owner decision "build it safe + full
+  controller" + direct OpenUltron repo given (Apache-2.0,
+  `79ee7b0c`; same REQ-L reference, not double-counted, credit
+  A138). Screen text-first + screenshot, mouse move/click/
+  scroll/drag, keyboard type/keys, open apps, window list/focus
+  as agent tools + lazy Settings → Agents & Safety → Computer
+  control with visible pending approvals/activity. Born OFF;
+  owner-session only (paired/PAT refused at routes, auth floors
+  and inside tools via new `tool_auth_kind` context; automations
+  refused); per-action exact-hash approval or expiring
+  per-session scope; delete/send/post/publish/buy, Enter,
+  Delete/Backspace, newline typing and unknown click targets
+  ask every time; 8-step cap then ask to keep going; Stop now
+  kill switch (UI+API) cancels pending/queued (generation
+  check), Esc-twice/mouse-grab ends the session; password/
+  banking/terminal refusal where detectable; audit log without
+  typed text/screenshots; restore quarantine off + session
+  revoked; undo cannot revive. Windows ctypes layer (no new
+  dependency), honest unavailable state elsewhere, Windows GUI
+  unproven until owner laptop (labelled in UI). Evidence:
+  `tests/test_raa_f_computer_control.py` 15 passed (reproduced
+  absent first), affected suites passed except 1 pre-existing
+  base failure (settings-defaults audit browserVoice*), first
+  load unchanged 453,278/455,000 B gz, desktop+390px UI render
+  clean. Residuals: Windows paint/input proof owed; a click
+  label the model misnames cannot be detected; element text
+  covers classic controls only.
+
 - Round AA seam judge fix (2026-12-27, local
   `development-one` only; no file/push/merge): judge REJECT F1
   fixed — RAA-B pre-approval validation checked raw model

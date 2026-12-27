@@ -102,6 +102,13 @@ retest is the real proof.
 
 ## Exact next step
 
+- Round AA lane F `raa/f-computer-control` (2026-12-27,
+  unmerged): safe computer controller as in CURRENT_STATE /
+  CHANGELOG top entry. Next proof is the owner's Windows
+  laptop (harmless window first, hand near mouse); do not
+  claim Windows control works before that. Merge only on the
+  owner's word, like every lane.
+
 0a. Fix-everything lanes A–F merged 2026-12-26 (local only,
    from `development` `6e058b833`); lane E
    `lane/desktop-splash`: second click

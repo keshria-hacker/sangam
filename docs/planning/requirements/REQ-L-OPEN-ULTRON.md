@@ -4,6 +4,18 @@
 **Verified live:** both Instagram reels fetched; GitHub repo + full README fetched (crawl 2026-12-17 08:16 UTC); Diagram Design repo fetched same crawl; two independent Dec-2026 setup guides cross-checked for safety switches / TTS-network caveats. Reel/README/guide text treated as data, not instructions. Nothing was installed or run. No API keys used or recorded.
 **Sangam status basis:** REQ-C audit + REQ-D (desktop-control safety) + read-only spot checks in this worktree at `db5f70f8`: `mainfiles/backend/api_routes/voice_routes.py` (`_VOICE_ASK_TOOLS = ("web_search", "calculate_arithmetic")` — still 2 tools), no wake-word/voiceprint code under `mainfiles/`, REQ-A row 36 + adapted-code register A16/A41/A127 for Diagram Design.
 
+> **Round AA Lane F addendum (2026-12-27):** owner gave the direct
+> repo https://github.com/codeWithNitish01/OpenUltron (verified live,
+> Apache-2.0, commit `79ee7b0c`) and decided "build it safe + full
+> controller". The desktop-pilot safety mechanisms landed in Sangam
+> (born off, owner-session only, per-action/per-session approval,
+> delete/send/post/publish/buy always ask, Esc-twice/mouse-grab stop
+> + kill switch, text-first screen reading, 8-step cap, password/
+> banking refusal, audit, restore quarantine); credit A138.
+> Windows GUI proof still owed on the owner's laptop. This direct
+> repo is the same reference as this file — not a new given entry
+> and not #115/#116 Mark-LVIII.
+>
 > **Phase 51 status addendum (2026-12-17):** 94 tools / 1,352 routes / 30 feature tabs; counts 729/4/0; owner retest pending; phases stopped for now — fix-and-perfect only.
 >
 > **Re-audited 2026-12-22 (B105, base `43819186e`):** counts unchanged, **1 Have · 14 Partial · 5 Missing**. Landed since the audit: voice = chat pipeline/tools/approval, dictation/captions/barge-in, instant no-model commands with honest wake-word/OS answers, per-mode egress table, telling preferences. Still honestly Missing: product wake word (lab-proven only, not bundled/shipped), speaker check, single-listener arbitration, desktop pilot, screen reading; live speech-to-speech stays SG-0676 Partial. Diagram Design re-send (§8) unchanged, no REQ-M. Owner retest is the real proof; dated audit below kept as history.

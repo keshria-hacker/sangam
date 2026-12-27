@@ -300,6 +300,16 @@ honestly, not reconstructed.
 | 115 | @theopenstack post | https://www.instagram.com/reel/Dg0WiJ6yRqf/ | @theopenstack, "ULTRON" — verified real: FatihMakes Mark-series Jarvis, CC BY-NC 4.0 personal/non-commercial only, Gemini Live default with optional local engine, Gmail/Calendar are paid Academy plugins not in free repo; NOT the unrelated Apache-2.0 codeWithNitish01/OpenUltron; see docs/planning/requirements/REQ-L-OPEN-ULTRON.md. Requirements: `requirements/REQ-L-OPEN-ULTRON.md`. Credit position: REQ-L only, plus notices §5 Phase 47 row (verification recorded, no code taken); no register A-row. CC BY-NC 4.0 — personal/non-commercial only. |
 | 116 | Mark-LVIII | https://github.com/FatihMakes/Mark-LVIII | Repo for #115. Requirements: `requirements/REQ-L-OPEN-ULTRON.md`. Credit position: same as #115 (REQ-L; no register A-row, no code taken). |
 
+> **Direct repo given 2026-12-27 (no new number, not double-counted):**
+> the owner gave https://github.com/codeWithNitish01/OpenUltron directly
+> for the computer controller (verified live, Apache-2.0, commit
+> `79ee7b0c`). This is the same Open Ultron reference already recorded
+> in `requirements/REQ-L-OPEN-ULTRON.md` — it is **not** #115/#116
+> (FatihMakes Mark-LVIII, a different project) and it does not raise
+> the given count. Its safety mechanisms were adapted in Round AA
+> Lane F (credit A138 + notices §5 RAA-F row); installer/scripts were
+> not run, no code or branding taken.
+
 ## #117–#122 — UI-reference posts given 2026-12-19 (name-only)
 
 Six Instagram posts, verified and adapted in fix round 46
@@ -347,6 +357,9 @@ re-sends a post link, add it here verbatim.
   not a new numbered link.
 - Superset = Paradev (inside #122): one product, renamed; counted
   once, record-only (A136).
+- **OpenUltron direct repo (2026-12-27)** = the REQ-L Open Ultron
+  reference already recorded; not a new numbered entry, not
+  #115/#116 Mark-LVIII. Counted zero extra times; credit A138.
 
 ## Count check
 

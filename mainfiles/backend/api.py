@@ -473,6 +473,9 @@ if not _lazy_routes_enabled():
 # RZ-A: owner-chosen shared folders (/folder-grants); eager, small,
 # Settings-only surface.
 from .api_routes import folder_grants_routes  # noqa: F401
+# RAA-F: computer controller (/computer-control); eager, small,
+# Settings-only surface, born off.
+from .api_routes import computer_control_routes  # noqa: F401
 # P28-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
 if not _lazy_routes_enabled():
     from .api_routes import conn2_routes  # noqa: F401 — P8-CONN-2 dictionary/seeder/media-history/artifact-MCP
