@@ -192,6 +192,10 @@ PLAN_MODE_TOOLS = ["list_files", "read_file", "web_search", "code_map",
 PERMISSION_MODES = ("ask", "plan", "accept-edits", "auto", "bypass")
 
 CHAT_AGENT_TOOLS = ["web_search", "read_file", "list_files", "execute_code",
+                    # RY-F: agent mode can create/edit workspace files
+                    # like chat/code (ask-tier approval + undo journal
+                    # already gate both); shell/git stay code-only.
+                    "write_file", "edit_file",
                     "code_map", "render_motion_scene",
                     "ask_user", "wait_timer", "diary_write",
                     "calendar_list_events", "calendar_create_event",
@@ -750,6 +754,8 @@ async def run_agent(task: str, model_id: str, db: Any,
                     # ``select_tools``-shaped callable for tests.
                     max_tools_per_turn: int = 5,
                     tool_selector: Any = None,
+                    # RY-F: opt-in connected-tool (MCP/OpenAPI) offering.
+                    include_dynamic_tools: bool = False,
                     # Phase 3 P3-37: opt-in pre-flight scan (off by
                     # default). When True, the prompt + tool list +
                     # planned writes are scanned BEFORE the first
@@ -883,6 +889,16 @@ async def run_agent(task: str, model_id: str, db: Any,
     core = LoopCore(
         registry=tool_registry if tool_registry is not None
         else _default_tool_registry)
+    if include_dynamic_tools:
+        # RY-F: enabled connected tools (MCP mcp_* / imported api_*)
+        # join the run; the permission policy still asks per
+        # non-read-only dynamic call, and plan/read-only callers
+        # simply do not opt in.
+        allowed_tools = list(allowed_tools) + [
+            name for name in core.registry.names()
+            if name.startswith(("mcp_", "api_"))
+            and name not in allowed_tools
+            and core.registry.is_enabled(name)]
     tools = core.registry.schemas(allowed_tools)
     # P3-21 (pi layering): the loop core freezes the turn contract
     # from the allowed list and the registry (offered = allowed ∩
@@ -2466,6 +2482,7 @@ async def _run_code_agent_impl(task: str, model_id: str, db: Any,
         project_id=project_id,
         approval_policy=approval_policy,
         approval_timeout=approval_timeout,
+        include_dynamic_tools=permission_mode != "plan",
         # Phase 3 P3-37: pre-flight scan, threaded through.
         preflight=preflight,
         planned_writes=planned_writes,
