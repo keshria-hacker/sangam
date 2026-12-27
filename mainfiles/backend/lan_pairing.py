@@ -161,8 +161,21 @@ def clean_pair_code(presented: str | None) -> str:
     six digits. Anything else is returned trimmed, unchanged, so
     a wrong code still refuses."""
     text = (presented or "").strip()
-    grouped = re.fullmatch(r"(\d{3})[-. ](\d{3})", text)
-    return grouped.group(1) + grouped.group(2) if grouped else text
+    # RAK-B: the label / sentence shape copied from a note
+    # ("Code: 123456", "Your code is 123-456", "123456.")
+    # refused an exact code. Only the known label shapes and a
+    # trailing sentence stop come off; a wrong code still refuses.
+    labelled = re.fullmatch(
+        r"(?:your\s+)?(?:pair(?:ing)?\s+code|code)\s*"
+        r"(?:is\s+|[:=]\s*)?(\d{3})[-. ]?(\d{3})\.?",
+        text, re.IGNORECASE)
+    if labelled:
+        return labelled.group(1) + labelled.group(2)
+    grouped = re.fullmatch(r"(\d{3})[-. ](\d{3})\.?", text)
+    if grouped:
+        return grouped.group(1) + grouped.group(2)
+    bare = re.fullmatch(r"(\d{6})\.", text)
+    return bare.group(1) if bare else text
 
 
 class Pairing:

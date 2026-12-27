@@ -710,6 +710,8 @@ const SEARCH_SYNONYMS = {
   generation: ['image', 'model'],
   start: ['landing'], home: ['landing'],
   typeface: ['font'], magnify: ['font', 'size', 'scale'],
+  // RAK-B: "image quality" dead-ended beside the image rows.
+  quality: ['image', 'compress'],
 };
 
 export function searchSettings(query) {

@@ -86,7 +86,7 @@ const CUSTOM_SECTIONS = [
   // P47-TELLING: quiet hours + per-source toggles for proactive telling.
   { id: 'telling', category: 'general', label: 'Telling you things', render: renderTellingSection,
     description: 'What Sangam proactively tells you, quiet hours, and spoken urgent things.',
-    terms: 'telling proactive quiet hours timezone time zone reminders approvals budget urgent speak digest needs you stop off disable silence notifications alerts disturb dnd mute' },
+    terms: 'telling proactive quiet hours timezone time zone reminders approvals budget urgent speak digest daily summary morning briefing needs you stop off disable silence notifications alerts disturb dnd mute' },
   { id: 'gotify', category: 'general', label: 'Push notifications', render: renderGotifySection,
     description: 'Send run alerts to your phone via your own Gotify server (opt-in).',
     terms: 'gotify push notifications phone alerts server token run finished failed stop off disable' },
@@ -474,6 +474,9 @@ const CUSTOM_CONTROLS = {
     // review; the private mode a beginner means is temporary chat.
     ['Private mode (temporary chat)', 'Private mode in Sangam is a temporary (no-save) chat — start one from the Temporary button in chat, or make new chats temporary by default in Chat settings. This guide is in Data overview.',
       '[data-camera-guide]', 'private mode temporary incognito no save'],
+    // RAK-B: "battery" dead-ended; honest guide, no fake switch.
+    ['Battery', 'There is no battery switch in Sangam — a local model uses this computer like any app, and your device battery settings own power saving. What Sangam tells you is in Telling you things; this guide is in Data overview.',
+      '[data-camera-guide]', 'battery power saving saver drain charge'],
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],
@@ -512,7 +515,7 @@ const CUSTOM_CONTROLS = {
   // dead-ended; honest guide, no fake biometric switch.
   security: [
     ['Fingerprint, face unlock & screen lock', 'There is no fingerprint, face-unlock or screen-lock switch in Sangam — your device lock and your Sangam password protect it, and two-factor authentication here adds a code at sign-in, in Security.',
-      '[data-totp-area]', 'fingerprint biometric face unlock screen lock pin code touch id face id'],
+      '[data-totp-area]', 'fingerprint biometric face unlock screen lock app lock lock app pin code touch id face id'],
   ],
   devices: [
     // RAJ-B: "qr code" led to the Camera guide; the QR a beginner

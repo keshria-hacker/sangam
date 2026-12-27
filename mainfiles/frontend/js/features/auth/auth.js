@@ -726,6 +726,9 @@ async function submitAuthForm(event) {
   // registering ".beginner." does not trap the plain name later.
   const username = elements.authUsername.value
     .replace(/[\u200b-\u200d\ufeff\u2060\u00ad\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+    // RAK-B: a copied label ("Username: beginner") cleans like
+    // the server, so the page never refuses what it accepts.
+    .replace(/^\s*(?:your\s+)?(?:username|user\s+name|user)\s*(?:is\s+|[:=]\s*)/i, '')
     .trim().replace(/^(\*\*|["'`\u201c\u2018(\[{<])+|(\*\*|["'`\u201d\u2019)\]}>])+$/g, '').trim()
     .replace(/^[.,;:]+|[.,;:]+$/g, '');
   const password = elements.authPassword.value;

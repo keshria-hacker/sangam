@@ -98,8 +98,15 @@ def clean_gateway_endpoint(endpoint: str) -> str:
     # RAG judge: "url: http://…" from setup docs. Only when a
     # real address follows, so a LAN host named url:8080 is
     # never mistaken for an assignment.
-    ep = re.sub(r"^(?:url|uri|address|gateway)\s*:\s*"
+    # RAK-B: "Gateway address: http://…" and the Python shape
+    # url = "http://…" from setup docs refused. The url word
+    # only counts with "=", so a LAN host named url:8080 stays
+    # an address; a real http(s) address must still follow.
+    ep = re.sub(r"^(?:url|uri|address|gateway(?:\s+address)?"
+                r"|server\s+address)\s*:\s*"
                 r"(?=https?://)", "", ep, flags=re.IGNORECASE)
+    ep = re.sub(r"^(?:url|uri)\s*=\s*(?=[\"']?https?://)",
+                "", ep, flags=re.IGNORECASE)
     for _ in range(4):
         before = ep
         ep = ep.strip().strip('"\'`').strip()
@@ -189,7 +196,10 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                    "/audio/transcriptions",
                    "/audio/translations",
                    "/images/generations", "/images/edits",
-                   "/moderations"):
+                   "/moderations",
+                   # RAK-B: files/batches endpoints copied from
+                   # API docs mean the same base.
+                   "/files", "/batches"):
         if ep.lower().endswith(suffix):
             ep = ep[: -len(suffix)].rstrip("/")
             break
