@@ -1,5 +1,26 @@
 # Sangam changelog
 
+- Round AA lane E (2026-12-27, local lane branch
+  `raa/e-journeys` only; no file/push/merge): deep journeys
+  (automation/calendar/life/email, settings/backup/import/
+  share, phone/a11y). Wrong-shape booleans did the opposite
+  of what was asked (`"false"` is truthy): calendar
+  `all_day:"false"` made a timed event all-day and shifted
+  its dates; email account `enabled:"false"` came on;
+  message flags, triage/reply `use_model:"false"` (model
+  spend), bulk `all:"false"`; life `done:"yes"`, import
+  `done:"false"`, money `amount:true` became 1.0. All now
+  refuse plainly (422 / counted invalid row) before any
+  effect; real booleans unchanged. Undoing a toggle no
+  longer revives a backup automation (file-write authority;
+  agent/chat/briefing already quarantined). Email-account
+  edit onto a duplicate answers plain 422, not a raw 500.
+  Evidence: new `tests/test_raa_e_journeys.py` 5 failed
+  before, 5 passed after; affected calendar/email/life/
+  undo suites 49 passed, isolated scratch `/dev/shm/raa-e`.
+  Desktop 1280 + phone 390 first-open screenshots clean.
+  Live provider/mailbox, real phone, Windows, owner retest
+  owed; gate not passed, not perfect.
 - Round Z seam (2026-12-27, local only, no file/push/merge):
   lanes A-G merged serially --no-ff. Chosen-folder workspace:
   owner grants a computer folder read or read+write in

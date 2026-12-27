@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from fastapi import Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import asc, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,20 +36,24 @@ class LifeIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     note: str = Field(default="", max_length=2000)
     category: str = Field(default="", max_length=60)
-    amount: float | None = None
+    # RAA-E: Any, not float — pydantic turned amount:true into
+    # 1.0 before validate_entry's bool refusal could see it.
+    # validate_entry answers plainly for every wrong shape.
+    amount: Any = None
     currency: str = Field(default="", max_length=8)
     due_at: str | None = Field(default=None, max_length=40)
-    done: bool = False
+    # RAA-E: done:"yes" silently closed the reminder.
+    done: StrictBool = False
 
 
 class LifePatchIn(BaseModel):
     title: str | None = Field(default=None, max_length=200)
     note: str | None = Field(default=None, max_length=2000)
     category: str | None = Field(default=None, max_length=60)
-    amount: float | None = None
+    amount: Any = None  # RAA-E: see LifeIn
     currency: str | None = Field(default=None, max_length=8)
     due_at: str | None = Field(default=None, max_length=40)
-    done: bool | None = None
+    done: StrictBool | None = None
 
 
 def _parse_due(raw: str | None) -> datetime | None:
@@ -368,7 +372,13 @@ async def life_import(request: Request, db: AsyncSession = Depends(get_db),
         except (ValueError, HTTPException):
             invalid += 1
             continue
-        done = bool(raw.get("done"))
+        # RAA-E: done:"false" imported as done — the reminder
+        # silently closed. A wrong shape is an unreadable row,
+        # counted plainly; omitted means still open.
+        done = raw.get("done", False)
+        if not isinstance(done, bool):
+            invalid += 1
+            continue
         key = _life_dedup_key(kind, title, note, category, amount,
                               currency, due_at, done)
         if key in seen:
