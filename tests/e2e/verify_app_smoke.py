@@ -697,9 +697,16 @@ def verify_continue_retry_cluster(page, backend_url, db_path=None):
         page.reload()
         expect(page.locator('#authOverlay')).to_be_hidden(timeout=30000)
         page.locator(f'#chatHistory [data-chat-id="{tool_chat_id}"]').click()
-        tool_call_block = page.locator('.tool-call', has_text='calculate_arithmetic')
+        # RT-A: the summary names the step in plain words (never the
+        # raw tool name) and Retry is visible without expanding the
+        # collapsed details.
+        tool_call_block = page.locator('.tool-call', has_text='Working out the maths')
+        expect(tool_call_block).not_to_contain_text('calculate_arithmetic')
         expect(tool_call_block.locator('.tool-call-status')).to_have_text('Failed')
-        retry_tool = tool_call_block.get_by_role('button', name='Retry calculate_arithmetic call')
+        expect(tool_call_block.locator('.tool-call-error-note')).to_have_text(
+            'This step did not finish. You can try it again.')
+        retry_tool = tool_call_block.get_by_role(
+            'button', name='Retry: Working out the maths')
         expect(retry_tool).to_be_visible()
         retry_tool.click()
         expect(tool_call_block.locator('.tool-call-status')).to_have_text('Completed')
@@ -721,16 +728,23 @@ def verify_continue_retry_cluster(page, backend_url, db_path=None):
     # The smoke backend has no image engine (IMAGE_GEN_ENGINE=none),
     # so the job fails deterministically; assert the failure, not just
     # the row, so a future engine that succeeds fails loudly here.
-    expect(jobs.locator('.kn-mem', has_text='image')).to_contain_text('failed', timeout=30000)
-    failed_row = jobs.locator('.kn-mem', has_text='failed').first
+    # RT-A: cards name the job and its state in plain words now
+    # ("Generate image" / "Failed"), never raw kind/status codes.
+    expect(jobs.locator('.sg-card', has_text='Generate image')).to_contain_text(
+        'Failed', timeout=30000)
+    failed_row = jobs.locator('.sg-card', has_text='Failed').first
+    expect(failed_row).to_contain_text('image making is not set up')
     original_id = failed_row.get_attribute('data-job-id')
     assert original_id, 'the failed media job should carry its id'
-    retry_media = failed_row.get_by_role('button', name=re.compile('^Retry image job'))
+    retry_media = failed_row.get_by_role(
+        'button', name=re.compile('^Retry Generate image job'))
     retry_media.click()
-    expect(jobs.locator('.kn-mem', has_text='image')).to_have_count(2, timeout=30000)
-    # data-job-id is also on the row's Retry/Refresh buttons, so scope
-    # the original-row assertion to the row itself.
-    expect(jobs.locator(f'.kn-mem[data-job-id="{original_id}"]')).to_contain_text('failed')
+    expect(jobs.locator('.sg-card', has_text='Generate image')).to_have_count(
+        2, timeout=30000)
+    # data-job-id is also on the card's Retry/Refresh buttons, so scope
+    # the original-card assertion to the card itself.
+    expect(jobs.locator(
+        f'.sg-card[data-job-id="{original_id}"]')).to_contain_text('Failed')
     print('PASS: a failed media job retries as a new job while the original stays failed', flush=True)
 
     # --- SG-0388: retry one failed Compare leg -----------------------

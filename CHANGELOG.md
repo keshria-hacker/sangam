@@ -1,5 +1,43 @@
 # Sangam changelog
 
+- Round T lane A chat retry + stale contracts
+  (2026-12-27, local lane branch `rt-a-chat` only; no
+  merge/push/ZIP/file): investigated the two residuals
+  carried since Round S. (1) test_clarification's 4
+  project-search failures were stale expectations, not
+  product defects: project search rows carry an exact
+  matched-window `snippet` (None for a title-only match)
+  that the project UI renders, and project delete returns
+  200 with an Undo journal id instead of 204; the tests
+  now assert that exact contract, nothing weakened.
+  (2) The focused continue-retry smoke hid a real defect:
+  a failed tool step showed "Working out the maths /
+  Failed" with its Retry button inside the collapsed
+  details where nobody could find it, its aria-label
+  leaked the raw tool name, and no plain reason was
+  shown. Retry now stays visible under the summary
+  (44px) with "This step did not finish. You can try it
+  again." and a plain "Retry: Working out the maths"
+  label; toasts speak plainly. The smoke's media leg
+  also expected raw kind/status codes; it now asserts
+  the plain "Generate image"/"Failed" card contract.
+  Proof: continue-retry smoke EXIT 0 (5 PASS, real
+  Chromium); the 4 repaired clarification tests pass
+  isolated; tests/test_round_t_a_chat_retry.py 4 pins;
+  first-load re-measured 453,763/455,000 B gz (budget
+  unchanged). Fresh desktop 1280 + phone 390 journeys
+  (mock model): reply, attachment chip + reply, model
+  picker, dictation honesty ("Listening…", Send stops
+  dictation first with plain words), draft survives
+  reload, no overflow/page errors; suggestion chips
+  correctly hidden after the short mock reply
+  (FIX41-A). Full test_clarification file rerun was
+  cut by /dev/shm-full and the 540s isolated cap under
+  parallel load — the 4 repaired tests plus base
+  91 passed stand; seam should rerun the file.
+  Live provider/mic/Windows/phone retest still owed;
+  gate not passed, not perfect.
+
 - Round S merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially `--no-ff`
   into development-one (CHANGELOG keep-both), route pin
