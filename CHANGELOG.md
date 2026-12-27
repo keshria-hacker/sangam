@@ -66,6 +66,36 @@
   wording pins, first-load budget), targeted fix4/fix6
   init tests and p13/p15 perf suites green. First-load
   unchanged 454,380/455,000 B gz (no frontend change).
+- Round N lane C chat/thinking/suggestions/voice/research
+  (2026-12-27, local lane branch `roundn-c` only; no
+  merge/push/ZIP): deep journeys in real Chromium desktop +
+  390px (send/stream/Stop/queue, Continue, edit/regenerate,
+  Thinking real steps, suggestion chips, draft on
+  failure/reload/switch, dictation, read-aloud, research)
+  reproduced one genuine defect: a Research/manual web
+  search that failed or found nothing left no plain note on
+  the reply — the truth sat only in the collapsed Thinking
+  steps, so the reply looked web-backed when written
+  without sources, and an auto-search failure would still
+  have claimed it searched. The stream now carries
+  `web_search_notice`, the reply shows "Web search
+  unavailable — written without web sources" (or the
+  no-sources words) live and after reload
+  (`generation.web_search_status`), winning over the
+  auto-search claim. Verified working unchanged: queue
+  while streaming, Stop returns the queued words to the
+  draft, Continue on truncated/interrupted replies, edit/
+  regenerate, Thinking expand/collapse with real steps,
+  chips filtering junk and protecting the draft, plain
+  stream error with draft kept + Retry, dictation
+  tap-to-stop editable text, plain mic-refused/no-engine
+  errors, research citations labelled under "Context
+  supplied to the model". Proof: new
+  `tests/test_roundn_c_chat.py` + auto-search suite green
+  isolated; Chromium re-probe shows the note live and
+  after reload; first-load 454,637/455,000 B gz (363 B
+  headroom, budget unchanged).
+
 - Round M lane A chat journeys (2026-12-27, local lane
   branch `roundm-a` only; no merge/push/ZIP): deep chat
   journeys in real Chromium desktop + 390px (code

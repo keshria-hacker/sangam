@@ -2464,6 +2464,7 @@ function buildMessageNode(msg, {
         ${canContinue ? '<button type="button" class="continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}
       </div>` : ''}
       ${truncatedHtml}
+      ${msg.generation?.web_search_status === 'failed' ? '<div class="chat-auto-search">Web search unavailable — written without web sources.</div>' : msg.generation?.web_search_status === 'empty' ? '<div class="chat-auto-search">Searched the web, found no sources — written without web sources.</div>' : ''}
       <div class="msg-actions always-visible" role="group" aria-label="Message actions">
         <button type="button" class="msg-action-btn copy-msg-btn" data-test-id="copy-msg-btn" aria-label="Copy message" title="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> <span class="msg-action-label">Copy</span></button>
         <button type="button" class="msg-action-btn copy-selection-btn" hidden>Copy selection</button>

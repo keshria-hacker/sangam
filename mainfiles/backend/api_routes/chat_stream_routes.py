@@ -2103,6 +2103,9 @@ async def chat_stream(  # noqa: PLR0912
                        if concise_state_strip is not None else {}),
                     "web_search": search_allowed,
                     "web_search_auto": web_search_auto,
+                    **({"web_search_status": "failed" if web_search_failed
+                        else "empty" if not web_results else "ok"}
+                       if search_allowed else {}),
                     # P3-40: the deterministic answer widget(s) for
                     # this turn (calculation only) — present only when
                     # one was computed, so the stored generation and
@@ -2223,6 +2226,15 @@ async def chat_stream(  # noqa: PLR0912
                     yield sse_event(
                         json.dumps({"auto": True, "reason": auto_search_reason}),
                         event="web_search_auto",
+                    )
+                # RN-C: a failed/empty search was only a collapsed
+                # Thinking step, so a Research reply looked web-backed
+                # when it was not (and auto-search still claimed it
+                # searched). Say it plainly on the reply itself.
+                if search_allowed and (web_search_failed or not web_results):
+                    yield sse_event(
+                        json.dumps({"status": "failed" if web_search_failed else "empty"}),
+                        event="web_search_notice",
                     )
                 # P4-B2 (P2-11, D-P4-B2-4): the degradation signal,
                 # emitted early so it survives a later stream failure.
