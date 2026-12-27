@@ -55,6 +55,10 @@ def _clean_memory_kind(value):
     return value
 
 class MemoryIn(BaseModel):
+    # RAH-E: unknown/misspelt keys refuse plainly
+    # instead of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     content: str = Field(min_length=1, max_length=2000)
     kind: Literal["episodic", "semantic", "procedural"] = "semantic"
     _kind_words = field_validator("kind", mode="before")(
@@ -380,12 +384,25 @@ class MemoryImportRow(BaseModel):
     """One row of a memory export, as accepted by POST /memory/import.
 
     Extra export fields (``id``, ``chat_id``, ``access_count``,
-    ``created_at``, ``linked_memory_ids``) are ignored: imports get
-    fresh ids, and a ``chat_id`` / linked id from another installation
-    must never re-link a memory to a chat that is not its own.
+    ``created_at``, ``linked_memory_ids``, ``status``, ``origin``)
+    are named and ignored: imports get fresh ids, land pending
+    with import origin whatever the file claimed, and a
+    ``chat_id`` / linked id from another installation must never
+    re-link a memory to a chat that is not its own. RAH-E: any
+    other key (a misspelt ``kindd`` / ``valid_untill``) refuses
+    the whole file instead of importing with defaults.
     """
 
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid")
+
+    # Export-only fields, accepted and ignored (see docstring).
+    id: object = None
+    chat_id: object = None
+    access_count: object = None
+    created_at: object = None
+    linked_memory_ids: object = None
+    status: object = None
+    origin: object = None
 
     content: str = Field(min_length=1, max_length=2000)
     kind: Literal["episodic", "semantic", "procedural"] = "semantic"
@@ -472,7 +489,20 @@ async def import_memories(payload: list[MemoryImportRow],
             Project.user_id == user.id))).all())
     imported: list[str] = []
     legacy_count = 0
+    # RAH-E: exact duplicate rows in one file piled up as
+    # separate pending memories; import each once, count rest.
+    seen_rows: set = set()
+    skipped_duplicates = 0
     for row in payload:
+        dedup_key = (
+            row.content.strip(), row.kind, row.importance,
+            row.room, row.drawer, row.user_id, row.scope,
+            row.project_id, row.source_quote,
+            row.valid_from, row.valid_until)
+        if dedup_key in seen_rows:
+            skipped_duplicates += 1
+            continue
+        seen_rows.add(dedup_key)
         # Project scope only restores into a project the importer
         # owns; otherwise it honestly lands as personal.
         restore_scope, restore_project = row.scope, row.project_id
@@ -513,6 +543,7 @@ async def import_memories(payload: list[MemoryImportRow],
     await db.commit()
     return {"imported": len(imported), "legacy": legacy_count,
             "owned": len(imported) - legacy_count, "ids": imported,
+            "skipped_duplicates": skipped_duplicates,
             "pending_review": len(imported)}
 
 
@@ -561,6 +592,10 @@ async def claim_memory_endpoint(memory_id: str,
 
 
 class MemoryForgetIn(BaseModel):
+    # RAH-E: unknown/misspelt keys refuse plainly
+    # instead of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     kind: Literal["episodic", "semantic", "procedural"] | None = None
     room: str | None = Field(default=None, max_length=64)
     older_than_days: int | None = Field(default=None, ge=1)
@@ -658,6 +693,10 @@ async def run_consolidation(db: AsyncSession = Depends(get_db), user=Depends(get
 
 
 class MemoryMoveIn(BaseModel):
+    # RAH-E: unknown/misspelt keys refuse plainly
+    # instead of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     room: str = Field(min_length=1, max_length=64)
     drawer: str = Field(min_length=1, max_length=64)
 
@@ -778,6 +817,10 @@ async def get_memory_audit(db: AsyncSession = Depends(get_db),
 
 
 class MemoryCheckIn(BaseModel):
+    # RAH-E: unknown/misspelt keys refuse plainly
+    # instead of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     content: str = Field(min_length=1, max_length=2000)
 
 
@@ -800,6 +843,10 @@ async def check_memory_candidate(payload: MemoryCheckIn,
 
 
 class MemoryReviewIn(BaseModel):
+    # RAH-E: unknown/misspelt keys refuse plainly
+    # instead of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     decision: Literal["approve", "reject"]
 
 
@@ -820,6 +867,10 @@ async def review_memory(memory_id: str, payload: MemoryReviewIn,
 
 
 class MemorySweepIn(BaseModel):
+    # RAH-E: unknown/misspelt keys refuse plainly
+    # instead of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     dry_run: StrictBool = True  # FIX49-B
     limit: int = Field(default=200, ge=1, le=1000)
     scope: Literal["personal", "project"] = "personal"
