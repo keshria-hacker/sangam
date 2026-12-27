@@ -11,6 +11,7 @@ import { apiFetch, apiPost } from '../../shared/http.js';
 import { escapeHtml, setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
+import { wireFormDraft } from '../../shared/inline_editor_back.js';
 
 // FIX7-SCREENS: the local-edit and ref2 panels both ask what this
 // computer can do when Media opens — one shared answer (in-flight
@@ -91,11 +92,11 @@ function renderCreatePanel(bodyEl, panel, goTrack) {
   panel.innerHTML = `
       <section class="sg-panel sg-prompt-panel">
         <div class="sg-panel-head"><h3 class="sg-panel-title">New media job</h3></div>
-        <textarea id="mjText" class="sg-prompt-box" rows="3"
+        <textarea id="mjText" name="text" class="sg-prompt-box" rows="3"
           placeholder="Describe it — a video, an image, music, text to voice, or a recording to write out as text…"
           aria-label="Media job input"></textarea>
         <div class="sg-prompt-row">
-          <select id="mjKind" class="provider-key-input" aria-label="Media job kind">
+          <select id="mjKind" name="kind" class="provider-key-input" aria-label="Media job kind">
             <option value="tts">Text to speech</option>
             <option value="dub">Voice a script</option>
             <option value="transcribe">Transcribe audio</option>
@@ -134,6 +135,13 @@ function renderCreatePanel(bodyEl, panel, goTrack) {
   const syncDraft = () => setWorkspaceDraftStatus(bodyEl, readDraft() !== saved);
   kindInput.addEventListener('change', syncDraft);
   textInput.addEventListener('input', syncDraft);
+  // RAAD: the media-job words (and kind) vanished on reload with
+  // no warning. Keep them on this device, account-scoped like
+  // chat drafts; nothing runs until Create job is pressed again.
+  wireFormDraft(panel, 'media-job', {
+    only: '#mjText, #mjKind',
+    onRestore: () => { syncKindPlaceholder(); syncDraft(); },
+  });
 
   // SG-0010: a media job keeps running server-side after its POST
   // returns 202, so the tab must keep warning about it until the job

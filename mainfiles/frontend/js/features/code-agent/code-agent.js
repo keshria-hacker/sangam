@@ -11,6 +11,7 @@ import { showConfirmDialog } from '../../shared/confirm.js';
 import { appendStep, clearLog } from '../../shared/runlog.js';
 import { createTerminalViewer } from '../../shared/terminal.js';
 import { getModels } from '../../core/state.js';
+import { wireFormDraft } from '../../shared/inline_editor_back.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking clears it.
@@ -51,18 +52,18 @@ async function renderCodeAgentView(bodyEl) {
         <p class="settings-hint">No AI needed. Write a file, save it in your workspace, and run it here. Python (.py) and JavaScript (.js) can run; other files can be edited and saved. Click a file in Workspace below to open it here. Shortcuts: Ctrl+S saves, Ctrl+Enter runs, Tab indents.</p>
         <p class="settings-hint"><strong>Run file is not sandboxed:</strong> the code runs on your computer with your account's permissions and can read and change your files and use the network. Only run code you trust.</p>
         <div class="ca-files-controls">
-          <input type="text" id="caHumanPath" class="provider-key-input" value="hello.py" aria-label="File name" placeholder="hello.py">
+          <input type="text" id="caHumanPath" name="path" class="provider-key-input" value="hello.py" aria-label="File name" placeholder="hello.py">
           <button class="btn-secondary btn-sm" id="caHumanOpen" type="button">Open file</button>
           <button class="btn-secondary btn-sm" id="caHumanSave" type="button">Save file</button>
           <button class="btn-primary btn-sm" id="caHumanRun" type="button"><i class="fa-solid fa-play" aria-hidden="true"></i> Run file</button>
         </div>
-        <textarea id="caHumanCode" rows="10" spellcheck="false" autocapitalize="none" autocorrect="off" aria-label="Your code" placeholder="print('Hello from Sangam')"></textarea>
+        <textarea id="caHumanCode" name="code" rows="10" spellcheck="false" autocapitalize="none" autocorrect="off" aria-label="Your code" placeholder="print('Hello from Sangam')"></textarea>
         <p class="settings-hint" id="caHumanStatus" role="status"></p>
         <pre role="region" class="ca-file-preview hidden" id="caHumanOut" tabindex="0" aria-label="Program output"></pre>
       </section>
       <h3>Or ask the code agent</h3>
       <div class="ca-input-row">
-        <textarea id="caTask" rows="3" placeholder="Describe the coding task, e.g. add input validation and a test" aria-label="Coding task"></textarea>
+        <textarea id="caTask" name="task" rows="3" placeholder="Describe the coding task, e.g. add input validation and a test" aria-label="Coding task"></textarea>
         <div class="ca-controls">
           <label class="ca-iter">Max steps
             <select id="caIters" class="provider-key-input">
@@ -258,6 +259,21 @@ async function renderCodeAgentView(bodyEl) {
   humanCode.addEventListener('input', () => {
     if (caHumanDirty()) humanStatus.textContent = 'Unsaved changes';
   });
+  // RAAD: unsaved code vanished on reload/refresh with no warning
+  // (measured in Chromium: typed file + code, reload, editor back
+  // to empty hello.py). Keep the words on this device, scoped to
+  // the account like chat drafts; a successful save forgets them
+  // (humanSave dispatches reset) because they are in the file.
+  wireFormDraft(bodyEl.querySelector('.ca-human'), 'code-human', {
+    only: '#caHumanPath, #caHumanCode',
+    max: 200000,
+    onRestore: () => {
+      if (caHumanDirty()) {
+        humanStatus.textContent = 'Unsaved changes — your words '
+          + 'were kept on this device from before.';
+      }
+    },
+  });
   humanCode.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
       e.preventDefault();
@@ -344,6 +360,11 @@ async function renderCodeAgentView(bodyEl) {
     });
     caHumanSaved = sentContent;
     caHumanOpened = { path: savePath, sha256: data.sha256 || null };
+    if (humanCode.value === sentContent
+        && humanPath.value.trim() === savePath) {
+      bodyEl.querySelector('.ca-human')
+        ?.dispatchEvent(new Event('reset'));
+    }
     humanStatus.textContent = `Saved ${data.path} (${data.lines} lines).`;
     return data;
   };
@@ -524,9 +545,16 @@ async function renderCodeAgentView(bodyEl) {
   const selectedGates = () => [...bodyEl.querySelectorAll('#caGates [data-gate-stage]:checked')]
     .map((box) => box.dataset.gateStage);
   const syncGates = () => gatesEl.classList.toggle('hidden', !lifecycleEl.checked || (modeEl.value || 'build') !== 'build');
+  // RAAD: the coding-task words also died on reload. Only the task
+  // box persists — permission mode, run mode and approval gates in
+  // the same panel always start at their safe defaults.
+  wireFormDraft(bodyEl.querySelector('.ca-input-row'), 'code-task', {
+    only: '#caTask',
+  });
   if (pendingCodeTask) {
     taskEl.value = pendingCodeTask;
     pendingCodeTask = null;
+    taskEl.dispatchEvent(new Event('input', { bubbles: true }));
   }
   const signature = () => JSON.stringify([taskEl.value.trim(), iterationsEl.value, tddEl.checked, modeEl.value, ponytailEl.value, lifecycleEl.checked, selectedGates()]);
   let completedSignature = null;

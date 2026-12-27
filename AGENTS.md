@@ -138,7 +138,7 @@ instruction; earlier push/delivery orders have expired.
 
    Test the built/frozen app first-open and main journeys
    before any ZIP or ready claim. First-load budget
-   455,000 B gz (453,179 B gz after RZ-D
+   455,000 B gz (453,278 B gz after RAA-D
    lane 2026-12-27, 1,821 B headroom; never
    raise it to pass).
 5. Update CURRENT_STATE / NEXT_AGENT / this file / CHANGELOG
