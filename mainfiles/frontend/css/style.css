@@ -3193,7 +3193,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .auth-lang-list{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:var(--z-menu);max-height:min(280px,42dvh);overflow-y:auto;margin:0;padding:var(--space-2);list-style:none;background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--radius-md);box-shadow:var(--shadow-3)}
 .auth-lang-list.opens-up{top:auto;bottom:calc(100% + 6px)}
 .auth-lang-list[hidden]{display:none}
-.auth-lang-option{display:flex;align-items:center;min-height:40px;padding:var(--space-3) var(--space-5);border-radius:var(--radius-sm);color:var(--text-primary);font-size:var(--text-body);cursor:pointer}
+.auth-lang-option{display:flex;align-items:center;min-height:44px;padding:var(--space-3) var(--space-5);border-radius:var(--radius-sm);color:var(--text-primary);font-size:var(--text-body);cursor:pointer}
 .auth-lang-option:hover{background:var(--bg-hover)}
 .auth-lang-option:focus{background:var(--bg-hover);outline:2px solid var(--focus-ring);outline-offset:-2px}
 .auth-lang-option[aria-selected="true"]{background:var(--bg-active);font-weight:650}

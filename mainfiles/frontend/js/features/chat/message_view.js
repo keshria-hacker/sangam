@@ -1,13 +1,8 @@
-/*
-message_view.js — message DOM construction for the chat feature.
-
-Pure rendering: builds assistant/user message nodes and the in-stream
-status widgets (thinking phase, reasoning, tool calls, citations,
-artifacts). No streaming or event logic lives here — that is chat.js.
-*/
+/* Message DOM rendering only; streaming/logic lives in chat.js. */
 import { copyTextToClipboard, escapeHtml, formatTime, syncScrollFade, webLink } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
-import { apiDelete, apiFetch, apiPatch, apiPost, getApiBaseUrl, plainApiMessage } from '../../shared/http.js';
+import { ApiError, apiDelete, apiFetch, apiPatch, apiPost, getApiBaseUrl, plainApiMessage } from '../../shared/http.js';
+import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
 import { addResponseOutline, finalizeMarkdownRender, linkWarnings, renderMarkdown } from '../../shared/markdown.js';
 import { ARTIFACT_FRAME_CSP, artifactGuardScript, validArtifactId, validArtifactRevisionId } from '../../shared/artifact_ids.js';
 import { PROVIDER_COLORS } from '../../shared/constants.js';
@@ -30,6 +25,9 @@ document.addEventListener('error', (event) => {
   }
 }, true);
 
+// RR-E: only ApiError words (already plain) reach the person; a raw
+// TypeError gets the plain fallback instead.
+const plainMsg = (e, f = 'Try again in a moment.') => (e instanceof ApiError ? e.message : f);
 const pendingChatActions = new WeakMap();
 const renderedCharts = new WeakMap();
 const validId = (id) => typeof id === 'string' && /^[a-f0-9]{12}$/.test(id);
@@ -104,7 +102,7 @@ function addCodeDocumentActions(response, chatId, messageId) {
         const opened = openArtifactPreferred(artifactId);
         if (opened && !opened.beside) document.getElementById(`tab-${opened.tabId}`)?.focus();
       } catch (error) {
-        status.textContent = `Could not ${artifactId ? 'open' : 'save'} code. ${error?.message || String(error)}`;
+        status.textContent = `Could not ${artifactId ? 'open' : 'save'} code. ${plainMsg(error)}`;
       } finally {
         button.disabled = false;
         finish?.();
@@ -260,7 +258,7 @@ function wireArtifactActions(element, artifact, { source, chart }) {
         ? 'Opened in the side panel — keep chatting beside it.'
         : 'Opened in a tab.';
     } catch (error) {
-      status.textContent = `Could not open beside chat. ${error?.message || String(error)}`;
+      status.textContent = `Could not open beside chat. ${plainMsg(error)}`;
     } finally {
       beside.disabled = false;
     }
@@ -291,7 +289,7 @@ function wireArtifactActions(element, artifact, { source, chart }) {
       status.textContent = 'Saved to Artifacts.';
       refresh();
     } catch (error) {
-      status.textContent = `Could not ${opening ? 'open' : 'save'} ${type}. ${error?.message || String(error)}`;
+      status.textContent = `Could not ${opening ? 'open' : 'save'} ${type}. ${plainMsg(error)}`;
     } finally {
       button.disabled = false;
       finish?.();
@@ -967,7 +965,7 @@ function renderToolResultCard(toolEl, toolCall) {
       } catch (error) {
         undoBtn.disabled = false;
         showToast({ type: 'error', title: 'Could not undo',
-                    message: error?.message || String(error) });
+                    message: plainMsg(error) });
       }
     });
     cardEl.appendChild(undoBtn);
@@ -990,7 +988,7 @@ function renderToolResultCard(toolEl, toolCall) {
       } catch (error) {
         undoBtn.disabled = false;
         showToast({ type: 'error', title: 'Could not undo',
-                    message: error?.message || String(error) });
+                    message: plainMsg(error) });
       }
     });
     cardEl.appendChild(undoBtn);
@@ -1150,7 +1148,7 @@ export function showToolCallInNode(node, toolCall, source = null) {
         showToolCallInNode(node, toolCall, source);
         showToast({ type: 'success', title: 'Tool call retried' });
       } catch (error) {
-        showToast({ type: 'error', title: 'Could not retry the tool call', message: error?.message || String(error) });
+        showToast({ type: 'error', title: 'Could not retry the tool call', message: plainMsg(error) });
       } finally {
         retryBtn.disabled = false;
         finish();
@@ -1250,7 +1248,7 @@ async function openCitationPassage(citation, trigger) {
     mark.scrollIntoView({ block: 'center' });
   } catch (error) {
     if (dialog.open) {
-      status.textContent = `Could not open the passage. ${error?.message || error}`;
+      status.textContent = `Could not open the passage. ${plainMsg(error)}`;
     }
   }
 }
@@ -1737,7 +1735,7 @@ export function wireChatAttachments(node, message, chatId) {
           document.getElementById(`tab-${id}`)?.focus();
         }
       } catch (error) {
-        showToast({ type: 'error', title: 'Could not open attachment', message: error?.message || String(error) });
+        showToast({ type: 'error', title: 'Could not open attachment', message: plainMsg(error) });
       }
     });
     return button;
@@ -1797,7 +1795,7 @@ function wireBranchButton(node, message, branchMessage) {
         button.focus({ preventScroll: true });
       }
     } catch (error) {
-      showToast({ type: 'error', title: 'Could not branch conversation', message: error?.message || String(error) });
+      showToast({ type: 'error', title: 'Could not branch conversation', message: plainMsg(error) });
       if (button.isConnected) button.focus({ preventScroll: true });
     } finally {
       button.disabled = false;
@@ -1972,6 +1970,7 @@ function wireMessageActions(node) {
   if (!menu.id) menu.id = `msg-more-menu-${++messageMenuNumber}`;
   trigger.setAttribute('aria-controls', menu.id);
   const syncMenuFade = () => syncScrollFade(menu);
+  const closeForBack = () => dismiss(); // RR-E: Back = Escape here
   menu.addEventListener('scroll', syncMenuFade, { passive: true });
   const setOpen = (open) => {
     if (open) closeOtherMessageMenus(node);
@@ -2002,11 +2001,11 @@ function wireMessageActions(node) {
       syncMenuFade();
     }
     trigger.setAttribute('aria-expanded', String(open));
-    if (open) openMessageMenu = { node, menu, trigger, close: () => setOpen(false) };
-    else if (openMessageMenu?.node === node) openMessageMenu = null;
+    if (open) { openMessageMenu = { node, menu, trigger, close: () => setOpen(false) }; pushOverlayHistory(closeForBack); }
+    else { popOverlayHistory(closeForBack); if (openMessageMenu?.node === node) openMessageMenu = null; }
   };
   const dismiss = () => {
-    const restoreFocus = menu.contains(document.activeElement);
+    const restoreFocus = menu.contains(document.activeElement) && trigger.isConnected;
     setOpen(false);
     if (restoreFocus) trigger.focus();
   };
@@ -2190,7 +2189,7 @@ function buildMessageNode(msg, {
         await apiPost('/prompts', { title, body: text, category: 'general' });
         showToast({ type: 'success', title: 'Saved to Prompt library' });
       } catch (error) {
-        showToast({ type: 'error', title: 'Could not save prompt', message: error?.message || String(error) });
+        showToast({ type: 'error', title: 'Could not save prompt', message: plainMsg(error) });
       } finally { btn.disabled = false; }
     });
     const labels = labelMarkup(msg.labels);
@@ -2296,7 +2295,7 @@ function buildMessageNode(msg, {
           try {
             saved = await editMessage(msg, text);
           } catch (error) {
-            showToast({ type: 'error', title: 'Could not edit prompt', message: error?.message || String(error) });
+            showToast({ type: 'error', title: 'Could not edit prompt', message: plainMsg(error) });
           } finally {
             for (const control of controls) control.disabled = false;
             syncSave();
@@ -2703,7 +2702,7 @@ function buildMessageNode(msg, {
       showToast({ type: 'success', title: 'Answer saved', message: 'Saved as a file — find it in Create → Documents.' });
     } catch (err) {
       saveBtn.disabled = false;
-      showToast({ type: 'error', title: 'Save failed', message: err?.message || String(err) });
+      showToast({ type: 'error', title: 'Save failed', message: plainMsg(err) });
     } finally {
       finish();
     }
@@ -2744,7 +2743,7 @@ function buildMessageNode(msg, {
       showToast({ type: 'success', title: data.deduplicated ? 'Already created' : 'Workflow created', message: `"${name}" is ready in Work → Workflows.` });
       if (node.getClientRects().length && getActiveTabId() === initiatingTab) showToolSection('work', 'workflows');
     } catch (err) {
-      showToast({ type: 'error', title: 'Workflow failed', message: err?.message || String(err) });
+      showToast({ type: 'error', title: 'Workflow failed', message: plainMsg(err) });
     } finally {
       wfBtn.disabled = false;
       finish?.();
@@ -2841,7 +2840,7 @@ function buildMessageNode(msg, {
         + (data.structure?.length ? `<p>Structural patterns:</p><ul>${fmt(data.structure)}</ul>` : '')
         + `<p>Full ranked findings with fixes: use Check in Settings → Quality, or POST /quality/check. This panel never rewrites your message.</p></div>`;
     } catch (err) {
-      panel.innerHTML = `<p>Quality check failed: ${escapeHtml(err?.message || String(err))}</p>`;
+      panel.innerHTML = `<p>Quality check failed. ${escapeHtml(plainMsg(err))}</p>`;
     } finally {
       qualityBusy = false;
       checkBtn.disabled = false;
@@ -2886,7 +2885,7 @@ function buildMessageNode(msg, {
         }).catch(() => showToast({ type: 'error', title: 'Rewrite could not be copied' }));
       });
     } catch (err) {
-      panel.innerHTML = `<p>Rewrite failed: ${escapeHtml(err?.message || String(err))}</p>`;
+      panel.innerHTML = `<p>Rewrite failed. ${escapeHtml(plainMsg(err, 'Your text is unchanged. Try again in a moment.'))}</p>`;
     } finally {
       qualityBusy = false;
       rewriteBtn.disabled = false;

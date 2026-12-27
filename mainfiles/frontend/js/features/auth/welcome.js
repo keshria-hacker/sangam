@@ -288,7 +288,9 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
       li.setAttribute('aria-selected', String(li.dataset.langCode === picked));
     }
   };
+  const closeLangForBack = () => closeLangList(true);
   const closeLangList = (focusBtn = false) => {
+    popOverlayHistory(closeLangForBack);
     langList.hidden = true;
     langBtn.setAttribute('aria-expanded', 'false');
     if (focusBtn) langBtn.focus();
@@ -298,6 +300,7 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
     const below = window.innerHeight - rect.bottom;
     langList.classList.toggle('opens-up', below < 240 && rect.top > below);
     langList.hidden = false;
+    pushOverlayHistory(closeLangForBack); // RR-E: Back closes list only
     langBtn.setAttribute('aria-expanded', 'true');
     const current = langOptions.find(
       (li) => li.getAttribute('aria-selected') === 'true') || langOptions[0];

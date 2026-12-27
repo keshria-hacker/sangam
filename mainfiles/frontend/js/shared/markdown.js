@@ -1,11 +1,8 @@
-/**
- * Markdown rendering with syntax highlighting.
- * Uses marked.js 15+ and highlight.js from CDN with DOMPurify sanitization.
- * Supports streaming incremental rendering and final enhanced render pass.
- */
+/* Markdown + highlighting (marked, highlight.js, DOMPurify); streaming-safe. */
 
 import { copyTextToClipboard, escapeHtml, syncScrollFade } from './utils.js';
 import { showToast } from './toast.js';
+import { popOverlayHistory, pushOverlayHistory } from './focus_trap.js';
 // FIX11-PERF: download helpers load on the Download click, not
 // on first load (they were eager through this module).
 
@@ -1095,8 +1092,11 @@ export function enhanceCodeBlocks(container) {
           setMoreOpen(false);
         }
       };
+      const closeMoreForBack = () => { setMoreOpen(false); moreBtn.focus(); };
       const setMoreOpen = (open) => {
         moreMenu.hidden = !open;
+        if (open) pushOverlayHistory(closeMoreForBack); // RR-E: Back = Escape
+        else popOverlayHistory(closeMoreForBack);
         if (open) { // FIX44-A: flip above composer
           const bound = moreWrap.closest('.chat-view')
             ?.querySelector('.composer')?.getBoundingClientRect().top

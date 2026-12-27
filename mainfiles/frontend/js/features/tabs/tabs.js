@@ -17,15 +17,10 @@ import { getMode, getPinnedSampling, isChatPreset, validatedTuneValues } from '.
 import {
   discardWorkspaceChatDrafts, readWorkspaceDrafts,
 } from '../chat/draft_recovery.js';
-// RK-E speed: create/document_drafts.js lazy-loads in closeTabs
-// (its only use here) instead of riding first load; if it was never
-// loaded, no document drafts exist yet, so the checks are no-ops.
+// RK-E: document_drafts.js lazy-loads in closeTabs (only use here).
 import { resolveFeature, getFeatureRenderer, featuresByGroup, GROUP_LABELS, prefetchFeature, loadFeatureDescriptions } from './features.js';
-// FIX10-PERF: shared/surface.js (7.7 KB gz) is only needed when a
-// non-chat tab first mounts, so it is dynamic-imported in mountTab
-// (in parallel with the tab's own renderer) instead of riding the
-// first load. mountTab awaits it before rendering, so the surface
-// observer is still installed before the first mutation paints.
+// FIX10-PERF: shared/surface.js dynamic-imports in mountTab (awaited
+// before render, so its observer precedes first paint).
 import { t as tr } from '../../shared/i18n.js';
 import { escapeHtml } from '../../shared/utils.js';
 import {
@@ -1434,12 +1429,12 @@ async function mountTab(tab) {
         else dispose();
       }
       rememberSelectedArtifact();
-    } catch (err) {
+    } catch {
       if (!container.isConnected) return;
       const error = document.createElement('p');
       error.className = 'team-error';
       error.setAttribute('role', 'alert');
-      error.textContent = `Could not load: ${err?.message || String(err)}`;
+      error.textContent = `Could not load ${tab.title}. Check Sangam is still running, then try again.`;
       const retry = document.createElement('button');
       retry.type = 'button';
       retry.className = 'btn-secondary btn-sm';

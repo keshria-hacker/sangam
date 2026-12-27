@@ -136,6 +136,26 @@
   Sharing & distribution section loads slowly cold (~8 s desktop
   in probe) so its landing focus arrives late; Windows/phone/
   owner retest owed, gate not passed, not perfect.
+- Round R lane E phone Back menus + plain errors (2026-12-27, local
+  lane branch `roundr-e` only; no merge/push/ZIP/file): real Chromium
+  desktop 1280 + phone 390/320 (coarse touch, isolated backend, mock
+  provider). Fixed: (1) per-message More menu, code-block More menu
+  and welcome language list were never Back-registered — phone Back
+  left Sangam entirely (about:blank) and the typed draft was lost;
+  now Back closes only the top menu, focus returns to its button,
+  draft kept, outside-tap close leaves no dead Back entry;
+  (2) welcome language options were 40px, now 44px;
+  (3) message-view/tab-load failures showed raw error text — only
+  already-plain ApiError words show, else a plain fallback with a
+  next step. Sweep clean: no overflow/unnamed/sub-44px visible
+  controls on welcome/chat/message-menu at 390/320, reduced-motion
+  zeroes transitions. Speed (shared-CPU VM): cold backend to first
+  status about 6s, warm APIs 11-14ms, mock reply 0.5-0.6s.
+  Proof: tests/test_roundr_e_phone_back_menus.py + Round P E/Q A/
+  M E/O E 23 passed isolated, ruff clean, frontend 199 modules
+  parse+link. First-load 453,624/455,000 B gz (comment trims
+  offset; budget unchanged). Windows/phone/owner retest still
+  owed; not perfect, gate not passed.
 
 - Round Q merge seam (2026-12-27, local only; no file/push/merge):
   lanes A-E merged serially `--no-ff` into `development-one`
