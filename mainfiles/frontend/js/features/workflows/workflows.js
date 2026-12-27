@@ -971,7 +971,13 @@ function syncRunControls(state) {
     if (bulk) bulk.disabled = pending || row.dataset.enabled !== '1';
     row.querySelector('.wf-del-btn').disabled = pending;
     const status = row.querySelector('[data-wf-row-status]');
-    const message = state.status.get(id) || '';
+    // RP-C: the off reason lived only in Run's hover title —
+    // invisible on a phone. Say it on the row until a run
+    // message replaces it.
+    const message = state.status.get(id)
+      || (row.dataset.enabled === '1' ? ''
+        : 'Switched off — switch it on first, then Run works. '
+          + 'You will be shown any send steps to confirm.');
     if (status.textContent !== message) status.textContent = message;
   }
   const id = state.selection?.id;

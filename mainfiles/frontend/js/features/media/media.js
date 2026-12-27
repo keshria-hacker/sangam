@@ -377,7 +377,7 @@ function renderTrackPanel(bodyEl, panel, goCreate) {
           ? `<p class="settings-hint">${data.count > items.length
               ? `Showing ${items.length} of ${plural(data.count, 'matching item')}:`
               : `${plural(data.count, 'matching item')}:`}</p>`
-            + items.map((i) => `<p class="settings-hint">${escapeHtml(kindLabel(i.kind))} · ${escapeHtml(i.status)} · ${escapeHtml(i.title)}</p>`).join('')
+            + items.map((i) => `<p class="settings-hint">${escapeHtml(kindLabel(i.kind))} · ${escapeHtml(statusLabel(i.status))} · ${escapeHtml(i.title)}</p>`).join('')
           : '<p class="settings-hint">No history matches that search.</p>';
       } catch {
         if (panel.isConnected && seq === historySeq) box.innerHTML = '<p class="settings-hint">Could not search history.</p>';
@@ -405,7 +405,7 @@ function announceJobOutcome(statusEl, jobId, kind, jobStatus, error) {
   let type;
   let title;
   if (jobStatus === 'succeeded') {
-    text = `${label} succeeded.`;
+    text = `${label} finished.`;
     type = 'success';
     title = 'Media job finished';
   } else if (jobStatus === 'failed') {
@@ -417,9 +417,9 @@ function announceJobOutcome(statusEl, jobId, kind, jobStatus, error) {
     type = 'info';
     title = 'Media job cancelled';
   } else if (jobStatus === 'awaiting_approval') {
-    text = `${label} is awaiting approval.`;
+    text = `${label} is waiting for your approval.`;
     type = 'info';
-    title = 'Media job awaiting approval';
+    title = 'Media job waiting for your approval';
   } else {
     return;
   }

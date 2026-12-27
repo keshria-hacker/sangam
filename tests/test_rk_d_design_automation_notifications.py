@@ -118,10 +118,15 @@ def test_email_send_still_refused_without_the_tick():
 
 
 def test_notifications_can_open_their_workflow_or_automation():
-    assert "{ workflow: 'workflows', automation: 'automations' }" \
+    # RP-C widened Open to every recorded kind (chat, calendar,
+    # backup, agent run too); workflow/automation still land in
+    # Work on their own sections.
+    assert "workflow: ['work', 'workflows', 'Open workflow']" \
         in NOTIFICATIONS_JS
-    assert "showToolSection('work', openSection)" in NOTIFICATIONS_JS
-    assert "'Open workflow' : 'Open automation'" in NOTIFICATIONS_JS
+    assert "automation: ['work', 'automations', 'Open automation']" \
+        in NOTIFICATIONS_JS
+    assert "showToolSection(openTarget[0], openTarget[1])" \
+        in NOTIFICATIONS_JS
 
 
 def test_recent_runs_plain_words_and_openable():
