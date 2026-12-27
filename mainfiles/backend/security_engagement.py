@@ -87,20 +87,27 @@ def validate_plan(payload: dict | None) -> dict:
         raise ValueError("Choose at least one check for the plan.")
     normalised: list[str] = []
     for check in checks:
-        if check not in ALLOWED_CHECKS:
+        if not isinstance(check, str) or check not in ALLOWED_CHECKS:
             raise ValueError(
                 "That check is not one Sangam can run. Sangam only "
                 "checks your own code for problems to fix.")
         if check not in normalised:
             normalised.append(check)
-    stop = str(payload.get("stop_conditions") or "").strip()
+    if not isinstance(payload.get("stop_conditions"), str):
+        raise ValueError(  # noqa: TRY004 — route maps ValueError to plain 422
+            "Say when Sangam must stop — for example: stop at the "
+            "first confirmed problem and report it.")
+    stop = payload["stop_conditions"].strip()
     if not stop:
         raise ValueError(
             "Say when Sangam must stop — for example: stop at the "
             "first confirmed problem and report it.")
     if len(stop) > MAX_STOP_CONDITIONS_CHARS:
         raise ValueError("Keep the stop rule short and plain.")
-    notes = str(payload.get("notes") or "").strip()
+    if payload.get("notes") is not None and \
+            not isinstance(payload.get("notes"), str):
+        raise ValueError("Keep the plan notes short.")
+    notes = (payload.get("notes") or "").strip()
     if len(notes) > MAX_NOTES_CHARS:
         raise ValueError("Keep the plan notes short.")
     return {
@@ -111,42 +118,105 @@ def validate_plan(payload: dict | None) -> dict:
     }
 
 
+def _str_list(value: object) -> list[str]:
+    """Only a real list of strings counts; anything else is empty
+    (fail closed — a checks string must never substring-match)."""
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, str)]
+
+
 def plan_hash(scope: dict, plan: dict) -> str:
     """Bind approval to the exact scope + plan the owner saw."""
+    if not isinstance(scope, dict):
+        scope = {}
+    if not isinstance(plan, dict):
+        plan = {}
+    confirmations = plan.get("confirmations")
     canonical = {
-        "kind": scope.get("kind", ""),
-        "target": scope.get("target", ""),
-        "allowlist": sorted(scope.get("allowlist") or []),
-        "checks": sorted(plan.get("checks") or []),
-        "stop_conditions": plan.get("stop_conditions", ""),
-        "notes": plan.get("notes", ""),
-        "confirmations": plan.get("confirmations") or {},
+        "kind": scope.get("kind") if isinstance(
+            scope.get("kind"), str) else "",
+        "target": scope.get("target") if isinstance(
+            scope.get("target"), str) else "",
+        "allowlist": sorted(_str_list(scope.get("allowlist"))),
+        "checks": sorted(_str_list(plan.get("checks"))),
+        "stop_conditions": plan.get("stop_conditions") if isinstance(
+            plan.get("stop_conditions"), str) else "",
+        "notes": plan.get("notes") if isinstance(
+            plan.get("notes"), str) else "",
+        "confirmations": confirmations if isinstance(
+            confirmations, dict) else {},
     }
     blob = json.dumps(canonical, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
-def new_engagement(scope: dict, payload: dict | None) -> dict:
+def stored_plan_refusal(engagement: object) -> str | None:
+    """Plain refusal if a stored plan record is not exactly the
+    shape validate_plan produces. RAB-C judge: a crafted or
+    restored record with confirmations dropped, checks spelled
+    as one string, or a non-allowlisted check added — hash
+    recomputed to match — still ran probes, because only the
+    hash and status were judged. Shape is judged first now."""
+    if not isinstance(engagement, dict) or not engagement:
+        return ("There is no plan to approve yet — show the plan "
+                "first.")
+    confirmations = engagement.get("confirmations")
+    if not isinstance(confirmations, dict) or any(
+            confirmations.get(key) is not True
+            for key, _ in ROE_CONFIRMATIONS):
+        return ("The rules were not all confirmed for this plan. "
+                "Show the plan again and confirm every rule.")
+    checks = engagement.get("checks")
+    if not isinstance(checks, list) or not checks or any(
+            not isinstance(check, str)
+            or check not in ALLOWED_CHECKS for check in checks):
+        return ("That plan names a check Sangam cannot run. Show "
+                "a new plan with only Sangam's own checks.")
+    stop = engagement.get("stop_conditions")
+    if not isinstance(stop, str) or not stop.strip() or \
+            len(stop) > MAX_STOP_CONDITIONS_CHARS:
+        return ("That plan has no clear stop rule. Show the plan "
+                "again and say when Sangam must stop.")
+    notes = engagement.get("notes", "")
+    if not isinstance(notes, str) or len(notes) > MAX_NOTES_CHARS:
+        return "That plan is not readable. Show the plan again."
+    return None
+
+
+def new_engagement(scope: dict, payload: dict | None,
+                   previous: object = None) -> dict:
     """A fresh plan record, born unapproved (off). Creating or
-    replacing a plan never carries an old approval over."""
+    replacing a plan never carries an old approval over — but
+    the audit history and fix-verify records do carry over, so
+    showing a new plan cannot erase the blue-team record."""
     plan = validate_plan(payload)
+    history: list[dict] = []
+    fix_verifications: list[dict] = []
+    if isinstance(previous, dict):
+        history = [h for h in (previous.get("history") or [])
+                   if isinstance(h, dict)]
+        fix_verifications = [
+            r for r in (previous.get("fix_verifications") or [])
+            if isinstance(r, dict)]
+    history.append({"event": "plan-shown", "at": _now_iso()})
     return {
         **plan,
         "status": "planned",
         "plan_hash": plan_hash(scope, plan),
         "created_at": _now_iso(),
         "approved_at": "",
-        "history": [{"event": "plan-shown", "at": _now_iso()}],
-        "fix_verifications": [],
+        "history": history[-MAX_HISTORY:],
+        "fix_verifications": fix_verifications[-MAX_FIX_VERIFICATIONS:],
     }
 
 
 def approve_engagement(scope: dict, engagement: dict | None,
                        confirm: object, supplied_hash: object) -> dict:
     """Approve the exact shown plan. Raises ValueError plainly."""
-    if not isinstance(engagement, dict) or not engagement:
-        raise ValueError(
-            "There is no plan to approve yet — show the plan first.")
+    shape_refusal = stored_plan_refusal(engagement)
+    if shape_refusal:
+        raise ValueError(shape_refusal)
     if confirm is not True:
         raise ValueError(
             "Tick confirm to approve this exact plan. Nothing runs "
@@ -176,7 +246,7 @@ def _append_history(engagement: dict, event: str,
     return history[-MAX_HISTORY:]
 
 
-def probe_refusal(scope: dict, stage: str) -> str | None:
+def probe_refusal(scope: dict, stage: str) -> str | None:  # noqa: PLR0911 — one refusal per fail-closed shape
     """Plain refusal if a probe stage may not run, else None.
 
     Fail closed: no plan, unapproved plan, a plan whose hash no
@@ -185,12 +255,17 @@ def probe_refusal(scope: dict, stage: str) -> str | None:
     check = PROBE_STAGE_CHECKS.get(stage)
     if check is None:
         return None
+    if not isinstance(scope, dict):
+        scope = {}
     engagement = scope.get("engagement")
     if not isinstance(engagement, dict) or not engagement:
         return ("Before Sangam checks code, show the plan and "
                 "confirm the rules: your own code or system only, "
                 "nobody else's, and only to fix problems. Then "
                 "approve the plan.")
+    shape_refusal = stored_plan_refusal(engagement)
+    if shape_refusal:
+        return shape_refusal
     if engagement.get("status") != "approved":
         return ("The plan is shown but not approved yet. Approve "
                 "the exact plan first — nothing runs before that.")
@@ -210,6 +285,9 @@ def fix_verification_record(*, before_validated: int,
                             note: str = "") -> dict:
     """Blue-team fix-verify verdict from counts only. The pasted
     code itself is never stored."""
+    before_validated = max(0, int(before_validated))
+    after_validated = max(0, int(after_validated))
+    after_unvalidated = max(0, int(after_unvalidated))
     if before_validated <= 0:
         verdict = "no-baseline"
         summary = ("No confirmed problem was on record before, so "

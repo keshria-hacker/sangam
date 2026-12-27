@@ -744,6 +744,14 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # converge since P51B17-E, the verdict was not.
     # Bug/idea records, idea advance and reads unchanged.
     re.compile(r"^/engineering/[^/]+/chain/bugs/[^/]+/verify$"),
+    # RAB-C: the security self-test is owner-session authority
+    # whole, not only its approve/execute doors. An admin-lite
+    # PAT could create campaigns, plant "validated" findings
+    # (the fix-verify baseline), advance/submit/learn stages
+    # and show engagement plans — attestation and destructive
+    # authority under ordinary-write spelling. Hunt reads and
+    # ordinary admin-lite writes unchanged; routes re-check.
+    re.compile(r"^/hunt-campaigns(/|$)"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

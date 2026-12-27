@@ -1,5 +1,36 @@
 # Sangam changelog
 
+- Round AB lane C defensive self-test (2026-12-27, local
+  `rab/c-defensive` off `994cd67e4`; no file/push/merge;
+  given #124 engagement RoE/plan/fix-verify, defensive only,
+  no offensive tooling): judge attempts reproduced first —
+  a crafted engagement record (confirmations dropped, checks
+  as one string, non-allowlisted check added, hash recomputed)
+  still passed the probe gate; a paired phone could create
+  campaigns, plant "validated" findings, advance/submit/learn
+  and execute a dry-run plan (delete_campaign) with a
+  self-supplied confirm; an admin-lite PAT could mutate the
+  same surfaces; red-team run + routing benchmark were
+  paired-reachable; paired path refusals could be spelled
+  around with dot segments. Fixes: stored-plan shape judged
+  before hash/status (confirmations exactly True, allowlisted
+  checks list, stop rule), plan born unapproved with audit
+  history/fix-verify records preserved across plan replacement,
+  fix-verify baseline excludes duplicates, whole hunt
+  self-test owner-session only (paired + PAT floors and route
+  locks; reads ordinary), red-team/benchmark owner-session,
+  paired refusals decide on the canonical path, restore
+  quarantine drops every non-"planned" engagement status and
+  removes malformed records. Evidence: new
+  `tests/test_rab_c_defensive.py` (8) inside isolated runs —
+  40 passed with red-team + F+G judge-fix, 83 passed hunt +
+  security-scan, 26 passed docs-drift + account-security,
+  19 passed engagement (one combined hunt/scan/red-team run
+  hit the 540s runner cap under parallel load with no
+  failures shown; rerun split green above). Windows/live
+  legs unproven,
+  gate not passed, not perfect.
+
 - Round AA F+G judge REJECT fix lane (2026-12-27, local
   `development-one` only; no file/push/merge): F1 automation
   (incl. run-now/night/trigger), delegated, durable and
