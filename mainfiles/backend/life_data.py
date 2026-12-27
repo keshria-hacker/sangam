@@ -87,6 +87,23 @@ def validate_entry(kind: object, title: object, amount: object,
         raise ValueError(
             "That currency name is too long — use a short code "
             "like INR, so nothing was saved.")
+    # RAG-E: a junk currency ("RUPEES!!") was stored as-is and
+    # split the money summary into a bucket nobody chose; a
+    # currency on a reminder was kept beside the refused
+    # amount. A short code (INR) or one money symbol only,
+    # and only on money entries.
+    if currency_s and not (
+            len(currency_s) == 3 and currency_s.isalpha()
+            and currency_s.isascii()
+            or currency_s in ("₹", "$", "€", "£", "¥")):
+        raise ValueError(
+            "Write the currency as a short code like INR, so "
+            "nothing was saved.")
+    if kind_s not in MONEY_KINDS and currency_s:
+        raise ValueError(
+            "A currency is only for money spent or received. "
+            "Remove the currency, or choose a money kind — "
+            "nothing was saved.")
     if kind_s not in MONEY_KINDS and amount is not None \
             and amount != "":
         # RAD-E: an amount typed on a reminder/shopping entry

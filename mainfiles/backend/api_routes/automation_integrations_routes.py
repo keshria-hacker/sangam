@@ -16,7 +16,7 @@ import uuid
 from datetime import datetime, UTC
 
 from fastapi import Depends, HTTPException
-from pydantic import StrictBool
+from pydantic import ConfigDict, StrictBool
 from sqlalchemy import desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,6 +35,9 @@ from .common import router
 
 
 class IntegrationIn(KeyedIn):
+    # RAG-E: unknown details were silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     type: str  # slack | github | webhook_out
     name: str = ""
     target: str = ""

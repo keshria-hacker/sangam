@@ -255,6 +255,13 @@ async def add_event_exception(event_id: str, request: Request,
     """Skip one occurrence of a recurring event (adds an exdate)."""
     ev = await _own_event(db, user, event_id)
     payload = await json_body(request)
+    # RAG-E: unknown details were silently dropped.
+    if set(payload) - {"occurrence_start"}:
+        raise HTTPException(
+            status_code=422,
+            detail="That detail was not understood — pick the "
+                   "date to skip and try again, so nothing "
+                   "was skipped.")
     if not ev.recurrence_json:
         raise HTTPException(status_code=422,
                             detail="Only a repeating event can skip one date.")
@@ -459,6 +466,13 @@ async def create_subscription(request: Request,
                               db: AsyncSession = Depends(get_db),
                               user=Depends(get_current_user)):
     payload = await json_body(request)
+    # RAG-E: unknown details were silently dropped.
+    if set(payload) - {"url", "name", "enabled"}:
+        raise HTTPException(
+            status_code=422,
+            detail="That calendar-link detail was not "
+                   "understood — check it and save again, so "
+                   "nothing was saved.")
     # RAC-E: name/url were stringified or silently cut to 120.
     url_raw, name_raw = payload.get("url"), payload.get("name")
     if url_raw is not None and not isinstance(url_raw, str):

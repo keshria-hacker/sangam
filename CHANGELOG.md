@@ -83,6 +83,30 @@
   No layout/CSS change; desktop + 390px visual re-verify
   owed at seam. Gate not passed, not perfect.
 
+- Round AG lane E (2026-12-28, local `rag/e` only; no
+  file/push/merge): life/email/calendar/automations IST,
+  no silent drop, born off, never auto-send, plain
+  refusals, undo quarantine. Reproduced first, then
+  fixed — a misspelt top-level/config key was silently
+  dropped everywhere the repeat/check keys already
+  refuse: calendar `timezome` saved 9am India as 9am UTC,
+  automation/trigger config `timezome` fired 9am UTC,
+  email draft `bcc` vanished (blind copy never sent, no
+  word; now plainly refused as unsupported) and `subjct`
+  saved an empty subject, life `status` saved not-done
+  and a patch `kind` change was ignored with a 200, and
+  account/subscription/exception/integration unknowns
+  dropped the same way. Calendar now reads lowercase
+  IANA (`asia/kolkata`) and triggers read lowercase/
+  Windows zone names like automations; junk life
+  currency (`RUPEES!!`) and a currency on a reminder
+  refuse plainly; an explicit empty automation end date
+  refuses instead of silently meaning never-ends.
+  Trigger/integration toggles send editable fields only.
+  Evidence: `tests/test_rag_e.py` 4 failed-first then
+  5 passed isolated (/dev/shm/rag-e), neighbours 88 + 38
+  passed, first-load unchanged 428,650/455,000 B gz.
+  Windows/live/phone/owner retest owed; gate not passed.
 - Round AF seam (2026-12-28, local only; no file/push/merge):
   lanes A-F + independent judge merged serially (controller/
   agent/browser/MCP/model/file floors, beginner paste

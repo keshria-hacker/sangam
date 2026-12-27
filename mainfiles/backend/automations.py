@@ -389,6 +389,18 @@ def validate_check_config(config: Any) -> str | None:
     if not isinstance(config, dict):
         return ("These automation settings could not be read. "
                 "Open the automation and save it again.")
+    # RAG-E: a misspelt config key ("timezome") was kept but
+    # never read, so 9am India fired at 9am UTC. Unknown
+    # settings refuse plainly, like the check keys below.
+    if set(config) - {
+            "task", "message", "model", "timezone", "check",
+            "include", "destination", "retention", "verify",
+            "manifest", "kind", "releases",
+            "budget_usd_per_run", "max_runs", "max_model_runs",
+            "max_model_runs_per_day"}:
+        return ("These automation settings could not be read. "
+                "Open the automation and save it again, so "
+                "nothing was saved.")
     # RAB-E: task/message had no cap — a 200k task saved whole,
     # rode every detail load on the phone, and was sent to the
     # model on every run. Plain caps at save time, like the name.
