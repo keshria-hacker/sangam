@@ -54,6 +54,46 @@
   errors. First-load pin 454,226/455,000 B gz (budget
   unchanged). Live provider/mailbox/mic and Windows/phone
   owner retest still owed; gate not passed, not perfect.
+- Round V lane C design preview errors (2026-12-27,
+  local lane branch `rv-c` only; no merge/push/ZIP/file):
+  a broken design preview no longer fails as a silent
+  blank frame. Reproduced in real Chromium (desktop
+  1280 + phone 390, disposable snapshot): empty design
+  file, script throwing before drawing, self-blanking
+  page and binary file all showed blank with no status
+  and Open/Download enabled as if successful; missing
+  pictures/styles plus a late script error showed with
+  no warning; a preview check that never answered sat
+  on "Checking preview…" with no timeout or recovery.
+  The preview document now reports its own health to
+  Sangam (loaded / anything visible / script, file or
+  safety-block failure — kinds only, never page
+  content; sandbox stays allow-scripts, opaque origin,
+  messages trusted only from the preview frame).
+  Empty/binary files answer with plain words inside
+  the frame and on the status line; blank-after-load,
+  partial failures, blocked internet parts, an
+  unchecked load and both slow paths (20 s check,
+  12 s load) name the problem and the recovery
+  (Refresh, refine/generate again, download the
+  original HTML, which stays reporter-free); a failed
+  new preview restores the previous good one labelled
+  out of date. Design studio and media gallery
+  journeys re-walked desktop + 390px (gallery empty
+  state plain, no page errors from Sangam itself).
+  Proof: tests/test_round_v_c_design_preview.py
+  10 tests; preview-assets + ownership + design
+  regression files and the first-load pin
+  (453,910/455,000 B gz, unchanged — design studio is
+  lazy) pass isolated; Chromium probe matrix and
+  `--design-preview-only` smoke pass (incl. new
+  empty/partial checks at 390px, cross-host inline,
+  oversized, ownership). Residuals: a design that
+  draws only after ~6 s of blank is called blank
+  (Refresh recovers); legacy-encoded pages preview
+  as before; live model generation, Windows and
+  owner retest still owed; gate not passed, not
+  perfect.
 - Round U lane A model picker stale label (2026-12-27,
   local lane branch `round-u-a` only; no merge/push/ZIP/
   file): reproduced in real Chromium (mock model) — past

@@ -33,6 +33,48 @@ const inlinePreviewPolicy = [
   'img-src data:', 'font-src data:', 'media-src data:', "base-uri 'none'", "form-action 'none'",
 ].join('; ');
 
+// Round V-C: the preview document reports its own health to this
+// parent frame — loaded, anything visible, script/file/safety
+// failures — in kinds only, never page content. The same reporter
+// is injected by the backend for the same-host preview; keep the
+// two copies saying the same thing. Sandbox stays allow-scripts
+// with an opaque origin; messages are trusted only from the
+// preview frame's own window.
+const previewReporterScript = `<script>(function(){`
+  + `function post(kind,extra){try{var m={__sangam_design_preview:kind};`
+  + `if(extra)for(var k in extra)m[k]=extra[k];parent.postMessage(m,'*')}catch(e){}}`
+  + `function hasContent(){try{var b=document.body;if(!b)return false;`
+  + `if((b.innerText||'').trim())return true;`
+  + `var els=b.querySelectorAll('*');`
+  + `for(var i=0;i<els.length;i++){var t=els[i].tagName;`
+  + `if(t!=='SCRIPT'&&t!=='STYLE'&&t!=='LINK'&&t!=='META'&&t!=='TITLE')return true}`
+  + `return false}catch(e){return false}}`
+  + `window.addEventListener('error',function(e){var t=e.target;`
+  + `if(t&&t!==window&&t.tagName&&/^(IMG|SCRIPT|LINK|SOURCE|VIDEO|AUDIO)$/.test(t.tagName))`
+  + `post('resource');else post('script')},true);`
+  + `window.addEventListener('unhandledrejection',function(){post('script')});`
+  + `document.addEventListener('securitypolicyviolation',function(){post('blocked')});`
+  + `function ready(){post('ready',{content:hasContent()});`
+  + `if(!hasContent()){var n=0;var iv=setInterval(function(){n++;`
+  + `if(hasContent()){clearInterval(iv);post('content')}`
+  + `else if(n>=10)clearInterval(iv)},500)}}`
+  + `if(document.readyState==='loading')`
+  + `document.addEventListener('DOMContentLoaded',ready);else ready();`
+  + `})();<\/script>`;
+
+// Plain-words document for an empty/unreadable design file, shown
+// inside the frame instead of a blank preview (mirrors the
+// backend's preview_error_document for the same-host preview).
+function previewErrorDocument(reason) {
+  const words = reason === 'empty'
+    ? 'This design file is empty, so there is nothing to preview. Generate the design again, or refine it, and the preview will appear here.'
+    : 'This design file is not a readable web page, so Sangam cannot preview it. Generate the design again, or refine it, and the preview will appear here. You can still download the original file.';
+  return `<!doctype html><title>Design preview</title>`
+    + `<style>body{font-family:system-ui,sans-serif;margin:2rem;line-height:1.5;color:#333}</style>`
+    + `<p>${words}</p>`
+    + `<script>try{parent.postMessage({__sangam_design_preview:'invalid',reason:'${reason}'},'*')}catch(e){}<\/script>`;
+}
+
 async function readInlinePreview(response) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -53,15 +95,31 @@ async function readInlinePreview(response) {
     reader.releaseLock();
   }
   source += decoder.decode();
+  // Round V-C: an empty or binary design file previews as plain
+  // words, never a blank frame that reads as success.
+  if (!source.trim()) return previewErrorDocument('empty');
+  if (source.includes('\u0000')) return previewErrorDocument('invalid');
   const policy = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${inlinePreviewPolicy}">`;
   // SAFE-0: block link/form navigation out of the preview document.
-  return `<!doctype html>${policy}${artifactGuardScript()}${source.replace(/^\s*<!doctype[^>]*>/i, '')}`;
+  return `<!doctype html>${policy}${artifactGuardScript()}${previewReporterScript}${source.replace(/^\s*<!doctype[^>]*>/i, '')}`;
 }
 
 function openInlinePreview(html) {
+  // Round V-C: the opened preview says plainly when part of the
+  // design did not work, instead of a silent blank/broken page.
+  const banner = `<script>window.addEventListener('message',function(e){`
+    + `var d=e.data;if(!d||!d.__sangam_design_preview)return;`
+    + `var words={'script':'Part of this design\\'s script hit an error, so some of it may not work.',`
+    + `'resource':'Some pictures or files this design needs could not be loaded.',`
+    + `'blocked':'Some parts loaded from the internet were blocked in this preview for safety, so it may look plainer than the downloaded file.',`
+    + `'invalid':'This design file could not be previewed. Go back to Sangam and generate or refine it again.'}[d.__sangam_design_preview];`
+    + `if(!words)return;var bar=document.getElementById('dsViewerNote');`
+    + `if(bar&&bar.textContent.indexOf(words)<0)bar.textContent=(bar.textContent?bar.textContent+' ':'')+words;`
+    + `if(bar)bar.hidden=false});<\/script>`;
   const viewer = `<!doctype html><title>Design preview</title>
-    <style>html,body,iframe{height:100%;width:100%;margin:0;border:0}</style>
-    <iframe title="Design preview" sandbox="allow-scripts" srcdoc="${escapeHtml(html)}"></iframe>`;
+    <style>html,body,iframe{height:100%;width:100%;margin:0;border:0}body{display:flex;flex-direction:column;font-family:system-ui,sans-serif}#dsViewerNote{margin:0;padding:.6rem 1rem;background:#fff8e1;color:#333}iframe{flex:1}</style>
+    <p id="dsViewerNote" role="status" hidden></p>
+    <iframe title="Design preview" sandbox="allow-scripts" srcdoc="${escapeHtml(html)}"></iframe>${banner}`;
   const url = URL.createObjectURL(new Blob([viewer], { type: 'text/html' }));
   const win = window.open(url, '_blank', 'noopener,noreferrer');
   if (!win) {
@@ -237,13 +295,138 @@ export function renderDesignTab(bodyEl) {
     announceRunOutcome('Design stopped');
   }
   const frame = bodyEl.querySelector('#dsFrame');
+  // Round V-C: watch each preview load until the document itself
+  // reports ready/visible or a plain failure is named — a blank,
+  // broken or never-loading preview must never read as success.
+  const defaultEmptyText = 'Your design preview appears here once you generate one — or pick an example brief above.';
+  let previewWatch = null;
+  let lastGoodPreview = null;
+  function previewProblemWords(errors) {
+    const parts = [];
+    if (errors.has('script')) parts.push("part of this design's script hit an error, so some of it may not work");
+    if (errors.has('resource')) parts.push('some pictures or files this design needs could not be loaded');
+    if (errors.has('blocked')) parts.push('some parts loaded from the internet were blocked in this preview for safety, so it may look plainer than the downloaded file');
+    return parts;
+  }
+  function stopPreviewWatch() {
+    if (!previewWatch) return;
+    previewWatch.timers.forEach(clearTimeout);
+    previewWatch = null;
+  }
+  function snapshotPreview() {
+    return { srcdoc: frame.getAttribute('srcdoc'), src: frame.src, inline: inlinePreview };
+  }
+  function failPreview(words, { keepFrame = false } = {}) {
+    const errors = previewWatch ? previewProblemWords(previewWatch.errors) : [];
+    stopPreviewWatch();
+    const detail = errors.length ? ` Also, ${errors.join('; ')}.` : '';
+    const current = snapshotPreview();
+    if (lastGoodPreview
+        && (lastGoodPreview.srcdoc !== current.srcdoc || lastGoodPreview.src !== current.src)) {
+      inlinePreview = lastGoodPreview.inline;
+      if (lastGoodPreview.srcdoc != null) {
+        frame.removeAttribute('src');
+        frame.srcdoc = lastGoodPreview.srcdoc;
+      } else {
+        frame.src = lastGoodPreview.src;
+        frame.removeAttribute('srcdoc');
+      }
+      previewWidth.disabled = openBtn.disabled = downloadBtn.disabled = false;
+      syncPreviewTitles();
+      syncPreviewEmpty();
+      showPreviewStatus(`${words}${detail} The preview still shows the previous design and may be out of date.`);
+      return;
+    }
+    if (!keepFrame) {
+      inlinePreview = null;
+      frame.removeAttribute('srcdoc');
+      frame.src = 'about:blank';
+      const emptyEl = bodyEl.querySelector('#dsPreviewEmpty');
+      if (emptyEl) emptyEl.textContent = `${words}${detail}`;
+    }
+    refreshBtn.disabled = false;
+    downloadBtn.disabled = false;
+    openBtn.disabled = true;
+    previewWidth.disabled = !keepFrame;
+    syncPreviewTitles();
+    syncPreviewEmpty();
+    showPreviewStatus(`${words}${detail}`);
+  }
+  function previewLooksGood() {
+    if (!previewWatch) return;
+    previewWatch.content = true;
+    previewWatch.timers.forEach(clearTimeout);
+    previewWatch.timers = [];
+    lastGoodPreview = snapshotPreview();
+    const emptyEl = bodyEl.querySelector('#dsPreviewEmpty');
+    if (emptyEl) emptyEl.textContent = defaultEmptyText;
+    previewWidth.disabled = openBtn.disabled = downloadBtn.disabled = false;
+    syncPreviewTitles();
+    const problems = previewProblemWords(previewWatch.errors);
+    showPreviewStatus(problems.length
+      ? `Preview is showing, but ${problems.join('; ')}. You can keep using it, press Refresh preview, ask for a refine, or download the HTML.`
+      : '');
+  }
+  function startPreviewWatch() {
+    stopPreviewWatch();
+    const watch = { errors: new Set(), ready: false, content: false, timers: [] };
+    previewWatch = watch;
+    showPreviewStatus('Loading preview…');
+    watch.timers.push(setTimeout(() => {
+      if (previewWatch === watch && !watch.ready) {
+        failPreview('The preview took too long to load, so Sangam stopped waiting. Use Refresh preview to try again, refine or generate the design again, or download the HTML.');
+      }
+    }, 12000));
+  }
+  frame.addEventListener('load', () => {
+    const watch = previewWatch;
+    if (!watch || watch.ready) return;
+    // The document loaded but never reported in (for example it is
+    // not the design page at all): say it could not be checked
+    // rather than calling the blank frame a success.
+    watch.timers.push(setTimeout(() => {
+      if (previewWatch === watch && !watch.ready) {
+        watch.ready = true;
+        watch.timers.forEach(clearTimeout);
+        showPreviewStatus('Preview loaded, but Sangam could not check it for errors. If it looks blank or broken, use Refresh preview, refine or generate the design again, or download the HTML.');
+      }
+    }, 2500));
+  });
   // SAFE-0: a preview link/form trying to leave its document is
   // blocked by the guard script; say so plainly.
   const onPreviewMessage = (event) => {
-    if (event.source === frame.contentWindow
-        && event.data?.__sangam_artifact_nav_blocked) {
+    if (event.source !== frame.contentWindow) return;
+    if (event.data?.__sangam_artifact_nav_blocked) {
       showToast({ type: 'info', title: 'Preview stayed put',
         message: 'The design tried to open another page. Previews cannot take you to a sign-in page or collect what you type.' });
+      return;
+    }
+    const kind = event.data?.__sangam_design_preview;
+    const watch = previewWatch;
+    if (!kind || !watch) return;
+    if (kind === 'script' || kind === 'resource' || kind === 'blocked') {
+      const isNew = !watch.errors.has(kind);
+      watch.errors.add(kind);
+      if (isNew && watch.content) previewLooksGood();
+    } else if (kind === 'ready') {
+      watch.ready = true;
+      if (event.data.content) previewLooksGood();
+      else {
+        showPreviewStatus('Preview loaded but looks blank so far — waiting a moment in case it is still drawing…');
+        watch.timers.push(setTimeout(() => {
+          if (previewWatch === watch && !watch.content) {
+            failPreview('This design preview is blank — the page loaded but nothing is showing. Its script may have failed, or the design may be empty. Use Refresh preview to try again, refine or generate the design again, or download the HTML.');
+          }
+        }, 6000));
+      }
+    } else if (kind === 'content') {
+      watch.ready = true;
+      previewLooksGood();
+    } else if (kind === 'invalid') {
+      failPreview(event.data.reason === 'empty'
+        ? 'This design file is empty, so there is nothing to preview. Generate the design again, or refine it, and the preview will appear here. You can still download the original file.'
+        : 'This design file is not a readable web page, so Sangam cannot preview it. Generate the design again, or refine it, and the preview will appear here. You can still download the original file.',
+      { keepFrame: true });
     }
   };
   window.addEventListener('message', onPreviewMessage);
@@ -429,7 +612,8 @@ export function renderDesignTab(bodyEl) {
     // preview on screen unlabelled — name it as the earlier brief's.
     const hasPreview = frame.hasAttribute('srcdoc')
       || (frame.src && !frame.src.endsWith('about:blank'));
-    if (completedBrief && briefEl.value.trim() !== completedBrief && hasPreview) {
+    if (completedBrief && briefEl.value.trim() !== completedBrief && hasPreview
+        && !(previewWatch && !previewWatch.content)) {
       briefStaleShown = true;
       showPreviewStatus('The preview is for the earlier brief. Press Generate to build the words now in the brief box.');
     } else if (briefStaleShown && briefEl.value.trim() === completedBrief) {
@@ -482,6 +666,7 @@ export function renderDesignTab(bodyEl) {
   }
 
   function clearPreview() {
+    stopPreviewWatch();
     inlinePreview = null;
     frame.removeAttribute('srcdoc');
     frame.src = 'about:blank';
@@ -491,9 +676,13 @@ export function renderDesignTab(bodyEl) {
   async function refreshPreview() {
     if (!frame.isConnected || lifetime.signal.aborted) return;
     previewRequest?.abort();
+    stopPreviewWatch();
     const controller = new AbortController();
     previewRequest = controller;
-    const signal = AbortSignal.any([controller.signal, lifetime.signal]);
+    // Round V-C: a preview check that never answers used to sit on
+    // "Checking preview…" forever with no way out named.
+    const timeoutSignal = AbortSignal.timeout(20000);
+    const signal = AbortSignal.any([controller.signal, lifetime.signal, timeoutSignal]);
     const path = designPath(projectId);
     refreshBtn.disabled = false;
     showPreviewStatus('Checking preview…');
@@ -522,10 +711,24 @@ export function renderDesignTab(bodyEl) {
       }
       previewWidth.disabled = openBtn.disabled = downloadBtn.disabled = false;
     syncPreviewTitles();
-      showPreviewStatus('');
       syncPreviewEmpty();
+      // Round V-C: not done yet — the document must report ready
+      // and visible, or the watch names the failure plainly.
+      startPreviewWatch();
     } catch (error) {
-      if (signal.aborted || !frame.isConnected) return;
+      if (!frame.isConnected || controller.signal.aborted || lifetime.signal.aborted) return;
+      if (timeoutSignal.aborted) {
+        const hasPreview = frame.hasAttribute('srcdoc')
+          || (frame.src && !frame.src.endsWith('about:blank'));
+        openBtn.disabled = !hasPreview;
+        downloadBtn.disabled = !hasPreview;
+        previewWidth.disabled = !hasPreview;
+        syncPreviewTitles();
+        showPreviewStatus('Checking the preview took too long, so Sangam stopped waiting. Use Refresh preview to try again.'
+          + (hasPreview ? ' The preview still shows the previous design and may be out of date.' : ''));
+        if (previewRequest === controller) previewRequest = null;
+        return;
+      }
       // P46-UI39: a failed refresh keeps the shown preview usable
       // and labelled — disabling Open/Download stranded a preview
       // that was still on screen, and unlabelled it read as current.
@@ -698,7 +901,10 @@ export function renderDesignTab(bodyEl) {
     persistDraft();
     syncDraft();
     clearLog(logEl);
+    lastGoodPreview = null;
     clearPreview();
+    const emptyEl = bodyEl.querySelector('#dsPreviewEmpty');
+    if (emptyEl) emptyEl.textContent = defaultEmptyText;
     previewWidth.value = ['390', '768', '1280'].includes(getSetting('designPreviewWidth'))
       ? getSetting('designPreviewWidth') : '';
     applyPreviewWidth();
