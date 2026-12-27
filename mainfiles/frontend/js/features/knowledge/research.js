@@ -15,6 +15,13 @@ function markInvalid(field) {
 
 const PROVIDER_LABELS = new Map([['duckduckgo', 'DuckDuckGo'], ['brave', 'Brave Search'], ['tavily', 'Tavily']]);
 
+// RQ-D: past-research list and status line showed raw codes
+// ("planned", "done"); say the state in plain words.
+const STATUS_LABELS = { planned: 'Not started yet', running: 'Searching…',
+  done: 'Finished', failed: 'Did not finish', cancelled: 'Cancelled' };
+const statusLabel = (status) => STATUS_LABELS[status]
+  || String(status || '').replaceAll('_', ' ');
+
 export const RESEARCH_RECIPIENT_DISCLOSURE = `
   <p class="settings-hint" data-search-provider aria-live="polite">Checking which search service will receive your question…</p>
   <button type="button" class="btn-secondary btn-sm" data-search-refresh hidden>Refresh search setup</button>`;
@@ -186,7 +193,7 @@ export async function renderResearchWorkspace(body) {
     displayedJobId = job.id || '';
     planDirty = false;
     results.replaceChildren();
-    status.textContent = job.error || `Research status · ${job.status}`;
+    status.textContent = job.error || `Research: ${statusLabel(job.status)}`;
     const title = document.createElement('h3');
     title.textContent = job.question;
     results.append(title);
@@ -322,7 +329,7 @@ export async function renderResearchWorkspace(body) {
         const heading = document.createElement('strong');
         heading.textContent = section.question;
         const summary = document.createElement('p');
-        summary.textContent = section.summary;
+        summary.append(citedText(section.summary));
         const cites = document.createElement('p');
         if (section.source_ids?.length) {
           cites.append(document.createTextNode('Sources: '));
@@ -373,9 +380,16 @@ export async function renderResearchWorkspace(body) {
       }
       section('Sources', sources);
     }
-    if (job.learnings?.length) section('Source notes', textList(
-      job.learnings.map((item) => `[${item.source_id}] ${item.text}`)
-    ));
+    if (job.learnings?.length) {
+      const notes = document.createElement('ul');
+      for (const item of job.learnings) {
+        const li = document.createElement('li');
+        li.append(citationNode(item.source_id),
+          document.createTextNode(` ${item.text || ''}`));
+        notes.append(li);
+      }
+      section('Source notes', notes);
+    }
     if (job.report) {
       const report = document.createElement('pre');
       report.append(citedText(job.report));
@@ -418,7 +432,7 @@ export async function renderResearchWorkspace(body) {
       const seen = new Set(append ? [...jobs.options].map((o) => o.value) : []);
       const items = (data.jobs || []).filter((job) => !seen.has(job.id));
       const options = items.map(
-        (job) => new Option(`${job.question} (${job.status})`, job.id));
+        (job) => new Option(`${job.question} (${statusLabel(job.status)})`, job.id));
       if (append) jobs.append(...options);
       else {
         jobs.replaceChildren(new Option(

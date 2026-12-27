@@ -307,17 +307,38 @@ async def media_history(  # noqa: PLR0913,PLR0917 — filter params + deps
         .order_by(desc(ChatGeneratedMediaOwnership.claimed_at))
         .limit(500))).all()
     items.extend(_owned_media_item(row) for row in owned)
+    # RQ-D: cards show plain kind/status words ("Text to speech",
+    # "Waiting for your approval"), so searching those exact words
+    # must match -- it returned nothing before.
+    kind_words = {
+        "tts": "text to speech", "dub": "voice a script",
+        "transcribe": "transcribe audio", "image": "generate image",
+        "video": "generate video", "music": "generate music",
+        "audiobook": "audiobook", "motion": "motion video",
+        "video_frames": "video frames",
+        "video_summary": "video summary",
+        "local_edit": "edit on this computer",
+        "fetch_url": "save from a link",
+        "storyboard_video": "storyboard film",
+    }
+    status_words = {
+        "pending": "waiting", "running": "working",
+        "awaiting_approval": "waiting for your approval",
+        "succeeded": "done", "failed": "failed",
+        "cancelled": "cancelled",
+    }
     items = [i for i in items
              if (not kind or i["kind"] == kind)
              and (not status or i["status"] == status)
              and (not needle or needle in i["title"].lower()
                   or needle in i["kind"]
+                  or needle in kind_words.get(i["kind"], "")
                   # RL-D: the search box promises "Prompt, kind, or
                   # status" -- status (and the gallery code) must
                   # actually match, in plain words too.
                   or needle in i["status"]
+                  or needle in status_words.get(i["status"], "")
                   or needle in str(i["id"]).lower()
-                  or (needle == "done" and i["status"] == "succeeded")
                   or (needle == "working"
                       and i["status"] in ("pending", "running")))]
     items.sort(key=lambda i: i["created_at"] or "", reverse=True)
