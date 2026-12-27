@@ -152,7 +152,7 @@ html,body{overscroll-behavior-x:none;}
   --text-primary:#262019;     /* ink brown */
   --text-secondary:#5C5344;
   --text-tertiary:#5C5344;
-  --text-disabled:#756C5E;
+  --text-disabled:#6E6455;
   --input-bg:#FCF9F1;
   --user-bubble:#EDE3CF;
   --focus-ring:rgba(var(--accent-rgb),.9);
@@ -223,7 +223,7 @@ html,body{overscroll-behavior-x:none;}
   --text-primary:#EFE7D8; /* warm chalk white */
   --text-secondary:#B4AA97;
   --text-tertiary:#B0A58F;
-  --text-disabled:#847B6C;
+  --text-disabled:#968C7B;
   --input-bg:#2A2620;
   --user-bubble:#363026;
   --focus-ring:rgba(var(--accent-rgb),.75);
@@ -2975,47 +2975,8 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 
 /* Analytics dashboard CSS moved to surfaces.css (RAC-F): a
    tool-tab surface, never the first screen. */
-/* ---------- Command palette ---------- */
-.palette-modal{max-width:520px; padding:0; overflow:hidden;}
-.palette-modes{display:flex; gap:var(--space-4); padding:var(--space-5) var(--space-8) 0;}
-.palette-modes button.btn-sm{min-height:40px;} /* P51B112-C: beat .btn-sm 36px */
-.palette-modes button[aria-pressed="true"]{background:var(--accent); border-color:var(--accent); color:var(--on-accent);}
-.palette-input-wrap{display:flex; align-items:center; gap:var(--space-5); padding:var(--space-7) var(--space-8); border-bottom:1px solid var(--border-soft);}
-.palette-input-wrap i{color:var(--text-tertiary);}
-.palette-input-wrap input{
-  flex:1; min-width:0; background:transparent; border:none; outline:none; font-size:var(--text-base); color:var(--text-primary); min-height:40px;
-}
-.palette-list{max-height:320px; overflow-y:auto; padding:var(--space-3); scrollbar-width:thin;
-}
-.palette-item{
-  display:flex; align-items:center; justify-content:space-between; gap:var(--space-5); width:100%;
-  padding:var(--space-5) var(--space-6); border:none; border-radius:var(--radius-sm); background:transparent;
-  font-size:var(--text-body); color:var(--text-secondary); cursor:pointer; text-align:left;
-}
-.palette-item.selected{background:rgba(var(--accent-rgb),.12); color:var(--text-primary);}
-.palette-item:hover{background:rgba(var(--accent-rgb),.12); color:var(--text-primary);}
-.palette-item>span{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;} /* P51B112-C: long titles never push the hint out */
-.palette-item kbd{
-  font-size:var(--text-label); color:var(--text-tertiary); background:var(--bg-hover);
-  padding:var(--space-1) var(--space-4); border-radius:var(--radius-xs); border:1px solid var(--border-soft); flex:none;
-}
-.palette-empty{padding:var(--space-9); text-align:center; font-size:var(--text-sm); color:var(--text-tertiary);}
-.palette-retry{margin:0 var(--space-8) var(--space-6); align-self:flex-start;}
-.palette-hint{
-  padding:var(--space-4) var(--space-8); border-top:1px solid var(--border-soft); font-size:var(--text-xs); color:var(--text-tertiary);
-  display:flex; gap:var(--space-3); align-items:center;
-}
-.palette-hint kbd{
-  font-size:var(--text-label); background:var(--bg-hover); padding:var(--space-px) var(--space-3); border-radius:var(--radius-xs);
-  border:1px solid var(--border-soft);
-}
-@media (max-width:640px){
-  /* P51B112-C: the palette sheet is full-height on phones; the
-     list fills it instead of stopping at 320px over empty space. */
-  .palette-list{flex:1; max-height:none;}
-  .palette-hint{flex-wrap:wrap;}
-  .palette-modes button.btn-sm{min-height:44px;}
-}
+/* RAJ-F: command palette + shortcuts CSS moved to
+   surfaces.css (opens only after sign-in). */
 .chat-budget-dialog ul{padding-inline-start:1.5em; margin-block:var(--space-6);}
 .chat-budget-dialog li+li{margin-top:var(--space-3);}
 .badge.cat-engineering{background:rgba(var(--accent-rgb),.15); color:var(--accent-text);}
@@ -3031,18 +2992,6 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .badge.inv-both{background:var(--warning-soft); color:var(--warning);}
 .badge.src{background:var(--bg-elevated-2); color:var(--text-secondary);}
 .loading{display:flex; align-items:center; justify-content:center; height:200px; color:var(--text-tertiary);}
-
-/* ---------- Keyboard Shortcuts Modal ---------- */
-.shortcuts-modal{max-width:520px;}
-.shortcuts-grid{display:flex; flex-direction:column; padding:var(--space-4) var(--space-10) var(--space-10);}
-.shortcut-row{
-  display:flex; align-items:center; gap:var(--space-3); padding:var(--space-5) var(--space-2); font-size:var(--text-sm);
-  border-bottom:1px solid var(--border-soft); color:var(--text-primary);
-}
-.shortcut-row:last-child{border-bottom:none;}
-.shortcut-row kbd{margin:0;}
-.shortcut-row span{margin-left:auto; color:var(--text-secondary); font-size:var(--text-meta);}
-
 /* ---------- Auth ---------- */
 .auth-loading{display:flex;flex-direction:column;align-items:center;gap:var(--space-8);padding:var(--space-24) var(--space-16);text-align:center;}
 .auth-loading .auth-logo{width:58px;height:58px;margin:0;opacity:.7;}
@@ -3390,59 +3339,12 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .rl-undo{margin-top:var(--space-3);}
 
 /* Knowledge view styles live in css/surfaces.css (async, FIX13 seam). */
-/* ---------- Voice Studio ---------- */
-/* D-POL-2 (R-33): the Voice panels were ~55% of the tab width,
-   left-aligned — widen and centre them. */
-.voice-studio{padding:var(--space-10); max-width:1100px; margin-inline:auto;}
-.voice-studio h3{margin:0 0 var(--space-8); font-size:var(--text-title);}
-.vs-section{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-8); margin-bottom:var(--space-8);}
-.vs-section h3{margin:0 0 var(--space-6); font-size:var(--text-sm);}
-.vs-section textarea{width:100%; background:var(--input-bg); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6); font-size:var(--text-body); color:var(--text-primary); resize:vertical; box-sizing:border-box;}
-.vs-controls{display:flex; gap:var(--space-4); align-items:center; margin:var(--space-6) 0;}
-.vs-controls select{flex:1;}
-.vs-status{font-size:var(--text-meta); color:var(--text-tertiary);}
-#vsAudio{width:100%; margin-top:var(--space-4);}
-#vsAudio.hidden{display:none;}
-
+/* RAJ-F: voice-studio CSS moved to surfaces.css. */
 .settings-label{display:block; font-size:var(--text-meta); font-weight:600; color:var(--text-secondary); margin:var(--space-6) 0 var(--space-3);}
 .modal-body{padding:var(--space-8) var(--space-10); overflow-y:auto; flex:1;}
 .modal-footer{display:flex; justify-content:flex-end; gap:var(--space-5); padding:var(--space-7) var(--space-10); border-top:1px solid var(--border-soft);}
 
-/* ---------- Automations ---------- */
-.automations .auto-toggle{margin-left:auto;}
-.automations .auto-disabled{border-style:dashed;} .automations .auto-disabled .hub-card-head strong{color:var(--text-secondary);}
-.auto-badge{display:inline-flex; align-items:center; gap:var(--space-3); font-size:var(--text-xs);
-  background:var(--bg-elevated); color:var(--text-secondary); padding:var(--space-2) var(--space-5);
-  border-radius:var(--radius-pill); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
-.auto-badge i{color:var(--accent-text); font-size:var(--text-label);}
-.auto-runs{display:flex; gap:var(--space-7); font-size:var(--text-xs); color:var(--text-tertiary);}
-.auto-runs i{margin-right:var(--space-2);}
-#autoForm small.settings-hint{display:block; margin-top:var(--space-2);}
-#autoForm small.settings-hint code{background:var(--bg-elevated); padding:var(--space-px) var(--space-3); border-radius:var(--radius-4);}
-
-/* Phase 8 B7: merged pages */
-.agents-page, .create-page, .code-page{padding:var(--space-10); max-width:1200px;}
-.agents-subbody, .create-subbody, .code-subbody{margin-top:var(--space-8);}
-/* REF-12 (D-REF-11): Goals list inside Agents > Tasks. Goal titles and
-   per-task goal links are text buttons, not new controls. */
-.hub-goals{margin-bottom:var(--space-10);}
-.hub-goals [data-goal-list]{display:flex; flex-direction:column; gap:var(--space-4); list-style:none; margin:var(--space-2) 0 0; padding:0;}
-.hub-goal-item{display:flex; align-items:center; gap:var(--space-6); flex-wrap:wrap;}
-.hub-goal-title, .hub-goal-link{background:none; border:none; padding:0; color:var(--text-primary); font-size:var(--text-sm); font-weight:600; text-align:left; text-decoration:underline; text-underline-offset:var(--space-1);}
-.hub-goal-title[aria-pressed="true"]{text-decoration-thickness:var(--space-1);}
-.run-row{display:flex; align-items:center; gap:var(--space-6); padding:var(--space-5) var(--space-7); background:var(--surface-raised); border:1px solid var(--border-soft); border-radius:var(--radius-sm);}
-.run-row i.fa-solid:first-child{color:var(--text-tertiary);}
-.run-main{flex:1; display:flex; flex-direction:column; gap:var(--space-1);}
-.run-main strong{font-size:var(--text-sm);}
-.the retired spec wizard{max-width:800px;}
-.spec-form{display:flex; flex-direction:column; gap:var(--space-5); margin-top:var(--space-6);}
-.spec-form label{display:flex; flex-direction:column; gap:var(--space-2); font-size:var(--text-meta); font-weight:600; color:var(--text-secondary);}
-.spec-form .provider-key-input{font-weight:400;}
-.spec-actions{display:flex; flex-wrap:wrap; gap:var(--space-4); margin-top:var(--space-6);}
-.spec-task-choice{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-4);}
-.spec-task-choice select{min-width:0; max-width:100%;}
-.spec-output pre{max-height:400px; overflow:auto;}
-
+/* RAJ-F: automations CSS moved to surfaces.css. */
 /* ---------- Mobile late overrides ---------- */
 /* These live at the end of the file so they win over base rules declared
    after the main responsive block (source order decides ties). */
@@ -3968,9 +3870,8 @@ body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
 .tab-picker-page-text small{font-size:var(--text-meta); color:var(--text-tertiary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .tab-picker-menu button[hidden],.tab-picker-group[hidden]{display:none;}
 
-.palette-item{min-height:40px;}
 @media (pointer: coarse){
-  .library-tab,.tab-picker-menu .tab-picker-list button,.palette-item{min-height:44px;}
+  .library-tab,.tab-picker-menu .tab-picker-list button{min-height:44px;}
   .sg-disclosure > summary{min-height:44px;}
 }
 
@@ -5172,7 +5073,7 @@ body[data-code-theme="github-dark"]{
   --success:#176324;--danger:#A02C2C;--warning:#7F4F12;--border:#DFD3BC;--border-strong:#C4B28F;--focus-ring:var(--text-primary); /* P51B26-C */
   --accent-soft:color-mix(in srgb,var(--accent)40%,#262019);
   --scrollbar:rgba(32,29,23,.22); /* P51B27-C */
-  --text-disabled:#756C5E;--border-soft:#EAE0CC;--border-control:#7D6E52; /* P51B28-C */
+  --text-disabled:#6E6455;--border-soft:#EAE0CC;--border-control:#7D6E52; /* P51B28-C */
   --accent:#8A4B12;--accent-rgb:138,75,18;--on-accent:#FFF9F0; /* P51B29-C */
   --info:#235A90;--danger-strong:#A63636;--reasoning:#6240B0; /* P51B30-C */
   --on-danger:#FFF9F8;--danger-rgb:160,44,44; /* P51B31-C */
@@ -5193,7 +5094,7 @@ body[data-code-theme="github-dark"]{
   --success:#54C07E;--danger:#F07F7F;--warning:#E2A13E;--border:#3D382E;--border-strong:#554E3E;--focus-ring:var(--text-primary);
   --accent-soft:color-mix(in srgb,var(--accent)40%,#EFE7D8);
   --scrollbar:rgba(255,255,255,.16);
-  --text-disabled:#847B6C;--border-soft:#2E2A22;--border-control:#978A72;
+  --text-disabled:#968C7B;--border-soft:#2E2A22;--border-control:#978A72;
   --accent:#DFA66B;--accent-rgb:223,166,107;--on-accent:#241A12;
   --info:#6EA8E6;--danger-strong:#F28A8A;--reasoning:#B094FC;
   --on-danger:#3A1515;--danger-rgb:240,127,127;
@@ -6907,3 +6808,14 @@ body .composer-controls>[data-format-toggle].pill-control{min-height:36px}}
 .composer-more .settings-hint:has(>input[type="checkbox"]),
 .composer-more .model-tool-selection label{min-height:44px}
 .chat-compare-bar .chat-tool-btn{min-height:44px}}
+
+/* RAJ-F: coarse 44px floors measured sub-44 at 390/768/1024px
+   (message actions 32 — a later 32px base beats the early
+   coarse floor; edit actions 36; tool-picker 40; library
+   fields 40; bare colour inputs 32x32). Last, coarse only. */
+@media (pointer:coarse){
+.msg-action-btn,.msg-more-menu .msg-action-btn,
+.msg.user .msg-edit-actions button,
+.tool-picker-menu button{min-height:44px}
+.lib-form input,.lib-form select,.lib-form textarea{min-height:44px}
+input[type="color"]{min-width:44px;min-height:44px}}
