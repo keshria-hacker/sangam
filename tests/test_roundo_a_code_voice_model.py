@@ -130,4 +130,4 @@ def test_first_load_unchanged_lazy_modules():
         "js/vendor/purify.min.js",
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0)) for p in files)
-    assert total == 452585, total  # Round Y seam pin, budget 455000
+    assert total == 452972, total  # RY-H pin, budget 455000
