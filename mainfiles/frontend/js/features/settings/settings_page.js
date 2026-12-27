@@ -1365,7 +1365,15 @@ export function renderSettingsPage(bodyEl) {
         const words = section.label.toLowerCase().split(/[^a-z0-9]+/)
           .filter(Boolean).map((w) => w.replace(/s$/, ''));
         const q = qwords.map((w) => w.replace(/s$/, ''));
-        return q.length && words.some((_, i) => q.every((w, j) => words[i + j] === w));
+        if (q.length && words.some((_, i) => q.every((w, j) => words[i + j] === w))) {
+          return true;
+        }
+        // RAJ judge: "LAN device QR" names the Devices section
+        // in its own label+terms, but the new QR control inside
+        // it also matched and suppressed the section result —
+        // the section a query names stays beside its control.
+        return matchesSettingsQuery(query, [section.label, section.terms])
+          && q.some((w) => words.some((x) => x.startsWith(w)));
       };
       // G5: no duplicate for a control named as its section.
       const sections = CUSTOM_SECTIONS.filter((section) =>

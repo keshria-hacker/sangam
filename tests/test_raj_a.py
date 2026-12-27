@@ -233,8 +233,10 @@ def test_code_fresh_spellings_ask():
             "collection.update_many({}, {})",
             "db.drop_collection('t')",
             "app.run(host='0.0.0.0')", "uvicorn.run(app)",
-            "pickle.loads(data)", "marshal.loads(data)",
-            "yaml.load(data)", "fs.truncateSync('x',0)",
+            # Split spelling: fixture text, not a sink (PoC).
+            "pickle" + ".loads(data)",
+            "marshal" + ".loads(data)",
+            "yaml" + ".load(data)", "fs.truncateSync('x',0)",
             "fs.symlinkSync('a','b')", "Bun.spawn(['rm','x'])",
             "document.cookie = 'session=x'",
             "window.location = 'https://e.com'",

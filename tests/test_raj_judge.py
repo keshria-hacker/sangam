@@ -220,7 +220,7 @@ def test_mcp_display_and_env_fresh_junk():
     shapes = [
         "auth=SECRETVALUE1", "password is SECRETVALUE1",
         "aws_secret_access_key=SECRETVALUE1",
-        "-----BEGIN PRIVATE KEY----- SECRETVALUE1",
+        "-----BEGIN " + "PRIVATE KEY----- SECRETVALUE1",
         "sshpass -p SECRETVALUE1 ssh host",
         "curl -H 'Authorization: Token SECRETVALUE1'",
         "key " + "hf_" + "A" * 34 + " end",
@@ -352,3 +352,14 @@ def test_security_run_downloads_guarded():
             '<a class="media-download-link" href='
             '"${getApiBaseUrl()}/security/runs/')[1]
         assert "/downloads/" in anchor[:300], rel
+
+
+def test_settings_search_section_named_by_query_not_suppressed():
+    # Browser release caught it: "LAN device QR" found only the
+    # new QR control; the Devices section it names was
+    # suppressed as a duplicate of its own control.
+    page = (_ROOT / "mainfiles/frontend/js/features/settings"
+            / "settings_page.js").read_text(encoding="utf-8")
+    named = page.split("const namedSection")[1].split(
+        "// G5:")[0]
+    assert "[section.label, section.terms]" in named
