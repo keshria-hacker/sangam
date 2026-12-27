@@ -10,6 +10,7 @@ import { setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { appendStep, clearLog } from '../../shared/runlog.js';
 import { createTerminalViewer } from '../../shared/terminal.js';
+import { getModels } from '../../core/state.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking clears it.
@@ -319,6 +320,21 @@ async function renderCodeAgentView(bodyEl) {
   };
   bodyEl.querySelector('#caHumanSave').addEventListener('click', async () => {
     if (humanBusy) return;
+    // RO-A: a fresh editor is empty and named hello.py, so one
+    // accidental Save wiped the saved hello.py to 0 lines with no
+    // warning (reproduced in a real browser). Emptying a file you
+    // opened here stays allowed; saving empty over a file you have
+    // not opened does not.
+    if (!humanCode.value.trim()
+        && caHumanOpened.path !== humanPath.value.trim()) {
+      humanStatus.textContent = 'Nothing to save yet — the editor is '
+        + 'empty, and saving now would replace '
+        + `${humanPath.value.trim() || 'that file'} with an empty file. `
+        + 'Write some code first, or open the file if you really '
+        + 'mean to empty it.';
+      humanCode.focus();
+      return;
+    }
     setHumanBusy(true);
     try { await humanSave(); } catch (err) { humanStatus.textContent = `Could not save: ${err.message}`; }
     finally { setHumanBusy(false); }
@@ -515,10 +531,16 @@ async function renderCodeAgentView(bodyEl) {
       const cost = typeof data.estimated_cost_usd === 'number'
         ? `$${Number(data.estimated_cost_usd).toFixed(4)}` : 'cost unknown';
       const scores = Array.isArray(data.scores) ? data.scores : [];
-      const rows = scores.map((s) => `${s.model}: ${typeof s.estimated_cost_usd === 'number' ? `$${Number(s.estimated_cost_usd).toFixed(4)}` : 'cost unknown'}`
-        + `${typeof s.avg_duration_ms === 'number' ? `, ${Math.round(s.avg_duration_ms)} ms avg` : ', latency not recorded'}`
-        + `, ${s.capability_matches ?? 0} capability matches, ${s.runs ?? 0} runs`).join(' | ');
-      estimateOut.textContent = `Provider ${data.model_id} · estimated ${cost} per run. Scored: ${rows || 'no candidates scored'}.`;
+      // RO-A: the raw model id (mock::smoke-test) and scoring
+      // jargon reached the beginner; name the model as the picker
+      // does and say the comparison in plain words.
+      const modelName = (id) => getModels().find((m) => m.id === id)?.name
+        || String(id || '').split('::').pop() || 'the connected model';
+      const rows = scores.map((s) => `${modelName(s.model)}: ${typeof s.estimated_cost_usd === 'number' ? `$${Number(s.estimated_cost_usd).toFixed(4)}` : 'cost unknown'}`
+        + `${typeof s.avg_duration_ms === 'number' ? `, about ${Math.round(s.avg_duration_ms)} ms a reply` : ', speed not measured yet'}`
+        + `, ${plural(s.capability_matches ?? 0, 'needed ability', 'needed abilities')}, ${plural(s.runs ?? 0, 'past run')}`).join(' | ');
+      estimateOut.textContent = `Model that would run: ${modelName(data.model_id)} · estimated cost per run: ${cost}.`
+        + (rows ? ` Compared: ${rows}.` : '');
     } catch (err) {
       estimateOut.textContent = `Could not estimate: ${err?.message || err}`;
     } finally {

@@ -266,16 +266,16 @@ def test_service_auto_prefers_local_engine_when_configured(monkeypatch, stub):
 def test_service_unavailable_path_is_honest(monkeypatch, stub_down):
     # No engine configured at all: honest "no engine" error.
     _env_engine(monkeypatch, None)
-    with pytest.raises(VoiceError, match="No TTS engine"):
+    with pytest.raises(VoiceError, match="Speaking is not set up"):
         svc.synthesize("hello")
-    with pytest.raises(VoiceError, match="No STT engine"):
+    with pytest.raises(VoiceError, match="Listening is not set up"):
         svc.transcribe(b"bytes")
     # Engine configured but down: honest "unreachable" error — and
     # non-vacuous: a fake success would return audio instead of raising.
     _env_engine(monkeypatch, stub_down)
-    with pytest.raises(VoiceError, match="unreachable"):
+    with pytest.raises(VoiceError, match="not reachable"):
         svc.synthesize("hello")
-    with pytest.raises(VoiceError, match="unreachable"):
+    with pytest.raises(VoiceError, match="not reachable"):
         svc.transcribe(b"bytes")
 
 
@@ -294,7 +294,7 @@ def test_service_local_override_does_not_leak(monkeypatch, stub):
     # Override cleared + no env engine: the next call must NOT reuse
     # the previous request's engine.
     reset_voice_for_testing()
-    with pytest.raises(VoiceError, match="No TTS engine"):
+    with pytest.raises(VoiceError, match="Speaking is not set up"):
         svc.synthesize("hello")
 
 
@@ -438,12 +438,12 @@ def test_api_tts_stt_unavailable_without_engine(tmp_path, monkeypatch):
     headers = _auth(client)
     resp = client.post("/api/voice/tts", json={"text": "hi"}, headers=headers)
     assert resp.status_code == 503
-    assert "No TTS engine" in resp.json()["detail"]
+    assert "Speaking is not set up" in resp.json()["detail"]
     resp = client.post(
         "/api/voice/stt", files={"file": ("a.webm", _WEBM, "audio/webm")}, headers=headers
     )
     assert resp.status_code == 503
-    assert "No STT engine" in resp.json()["detail"]
+    assert "Listening is not set up" in resp.json()["detail"]
 
 
 def test_api_tts_unavailable_when_configured_engine_down(tmp_path, monkeypatch, stub_down):
@@ -464,9 +464,9 @@ def test_api_tts_unavailable_when_configured_engine_down(tmp_path, monkeypatch, 
     # …and TTS/STT fail honestly instead of faking success.
     resp = client.post("/api/voice/tts", json={"text": "hi"}, headers=headers)
     assert resp.status_code == 503
-    assert "unreachable" in resp.json()["detail"]
+    assert "not reachable" in resp.json()["detail"]
     resp = client.post(
         "/api/voice/stt", files={"file": ("a.webm", _WEBM, "audio/webm")}, headers=headers
     )
     assert resp.status_code == 503
-    assert "unreachable" in resp.json()["detail"]
+    assert "not reachable" in resp.json()["detail"]

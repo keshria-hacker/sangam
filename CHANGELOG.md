@@ -33,6 +33,39 @@
   project-memory scope and extension-contract suites 14 passed
   isolated. Windows/phone/owner retest remain the real proof;
   not perfect, gate not passed.
+- Round O lane A chat/code/analyze + model/local + voice
+  (2026-12-27, local lane branch `roundo-a` only; no
+  merge/push/ZIP): reproduced in real Chromium desktop +
+  390px (isolated backend, mock provider). Code: a fresh
+  empty editor named hello.py wiped the saved hello.py to
+  0 lines on one accidental Save — empty save over a file
+  not opened here now refuses plainly (emptying an opened
+  file stays allowed); Estimate cost named the raw model
+  id and scoring jargon, now names the model as the picker
+  does in plain words. Voice studio threw away the
+  server's plain transcription reason ("Transcription
+  failed." only, recording already deleted) and said
+  hold/release for a tap/tap-again mic — reason, unchanged
+  words and microphone-permission fix now show; speaking/
+  listening not-set-up messages drop STT/TTS jargon and
+  the local-engine URL that made the plain filter fall
+  back to generic. Local models: LM Studio/vLLM serve
+  said "Could not serve via lm-studio. Sangam is not
+  ready…" for the same URL-in-detail reason — now "Could
+  not serve with LM Studio. LM Studio is not reachable on
+  this computer. Start LM Studio, load a model, and
+  enable its local server." Analyze: ragged CSV said
+  "1 cells" with no next step and a 1-row preview said
+  "1 rows" — plain plurals plus the fix. Chat send,
+  draft-after-reload, failed-send draft + plain retry,
+  mic-empty, model picker, does-not-fit download confirm
+  and voice conversation verified working as-is. Proof:
+  Chromium verify 18/18 desktop+phone; new
+  tests/test_roundo_a_code_voice_model.py. First-load
+  unchanged 454,812/455,000 B gz (188 B headroom; every
+  touched frontend module is lazy). Windows/phone/owner
+  retest remain the real proof.
+
 - Round N merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially into
   development-one, comment trim, first-load re-pinned

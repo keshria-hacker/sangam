@@ -860,7 +860,12 @@ def parse_csv(csv_text: str) -> Dataset:
     for index, row in enumerate(data_rows, start=2):
         if len(row) != len(header):
             raise DataAnalysisError(
-                f"Row {index} has {len(row)} cells but the header has {len(header)}.")
+                f"Row {index} has {len(row)} "
+                f"{'cell' if len(row) == 1 else 'cells'} but the header "
+                f"has {len(header)} "
+                f"{'column' if len(header) == 1 else 'columns'}. "
+                "Fix that row so it has one value for every column, "
+                "then load again.")
     parsed: list[dict[str, float | str | None]] = []
     for row in data_rows:
         record: dict[str, float | str | None] = {}

@@ -384,8 +384,15 @@ export function renderVoiceStudio(bodyEl) {
                 : 'Transcription ready.';
             }
           }
-        } catch {
-          if (!disposed && !request.signal.aborted) recStatus.textContent = 'Transcription failed.';
+        } catch (error) {
+          // RO-A: the server's plain reason (listening not set up,
+          // recording too large, …) was thrown away and only
+          // "Transcription failed." showed, after the recording
+          // was already deleted. Say the reason and that the
+          // words above are unchanged.
+          if (!disposed && !request.signal.aborted) {
+            recStatus.textContent = `Could not turn that recording into words. ${error?.message || 'Try again.'} Your words above are unchanged.`;
+          }
         } finally {
           transcription = null;
           resetRecordButton();
@@ -401,7 +408,9 @@ export function renderVoiceStudio(bodyEl) {
       if (disposed || recording !== session) return;
       recording = null;
       resetRecordButton();
-      recStatus.textContent = 'Could not start recording.';
+      recStatus.textContent = /denied|notallowed|permission/i.test(error?.name || error?.message || '')
+        ? 'Microphone access was not allowed, so nothing was recorded. Allow the microphone for Sangam in your browser, then press Record again.'
+        : 'Could not start recording. Check a microphone is connected and not busy in another app, then press Record again.';
       finishJob(session.job, 'failed', error.message);
     }
   });
@@ -495,7 +504,7 @@ export function renderVoiceStudio(bodyEl) {
       if (!disposed && el) {
         el.textContent = stats.sessions
           ? `${stats.words} words dictated in ${plural(stats.sessions, 'session')} · ${stats.words_per_minute} words/min · ${stats.streak_days}-day streak. Counted on this device; never sent anywhere.`
-          : 'No dictation yet. Hold the mic button in the composer to talk, release to transcribe.';
+          : 'No dictation yet. Tap the mic button in the composer to talk, then tap it again to keep your words.';
       }
     } catch {
       if (!disposed && el) el.textContent = 'Dictation stats unavailable.';
