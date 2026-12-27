@@ -130,4 +130,4 @@ def test_first_load_unchanged_lazy_modules():
         "js/vendor/purify.min.js",
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0)) for p in files)
-    assert total == 453863, total  # RT-A Retry note + RT-E plain toast matcher
+    assert total == 453910, total  # RU-A model no-store fetch

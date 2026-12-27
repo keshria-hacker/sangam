@@ -103,5 +103,5 @@ def test_first_load_within_budget():
                 for p in files)
     # RQ-A touched only lazy surfaces (create hub, section tabs,
     # notifications); first-load is unchanged from the Round P seam.
-    assert total == 453_863, total  # RT seam: RT-A Retry note + RT-E toast matcher
+    assert total == 453_910, total  # RU seam: RU-A model no-store fetch
     assert total <= 455_000
