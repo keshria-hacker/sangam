@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Any
 
 from backend.http_client import async_client
-from backend.json_store import atomic_write_text
 from backend.line_diff import unified_diff as _fast_unified_diff
 from backend.api_routes.common import _background_tasks
 from backend.auth import tool_owner_id
@@ -194,23 +193,45 @@ async def file_change_preview(tool: str, args: Any,
                     tool, args, str(workspace_root)) == "write",
                 "note": str(exc)}
     target = resolved.target
+    from backend.folder_grants import HARDLINK_NOTE, confined_stat
+
+    try:
+        existing_stat = await asyncio.to_thread(
+            confined_stat, resolved.root, target)
+    except FolderGrantError as exc:
+        existing_stat = None
+        change_note = str(exc)
+    else:
+        change_note = ""
     change = {
         "path": str(target),
         "folder": str(resolved.root),
         "mode": ("workspace" if resolved.source == "workspace"
                  else "read_write" if resolved.permission == "write"
                  else "read"),
-        "diff": "", "is_new": not target.exists(),
+        "diff": "", "is_new": existing_stat is None,
         "truncated": False,
         "outside_workspace": resolved.source == "grant",
-        "note": "",
+        "note": change_note,
     }
+    if change_note:
+        return change
     if is_secret_file_path(str(target)) or \
             is_secret_file_path(raw_path):
         change["note"] = SECRET_PREVIEW_NOTE
         return change
-    if target.is_dir():
+    import stat as _stat
+
+    if existing_stat is not None and _stat.S_ISDIR(
+            existing_stat.st_mode):
         change["note"] = "That path is a folder, not a file."
+        return change
+    # RAE-G: a hard-linked file may alias a secret outside the
+    # folder — never read it for a diff.
+    if existing_stat is not None and _stat.S_ISREG(
+            existing_stat.st_mode) and \
+            getattr(existing_stat, "st_nlink", 1) > 1:
+        change["note"] = HARDLINK_NOTE
         return change
 
     def _preview_text(value: Any) -> str | None:
@@ -250,16 +271,24 @@ async def file_change_preview(tool: str, args: Any,
             return change
 
     def _read_before() -> str | None:
-        if not target.is_file():
+        if existing_stat is None:
             return ""
-        if target.stat().st_size > MAX_PREVIEW_READ_BYTES:
+        if existing_stat.st_size > MAX_PREVIEW_READ_BYTES:
             return None
         # RAB-A: exact bytes, so a CRLF file previews (and
         # matches the model's LF edit) as it really is.
-        return target.read_bytes().decode("utf-8")
+        # RAE-G: pinned under the root, no link following.
+        from backend.folder_grants import read_confined_bytes
+
+        return read_confined_bytes(
+            resolved.root, target,
+            cap=MAX_PREVIEW_READ_BYTES).decode("utf-8")
 
     try:
         before = await asyncio.to_thread(_read_before)
+    except FolderGrantError as exc:
+        change["note"] = str(exc)
+        return change
     except (OSError, UnicodeDecodeError):
         before = None
     if before is None:
@@ -382,15 +411,27 @@ async def read_file_handler(path: str) -> dict[str, Any]:
     # FIX27-B: resolve/stat/read ran on the event loop (the sibling
     # list/write/edit tools already run off-loop).
     return await asyncio.to_thread(
-        _read_file_sync, resolved.target, path)
+        _read_file_sync, resolved.target, path, resolved.root)
 
 
-def _read_file_sync(target: Path, path: str) -> dict[str, Any]:
+def _read_file_sync(target: Path, path: str,
+                    root: Path | None = None) -> dict[str, Any]:
+    import stat as _stat
 
-    if not target.exists():
+    from backend.folder_grants import (
+        FolderGrantError,
+        confined_stat,
+        read_confined_bytes,
+    )
+
+    root = root or target.parent
+    try:
+        existing = confined_stat(root, target)
+    except FolderGrantError as exc:
+        return {"error": str(exc)}
+    if existing is None:
         return {"error": f"File not found: {path}"}
-
-    if not target.is_file():
+    if not _stat.S_ISREG(existing.st_mode):
         return {"error": f"Not a file: {path}"}
 
     # FIX5-JARVIS: a secret-shaped file inside the workspace root
@@ -406,14 +447,25 @@ def _read_file_sync(target: Path, path: str) -> dict[str, Any]:
                 "read into the chat. Ask the user to share only the "
                 "specific value that is needed."}
     try:
-        with target.open(encoding="utf-8") as handle:
-            content = handle.read(200_001)
-        truncated = len(content) > 200_000
-        content = content[:200_000]
-        return {"content": content, "path": str(target),
-                "size": target.stat().st_size, "truncated": truncated}
+        # RAE-G: pinned under the root (no link following after
+        # the check) and hard-linked files refused — an innocent
+        # name may alias a secret outside the folder.
+        raw = read_confined_bytes(root, target, cap=1_000_001)
+    except FolderGrantError as exc:
+        return {"error": str(exc)}
+    except OSError as exc:
+        return {"error": f"Could not read file: {exc}"}
+    truncated = len(raw) > 1_000_000
+    try:
+        content = raw[:1_000_000].decode("utf-8")
     except UnicodeDecodeError:
-        return {"error": f"File is not valid UTF-8 text: {path}"}
+        if not truncated:
+            return {"error": f"File is not valid UTF-8 text: {path}"}
+        content = raw[:1_000_000].decode("utf-8", "ignore")
+    truncated = truncated or len(content) > 200_000
+    content = content[:200_000]
+    return {"content": content, "path": str(target),
+            "size": existing.st_size, "truncated": truncated}
 
 
 read_file_tool = ToolDefinition(
@@ -511,10 +563,18 @@ def _list_files_sync(target: Path, path: str = ".",
             item.resolve().relative_to(confine)
         except (ValueError, OSError, RuntimeError):
             continue  # inside a symlinked dir pointing out: drop
+        # RAE-G: a hard-linked file may alias something outside
+        # the folder — list the name, not the aliased size.
+        try:
+            item_stat = item.stat()
+            size = item_stat.st_size if item.is_file() and \
+                getattr(item_stat, "st_nlink", 1) <= 1 else None
+        except OSError:
+            size = None
         files.append({
             "name": str(rel),
             "type": "directory" if item.is_dir() else "file",
-            "size": item.stat().st_size if item.is_file() else None,
+            "size": size,
         })
 
     return {"files": files, "path": str(target),
@@ -882,8 +942,33 @@ async def write_file_handler(path: str, content: str) -> dict[str, Any]:
         return refusal
     # SG-0088 (D-WS2-3): diff against the previous content (a new file
     # diffs as all additions) so the Code workspace can show the change.
-    if target.is_dir():
+    # RAE-G: stat/read/write pinned under the root — a link
+    # swapped in after the path check is refused, and a
+    # hard-linked file (possible alias of an outside secret) is
+    # never read for a diff or overwritten.
+    import stat as _stat
+
+    from backend.folder_grants import (
+        FolderGrantError,
+        confined_stat,
+        read_confined_bytes,
+        write_confined_bytes,
+    )
+
+    try:
+        existing_stat = await asyncio.to_thread(
+            confined_stat, workspace_root, target)
+    except FolderGrantError as exc:
+        return {"error": str(exc)}
+    if existing_stat is not None and _stat.S_ISDIR(
+            existing_stat.st_mode):
         return {"error": f"That path is a directory: {path}"}
+    if existing_stat is not None and _stat.S_ISREG(
+            existing_stat.st_mode) and \
+            getattr(existing_stat, "st_nlink", 1) > 1:
+        from backend.folder_grants import HARDLINK_NOTE
+
+        return {"error": HARDLINK_NOTE}
     # RZ-E (judge A5): a secret-shaped target's previous content
     # was read and diffed into the result — the old secret (and
     # the new one) rode into the run log/model context, and no
@@ -893,7 +978,8 @@ async def write_file_handler(path: str, content: str) -> dict[str, Any]:
 
     secret_target = is_secret_file_path(str(target)) or \
         is_secret_file_path(path)
-    existed = target.is_file()
+    existed = existing_stat is not None and _stat.S_ISREG(
+        existing_stat.st_mode)
     previous_exact: str | None = None
     try:
         # P27-PERF: never read a huge previous file whole just to
@@ -902,15 +988,18 @@ async def write_file_handler(path: str, content: str) -> dict[str, Any]:
         # off the event loop — a tool call must not stall chat
         # streaming for every other tab.
         if existed and not secret_target and \
-                target.stat().st_size <= 2 * 1024 * 1024:
+                existing_stat.st_size <= 2 * 1024 * 1024:
             # RAB-A: exact bytes — read_text silently turned a
             # CRLF file into LF, so undo restored different
             # line endings than the file originally had.
             previous = (await asyncio.to_thread(
-                target.read_bytes)).decode("utf-8")
+                read_confined_bytes, workspace_root, target,
+                cap=2 * 1024 * 1024)).decode("utf-8")
             previous_exact = previous
         else:
             previous = ""
+    except FolderGrantError as exc:
+        return {"error": str(exc)}
     except (OSError, UnicodeDecodeError):
         previous = ""
         previous_exact = None
@@ -924,7 +1013,10 @@ async def write_file_handler(path: str, content: str) -> dict[str, Any]:
         # P22-PERF: atomic overwrite — truncate-first write_text
         # destroys the user's file if the disk fills mid-write.
         await asyncio.to_thread(
-            atomic_write_text, target, content, encoding="utf-8")
+            write_confined_bytes, workspace_root, target,
+            content.encode("utf-8"))
+    except FolderGrantError as exc:
+        return {"error": str(exc)}
     except OSError as exc:
         return {"error": f"Write failed: {exc}"}
     result = {"ok": True, "path": str(target), "size": len(content),
@@ -999,6 +1091,14 @@ async def edit_file_handler(path: str, old_text: str, new_text: str) -> dict[str
     refusal = _git_config_write_refusal(path, target)
     if refusal:
         return refusal
+    # RAE-G: pinned read/write under the root; hard-linked and
+    # link-swapped files refused (see write_file).
+    from backend.folder_grants import (
+        FolderGrantError,
+        read_confined_bytes,
+        write_confined_bytes,
+    )
+
     if not target.is_file():
         return {"error": f"File not found: {path}"}
     # FIX10-PERF: edit_file read the target whole with no size
@@ -1008,14 +1108,16 @@ async def edit_file_handler(path: str, old_text: str, new_text: str) -> dict[str
     # read/write off-loop. The capped read also closes the
     # stat-then-grow race.
     def _read_capped() -> str:
-        with target.open("rb") as fh:
-            raw = fh.read(16 * 1024 * 1024 + 1)
+        raw = read_confined_bytes(
+            workspace_root, target, cap=16 * 1024 * 1024 + 1)
         if len(raw) > 16 * 1024 * 1024:
             raise OverflowError
         return raw.decode("utf-8")
 
     try:
         content = await asyncio.to_thread(_read_capped)
+    except FolderGrantError as exc:
+        return {"error": str(exc)}
     except OverflowError:
         return {"error": f"File is too large to edit as text "
                           f"(over 16 MB): {path}"}
@@ -1050,7 +1152,10 @@ async def edit_file_handler(path: str, old_text: str, new_text: str) -> dict[str
     new_content = content.replace(old_text, new_text, 1)
     try:
         await asyncio.to_thread(
-            atomic_write_text, target, new_content, encoding="utf-8")
+            write_confined_bytes, workspace_root, target,
+            new_content.encode("utf-8"))
+    except FolderGrantError as exc:
+        return {"error": str(exc)}
     except OSError as exc:
         return {"error": f"Write failed: {exc}"}
     # SG-0088 (D-WS2-3): the replaced hunk as a unified diff, so the
