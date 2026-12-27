@@ -738,7 +738,10 @@ def consequential_action(action: dict) -> dict | None:
                        "book",
                        # RAK-A: Credit card offers reads like
                        # Order history (Make offer still asks).
-                       "offers"}
+                       "offers",
+                       # RAK judge: Refund policy reads like
+                       # Order history.
+                       "policy"}
         _name_words = [t for t in re.split(
             r"[^a-z0-9]+",
             str((a11y or {}).get("name") or "").lower()) if t]
@@ -764,10 +767,14 @@ def consequential_action(action: dict) -> dict | None:
                                        "check",
                                        # RAK-A: Direct debit list
                                        # reads like Order history.
-                                       "direct"):
+                                       "direct",
+                                       # RAK judge: Refund policy
+                                       # / Invoice list read.
+                                       "refund", "invoice"):
             tokens -= {"order", "book", "payment", "trade",
                        "bill", "credit", "debit", "archive",
-                       "offer", "bid", "wire"}
+                       "offer", "bid", "wire", "refund",
+                       "invoice"}
         elif a11y is None and tokens \
                 and tokens <= {"order", "book", "booking",
                                "payment", "payments"} | _view_words \
@@ -1218,7 +1225,22 @@ def consequential_action(action: dict) -> dict | None:
                 ({"failover", "database"}, "form"),
                 ({"stop", "service"}, "form"),
                 ({"drain", "node"}, "form"),
-                ({"snapshot", "volume"}, "purchase")):
+                ({"snapshot", "volume"}, "purchase"),
+                # RAK judge: fresh authority pairs in button
+                # spelling (the dynamic/computer floor).
+                ({"fire", "employee"}, "form"),
+                ({"change", "dns"}, "form"),
+                ({"release", "funds"}, "purchase"),
+                ({"void", "transaction"}, "purchase"),
+                ({"lock", "card"}, "form"),
+                ({"expel", "student"}, "form"),
+                ({"format", "drive"}, "form"),
+                ({"record", "call"}, "form"),
+                ({"schedule", "meeting"}, "message"),
+                ({"rotate", "password"}, "form"),
+                ({"export", "users"}, "form"),
+                ({"open", "account"}, "form"),
+                ({"migrate", "database"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,

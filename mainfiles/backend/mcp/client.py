@@ -118,7 +118,7 @@ _URI_CREDENTIAL_PARAM_RE = re.compile(
 _LABELLED_SECRET_RE = re.compile(
     r"\b(passwd|pwd|password|token|apikey|api[_-]?key|secret|"
     r"client[_-]?secret|access[_-]?token|refresh[_-]?token|"
-    r"private[_-]?key|cookie|set-cookie|authorization|"
+    r"private[ _-]?key|cookie|set-cookie|authorization|"
     # RAJ-A: session/otp/pin/cvv and the auth/bearer token
     # labels rode whole beside password/token.
     r"session[_-]?id|auth[_-]?token|bearer[_-]?token|"
@@ -149,7 +149,9 @@ _TOKEN_SHAPE_RE = re.compile(
     # RAK-A: payment-secret and chat-bot token shapes rode
     # whole beside the provider shapes above.
     r"|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}"
-    r"|\d{8,10}:AA[A-Za-z0-9_-]{30,})\b")
+    r"|\d{8,10}:AA[A-Za-z0-9_-]{30,}"
+    # RAK judge: a Google OAuth access token rode whole.
+    r"|ya29\.[A-Za-z0-9_-]{20,})\b")
 # RAK-A: an SSN, a seed/mnemonic phrase (multi-word value) and
 # a Digest response= value are credential material too; a
 # seed-planting guide with no label colon stays readable.
@@ -157,6 +159,16 @@ _SSN_RE = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 _SEED_PHRASE_RE = re.compile(
     r"\b(seed phrase|mnemonic|recovery phrase)"
     r"(\s*[:=]\s*)[^\n.;]+", re.IGNORECASE)
+# RAK judge: Aadhaar/PAN and recovery/backup codes are
+# credential material with their label; the guides beside
+# them (no label colon/value shape) stay readable.
+_ID_LABEL_RE = re.compile(
+    r"\b(?:(aadhaar|aadhar)(\s*[:=]\s*|\s+)"
+    r"\d{4}[ -]\d{4}[ -]\d{4}"
+    r"|(pan)(\s*[:=]\s*|\s+)[A-Za-z]{5}\d{4}[A-Za-z]"
+    r"|(recovery code|backup code)(\s*[:=]\s*)"
+    r"[^\s\"'<>]+)",
+    re.IGNORECASE)
 _DIGEST_RESPONSE_RE = re.compile(
     r"(Authorization:\s*Digest\b[^\n]*?\bresponse\s*=\s*)"
     r"[^\s\",']+", re.IGNORECASE)
@@ -195,6 +207,10 @@ def _scrub_uri_credentials(text: str) -> str:
     # eat "Digest username=x," and leave the response behind.
     text = _DIGEST_RESPONSE_RE.sub(r"\1[REDACTED]", text)
     text = _SEED_PHRASE_RE.sub(r"\1\2[REDACTED]", text)
+    text = _ID_LABEL_RE.sub(
+        lambda m: (m.group(1) or m.group(3) or m.group(5))
+        + (m.group(2) or m.group(4) or m.group(6))
+        + "[REDACTED]", text)
     text = _SSN_RE.sub("[REDACTED]", text)
     text = _URI_USERINFO_RE.sub(r"\1[REDACTED]@", text)
     text = _URI_CREDENTIAL_PARAM_RE.sub(r"\1[REDACTED]", text)
@@ -397,7 +413,14 @@ class MCPClient:
                         "COMSPEC", "PATHEXT", "SYSTEMROOT",
                         "WINDIR", "SSL_CERT_FILE",
                         "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE",
-                        "NODE_EXTRA_CA_CERTS", "CURL_CA_BUNDLE"}
+                        "NODE_EXTRA_CA_CERTS", "CURL_CA_BUNDLE",
+                        # RAK judge: PowerShell module path,
+                        # Docker/Kubernetes endpoints, package
+                        # registries and the Java classpath
+                        # redirect code/credentials the same way.
+                        "PSMODULEPATH", "DOCKER_HOST",
+                        "KUBECONFIG", "NPM_CONFIG_REGISTRY",
+                        "PIP_INDEX_URL", "CLASSPATH"}
                     or k.upper().startswith("DYLD_")
                     # RAK-A: GIT_CONFIG_* plants sshCommand/
                     # pager/fsmonitor in the server's git.
@@ -516,7 +539,11 @@ class MCPClient:
                         # ordinary config.
                         "totp", "ssn", "assertion",
                         "session_token", "x_amz_signature",
-                        "x_goog_signature"}:
+                        "x_goog_signature",
+                        # RAK judge: card/seed/mnemonic/
+                        # recovery-code query keys leak too.
+                        "card_number", "seed", "mnemonic",
+                        "recovery_code"}:
                 raise ValueError(
                     "MCP url must be an http or https address")
         if forward_identity is not None and (

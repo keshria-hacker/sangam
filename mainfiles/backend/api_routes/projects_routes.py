@@ -101,6 +101,7 @@ from .common import (
     first_matching_messages,
     get_user_preference,
     match_snippet,
+    refuse_unknown_query,
     router,
     search_terms,
     text_matches_any,
@@ -531,7 +532,12 @@ def _apply_project_input(project: Project, payload: ProjectIn) -> None:
 
 
 @router.get("/projects")
-async def list_projects(archived: bool = False, shared: bool = False, q: str = "", db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+async def list_projects(request: Request, archived: bool = False, shared: bool = False, q: str = "", db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    # RAK judge: a misspelt query key (?limt=) was ignored.
+    refuse_unknown_query(
+        request, {"archived", "shared", "q"},
+        "That project list address has a part Sangam does not "
+        "understand. Check it and try again.")
     if len(q) > 200:  # P51B115-F: plain, no field-name jargon
         raise HTTPException(status_code=422, detail="That search is too long. Use a shorter search.")
     # P15-CAPABILITY: q searches name + instructions (case-insensitive,
@@ -598,13 +604,16 @@ async def list_projects(archived: bool = False, shared: bool = False, q: str = "
             {**_list_out(row), "role": row.role,
              "shared_by": row.username}
             for row in rows
-        ]}, headers={"Cache-Control": "no-store"})
+        ], "total": len(rows)},
+            headers={"Cache-Control": "no-store"})
     rows = (await db.execute(select(*light).where(
         Project.user_id == user.id, state,
         *([match] if match is not None else []))
         .order_by(Project.name, Project.id))).all()
-    return JSONResponse({"projects": [_list_out(row) for row in rows]},
-                        headers={"Cache-Control": "no-store"})
+    return JSONResponse(
+        {"projects": [_list_out(row) for row in rows],
+         "total": len(rows)},
+        headers={"Cache-Control": "no-store"})
 
 
 @router.post("/projects", status_code=201)

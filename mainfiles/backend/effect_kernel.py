@@ -1148,7 +1148,9 @@ def classify_tool_effect(tool_name: Any,
         token_set.update(_token_stems(token))
     # ``post`` publishes only as a leading verb (post_to_twitter,
     # postMessage); a trailing noun (blog_post) is just a thing.
-    if tokens and tokens[0] == "post":
+    if tokens and tokens[0] == "post" and not (
+            len(tokens) > 1 and tokens[-1] in {
+                "list", "history", "settings", "details"}):
         return PUBLISH
     # RAG-A: two-token effects whose halves are ordinary alone —
     # create_post publishes, reset/change_password takes over an
@@ -1480,8 +1482,9 @@ def classify_tool_effect(tool_name: Any,
             "account" in token_set or \
             token_set & {"fire", "promote"} and \
             "employee" in token_set or \
-            token_set & {"backup", "restore"} and token_set & {
-                "data", "database", "backup"} or \
+            token_set & {"backup", "restore"} and (
+                token_set & {"data", "database"} or
+                {"restore", "backup"} <= token_set) or \
             token_set & {"alter", "create", "insert", "update",
                          "upsert"} and token_set & {
                 "table", "record"} or \
@@ -1632,6 +1635,38 @@ def classify_tool_effect(tool_name: Any,
             token_set & {"call", "number"} or \
             {"resume", "agent"} <= token_set:
         return SEND
+    # RAK judge: fresh two-token effects whose halves are
+    # ordinary alone — account/user authority, school/health
+    # acts, disk/VM/database authority, VPN/location/call
+    # surveillance and code/package shipping all ask.
+    if token_set & {"promote", "unban"} and "user" in token_set or \
+            {"rotate", "password"} <= token_set or \
+            {"export", "users"} <= token_set or \
+            {"point", "dns"} <= token_set or \
+            {"quarantine", "device"} <= token_set or \
+            {"isolate", "host"} <= token_set or \
+            {"open", "account"} <= token_set or \
+            {"unfreeze", "account"} <= token_set or \
+            {"unlock", "card"} <= token_set or \
+            token_set & {"expel", "admit"} and \
+            "student" in token_set or \
+            {"grade", "exam"} <= token_set or \
+            "vaccinate" in token_set or \
+            {"quarantine", "patient"} <= token_set or \
+            {"transplant", "organ"} <= token_set or \
+            {"hotfix", "production"} <= token_set or \
+            {"partition", "disk"} <= token_set or \
+            {"snapshot", "vm"} <= token_set or \
+            {"migrate", "database"} <= token_set or \
+            {"rotate", "logs"} <= token_set or \
+            token_set & {"enable", "connect"} and \
+            "vpn" in token_set or \
+            {"track", "location"} <= token_set or \
+            {"record", "call"} <= token_set or \
+            {"tap", "phone"} <= token_set or \
+            {"push", "code"} <= token_set or \
+            {"deprecate", "package"} <= token_set:
+        return PUBLISH
     # RAG judge: a noun view (payment_history, refund_status,
     # order_history) only reads — it asked as spend while
     # list_payments stayed a read. A strong leading verb
@@ -1651,7 +1686,10 @@ def classify_tool_effect(tool_name: Any,
                                   # RAK-A: wire_transfers /
                                   # credit_card_offers read like
                                   # payment_history.
-                                  "transfers", "offers"} \
+                                  "transfers", "offers",
+                                  # RAK judge: refund_policy
+                                  # reads like refund_status.
+                                  "policy"} \
             and tokens[0] not in {"delete", "remove", "cancel",
                                   "clear", "make", "place",
                                   "confirm", "change", "set",
@@ -1693,7 +1731,13 @@ def classify_tool_effect(tool_name: Any,
         # RAK-A: the fresh joined objects.
         "transfer", "creditcard", "medication", "nda",
         "cache", "cdn", "sms", "call", "sim", "voucher",
-        "reward", "agent", "mfa"}
+        "reward", "agent", "mfa",
+        # RAK judge: the fresh joined objects.
+        "customer", "bill", "loan", "table", "dns", "ip",
+        "transaction", "fraud", "claim", "student",
+        "production", "drive", "vm", "logs", "firewall",
+        "phone", "newsletter", "meeting", "ownership",
+        "workspace", "push", "database"}
     _joined_verbs = (
         (DELETE, ("delete", "remove", "destroy", "erase",
                   "wipe", "clear", "shred", "kick", "ban",
@@ -1702,22 +1746,32 @@ def classify_tool_effect(tool_name: Any,
                   "terminate", "reboot", "format", "lock",
                   "forget", "deny", "evict",
                   # RAK-A: flush/purge/kill joined verbs.
-                  "flush", "purge", "kill")),
+                  "flush", "purge", "kill",
+                  # RAK judge: fire/suspend/drop/disable/
+                  # impersonate/expel/restart joined verbs.
+                  "fire", "suspend", "drop", "disable",
+                  "impersonate", "expel", "restart", "record")),
         (PUBLISH, ("publish", "share", "upload", "deploy",
                    "grant", "create", "add", "mint", "generate",
                    "merge", "sign", "submit", "trigger",
                    "register", "accept", "hire", "verify",
                    "file",
                    # RAK-A: open/activate/spawn joined verbs.
-                   "open", "activate", "spawn")),
-        (SEND, ("send", "export", "import")),
+                   "open", "activate", "spawn",
+                   # RAK judge: schedule/force joined verbs.
+                   "schedule", "force")),
+        (SEND, ("send", "export", "import", "forward")),
         (SPEND, ("pay", "buy", "transfer", "withdraw", "place",
                  "confirm", "approve", "make", "wire", "refund",
                  "subscribe", "topup", "run", "freeze", "book",
                  "train", "sell", "renew", "short",
                  "liquidate",
                  # RAK-A: prescribe/redeem/claim joined verbs.
-                 "prescribe", "redeem", "claim")),
+                 "prescribe", "redeem", "claim",
+                 # RAK judge: charge/report/void/release/
+                 # block joined verbs.
+                 "charge", "report", "void", "release",
+                 "block")),
     )
     if not (token_set & _READ_TOKENS):
         for token in tokens:

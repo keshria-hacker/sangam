@@ -657,7 +657,8 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # RAK-C: one string carrying several addresses
         # ("https://a.example https://b.example") counted as
         # one and hid every host after the first.
-        tokens = [t for t in re.split(r"[\s,]+", value.strip()) if t]
+        # RAK judge: semicolon-joined addresses likewise.
+        tokens = [t for t in re.split(r"[\s,;]+", value.strip()) if t]
         if len(tokens) > 1 and all(
                 _address_shaped(t) for t in tokens):
             for token in tokens:
@@ -996,7 +997,11 @@ class AsyncApprovalChannel:
                      # or a send without its sender, is blind.
                      "src", "postback", "pingback", "referrer",
                      "referer", "proxy", "mirror", "cdn",
-                     "reply_to", "from", "sender", "currency")
+                     "reply_to", "from", "sender", "currency",
+                     # RAK judge: a bare ip destination, the
+                     # script/sql being run and the user acted
+                     # on hid behind a long body the same way.
+                     "ip", "script", "sql", "user")
             # RAH-C judge: the same argument under a capitalised
             # spelling (TO/Chat_Id) hid the same way.
             first_keys = [k for k in args

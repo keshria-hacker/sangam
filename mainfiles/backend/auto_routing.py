@@ -78,7 +78,14 @@ LOCAL_PROVIDERS = frozenset({
     # A cloud twin (ollama-cloud) is not known-free.
     "lmstudio", "lm_studio", "llama.cpp", "llama_cpp",
     "llamacpp", "text-generation-webui", "oobabooga", "kobold",
-    "aphrodite", "tabbyapi", "mlx-lm"})
+    "aphrodite", "tabbyapi", "mlx-lm",
+    # RAK judge: SGLang/TGI/ExLlamaV2/Aphrodite-engine and the
+    # on-device runtimes (CoreML/ONNX/OpenVINO), plus the plain
+    # local/localhost provider ids, are known-free too. A cloud
+    # twin (sglang-cloud) is not.
+    "sglang", "tgi", "text-generation-inference", "exllamav2",
+    "aphrodite-engine", "coreml", "onnx", "openvino",
+    "local", "localhost"})
 
 AUTO_MODELS: dict[str, dict[str, Any]] = {
     "auto": {

@@ -453,6 +453,15 @@ _FLOOR_PHRASES = (
     ("delete", "failover database"),
     ("delete", "stop service"), ("delete", "drain node"),
     ("spend", "snapshot volume"),
+    # RAK judge: fresh authority phrases in label spelling.
+    ("delete", "fire employee"), ("publish", "change dns"),
+    ("spend", "release funds"),
+    ("spend", "void transaction"), ("delete", "lock card"),
+    ("delete", "expel student"), ("delete", "format drive"),
+    ("delete", "record call"), ("send", "schedule meeting"),
+    ("delete", "rotate password"), ("publish", "export users"),
+    ("publish", "open account"),
+    ("delete", "migrate database"),
 )
 # Joined spellings ("sendmessage", "deletenow"): a floor verb
 # glued to one of these tails is still that verb.
@@ -496,7 +505,9 @@ def _label_floor(label: Any) -> str | None:
                               "book",
                               # RAK-A: Credit card offers reads
                               # (Make offer still asks).
-                              "offers"} \
+                              "offers",
+                              # RAK judge: Refund policy reads.
+                              "policy"} \
             and not (_raw[-1] == "book" and len(_raw) < 2) \
             and _raw[0] in {"payment", "order", "book",
                             "booking", "refund", "billing",
@@ -523,7 +534,9 @@ def _label_floor(label: Any) -> str | None:
                             # Cheque book read.
                             "wire", "wires", "cheque", "check",
                             # RAK-A: Direct debit list reads.
-                            "direct"}:
+                            "direct",
+                            # RAK judge: Invoice/Post list read.
+                            "invoice", "post"}:
         return None
     stemmed: set[str] = set()
     for token in tokens:

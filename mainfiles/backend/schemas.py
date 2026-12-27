@@ -542,7 +542,8 @@ def clean_username_paste(value: str) -> str:
     # username is beginner") refused with a format message.
     # Only the known label shapes come off.
     text = re.sub(
-        r"^(?:your\s+)?(?:username|user\s+name|user)\s*"
+        r"^(?:your\s+)?(?:username|user\s+name|user|login\s+id"
+        r"|login|account|handle)\s*"
         r"(?:is\s+|[:=]\s*)", "", text, flags=re.IGNORECASE)
     pairs = {'"': '"', "'": "'", "`": "`",
              "\u201c": "\u201d", "\u2018": "\u2019",

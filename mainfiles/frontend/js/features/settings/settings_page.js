@@ -113,7 +113,7 @@ const CUSTOM_SECTIONS = [
     description: 'Connect a model provider, test its key or remove it.',
     terms: 'Anthropic OpenAI Gemini NVIDIA Together Groq OpenRouter DeepSeek Mistral credentials api key apikey' },
   { id: 'connectors', category: 'models', label: 'Connected services', render: renderConnectorsSection,
-    description: 'Connect or disconnect accounts that Sangam can use.', terms: 'connectors OAuth authorization gmail outlook whatsapp google microsoft connect account integrations plugins extensions addons third party drive email address' },
+    description: 'Connect or disconnect accounts that Sangam can use.', terms: 'connectors OAuth authorization gmail outlook whatsapp google microsoft connect account integrations plugins extensions addons third party drive email address contacts' },
   { id: 'gateway', category: 'models', label: 'Model gateway (optional)', render: renderGatewaySection,
     description: 'One gateway account that reaches many providers’ models. Different from your Sangam key in Security, which other tools use to reach Sangam.', terms: 'smart gateway endpoint sync models one key' },
   { id: 'routes', category: 'models', label: 'Automatic model choice', render: renderRoutesSection,
@@ -153,9 +153,9 @@ const CUSTOM_SECTIONS = [
       await renderComputerControlSection(host);
     },
     description: 'Let Sangam see this screen and use the mouse and keyboard with your approval, with an instant stop.',
-    terms: 'computer control mouse keyboard screen screenshot click type pilot desktop windows apps stop approval session cursor terminal shell' },
+    terms: 'computer control mouse keyboard screen screenshot click type pilot desktop windows apps stop approval session cursor terminal shell ssh' },
   { id: 'features', category: 'agents', label: 'Features', render: renderFeatureTogglesSection,
-    description: 'Enable or disable optional capabilities.', terms: 'feature flags toggles enable disable beta experimental optional capabilities' },
+    description: 'Enable or disable optional capabilities.', terms: 'feature flags toggles enable disable beta experimental optional capabilities cron automation automations' },
   // REF-5 (D-REF-5-A3): Usage is its own entry now, not a section of Agents & Safety.
   { id: 'usage', category: 'usage', label: 'Usage', render: renderInsightsSection,
     description: 'See completed Chat requests, tokens, reply time and estimated cost.', terms: 'analytics cost requests tokens spend provider latency', flag: 'analytics' },
@@ -163,7 +163,7 @@ const CUSTOM_SECTIONS = [
   // are enforcement and must work with telemetry off.
   { id: 'budgets', category: 'usage', label: 'Budgets', render: renderBudgetsSection,
     description: 'Set daily and monthly spending limits and see the full usage ledger.',
-    terms: 'budget cap spend limit cost daily monthly hard soft ledger p95 cache csv quota billing' },
+    terms: 'budget cap spend limit cost daily monthly hard soft ledger p95 cache csv quota billing wallet payment invoice subscription plan' },
   { id: 'web-test', category: 'research', label: 'Test web search', render: renderWebSearchSection,
     description: 'Check the live web search connection with a sample query.', terms: 'web research search provider connectivity internet online browsing browse' },
   { id: 'presets', category: 'general', label: 'Settings presets', render: renderPresetsSection,
@@ -175,11 +175,11 @@ const CUSTOM_SECTIONS = [
     description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code camera scan TLS encrypted encryption secure certificate pairing revoke connect link pair offline install app application pwa home screen shortcut icon wifi wi-fi proxy port bluetooth network router vpn remote access nearby' },
   { id: 'privacy-overview', category: 'privacy', label: 'Data overview', render: renderPrivacySection,
     description: 'Inspect memories, projects, connected services and draft retention.',
-    terms: 'privacy data overview storage space disk cache browser draft recovery artifact retention delete remove erase account clear history archive chats conversations cookies tracking tracker telemetry trash recycle bin crash reports' },
+    terms: 'privacy data overview storage space disk cache browser draft recovery artifact retention delete remove erase account clear history archive chats conversations cookies tracking tracker telemetry trash recycle bin crash reports export data import data' },
   // P7-2: personal API tokens + TOTP two-factor authentication.
   { id: 'security', category: 'privacy', label: 'Security', render: renderSecuritySection,
     description: 'Create scoped API tokens for scripts and turn on two-factor authentication.',
-    terms: 'security secure encryption your sangam key base url compatible api tokens personal access token pat totp otp one time code one time password two factor two step verification 2fa authenticator app recovery codes fingerprint biometric face unlock screen lock pin code model aliases permissions permission access control passkey auto lock active sessions signed in devices login history' },
+    terms: 'security secure encryption your sangam key base url compatible api tokens personal access token pat totp otp one time code one time password two factor two step verification 2fa mfa authenticator app recovery codes fingerprint biometric face unlock screen lock pin code model aliases permissions permission access control passkey auto lock active sessions signed in devices login history firewall' },
   // P7-14: personal distribution — publish/embed/packages/annotation evals.
   { id: 'distribution', category: 'privacy', label: 'Sharing & distribution', render: renderDistributionSection,
     description: 'Publish pages, embed chat on your site, share agent/prompt/notebook packages, run annotation evals.',
@@ -476,7 +476,7 @@ const CUSTOM_CONTROLS = {
       '[data-camera-guide]', 'private mode temporary incognito no save'],
     // RAK-B: "battery" dead-ended; honest guide, no fake switch.
     ['Battery', 'There is no battery switch in Sangam — a local model uses this computer like any app, and your device battery settings own power saving. What Sangam tells you is in Telling you things; this guide is in Data overview.',
-      '[data-camera-guide]', 'battery power saving saver drain charge'],
+      '[data-camera-guide]', 'battery power saving saver drain charge data saver'],
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],
@@ -539,7 +539,7 @@ const HEADER_ACTIONS = [
   ['Import settings', 'Bring back settings from a copy you exported.', '#spImportBtn',
     'import settings restore copy json upload load settings'],
   ['Reset all settings', 'Reset all settings to their defaults. Asks first.', '#spResetAll',
-    'reset settings reset all defaults default clear settings factory everything'],
+    'reset settings reset all defaults default clear settings factory reset factory everything'],
 ];
 
 function isChanged(def) {

@@ -71,7 +71,7 @@ def test_no_most_used_duplicate_nav():
 def test_every_section_and_visible_key_has_browse_home():
     sections = re.findall(
         r"\{ id: '([^']+)', category: '([^']+)', label: '([^']+)'", PAGE)
-    assert len(sections) == 35, sections
+    assert len(sections) == 37, sections  # +folder-grants, +computer-control (legit new sections)
     grouped = PAGE[PAGE.index("const CATEGORY_GROUPS"):
                    PAGE.index("const ROW_GROUPS")]
     for sid, cat, _label in sections:

@@ -2081,6 +2081,11 @@ def is_secret_file_path(path: str) -> bool:
             # public key under .ssh already returned False.
             lowered[-2] in (".aws", ".azure", ".ssh")
             or (lowered[-2] == "gh" and name == "hosts.yml")
+            # RAK judge: hub/NuGet credential configs and the
+            # Ethereum keystore by location, like gh hosts.yml.
+            or (lowered[-2] == ".config" and name == "hub")
+            or (lowered[-2] == ".nuget" and name == "nuget.config")
+            or lowered[-2] == "keystore"
             or (lowered[-2] == ".m2" and name == "settings.xml")
             or (lowered[-2] == ".gradle"
                 and name == "gradle.properties")
@@ -2143,7 +2148,13 @@ def is_secret_file_path(path: str) -> bool:
             "seed-", "mnemonic",
             "recovery_phrase", "recovery-phrase", "private_key",
             "private-key", "stream_key", "stream-key",
-            "bot_token", "bot-token"))
+            "bot_token", "bot-token",
+            # RAK judge: consul/nomad tokens, recovery/backup
+            # code lists, TOTP stores and the Firefox cert DB
+            # by name, like the seed/mnemonic files.
+            ".consul-token", ".nomad-token", "recovery-codes",
+            "recovery_codes", "backup-codes", "backup_codes",
+            "totp.", "totp_", "cert9.db"))
 
 
 def is_git_config_path(path: str) -> bool:

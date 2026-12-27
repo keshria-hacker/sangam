@@ -56,6 +56,7 @@ from .common import (
     get_user_preference,
     json_body,
     match_snippet,
+    refuse_unknown_query,
     router,
     search_terms,
     visible_chat_scope,
@@ -472,6 +473,15 @@ async def list_chats(  # noqa: PLR0913, PLR0917 — FastAPI route: request + fil
     limit: int = Query(default=100, ge=1, le=100),
 ):
     """List or search saved conversations in pages of up to 100."""
+    # RAK judge: a misspelt query key (?limt=) was ignored, so
+    # the list silently widened like its lane-E neighbours.
+    refuse_unknown_query(
+        request,
+        {"q", "archived", "group_name", "model", "updated_since",
+         "updated_through", "tag", "source", "project_id",
+         "before", "limit"},
+        "That chat list address has a part Sangam does not "
+        "understand. Check it and try again.")
     # Explicit cast columns, not the entity: legacy NULL/epoch values
     # must not raise in the ORM type processors (see _legacy_datetime).
     # FIX3-PERF: the list summary is capped at 81 chars in SQL. The

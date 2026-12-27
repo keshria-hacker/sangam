@@ -199,7 +199,13 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                    "/moderations",
                    # RAK-B: files/batches endpoints copied from
                    # API docs mean the same base.
-                   "/files", "/batches"):
+                   "/files", "/batches",
+                   # RAK judge: audio/speech, assistants,
+                   # threads, vector stores, fine-tuning,
+                   # uploads and realtime endpoints likewise.
+                   "/audio/speech", "/assistants", "/threads",
+                   "/vector_stores", "/fine_tuning/jobs",
+                   "/uploads", "/realtime"):
         if ep.lower().endswith(suffix):
             ep = ep[: -len(suffix)].rstrip("/")
             break

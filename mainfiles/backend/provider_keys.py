@@ -121,10 +121,14 @@ def clean_pasted_api_key(raw: Any) -> str:
     # label ("Your API key is …" / "Your secret key is: …")
     # saved the wrapping as part of the key. Only the known
     # label shapes come off; arbitrary text is never mined.
-    text = re.sub(r"^-\s+", "", text)
+    # RAK judge: "* key" / "1. key" list lines and an
+    # "env: NAME=key" setup line saved the wrapping too.
+    text = re.sub(r"^(?:[-*+]|\d+[.)])\s+", "", text)
+    text = re.sub(r"^env\s*:\s*(?=[A-Za-z_][A-Za-z0-9_]*\s*=)",
+                  "", text, flags=re.IGNORECASE)
     text = re.sub(
         r"^(?:your\s+)?(?:api\s+key|secret\s+key|access\s+token"
-        r"|key|token|secret)\s+is\s*:?\s+", "", text,
+        r"|key|token|secret)\s*(?:is\s*:?\s+|[:=]\s*)", "", text,
         flags=re.IGNORECASE)
     # RAK-B: the client line from setup docs
     # (client = OpenAI(api_key="…")) — extract only the known
@@ -188,6 +192,11 @@ def clean_pasted_api_key(raw: Any) -> str:
         # RAK-B: a sentence full stop glued on ("API key: ….")
         # is wrapping; provider keys never end with one.
         text = text.rstrip(",;.").strip()
+        # RAK judge: a closing bracket glued on ("(key)" copied
+        # without its opening, or a sentence bracket) is
+        # wrapping; provider keys never end with one.
+        while text.endswith(")") and text.count(")") > text.count("("):
+            text = text[:-1].rstrip(",;.").strip()
         # RAG-B: markdown bold from a chat message, and the
         # angle brackets of a filled-in <your-key> placeholder.
         if len(text) >= 4 and text.startswith("**") \
