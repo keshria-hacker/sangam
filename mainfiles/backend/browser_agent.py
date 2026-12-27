@@ -553,10 +553,13 @@ def consequential_action(action: dict) -> dict | None:
         # against the raw name AND its hyphen/underscore-normalised
         # forms — otherwise no a11y click would ever be gated.
         candidates = [lowered]
-        if not lowered and a11y is not None:
-            lowered = str(a11y.get("name") or "").lower()
-            candidates = [lowered, lowered.replace(" ", "-"),
-                          lowered.replace(" ", "_")]
+        if a11y is not None:
+            # RAC judge: judge the accessible name too, even
+            # beside an opaque selector — "#x7" + "Delete
+            # account" clicked unreviewed.
+            name = str(a11y.get("name") or "").lower()
+            candidates += [name, name.replace(" ", "-"),
+                           name.replace(" ", "_")]
         for pattern, purpose in _CONSEQUENTIAL_CLICK_PATTERNS:
             if any(pattern in candidate for candidate in candidates):
                 hit = {"action": "click", "selector": selector or None,
@@ -570,7 +573,7 @@ def consequential_action(action: dict) -> dict | None:
         # (camelCase split too), so #deleted-items and
         # #payment-methods — views, not effects — stay ordinary.
         spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ",
-                        selector or str(
+                        selector + " " + str(
                             (a11y or {}).get("name") or ""))
         tokens = {t for t in re.split(
             r"[^a-z0-9]+", spaced.lower()) if t}

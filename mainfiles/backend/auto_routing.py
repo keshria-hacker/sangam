@@ -304,6 +304,8 @@ def candidate_cost_usd(candidate: Any) -> float | None:
                 in_price, out_price = priced
     if in_price is None or out_price is None:
         return None
+    if isinstance(in_price, bool) or isinstance(out_price, bool):
+        return None  # RAC judge: True read as a $1000/run price
     try:
         in_price, out_price = float(in_price), float(out_price)
     except (TypeError, ValueError):
@@ -314,7 +316,9 @@ def candidate_cost_usd(candidate: Any) -> float | None:
         return None
     if in_price < 0 or out_price < 0:
         return None
-    return round(in_price * 1000 + out_price * 500, 10)
+    cost = round(in_price * 1000 + out_price * 500, 10)
+    # RAC judge: a finite-but-huge price overflows to inf here.
+    return cost if math.isfinite(cost) else None
 
 
 def _score_rows(
@@ -365,7 +369,14 @@ def _score_rows(
                 1 for flag in ("tools", "reasoning", "vision", "documents",
                                "citations", "structured_output")
                 if caps.get(flag) is True) / 6.0,
-            "context_window": _field(candidate, "context_window"),
+            # RAC judge: NaN/float context rode the decision JSON.
+            "context_window": (
+                _field(candidate, "context_window")
+                if isinstance(_field(candidate, "context_window"), int)
+                and not isinstance(
+                    _field(candidate, "context_window"), bool)
+                and _field(candidate, "context_window") > 0
+                else None),
             "quota_known": bool(snap.get("known")) and not snap.get("stale"),
             "quota_remaining_fraction": fraction,
             "quota_reset_at": snap.get("reset_at"),

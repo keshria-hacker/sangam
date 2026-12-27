@@ -567,10 +567,14 @@ def _destination_preview(args: dict) -> str | None:
                 host = (urlparse(url).hostname or "").lower()
             except ValueError:
                 host = ""
-        hosts.append(_scrub_preview_text(host)[:80]
+        hosts.append(_scrub_preview_text(host)[:253]
                      if host else "(address unreadable)")
-    shown = ", ".join(hosts)
-    return (f"Read {len(urls)} page(s) from: {shown}"[:500])
+    # RAC judge: the 500-char cap hid the last hosts of a full
+    # 8-page batch with long names — the blind approval this
+    # preview exists to prevent. Hosts only, deduped, room for
+    # every destination the batch tool can carry.
+    shown = ", ".join(dict.fromkeys(hosts))
+    return (f"Read {len(urls)} page(s) from: {shown}"[:2200])
 
 
 class AsyncApprovalChannel:

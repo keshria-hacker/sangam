@@ -12,6 +12,7 @@ import { escapeHtml, plural, prefersReducedMotion } from '../../shared/utils.js'
 import { getChats, getModels } from '../../core/state.js';
 import { getProviderInfo } from '../models/models.js';
 import { getApiBaseUrl } from '../../shared/http.js';
+import { hasSavedDraftsForLogout } from '../chat/draft_recovery.js';
 
 
 function markInvalid(field) {
@@ -240,7 +241,9 @@ export async function renderProfileSection(container, preserved = null) {
       // RAC-B: same draft warning as the profile popup.
       message: 'You will need to sign in again to use Sangam on this device.'
         + (document.getElementById('messageInput')?.value.trim()
-          ? ' Your unsent message in the box will be cleared.' : ''),
+          ? ' Your unsent message in the box will be cleared.'
+          : hasSavedDraftsForLogout()
+            ? ' Your unsent saved message(s) will be cleared.' : ''),
       confirmLabel: 'Sign out',
       danger: false,
     });

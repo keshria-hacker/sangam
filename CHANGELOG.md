@@ -1,5 +1,21 @@
 # Sangam changelog
 
+- Round AC judge (2026-12-27, local `rac/judge` only; no
+  file/push/merge): independent break pass over the merged
+  A-F tree. Fixed, each failing-test-first
+  (`tests/test_rac_judge.py`, 7 tests): restore quarantine
+  missed tab/newline automatic spellings (SQLite trim vs
+  Python strip), browser Delete/Pay/Publish beside an opaque
+  selector clicked unreviewed, batch approval preview hid
+  long hosts past 500 chars, MCP schema kept NaN/inf and
+  external $ref, Auto huge price overflowed to inf / bool
+  price / NaN context, fix-verify called ./src and src\
+  spellings a different file, sign-out warning missed saved
+  drafts. Seam first-load pin corrected honestly to
+  454,374/455,000 B gz (merged B+F spends F's reclaim;
+  budget unchanged). Evidence: RAC A-F + judge + neighbours
+  82 passed isolated. Windows/live/phone/owner retest owed;
+  gate not passed, not perfect.
 - Round AC lane A controller/agent/browser/MCP/model/file
   (2026-12-27, local `rac/a` only; no file/push/merge):
   reproduced first, then fixed — chat ran non-read-only dynamic
