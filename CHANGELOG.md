@@ -1,5 +1,131 @@
 # Sangam changelog
 
+- Round U lane A model picker stale label (2026-12-27,
+  local lane branch `round-u-a` only; no merge/push/ZIP/
+  file): reproduced in real Chromium (mock model) — past
+  the catalogue's 30 s fresh window the picker showed
+  "Showing the last loaded models while they refresh."
+  forever, even after force refresh. Root cause: /models
+  answered `Cache-Control: private, no-cache`, so the
+  browser stored the stale-labelled 200 and HTTP-cache
+  304 header merging retained X-Sangam-Models-Stale
+  (default-cache fetch read stale=1; no-store read none).
+  /models now answers `private, no-store` (manual ETag
+  conditional still earns 304/0 B) and readModelCatalog
+  fetches `cache: 'no-store'`. Chat/code/voice journeys
+  re-walked desktop + 390px with no other defect found.
+  Live provider/mic legs unexercised; not perfect.
+- Round U lane B documents/media export pictures
+  (2026-12-27, local lane branch `round-u-b` only; no
+  merge/push/ZIP/file): a picture the preview shows no
+  longer vanishes from exports. Reproduced in real
+  Chromium (desktop 1280 + 390px, isolated data/mock):
+  preview showed three pictures, the HTML export had
+  none — web pictures became links to themselves and an
+  embedded picture became just its alt word, no note; a
+  long embedded picture leaked raw Markdown/base64 into
+  HTML. Now HTML/slide-HTML show real images, Word and
+  OpenDocument embed embedded pictures (web pictures
+  stay linked descriptions, never fetched), word-only
+  formats name pictures ("Pixel (embedded image)") and
+  every format that cannot show a picture says so in
+  the export note. Deck pictures survive Word/HTML
+  instead of "[Picture: alt]". Headings 4-6 keep their
+  level in HTML/Word/OpenDocument/PDF instead of
+  flattening to heading 3. The export-note header is
+  now CORS-exposed, so desktop (frontend/backend on
+  different origins) can actually read those warnings.
+  Unsafe picture sources keep only their description.
+  Proof: tests/test_round_u_b_documents_media.py
+  9 tests; Round S lane B export tests updated to the
+  picture contract; office/slides/research/media
+  regression files pass isolated; Chromium re-check
+  shows all three pictures in the HTML export at both
+  widths. Live provider/media/Windows/phone retest
+  still owed; gate not passed, not perfect.
+- Round U lane C automation/calendar/life/email
+  (2026-12-27, local lane branch `round-u-c` only; no
+  merge/push/ZIP/file): an email attachment named in a
+  draft but missing its file content no longer saves as
+  a 0-byte file, gets approved in the send confirmation
+  as if attached, or fails only after approval behind an
+  unrelated SMTP error (all reproduced in real Chromium
+  desktop 1280 + phone 390). Missing, empty, unreadable
+  or size-mismatched attachment content now refuses
+  plainly, naming the file, at draft create/edit/copy
+  and at send — before the confirmation dialog (which
+  judges the freshly fetched saved draft), SMTP checks
+  and the send claim. The draft row and editor name the
+  broken attachment; editing the words preserves the
+  draft, removing the broken file by name saves cleanly,
+  and nothing is silently dropped or sent without its
+  file. Email still never auto-sends; automations still
+  born off; IST 09:00 still 03:30 UTC. Proof:
+  tests/test_round_u_c_email_attachment_missing.py 13
+  passed isolated, related email/automation/calendar
+  suites 50 passed isolated, Chromium desktop+390
+  refusal toast with no confirmation dialog, no page
+  errors or horizontal overflow. Live mailbox/provider/
+  Windows/phone retest still owed; gate not passed, not
+  perfect.
+- Round U lane D settings/backup/import/share + cold honesty
+  (2026-12-27, local lane branch `round-u-d` only; no
+  file/push/merge): reproduced in real Chromium desktop 1280 +
+  phone 390 (isolated DB). Sharing result messages vanished
+  with the old wrap on refresh (revoke-all/dataset-built said
+  into a removed element, focus fell to page body; page/widget
+  revoke, widget toggle, dataset approve/delete silent) —
+  refresh now carries a plain notice + focus target into the
+  fresh render. Package import of plain-text/`null` files
+  showed only the generic "Something went wrong… Try again.";
+  it now names the package file, and my-data/theme files get
+  their one right importer; 8 MB guard before parsing.
+  Settings import of `{}` read as calm "0 preferences will
+  change" and a my-data file without `chats` as "no Sangam
+  settings" — both plain refusals naming the right file/place.
+  Backups list hid copies past 10 silently (13 seeded, 10
+  shown): `GET /backups` gains offset + exact owner total,
+  screen says Showing X of Y with Show older backups
+  (newest-100 listing cap said plainly), long Windows paths
+  wrap instead of clipping at 435px on a 390px phone, focus
+  restored after run/verify/load-more, backup 404 plain with
+  next step. Restore quarantine unchanged (integrations/keys/
+  widgets off, links revoked); one-click restore still not
+  built, not faked. Cold start measured honestly, no deferral
+  claimed: `import backend.main` 772 modules, median 2.90 s
+  over 5 runs on the shared VM (range 1.93-3.14 s); backup/
+  share route modules already lazy, pinned. Proof:
+  tests/test_round_u_d_settings_backup_share.py 6 passed
+  isolated; related backup/sharing/settings suites 36 + 6
+  passed; first-load pin unchanged 453,863/455,000 B gz
+  (settings modules lazy). Live provider/mailbox/media/mic,
+  Windows/phone/owner retest still owed; gate not passed,
+  not perfect.
+- Round U lane E phone/a11y (2026-12-27, local lane branch
+  `round-u-e` only; no merge/push/ZIP/file): two genuine
+  defects reproduced in real Chromium (390px/320px coarse +
+  desktop 1280, isolated backend, mock provider). (1) Settings
+  Models & providers "Get a <provider> key" links measured
+  19px tall beside 44px Save buttons; they now carry
+  `.provider-key-link` (40px desktop, 44px coarse; measured
+  97x44 phone, 97x40 desktop). (2) Colour-vision mode gave
+  success/error/info toasts their non-colour edge cues but
+  warning kept the 1px default border — the promised dashed
+  cue was never emitted; info toast icon/progress also used
+  the accent instead of the palette info colour. Both fixed
+  in the lazy palette module. Audited clean, no change:
+  chat/drawer/picker, Work/Create/Knowledge/Library
+  subsections and all Settings categories at 390px (no
+  document overflow, no other sub-44px targets, no unnamed
+  visible controls outside content-visibility-skipped cards),
+  Back closes notifications/model picker/profile-then-drawer
+  only with draft kept and focus returned, AA contrast in
+  light/dark/OLED, reduced motion clean. First-load
+  unchanged (fixes are in lazy surfaces.css/settings/
+  theme_tokens): 453,863/455,000 B gz, budget unchanged.
+  Live provider/mic/Windows/phone retest still owed; gate
+  not passed, not perfect.
+
 - Round T merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially `--no-ff`
   into development-one (CHANGELOG keep-both), first-load

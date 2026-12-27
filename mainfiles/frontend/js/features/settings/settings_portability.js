@@ -98,11 +98,16 @@ export function wireSettingsPortability(body, refresh) {
       try { values = JSON.parse(await file.text()); }
       catch { throw new Error('That file could not be read. Choose the sangam-settings.json file you exported from here. Nothing was changed.'); }
       if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error('That file is not a settings file. Choose the sangam-settings.json file you exported from here. Nothing was changed.');
+      // RU-D: an empty {} used to read as the calm info toast
+      // "No settings to change. 0 preferences will change." and a
+      // my-data file without its chats key as "no Sangam settings"
+      // — both name the real problem below instead.
       // RQ-E: the other Sangam files people pick here by mistake
       // used to read as "No settings to change. Skipped 4 unknown
       // values." Name the file and the one place it belongs.
       if (values.format === 'sangam-my-data'
-        || (values.settings && typeof values.settings === 'object' && 'chats' in values)) {
+        || (values.settings && typeof values.settings === 'object'
+          && !Array.isArray(values.settings))) {
         throw new Error('That is your my-data file, not a settings file. Import it in Settings, under Make Sangam yours, with “Import your data”. Nothing was changed.');
       }
       if (values.kind === 'sangam-theme') {
@@ -120,7 +125,8 @@ export function wireSettingsPortability(body, refresh) {
         if (!equivalent(before, after)) changes.push({ definition, before, after });
       }
       if (changes.length) reviewImport(changes, skipped, importButton, signal, refresh);
-      else if (skipped && skipped === Object.keys(values).length) {
+      else if (!Object.keys(values).length
+        || (skipped && skipped === Object.keys(values).length)) {
         // Nothing in the file is a Sangam setting at all — say so
         // plainly instead of implying it was read and matched.
         showToast({ type: 'error', title: 'Could not import settings',

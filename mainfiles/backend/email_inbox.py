@@ -339,9 +339,20 @@ def draft_list_out(row) -> dict:
             str(name or "attachment") for name in _safe_json_list(
                 getattr(row, "attachment_names_json", None)
                 or json.dumps([
-                    a.get("filename")
-                    for a in _safe_json_list(row.attachments_json)
-                    if isinstance(a, dict)]))],
+                    a.get("filename") if isinstance(a, dict)
+                    else None
+                    for a in _safe_json_list(
+                        row.attachments_json)]))],
+        # Round U-C: a stored attachment whose file content is
+        # missing must be named as broken in the row and refused
+        # before the send confirmation, never approved as if the
+        # file were really attached. The list route extracts the
+        # names in SQL; a whole row computes them here.
+        "attachment_missing_names": [
+            str(name or "attachment") for name in _safe_json_list(
+                getattr(row, "attachment_missing_names_json", None)
+                or json.dumps(missing_attachment_names(
+                    row.attachments_json)))],
         "subject": row.subject, "source": row.source,
         "status": row.status, "sent_at": _iso(row.sent_at),
         "send_error": row.send_error,
@@ -351,17 +362,19 @@ def draft_list_out(row) -> dict:
 
 
 def draft_out(draft: EmailDraft) -> dict:
-    atts = [a for a in _safe_json_list(draft.attachments_json)
-            if isinstance(a, dict)]
+    atts = [a if isinstance(a, dict) else {}
+            for a in _safe_json_list(draft.attachments_json)]
     return {
         "id": draft.id, "account_id": draft.account_id,
         "reply_to_message_id": draft.reply_to_message_id,
         "to": _safe_json_list(draft.to_json),
         "cc": _safe_json_list(draft.cc_json),
         "subject": draft.subject, "body": draft.body,
-        "attachments": [{k: a.get(k) for k in
-                         ("filename", "content_type", "size")}
-                        for a in atts],
+        "attachments": [{
+            **{k: a.get(k) for k in
+               ("filename", "content_type", "size")},
+            "missing_content": _attachment_missing(a)}
+            for a in atts],
         "source": draft.source, "status": draft.status,
         "sent_at": _iso(draft.sent_at), "send_error": draft.send_error,
         "created_at": _iso(draft.created_at),
@@ -1100,6 +1113,80 @@ def _check_recipients(values: Any, label: str) -> list[str]:
     return out
 
 
+def _attachment_name(item: Any) -> str:
+    if isinstance(item, dict):
+        return _clean_header_text(
+            item.get("filename") or "attachment", 300) or "attachment"
+    return "attachment"
+
+
+def _missing_attachment_error(name: str) -> EmailError:
+    # Round U-C: metadata without the file itself used to be
+    # saved as a 0-byte attachment, named in the send
+    # confirmation as if attached, and only refused (or masked
+    # by an SMTP error) after the person approved sending.
+    return EmailError(
+        f"The attachment \u201c{name}\u201d is missing its file "
+        "content in Sangam, so it cannot be saved or sent. "
+        "Remove it or attach the file again. Nothing was sent "
+        "and your saved draft is unchanged.")
+
+
+def _decoded_attachment(item: Any) -> bytes:
+    """The real file bytes for one attachment, or a plain
+    refusal naming it. Missing, empty, unreadable and
+    size-mismatched (truncated) content are all refused —
+    never silently dropped or sent without the file."""
+    name = _attachment_name(item)
+    raw = item.get("content_b64") if isinstance(item, dict) else None
+    if not isinstance(raw, str) or not raw.strip():
+        raise _missing_attachment_error(name)
+    try:
+        content = base64.b64decode(raw.strip(), validate=True)
+    except Exception:  # noqa: BLE001
+        raise EmailError(
+            f"The attachment \u201c{name}\u201d could not be read "
+            "in Sangam, so it cannot be saved or sent. Remove "
+            "it or attach the file again. Nothing was sent and "
+            "your saved draft is unchanged.") from None
+    if not content:
+        raise _missing_attachment_error(name)
+    declared = item.get("size")
+    if isinstance(declared, int) and not isinstance(declared, bool) \
+            and declared != len(content):
+        raise _missing_attachment_error(name)
+    return content
+
+
+def _attachment_missing(item: Any) -> bool:
+    try:
+        _decoded_attachment(item)
+    except EmailError:
+        return True
+    return False
+
+
+def missing_attachment_names(attachments_json: Any) -> list[str]:
+    """Names of stored attachments whose content is missing or
+    unreadable (legacy/corrupt rows), for the draft row, the
+    editor and the pre-confirmation refusal."""
+    return [_attachment_name(item)
+            for item in _safe_json_list(attachments_json)
+            if _attachment_missing(item)]
+
+
+def checked_stored_attachments(
+        attachments_json: Any) -> list[tuple[dict, bytes]]:
+    """Every stored attachment with its decoded bytes, or the
+    plain named refusal. Send paths call this before approval
+    effects, SMTP checks and the send claim."""
+    out = []
+    for item in _safe_json_list(attachments_json):
+        content = _decoded_attachment(item)
+        out.append((item, content))
+    return out
+
+
 def _check_draft_attachments(values: Any) -> list[dict]:
     if not values:
         return []
@@ -1109,20 +1196,14 @@ def _check_draft_attachments(values: Any) -> list[dict]:
     for item in values:
         if not isinstance(item, dict):
             raise EmailError("Each attachment must be an object")
-        try:
-            content = base64.b64decode(
-                str(item.get("content_b64") or ""), validate=True)
-        except Exception:  # noqa: BLE001
-            raise EmailError("Attachment content_b64 is not valid "
-                             "base64") from None
+        content = _decoded_attachment(item)
         total += len(content)
         if total > MAX_DRAFT_ATTACHMENT_TOTAL:
             raise EmailError(
                 f"Draft attachments are capped at "
                 f"{MAX_DRAFT_ATTACHMENT_TOTAL // 1_000_000} MB total")
         out.append({
-            "filename": _clean_header_text(
-                item.get("filename") or "attachment", 300) or "attachment",
+            "filename": _attachment_name(item),
             "content_type": _clean_content_type(item.get("content_type")),
             "size": len(content),
             "content_b64": base64.b64encode(content).decode()})
@@ -1139,8 +1220,7 @@ def merge_draft_attachments(existing_json: str, new_checked: list,
     ``remove_attachment_indexes`` for the files the person
     removed by name; anything else keeps the old replace
     meaning for other callers."""
-    existing = [a for a in _safe_json_list(existing_json)
-                if isinstance(a, dict)]
+    existing = list(_safe_json_list(existing_json))
     remove = payload.get("remove_attachment_indexes")
     if remove is not None:
         if not isinstance(remove, list) or any(
@@ -1152,6 +1232,8 @@ def merge_draft_attachments(existing_json: str, new_checked: list,
         drop = set(remove)
         existing = [a for i, a in enumerate(existing)
                     if i not in drop]
+    if any(not isinstance(a, dict) for a in existing):
+        raise _missing_attachment_error("attachment")
     if "attachments" not in payload:
         return existing
     if payload.get("attachments_mode") == "append":
@@ -1305,17 +1387,8 @@ def build_mime(acct: EmailAccount, draft: EmailDraft) -> MimeMessage:
             "This draft contains characters that cannot be sent "
             "in an email header or body. Edit it and send again."
         ) from exc
-    for att in _safe_json_list(draft.attachments_json):
-        if not isinstance(att, dict) or not att.get("content_b64"):
-            raise EmailError(
-                "A draft attachment is damaged; not sending a partial "
-                "message. Remove it and attach the file again.")
-        try:
-            content = base64.b64decode(att["content_b64"], validate=True)
-        except Exception:  # noqa: BLE001
-            raise EmailError(
-                "A draft attachment is damaged; not sending a partial "
-                "message. Remove it and attach the file again.") from None
+    for att, content in checked_stored_attachments(
+            draft.attachments_json):
         maintype, _, subtype = _clean_content_type(
             att.get("content_type")).partition("/")
         try:
@@ -1389,6 +1462,11 @@ async def send_draft(db: Any, acct: EmailAccount,  # noqa: PLR0915 — claim + s
                          f"{draft.status})")
     if not _safe_json_list(draft.to_json):
         raise EmailError("Draft has no recipients")
+    # Round U-C: refuse a missing-content attachment plainly
+    # and first — before SMTP/password checks could mask it,
+    # before the claim, and with the draft left exactly as
+    # saved (never sent without its file).
+    checked_stored_attachments(draft.attachments_json)
     if not acct.smtp_configured:
         raise EmailError("Sending is not set up for this account "
                          "yet; add the sending server in "

@@ -67,7 +67,7 @@ async function jsonOrThrow(response) {
   return data;
 }
 
-export async function renderDistributionSection(container) {
+export async function renderDistributionSection(container, notice = '', focusSelector = '') {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
@@ -197,7 +197,17 @@ export async function renderDistributionSection(container) {
   for (const sel of ['[data-pub-list]', '[data-emb-list]', '[data-eval-list]']) {
     syncRovingTabStops(body.querySelector(sel), '[data-dist-action]');
   }
-  const refresh = () => { body.innerHTML = ''; renderDistributionSection(container).then(() => wrap.remove()); };
+  // RU-D: refresh used to throw away the result message and the
+  // keyboard focus with the old wrap — "Revoked 2 pages…" was
+  // said into an element removed a moment later, so the owner
+  // saw an empty status and focus fell to the page body. The
+  // notice and a focus target now ride into the fresh render.
+  const refresh = (message = '', focus = '') => {
+    body.innerHTML = '';
+    renderDistributionSection(container, message, focus).then(() => wrap.remove());
+  };
+  if (notice) say(notice);
+  if (focusSelector) body.querySelector(focusSelector)?.focus();
   const showOnce = (selector, label, text) => {
     const host = body.querySelector(selector);
     host.innerHTML =
@@ -274,7 +284,8 @@ export async function renderDistributionSection(container) {
     body.querySelectorAll('[data-pub-revoke]').forEach((btn) =>
       btn.addEventListener('click', () => once(btn, async () => {
       if (!await showConfirmDialog({ title: 'Revoke link?', message: 'Anyone with this link will immediately lose access.', confirmLabel: 'Revoke link' })) return;
-      try { await jsonOrThrow(await apiDelete(`/distribution/pages/${btn.dataset.pubRevoke}`)); refresh(); }
+      try { await jsonOrThrow(await apiDelete(`/distribution/pages/${btn.dataset.pubRevoke}`));
+        refresh('Published link revoked. Anyone with it has lost access.', '[data-revoke-all]'); }
       catch (err) { fail(err); }
       })));
     body.querySelectorAll('[data-pub-republish]').forEach((btn) =>
@@ -313,8 +324,8 @@ export async function renderDistributionSection(container) {
     if (!await showConfirmDialog({ title: 'Revoke everything?', message: 'Every published page link and embedded chat stops working immediately.', confirmLabel: 'Revoke everything' })) return;
     try {
       const data = await jsonOrThrow(await apiPost('/distribution/revoke-all', { pages: true, embeds: true }));
-      say(`Revoked ${data.pages_revoked} ${data.pages_revoked === 1 ? 'page' : 'pages'} and ${data.embeds_revoked} ${data.embeds_revoked === 1 ? 'widget' : 'widgets'}.`);
-      refresh();
+      refresh(`Revoked ${data.pages_revoked} ${data.pages_revoked === 1 ? 'page' : 'pages'} and ${data.embeds_revoked} ${data.embeds_revoked === 1 ? 'widget' : 'widgets'}.`,
+        '[data-revoke-all]');
     } catch (err) { fail(err); }
     }));
   const bindWidgets = () => {
@@ -327,15 +338,18 @@ export async function renderDistributionSection(container) {
     body.querySelectorAll('[data-emb-toggle]').forEach((btn) =>
       btn.addEventListener('click', () => once(btn, async () => {
       try {
+        const turningOn = btn.dataset.enabled !== 'true';
         await jsonOrThrow(await apiPut(`/distribution/embeds/${btn.dataset.embToggle}`,
-          { enabled: btn.dataset.enabled !== 'true' }));
-        refresh();
+          { enabled: turningOn }));
+        refresh(turningOn ? 'Widget turned on.' : 'Widget turned off.',
+          `[data-emb-toggle="${btn.dataset.embToggle}"]`);
       } catch (err) { fail(err); }
       })));
     body.querySelectorAll('[data-emb-revoke]').forEach((btn) =>
       btn.addEventListener('click', () => once(btn, async () => {
       if (!await showConfirmDialog({ title: 'Revoke widget?', message: 'The embedded chat will stop working everywhere immediately.', confirmLabel: 'Revoke widget' })) return;
-      try { await jsonOrThrow(await apiDelete(`/distribution/embeds/${btn.dataset.embRevoke}`)); refresh(); }
+      try { await jsonOrThrow(await apiDelete(`/distribution/embeds/${btn.dataset.embRevoke}`));
+        refresh('Widget revoked. The embedded chat has stopped everywhere.', '[data-revoke-all]'); }
       catch (err) { fail(err); }
       })));
   };
@@ -389,7 +403,27 @@ export async function renderDistributionSection(container) {
     const file = event.target.files[0];
     if (!file) return;
     try {
-      const pkg = JSON.parse(await file.text());
+      // RU-D: a wrong file here (notes, settings, my-data, theme,
+      // plain text) used to surface only the sanitised generic
+      // "Something went wrong in Sangam. Try again." — the parse
+      // error / null deref never reached the backend's plain
+      // package refusals. Name the file and its one right place,
+      // like the settings/my-data importers do.
+      if (!file.size || file.size > 8 * 1024 * 1024) {
+        throw new Error('Choose a package file up to 8 MB — the sangam-package.json file exported here. Nothing was imported.');
+      }
+      let pkg;
+      try { pkg = JSON.parse(await file.text()); } catch { pkg = null; }
+      if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) {
+        throw new Error('That file could not be read as a Sangam package. Choose the sangam-package.json file exported here. Nothing was imported.');
+      }
+      if (pkg.format === 'sangam-my-data'
+        || (pkg.settings && typeof pkg.settings === 'object')) {
+        throw new Error('That is your my-data file, not a package. Import it in Settings, under Make Sangam yours, with “Import your data”. Nothing was imported.');
+      }
+      if (pkg.kind === 'sangam-theme') {
+        throw new Error('That is a theme file, not a package. Import it in Settings, under Design your Sangam, with “Import theme”. Nothing was imported.');
+      }
       const data = await jsonOrThrow(await apiPost('/distribution/packages/import', {
         package: pkg,
         idempotency_key: intentKey('pkg-import', pkg.checksum || JSON.stringify(pkg)),
@@ -413,21 +447,24 @@ export async function renderDistributionSection(container) {
         idempotency_key: intentKey('eval-build', dsName),
       }));
       intentSettled('eval-build');
-      say(data.deduplicated
+      refresh(data.deduplicated
         ? 'Already built — not built twice.'
-        : `Dataset built: ${data.dataset.case_count} cases. Approve it to allow model runs.`);
-      refresh();
+        : `Dataset built: ${data.dataset.case_count} cases. Approve it to allow model runs.`,
+        '[data-eval-build]');
     } catch (err) { fail(err); }
     }));
   body.querySelectorAll('[data-eval-approve]').forEach((btn) =>
     btn.addEventListener('click', () => once(btn, async () => {
-    try { await jsonOrThrow(await apiPost(`/distribution/eval-loop/datasets/${btn.dataset.evalApprove}/approve`, {})); refresh(); }
+    try { await jsonOrThrow(await apiPost(`/distribution/eval-loop/datasets/${btn.dataset.evalApprove}/approve`, {}));
+      refresh('Dataset approved. You can run it against models now.',
+        `[data-eval-run="${btn.dataset.evalApprove}"]`); }
     catch (err) { fail(err); }
     })));
   body.querySelectorAll('[data-eval-delete]').forEach((btn) =>
     btn.addEventListener('click', () => once(btn, async () => {
     if (!await showConfirmDialog({ title: 'Delete dataset?', message: 'Its cases and results are deleted. Your ratings stay.', confirmLabel: 'Delete dataset' })) return;
-    try { await jsonOrThrow(await apiDelete(`/distribution/eval-loop/datasets/${btn.dataset.evalDelete}`)); refresh(); }
+    try { await jsonOrThrow(await apiDelete(`/distribution/eval-loop/datasets/${btn.dataset.evalDelete}`));
+      refresh('Dataset deleted. Your ratings stay.', '[data-eval-build]'); }
     catch (err) { fail(err); }
     })));
   body.querySelectorAll('[data-eval-run]').forEach((btn) =>

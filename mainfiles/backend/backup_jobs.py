@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 
 from .config import BASE_DIR, DATA_HOME, settings
 
@@ -806,8 +806,19 @@ async def reconcile_stale_backup_runs(db: Any) -> int:
     return reconciled
 
 
-async def list_backups(db: Any, user_id: str, limit: int = 50) -> list[BackupRun]:
+async def list_backups(db: Any, user_id: str, limit: int = 50,
+                       offset: int = 0) -> list[BackupRun]:
     return list((await db.execute(
         select(BackupRun).where(BackupRun.user_id == user_id)
         .order_by(desc(BackupRun.created_at), desc(BackupRun.id))
+        .offset(max(0, offset))
         .limit(max(1, min(limit, 100))))).scalars().all())
+
+
+async def count_backups(db: Any, user_id: str) -> int:
+    """RU-D: exact owner total, so the Backups screen can say
+    "Showing 10 of 13" instead of silently hiding older copies
+    past its first page."""
+    return int((await db.execute(
+        select(func.count()).select_from(BackupRun)
+        .where(BackupRun.user_id == user_id))).scalar_one())

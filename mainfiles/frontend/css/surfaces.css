@@ -241,6 +241,11 @@
 .provider-status-row .provider-state.local{color:var(--warning);}
 /* FIX48-C: usable basis wraps key field to its own line on phones. */
 .provider-status-row > .provider-key-input{flex:1 1 12rem;}
+/* RU-E: the standalone get-a-key link measured 19px tall on a
+   phone — a text line, not a touch target. 40px desktop control
+   law, 44px on coarse pointers. */
+.provider-key-link{display:inline-flex; align-items:center; min-height:40px; margin:0;}
+@media (pointer:coarse){.provider-key-link{min-height:44px;}}
 /* FIX48-C: scope so theme-name min-width holds. */
 .studio-row > .studio-name-input{min-width:min(12em,100%);}
 

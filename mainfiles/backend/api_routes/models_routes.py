@@ -94,9 +94,17 @@ def _models_response(models, incomplete, request, response, stale=False):
         if extra:
             response.headers.update(extra)
         return models
-    return conditional_json(
+    answer = conditional_json(
         request, [m.model_dump(mode="json") for m in models],
         extra_headers=extra)
+    # Round U-A: never let the browser HTTP-cache store this
+    # answer. A stored stale-labelled 200 keeps its
+    # X-Sangam-Models-Stale header through later 304s (304 header
+    # merge retains fields the 304 omits), so the picker said
+    # "while they refresh" forever. The manual ETag conditional
+    # above still earns 304/0 B; only storage is refused.
+    answer.headers["Cache-Control"] = "private, no-store"
+    return answer
 
 
 
@@ -299,7 +307,11 @@ async def get_models(
                     and key not in _catalog_body_cache):
                 _catalog_body_cache.clear()
             _catalog_body_cache[key] = (fetched_at, body)
-    return conditional_body(request, body, extra_headers=extra or None)
+    answer = conditional_body(request, body, extra_headers=extra or None)
+    # Round U-A: no HTTP-cache storage (see _models_response) —
+    # a stored stale label survives 304 header merging forever.
+    answer.headers["Cache-Control"] = "private, no-store"
+    return answer
 
 
 async def _fetch_catalog(db, user_id: str):
