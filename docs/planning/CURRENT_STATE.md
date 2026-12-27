@@ -1,6 +1,33 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-28 (Round AF independent judge on
+Updated 2026-12-28 (Round AF seam complete, local only, no
+file/push/merge: lanes A-F + independent judge merged
+serially -- A dynamic floor verb family + execute kind,
+browser consequential verbs/bounds, controller devtools/
+system-app refusals, MCP bounds, Auto junk guards, file
+write bound; B key/address/folder paste cleaning + Caps
+Lock hint; C PAT bulk exports session-only, approval
+preview destination honesty, review secret binding/spend
+clicks/financial redaction, RoE IPv6/dot scope, robots
+full-name group; D document/slides drafts default-on
+whole, motion steps + picks/plan kept, empty downloads
+refused; E calendar/email/life/automation IST no-cut
+plain refusals, born-off; F stale pins truthful (105
+tools, 192 tables), tablet coarse 44px, contrast pinned,
+first-load reclaim; judge 6 break groups + stale pins
+(sb03/raa_d/rk_e) fixed failing-first; seam browser e2e
+follows default-on document drafts, duplicate Documents
+tab stays clean copy. Seam evidence final tree: RAF
+lane+judge 53 passed isolated, browser release exact CI
+EXIT 0 562 PASS, PoC changed-files PASS no new HIGH (88
+files, 7 baseline), secret grep 0, first-load
+428,650/455,000 B gz (26,350 headroom, budget
+unchanged). Residuals: PAT /code-graph/export deferred
+(judge), dynamic-name judging name-based with per-call
+approval backstop, Windows GUI/controller, live
+provider/mailbox/media/mic, real phone/screen-reader,
+owner laptop, CI green post-push; gate not passed, not
+perfect. Previously Updated 2026-12-28 (Round AF independent judge on
 `raf/judge`, local only, no file/push/merge: stranger
 spellings of the merged seams fixed failing-test-first —
 exec/invoke/launch-process/command-runner tools and

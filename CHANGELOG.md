@@ -1,5 +1,15 @@
 # Sangam changelog
 
+- Round AF seam (2026-12-28, local only; no file/push/merge):
+  lanes A-F + independent judge merged serially (controller/
+  agent/browser/MCP/model/file floors, beginner paste
+  cleaning, defensive PAT/preview/RoE, create drafts whole,
+  life/email/calendar/automation IST, stale pins truthful +
+  speed/a11y); browser e2e follows default-on document
+  drafts. Evidence: RAF lane+judge 53 passed isolated,
+  browser release EXIT 0 562 PASS, PoC PASS no new HIGH,
+  secret grep 0, first-load 428,650/455,000 B gz.
+
 - Round AF independent judge (2026-12-28, local `raf/judge`
   only; no file/push/merge): exec/invoke/launch/runner and
   clear/void/wire/make-public dynamic tools ask every time;
