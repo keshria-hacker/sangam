@@ -663,8 +663,14 @@ def consequential_action(action: dict) -> dict | None:
                 and _name_words[0] in ("order", "orders",
                                        "book", "booking",
                                        "bookings", "payment",
-                                       "payments"):
-            tokens -= {"order", "book", "payment"}
+                                       "payments",
+                                       # RAH-A: Trade/Bill history
+                                       # reads like Order history.
+                                       "trade", "trades", "bill",
+                                       "bills", "credit", "debit",
+                                       "archive", "archives"):
+            tokens -= {"order", "book", "payment", "trade",
+                       "bill", "credit", "debit", "archive"}
         elif a11y is None and tokens \
                 and tokens <= {"order", "book", "booking",
                                "payment", "payments"} | _view_words \
@@ -682,18 +688,36 @@ def consequential_action(action: dict) -> dict | None:
                 ({"delete", "remove", "destroy", "erase", "purge",
                   "trash", "unsubscribe", "approve", "authorize",
                   "authorise", "revoke", "deactivate", "disable",
-                  "block", "ban", "suspend"}, "form"),
+                  "block", "ban", "suspend",
+                  # RAH-A: clear/wipe/shred/kick/eject/archive/
+                  # terminate/freeze/uninstall/unpair/blacklist
+                  # and reject/deny end or refuse access.
+                  "clear", "wipe", "shred", "kick", "eject",
+                  "archive", "terminate", "freeze", "uninstall",
+                  "unpair", "blacklist", "reject", "deny"}, "form"),
                 ({"pay", "buy", "subscribe", "order", "book",
                   "donate", "transfer", "withdraw", "checkout",
                   "bid", "rent", "payment", "upgrade", "renew",
                   "offer",
                   # RAG judge: refund/deposit/reserve/downgrade
                   # move money or commit like pay/book.
-                  "refund", "deposit", "reserve", "downgrade"},
+                  "refund", "deposit", "reserve", "downgrade",
+                  # RAH-A: redeem/debit/credit/bill/settle and
+                  # trade/sell/lend/borrow/repay/charge/wire
+                  # move money like pay.
+                  "redeem", "debit", "credit", "bill", "settle",
+                  "trade", "sell", "lend", "borrow", "repay",
+                  "charge", "wire", "invoice"},
                  "purchase"),
                 ({"publish", "share", "upload", "grant", "deploy",
-                  "merge"}, "form"),
-                ({"reply", "forward", "invite"}, "message")):
+                  "merge",
+                  # RAH-A: repost/retweet/impersonate/whitelist/
+                  # install publish or grant access.
+                  "repost", "retweet", "impersonate", "whitelist",
+                  "install"}, "form"),
+                ({"reply", "forward", "invite",
+                  # RAH-A: broadcast/announce send.
+                  "broadcast", "announce"}, "message")):
             # "Post" the button publishes; "Blog post" the link
             # only reads — exact accessible name, or a bare
             # #post selector with no name to judge.
@@ -735,7 +759,61 @@ def consequential_action(action: dict) -> dict | None:
                 ({"add", "card"}, "purchase"),
                 ({"save", "card"}, "purchase"),
                 ({"link", "bank"}, "purchase"),
-                ({"sign", "contract"}, "form")):
+                ({"sign", "contract"}, "form"),
+                # RAH-A: authority/money/legal pairs whose halves
+                # are ordinary alone.
+                ({"factory", "reset"}, "form"),
+                ({"empty", "cart"}, "form"),
+                ({"make", "admin"}, "form"),
+                ({"assign", "role"}, "form"),
+                ({"change", "role"}, "form"),
+                ({"pair", "device"}, "form"),
+                ({"logout", "all"}, "form"),
+                ({"sign", "out"}, "form"),
+                ({"export", "data"}, "form"),
+                ({"import", "data"}, "form"),
+                ({"restore", "backup"}, "form"),
+                ({"restore", "version"}, "form"),
+                ({"force", "push"}, "form"),
+                ({"push", "changes"}, "form"),
+                ({"restart", "server"}, "form"),
+                ({"stop", "server"}, "form"),
+                ({"start", "server"}, "form"),
+                ({"format", "disk"}, "form"),
+                ({"sign", "document"}, "form"),
+                ({"accept", "terms"}, "form"),
+                ({"lock", "account"}, "form"),
+                ({"discard", "changes"}, "form"),
+                ({"revert", "changes"}, "form"),
+                ({"connect", "account"}, "form"),
+                ({"disconnect", "account"}, "form"),
+                ({"connect", "bank"}, "purchase"),
+                ({"disconnect", "bank"}, "purchase"),
+                ({"make", "public"}, "form"),
+                ({"make", "private"}, "form"),
+                ({"go", "live"}, "form"),
+                ({"start", "stream"}, "form"),
+                ({"schedule", "post"}, "message"),
+                ({"schedule", "email"}, "message"),
+                ({"add", "credits"}, "purchase"),
+                ({"claim", "reward"}, "purchase"),
+                ({"register", "domain"}, "purchase"),
+                ({"update", "dns"}, "form"),
+                ({"set", "budget"}, "purchase"),
+                ({"increase", "budget"}, "purchase"),
+                ({"launch", "campaign"}, "purchase"),
+                ({"mint", "token"}, "form"),
+                ({"generate", "key"}, "form"),
+                ({"create", "key"}, "form"),
+                ({"rotate", "secret"}, "form"),
+                ({"hold", "funds"}, "purchase"),
+                ({"dispute", "charge"}, "purchase"),
+                ({"confirm", "reservation"}, "purchase"),
+                ({"confirm", "booking"}, "purchase"),
+                ({"boost", "post"}, "purchase"),
+                ({"promote", "post"}, "purchase"),
+                ({"allow", "access"}, "form"),
+                ({"deny", "access"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,
@@ -896,6 +974,45 @@ def get_browser_review(run_id: str) -> dict[str, str] | None:
             _BROWSER_REVIEWS.pop(run_id, None)
             return None
         return dict(entry)
+
+
+def consume_browser_review(run_id: str, review_id: str,
+                           plan_hash: str) -> bool:
+    """Atomically spend a stored review exactly once (RAH-A).
+
+    A review confirms one consequential plan once: the routes
+    only read it, so the same review_id confirmed the same
+    submit repeatedly for the whole TTL. A mismatched
+    review/plan does not burn the stored review; a matched one
+    is removed under the lock, so concurrent double-submits
+    cannot both pass."""
+    with _BROWSER_LIVE_LOCK:
+        entry = _BROWSER_REVIEWS.get(run_id)
+        if entry is None or _review_expired(entry, datetime.now(UTC)):
+            _BROWSER_REVIEWS.pop(run_id, None)
+            return False
+        if entry.get("review_id") != review_id or \
+                entry.get("plan_hash") != plan_hash:
+            return False
+        _BROWSER_REVIEWS.pop(run_id, None)
+        return True
+
+
+def restore_browser_review(run_id: str, review_id: str,
+                           plan_hash: str) -> None:
+    """Give back a claimed review whose run never completed
+    (driver failure, pause, cancel) so an honest retry of the
+    identical plan needs no re-review. A completed run keeps
+    the review spent; a newer review is never overwritten."""
+    with _BROWSER_LIVE_LOCK:
+        if run_id not in _BROWSER_REVIEWS:
+            expires = (datetime.now(UTC).timestamp()
+                       + REVIEW_TTL_SECONDS)
+            _bounded_browser_put(_BROWSER_REVIEWS, run_id, {
+                "review_id": review_id, "plan_hash": plan_hash,
+                "expires_at": datetime.fromtimestamp(
+                    expires, UTC).isoformat(),
+            })
 
 
 def clear_browser_review(run_id: str) -> None:

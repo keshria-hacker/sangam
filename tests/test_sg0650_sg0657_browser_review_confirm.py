@@ -487,9 +487,12 @@ def test_purchase_and_message_clicks_need_review_ordinary_click_does_not(
         assert r.status_code == 200, r.text
 
 
-def test_review_is_not_consumed_by_a_matching_retry(tmp_path, monkeypatch):
-    """The same review confirms an identical-plan retry (a retry after
-    a transient driver failure must not force a re-review)."""
+def test_review_is_consumed_by_a_successful_run(tmp_path, monkeypatch):
+    """RAH-A: one review confirms one completed consequential run.
+    A transient driver failure gives the review back for an
+    identical-plan retry (restore_browser_review), but a run that
+    completed spends it — the same review_id must not submit the
+    same plan twice."""
     client, _app = _api_client(tmp_path, monkeypatch)
     import backend.api_routes.security_routes as routes
 
@@ -502,10 +505,14 @@ def test_review_is_not_consumed_by_a_matching_retry(tmp_path, monkeypatch):
                              json={"mode": "automation", "actions": FORM_ACTIONS},
                              headers=h)
         review_id = review.json()["review_id"]
-        for _ in range(2):
-            r = client.post(_browser_url(run_id),
-                            json={"mode": "automation", "actions": FORM_ACTIONS,
-                                  "review_id": review_id},
-                            headers=h)
-            assert r.status_code == 200, r.text
-        assert len(seen) == 2
+        r = client.post(_browser_url(run_id),
+                        json={"mode": "automation", "actions": FORM_ACTIONS,
+                              "review_id": review_id},
+                        headers=h)
+        assert r.status_code == 200, r.text
+        r = client.post(_browser_url(run_id),
+                        json={"mode": "automation", "actions": FORM_ACTIONS,
+                              "review_id": review_id},
+                        headers=h)
+        assert r.status_code == 403, r.text
+        assert len(seen) == 1
