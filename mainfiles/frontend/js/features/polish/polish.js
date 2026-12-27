@@ -12,6 +12,9 @@ import { apiFetch, apiGet, apiPatch, apiPost } from '../../shared/http.js';
 import { escapeHtml, webLink, plural } from '../../shared/utils.js';
 import { popOverlayHistory, pushOverlayHistory, trapFocus } from '../../shared/focus_trap.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
+import {
+  readExtraDraft, saveExtraDraft, wireFormDraft,
+} from '../../shared/inline_editor_back.js';
 
 
 // Validation marks and focuses the blamed field (UI rounds 17-20).
@@ -494,11 +497,38 @@ export async function renderPodcastSection(container) {
   let current = null;
   let loadSeq = 0;
   let savedScript = '';
+  // RAJ-D: podcast words/picks vanished on reload, unlike every
+  // other create surface. Keep the create form and render picks
+  // on this device, account-scoped like chat drafts; the episode
+  // list loads from Sangam and unsaved script edits ride the
+  // extra draft below, keyed to their episode. No key is typed
+  // on this surface, so nothing secret is kept.
+  wireFormDraft(wrap, 'podcast', {
+    only: '[data-pod-title], [data-pod-topic], [data-pod-source], '
+      + '[data-pod-profile], [data-pod-length], [data-pod-speakers], '
+      + '[data-pod-model], [data-pod-bed], [data-pod-format]',
+    max: 200000,
+  });
+  const keepScriptDraft = () => {
+    if (!current) return;
+    saveExtraDraft('podcast-script', scriptBox.value !== savedScript
+      ? { episodeId: current.id, script: scriptBox.value } : null);
+  };
+  scriptBox.addEventListener('input', keepScriptDraft);
 
   function showEpisode(ep) {
     current = ep;
     scriptBox.value = (ep.script || []).map((l) => `${l.speaker}: ${l.text}`).join('\n');
     savedScript = scriptBox.value;
+    // RAJ-D: unsaved edits kept on this device come back over
+    // this episode's saved script — only this episode's, and
+    // only while they still differ from what is saved.
+    const kept = readExtraDraft('podcast-script');
+    if (kept && kept.episodeId === ep.id
+        && typeof kept.script === 'string'
+        && kept.script !== savedScript) {
+      scriptBox.value = kept.script;
+    }
     status.textContent = ep.script?.length
       ? `Script: ${plural(ep.script.length, 'line')}, source ${ep.script_source || 'manual'}, status ${ep.status}.`
       : 'No script yet — generate one or write lines above and save.';
@@ -544,6 +574,9 @@ export async function renderPodcastSection(container) {
     if (current && list.value !== current.id && !await confirmDiscardScript()) {
       list.value = current.id;
       return;
+    }
+    if (current && list.value !== current.id) {
+      saveExtraDraft('podcast-script', null);
     }
     void loadEpisode(list.value);
   });
@@ -616,6 +649,7 @@ export async function renderPodcastSection(container) {
       return;
     }
     if (!await confirmDiscardScript()) return;
+    saveExtraDraft('podcast-script', null);
     const submittedScript = scriptBox.value;
     status.textContent = 'Writing the script…';
     const model = wrap.querySelector('[data-pod-model]').value.trim();
@@ -628,6 +662,7 @@ export async function renderPodcastSection(container) {
       showEpisode(result.episode);
       if (typedWhileGenerating !== submittedScript) {
         scriptBox.value = typedWhileGenerating;
+        keepScriptDraft();
         status.textContent += ' Words you typed while it wrote are kept in the box, unsaved.';
       }
       if (result.deduplicated) {
@@ -676,8 +711,10 @@ export async function renderPodcastSection(container) {
       showEpisode(ep);
       if (typedWhileSaving !== submittedScript) {
         scriptBox.value = typedWhileSaving;
+        keepScriptDraft();
         status.textContent = 'Script saved. Your newer edits are kept in the box, unsaved.';
       } else {
+        saveExtraDraft('podcast-script', null);
         status.textContent = 'Script saved.';
       }
     } catch (error) { status.textContent = `Could not save script. ${error.message}`; }
@@ -709,6 +746,13 @@ export async function renderPodcastSection(container) {
         body: JSON.stringify({ music_bed: wrap.querySelector('[data-pod-bed]').value,
           format: wrap.querySelector('[data-pod-format]').value }) });
       const blob = await response.blob();
+      // RAJ-D: an empty audio reply showed a player and
+      // "Episode rendered." — refuse it plainly instead.
+      if (blob.size === 0) {
+        throw new Error(
+          'The audio came back empty, so nothing was rendered. '
+          + 'Try rendering again.');
+      }
       const audio = document.createElement('audio');
       audio.controls = true;
       audio.src = URL.createObjectURL(blob);
