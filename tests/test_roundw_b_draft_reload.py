@@ -64,3 +64,67 @@ def test_smoke_reloads_at_phone_width_instead_of_avoiding_it():
     branch = branch[:branch.index("PASS: empty and partially broken")]
     assert "page.reload()" in branch
     assert "'width': 390" in branch
+
+
+def test_preserved_new_chat_draft_is_not_remembered_twice():
+    # Seam regression, second half: boot restores the new-chat
+    # draft into the composer, then startNewChat(preserveDraft)
+    # remembered the same words into the draft map. After the
+    # words were replaced and sent, New chat resurfaced the
+    # stale copy (and blocked the default composer mode).
+    branch = CHAT_JS[CHAT_JS.index("async function startNewChat("):]
+    branch = branch[:branch.index("temporaryMode = false")]
+    assert "(!preserveDraft || getActiveChatId() !== null)" in branch
+    assert "rememberComposerDraft()" in branch
+
+
+def test_held_older_draft_survives_boot_opening_newer_draft():
+    # Seam regression, third half: at boot the older new-chat
+    # draft is held in the draft map while the newer saved-chat
+    # draft takes the composer. Opening that saved chat called
+    # rememberComposerDraft with an empty box, which deleted
+    # the held draft — the words were lost, not just hidden.
+    branch = CHAT_JS[CHAT_JS.index("function rememberComposerDraft"):]
+    branch = branch[:branch.index("function restoreComposerDraft")]
+    assert "composerDrafts.delete(id)" not in branch
+    assert "composerDrafts.set(id" in branch
+
+
+def test_smoke_reload_sets_draft_recovery_precondition():
+    # Seam regression: the full smoke sequence's Privacy block
+    # leaves Chat draft recovery opted out for the rest of the
+    # run, so the design-preview reload persisted nothing and
+    # the caller's draft assertion failed on an empty composer
+    # (product correctly honouring the opt-out). The reload
+    # proof must enable recovery first and restore the prior
+    # state afterwards, in that order around the reload.
+    assert "leaves all three off for the rest of the run" in SMOKE
+    branch = SMOKE[SMOKE.index("proj-browser-empty"):]
+    branch = branch[:branch.index("PASS: empty and partially broken")]
+    enable = branch.index("_set_chat_draft_recovery(page, True)")
+    reload_at = branch.index("page.reload()")
+    restore = branch.index(
+        "_set_chat_draft_recovery(page, recovery_was_enabled)")
+    assert enable < reload_at < restore
+    assert "recovery_was_enabled = _chat_draft_recovery_enabled(page)" \
+        in branch
+    # The caller still asserts the draft itself after the reload;
+    # the precondition fix must not weaken that assertion away.
+    assert "expect(composer_image).to_have_value(" \
+        "'Keep the Chat draft while opening Studio')" in SMOKE[
+            SMOKE.index("verify_design_previews(page, browser, "
+                        "frontend_url, backend_url, db_path=db_path)"):]
+    # The reload also drops tabs opened before it (workspace
+    # memory off), so the later leftover-Documents-tab cleanup
+    # must tolerate the tab already being gone.
+    assert "if leftover_doc.count():" in SMOKE
+    # Per-conversation recovery block: the saved-chat draft is
+    # typed after the blank-conversation draft, so newest-wins
+    # boot shows it first; the blank draft returns via New chat.
+    block = SMOKE[SMOKE.index("Recover this blank-conversation draft"):]
+    block = block[:block.index("Chat text recovers per conversation")]
+    newest = block.index(
+        "expect(composer).to_have_value('Recover this conversation draft')")
+    blank = block.index(
+        "expect(composer).to_have_value('Recover this blank-conversation draft')")
+    assert newest < blank

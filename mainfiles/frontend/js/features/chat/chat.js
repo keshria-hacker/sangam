@@ -2042,7 +2042,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const text = elements.messageInput?.value || '';
     const files = getAttachedFiles();
     if (text || files.length || projectSource) composerDrafts.set(id, { text, files, projectSource, ...draftReplyOptions() });
-    else composerDrafts.delete(id);
+    // Empty box ≠ cleared: keep a held restored draft.
   }
 
   function restoreComposerDraft(id) {
@@ -6160,8 +6160,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       elements.followups.scrollLeft = 0;
     }
     renderBackgroundBar([]);
-    if (getActiveChatId() !== null || elements.messageInput?.value
-        || getAttachedFiles().length || projectSource) {
+    // No map copy of a preserved draft: it resurfaces.
+    if ((!preserveDraft || getActiveChatId() !== null)
+        && (getActiveChatId() !== null || elements.messageInput?.value
+          || getAttachedFiles().length || projectSource)) {
       rememberComposerDraft();
     }
     temporaryMode = false; // P7-1: a new chat is saved unless Temporary is on

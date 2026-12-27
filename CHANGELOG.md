@@ -1,5 +1,27 @@
 # Sangam changelog
 
+- Round W seam browser fix (2026-12-27, local
+  `development-one` only; no merge/push/ZIP/file): the exact
+  CI browser command failed after the design-preview reload
+  because the full smoke sequence's Privacy block leaves Chat
+  draft recovery opted out — the product correctly persisted
+  nothing, so the caller's draft assertion saw an empty
+  composer. The fixture now enables recovery for that reload
+  proof and restores the prior state after. Two real draft
+  bugs the reload then exposed are fixed: a preserved visible
+  new-chat draft is no longer also remembered into the draft
+  map (the stale copy resurfaced after the words were
+  replaced and sent, blocking the default composer mode),
+  and an empty composer no longer deletes a held restored
+  draft (the older new-chat draft was lost when boot opened
+  the newer saved-chat draft). Fixture truths updated to
+  newest-draft-wins boot and to the reload dropping the
+  leftover Documents tab. Proof: exact command
+  `scripts/verify_browser_release.py --download-fixtures`
+  passed (562 PASS, exit 0);
+  tests/test_roundw_b_draft_reload.py 7 passed. First-load
+  452,668/455,000 B gz (seam re-pin owed; budget unchanged).
+  Windows/owner retest still owed; not perfect.
 - Round W lane A extensions born off (2026-12-27, local lane
   branch `lane/rw-a` only; no merge/push/ZIP/file): the Round V
   residual "extensions route still defaults enabled" was real
