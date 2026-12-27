@@ -1,5 +1,24 @@
 # Sangam changelog
 
+- Round Q merge seam (2026-12-27, local only; no file/push/merge):
+  lanes A-E merged serially `--no-ff` into `development-one`
+  (CHANGELOG keep-both). RQ-A create-hub/section-More Back +
+  decision notification Open; RQ-B Settings free-first provider
+  order + visible mode guidance; RQ-C email draft edit Undo +
+  calendar skip Undo; RQ-D plain research status/linked citations,
+  media plain-word search, slide exports keep content, gallery
+  Cancel/Delete+Undo; RQ-E settings phrase search, visible backup
+  restore steps, plain import refusals. Seam evidence: RQ + pin
+  tests 42 passed isolated; browser release exact CI command
+  EXIT 0, 561 PASS (stale e2e wording updated to RQ-D plain
+  research status and linked source-note citations — count+href
+  asserted, no check weakened); PoC changed-files PASS, no new
+  HIGH (27 files, 0 known baseline); secret scan 0 in 2,967
+  files; first-load 453,627/455,000 B gz (1,373 B headroom,
+  budget unchanged). `development` synced tree-equal. Residuals:
+  live provider/mailbox/media/mic unexercised, Windows/phone/
+  owner retest owed, gate not passed, not perfect.
+
 - Round Q lane A create-hub Back + notification Open + phone/a11y
   sweep (2026-12-27, local lane branch `roundq-a` only; no
   merge/push/ZIP/file): real Chromium desktop 1280 + phone 390/320

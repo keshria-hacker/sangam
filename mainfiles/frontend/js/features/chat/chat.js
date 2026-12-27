@@ -1125,8 +1125,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     effectiveTaskMode = requestedModeUnavailable ? 'chat' : requestedTaskMode;
     select.value = effectiveTaskMode;
     if (elements.taskModeStatus) {
-      // RQ-B: a mode set by /analyze vanished into a dot on More —
-      // say plainly what is on and how to turn it off, outside More.
+      // RQ-B: say plainly what mode is on, outside More.
       const guidance = MODE_GUIDANCE[effectiveTaskMode] || '';
       elements.taskModeStatus.hidden = !(requestedModeUnavailable || guidance);
       elements.taskModeStatus.textContent = requestedModeUnavailable

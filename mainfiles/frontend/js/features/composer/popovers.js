@@ -672,18 +672,18 @@ export function setMode(mode) {
   renderModeButton();
 }
 
-// RQ-B: plain guidance shown outside More while a mode is on —
-// /analyze used to vanish into a dot, with nothing saying what
-// happened or how to turn it off.
-export const MODE_GUIDANCE = {
-  analyze: 'Analyze is on — type what to look closely at, then Send. Type /chat to turn it off.',
-  think: 'Think is on — replies reason more first. Type /chat to turn it off.',
-  research: 'Research is on — replies search the web and cite sources. Type /chat to turn it off.',
-  fast: 'Fast is on — quicker, shorter replies. Type /chat to turn it off.',
-  heavy: 'Heavy is on — the strongest, slowest replies. Type /chat to turn it off.',
-  agent: 'Agent is on — Sangam can use tools for your next message. Type /chat to turn it off.',
-  council: 'Council is on — one model, three views, slower and costlier. Type /chat to turn it off.',
+// RQ-B: plain guidance outside More while a mode is on.
+const MODE_GUIDANCE_TEXT = {
+  analyze: 'Analyze is on — type what to look closely at, then Send.',
+  think: 'Think is on — replies reason more first.',
+  research: 'Research is on — replies search the web and cite sources.',
+  fast: 'Fast is on — quicker, shorter replies.',
+  heavy: 'Heavy is on — the strongest, slowest replies.',
+  agent: 'Agent is on — Sangam can use tools for your next message.',
+  council: 'Council is on — one model, three views, slower and costlier.',
 };
+export const MODE_GUIDANCE = Object.fromEntries(Object.entries(MODE_GUIDANCE_TEXT)
+  .map(([k, v]) => [k, `${v} Type /chat to turn it off.`]));
 
 function renderModeButton() {
   const btn = document.getElementById('modeBtn');

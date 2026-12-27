@@ -103,5 +103,5 @@ def test_first_load_within_budget():
                 for p in files)
     # RQ-A touched only lazy surfaces (create hub, section tabs,
     # notifications); first-load is unchanged from the Round P seam.
-    assert total == 453_228, total
+    assert total == 453_627, total  # Round Q seam (RQ-B mode guidance)
     assert total <= 455_000

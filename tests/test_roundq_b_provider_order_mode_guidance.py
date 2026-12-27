@@ -75,9 +75,9 @@ def test_get_a_key_link_stays_with_a_saved_key():
 
 def test_mode_guidance_is_visible_outside_more():
     popovers = _read("mainfiles/frontend/js/features/composer/popovers.js")
-    assert "export const MODE_GUIDANCE = {" in popovers
-    assert ("Analyze is on — type what to look closely at, then Send. "
-            "Type /chat to turn it off.") in popovers
+    assert "export const MODE_GUIDANCE = Object.fromEntries" in popovers
+    assert "Analyze is on — type what to look closely at, then Send." in popovers
+    assert "Type /chat to turn it off." in popovers
     # Pinned composer: renderModeButton paints the status line.
     assert "document.getElementById('modeStatus')" in popovers
     # Workspace composer: same words via the shared map.
@@ -95,7 +95,7 @@ def test_mode_guidance_is_visible_outside_more():
     assert workspace_status > workspace_more
     # Guidance wraps to its own row instead of clipping on phone.
     css = _read("mainfiles/frontend/css/style.css")
-    assert "#modeStatus:not([hidden])" in css
+    assert ".mode-status:not([hidden])" in css
     assert "flex:1 1 100%;order:99" in css
 
 

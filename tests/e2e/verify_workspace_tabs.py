@@ -3425,7 +3425,10 @@ def verify_research_workspace(page, url):
             page.get_by_text(group, exact=True).click()
             expect(page.get_by_text(content, exact=True)).to_be_visible()
         expect(page.get_by_role('link', name='[src-1] Primary source', exact=True)).to_have_attribute('href', 'https://example.com/reference')
-        expect(page.get_by_role('link', name='Source src-1: Primary source (opens in new tab)', exact=True)).to_have_attribute('href', 'https://example.com/reference')
+        cited_links = page.get_by_role('link', name='Source src-1: Primary source (opens in new tab)', exact=True)
+        expect(cited_links).to_have_count(2)  # source note + cited report both link [src-1]
+        for cited_link in cited_links.all():
+            expect(cited_link).to_have_attribute('href', 'https://example.com/reference')
         expect(page.locator('[data-results] b')).to_have_count(0)
         print('PASS: Research workspace reopens saved jobs with log, source links, notes and cited report')
         question = page.get_by_role('textbox', name='Research question')
@@ -3459,7 +3462,7 @@ def verify_research_workspace(page, url):
         page.wait_for_function("document.body.dataset.researchPending === '2'")
         assert pending[1].request.post_data_json == {'expected_search_provider': 'brave', 'focus': 'web'}
         pending[1].fulfill(json={**created[0], 'status': 'done'})
-        expect(page.locator('p[role="status"]')).to_contain_text('done')
+        expect(page.locator('p[role="status"]')).to_contain_text('Research: Finished')
         expect(form).to_have_attribute('data-workspace-draft', 'false')
         assert len(created) == 1
         print('PASS: Research discloses the provider, honors disabled web search and retries after a recipient change')
