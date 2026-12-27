@@ -23,6 +23,12 @@ logger = logging.getLogger(__name__)
 
 _clients: dict[str, MCPClient] = {}
 _registered_tools: dict[str, list[str]] = {}  # server name -> tool definition names
+# RAD-H: who connected each global name — a catalogue row id, or
+# None for an env-configured (MCP_SERVERS_JSON) server. Names are
+# global in the tool registry, so without this one account
+# disabling/deleting its same-named row disconnected another
+# account's (or the env) server, and enabling silently replaced it.
+_owners: dict[str, str | None] = {}
 
 
 @dataclass
@@ -38,6 +44,9 @@ class MCPServerConfig:
     # must not connect/spawn at startup; say enabled: true plainly.
     enabled: bool = False
     forward_identity: str | None = None  # opt-in label, never a credential
+    # RAD-H: catalogue row id that owns this connection (None =
+    # env-configured). See _owners.
+    owner_key: str | None = None
 
 
 def config_from_dict(d: dict) -> MCPServerConfig:
@@ -206,12 +215,24 @@ def mcp_tool_to_definition(server_name: str, tool: MCPTool, client: MCPClient) -
     )
 
 
-async def register_mcp_server(cfg: MCPServerConfig) -> int:
-    """Connect to an MCP server and register its tools. Returns tool count."""
+async def register_mcp_server(
+        cfg: MCPServerConfig, *, owner_key: str | None = None) -> int:
+    """Connect to an MCP server and register its tools. Returns tool count.
+
+    RAD-H: reconnecting the same owner's server replaces it;
+    a name already connected by a different owner (another
+    account's row, or the env configuration) is refused, never
+    silently replaced."""
     if not cfg.enabled:
         logger.info("MCP server '%s' is disabled; skipping", cfg.name)
         return 0
+    owner = owner_key if owner_key is not None else cfg.owner_key
     if cfg.name in _clients:
+        if _owners.get(cfg.name) != owner:
+            raise ValueError(
+                f"A server named {cfg.name} is already connected "
+                "from another account or the server configuration. "
+                "Rename this one to connect it.")
         await unregister_mcp_server(cfg.name)
     client = MCPClient(
         command=cfg.command,
@@ -223,6 +244,7 @@ async def register_mcp_server(cfg: MCPServerConfig) -> int:
     await client.connect()
     tools = await client.list_tools()
     _clients[cfg.name] = client
+    _owners[cfg.name] = owner
     names: list[str] = []
     seen_tool_names: set[str] = set()
     for tool in tools:
@@ -262,14 +284,31 @@ async def register_mcp_server(cfg: MCPServerConfig) -> int:
     return len(names)
 
 
-async def unregister_mcp_server(name: str) -> None:
-    """Remove a server's tools from the registry and close its client."""
+_FORCE = object()  # unregister sentinel: internal/env/shutdown path
+
+
+async def unregister_mcp_server(name: str, *, owner_key: Any = _FORCE) -> bool:
+    """Remove a server's tools from the registry and close its client.
+
+    RAD-H: with ``owner_key`` given, only that owner's server is
+    removed (returns False, touching nothing, when the name is
+    connected by someone else or by the env configuration).
+    Without it this is the internal force path (env setup,
+    shutdown)."""
+    if owner_key is not _FORCE and name in _clients \
+            and _owners.get(name) != owner_key:
+        logger.info(
+            "Not unregistering MCP server '%s': owned by another "
+            "account or the server configuration", name)
+        return False
+    _owners.pop(name, None)
     for tool_name in _registered_tools.pop(name, []):
         registry.unregister(tool_name)
     client = _clients.pop(name, None)
     if client is not None:
         await client.close()
     logger.info("Unregistered MCP server '%s'", name)
+    return True
 
 
 async def setup_mcp_servers(configs: list[dict]) -> dict[str, int]:
@@ -298,6 +337,7 @@ async def shutdown_mcp_servers() -> None:
             logger.exception("Error while shutting down MCP server '%s'", name)
     _clients.clear()
     _registered_tools.clear()
+    _owners.clear()
 
 
 def _register_extension_manifest(server_name: str, tool_names: list[str]) -> None:

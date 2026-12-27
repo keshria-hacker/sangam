@@ -574,6 +574,13 @@ _approval_gates: dict[str, dict] = {}
 # Tools that require approval by default (user can customize via settings)
 DEFAULT_APPROVAL_TOOLS = {"write_file", "edit_file", "run_bash", "execute_code"}
 
+# RAD-H: one model response may carry at most this many tool calls
+# (the programmatic-tools bound). max_iterations bounds rounds,
+# not calls, so a weak model could execute hundreds of distinct
+# calls from a single reply — distinct args dodge the loop
+# detector and each result then floods the next round's context.
+MAX_TOOL_CALLS_PER_RESPONSE = 50
+
 
 def create_approval_gate(approval_id: str, *, owner_id: str | None = None) -> dict:
     """Create a live approval gate in the authenticated tool scope."""
@@ -1585,6 +1592,40 @@ async def run_agent(task: str, model_id: str, db: Any,
                     "content": json.dumps({"error": "Tool call not executed: "
                         "model output was truncated; re-issue the call with "
                         "complete arguments."}),
+                })
+            continue
+
+        # RAD-H: an oversized batch is refused whole (never partly
+        # executed — the model cannot tell which half ran), every
+        # call id gets a not-run reply, and repeated oversized
+        # batches trip the error storm like repeated truncations.
+        if len(tool_calls) > MAX_TOOL_CALLS_PER_RESPONSE:
+            storm = breaker.record_error()
+            yield AgentStep(
+                kind="error",
+                content=(
+                    f"The model asked for {len(tool_calls)} steps "
+                    f"at once, over the limit of "
+                    f"{MAX_TOOL_CALLS_PER_RESPONSE} steps in one "
+                    "reply, so none of them were carried out. "
+                    "Asking it to split the work into smaller "
+                    "batches."))
+            if storm is not None:
+                yield AgentStep(kind="error", content=storm)
+                return
+            for tc in tool_calls:
+                fname = _field(_field(tc, "function", {}), "name", "")
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id": _field(tc, "id", ""),
+                    "name": fname,
+                    "content": json.dumps({"error": (
+                        "Tool call not run: too many tool calls in "
+                        f"one reply (over "
+                        f"{MAX_TOOL_CALLS_PER_RESPONSE}). Re-issue "
+                        "at most "
+                        f"{MAX_TOOL_CALLS_PER_RESPONSE} calls, "
+                        "then continue with the next batch.")}),
                 })
             continue
 
