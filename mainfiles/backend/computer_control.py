@@ -15,7 +15,8 @@ skip for ordinary tools):
 
 - Born OFF. No state row, or enabled=False, means nothing runs.
   Only the signed-in owner session can enable, grant a session,
-  approve, stop or act — paired phone and PAT are refused at the
+  approve or act (a paired phone may only pull the stop kill
+  switch) — paired phone and PAT are refused at the
   routes, at the auth floors, and here via ``tool_auth_kind``
   (a paired-phone chat must not drive the computer via the model;
   automations/workflows have no owner-session context and are
@@ -113,6 +114,15 @@ _HOMOGLYPHS = str.maketrans({
 def _tokens(text: Any) -> list[str]:
     if not isinstance(text, str):
         return []
+    # Fullwidth (ｓｅｎｄ) folds via NFKC; accents (sénd, DÉLETE)
+    # strip via NFKD + dropping combining marks; zero-width
+    # joiners/spaces vanish so they cannot split a floor word.
+    import unicodedata
+
+    text = unicodedata.normalize("NFKC", text)
+    text = "".join(c for c in unicodedata.normalize("NFKD", text)
+                   if not unicodedata.combining(c))
+    text = re.sub(r"[\u200b-\u200f\ufeff]", "", text)
     text = text.translate(_HOMOGLYPHS)
     spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])",
                     " ", text)
@@ -143,36 +153,80 @@ def _tokens(text: Any) -> list[str]:
             joined.append(token)
     if len(run) > 1:
         joined.append("".join(run))
-    return joined
+    # Split spellings: "de-lete" / "de lete" / "s-e-n-d" tokenise
+    # apart, so adjacent-token concatenations are judged too.
+    base = [t for t in tokens if len(t) > 1] or tokens
+    for width in (2, 3):
+        for i in range(len(base) - width + 1):
+            joined.append("".join(base[i:i + width]))
+    return list(dict.fromkeys(joined))
+
+
+def _stems(token: str) -> set[str]:
+    """Stem variants of one token: plurals and verb endings, so
+    sending/deletes/deleting/ordering/payments hit the floor."""
+    out = {token}
+    if token.endswith("ies") and len(token) > 4:
+        out.add(token[:-3] + "y")
+    if token.endswith("es") and len(token) > 3:
+        out.add(token[:-2])
+    if token.endswith("s") and len(token) > 3:
+        out.add(token[:-1])
+    for suffix in ("ing", "ed"):
+        if token.endswith(suffix) and len(token) > len(suffix) + 2:
+            stem = token[:-len(suffix)]
+            out.add(stem)
+            out.add(stem + "e")  # deleting -> delet + e
+            if len(stem) > 2 and stem[-1] == stem[-2]:
+                out.add(stem[:-1])  # stopping -> stop
+    return out
 
 
 _FLOOR_TOKENS = (
     ("delete", frozenset({"delete", "remove", "erase", "wipe",
-                          "purge", "trash", "destroy", "discard"})),
+                          "purge", "trash", "destroy", "discard",
+                          "bin", "unsubscribe"})),
     ("send", frozenset({"send", "post", "submit", "reply",
-                        "forward", "message"})),
+                        "forward", "message", "dispatch"})),
     ("publish", frozenset({"publish", "share", "upload"})),
     ("spend", frozenset({"buy", "pay", "purchase", "checkout",
                          "transfer", "withdraw", "donate",
-                         "subscribe"})),
+                         "subscribe", "order", "payment", "renew"})),
 )
 _FLOOR_PHRASES = (
     ("spend", "place order"), ("spend", "pay now"),
-    ("send", "send now"), ("delete", "move to trash"),
-    ("delete", "recycle bin"),
+    ("spend", "confirm order"), ("spend", "complete order"),
+    ("spend", "make payment"), ("spend", "placeorder"),
+    ("send", "send now"), ("send", "send message"),
+    ("delete", "move to trash"), ("delete", "recycle bin"),
+    ("delete", "move to bin"), ("delete", "empty bin"),
+    ("delete", "empty trash"), ("delete", "delete forever"),
 )
+# Joined spellings ("sendmessage", "deletenow"): a floor verb
+# glued to one of these tails is still that verb.
+_FLOOR_JOIN_TAILS = frozenset({
+    "now", "message", "item", "items", "file", "files", "order",
+    "it", "this", "all", "forever", "permanently", "email",
+    "mail", "reply", "post", "payment"})
 
 
 def _label_floor(label: Any) -> str | None:
     tokens = _tokens(label)
-    token_set = set(tokens)
+    stemmed: set[str] = set()
+    for token in tokens:
+        stemmed.update(_stems(token))
     phrase = " ".join(tokens)
     for kind, text in _FLOOR_PHRASES:
-        if text in phrase:
+        if text in phrase or text.replace(" ", "") in stemmed:
             return kind
     for kind, verbs in _FLOOR_TOKENS:
-        if token_set & verbs:
+        if stemmed & verbs:
             return kind
+        for token in stemmed:
+            for verb in verbs:
+                if token.startswith(verb) and \
+                        token[len(verb):] in _FLOOR_JOIN_TAILS:
+                    return kind
     return None
 
 
@@ -213,23 +267,47 @@ def detect_floor(action: str, args: dict | None) -> str | None:
 
 
 _REFUSAL_RULES = (
-    (frozenset({"password", "passwd", "passcode"}),
+    (frozenset({"password", "passwd", "passcode", "otp", "pin",
+                "cvv"}),
      "That looks like a password box. Sangam will not type, "
      "click or look there — enter passwords yourself."),
     (frozenset({"bank", "banking", "netbanking", "payment",
-                "checkout", "wallet", "paypal"}),
+                "checkout", "wallet", "paypal", "phonepe",
+                "paytm", "gpay", "upi", "venmo", "hdfc", "sbi",
+                "icici", "kotak", "chase", "barclays", "hsbc",
+                "citibank", "amex"}),
      "That looks like a banking or payment window. Sangam will "
      "not control it — do banking and payments yourself."),
     (frozenset({"powershell", "terminal", "bash", "wsl"}),
      "That is a terminal window. Sangam will not type into it — "
      "commands go through Sangam's own approval instead."),
 )
+# Multi-word payment/bank names judged as phrases in titles.
+_REFUSAL_PHRASES = (
+    ("google pay", _REFUSAL_RULES[1][1]),
+    ("apple pay", _REFUSAL_RULES[1][1]),
+    ("samsung pay", _REFUSAL_RULES[1][1]),
+    ("wells fargo", _REFUSAL_RULES[1][1]),
+    ("bank of america", _REFUSAL_RULES[1][1]),
+    ("capital one", _REFUSAL_RULES[1][1]),
+    ("american express", _REFUSAL_RULES[1][1]),
+    ("axis bank", _REFUSAL_RULES[1][1]),
+    ("one time password", _REFUSAL_RULES[0][1]),
+    ("command prompt", _REFUSAL_RULES[2][1]),
+    ("windows powershell", _REFUSAL_RULES[2][1]),
+)
 _PASSWORD_MANAGERS = frozenset({
-    "1password", "bitwarden", "keepass", "lastpass", "dashlane"})
+    "1password", "bitwarden", "keepass", "keepassxc", "lastpass",
+    "dashlane", "nordpass", "protonpass"})
 _SHELL_APPS = frozenset({
     "cmd", "powershell", "pwsh", "terminal", "bash", "wsl",
     "regedit", "rundll32", "mshta", "wscript", "cscript",
-    "conhost", "windowsterminal"})
+    "conhost", "windowsterminal", "python", "python3", "node",
+    "nodejs", "deno", "bun", "ruby", "perl", "php", "mintty",
+    "putty", "commandprompt", "gitbash"})
+_PAYMENT_APPS = frozenset({
+    "paypal", "venmo", "phonepe", "paytm", "gpay", "googlepay",
+    "netbanking", "cashapp"})
 
 
 def detect_refusal(action: str, args: dict | None,
@@ -238,21 +316,33 @@ def detect_refusal(action: str, args: dict | None,
     args = args or {}
     if action == "open_app":
         app_tokens = set(_tokens(args.get("app")))
-        app_joined = "".join(_tokens(args.get("app")))
-        if app_tokens & _SHELL_APPS or app_joined in _SHELL_APPS:
+        # "bitwarden.exe" / "PayPal.exe": the extension is not
+        # part of the app name being judged.
+        app_tokens.discard("exe")
+        app_joined = "".join(
+            t for t in _tokens(args.get("app")) if t != "exe")
+        raw_joined = re.sub(r"[^a-z0-9]", "",
+                            str(args.get("app") or "").lower())
+        if raw_joined.endswith("exe"):
+            raw_joined = raw_joined[:-3]
+        if app_tokens & _SHELL_APPS or app_joined in _SHELL_APPS \
+                or raw_joined in _SHELL_APPS:
             return ("Sangam will not open a terminal or system "
                     "shell. Commands go through Sangam's own "
                     "approval instead.")
-        raw_joined = re.sub(r"[^a-z0-9]", "",
-                            str(args.get("app") or "").lower())
-        if app_joined in _PASSWORD_MANAGERS or \
+        if app_tokens & _PASSWORD_MANAGERS or \
+                app_joined in _PASSWORD_MANAGERS or \
                 raw_joined in _PASSWORD_MANAGERS or \
+                app_tokens & _PAYMENT_APPS or \
+                app_joined in _PAYMENT_APPS or \
+                raw_joined in _PAYMENT_APPS or \
                 "password" in raw_joined or \
-                app_tokens & {"bank", "banking", "payment"}:
+                app_tokens & {"bank", "banking", "payment",
+                              "netbanking"}:
             return ("Sangam will not open banking, payment or "
                     "password apps. Open those yourself.")
         return None
-    if action in ("windows", "stop", "move"):
+    if action in ("windows", "stop"):
         return None
     haystacks = [active_title]
     if isinstance(args.get("target_label"), str):
@@ -260,9 +350,15 @@ def detect_refusal(action: str, args: dict | None,
     tokens: set[str] = set()
     for text in haystacks:
         tokens.update(_tokens(text))
+    phrase = " ".join(_tokens(active_title))
+    for text, words in _REFUSAL_PHRASES:
+        if text in phrase:
+            return words
     if "command" in tokens and "prompt" in tokens:
         return _REFUSAL_RULES[2][1]
     if "credit" in tokens and "card" in tokens:
+        return _REFUSAL_RULES[1][1]
+    if "google" in tokens and "pay" in tokens:
         return _REFUSAL_RULES[1][1]
     for keywords, words in _REFUSAL_RULES:
         if tokens & keywords:
@@ -363,9 +459,35 @@ def _action_hash(action: str, args: dict) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def _scrubbed_summary(action: str, summary: str) -> str:
+    """F5: a typed-text preview lives only while the owner is
+    deciding. Once decided/expired/stopped/used, the stored
+    summary keeps the character count, never the words."""
+    if action != "type":
+        return summary
+    match = re.match(r"Type (\d+) characters", summary or "")
+    if match:
+        return f"Type {match.group(1)} characters"
+    return "Type text (preview removed)"
+
+
+async def _scrub_expired(db, user_id: str) -> None:
+    rows = (await db.scalars(select(ComputerControlPending).where(
+        ComputerControlPending.user_id == user_id,
+        ComputerControlPending.status.in_(("pending", "approved")),
+        ComputerControlPending.expires_at <= _now()))).all()
+    for row in rows:
+        row.status = "expired"
+        row.summary = _scrubbed_summary(row.action, row.summary)
+        row.decided_at = _now()
+    if rows:
+        await db.commit()
+
+
 async def status_for(user_id: str) -> dict[str, Any]:
     backend = get_backend()
     async with AsyncSessionLocal() as db:
+        await _scrub_expired(db, user_id)
         row = await _state_row(db, user_id)
         pending = await db.scalar(
             select(ComputerControlPending).where(
@@ -460,6 +582,19 @@ async def grant_session(user_id: str, *, minutes: int,
         row.session_granted_at = _now()
         row.session_expires_at = _now() + timedelta(minutes=minutes)
         row.steps_since_approval = 0
+        # F4: granting a session cancels any per-action approval
+        # still outstanding — it must not execute a second time
+        # alongside the session scope. F5: scrub typed previews.
+        outstanding = (await db.scalars(
+            select(ComputerControlPending).where(
+                ComputerControlPending.user_id == user_id,
+                ComputerControlPending.status.in_(
+                    ("pending", "approved"))))).all()
+        for pending in outstanding:
+            pending.status = "cancelled"
+            pending.decided_at = _now()
+            pending.summary = _scrubbed_summary(
+                pending.action, pending.summary)
         await db.commit()
         await _audit(db, user_id, "session_grant",
                      f"Session scope granted for {minutes} minutes",
@@ -479,6 +614,19 @@ async def revoke_session(user_id: str, *,
     return {"ok": True, **await status_for(user_id)}
 
 
+async def _cancel_outstanding(db, user_id: str) -> None:
+    """Cancel pending/approved approvals, scrubbing any typed
+    preview from the stored summary (F5)."""
+    rows = (await db.scalars(select(ComputerControlPending).where(
+        ComputerControlPending.user_id == user_id,
+        ComputerControlPending.status.in_(
+            ("pending", "approved"))))).all()
+    for row in rows:
+        row.status = "cancelled"
+        row.decided_at = _now()
+        row.summary = _scrubbed_summary(row.action, row.summary)
+
+
 async def _end_session(user_id: str, reason: str) -> None:
     async with AsyncSessionLocal() as db:
         row = await _state_row(db, user_id)
@@ -486,12 +634,7 @@ async def _end_session(user_id: str, reason: str) -> None:
             row.session_expires_at = None
             row.session_granted_at = None
             row.generation = (row.generation or 0) + 1
-            await db.execute(
-                update(ComputerControlPending)
-                .where(ComputerControlPending.user_id == user_id,
-                       ComputerControlPending.status.in_(
-                           ("pending", "approved")))
-                .values(status="cancelled", decided_at=_now()))
+            await _cancel_outstanding(db, user_id)
             await db.commit()
             await _audit(db, user_id, "session_end",
                          f"Session scope ended: {reason}",
@@ -510,12 +653,7 @@ async def stop_control(user_id: str, *, reason: str = "stop"
         row.session_granted_at = None
         row.generation = (row.generation or 0) + 1
         row.steps_since_approval = 0
-        await db.execute(
-            update(ComputerControlPending)
-            .where(ComputerControlPending.user_id == user_id,
-                   ComputerControlPending.status.in_(
-                       ("pending", "approved")))
-            .values(status="cancelled", decided_at=_now()))
+        await _cancel_outstanding(db, user_id)
         await db.commit()
         await _audit(db, user_id, "stop",
                      f"Computer control stopped: {reason}",
@@ -534,6 +672,14 @@ async def decide_pending(user_id: str, pending_id: str, *,
     if refusal:
         return {"ok": False, "error": refusal, "http_status": 403}
     async with AsyncSessionLocal() as db:
+        await _scrub_expired(db, user_id)
+        row = await db.scalar(select(ComputerControlPending).where(
+            ComputerControlPending.id == pending_id,
+            ComputerControlPending.user_id == user_id))
+        # F5: deciding ends the preview's life — scrub the stored
+        # summary in the same update that records the decision.
+        scrubbed = _scrubbed_summary(
+            row.action, row.summary) if row else ""
         result = await db.execute(
             update(ComputerControlPending)
             .where(ComputerControlPending.id == pending_id,
@@ -541,6 +687,7 @@ async def decide_pending(user_id: str, pending_id: str, *,
                    ComputerControlPending.status == "pending",
                    ComputerControlPending.expires_at > _now())
             .values(status="approved" if approve else "denied",
+                    summary=scrubbed,
                     decided_at=_now()))
         await db.commit()
         if not result.rowcount:
@@ -566,6 +713,7 @@ async def decide_pending(user_id: str, pending_id: str, *,
 
 async def list_pending(user_id: str) -> list[dict[str, Any]]:
     async with AsyncSessionLocal() as db:
+        await _scrub_expired(db, user_id)
         rows = (await db.scalars(
             select(ComputerControlPending)
             .where(ComputerControlPending.user_id == user_id,
@@ -807,10 +955,11 @@ async def perform_action(user_id: str | None, action: str,
     audit_summary = _summary(action, args, for_owner=False)
 
     if action == "stop":
-        # Stopping is always allowed from the owner session or
-        # the agent the owner is talking to; it only removes
-        # authority. Paired/PAT still cannot (auth floors + here).
-        if auth_kind not in ("session", None) or not user_id:
+        # Stopping only removes authority, so the paired phone
+        # may pull the kill switch too (judge defer). A PAT still
+        # cannot: a leaked key must not even do that.
+        if auth_kind not in ("session", "paired_device", None) \
+                or not user_id:
             return {"ok": False, "error": _OWNER_ONLY_WORDS,
                     "http_status": 403}
         return await stop_control(user_id, reason="stop requested")
@@ -846,20 +995,45 @@ async def perform_action(user_id: str | None, action: str,
         return {"ok": False, "error": invalid, "http_status": 422}
 
     # Refusals before approval: never ask the owner to approve
-    # something Sangam will not do anyway.
+    # something Sangam will not do anyway. Unknown front window
+    # fails closed for EVERY action (judge F3), not only typing.
     try:
         active = await asyncio.to_thread(backend.active_window)
         active_title = str(active.get("title") or "")
+        active_known = bool(active.get("id") or active_title
+                            or active.get("app"))
     except Exception:  # noqa: BLE001 — unknown window: fail closed
         active_title = ""
-        if action in ("type", "keys", "click", "screenshot",
-                      "screen"):
-            return {"ok": False, "http_status": 503,
-                    "error": "Sangam could not tell which window "
-                             "is in front, so it will not act. "
-                             "Click the window yourself, then "
-                             "ask again."}
+        active_known = False
+    if not active_known:
+        async with AsyncSessionLocal() as db:
+            await _audit(db, user_id, action, audit_summary,
+                         "refused", "unknown-window")
+        return {"ok": False, "http_status": 503,
+                "error": "Sangam could not tell which window "
+                         "is in front, so it will not act. "
+                         "Click the window yourself, then "
+                         "ask again."}
     refusal = detect_refusal(action, args, active_title)
+    if refusal is None and action == "focus_window":
+        # Judge the window being brought forward, not only the
+        # one currently in front.
+        try:
+            windows = await asyncio.to_thread(backend.list_windows)
+            target = next(
+                (w for w in windows
+                 if str(w.get("id")) == str(args.get("window_id"))),
+                None)
+        except Exception:  # noqa: BLE001 — fail closed
+            target = None
+        if target is None:
+            refusal = ("That window could not be found any more. "
+                       "Ask Sangam to look at the screen again.")
+        else:
+            refusal = detect_refusal(
+                "click", {},
+                f"{target.get('title') or ''} "
+                f"{target.get('app') or ''}")
     if refusal is None and action in ("type", "keys"):
         try:
             if await asyncio.to_thread(
@@ -867,8 +1041,11 @@ async def perform_action(user_id: str | None, action: str,
                 refusal = ("The box in front is a password box. "
                            "Sangam will not type there — enter "
                            "passwords yourself.")
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception:  # noqa: BLE001 — F3: fail closed
+            refusal = ("Sangam could not tell whether the box in "
+                       "front is a password box, so it will not "
+                       "type there. Click the box yourself, then "
+                       "ask again.")
     if refusal:
         async with AsyncSessionLocal() as db:
             await _audit(db, user_id, action, audit_summary,
@@ -876,6 +1053,50 @@ async def perform_action(user_id: str | None, action: str,
         return {"ok": False, "error": refusal, "http_status": 403}
 
     floor = detect_floor(action, args)
+
+    # F2: the click/drag label is model-supplied, so it cannot
+    # clear the floor by itself. Where the platform can name the
+    # element at the coordinates, verify the label against it
+    # (a floor element, or a mismatch, asks every time; a
+    # password element refuses). Where it cannot, a session
+    # scope is not enough — the click asks every time.
+    if action in ("click", "drag") and not owner_direct:
+        element = None
+        element_at = getattr(backend, "element_at", None)
+        if callable(element_at):
+            try:
+                element = await asyncio.to_thread(
+                    element_at, args.get("x"), args.get("y"))
+            except Exception:  # noqa: BLE001 — unverifiable
+                element = None
+        if isinstance(element, dict) and element.get("password"):
+            async with AsyncSessionLocal() as db:
+                await _audit(db, user_id, action, audit_summary,
+                             "refused", "refused-context")
+            return {"ok": False, "http_status": 403,
+                    "error": "That is a password box. Sangam "
+                             "will not click there — enter "
+                             "passwords yourself."}
+        element_label = (str(element.get("label") or "")
+                         if isinstance(element, dict) else "")
+        if element_label.strip():
+            element_floor = _label_floor(element_label)
+            if element_floor:
+                floor = floor or element_floor
+            else:
+                model_tokens = set()
+                for token in _tokens(args.get("target_label")):
+                    model_tokens.update(_stems(token))
+                element_tokens = set()
+                for token in _tokens(element_label):
+                    element_tokens.update(_stems(token))
+                if not (model_tokens <= element_tokens
+                        or element_tokens <= model_tokens):
+                    floor = floor or "unknown"
+        elif not floor:
+            floor = "unknown"
+            summary += " (button name could not be verified)"
+            audit_summary += " (button name could not be verified)"
 
     async with _lock_for(user_id):
         async with AsyncSessionLocal() as db:
@@ -923,15 +1144,22 @@ async def perform_action(user_id: str | None, action: str,
                 decision = "owner-direct" if owner_direct else "read"
             elif floor:
                 needs_approval = True
-                reason = (
-                    f"That would {floor}, so Sangam asks you "
-                    "every time — there is no Always for "
-                    "delete, send, post, publish or buy.")
+                if floor == "unknown":
+                    reason = (
+                        "Sangam could not verify what that button "
+                        "does, so it asks you every time — there "
+                        "is no Always for an unknown button.")
+                else:
+                    reason = (
+                        f"That would {floor}, so Sangam asks you "
+                        "every time — there is no Always for "
+                        "delete, send, post, publish or buy.")
                 decision = "floor-approval"
             elif row.approval_mode == "per_action":
                 needs_approval = True
-                reason = ("Sangam asks you before every click "
-                          "and typing action.")
+                reason = ("Sangam asks you before every computer "
+                          "action except reading the screen as "
+                          "text or listing windows.")
                 decision = "per-action-approval"
             elif not session_active:
                 needs_approval = True
@@ -948,76 +1176,82 @@ async def perform_action(user_id: str | None, action: str,
             else:
                 decision = "session-scope"
 
-            if needs_approval:
-                consumed = False
-                if approval_id:
-                    result = await db.execute(
-                        update(ComputerControlPending)
-                        .where(
-                            ComputerControlPending.id == approval_id,
-                            ComputerControlPending.user_id == user_id,
-                            ComputerControlPending.status == "approved",
-                            ComputerControlPending.action_hash
-                            == _action_hash(action, args),
-                            ComputerControlPending.generation
-                            == row.generation,
-                            ComputerControlPending.expires_at > _now())
-                        .values(status="used", decided_at=_now()))
-                    await db.commit()
-                    consumed = bool(result.rowcount)
-                    if not consumed:
-                        await _audit(db, user_id, action,
-                                     audit_summary, "refused",
-                                     "approval-mismatch")
-                        return {
-                            "ok": False, "http_status": 403,
-                            "error": "That approval does not match "
-                                     "this exact action, or it "
-                                     "expired or was already used. "
-                                     "Nothing ran. Ask again and "
-                                     "approve the exact action."}
-                    row = await _state_row(db, user_id)
-                    if row is not None:
-                        row.steps_since_approval = 0
-                        await db.commit()
+            # F4: an approved approval_id accompanying ANY
+            # execution is consumed by it — including one that
+            # would run under a session scope granted after the
+            # approval. A dead/mismatched approval refuses the
+            # run outright; it never rides along for a second use.
+            consumed = False
+            if approval_id:
+                result = await db.execute(
+                    update(ComputerControlPending)
+                    .where(
+                        ComputerControlPending.id == approval_id,
+                        ComputerControlPending.user_id == user_id,
+                        ComputerControlPending.status == "approved",
+                        ComputerControlPending.action_hash
+                        == _action_hash(action, args),
+                        ComputerControlPending.generation
+                        == row.generation,
+                        ComputerControlPending.expires_at > _now())
+                    .values(status="used", decided_at=_now(),
+                            summary=_scrubbed_summary(
+                                action, summary)))
+                await db.commit()
+                consumed = bool(result.rowcount)
                 if not consumed:
-                    # Reuse an identical still-pending approval
-                    # instead of piling up duplicates.
-                    existing = await db.scalar(
-                        select(ComputerControlPending).where(
-                            ComputerControlPending.user_id == user_id,
-                            ComputerControlPending.status == "pending",
-                            ComputerControlPending.action_hash
-                            == _action_hash(action, args),
-                            ComputerControlPending.generation
-                            == row.generation,
-                            ComputerControlPending.expires_at
-                            > _now()))
-                    if existing is None:
-                        existing = ComputerControlPending(
-                            user_id=user_id, action=action,
-                            action_hash=_action_hash(action, args),
-                            summary=summary,
-                            floor_kind=floor or "",
-                            generation=row.generation,
-                            status="pending",
-                            expires_at=_now() + timedelta(
-                                seconds=PENDING_TTL_SECONDS))
-                        db.add(existing)
-                        await db.commit()
-                        await db.refresh(existing)
-                    await _audit(db, user_id, action, audit_summary,
-                                 decision, "waiting-approval")
+                    await _audit(db, user_id, action,
+                                 audit_summary, "refused",
+                                 "approval-mismatch")
                     return {
-                        "ok": False, "needs_approval": True,
-                        "approval_id": existing.id,
-                        "summary": summary,
-                        "message": (
-                            f"{reason} Waiting for your approval: "
-                            f"{summary}. Approve it in Settings → "
-                            "Agents & Safety → Computer control, "
-                            "then ask Sangam to continue."),
-                    }
+                        "ok": False, "http_status": 403,
+                        "error": "That approval does not match "
+                                 "this exact action, or it "
+                                 "expired or was already used. "
+                                 "Nothing ran. Ask again and "
+                                 "approve the exact action."}
+                row = await _state_row(db, user_id)
+                if row is not None:
+                    row.steps_since_approval = 0
+                    await db.commit()
+            if needs_approval and not consumed:
+                # Reuse an identical still-pending approval
+                # instead of piling up duplicates.
+                existing = await db.scalar(
+                    select(ComputerControlPending).where(
+                        ComputerControlPending.user_id == user_id,
+                        ComputerControlPending.status == "pending",
+                        ComputerControlPending.action_hash
+                        == _action_hash(action, args),
+                        ComputerControlPending.generation
+                        == row.generation,
+                        ComputerControlPending.expires_at
+                        > _now()))
+                if existing is None:
+                    existing = ComputerControlPending(
+                        user_id=user_id, action=action,
+                        action_hash=_action_hash(action, args),
+                        summary=summary,
+                        floor_kind=floor or "",
+                        generation=row.generation,
+                        status="pending",
+                        expires_at=_now() + timedelta(
+                            seconds=PENDING_TTL_SECONDS))
+                    db.add(existing)
+                    await db.commit()
+                    await db.refresh(existing)
+                await _audit(db, user_id, action, audit_summary,
+                             decision, "waiting-approval")
+                return {
+                    "ok": False, "needs_approval": True,
+                    "approval_id": existing.id,
+                    "summary": summary,
+                    "message": (
+                        f"{reason} Waiting for your approval: "
+                        f"{summary}. Approve it in Settings → "
+                        "Agents & Safety → Computer control, "
+                        "then ask Sangam to continue."),
+                }
             # Approved / read / owner-direct / session scope: run.
             # Final kill-switch recheck: a stop that landed while
             # approval was being consumed must still win.
@@ -1046,8 +1280,9 @@ async def perform_action(user_id: str | None, action: str,
                                  "changed; try again or do it "
                                  "yourself."}
             row = await _state_row(db, user_id)
-            if row is not None and not owner_direct \
-                    and action != "windows":
+            # Reads count toward the step cap too (judge defer):
+            # looking is a step, so 8 looks then ask to keep going.
+            if row is not None and not owner_direct:
                 row.steps_since_approval = \
                     (row.steps_since_approval or 0) + 1
                 await db.commit()

@@ -252,6 +252,31 @@ class WindowsBackend:
         self._user32.EnumChildWindows(hwnd, callback, 0)
         return texts
 
+    def element_at(self, x: int, y: int) -> dict | None:
+        """Name the control at a point (F2 label verification).
+
+        WindowFromPoint gives the child control under the cursor;
+        its window text is the button/field name for classic
+        Win32 controls. Modern apps may expose nothing — then
+        None, and the service asks every time instead of
+        trusting the model's label. Password style is reported,
+        never the contents."""
+        ctypes = self._ctypes
+
+        class POINT(ctypes.Structure):
+            _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+        hwnd = self._user32.WindowFromPoint(POINT(int(x), int(y)))
+        if not hwnd:
+            return None
+        style = self._user32.GetWindowLongW(hwnd, -16)  # GWL_STYLE
+        if style & 0x0020:  # ES_PASSWORD
+            return {"label": "", "password": True}
+        label = self._window_text(hwnd)
+        if not label:
+            return None
+        return {"label": label[:120], "password": False}
+
     def focus_is_password_box(self) -> bool:
         ctypes = self._ctypes
 

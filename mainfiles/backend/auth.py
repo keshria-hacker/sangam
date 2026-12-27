@@ -41,6 +41,24 @@ tool_owner_id: ContextVar[str | None] = ContextVar("tool_owner_id", default=None
 # runs (automations/workflows) have no request and stay None — refused.
 tool_auth_kind: ContextVar[str | None] = ContextVar(
     "tool_auth_kind", default=None)
+
+
+from contextlib import contextmanager as _contextmanager
+
+
+@_contextmanager
+def unattended_tool_context():
+    """RAA-F+G judge fix: an automation/delegated/durable/night run
+    must never inherit the owner-session kind of the request that
+    started it (run-now executes inline in the owner's request;
+    a delegated background task copies its context). Inside this
+    scope the kind is None — owner-session-only tools (computer
+    control) refuse — and the caller's kind is restored after."""
+    token = tool_auth_kind.set(None)
+    try:
+        yield
+    finally:
+        tool_auth_kind.reset(token)
 # P48-DELEGATE: how deep delegation nesting is in this execution
 # context (0 = the user's own chat/voice turn). A delegated agent
 # runs at depth 1 and may not delegate further — one hand-off is

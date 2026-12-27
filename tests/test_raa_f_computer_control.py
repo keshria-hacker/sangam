@@ -86,6 +86,14 @@ class FakeBackend:
     def element_texts(self):
         return list(self.elements)
 
+    def element_at(self, x, y):
+        # F2 verification double: the element at the point is
+        # the Save button unless a test overrides element_label.
+        label = getattr(self, "element_label", "Save")
+        if label is None:
+            return None
+        return {"label": label, "password": False}
+
     def focus_is_password_box(self):
         return self.focus_is_password
 
@@ -231,8 +239,13 @@ def test_auth_floors_refuse_paired_and_pat():
 
     for method in ("GET", "POST", "PUT", "DELETE"):
         assert paired_device_refusal(method, "/api/computer-control")
-        assert paired_device_refusal(
-            method, "/api/v1/computer-control/stop")
+    # Kill-switch exception: paired may stop (only removes
+    # authority); every other computer-control route refuses.
+    assert paired_device_refusal(
+        "POST", "/api/v1/computer-control/stop") is None
+    assert paired_device_refusal(
+        "POST", "/api/v1/computer-control/session")
+    for method in ("GET", "POST", "PUT", "DELETE"):
         for scopes in (["read"], ["chat"], ["admin-lite"], []):
             assert not pat_allows(
                 scopes, method, "/api/computer-control/settings")

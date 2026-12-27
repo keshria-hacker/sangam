@@ -11,10 +11,11 @@
   POST   /computer-control/action    owner's own manual action
                                      {action, ...args} from Settings
 
-Owner session only, every route: a paired phone or a personal
-API token cannot enable, grant, approve, stop, act, or even read
-the activity (refused here and at the auth floors in
-effect_kernel/account_security). The rules live in
+Owner session only, every route except the kill switch: a
+paired phone may stop computer control (it only removes
+authority) but cannot enable, grant, approve, act, or read
+the activity; a personal API token can do none of it
+(refused here and at the auth floors). The rules live in
 backend.computer_control; this module is the thin HTTP shape.
 """
 from __future__ import annotations
@@ -129,7 +130,15 @@ async def computer_control_stop(
     request: Request,
     current_user=Depends(get_current_user),
 ):
-    _require_owner_session(request)
+    # Kill switch exception (judge defer): a paired phone may
+    # stop computer control — it only removes authority. A PAT
+    # still cannot (auth floors + here).
+    if getattr(request.state, "auth_kind", None) not in (
+            "session", "paired_device"):
+        raise HTTPException(
+            status_code=403,
+            detail="Computer control can only be stopped from "
+                   "your signed-in session or paired phone.")
     return await stop_control(current_user.id, reason="owner stop")
 
 

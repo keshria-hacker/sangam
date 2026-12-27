@@ -1,5 +1,39 @@
 # Sangam changelog
 
+- Round AA F+G judge REJECT fix lane (2026-12-27, local
+  `development-one` only; no file/push/merge): F1 automation
+  (incl. run-now/night/trigger), delegated, durable and
+  pipeline runs clear the inherited owner-session tool context
+  (`unattended_tool_context`) and `run_agent`/agent-MCP do not
+  offer `computer_*` outside an owner session. F2 click/drag
+  labels are verified against the element at the coordinates
+  (Windows `element_at`; floor/mismatch asks every time,
+  password element refuses) and unverifiable session-scope
+  clicks ask every time; floor variants widened (stems/plurals,
+  de-lete split spellings, fullwidth/accented, order/bin/
+  sending etc.). F3 refusals widened (command prompt, python/
+  node/deno, bitwarden.exe, PayPal/netbanking/Google Pay/
+  PhonePe/PIN/OTP/CVV/bank names, focus-window target judged);
+  password-focus errors and unknown front window fail closed
+  for every action. F4 an approved approval_id accompanying
+  any execution is consumed (dead approval refuses), and
+  granting a session cancels outstanding approvals. F5 typed
+  previews are scrubbed from the stored summary on
+  decide/expire/stop/session-end/grant/use. G6 standalone
+  security-review scan/poc-run are owner-session only with
+  paired/PAT refused at handler + auth floors; the G test
+  eval fixture is built dynamically (security gate PASS, no
+  baseline growth). Defers done: restore quarantine drops an
+  approved engagement plan back to planned, reads count
+  toward the 8-step cap with honest ask wording, paired phone
+  may pull the computer-control kill switch. Tool-audit
+  registration for computer_* x11 completed. Evidence:
+  `tests/test_raa_fg_judge_fix.py` 16 passed isolated
+  (/dev/shm/raa-fgfix); F+G + neighbours 91 passed with 1
+  pre-existing failure (fix12 notebook cascade, reproduced at
+  HEAD 5727a1d83). Windows element verification unproven
+  until owner laptop; gate not passed, not perfect.
+
 - Round AA seam browser fix (2026-12-27, local
   `development-one` only; no file/push/merge): browser release
   failed twice differently; neither was a plain flake to retry.

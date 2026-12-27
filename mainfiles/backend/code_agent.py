@@ -892,6 +892,15 @@ async def run_agent(task: str, model_id: str, db: Any,
     )
 
     allowed_tools = CHAT_AGENT_TOOLS if tool_names is None else tool_names
+    # RAA-F+G judge F1: computer control is owner-session only.
+    # Any other context (automation/delegated/durable/night —
+    # cleared to None — paired phone, PAT) does not even get the
+    # tools offered; the handler refusal is the second lock.
+    from .auth import tool_auth_kind as _tool_auth_kind
+
+    if _tool_auth_kind.get() != "session":
+        allowed_tools = [t for t in allowed_tools
+                         if not str(t).startswith("computer_")]
     # P3-59 (pi layering, D-P59-1): the offered schemas come from the
     # SAME registry the contract is built from — before this fix
     # they came from the default registry even when a restricted

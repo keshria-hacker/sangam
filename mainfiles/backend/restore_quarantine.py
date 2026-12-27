@@ -309,6 +309,36 @@ def _quarantine_scheduled_runs(conn, tables, counts):
                 counts.get("scheduled_runs_off", 0) + 1
 
 
+def _quarantine_engagement_approvals(conn, tables, counts):
+    """RAA-G judge defer: an approved security-engagement plan
+    is authority to run probe checks; a restored database must
+    not revive it approved. The plan stays, back to planned —
+    the owner re-approves the exact plan after a restore."""
+    if "hunt_campaigns" not in tables:
+        return
+    if "scope_json" not in _columns(conn, "hunt_campaigns"):
+        return
+    rows = conn.execute(
+        "SELECT rowid, scope_json FROM hunt_campaigns").fetchall()
+    for rowid, raw in rows:
+        try:
+            scope = json.loads(raw) if raw else None
+        except (ValueError, TypeError, RecursionError):
+            continue
+        if not isinstance(scope, dict):
+            continue
+        engagement = scope.get("engagement")
+        if isinstance(engagement, dict) and \
+                engagement.get("status") == "approved":
+            engagement["status"] = "planned"
+            engagement["approved_at"] = ""
+            conn.execute(
+                "UPDATE hunt_campaigns SET scope_json=? "
+                "WHERE rowid=?", (json.dumps(scope), rowid))
+            counts["engagement_approvals_dropped"] = \
+                counts.get("engagement_approvals_dropped", 0) + 1
+
+
 def _tables(conn: sqlite3.Connection) -> set[str]:
     return {row[0] for row in conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table'")}
@@ -372,6 +402,7 @@ def quarantine_authority_db(db_path: str | Path) -> dict[str, int]:
                     counts[key] = counts.get(key, 0) + cursor.rowcount
             _quarantine_notify_channels(conn, tables, counts)
             _quarantine_scheduled_runs(conn, tables, counts)
+            _quarantine_engagement_approvals(conn, tables, counts)
     finally:
         conn.close()
     return counts
@@ -418,6 +449,9 @@ def plain_quarantine_summary(counts: dict[str, int]) -> str:
             "Settings if you still want Sangam to use them)",
         "folder_grant_undo_expired":
             "shared-folder undo entr(ies) expired",
+        "engagement_approvals_dropped":
+            "security-check plan approval(s) dropped "
+            "(approve the plan again to run checks)",
         "computer_control_off":
             "computer control switched off (turn it on again in "
             "Settings if you still want it)",

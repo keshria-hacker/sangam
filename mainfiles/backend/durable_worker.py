@@ -111,17 +111,22 @@ async def _run_agent_task(db: Any, *, user_id: str, task_text: str,  # noqa: PLR
     error: str | None = None
     usage: dict = {}
     try:
-        async for step in run_agent(
-                task_text, model, db, user_id=user_id,
-                tool_names=tool_names, max_iterations=max_iterations,
-                run_id=run_id, persist_conversation=True,
-                initial_messages=initial_messages,
-                on_usage_detail=usage.update):
-            data = step_to_dict(step)
-            append_step(steps, data)
-            if step.kind == "error":
-                status = "error"
-                error = step.content
+        # RAA-F+G judge F1: durable work is unattended; never
+        # inherit an owner-session tool context.
+        from .auth import unattended_tool_context
+
+        with unattended_tool_context():
+            async for step in run_agent(
+                    task_text, model, db, user_id=user_id,
+                    tool_names=tool_names, max_iterations=max_iterations,
+                    run_id=run_id, persist_conversation=True,
+                    initial_messages=initial_messages,
+                    on_usage_detail=usage.update):
+                data = step_to_dict(step)
+                append_step(steps, data)
+                if step.kind == "error":
+                    status = "error"
+                    error = step.content
     except Exception as exc:  # noqa: BLE001 — a loop raise is a failed run, not a worker crash
         status = "error"
         error = str(exc)

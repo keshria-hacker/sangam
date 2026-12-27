@@ -777,8 +777,14 @@ _PAIRED_REFUSALS = (
      "manage shared folders"),
     # RAA-F: computer control is owner-session authority — a paired
     # phone cannot enable, grant, approve, stop, act or read activity.
-    (_ANY, re.compile(r"^/computer-control(/|$)"),
+    # The kill switch is the one exception: stopping only
+    # removes authority, so a paired phone may pull it.
+    (_ANY, re.compile(r"^/computer-control(?!/stop$)(/|$)"),
      "use computer control"),
+    # RAA-G judge fix: standalone scan/poc-run must not bypass
+    # the engagement gate from a paired phone.
+    (_MUT, re.compile(r"^/security-review/(scan|poc-run)$"),
+     "run security checks"),
     # RAA-G: authorising a security self-test (rules confirmation,
     # plan approval, fix verification) is owner-session authority;
     # the routes check auth_kind too (second lock).

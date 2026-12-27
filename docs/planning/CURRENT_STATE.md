@@ -1,6 +1,12 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round AA lanes F + G merged on
+Updated 2026-12-27 (Round AA F+G judge REJECT fix lane on
+`development-one`, local only: unattended runs cannot inherit
+owner-session computer control, click labels verified or ask,
+refusals/fail-closed widened, approval single-use across
+session grants, typed previews scrubbed, security-review
+scan/poc-run owner-session only; 16 new tests passed isolated,
+Windows unproven. Previously lanes F + G merged on
 `development-one`, local only, no file/push/merge to owner
 branch: lane F safe full computer controller — born off,
 owner-session only, per-action/session approval, never-Always

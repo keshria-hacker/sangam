@@ -582,6 +582,51 @@ TOOL_RESULT_SCHEMAS: dict[str, dict[str, Any]] = {
         "ok": {"const": True}, "delegation": _TOOL_RESULT,
         "note": {"type": "string"},
     }, ["ok", "delegation", "note"]),
+    # RAA-F computer controller (computer_control.perform_action
+    # return dicts: ok/action/summary + per-action extras).
+    "computer_screen": _schema({
+        "ok": {"const": True}, "action": {"type": "string"},
+        "summary": {"type": "string"},
+    }, ["ok", "action", "summary"]),
+    "computer_screenshot": _schema({
+        "ok": {"const": True}, "action": {"type": "string"},
+        "summary": {"type": "string"},
+    }, ["ok", "action", "summary"]),
+    "computer_move": _schema({
+        "ok": {"const": True}, "action": {"type": "string"},
+        "summary": {"type": "string"},
+    }, ["ok", "action", "summary"]),
+    "computer_click": _schema({
+        "ok": {"const": True}, "action": {"type": "string"},
+        "summary": {"type": "string"},
+    }, ["ok", "action", "summary"]),
+    "computer_scroll": _schema({
+        "ok": {"const": True}, "action": {"type": "string"},
+        "summary": {"type": "string"},
+    }, ["ok", "action", "summary"]),
+    "computer_drag": _schema({
+        "ok": {"const": True}, "action": {"type": "string"},
+        "summary": {"type": "string"},
+    }, ["ok", "action", "summary"]),
+    "computer_type": _schema({
+        "ok": {"const": True}, "action": {"type": "string"},
+        "summary": {"type": "string"},
+    }, ["ok", "action", "summary"]),
+    "computer_keys": _schema({
+        "ok": {"const": True}, "action": {"type": "string"},
+        "summary": {"type": "string"},
+    }, ["ok", "action", "summary"]),
+    "computer_open_app": _schema({
+        "ok": {"const": True}, "action": {"type": "string"},
+        "summary": {"type": "string"},
+    }, ["ok", "action", "summary"]),
+    "computer_focus_window": _schema({
+        "ok": {"const": True}, "action": {"type": "string"},
+        "summary": {"type": "string"},
+    }, ["ok", "action", "summary"]),
+    "computer_stop": _schema({
+        "ok": {"const": True}, "message": {"type": "string"},
+    }, ["ok", "message"]),
     # P47-SURFACE-SETTINGS (tools/surface_tools.py return dicts).
     "open_surface": _schema({
         "ok": {"const": True}, "surface_id": {"type": "string"},

@@ -572,6 +572,12 @@ BUILTIN_TOOL_NAMES = frozenset({
     # P51-JARVIS automation depth + extensions status.
     "update_automation", "run_automation_now",
     "list_automation_runs", "list_extensions",
+    # RAA-F computer controller — same leak if omitted (and a
+    # signalless prompt must never be offered mouse/keyboard).
+    "computer_screen", "computer_screenshot", "computer_move",
+    "computer_click", "computer_scroll", "computer_drag",
+    "computer_type", "computer_keys", "computer_open_app",
+    "computer_focus_window", "computer_stop",
 })
 
 

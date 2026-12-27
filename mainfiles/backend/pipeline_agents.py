@@ -118,26 +118,31 @@ async def run_task_agent(task_id: str, brief: str, model_id: str, db: Any,
         if fresh_context:
             extra += (" This is a fresh-context fix round: do not rely on "
                       "any prior run's transcript; work from this brief alone.")
-        async for step in run_agent(
-            brief, model_id, db,
-            user_id=user_id,
-            tool_names=CODE_AGENT_TOOLS,
-            system_prompt=CODE_AGENT_SYSTEM,
-            max_iterations=12,
-            extra_system=extra,
-            require_approval=[],
-        ):
-            steps.append({"kind": step.kind, "content": step.content,
-                          "tool": step.tool_name, "args": step.tool_args})
-            if step.kind in ("answer", "done") and step.content:
-                answer = step.content
-            if step.kind == "error":
-                error = step.content
-            if step.kind == "tool_call" and step.tool_name in (
-                    "write_file", "edit_file"):
-                p = (step.tool_args or {}).get("path")
-                if p and p not in touched:
-                    touched.append(p)
+        # RAA-F+G judge F1: unattended run — clear any
+        # inherited owner-session tool context.
+        from .auth import unattended_tool_context
+
+        with unattended_tool_context():
+            async for step in run_agent(
+                brief, model_id, db,
+                user_id=user_id,
+                tool_names=CODE_AGENT_TOOLS,
+                system_prompt=CODE_AGENT_SYSTEM,
+                max_iterations=12,
+                extra_system=extra,
+                require_approval=[],
+            ):
+                steps.append({"kind": step.kind, "content": step.content,
+                              "tool": step.tool_name, "args": step.tool_args})
+                if step.kind in ("answer", "done") and step.content:
+                    answer = step.content
+                if step.kind == "error":
+                    error = step.content
+                if step.kind == "tool_call" and step.tool_name in (
+                        "write_file", "edit_file"):
+                    p = (step.tool_args or {}).get("path")
+                    if p and p not in touched:
+                        touched.append(p)
     except Exception as exc:  # noqa: BLE001 — recorded, never synthesized
         error = f"agent run failed: {exc}"
     watched = sorted(set(files) | set(touched))
