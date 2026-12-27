@@ -496,6 +496,13 @@ export function renderDesignTab(bodyEl) {
     if (guideBusy || lifetime.signal.aborted) return;
     const markdown = guideEl.value.trim();
     if (!markdown) { showGuideStatus('Paste your design guide first, or pick its file.'); markInvalid(guideEl); return; }
+    // Round W-C: an over-long paste was refused with a generic
+    // "too long" naming neither the limit nor the box.
+    if (markdown.length > 262144) {
+      showGuideStatus(`That guide is too long — it can be up to 262,144 characters, and this is ${markdown.length.toLocaleString()}. Shorten it, then try again. Nothing was saved.`);
+      markInvalid(guideEl);
+      return;
+    }
     guideBusy = true;
     syncGuideBusy();
     showGuideStatus(save ? 'Saving your design guide…' : 'Checking your design guide…');
@@ -544,6 +551,18 @@ export function renderDesignTab(bodyEl) {
     let text;
     try { text = await file.text(); } catch {
       showGuideStatus('That file could not be read. Your typed guide is unchanged — try picking it again.');
+      return;
+    }
+    // Round W-C: a picture or other binary file renamed .md
+    // loaded as gibberish with a success message. Refuse it
+    // plainly and keep the typed guide.
+    if (text.includes('\u0000')
+        || (text.match(/\uFFFD/g) || []).length > 8) {
+      showGuideStatus(`“${file.name}” does not look like a text guide — it may be a picture or another kind of file. Your typed guide is unchanged. Pick a Markdown or text file.`);
+      return;
+    }
+    if (!text.trim()) {
+      showGuideStatus(`“${file.name}” is empty, so there is no guide in it. Your typed guide is unchanged.`);
       return;
     }
     if (typed.trim() && typed !== text) {

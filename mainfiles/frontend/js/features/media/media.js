@@ -192,18 +192,24 @@ function renderCreatePanel(bodyEl, panel, goTrack) {
 // No AI, no key, no cost — the system ffmpeg does the work and the
 // files never leave this machine. When ffmpeg is missing the panel
 // says so plainly and disables itself instead of failing later.
+// Round W-C: every number box carried min=0 — volume change
+// (backend range -24..24 dB) could not be stepped below 0, and
+// a typed out-of-range or unreadable number was silently dropped
+// so the server default ran instead of the person's number.
+// Bounds below mirror backend/local_media_edit.py.
 const LOCAL_EDIT_FIELDS = {
-  video_trim: [['start_s', 'Start (seconds)', 0], ['end_s', 'End (seconds, blank = to the end)', '']],
-  audio_trim: [['start_s', 'Start (seconds)', 0], ['end_s', 'End (seconds, blank = to the end)', '']],
-  video_to_gif: [['start_s', 'Start (seconds)', 0], ['end_s', 'End (seconds, max 60s of GIF)', 5],
-                 ['width', 'Width (pixels)', 480], ['fps', 'Frames per second', 12]],
-  video_speed: [['speed', 'Speed (0.25 slow – 4 fast)', 2]],
-  audio_speed: [['speed', 'Speed (0.25 slow – 4 fast)', 1.5]],
-  video_shrink: [['max_height', 'Tallest picture (pixels, e.g. 480)', 480]],
-  video_poster: [['at_s', 'Moment (seconds)', 1]],
-  audio_join: [['gap_s', 'Quiet gap between (seconds)', 0.5]],
-  audio_volume_fade: [['volume_db', 'Volume change (dB, + louder)', 0],
-                      ['fade_in_s', 'Fade in (seconds)', 0], ['fade_out_s', 'Fade out (seconds)', 0]],
+  video_trim: [['start_s', 'Start (seconds)', 0, 0], ['end_s', 'End (seconds, blank = to the end)', '', 0]],
+  audio_trim: [['start_s', 'Start (seconds)', 0, 0], ['end_s', 'End (seconds, blank = to the end)', '', 0]],
+  video_to_gif: [['start_s', 'Start (seconds)', 0, 0], ['end_s', 'End (seconds, max 60s of GIF)', 5, 0],
+                 ['width', 'Width (pixels, 64–960)', 480, 64, 960], ['fps', 'Frames per second (1–24)', 12, 1, 24]],
+  video_speed: [['speed', 'Speed (0.25 slow – 4 fast)', 2, 0.25, 4]],
+  audio_speed: [['speed', 'Speed (0.25 slow – 4 fast)', 1.5, 0.25, 4]],
+  video_shrink: [['max_height', 'Tallest picture (pixels, 144–1080)', 480, 144, 1080]],
+  video_poster: [['at_s', 'Moment (seconds)', 1, 0]],
+  audio_join: [['gap_s', 'Quiet gap between (seconds, up to 5)', 0.5, 0, 5]],
+  audio_volume_fade: [['volume_db', 'Volume change (dB, −24 quieter to +24 louder)', 0, -24, 24],
+                      ['fade_in_s', 'Fade in (seconds, up to 30)', 0, 0, 30],
+                      ['fade_out_s', 'Fade out (seconds, up to 30)', 0, 0, 30]],
 };
 const LOCAL_EDIT_FORMAT_OPS = new Set(['video_extract_audio', 'audio_trim', 'audio_join',
   'audio_clean', 'audio_even_volume', 'audio_cut_silence', 'audio_speed', 'audio_volume_fade']);
@@ -250,10 +256,12 @@ function renderLocalEditPanel(bodyEl, panel, goTrack) {
     }
     shownOp = opSel.value;
     const fields = LOCAL_EDIT_FIELDS[opSel.value] || [];
-    fieldsBox.innerHTML = fields.map(([key, label, value]) =>
+    fieldsBox.innerHTML = fields.map(([key, label, value, min, max]) =>
       `<label class="settings-hint">${escapeHtml(label)}
-         <input class="provider-key-input" type="number" step="any" min="0"
-                data-le-field="${key}" value="${escapeHtml(fieldValues[shownOp]?.[key] ?? value)}" aria-label="${escapeHtml(label)}">
+         <input class="provider-key-input" type="number" step="any" min="${min}"${max != null ? ` max="${max}"` : ''}
+                data-le-field="${key}" data-le-label="${escapeHtml(label)}"
+                data-le-min="${min}"${max != null ? ` data-le-max="${max}"` : ''}
+                value="${escapeHtml(fieldValues[shownOp]?.[key] ?? value)}" aria-label="${escapeHtml(label)}">
        </label>`).join('');
     panel.querySelector('[data-le-format-wrap]').hidden = !LOCAL_EDIT_FORMAT_OPS.has(opSel.value);
     panel.querySelector('[data-le-fast-wrap]').hidden = opSel.value !== 'video_trim';
@@ -291,9 +299,22 @@ function renderLocalEditPanel(bodyEl, panel, goTrack) {
       .split(/[,\s]+/).map((v) => v.trim()).filter(Boolean);
     if (!mediaIds.length) { status.textContent = 'Paste the code of the media to edit — it is shown under each gallery item.'; markInvalid(panel.querySelector('[data-le-ids]')); return; }
     const editOptions = {};
-    fieldsBox.querySelectorAll('[data-le-field]').forEach((input) => {
-      if (input.value !== '') editOptions[input.dataset.leField] = Number(input.value);
-    });
+    for (const input of fieldsBox.querySelectorAll('[data-le-field]')) {
+      if (input.value === '') continue;
+      const value = Number(input.value);
+      const min = Number(input.dataset.leMin);
+      const max = input.dataset.leMax == null
+        ? null : Number(input.dataset.leMax);
+      if (!Number.isFinite(value) || value < min
+          || (max != null && value > max)) {
+        status.textContent = max != null
+          ? `${input.dataset.leLabel} must be between ${min} and ${max}. Nothing was started.`
+          : `${input.dataset.leLabel} must be ${min} or more. Nothing was started.`;
+        markInvalid(input);
+        return;
+      }
+      editOptions[input.dataset.leField] = value;
+    }
     if (LOCAL_EDIT_FORMAT_OPS.has(opSel.value)) {
       editOptions.format = panel.querySelector('[data-le-format]').value;
     }
@@ -400,7 +421,7 @@ function announceJobOutcome(statusEl, jobId, kind, jobStatus, error) {
     type = 'error';
     title = 'Media job failed';
   } else if (jobStatus === 'cancelled') {
-    text = `${label} was cancelled. Completed work was kept.`;
+    text = `${label} was cancelled. Anything already finished stays in the gallery.`;
     type = 'info';
     title = 'Media job cancelled';
   } else if (jobStatus === 'awaiting_approval') {
@@ -594,23 +615,40 @@ async function loadJobs(bodyEl, { append = false, reset = false } = {}) {
             + `<button class="btn-secondary btn-sm mj-full-text-btn" type="button" data-job-id="${escapeHtml(j.id)}">See the full text</button></p>`;
         }
       }
+      // Round W-C: a Done card with no text, file or picture
+      // showed a blank body — success with nothing to show and
+      // no word why. Name it; a picture with no address showed
+      // a broken-image box (below).
+      const hasResult = Boolean(r.text || r.url
+        || (Array.isArray(r.images) && r.images.some((im) => im?.url)));
+      if (j.status === 'succeeded' && !hasResult) {
+        resultHtml += '<p class="settings-hint">This finished, but Sangam has no result to show for it. Try again, or delete this card.</p>';
+      }
       if (j.status === 'succeeded' && r.url) {
         // P16-CAPABILITY: render by the real type — a trimmed video
         // is a video player, a GIF/poster is a picture, sound is audio.
         const mime = r.mime_type || '';
-        if (mime.startsWith('video/')) resultHtml += `<video class="media-result-video" controls src="${escapeHtml(r.url)}"></video>`;
-        else if (mime.startsWith('image/')) resultHtml += `<img src="${escapeHtml(r.url)}" alt="Edited picture" class="media-result-img">`;
-        else resultHtml += `<audio class="media-result-audio" controls src="${escapeHtml(r.url)}"></audio>`;
+        const resultName = escapeHtml(title || kindLabel(j.kind));
+        if (mime.startsWith('video/')) resultHtml += `<video class="media-result-video" controls src="${escapeHtml(r.url)}" aria-label="Video result: ${resultName}"></video>`;
+        else if (mime.startsWith('image/')) resultHtml += `<img src="${escapeHtml(r.url)}" alt="Picture result: ${resultName}" class="media-result-img">`;
+        else resultHtml += `<audio class="media-result-audio" controls src="${escapeHtml(r.url)}" aria-label="Sound result: ${resultName}"></audio>`;
         if (r.operation_label) resultHtml += `<br>${escapeHtml(r.operation_label)} — done on this computer.`;
         if (r.note) resultHtml += `<br>${escapeHtml(r.note)}`;
-        resultHtml += `<br><a href="${escapeHtml(r.url)}" download>Download result</a>`;
+        resultHtml += `<br><a href="${escapeHtml(r.url)}" download aria-label="Download result: ${escapeHtml(title || kindLabel(j.kind))}">Download result</a>`;
       }
-      if (j.status === 'succeeded' && r.images) {
-        resultHtml += r.images.map((im) => `<img src="${escapeHtml(im.url || '')}" alt="Generated image" class="media-result-img">`
-          + (im.url ? `<br><a href="${escapeHtml(im.url)}" download>Download picture</a>` : '')).join('');
+      if (j.status === 'succeeded' && !r.url && Array.isArray(r.images)) {
+        resultHtml += r.images.map((im, index) => im?.url
+          ? `<img src="${escapeHtml(im.url)}" alt="Generated picture ${index + 1}: ${escapeHtml(title || kindLabel(j.kind))}" class="media-result-img">`
+            + `<br><a href="${escapeHtml(im.url)}" download aria-label="Download picture ${index + 1}: ${escapeHtml(title || kindLabel(j.kind))}">Download picture</a>`
+          : '<p class="settings-hint">One picture could not be shown — it has no file here. Try again.</p>').join('');
       }
-      if (j.status === 'failed' && j.error) resultHtml += `<br>Error: ${escapeHtml(j.error.slice(0, 600))}`;
-      if (j.status === 'cancelled') resultHtml += `<br>Cancelled — completed work was kept.`;
+      if (j.status === 'failed' && j.error) {
+        const errorText = String(j.error);
+        resultHtml += `<br>Error: ${escapeHtml(errorText.slice(0, 600))}`
+          + (errorText.length > 600
+            ? ' <span class="settings-hint">(the rest of this message was cut short here)</span>' : '');
+      }
+      if (j.status === 'cancelled') resultHtml += `<br>Cancelled. Anything already finished stays in the gallery.`;
       return `<article class="sg-card" data-job-id="${escapeHtml(j.id)}"><div class="sg-card-head"><strong>${escapeHtml(kindLabel(j.kind))}</strong><span class="kn-chip">${escapeHtml(statusLabel(j.status))}</span></div><div class="sg-card-body">${resultHtml}</div><div class="sg-card-foot"><span class="settings-hint">Code: <code>${escapeHtml(j.id)}</code>${r.media_id ? ` · copy this code to edit or transcribe the result` : ''}</span>
         ${j.status === 'awaiting_approval'
           ? `<button class="btn-primary btn-sm mj-approve-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Approve ${escapeHtml(kindLabel(j.kind))} job ${escapeHtml(j.id)}">Approve and continue</button>` : ''}
@@ -653,7 +691,11 @@ async function loadJobs(bodyEl, { append = false, reset = false } = {}) {
           const holder = card?.querySelector('[data-mj-result-text]');
           if (holder && typeof data.result?.text === 'string') {
             holder.textContent = data.result.text;
+            // Round W-C: removing the pressed button dropped
+            // keyboard focus to the page top.
+            holder.tabIndex = -1;
             btn.closest('p')?.remove();
+            holder.focus({ preventScroll: true });
           } else {
             btn.disabled = false;
             btn.textContent = 'See the full text';

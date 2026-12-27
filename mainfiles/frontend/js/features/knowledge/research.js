@@ -207,7 +207,8 @@ export async function renderResearchWorkspace(body) {
     if (job.cost) {
       const cost = document.createElement('p');
       cost.setAttribute('data-cost-line', '');
-      const modelPart = job.cost.model ? `, model ${job.cost.model}` : '';
+      // Round W-C: the raw model id read as a machine code.
+      const modelPart = job.cost.model ? `, using ${job.cost.model}` : '';
       const amount = job.cost.cost_usd == null
         ? 'cost not reported by the provider'
         : `$${Number(job.cost.cost_usd).toFixed(4)}`;
@@ -219,14 +220,14 @@ export async function renderResearchWorkspace(body) {
       const filter = document.createElement('p');
       filter.setAttribute('data-filter-line', '');
       filter.textContent = job.filter.no_signal
-        ? `Context filter: no relevance signal — kept all ${job.filter.total} passages.`
-        : `Context filter: kept ${job.filter.kept} of ${job.filter.total} passages (dropped ${job.filter.dropped}).`;
+        ? `Passages read: all ${job.filter.total} were kept, because Sangam could not tell which mattered most.`
+        : `Passages read: kept the ${job.filter.kept} most relevant of ${job.filter.total} (${job.filter.dropped} set aside).`;
       results.append(filter);
     }
     if (job.mode) {
       const mode = document.createElement('p');
       mode.setAttribute('data-research-mode', '');
-      mode.textContent = `Mode: ${job.mode === 'deep' ? 'Deep research' : 'Standard'}${job.planner === 'llm' ? ' · planner: model' : ' · planner: template'}`;
+      mode.textContent = `Mode: ${job.mode === 'deep' ? 'Deep research' : 'Standard'}${job.planner === 'llm' ? ' · searches planned by the model' : ' · searches planned from a fixed pattern'}`;
       results.append(mode);
     }
     // P3-40: the dial + scope as the run actually did them — the
@@ -311,8 +312,11 @@ export async function renderResearchWorkspace(body) {
             { text: job.report, job_id: job.id })).json();
           if (!body.isConnected || displayedJobId !== job.id) return;
           results.querySelector('[data-double-check]')?.remove();
+          const verdictWords = { supported: 'Backed by a source',
+            unsupported: 'No source backs this', unclear: 'Not clear from the sources',
+            contradicted: 'A source disagrees' };
           const block = section('Double-check', textList(data.claims.map(
-            (c) => `${c.verdict}: ${c.text} — ${c.reason}`)));
+            (c) => `${verdictWords[c.verdict] || String(c.verdict || '').replaceAll('_', ' ')}: ${c.text} — ${c.reason}`)));
           block.dataset.doubleCheck = '';
           block.open = true;
         } catch (error) {
@@ -347,9 +351,14 @@ export async function renderResearchWorkspace(body) {
       section('Per-question findings', perQuestion);
     }
     if (job.claim_confidence?.length) {
-      section('Claim confidence', textList(job.claim_confidence.map(
-        (entry) => `${entry.band.toUpperCase()} (${Number(entry.score).toFixed(2)}) — ${entry.text} — ${entry.reason}`,
-      )));
+      // Round W-C: "HIGH (0.87)" is a score, not words a
+      // beginner can act on.
+      const bandWords = { high: 'Well backed', medium: 'Partly backed',
+        low: 'Weakly backed' };
+      section('How well each claim is backed', textList(
+        job.claim_confidence.map((entry) =>
+          `${bandWords[String(entry.band || '').toLowerCase()]
+            || 'Backing not rated'} — ${entry.text} — ${entry.reason}`)));
     }
     if (job.queries?.length) section('Search log', textList(job.queries));
     if (job.sources?.length) {
@@ -367,14 +376,19 @@ export async function renderResearchWorkspace(body) {
           label.rel = 'noopener noreferrer';
         }
         const excerpt = document.createElement('p');
-        excerpt.textContent = source.snippet || source.text?.slice(0, 600) || '';
+        // Round W-C: a long excerpt ended mid-sentence with no
+        // sign it was cut.
+        const excerptText = source.snippet || source.text || '';
+        excerpt.textContent = excerptText.length > 600
+          ? `${excerptText.slice(0, 600)}… (excerpt cut short — open the source for the rest)`
+          : excerptText;
         item.append(label, excerpt);
         // P3-27: one-line pixel-read status per source when attempted.
         if (source.pixel?.attempted) {
           const pixel = document.createElement('p');
           pixel.textContent = source.pixel.status === 'ok'
-            ? `Pixel read: ${plural(source.pixel.tiles, 'tile')}, vision model ${source.pixel.vision_model || 'unknown'}.`
-            : `Pixel read ${String(source.pixel.status).replaceAll('_', ' ')} — fell back to extracted text.`;
+            ? `Read from a screenshot of the page (${plural(source.pixel.tiles, 'part')}).`
+            : 'The screenshot reading did not work for this page, so Sangam used the page text instead.';
           item.append(pixel);
         }
         sources.append(item);
@@ -628,8 +642,8 @@ export async function renderResearchWorkspace(body) {
     const hint = document.createElement('p');
     hint.className = 'settings-hint';
     hint.textContent = (failed
-      ? 'The last run did not finish. Edit any search, add a note (it joins that search, e.g. “only India”), or skip a search. Approving runs this plan again — skipped searches are not searched.'
-      : 'Edit any search, add a note (it joins that search, e.g. “only India”), or skip a search. Approving runs exactly this plan — skipped searches are not searched.');
+      ? 'The last run did not finish. Edit any search, add a note (it joins that search, e.g. “only India”), or skip a search. Each search and note can be up to 500 characters. Approving runs this plan again — skipped searches are not searched.'
+      : 'Edit any search, add a note (it joins that search, e.g. “only India”), or skip a search. Each search and note can be up to 500 characters. Approving runs exactly this plan — skipped searches are not searched.');
     const list = document.createElement('ol');
     list.className = 'ca-plan-steps';
     const rows = steps.map((step, i) => {
@@ -640,6 +654,8 @@ export async function renderResearchWorkspace(body) {
       textLabel.textContent = `Search ${i + 1}`;
       const text = document.createElement('textarea');
       text.rows = 2;
+      // Round W-C: searches/notes over 500 characters were
+      // refused with a generic "too long" that named no field.
       text.value = step.text || original;
       text.setAttribute('aria-label', `Search ${i + 1} text`);
       textLabel.append(text);
@@ -697,6 +713,14 @@ export async function renderResearchWorkspace(body) {
       const expectedProvider = recipient.read();
       if (decision === 'approve' && !expectedProvider) {
         cardStatus.textContent = 'Web search is not ready yet — check the search setup above, then approve.';
+        return;
+      }
+      const tooLong = rows.findIndex(({ text, comment }) =>
+        text.value.length > 500 || comment.value.length > 500);
+      if (tooLong >= 0) {
+        const row = rows[tooLong];
+        cardStatus.textContent = `Search ${tooLong + 1} is too long — each search and note can be up to 500 characters. Shorten it, then approve. Nothing was searched yet.`;
+        markInvalid(row.text.value.length > 500 ? row.text : row.comment);
         return;
       }
       const blank = rows.find(({ text, skip }) => !skip.checked && !text.value.trim());

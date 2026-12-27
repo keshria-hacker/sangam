@@ -45,6 +45,44 @@
   boot are still never yanked away. The smoke design-preview
   phone check now reloads at 390px instead of avoiding reload.
   First-load 454,634/455,000 B gz (budget unchanged).
+- Round W lane C research/documents/design/media fresh sweep
+  (2026-12-27, local lane branch `lane/rw-c` only; no
+  merge/push/ZIP/file): sheet exports now keep the sheet being
+  viewed in every single-sheet format (CSV/text/Markdown/HTML/
+  Word/PowerPoint/OpenDocument/PDF previously split between
+  sheet 1 and the viewed sheet, giving a 0-byte CSV when sheet 1
+  was empty; an empty viewed sheet now refuses plainly naming
+  the way out, and the other sheets are named in the note
+  instead of vanishing). The poster Export menu no longer
+  offers eleven formats that always refuse; poster Delete now
+  offers the Undo its journal already recorded instead of
+  claiming permanent removal; a binary design-guide file and an
+  over-long guide paste refuse in plain words. Media gallery:
+  Done-with-no-result and picture-with-no-file are named,
+  download/player labels say which result, long errors name
+  their cut, full-text keeps keyboard focus, cancelled no
+  longer claims completed work was kept, and local-edit number
+  bounds match the backend (volume -24..24 dB; out-of-range
+  numbers refuse naming the field instead of silently using a
+  default). Studio: diagram/subtitle JSON errors are plain,
+  missing subtitle formats no longer print "undefined" or
+  promise a download, a finished generation with no file stops
+  instead of polling forever, and finished creations show
+  their result with named buttons. Research: plan searches/
+  notes over 500 characters refuse naming the search, source
+  excerpts name their cut, and claim/cost/passage/mode/
+  screenshot lines use plain words instead of scores and
+  machine wording. Proof: tests/
+  test_round_w_c_research_documents_design_media.py (13 tests,
+  incl. real Chromium desktop 1280 + phone 390 media/studio/
+  research journeys, no overflow), neighbouring document/
+  research/media regression 181 passed isolated, design/poster/
+  media/office regression 132 passed with 1 pre-existing stale
+  failure (test_roundp_c statusLabel(i.status) assertion,
+  absent at base too), first-load pin unchanged 454,394/
+  455,000 B gz. Live provider/media-engine legs, Windows/
+  phone/owner retest still owed; gate not passed, not perfect.
+
 - Round V lane A slide pictures shown, not named (2026-12-27,
   local lane branch `rv-a` only; no merge/push/ZIP/file):
   Markdown slides/documents exported to PowerPoint, OpenDocument
