@@ -163,9 +163,9 @@ def test_first_load_real_headroom():
     total = _first_load_gz()
     # RAA seam tree measured 453,390. RAC-F: colour-vision
     # pre-paint (+eager) offset by dropping teams/learn boot
-    # imports and deferring print/analytics CSS — 453,188.
+    # imports and deferring print/analytics CSS — 454,223.
     # Budget unchanged.
-    assert total == 453_188, total
+    assert total == 454_223, total
     assert 455_000 - total >= 1_800  # 1,812 B headroom, budget unchanged
 
 

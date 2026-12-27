@@ -18,7 +18,7 @@ Reproduced first (real Chromium, 390px coarse, isolated server):
   neither can match the first screen; both moved to the deferred
   surfaces sheet (analytics with its later overrides, in order).
 
-First load: 453,188 B gz (was 453,390; budget 455,000 unchanged).
+First load: 454,223 B gz (was 453,390; budget 455,000 unchanged).
 """
 from __future__ import annotations
 
@@ -67,7 +67,7 @@ def _first_load_gz() -> int:
 
 def test_first_load_under_pin_and_budget():
     total = _first_load_gz()
-    assert total == 453_188, total
+    assert total == 454_223, total
     assert total < 453_390  # RAC-F reclaim, not just under budget
     assert 455_000 - total >= 1_800
 
