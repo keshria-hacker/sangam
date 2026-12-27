@@ -770,7 +770,16 @@ export async function renderStudioSection(container) {
             return;
           }
           if (data.status === 'succeeded' && r.media_id) {
-            const blob = await (await apiFetch(`/media/${encodeURIComponent(r.media_id)}`)).blob();
+            // RAG-D: an error/empty file reply became a broken
+            // player plus a download of the error itself.
+            const fileRes = await apiFetch(`/media/${encodeURIComponent(r.media_id)}`);
+            const blob = fileRes.ok ? await fileRes.blob() : null;
+            if (!blob || blob.size === 0) {
+              genResult.innerHTML = '<p class="settings-hint">That finished, but the file could not be fetched from Sangam, so there is nothing to play or download yet. Try generating again.</p>';
+              btn.disabled = false;
+              container.removeAttribute('data-workspace-pending-action');
+              return;
+            }
             const url = URL.createObjectURL(blob);
             genResult.innerHTML = (kind === 'video'
               ? `<video class="media-result-video" controls src="${url}" aria-label="Your generated video"></video>`

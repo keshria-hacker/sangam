@@ -1,6 +1,15 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-28 (Round AF seam complete, local only, no
+Updated 2026-12-28 (Round AG lane D on `rag/d`, unmerged,
+local only, no file/push/merge: create/research journeys --
+empty/error downloads refused (tracked Word, gallery image,
+generated media file), motion template + document page
+size/margins + research/media history search picks kept,
+poster custom size fields sync to the page, research plan
+restore never cuts words; test_rag_d 4 failed-first then
+passed, neighbours 38 passed isolated; seam owes desktop +
+390px visual re-verify. Previously updated 2026-12-28
+(Round AF seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially -- A dynamic floor verb family + execute kind,
 browser consequential verbs/bounds, controller devtools/

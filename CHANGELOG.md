@@ -1,5 +1,24 @@
 # Sangam changelog
 
+- Round AG lane D create/research journeys (2026-12-28, local
+  `rag/d` only; no file/push/merge): empty/error downloads
+  refused plainly on the surfaces RAF-D did not reach
+  (tracked-changes Word, stored gallery image, generated
+  video/music file); motion template, document page size/
+  margins, past-research search and media history search
+  picks survive reload beside kept words (clearing media
+  search clears the kept words); poster custom width/height
+  fields sync to the actual page on open/restore/preset/new/
+  undo/redo; research plan edits restore whole instead of
+  silently cutting to 500 (Approve still refuses over-long
+  in plain words). Evidence: tests/test_rag_d.py 4
+  failed-first then passed; lane + RAF/RAE/RAA/RAB/RAC-D
+  neighbours 38 passed isolated (/dev/shm/rag-d); JS parse
+  OK; changed JS ~1.5 KB gz total (lazy modules, first-load
+  budget 455,000 B gz unchanged, headroom was 26,350 B).
+  No layout/CSS change; desktop + 390px visual re-verify
+  owed at seam. Gate not passed, not perfect.
+
 - Round AF seam (2026-12-28, local only; no file/push/merge):
   lanes A-F + independent judge merged serially (controller/
   agent/browser/MCP/model/file floors, beginner paste
