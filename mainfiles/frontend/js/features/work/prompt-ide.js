@@ -14,7 +14,7 @@
  * seam reports no provider usage, and the UI says so next to every
  * number rather than presenting an estimate as a measured count.
  */
-import { apiGet, apiPost } from '../../shared/http.js';
+import { apiGet, apiPost, apiPut } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { readModelCatalog } from '../models/models.js';
@@ -102,6 +102,10 @@ export async function renderPromptIdeTab(bodyEl) {
   let catalogLoading = false;
   let catalogError = false;
   let currentPromptId = null;
+  // RZ-D: category/tags of the loaded prompt, so an in-place save
+  // (PUT) never wipes what Library set on it.
+  let currentCategory = 'general';
+  let currentTags = [];
   let currentRun = null;
   let runPending = false;
 
@@ -202,6 +206,8 @@ export async function renderPromptIdeTab(bodyEl) {
     try {
       const p = await (await apiGet(`/prompts/${id}`)).json();
       currentPromptId = p.id;
+      currentCategory = p.category || 'general';
+      currentTags = Array.isArray(p.tags) ? p.tags : [];
       titleEl.value = p.title || '';
       promptEl.value = p.body || '';
       versionNote.textContent = `Loaded “${p.title}”. Save a new version after editing to keep the previous text.`;
@@ -222,9 +228,20 @@ export async function renderPromptIdeTab(bodyEl) {
     }
     savePromptBtn.disabled = true;
     try {
-      const data = await (await apiPost('/prompts', { title, body })).json();
+      // RZ-D: pressing Save again used to create a second copy in
+      // Library every time. Once saved/loaded, Save updates that
+      // same prompt in place; "Save new version" keeps old text.
+      const data = currentPromptId
+        ? await (await apiPut(`/prompts/${currentPromptId}`,
+            { title, body, category: currentCategory, tags: currentTags })).json()
+        : await (await apiPost('/prompts', { title, body })).json();
+      const wasUpdate = Boolean(currentPromptId);
       currentPromptId = data.id;
-      versionNote.textContent = `Saved as “${data.title}”.`;
+      currentCategory = data.category || currentCategory;
+      currentTags = Array.isArray(data.tags) ? data.tags : currentTags;
+      versionNote.textContent = wasUpdate
+        ? `Saved changes to “${data.title}”.`
+        : `Saved as “${data.title}”.`;
       await loadPromptList();
       showToast({ type: 'success', title: 'Prompt saved' });
     } catch (err) {
@@ -250,7 +267,7 @@ export async function renderPromptIdeTab(bodyEl) {
     saveVersionBtn.disabled = true;
     try {
       const data = await (await apiPost(`/prompts/${currentPromptId}/versions`, { title, body })).json();
-      versionNote.textContent = `Saved version ${data.version.version}. The previous text is kept as version ${data.version.version} — reopen it from the prompt's version list.`;
+      versionNote.textContent = `Saved. The previous text is kept as version ${data.version.version} — reopen it from the prompt's version list. The prompt now holds your new text.`;
       showToast({ type: 'success', title: `Version ${data.version.version} saved` });
     } catch (err) {
       showToast({ type: 'error', title: `Could not save version: ${err?.message || String(err)}` });
@@ -279,7 +296,7 @@ export async function renderPromptIdeTab(bodyEl) {
     }).join('');
     resultsEl.innerHTML = `
       <div class="cmp-grid">${cards}</div>
-      <p class="settings-hint">Token counts are estimates (≈ chars/4); the compare seam reports no provider usage. Run saved as ${escapeHtml(run.id)} — reopen it from Saved runs below.</p>`;
+      <p class="settings-hint">Token counts are rough estimates, not measured usage. This run is saved — reopen it from Saved runs below.</p>`;
     resultsEl.querySelectorAll('[data-pi-rate]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         if (btn.disabled) return;
@@ -314,7 +331,7 @@ export async function renderPromptIdeTab(bodyEl) {
         models: selected.filter(Boolean),
         prompt_id: currentPromptId,
       })).json();
-      statusEl.textContent = `Run saved (${data.id}).`;
+      statusEl.textContent = 'Run finished and saved below.';
       renderResults(data);
       await loadHistory();
     } catch (err) {

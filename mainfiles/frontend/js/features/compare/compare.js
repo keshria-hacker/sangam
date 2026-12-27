@@ -44,7 +44,7 @@ export async function renderCompareTab(bodyEl) {
       <p id="cmpStatus" class="settings-hint" role="status"></p>
       <p class="settings-hint" data-cmp-stale role="status" hidden>Showing replies for the earlier prompt and model picks. Run Compare again for the words and models now chosen; any vote, synthesis or analysis below still belongs to the earlier run.</p>
       <p class="settings-hint" data-cmp-reply-cap>Replies are capped at 500 tokens for a fair comparison.</p>
-      <p class="settings-hint" data-cmp-cost>Each model you pick is asked separately — a paid provider charges for each reply (4 models, about 4 replies). Synthesis and review add one call each; analysis adds none.</p>
+      <p class="settings-hint" data-cmp-cost>Each model you pick is asked separately — a paid provider charges for each reply. Synthesis and review add one call each; analysis adds none.</p>
       <p class="settings-hint" data-cmp-vote-note hidden>An Arena vote records one pair of models and up to 500 characters of the prompt.</p>
       <div class="cmp-results hidden" id="cmpResults"></div>
       <div class="cmp-ensemble hidden" id="cmpEnsemble">
@@ -465,6 +465,15 @@ export async function renderCompareTab(bodyEl) {
       : `This prompt will be sent to ${new Intl.ListFormat(undefined, { type: 'conjunction' })
         .format([...new Set(recipients)])}.`;
     if (recipientNote.textContent !== note) recipientNote.textContent = note;
+    // RZ-D: the cost line used to say "4 models, about 4 replies"
+    // even with 2 picked. Name the real count.
+    const costNote = root.querySelector('[data-cmp-cost]');
+    if (costNote) {
+      const n = selected.length;
+      costNote.textContent = n
+        ? `Each model you pick is asked separately — a paid provider charges for each reply (${n} model${n === 1 ? '' : 's'}, about ${n} repl${n === 1 ? 'y' : 'ies'}). Synthesis and review add one call each; analysis adds none.`
+        : 'Each model you pick is asked separately — a paid provider charges for each reply. Synthesis and review add one call each; analysis adds none.';
+    }
   }
 
   async function loadModels() {

@@ -211,7 +211,7 @@ def test_tiny_local_plain_chat_verb_forms_keep_tools():
 def test_night_prefs_junk_keys_refuse_plainly():
     from backend.night import _prefs_from_blob, validate_prefs
 
-    with pytest.raises(ValueError, match="Unknown night setting"):
+    with pytest.raises(ValueError, match="not recognised"):
         validate_prefs({1: True, "x": True})
     # Corrupt stored caps still fail closed instead of crashing.
     prefs = _prefs_from_blob({"night": {1: True, "x": True}})

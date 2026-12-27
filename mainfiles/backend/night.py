@@ -163,27 +163,27 @@ def validate_prefs(payload: Any) -> dict[str, Any]:
         # FIX11-CHAT: non-string keys crashed sorted() with
         # TypeError, escaping _prefs_from_blob's fail-closed salvage
         # (telling FIX10 parity).
-        raise ValueError("Unknown night setting(s): "
-                         + ", ".join(sorted(str(k) for k in unknown))
-                         + ".")
+        raise ValueError("One of those night settings is not recognised. "
+                         "Nothing was changed.")
     prefs = dict(DEFAULT_PREFS)
     if "enabled" in payload:
         if not isinstance(payload["enabled"], bool):
-            raise ValueError("enabled must be true or false.")
+            raise ValueError("Night work on/off must be on or off.")
         prefs["enabled"] = payload["enabled"]
     if "max_items_per_night" in payload:
         value = payload["max_items_per_night"]
         if isinstance(value, bool) or not isinstance(value, int) \
                 or not 1 <= value <= 24:
-            raise ValueError("max_items_per_night must be a whole number from 1 to 24.")
+            raise ValueError("Most tasks in one night must be a whole number from 1 to 24.")
         prefs["max_items_per_night"] = value
-    for key in ("max_budget_usd_per_item", "max_budget_usd_per_night"):
+    for key, label in (("max_budget_usd_per_item", "Most one task may spend"),
+                       ("max_budget_usd_per_night", "Most one night may spend")):
         if key in payload:
             value = payload[key]
             if isinstance(value, bool) or not isinstance(value, (int, float)) \
                     or not math.isfinite(float(value)) \
                     or not 0 <= float(value) <= 10_000:
-                raise ValueError(f"{key} must be an amount from 0 to 10000.")
+                raise ValueError(f"{label} must be an amount from $0 to $10,000.")
             prefs[key] = float(value)
     if prefs["max_budget_usd_per_item"] > prefs["max_budget_usd_per_night"] \
             and prefs["max_budget_usd_per_night"] > 0:
@@ -315,11 +315,11 @@ def _parse_run_after(raw: Any) -> datetime:
     if isinstance(raw, datetime):
         return _naive_utc(raw)
     if not isinstance(raw, str) or not raw.strip():
-        raise ValueError("run_after must be an ISO date-time.")
+        raise ValueError("That start time could not be read. Pick a date and time.")
     try:
         parsed = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
     except ValueError:
-        raise ValueError("run_after must be an ISO date-time.") from None
+        raise ValueError("That start time could not be read. Pick a date and time.") from None
     return _naive_utc(parsed)
 
 
@@ -378,18 +378,18 @@ async def queue_item(  # noqa: PLR0912, PLR0913 — envelope validation branches
     moment = _naive_utc(now)
     if kind not in KINDS:
         raise ValueError(
-            f"kind must be one of {', '.join(KINDS)}.")
+            "That kind of night task is not recognised.")
     if not isinstance(title, str) or not title.strip():
         raise ValueError("A night task needs a title.")
     if not isinstance(task, str):
-        raise ValueError("task must be text.")  # noqa: TRY004 — ValueError is the 422 contract
+        raise ValueError("Write what Sangam should do, in words.")  # noqa: TRY004 — ValueError is the 422 contract
     if kind in ("agent", "chat") and not task.strip():
         raise ValueError(
             "An agent night task needs task text saying what to do."
             if kind == "agent" else
             "A chat night task needs the message text to deliver.")
     if not isinstance(model, str):
-        raise ValueError("model must be text.")  # noqa: TRY004 — ValueError is the 422 contract
+        raise ValueError("That model choice could not be read. Pick a model again.")  # noqa: TRY004 — ValueError is the 422 contract
     # FIX6-JARVIS: overlong title/task/model were silently cut at
     # storage — an agent task truncated mid-instruction ran anyway.
     if len(title.strip()) > 200:
@@ -397,7 +397,7 @@ async def queue_item(  # noqa: PLR0912, PLR0913 — envelope validation branches
     if len(task.strip()) > 8000:
         raise ValueError("A night task is at most 8000 characters.")
     if len(model.strip()) > 200:
-        raise ValueError("model is at most 200 characters.")
+        raise ValueError("That model name is too long.")
     prefs, _blob = await load_prefs(db, user_id)
     if not prefs["enabled"]:
         raise ValueError(
@@ -413,7 +413,7 @@ async def queue_item(  # noqa: PLR0912, PLR0913 — envelope validation branches
                 or not isinstance(budget_usd_cap, (int, float)) \
                 or not math.isfinite(float(budget_usd_cap)) \
                 or float(budget_usd_cap) <= 0:
-            raise ValueError("budget_usd_cap must be a positive amount.")
+            raise ValueError("The budget cap for this task must be above $0.")
         cap = float(budget_usd_cap)
         if cap > prefs["max_budget_usd_per_item"]:
             raise ValueError(
@@ -1044,9 +1044,9 @@ async def morning_report(db: Any, *, user_id: str, night_date: str = "",
             parsed = datetime.strptime(night_date, "%Y-%m-%d")
         except (ValueError, TypeError):
             raise ValueError(
-                "night_date must be a date like 2026-12-17.") from None
+                "That night date could not be read. Use a date like 2026-12-17.") from None
         if parsed.strftime("%Y-%m-%d") != night_date:
-            raise ValueError("night_date must be a date like 2026-12-17.")
+            raise ValueError("That night date could not be read. Use a date like 2026-12-17.")
     telling_prefs, _tb = await load_telling_prefs(db, user_id)
     zone = _zone(telling_prefs.get("timezone"))
     if not night_date:
