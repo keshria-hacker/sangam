@@ -149,7 +149,9 @@ def test_svg_export_is_standalone_and_escaped():
     assert 'fill="#F3EDE0"' in svg  # background
     assert "rotate(30" in svg  # layer rotation honoured
     assert "http://" not in svg.replace("http://www.w3.org/2000/svg", "")
-    assert "url(" not in svg and "<script" not in svg
+    # RAE-I: text layers clip via a same-document url(#clip-...)
+    # like image layers already did; external refs stay banned.
+    assert "url(http" not in svg and "<script" not in svg
 
 
 def test_svg_transparent_background_and_hidden_layers():

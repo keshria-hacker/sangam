@@ -24,6 +24,7 @@ from ..calendar_events import (
     CalendarSubscription,
     encrypt_subscription_url,
     event_out,
+    expand_event,
     export_ics,
     fire_due_reminders,
     iso_utc,
@@ -258,7 +259,13 @@ async def add_event_exception(event_id: str, request: Request,
         raise HTTPException(status_code=422,
                             detail="Only a repeating event can skip one date.")
     try:
-        occurrence = iso_utc(parse_instant(payload.get("occurrence_start")))
+        # RAE-E: a naive occurrence time is wall time in the
+        # event's own timezone (9am IST), not UTC — reading it
+        # as UTC skipped a moment that never occurs and the
+        # real occurrence still happened.
+        occurrence_dt = parse_instant(
+            payload.get("occurrence_start"), ev.timezone)
+        occurrence = iso_utc(occurrence_dt)
     except CalendarError as exc:
         _bad(exc)
     from ..calendar_events import _safe_recurrence
@@ -267,6 +274,18 @@ async def add_event_exception(event_id: str, request: Request,
     if rule is None:
         raise HTTPException(status_code=422,
                             detail="This event's repeat could not be read. Edit the event and set the repeat again.")
+    if occurrence not in (rule.get("exdates") or []):
+        # RAE-E: skipping a date/time the series never lands on
+        # said ok while nothing was skipped. Refuse plainly;
+        # re-skipping an already-skipped date stays a no-op.
+        real = expand_event(
+            ev, occurrence_dt, occurrence_dt + timedelta(seconds=1))
+        if not any(o["occurrence_start"] == occurrence for o in real):
+            raise HTTPException(
+                status_code=422,
+                detail="That date is not one of this event's "
+                       "repeats, so nothing was skipped. Pick a "
+                       "date and time it really happens.")
     exdates = sorted(set(rule.get("exdates") or []) | {occurrence})
     # Round Q-C: skipping was irreversible from the screen (the
     # un-skip route exists but nothing called it) — journal it
@@ -305,7 +324,7 @@ async def remove_event_exception(event_id: str, occurrence_start: str,
         raise HTTPException(status_code=422,
                             detail="Only a repeating event can skip one date.")
     try:
-        occurrence = iso_utc(parse_instant(occurrence_start))
+        occurrence = iso_utc(parse_instant(occurrence_start, ev.timezone))
     except CalendarError as exc:
         _bad(exc)
     from ..calendar_events import _safe_recurrence
@@ -314,12 +333,35 @@ async def remove_event_exception(event_id: str, occurrence_start: str,
     if rule is None:
         raise HTTPException(status_code=422,
                             detail="This event's repeat could not be read. Edit the event and set the repeat again.")
+    if occurrence not in (rule.get("exdates") or []):
+        raise HTTPException(
+            status_code=422,
+            detail="That date was not skipped, so nothing "
+                   "changed. Pick a skipped date to bring back.")
+    # RAE-E: un-skipping journals its undo like skipping does.
+    from ..undo_journal import (
+        calendar_snapshot, journal_add, state_fingerprint)
+    previous = calendar_snapshot(ev)
     rule["exdates"] = [e for e in rule.get("exdates") or [] if e != occurrence]
     if not rule["exdates"]:
         rule.pop("exdates")
     ev.recurrence_json = json.dumps(rule)
+    journal_entry = None
+    if calendar_snapshot(ev) != previous:
+        journal_entry = await journal_add(
+            db, user.id, action="calendar_unskip_occurrence",
+            surface="work.calendar",
+            label=f"Brought back one '{previous['title']}' occurrence",
+            inverse_kind="calendar_restore",
+            payload={"mode": "edit", "event": previous,
+                     "after_fingerprint": state_fingerprint(
+                         calendar_snapshot(ev))},
+            actor="user")
     await db.commit()
-    return {"ok": True, "id": ev.id, "exdates": rule.get("exdates", [])}
+    out = {"ok": True, "id": ev.id, "exdates": rule.get("exdates", [])}
+    if journal_entry is not None:
+        out["undo_journal_id"] = journal_entry.id
+    return out
 
 
 @router.get("/calendar/export.ics")

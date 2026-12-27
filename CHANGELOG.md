@@ -1,5 +1,13 @@
 # Sangam changelog
 
+- Round AE seam (2026-12-28, local only; no file/push/merge):
+  lanes A-I + judge + browserfix merged serially; owner
+  approved formerly blocked sangam-raa-c/rad-a/rad-d and
+  confinement/controller/create work integrated. First-load
+  428,701/455,000 B gz (26,299 headroom, budget unchanged).
+  Seam evidence: RAE tests 65 passed isolated, browser
+  release 562 PASS, PoC PASS no new HIGH (1 reviewed false
+  positive baselined), secret 0. Gate not passed.
 - Round AD seam (2026-12-27, local only; no file/push/merge):
   lanes B/C/E/F + judge merged; A and D blocked awaiting owner
   yes for flagged worktrees sangam-rad-a/sangam-rad-d.

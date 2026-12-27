@@ -511,6 +511,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     switchComposerDraft(chatId);
     if (elements.findBtn) elements.findBtn.disabled = true;
     setActiveChatId(chatId);
+    nameChatPlace(chatId); // RAE judge: boot/direct-open place
     // SG-0369: opening a saved conversation abandons any unsaved
     // first-turn interruption in this tab (in-session parity: the
     // in-memory interrupted state is dropped on the view switch).
@@ -2038,6 +2039,32 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     await Promise.all([notebooksLoad,
       renderWatchedPickerSources(panel), renderNotePickerNotes(panel)]);
     if (seq === notebookPickerSeq) updateSourcesButton();
+  }
+
+  // RAE-B: the first send creates the chat in place, but the
+  // current history entry still names the new-chat home — New
+  // chat then pushed another home place and Back landed on an
+  // entry equal to the current place, doing nothing (chat and
+  // draft hidden). Rename the entry to the chat it now shows.
+  // RAE judge: a chat reopened at boot (remembered / #chat=
+  // link) had the same unnamed place — choosing another chat
+  // from the drawer replaced the overlay entry, so Back landed
+  // on the home place instead of the reopened chat. Naming an
+  // unnamed main place when a saved chat opens covers both;
+  // a place already naming a chat (or an overlay) is untouched,
+  // so leaving it still renames/pushes exactly as before.
+  function nameChatPlace(chatId) {
+    if (chatId && isPinned && history.state?.sangamTab === 'main'
+        && !history.state?.sangamOverlay
+        && history.state?.sangamChat == null) {
+      history.replaceState(
+        { sangamTab: 'main', sangamChat: chatId }, '');
+    }
+  }
+  function adoptCreatedChat(chatId) {
+    if (!chatId || getActiveChatId()) return;
+    setActiveChatId(chatId);
+    nameChatPlace(chatId);
   }
 
   function rememberComposerDraft() {
@@ -3606,7 +3633,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
               activeChatId: getActiveChatId(), title: plainChatTitle(text) });
             const saved = settled.saved;
             if (saved && settled.chatId) {
-              if (!getActiveChatId()) setActiveChatId(settled.chatId);
+              adoptCreatedChat(settled.chatId);
               if (settled.revision) knownHistoryRevision = {
                 chatId: settled.chatId, revision: settled.revision };
               done.messageIds = settled.messageIds;
@@ -3961,7 +3988,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         chatId = created.id;
         if (getChatHistoryLoad() === history) {
           chatUsesSavedMemory = created.use_saved_memory !== false;
-          setActiveChatId(chatId);
+          adoptCreatedChat(chatId);
         }
         import('../sidebar/sidebar.js').then((m) => m.loadChatList()).catch(() => {});
       }
@@ -5343,7 +5370,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         typingNode.remove(); restorePreviousReply();
         if (newChatId && !getActiveChatId()) {
           chatUsesSavedMemory = newChatMemory ?? (getSetting('newChatUsesSavedMemory') !== false);
-          setActiveChatId(newChatId);
+          adoptCreatedChat(newChatId);
         }
         completePendingDraft(pendingDraftId);
         showHistoryConflict('The conversation was saved and part of the stream was interrupted. Load the conversation to see what was saved.');
@@ -5474,7 +5501,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         completePendingDraft(pendingDraftId);
         if (newChatId && !getActiveChatId()) {
           chatUsesSavedMemory = newChatMemory ?? (getSetting('newChatUsesSavedMemory') !== false);
-          setActiveChatId(newChatId);
+          adoptCreatedChat(newChatId);
         }
         import('../sidebar/sidebar.js').then((sidebar) => sidebar.loadChatList()).catch(() => {});
       } else if (collected.trim()) {
@@ -5485,7 +5512,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           if (newChatId && !getActiveChatId()) {
             chatUsesSavedMemory = newChatMemory ?? generation?.use_saved_memory
               ?? (getSetting('newChatUsesSavedMemory') !== false);
-            setActiveChatId(newChatId);
+            adoptCreatedChat(newChatId);
           }
           import('../sidebar/sidebar.js').then((m) => m.loadChatList()).catch(() => {});
         }

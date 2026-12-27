@@ -6480,6 +6480,12 @@ def verify_workspace_browser_zoom(page):
         expect(page.get_by_role('button', name='Close menu')).to_be_focused()
         page.keyboard.press('Escape')
         expect(page.get_by_role('button', name='Open menu')).to_be_focused()
+        # RAE browserfix: one Escape, one layer — closing the
+        # drawer must not also close the Chat sheet split (it did
+        # at base 0a8aec77d by handler-order luck, which masked
+        # the inert Projects pane below).
+        expect(page.locator('#workspaceViews')).to_have_attribute('data-main-split', 'secondary')
+        expect(page.locator('#chatView')).to_be_visible()
         add_tab = page.get_by_role('button', name='Open a new tab')
         add_tab.press('ArrowDown')
         picker = page.get_by_role('dialog', name='Open a new tab')
@@ -6495,12 +6501,18 @@ def verify_workspace_browser_zoom(page):
         expect(picker.get_by_role('button', name='Customise this menu', exact=True)).to_be_focused()
         page.keyboard.press('Escape')
         expect(add_tab).to_be_focused()
+        # The picker Escape likewise leaves the split; Projects is
+        # inert under the Chat sheet, so close the panel the
+        # explicit way before reaching its Name field at zoom.
+        expect(page.locator('#workspaceViews')).to_have_attribute('data-main-split', 'secondary')
+        page.get_by_role('button', name='Close side panel').press('Enter')
+        expect(page.locator('#chatView')).to_be_hidden()
         project_name = page.get_by_role('tabpanel', name='Projects').get_by_role('textbox', name='Name', exact=True)
         project_name.focus()
         expect(project_name).to_be_focused()
         expect(project_name).to_be_in_viewport()
         knowledge_tab.press('Shift+F10')
-        # Sheet width keeps the beside action available (panel).
+        # Sheet width keeps the beside action available.
         expect(page.get_by_role('menuitem', name='Show Chat beside current tab')).to_have_count(1)
         page.keyboard.press('Escape')
         page.locator('#mainTab').press('Enter')

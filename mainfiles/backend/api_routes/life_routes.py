@@ -343,7 +343,8 @@ async def life_import(request: Request, db: AsyncSession = Depends(get_db),
                    "Export your life data from Sangam first, "
                    "then import that file.")
     if payload.get("version") is not None \
-            and payload.get("version") != 1:
+            and (isinstance(payload.get("version"), bool)
+                 or payload.get("version") != 1):
         raise HTTPException(
             status_code=422,
             detail="That life-data file was made by a "
@@ -388,9 +389,12 @@ async def life_import(request: Request, db: AsyncSession = Depends(get_db),
             category = (category_raw or "").strip()
             if len(note) > 2000 or len(category) > 60:
                 raise ValueError("note/category too long")
-            due_at = _parse_due(raw.get("due_at")) if raw.get("due_at") else None
+            # RAE-E: due_at:false/0 silently imported with the
+            # date dropped; a wrong shape is an unreadable row.
+            due_at = _parse_due(raw.get("due_at")) \
+                if raw.get("due_at") is not None else None
             created_at = _parse_due(raw.get("created_at")) \
-                if raw.get("created_at") else None
+                if raw.get("created_at") is not None else None
         except (ValueError, HTTPException):
             invalid += 1
             continue

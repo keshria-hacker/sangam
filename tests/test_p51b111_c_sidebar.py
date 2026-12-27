@@ -40,7 +40,8 @@ def test_clearing_words_reruns_remaining_search():
     assert "function clearSearchQuery()" in JS
     assert "if (archivedView || Object.keys(historyFilters).length) searchHistory();" in JS
     assert "function resetHistoryView()" in JS
-    assert "if (started !== false) resetHistoryView();" in JS
+    # RAE-B wrapped the reset in a block (Back-place naming too).
+    assert "if (started !== false) {\n      resetHistoryView();" in JS
 
 
 def test_row_truth_and_keyboard():

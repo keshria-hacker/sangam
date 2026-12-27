@@ -578,12 +578,28 @@ async def _register_first_account(credentials, response, db, request):
     return await _create_session(user, db, response, request=request)
 
 
+async def _user_by_username(db: AsyncSession, username: str):
+    """RAE-B: username case does not matter to a beginner (phone
+    autocapitalise, memory), and the rules never warned it did.
+    Exact match first; a case-insensitive match only when unique,
+    so a legacy database holding two case-variants never signs
+    anyone into the wrong account."""
+    name = username.strip()
+    user = await db.scalar(select(User).where(User.username == name))
+    if user is not None:
+        return user
+    rows = (await db.scalars(select(User).where(
+        func.lower(User.username) == name.lower()))).all()
+    return rows[0] if len(rows) == 1 else None
+
+
 @router.post("/login", response_model=AuthTokenOut)
 async def login(credentials: AuthCredentialsIn, response: Response, db: AsyncSession = Depends(get_db), request: Request = None):
     # Brute-force lockout: a username locked out by too many failed logins
     # is rejected before any database work happens.
     store = await get_rate_limit_store()
-    fail_key = f"login_fail:{credentials.username.strip()}"
+    # RAE-B: case-folded, so rotating case cannot dodge the bucket.
+    fail_key = f"login_fail:{credentials.username.strip().lower()}"
     allowed, _ = await store.check_limit(fail_key, MAX_LOGIN_ATTEMPTS, LOGIN_LOCKOUT_SECONDS)
     if not allowed:
         logger.warning(
@@ -599,7 +615,7 @@ async def login(credentials: AuthCredentialsIn, response: Response, db: AsyncSes
         )
 
     await _clean_expired_sessions(db)
-    user = await db.scalar(select(User).where(User.username == credentials.username.strip()))
+    user = await _user_by_username(db, credentials.username)
     if user is None:
         # FIX4-SEC: burn the same scrypt work a wrong password for a
         # real account pays. Returning immediately made "no such
@@ -816,7 +832,7 @@ async def forgot_password(payload: ForgotPasswordIn, db: AsyncSession = Depends(
             "expires in 30 minutes."),
         reset_token=None,
     )
-    user = await db.scalar(select(User).where(User.username == payload.username.strip()))
+    user = await _user_by_username(db, payload.username)
     if not show_token:
         # Timing uniformity for LAN/rebinding/production callers:
         # the real-user path writes a token row and logs; without

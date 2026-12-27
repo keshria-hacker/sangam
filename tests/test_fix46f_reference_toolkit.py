@@ -78,5 +78,5 @@ def test_first_load_budget_unchanged():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 447_713, source_gz  # RAD-F re-pin (budget 455,000, headroom 7,287 B)
+    assert source_gz == 428_701, source_gz  # RAE-F re-pin (budget 455,000, headroom 26,299 B)
     # in FIX46-K: later FIX46 merges shrank first load; budget 455k

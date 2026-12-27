@@ -350,6 +350,8 @@
 .provider-status-row .provider-state.local{color:var(--warning);}
 /* FIX48-C: usable basis wraps key field to its own line on phones. */
 .provider-status-row > .provider-key-input{flex:1 1 12rem;}
+/* RAE-B: Show/Hide wrap takes the key field's flex place. */
+.provider-status-row > .auth-pw-wrap{flex:1 1 12rem; min-width:0;}
 /* RU-E: the standalone get-a-key link measured 19px tall on a
    phone — a text line, not a touch target. 40px desktop control
    law, 44px on coarse pointers. */

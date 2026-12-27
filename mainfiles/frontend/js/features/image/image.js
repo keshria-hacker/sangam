@@ -10,7 +10,9 @@ import { ApiError, apiFetch, apiPost, getApiBaseUrl } from '../../shared/http.js
 import { getFeatures } from '../../shared/features.js';
 import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
-import { wireFormDraft } from '../../shared/inline_editor_back.js';
+import {
+  retryFormDraft, wireFormDraft,
+} from '../../shared/inline_editor_back.js';
 
 // P38-AUTO-AGENT: one idempotency key per user intent, scoped to
 // the exact form content, kept only while the outcome is unknown
@@ -428,12 +430,12 @@ export async function renderImageTab(bodyEl) {
       <div class="image-studio-form">
         <textarea id="studioPrompt" name="prompt" rows="3" maxlength="2000" placeholder="Describe the image…" aria-label="Image prompt"></textarea>
         <div class="image-gen-row image-gen-controls">
-        <select id="studioEngine" class="provider-key-input" aria-label="Where the image is made" disabled aria-describedby="studioAvailability" title="Checking if image making is ready…">
+        <select id="studioEngine" name="image-engine" class="provider-key-input" aria-label="Where the image is made" disabled aria-describedby="studioAvailability" title="Checking if image making is ready…">
           <option value="configured">Sangam's image maker</option>
           <option value="openrouter">OpenRouter</option>
         </select>
-          <select id="studioStyle" class="provider-key-input" aria-label="Style" disabled aria-busy="true" title="Loading styles…"><option value="none">Loading styles…</option></select>
-          <select id="studioSize" class="provider-key-input" aria-label="Size">
+          <select id="studioStyle" name="image-style" class="provider-key-input" aria-label="Style" disabled aria-busy="true" title="Loading styles…"><option value="none">Loading styles…</option></select>
+          <select id="studioSize" name="image-size" class="provider-key-input" aria-label="Size">
             <option value="1024x1024">Square 1024</option>
             <option value="1792x1024">Wide 1792×1024</option>
             <option value="1024x1792">Tall 1024×1792</option>
@@ -449,7 +451,7 @@ export async function renderImageTab(bodyEl) {
           </div>
           <p id="studioHostedHint" class="settings-hint">Sangam keeps your key in this tab and sends it to OpenRouter when loading models or generating. Generation sends your prompt and may use credits.</p>
           <div class="image-gen-row">
-            <select id="studioOpenRouterModel" class="provider-key-input" aria-label="OpenRouter image model" disabled>
+            <select id="studioOpenRouterModel" name="image-model" class="provider-key-input" aria-label="OpenRouter image model" disabled>
               <option value="">Choose an image model</option>
             </select>
           </div>
@@ -472,14 +474,14 @@ export async function renderImageTab(bodyEl) {
         </div>
         <p class="settings-hint">Remove background uses your provider when it offers it; otherwise it removes a solid backdrop colour locally — it is not AI segmentation. Erase an object with Inpaint: paint a mask over it and describe what should be there instead.</p>
         <div class="image-gen-row">
-          <input type="text" id="opsPrompt" class="provider-key-input" placeholder="Prompt, or words to write on the photo" aria-label="Image operation prompt">
+          <input type="text" id="opsPrompt" name="ops-prompt" class="provider-key-input" placeholder="Prompt, or words to write on the photo" aria-label="Image operation prompt">
         </div>
         <div class="image-gen-row">
-          <select id="opsVaryStrength" class="provider-key-input" aria-label="Vary strength">
+          <select id="opsVaryStrength" name="ops-vary-strength" class="provider-key-input" aria-label="Vary strength">
             <option value="subtle">Vary subtle</option>
             <option value="strong">Vary strong</option>
           </select>
-          <select id="opsUpscaleFactor" class="provider-key-input" aria-label="Make bigger size">
+          <select id="opsUpscaleFactor" name="ops-upscale-factor" class="provider-key-input" aria-label="Make bigger size">
             <option value="1.5">Make bigger 1.5×</option>
             <option value="2">Make bigger 2×</option>
           </select>
@@ -591,12 +593,6 @@ export async function renderImageTab(bodyEl) {
     differs(generationDraft(), savedGeneration) || differs(operationDraft(), savedOperation));
   bodyEl.querySelector('.image-studio-form').addEventListener('input', updateDraft);
   bodyEl.querySelector('.image-studio-form').addEventListener('change', updateDraft);
-  // RAAD: the image prompt vanished on reload with no warning
-  // (measured in Chromium). Keep only the prompt words on this
-  // device, account-scoped like chat drafts — the API-key field in
-  // the same form is a password and is never stored.
-  wireFormDraft(bodyEl.querySelector('.image-studio-form'),
-    'image-prompt', { only: '#studioPrompt', onRestore: updateDraft });
   bodyEl.querySelector('.image-ops').addEventListener('input', updateDraft);
   bodyEl.querySelector('.image-ops').addEventListener('change', updateDraft);
   const updatePending = () => bodyEl.toggleAttribute('data-workspace-pending-action', generating || operationSubmitted);
@@ -627,6 +623,21 @@ export async function renderImageTab(bodyEl) {
     goBtn.textContent = hosted ? 'Generate with OpenRouter' : 'Generate image';
     if (hosted && !safeBase) hostedStatus.textContent = 'Use HTTPS or a local Sangam server to enter an OpenRouter API key.';
   }
+
+  // RAAD: the image prompt vanished on reload with no warning
+  // (measured in Chromium). Keep the prompt words on this
+  // device, account-scoped like chat drafts — the API-key field
+  // in the same form is a password and is never stored. RAE-D:
+  // engine/style/size/model and photo-edit words/picks reset
+  // beside the kept prompt (measured desktop + 390px); keep
+  // them too. Style/model options load later, so those picks
+  // are held pending and re-applied when the options arrive.
+  wireFormDraft(bodyEl, 'image-prompt', {
+    only: '#studioPrompt, #studioEngine, #studioStyle, '
+      + '#studioSize, #studioOpenRouterModel, #opsPrompt, '
+      + '#opsVaryStrength, #opsUpscaleFactor',
+    onRestore: () => { updateGenerationControls(); updateDraft(); },
+  });
 
   function clearCatalog() {
     catalogBase = null;
@@ -675,6 +686,7 @@ export async function renderImageTab(bodyEl) {
       });
       modelEl.replaceChildren(new Option('Choose an image model', ''), ...options);
       if (entries.some(({ id }) => id === selectedModel)) modelEl.value = selectedModel;
+      retryFormDraft(bodyEl);
       // P8-GAP-2: preselect the saved default image model when the
       // loaded catalogue offers it (never invent an unavailable one).
       if (!modelEl.value) {
@@ -722,6 +734,7 @@ export async function renderImageTab(bodyEl) {
       styleEl.title = '';
       if (Array.from(styleEl.options).some((choice) => choice.value === previousStyle)) styleEl.value = previousStyle;
       if (previousStyle === savedGeneration[1]) savedGeneration[1] = styleEl.value;
+      retryFormDraft(bodyEl);
       updateDraft();
       availability.textContent = available ? '' : 'No image engine connected — generation needs one (Settings), but “Edit a photo” below works without AI.';
     } catch (error) {

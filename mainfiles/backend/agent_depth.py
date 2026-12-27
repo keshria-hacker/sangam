@@ -247,12 +247,24 @@ def validate_bundle(payload, known_tools: set[str]) -> tuple[dict | None, dict]:
     try:
         # P12-STRESS: int(inf) raises OverflowError; NaN cost would be
         # stored as a fake budget. Both degrade to the defaults.
-        max_steps = max(1, min(int(raw.get("max_steps") or 8), 25))
+        # RAE-A: bool is junk here too — max_steps:true imported as
+        # a 1-step agent, cost_budget:true as a $1 budget, and an
+        # infinite budget clamped to the $100 cap instead of the
+        # default.
+        raw_steps = raw.get("max_steps")
+        if isinstance(raw_steps, bool):
+            raise TypeError("bool is not a step count")
+        max_steps = max(1, min(int(raw_steps or 8), 25))
     except (TypeError, ValueError, OverflowError):
         max_steps = 8
     try:
-        cost = float(raw.get("cost_budget") or 0.0)
-        cost = max(0.0, min(cost, 100.0)) if cost == cost else 0.0
+        raw_cost = raw.get("cost_budget")
+        if isinstance(raw_cost, bool):
+            raise TypeError("bool is not a budget")
+        cost = float(raw_cost or 0.0)
+        cost = (max(0.0, min(cost, 100.0))
+                if cost == cost and abs(cost) != float("inf")
+                else 0.0)
     except (TypeError, ValueError, OverflowError):
         cost = 0.0
     clean = {
@@ -281,6 +293,15 @@ def validate_bundle(payload, known_tools: set[str]) -> tuple[dict | None, dict]:
         report["warnings"].append(
             "Outside access was on in that file; it stays "
             "off after import until you turn it on.")
+    if policy == "automatic":
+        # RAE-A: import/restore downgrade automatic to the usual
+        # choice (SAFE-0), but the dry-run preview showed
+        # "automatic" with no warning — the preview promised
+        # authority the import would not grant.
+        report["warnings"].append(
+            "That file's agent was set to run tools without "
+            "asking (automatic); after import it will use the "
+            "usual approval choice until you change it here.")
     return clean, report
 
 

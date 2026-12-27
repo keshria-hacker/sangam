@@ -199,26 +199,44 @@ async def notify_due_life_reminders(db, user_id: str | None = None,
         LifeEntry.due_at.is_not(None), LifeEntry.due_at <= now)
     if user_id:
         query = query.where(LifeEntry.user_id == user_id)
-    rows = (await db.execute(query.limit(limit))).scalars().all()
-    dedup_by_id = {
-        entry.id: f"life-reminder:{entry.id}:{entry.due_at.date().isoformat()}"
-        for entry in rows}
-    existing: set[str] = set()
-    if dedup_by_id:
-        existing = set((await db.scalars(select(Notification.dedup_key).where(
-            Notification.dedup_key.in_(dedup_by_id.values())))).all())
-    created = 0
-    for entry in rows:
-        dedup = dedup_by_id[entry.id]
-        if dedup in existing:
-            continue
-        db.add(Notification(
-            user_id=entry.user_id, dedup_key=dedup, kind="life_reminder",
-            title=f"Reminder: {entry.title}",
-            body=entry.note or "This reminder is due.",
-            source_type="life", source_id=entry.id, read=False))
-        created += 1
-    return {"due": len(rows), "notified": created}
+    # RAE-E: ``limit`` was a hard cap, not a batch size — due
+    # reminders past the first batch (100 from the button, 500
+    # from the loop) were never notified, the same first batch
+    # was re-read every minute, and "due" reported the cap.
+    # Page through every due reminder in due order; the count
+    # is exact and dedup keeps re-checks silent.
+    batch = limit if isinstance(limit, int) and limit > 0 else 100
+    due = created = offset = 0
+    while True:
+        rows = (await db.execute(
+            query.order_by(LifeEntry.due_at, LifeEntry.id)
+            .limit(batch).offset(offset))).scalars().all()
+        if not rows:
+            break
+        due += len(rows)
+        offset += len(rows)
+        dedup_by_id = {
+            entry.id: f"life-reminder:{entry.id}:"
+                      f"{entry.due_at.date().isoformat()}"
+            for entry in rows}
+        existing = set((await db.scalars(
+            select(Notification.dedup_key).where(
+                Notification.dedup_key.in_(
+                    dedup_by_id.values())))).all())
+        for entry in rows:
+            dedup = dedup_by_id[entry.id]
+            if dedup in existing:
+                continue
+            db.add(Notification(
+                user_id=entry.user_id, dedup_key=dedup,
+                kind="life_reminder",
+                title=f"Reminder: {entry.title}",
+                body=entry.note or "This reminder is due.",
+                source_type="life", source_id=entry.id, read=False))
+            created += 1
+        if len(rows) < batch:
+            break
+    return {"due": due, "notified": created}
 
 
 # Fixed unit table (exact factors where defined). Temperature is affine.

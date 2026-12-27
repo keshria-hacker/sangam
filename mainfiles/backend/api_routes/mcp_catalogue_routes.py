@@ -18,7 +18,7 @@ from backend.mcp_catalogue import (
     McpServerRow,
     approve_and_enable,
     catalogue_entry,
-    connected_names,
+    row_connected,
     create_server,
     disconnect_row,
     fill_placeholders,
@@ -81,8 +81,9 @@ async def list_servers(db: AsyncSession = Depends(get_db),
                        user=Depends(get_current_user)):
     rows = (await db.scalars(select(McpServerRow).where(
         McpServerRow.user_id == user.id).order_by(McpServerRow.created_at))).all()
-    connected = connected_names()
-    return {"servers": [server_out(r, connected=r.name in connected) for r in rows]}
+    # RAD-H: connected means this row's own server, not a
+    # same-named one from another account / the env config.
+    return {"servers": [server_out(r, connected=row_connected(r)) for r in rows]}
 
 
 @router.post("/mcp-servers/from-catalogue", status_code=201)
@@ -157,7 +158,7 @@ async def update_server(server_id: str, payload: UpdateServerIn, request: Reques
         row.approved_hash = ""
     await db.commit()
     await db.refresh(row)
-    return server_out(row, connected=row.name in connected_names())
+    return server_out(row, connected=row_connected(row))
 
 
 @router.post("/mcp-servers/{server_id}/enable")
@@ -209,7 +210,7 @@ async def disable_server(server_id: str, db: AsyncSession = Depends(get_db),
 async def delete_server(server_id: str, db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
     row = await _own(db, user.id, server_id)
-    if row.enabled or row.name in connected_names():
+    if row.enabled or row_connected(row):
         await disconnect_row(db, row)
     await db.delete(row)
     await db.commit()

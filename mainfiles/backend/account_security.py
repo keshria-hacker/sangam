@@ -815,6 +815,12 @@ def pat_allows(scopes: list[str], method: str, path: str) -> bool:
     # settings. Unknown/empty scope lists got the same. Only
     # read/chat/admin-lite bear read; a notify token combined
     # with one of those keeps that scope's read.
+    # RAE-C: scopes are a list, never one string — a stored
+    # "admin-lite" string substring-matched every `in scopes`
+    # check below and granted mutations. Junk shapes grant
+    # nothing (fail closed, like an unknown scope).
+    if not isinstance(scopes, (list, tuple, set, frozenset)):
+        scopes = []
     scope_set = {s for s in scopes if isinstance(s, str)}
     read_bearing = bool({"read", "chat", "admin-lite"} & scope_set)
 
@@ -852,7 +858,7 @@ def pat_allows(scopes: list[str], method: str, path: str) -> bool:
             or rel == "/v1beta" or rel.startswith("/v1beta/"):
         if method in _SAFE_METHODS:
             return read_bearing
-        return "chat" in scopes or "admin-lite" in scopes
+        return "chat" in scope_set or "admin-lite" in scope_set
     # P8-CONN-1 Ollama inbound (exact full paths at the app root, not
     # the /api/v1 Sangam API): same spend rule as /v1.
     from .http_path import normalize_http_path
@@ -861,18 +867,18 @@ def pat_allows(scopes: list[str], method: str, path: str) -> bool:
             "/api/tags", "/api/version", "/api/chat", "/api/generate"):
         if method in _SAFE_METHODS:
             return read_bearing
-        return "chat" in scopes or "admin-lite" in scopes
+        return "chat" in scope_set or "admin-lite" in scope_set
 
     if method in _SAFE_METHODS:
         return read_bearing
     # P7-17: the notify scope may ONLY post into the owner's inbox
     # (native notification ingress) — nothing else writes.
     if rel == "/notify" and method == "POST":
-        return "notify" in scopes or "admin-lite" in scopes
-    if "admin-lite" in scopes:
+        return "notify" in scope_set or "admin-lite" in scope_set
+    if "admin-lite" in scope_set:
         return True
     return (
-        "chat" in scopes
+        "chat" in scope_set
         and method == "POST"
         and any(pattern.match(rel) for pattern in _CHAT_SCOPE_WRITES)
     )

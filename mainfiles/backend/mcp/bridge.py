@@ -8,8 +8,10 @@ closure that calls through to the MCP client.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
+import threading
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -23,6 +25,18 @@ logger = logging.getLogger(__name__)
 
 _clients: dict[str, MCPClient] = {}
 _registered_tools: dict[str, list[str]] = {}  # server name -> tool definition names
+# RAD-H: who connected each global name — a catalogue row id, or
+# None for an env-configured (MCP_SERVERS_JSON) server. Names are
+# global in the tool registry, so without this one account
+# disabling/deleting its same-named row disconnected another
+# account's (or the env) server, and enabling silently replaced it.
+_owners: dict[str, str | None] = {}
+# RAE judge: ownership was check-then-connect across an await —
+# two owners connecting one name at once both passed the check,
+# the second overwrote the first (leaking its client). Register
+# and unregister serialise on one lock; a threading lock parked
+# in a worker thread keeps it safe across event loops too.
+_register_lock = threading.Lock()
 
 
 @dataclass
@@ -38,6 +52,9 @@ class MCPServerConfig:
     # must not connect/spawn at startup; say enabled: true plainly.
     enabled: bool = False
     forward_identity: str | None = None  # opt-in label, never a credential
+    # RAD-H: catalogue row id that owns this connection (None =
+    # env-configured). See _owners.
+    owner_key: str | None = None
 
 
 def config_from_dict(d: dict) -> MCPServerConfig:
@@ -193,9 +210,17 @@ def mcp_tool_to_definition(server_name: str, tool: MCPTool, client: MCPClient) -
     # absence of a hint keeps caution (also per-call approval for
     # dynamic tools — see permission_policy._dynamic_tool_tier).
     destructive = bool(getattr(tool, "destructive_hint", False))
+    # RAE-A: a server description of any size (the transport line
+    # cap is 8 MiB) rode every model request and the tool-selection
+    # embedding cache verbatim. Bound it like schema strings; the
+    # server still receives the model's arguments unchanged.
+    description = tool.description \
+        if isinstance(tool.description, str) else ""
+    if len(description) > 2000:
+        description = description[:2000] + "… (truncated)"
     return ToolDefinition(
         name=name,
-        description=tool.description or f"MCP tool '{tool.name}' from server '{server_name}'",
+        description=description or f"MCP tool '{tool.name}' from server '{server_name}'",
         parameters=parameters,
         handler=_handler,
         capabilities=["mcp"],
@@ -206,13 +231,34 @@ def mcp_tool_to_definition(server_name: str, tool: MCPTool, client: MCPClient) -
     )
 
 
-async def register_mcp_server(cfg: MCPServerConfig) -> int:
-    """Connect to an MCP server and register its tools. Returns tool count."""
+async def register_mcp_server(
+        cfg: MCPServerConfig, *, owner_key: str | None = None) -> int:
+    await asyncio.to_thread(_register_lock.acquire)
+    try:
+        return await _register_mcp_server_locked(cfg, owner_key=owner_key)
+    finally:
+        _register_lock.release()
+
+
+async def _register_mcp_server_locked(
+        cfg: MCPServerConfig, *, owner_key: str | None = None) -> int:
+    """Connect to an MCP server and register its tools. Returns tool count.
+
+    RAD-H: reconnecting the same owner's server replaces it;
+    a name already connected by a different owner (another
+    account's row, or the env configuration) is refused, never
+    silently replaced."""
     if not cfg.enabled:
         logger.info("MCP server '%s' is disabled; skipping", cfg.name)
         return 0
+    owner = owner_key if owner_key is not None else cfg.owner_key
     if cfg.name in _clients:
-        await unregister_mcp_server(cfg.name)
+        if _owners.get(cfg.name) != owner:
+            raise ValueError(
+                f"A server named {cfg.name} is already connected "
+                "from another account or the server configuration. "
+                "Rename this one to connect it.")
+        await _unregister_mcp_server_locked(cfg.name)
     client = MCPClient(
         command=cfg.command,
         args=cfg.args,
@@ -220,9 +266,22 @@ async def register_mcp_server(cfg: MCPServerConfig) -> int:
         env=cfg.env,
         forward_identity=cfg.forward_identity,
     )
-    await client.connect()
-    tools = await client.list_tools()
+    try:
+        await client.connect()
+        tools = await client.list_tools()
+    except BaseException:
+        # RAE-A: a server that connected but failed tools/list
+        # leaked its subprocess — nothing owned the client, so
+        # nothing ever closed it. Clean up, then surface.
+        try:
+            await client.close()
+        except Exception:
+            logger.debug("MCP client close after failed setup "
+                         "also failed for '%s'", cfg.name,
+                         exc_info=True)
+        raise
     _clients[cfg.name] = client
+    _owners[cfg.name] = owner
     names: list[str] = []
     seen_tool_names: set[str] = set()
     for tool in tools:
@@ -262,14 +321,41 @@ async def register_mcp_server(cfg: MCPServerConfig) -> int:
     return len(names)
 
 
-async def unregister_mcp_server(name: str) -> None:
-    """Remove a server's tools from the registry and close its client."""
+_FORCE = object()  # unregister sentinel: internal/env/shutdown path
+
+
+async def unregister_mcp_server(name: str, *, owner_key: Any = _FORCE) -> bool:
+    """Remove a server's tools from the registry and close its client.
+
+    RAD-H: with ``owner_key`` given, only that owner's server is
+    removed (returns False, touching nothing, when the name is
+    connected by someone else or by the env configuration).
+    Without it this is the internal force path (env setup,
+    shutdown)."""
+    await asyncio.to_thread(_register_lock.acquire)
+    try:
+        return await _unregister_mcp_server_locked(
+            name, owner_key=owner_key)
+    finally:
+        _register_lock.release()
+
+
+async def _unregister_mcp_server_locked(
+        name: str, *, owner_key: Any = _FORCE) -> bool:
+    if owner_key is not _FORCE and name in _clients \
+            and _owners.get(name) != owner_key:
+        logger.info(
+            "Not unregistering MCP server '%s': owned by another "
+            "account or the server configuration", name)
+        return False
+    _owners.pop(name, None)
     for tool_name in _registered_tools.pop(name, []):
         registry.unregister(tool_name)
     client = _clients.pop(name, None)
     if client is not None:
         await client.close()
     logger.info("Unregistered MCP server '%s'", name)
+    return True
 
 
 async def setup_mcp_servers(configs: list[dict]) -> dict[str, int]:
@@ -298,6 +384,7 @@ async def shutdown_mcp_servers() -> None:
             logger.exception("Error while shutting down MCP server '%s'", name)
     _clients.clear()
     _registered_tools.clear()
+    _owners.clear()
 
 
 def _register_extension_manifest(server_name: str, tool_names: list[str]) -> None:

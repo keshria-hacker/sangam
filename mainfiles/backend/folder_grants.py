@@ -28,18 +28,33 @@ and share it read-only or read-and-write:
 - Restore quarantine revokes every grant: a copied/restored
   database must not revive access to folders on this computer.
 
-Known limits, honestly: resolution is check-then-use, so a
-folder swapped for a symlink between the check and the write
-(another program racing Sangam) is not defended; the shell tool
-(run_bash) is not confined by grants — it runs with the owner's
-own permissions after its own approval, as its label says.
-A hard link inside a granted folder pointing at a file outside
-it cannot be told apart from an ordinary file by path
-resolution (RZ-E judge defer): reading it reads the outside
-file's contents, though secret-shaped names stay refused and
-the approval preview/undo rules still apply to writes.
-Refusing every multi-link file would break ordinary shared
-folders, so this is documented, not faked as defended.
+RAE-G confinement hardening: file-tool reads/writes go through
+``read_confined_bytes``/``write_confined_bytes`` — on POSIX the
+folder is opened once and each path part is opened relative to
+that handle without following links, so a subfolder or file
+swapped for a symlink between the path check and the open is
+refused instead of followed outside. A file with more than one
+hard link is refused by the file tools (read, edit, write,
+preview, undo): Sangam cannot tell whether the other copy sits
+outside the shared folder, and an innocent name hard-linked to
+a secret outside was readable whole. The owner can make a
+normal copy inside the folder. A granted folder itself replaced
+by a symlink (or moved so its path now resolves elsewhere) no
+longer grants anything until shared again.
+
+Known limits, honestly: on Windows there is no dir-handle /
+no-follow open in the standard library, so the swap race and
+hard links (``st_nlink`` is not reliable there) are only
+checked, not pinned — documented, not faked as defended. A
+grant is by path: a different real folder later created at the
+same path is the shared folder. The approval classification
+and preview happen before the handler re-checks the path, so a
+link swapped in that window can move a workspace write into a
+folder already shared read-and-write (never outside a grant or
+the workspace); the write is still journalled for undo. The
+shell/code tools (run_bash, execute_code) are not confined by
+grants — they run with the owner's own permissions after their
+own approval, as their labels and the approval strip say.
 """
 from __future__ import annotations
 
@@ -522,6 +537,293 @@ class ResolvedToolPath:
     grant_id: str | None = None
 
 
+HARDLINK_NOTE = (
+    "That file is also linked from another place on this "
+    "computer (a hard link), so Sangam cannot tell whether the "
+    "other copy is inside the folder it may use. It was not "
+    "opened. Make a normal copy of the file inside that folder "
+    "if you want Sangam to use it.")
+_CHANGED_NOTE = (
+    "That path changed while Sangam was opening it — a folder "
+    "or file became a link to somewhere else — so nothing was "
+    "opened or changed. Check the folder and try again.")
+
+
+def grant_root_changed(grant: Any) -> bool:
+    """True when the shared folder's path no longer resolves to
+    itself (RAE-G): the folder was replaced by a symlink, or a
+    parent was, so the grant would silently point elsewhere.
+    The stored path was fully resolved when shared, so any
+    difference means the path now leads somewhere new."""
+    stored = Path(str(getattr(grant, "path", "") or ""))
+    if not stored.is_absolute():
+        return True
+    try:
+        resolved = stored.resolve()
+    except (OSError, RuntimeError):
+        return True
+    normal = Path(os.path.normpath(str(stored)))
+    if os.name == "nt":
+        return str(resolved).lower() != str(normal).lower()
+    return resolved != normal
+
+
+def _confined_parts(root: Path, target: Path) -> list[str]:
+    root = Path(root)
+    target = Path(target)
+    try:
+        rel = target.relative_to(root)
+    except ValueError:
+        # Root may be spelled through a link the owner configured
+        # (workspace); the target was resolved against it.
+        try:
+            rel = target.resolve().relative_to(root.resolve())
+        except (ValueError, OSError, RuntimeError) as exc:
+            raise FolderGrantError(_CHANGED_NOTE) from exc
+    parts = [part for part in rel.parts if part not in ("", ".")]
+    if any(part == ".." for part in parts):
+        raise FolderGrantError(_CHANGED_NOTE)
+    return parts
+
+
+def _posix_pinned() -> bool:
+    return (os.name == "posix" and hasattr(os, "O_NOFOLLOW")
+            and os.open in os.supports_dir_fd
+            and os.stat in os.supports_dir_fd)
+
+
+def _open_parent_fd(root: Path, parts: list[str], *,
+                    create: bool) -> int:
+    """Open the target's parent folder pinned under ``root``.
+
+    Each part is opened relative to the previous handle without
+    following links, so a part swapped for a symlink after the
+    path check fails here instead of leading outside."""
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) \
+        | os.O_NOFOLLOW
+    try:
+        fd = os.open(root, flags)
+    except FileNotFoundError:
+        raise
+    except OSError as exc:
+        raise FolderGrantError(_CHANGED_NOTE) from exc
+    try:
+        for part in parts[:-1]:
+            if create:
+                try:
+                    os.mkdir(part, 0o777, dir_fd=fd)
+                except FileExistsError:
+                    pass
+            try:
+                next_fd = os.open(part, flags, dir_fd=fd)
+            except FileNotFoundError:
+                raise
+            except OSError as exc:
+                raise FolderGrantError(_CHANGED_NOTE) from exc
+            os.close(fd)
+            fd = next_fd
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _check_single_link(st: Any) -> None:
+    import stat as _stat
+
+    if _stat.S_ISREG(st.st_mode) and getattr(st, "st_nlink", 1) > 1:
+        raise FolderGrantError(HARDLINK_NOTE)
+
+
+def confined_stat(root: Path, target: Path) -> Any | None:
+    """Stat ``target`` under ``root`` without following a final
+    link; None when it does not exist. Raises FolderGrantError
+    for a swapped-in link or a hard-linked file is *not* raised
+    here — callers decide (preview notes it, listing hides the
+    size); the read/write helpers refuse it."""
+    parts = _confined_parts(root, target)
+    if not parts:
+        try:
+            return Path(root).stat()
+        except OSError:
+            return None
+    if _posix_pinned():
+        try:
+            parent = _open_parent_fd(root, parts, create=False)
+        except FileNotFoundError:
+            return None  # new file in a folder not made yet
+        try:
+            return os.stat(parts[-1], dir_fd=parent,
+                           follow_symlinks=False)
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            raise FolderGrantError(_CHANGED_NOTE) from exc
+        finally:
+            os.close(parent)
+    try:
+        return Path(target).lstat()
+    except OSError:
+        return None
+
+
+def read_confined_bytes(root: Path, target: Path, *,
+                        cap: int) -> bytes:
+    """Read at most ``cap`` bytes of ``target`` pinned under
+    ``root``; hard-linked and link-swapped files are refused."""
+    parts = _confined_parts(root, target)
+    if not parts:
+        raise FolderGrantError("That path is a folder, not a file.")
+    if _posix_pinned():
+        parent = _open_parent_fd(root, parts, create=False)
+        try:
+            try:
+                fd = os.open(parts[-1],
+                             os.O_RDONLY | os.O_NOFOLLOW,
+                             dir_fd=parent)
+            except OSError as exc:
+                raise FolderGrantError(_CHANGED_NOTE) from exc
+            try:
+                _check_single_link(os.fstat(fd))
+                chunks = []
+                remaining = cap
+                while remaining > 0:
+                    chunk = os.read(fd, min(remaining, 1024 * 1024))
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                    remaining -= len(chunk)
+                return b"".join(chunks)
+            finally:
+                os.close(fd)
+        finally:
+            os.close(parent)
+    # Windows fallback: checked, not pinned (see module docstring).
+    if Path(target).is_symlink():
+        raise FolderGrantError(_CHANGED_NOTE)
+    _check_single_link(Path(target).stat())
+    with Path(target).open("rb") as handle:
+        return handle.read(cap)
+
+
+def open_confined(root: Path, target: Path):
+    """Binary handle to ``target`` pinned under ``root`` (undo's
+    streaming hash). Same refusals as ``read_confined_bytes``;
+    caller closes the handle."""
+    parts = _confined_parts(root, target)
+    if not parts:
+        raise FolderGrantError("That path is a folder, not a file.")
+    if _posix_pinned():
+        parent = _open_parent_fd(root, parts, create=False)
+        try:
+            try:
+                fd = os.open(parts[-1],
+                             os.O_RDONLY | os.O_NOFOLLOW,
+                             dir_fd=parent)
+            except OSError as exc:
+                raise FolderGrantError(_CHANGED_NOTE) from exc
+        finally:
+            os.close(parent)
+        try:
+            _check_single_link(os.fstat(fd))
+        except BaseException:
+            os.close(fd)
+            raise
+        return os.fdopen(fd, "rb")
+    if Path(target).is_symlink():
+        raise FolderGrantError(_CHANGED_NOTE)
+    _check_single_link(Path(target).stat())
+    return Path(target).open("rb")
+
+
+def write_confined_bytes(root: Path, target: Path,
+                         data: bytes) -> None:
+    """Atomically write ``data`` to ``target`` pinned under
+    ``root`` (temp file in the pinned parent + rename). A final
+    component swapped for a symlink is replaced itself, never
+    written through; a hard-linked file is refused."""
+    import stat as _stat
+    import uuid
+
+    parts = _confined_parts(root, target)
+    if not parts:
+        raise FolderGrantError("That path is a folder, not a file.")
+    if _posix_pinned():
+        parent = _open_parent_fd(root, parts, create=True)
+        try:
+            mode = None
+            try:
+                existing = os.stat(parts[-1], dir_fd=parent,
+                                   follow_symlinks=False)
+            except FileNotFoundError:
+                existing = None
+            if existing is not None:
+                if _stat.S_ISDIR(existing.st_mode):
+                    raise FolderGrantError(
+                        "That path is a folder, not a file.")
+                if _stat.S_ISREG(existing.st_mode):
+                    _check_single_link(existing)
+                    mode = existing.st_mode & 0o7777
+            tmp_name = (f".{parts[-1]}.{os.getpid()}."
+                        f"{uuid.uuid4().hex[:8]}.tmp")
+            fd = os.open(tmp_name,
+                         os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                         | os.O_NOFOLLOW, 0o666, dir_fd=parent)
+            try:
+                view = memoryview(data)
+                while view:
+                    view = view[os.write(fd, view):]
+                os.fsync(fd)
+                if mode is not None:
+                    try:
+                        os.fchmod(fd, mode)
+                    except OSError:
+                        pass
+            finally:
+                os.close(fd)
+            try:
+                os.replace(tmp_name, parts[-1],
+                           src_dir_fd=parent, dst_dir_fd=parent)
+            except BaseException:
+                try:
+                    os.unlink(tmp_name, dir_fd=parent)
+                except OSError:
+                    pass
+                raise
+            try:
+                os.fsync(parent)
+            except OSError:
+                pass
+        finally:
+            os.close(parent)
+        return
+    # Windows fallback: checked, not pinned (see module docstring).
+    if Path(target).is_symlink():
+        raise FolderGrantError(_CHANGED_NOTE)
+    if Path(target).is_file():
+        _check_single_link(Path(target).stat())
+    from .json_store import atomic_write_bytes
+
+    atomic_write_bytes(target, data)
+
+
+def unlink_confined(root: Path, target: Path) -> None:
+    """Remove ``target`` pinned under ``root`` (undo of a create).
+    Removing a name never follows a final link; the pinned
+    parent keeps a swapped subfolder from redirecting it."""
+    parts = _confined_parts(root, target)
+    if not parts:
+        raise FolderGrantError(_CHANGED_NOTE)
+    if _posix_pinned():
+        parent = _open_parent_fd(root, parts, create=False)
+        try:
+            os.unlink(parts[-1], dir_fd=parent)
+        finally:
+            os.close(parent)
+        return
+    Path(target).unlink(missing_ok=True)
+
+
 def workspace_resolved_path(
         path: Any, workspace_root: Path) -> ResolvedToolPath | None:
     """Sync half of the resolver: workspace-confined paths only.
@@ -585,6 +887,16 @@ async def resolve_tool_path(
             "now, so nothing was opened. Try again in a moment."
         ) from exc
     best = governing_grant(grants, target)
+    if best is not None and grant_root_changed(best):
+        # RAE-G: the shared folder was replaced by a link (or its
+        # path now resolves elsewhere) — the grant must not
+        # silently re-point at a folder never shared.
+        raise FolderGrantError(
+            f"The folder you shared as "
+            f"{best.label or Path(best.path).name} has been "
+            "replaced or moved, so Sangam will not use it. "
+            "Share the folder again in Settings if you still "
+            "want Sangam to use it.")
     if best is not None and best.revoked_at is not None:
         raise FolderGrantError(
             f"You stopped sharing {best.label or Path(best.path).name} "

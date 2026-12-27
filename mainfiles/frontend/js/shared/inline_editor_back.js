@@ -19,6 +19,7 @@
    it costs no first load. */
 import { popOverlayHistory, pushOverlayHistory } from './focus_trap.js';
 import { getApiBaseUrl } from './http.js';
+import { showToast } from './toast.js';
 
 const records = new WeakMap();
 
@@ -140,29 +141,76 @@ const formDraftDefault = (el) => (el.type === 'checkbox'
     ? (el.querySelector('option[selected]')?.value
       ?? el.options[0]?.value ?? '')
     : el.defaultValue);
+// RAE-D: a radio group's default is the radio marked checked
+// in the markup; the kept value is the checked radio's value.
+const radioDefault = (rec, el) => formDraftFields(rec)
+  .find((other) => other.type === 'radio'
+    && formDraftId(other) === formDraftId(el)
+    && other.defaultChecked)?.value ?? '';
 
 function saveFormDraft(rec) {
   if (!formDraftScope) return;
   const words = {};
+  const radioSeen = new Set();
   for (const el of formDraftFields(rec)) {
+    if (el.type === 'radio') {
+      const id = formDraftId(el);
+      if (radioSeen.has(id)) continue;
+      radioSeen.add(id);
+      const checked = formDraftFields(rec).find((other) =>
+        other.type === 'radio' && formDraftId(other) === id
+        && other.checked);
+      const value = checked?.value ?? '';
+      if (value !== radioDefault(rec, el)) words[id] = value;
+      continue;
+    }
     const value = el.type === 'checkbox' ? el.checked : el.value;
-    if (value !== formDraftDefault(el) && value !== '') {
+    // RAE-D: clearing a prefilled field is a kept change too —
+    // skipping '' resurrected the default words on reload.
+    if (value !== formDraftDefault(el)) {
       words[formDraftId(el)] = value;
     }
   }
+  // RAE-D: a pick whose options have not loaded yet (data
+  // columns, image style/model) stays in the kept draft until
+  // retryFormDraft can apply it or the person picks anew.
+  if (rec.pendingScope === formDraftScope) {
+    for (const [id, value] of rec.pending) words[id] = value;
+  }
+  const warnTooLarge = () => {
+    if (rec.keptState === 'too-large') return;
+    rec.keptState = 'too-large';
+    showToast({
+      type: 'error',
+      title: 'This draft is too large to keep on this device',
+      message: 'It will not survive a reload — save or download '
+        + 'it before you leave.',
+    });
+  };
   try {
     const raw = JSON.stringify(words);
-    if (!Object.keys(words).length || raw.length > (rec.max || FORM_DRAFT_MAX)) {
+    if (!Object.keys(words).length) {
       localStorage.removeItem(formDraftScope + rec.key);
+      rec.keptState = 'empty';
+    } else if (raw.length > (rec.max || FORM_DRAFT_MAX)) {
+      // RAE-D: this used to delete the kept draft silently;
+      // the words vanished on reload with no warning at all.
+      localStorage.removeItem(formDraftScope + rec.key);
+      warnTooLarge();
     } else {
       localStorage.setItem(formDraftScope + rec.key, raw);
+      rec.keptState = 'kept';
     }
-  } catch { /* storage full/blocked: words still live in the form */ }
+  } catch { warnTooLarge(); }
 }
 
 function restoreFormDraft(rec) {
   if (!formDraftScope || rec.restoredFor === formDraftScope) return;
   rec.restoredFor = formDraftScope;
+  // Pending picks belong to one account scope; never carry
+  // them into another account's draft.
+  rec.pending.clear();
+  rec.pendingScope = formDraftScope;
   let words = null;
   try {
     words = JSON.parse(
@@ -177,13 +225,45 @@ function restoreFormDraft(rec) {
       if (typeof value === 'boolean' && el.checked !== value) {
         el.checked = value; changed = true;
       }
-    } else if (typeof value === 'string' && el.value !== value
-        && (el.tagName !== 'SELECT'
-          || [...el.options].some((o) => o.value === value))) {
-      el.value = value; changed = true;
+    } else if (el.type === 'radio') {
+      if (typeof value === 'string'
+          && el.checked !== (el.value === value)) {
+        el.checked = el.value === value; changed = true;
+      }
+    } else if (typeof value === 'string' && el.value !== value) {
+      if (el.tagName !== 'SELECT'
+          || [...el.options].some((o) => o.value === value)) {
+        el.value = value; changed = true;
+      } else {
+        // RAE-D: options load later (data columns after Load,
+        // image styles/models after their fetch). Hold the
+        // pick pending instead of dropping it; the surface
+        // calls retryFormDraft once its options exist.
+        rec.pending.set(formDraftId(el), value);
+      }
     }
   }
   if (changed) rec.onRestore?.();
+}
+
+/* RAE-D: apply pending picks whose options have now loaded. */
+export function retryFormDraft(root) {
+  if (!formDraftScope) return;
+  for (const rec of formDraftRoots) {
+    if (rec.root !== root || rec.pendingScope !== formDraftScope) {
+      continue;
+    }
+    let changed = false;
+    for (const el of formDraftFields(rec)) {
+      const value = rec.pending.get(formDraftId(el));
+      if (value === undefined || el.tagName !== 'SELECT') continue;
+      if ([...el.options].some((o) => o.value === value)) {
+        if (el.value !== value) { el.value = value; changed = true; }
+        rec.pending.delete(formDraftId(el));
+      }
+    }
+    if (changed) rec.onRestore?.();
+  }
 }
 
 /* RAA seam: a workspace whose unsaved draft the person confirmed
@@ -227,7 +307,12 @@ export function discardWorkspaceFormDrafts(mount) {
    an emptied/default form forgets its draft (saveFormDraft). */
 export function syncFormDraft(root) {
   for (const rec of formDraftRoots) {
-    if (rec.root === root) saveFormDraft(rec);
+    if (rec.root !== root) continue;
+    // RAE judge: the words on screen were just replaced
+    // (template/open/import) — a pending pick from the old
+    // draft must not resurrect over them on this save.
+    rec.pending.clear();
+    saveFormDraft(rec);
   }
 }
 
@@ -238,6 +323,7 @@ export function forgetFormDraft(root) {
   if (!formDraftScope) return;
   for (const rec of formDraftRoots) {
     if (rec.root !== root) continue;
+    rec.pending.clear();
     try { localStorage.removeItem(formDraftScope + rec.key); } catch {}
   }
 }
@@ -245,14 +331,23 @@ export function forgetFormDraft(root) {
 export function wireFormDraft(root, key, { onRestore, only, max } = {}) {
   if (!root || root.dataset.formDraftWired) return;
   root.dataset.formDraftWired = key;
-  const rec = { root, key, onRestore, only, max, restoredFor: null };
+  const rec = {
+    root, key, onRestore, only, max, restoredFor: null,
+    pending: new Map(), pendingScope: null, keptState: null,
+  };
   formDraftRoots.add(rec);
   root.addEventListener('input', () => saveFormDraft(rec));
-  root.addEventListener('change', () => saveFormDraft(rec));
+  root.addEventListener('change', (event) => {
+    // Picking anew replaces a pending pick for that field.
+    const el = event.target;
+    if (el?.tagName === 'SELECT') rec.pending.delete(formDraftId(el));
+    saveFormDraft(rec);
+  });
   // A successful submit resets the form; the kept words have
   // become a record, so forget them instead of resurrecting
   // them on the next visit.
   root.addEventListener('reset', () => {
+    rec.pending.clear();
     if (!formDraftScope) return;
     try { localStorage.removeItem(formDraftScope + key); } catch {}
   });

@@ -519,6 +519,35 @@ _CONSEQUENTIAL_CLICK_PATTERNS: tuple[tuple[str, str], ...] = (
     ("sendmessage", "message"), ("send", "message"),
 )
 _PASSWORD_SELECTOR_TOKENS = ("password", "pass", "pwd")
+# RAE-C: credential fields are judged by selector AND accessible
+# name, segment-wise — an a11y "Password" textbox (no selector)
+# and #otp-code / input[name=api_key] showed their values in the
+# review plan. Segment matching keeps #author/#shipping readable.
+_CREDENTIAL_SEGMENTS = frozenset({
+    "password", "passwd", "pass", "pwd", "passphrase", "passcode",
+    "otp", "totp", "mfa", "pin", "token", "secret", "credential",
+    "credentials", "cvv", "cvc", "auth", "cookie", "session",
+    "private", "signing", "bearer", "keystore", "mnemonic",
+})
+_CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
+                      "refreshtoken", "clientsecret", "onetimecode",
+                      "verificationcode", "securitycode",
+                      "cardnumber", "recoverycode", "backupcode")
+
+
+def _is_credential_field(*labels: str) -> bool:
+    for label in labels:
+        if not label:
+            continue
+        segments = [s.lower() for s in re.split(
+            r"[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])", label) if s]
+        if any(segment in _CREDENTIAL_SEGMENTS
+               for segment in segments):
+            return True
+        joined = "".join(segments)
+        if any(part in joined for part in _CREDENTIAL_JOINED):
+            return True
+    return False
 
 
 def consequential_action(action: dict) -> dict | None:
@@ -594,10 +623,14 @@ def consequential_action(action: dict) -> dict | None:
 
 def plan_hash_for_actions(actions: list[dict]) -> str:
     """D-BR-2: hash of the submission plan — every `type` action
-    (selector + value) and every consequential action (kind + selector
-    + purpose), in list order. Navigate / ordinary-click / screenshot /
-    extract actions do not affect what gets submitted and are excluded
-    (adding a screenshot does not invalidate a review). P3-17: the
+    (selector + value), every navigate/download destination and
+    every consequential action (kind + selector + purpose), in
+    list order. RAE-C: the destination is part of what was
+    reviewed — excluding navigate let fills reviewed for one
+    allowlisted site be submitted to another under the same
+    review_id. Ordinary-click / screenshot / extract actions are
+    excluded (adding a screenshot does not invalidate a review).
+    P3-17: the
     a11y ref is part of the entry when the action has one, so two
     different ultrafast targets never hash alike; the entry key is
     only present then, so hashes of selector-addressed plans are
@@ -615,6 +648,9 @@ def plan_hash_for_actions(actions: list[dict]) -> str:
             if isinstance(action.get("a11y"), dict):
                 entry["a11y"] = action["a11y"]
             entries.append(entry)
+        elif action.get("action") in ("navigate", "download"):
+            entries.append({"action": action["action"],
+                            "url": action.get("url")})
         else:
             hit = consequential_action(action)
             if hit is not None:
@@ -626,8 +662,10 @@ def plan_hash_for_actions(actions: list[dict]) -> str:
 def build_fill_plan(actions: list[dict]) -> dict:
     """D-BR-2: the user-facing fill plan for a review — what the user
     sees before anything is submitted. `type` values are shown except
-    for password-like selectors (contains password/pass/pwd), whose
-    value is redacted to None; consequential actions are listed with
+    for credential fields (selector or accessible name, RAE-C),
+    whose value is redacted to None; navigate addresses are shown
+    scrubbed of sign-in/query secrets; consequential actions are
+    listed with
     their purpose. No execution happens here. P3-17: a `type` action
     carrying a `secret` name shows `<secret:name>` (redacted: true)
     instead of the value — the secret is named, never shown. An a11y
@@ -645,8 +683,10 @@ def build_fill_plan(actions: list[dict]) -> dict:
         kind = action.get("action")
         if kind == "type":
             selector = str(action.get("selector") or "")
-            lowered = selector.lower()
-            redacted = any(tok in lowered for tok in _PASSWORD_SELECTOR_TOKENS)
+            a11y = action.get("a11y") if isinstance(
+                action.get("a11y"), dict) else {}
+            redacted = _is_credential_field(
+                selector, str(a11y.get("name") or ""))
             secret = action.get("secret")
             fill: dict = {"selector": selector or None,
                           "value": None if redacted else action.get("text"),
@@ -661,8 +701,13 @@ def build_fill_plan(actions: list[dict]) -> dict:
             if isinstance(action.get("a11y"), dict):
                 fill["a11y"] = action["a11y"]
             fills.append(fill)
-        elif kind == "navigate" and action.get("url"):
-            navigates.append(str(action.get("url")))
+        elif kind in ("navigate", "download") and action.get("url"):
+            # RAE-C: the destination stays judgeable, its sign-in
+            # details and labelled query secrets do not ride along.
+            from .agent_runtime.approval import _scrub_preview_text
+
+            navigates.append(
+                _scrub_preview_text(str(action.get("url"))[:2000]))
         elif kind == "click":
             hit = consequential_action(action)
             if hit is not None:

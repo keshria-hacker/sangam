@@ -2204,10 +2204,30 @@ def _restore_file_sync(payload: dict[str, Any]) -> str:
         resolved_root = root.resolve()
         if resolved_root == Path(resolved_root.anchor):
             raise ValueError("root")
-        target.resolve().relative_to(resolved_root)
+        resolved_target = target.resolve()
+        resolved_target.relative_to(resolved_root)
     except (ValueError, OSError):
         raise UndoError("That file is outside the workspace it was "
                         "written in, so nothing was changed.") from None
+    # RAE-G: the recorded root was fully resolved at write time;
+    # if its path now resolves elsewhere (folder replaced by a
+    # link), undo must not follow it outside. Reads/writes below
+    # are pinned under the root, hard links refused.
+    from types import SimpleNamespace
+
+    from .folder_grants import (
+        FolderGrantError,
+        grant_root_changed,
+        open_confined,
+        unlink_confined,
+        write_confined_bytes,
+    )
+
+    if grant_root_changed(SimpleNamespace(path=str(root))):
+        raise UndoError(
+            "That folder has been replaced or moved since the "
+            "write, so undo will not write there. Nothing was "
+            "changed.")
     # Conflict guard: if the file changed again after the journaled
     # write, restoring would silently destroy newer work.
     after_sha = str(payload.get("after_sha256") or "")
@@ -2231,12 +2251,14 @@ def _restore_file_sync(payload: dict[str, Any]) -> str:
                           .replace("\r", "\n").encode("utf-8"))
 
         try:
-            with target.open("rb") as fh:
+            with open_confined(resolved_root, resolved_target) as fh:
                 while chunk := fh.read(1024 * 1024):
                     _feed(decoder.decode(chunk))
             _feed(decoder.decode(b"", final=True))
             if pending_cr:
                 digest.update(b"\n")
+        except FolderGrantError as exc:
+            raise UndoError(str(exc)) from exc
         except (OSError, UnicodeDecodeError) as exc:
             raise UndoError(
                 f"I could not read {target.name} to undo safely: "
@@ -2252,17 +2274,25 @@ def _restore_file_sync(payload: dict[str, Any]) -> str:
                         "is nothing to put back.")
     if not payload.get("existed"):
         try:
-            target.unlink(missing_ok=True)
+            unlink_confined(resolved_root, resolved_target)
+        except FolderGrantError as exc:
+            raise UndoError(str(exc)) from exc
+        except FileNotFoundError:
+            # RAE judge: already gone is the undo's end state —
+            # the pinned unlink raised where missing_ok used to
+            # succeed, so this entry errored on every retry.
+            return (f"{target.name} is already gone, so there "
+                    "was nothing to remove.")
         except OSError as exc:
             raise UndoError(f"Could not remove {target.name}: "
                             f"{exc}") from exc
         return f"Removed {target.name}, which that write created."
-    from .json_store import atomic_write_text
-
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_text(target, str(payload.get("previous_content")
-                                      or ""), encoding="utf-8")
+        write_confined_bytes(
+            resolved_root, resolved_target,
+            str(payload.get("previous_content") or "").encode("utf-8"))
+    except FolderGrantError as exc:
+        raise UndoError(str(exc)) from exc
     except OSError as exc:
         raise UndoError(f"Could not restore {target.name}: "
                         f"{exc}") from exc
@@ -2288,9 +2318,16 @@ async def _restore_file(db: AsyncSession, user_id: str,
     # RZ-F (re-judge 3): the longest matching grant governs —
     # a revoked/read-only inner folder inside a writable outer
     # one refuses undo, even though the outer grant would allow.
-    from .folder_grants import governing_grant
+    from .folder_grants import governing_grant, grant_root_changed
 
     governing = governing_grant(grants, resolved_target)
+    if governing is not None and grant_root_changed(governing):
+        name = governing.label or Path(governing.path).name
+        raise UndoError(
+            f"{name} has been replaced or moved since it was "
+            "shared, so undo will not write there. Share the "
+            "folder again in Settings if you still want this "
+            "undone. Nothing was changed.")
     if governing is not None and not (
             governing.revoked_at is None
             and governing.permission == "write"):
@@ -2477,10 +2514,19 @@ async def _restore_agent(db: AsyncSession, user_id: str,
         model_id=snap.get("model_id"),
         tool_names=snap.get("tool_names"),
         max_steps=max(1, min(25, int(snap.get("max_steps") or 8))),
-        # SAFE-0: restored agent never revives automatic approval.
-        approval_policy=("default" if str(
-            snap.get("approval_policy") or "default") == "automatic"
-            else str(snap.get("approval_policy") or "default")[:20]),
+        # SAFE-0/RAE-C: restored agent never revives automatic
+        # approval in any spelling the gate reads as automatic
+        # (auto/never/" Automatic "/never-ask forms — only exact
+        # "automatic" reset before). Known safe policies keep
+        # their meaning; anything else comes back default.
+        approval_policy=(
+            "always_ask" if str(
+                snap.get("approval_policy") or "").strip().lower()
+            in ("always_ask", "ask_all", "always")
+            else "read_only" if str(
+                snap.get("approval_policy") or "").strip().lower()
+            in ("read_only", "readonly", "read only")
+            else "default"),
         cost_budget=float(snap.get("cost_budget") or 0.0),
         mcp_enabled=False,
         skill_names=snap.get("skill_names"),

@@ -1303,7 +1303,17 @@ function buildChatItem(chat, isPinned) {
 // Choosing a chat from an overlay (drawer/palette) replaces
 // that overlay's entry, like choosing a tab does; arriving
 // from another tab replaces the plain entry switchTab pushed.
-function pushChatPlace(chatId, replace = false) {
+function pushChatPlace(chatId, replace = false, prevId = undefined) {
+  // RAE-B: the entry being left may never have named the chat
+  // it shows (created by the first send, boot/direct open), so
+  // Back landed on a place equal to the current one and did
+  // nothing. Name it before pushing the new place.
+  if (!replace && prevId !== undefined
+      && history.state?.sangamTab === 'main'
+      && !history.state?.sangamOverlay) {
+    history.replaceState(
+      { sangamTab: 'main', sangamChat: prevId }, '');
+  }
   const state = { sangamTab: 'main', sangamChat: chatId };
   if (replace || history.state?.sangamOverlay) {
     history.replaceState(state, '');
@@ -1347,7 +1357,7 @@ export async function openChat(chatId, fromBack = false) {
   document.dispatchEvent(new CustomEvent('sangam:chat-switched'));
   const opened = await chatModule.openConversation(chatId, load);
   if (!fromBack && opened !== false && prevId !== chatId
-      && getActiveChatId() === chatId) pushChatPlace(chatId, !wasMain);
+      && getActiveChatId() === chatId) pushChatPlace(chatId, !wasMain, prevId);
   return opened;
 }
 
@@ -1438,7 +1448,7 @@ export function initSidebar() {
       resetHistoryView();
       // RAD-B/judge: the new-chat home is a place; Back lands
       // on the previous chat's place and reopens it.
-      if (prevId) pushChatPlace(null, !wasMain);
+      if (prevId) pushChatPlace(null, !wasMain, prevId);
     }
     return started !== false;
   };
@@ -1544,6 +1554,12 @@ export function initSidebar() {
     // here then closed the drawer on the same Escape.
     if (e.key === 'Escape' && !e.defaultPrevented && elements.sidebar?.classList.contains('mobile-open')
         && elements.sidebar.contains(e.target)) {
+      // RAE browserfix: one Escape, one layer. Consume it (like
+      // the picker/menu handlers) — closing the drawer removes
+      // its role="dialog", so a later split-Escape handler no
+      // longer saw the dialog exclusion and closed the split on
+      // the same keypress when this handler registered first.
+      e.preventDefault();
       closeMobileSidebar();
       elements.mobileSidebarToggle?.focus();
     }

@@ -1847,7 +1847,7 @@ export function initTabs() {
     document.title = `${tab.sectionTitle} — Sangam`;
   });
   document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || !besideTabId || document.querySelector('dialog[open]')) return;
+    if (event.key !== 'Escape' || event.defaultPrevented || !besideTabId || document.querySelector('dialog[open]')) return;
     if (event.isComposing || event.target.closest?.('[role="dialog"], [role="menu"], [role="listbox"], input, textarea, select, [contenteditable]')) return;
     closeSplit();
   });

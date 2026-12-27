@@ -57,14 +57,36 @@ from .security_models import (  # noqa: F401
 
 # ------------------------------------------------------------- scope check
 
+def _canonical_host(host: str) -> str:
+    """One spelling per host (RAE-C): ``example.com.``,
+    ``münchen.example`` and ``xn--mnchen-3ya.example`` are the
+    same site, but scope proof judged spellings literally — an
+    allowlisted host in another spelling was refused, and a
+    deny entry could be spelled around wherever a broader allow
+    matched. Both sides canonicalise here (IDNA2008, like the
+    batch-read gate; deviation characters never merge)."""
+    host = (host or "").strip().lower().rstrip(".")
+    if host and ":" not in host and not host.isascii():
+        try:
+            import idna as _idna
+
+            host = _idna.encode(host).decode("ascii")
+        except Exception:  # noqa: BLE001 — fall through to stdlib
+            if not any(c in host for c in "ßς\u200c\u200d"):
+                try:
+                    host = host.encode("idna").decode("ascii")
+                except (UnicodeError, ValueError):
+                    pass
+    return host
+
+
 def extract_host(target: str) -> str:
-    """Host part of a URL or bare hostname, lowercased, port stripped."""
+    """Host part of a URL or bare hostname, canonical, port stripped."""
     raw = (target or "").strip()
     if not raw:
         return ""
     parsed = urlparse(raw if "://" in raw else f"https://{raw}")
-    host = (parsed.hostname or "").lower()
-    return host
+    return _canonical_host(parsed.hostname or "")
 
 
 def _effective_port(parsed) -> int | None:
@@ -102,7 +124,7 @@ def check_scope(target: str, allowlist: list[str]) -> bool:
     if not raw:
         return False
     parsed = urlparse(raw if "://" in raw else f"https://{raw}")
-    host = (parsed.hostname or "").lower()
+    host = _canonical_host(parsed.hostname or "")
     if not host:
         return False
     port = _effective_port(parsed)
@@ -123,10 +145,11 @@ def check_scope(target: str, allowlist: list[str]) -> bool:
                     or port != default_port:
                 continue
         if host_pat.startswith("*."):
-            suffix = host_pat[1:]  # ".example.com"
-            if host.endswith(suffix) and host != host_pat[2:]:
+            base = _canonical_host(host_pat[2:])
+            suffix = "." + base  # ".example.com"
+            if base and host.endswith(suffix) and host != base:
                 return True
-        elif host == host_pat:
+        elif host == _canonical_host(host_pat):
             return True
     return False
 

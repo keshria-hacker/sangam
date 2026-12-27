@@ -11,7 +11,9 @@ import { apiFetch, apiPost } from '../../shared/http.js';
 import { escapeHtml, setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { wireFormDraft } from '../../shared/inline_editor_back.js';
+import {
+  retryFormDraft, wireFormDraft,
+} from '../../shared/inline_editor_back.js';
 
 // FIX7-SCREENS: the local-edit and ref2 panels both ask what this
 // computer can do when Media opens — one shared answer (in-flight
@@ -285,6 +287,22 @@ function renderLocalEditPanel(bodyEl, panel, goTrack) {
     if (note) status.textContent = note;
   };
   opSel.addEventListener('change', syncFields);
+  // RAE-D: edit pick/codes/format reset on reload beside the
+  // kept media-job words. Keep them on this device; the
+  // operation options load later, so that pick is held
+  // pending and re-applied when capabilities arrive.
+  const syncLeDraft = () => setWorkspaceDraftStatus(panel,
+    panel.querySelector('[data-le-ids]').value.trim() !== ''
+    || panel.querySelector('[data-le-format]').value !== 'mp3'
+    || panel.querySelector('[data-le-fast]').checked,
+    { warnOnUnload: false });
+  panel.addEventListener('input', syncLeDraft);
+  panel.addEventListener('change', syncLeDraft);
+  wireFormDraft(panel, 'media-local-edit', {
+    only: '[data-le-op], [data-le-ids], [data-le-format], '
+      + '[data-le-fast]',
+    onRestore: () => { syncFields(); syncLeDraft(); },
+  });
   // P40-UI33: no operation is known yet, so Run cannot fire an empty
   // operation while capabilities load — or after they fail to load.
   runBtn.disabled = true;
@@ -303,6 +321,7 @@ function renderLocalEditPanel(bodyEl, panel, goTrack) {
       runBtn.title = '';
       status.textContent = '';
     }
+    retryFormDraft(panel);
     syncFields();
   }).catch(() => {
     if (!panel.isConnected) return;
@@ -898,6 +917,21 @@ function renderRef2Panel(bodyEl, panel, goTrack) {
       </section>`;
   const status = panel.querySelector('[data-r2-status]');
   const fetchBtn = panel.querySelector('[data-r2-fetch]');
+  // RAE-D: link/mode/height/storyboard words reset on reload
+  // beside the kept media-job words — keep them on this device.
+  const syncR2Draft = () => setWorkspaceDraftStatus(panel,
+    panel.querySelector('[data-r2-url]').value.trim() !== ''
+    || panel.querySelector('[data-r2-scenes]').value.trim() !== ''
+    || panel.querySelector('[data-r2-mode]').value !== 'video'
+    || panel.querySelector('[data-r2-height]').value !== '720',
+    { warnOnUnload: false });
+  panel.addEventListener('input', syncR2Draft);
+  panel.addEventListener('change', syncR2Draft);
+  wireFormDraft(panel, 'media-ref2', {
+    only: '[data-r2-url], [data-r2-mode], [data-r2-height], '
+      + '[data-r2-scenes]',
+    onRestore: syncR2Draft,
+  });
   const storyBtn = panel.querySelector('[data-r2-story]');
   mediaCapabilities().then((caps) => {
     if (!panel.isConnected) return;

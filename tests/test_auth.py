@@ -1056,6 +1056,10 @@ def _make_mock_db(scalar_returns):
     """Create a mock db session whose ``scalar`` returns are consumed in order."""
     mock_db = AsyncMock()
     mock_db.scalar.side_effect = scalar_returns
+    # RAE-B: username lookup falls back to a case-insensitive
+    # scalars() query; no case-variant user in these mocks.
+    mock_db.scalars = AsyncMock(
+        return_value=MagicMock(all=MagicMock(return_value=[])))
     mock_db.commit = AsyncMock()
 
     mock_scalars = MagicMock()
@@ -1200,6 +1204,10 @@ def _make_mock_dbCoverage(scalar_returns, execute_returns=None):
     """Create a mock db session with specified scalar return values."""
     mock_db = AsyncMock()
     mock_db.scalar.side_effect = scalar_returns
+    # RAE-B: username lookup falls back to a case-insensitive
+    # scalars() query; no case-variant user in these mocks.
+    mock_db.scalars = AsyncMock(
+        return_value=MagicMock(all=MagicMock(return_value=[])))
     mock_db.commit = AsyncMock()
 
     if execute_returns is not None:
