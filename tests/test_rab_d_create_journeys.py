@@ -66,7 +66,9 @@ def test_create_surfaces_keep_typed_words_across_reload():
     draft_only = studio.split("only: '#studioText")[1].split("max:")[0]
     assert "genKey" not in draft_only
     assert "studioCheckpoint" not in draft_only
-    assert "genBaseUrl" not in draft_only
+    # RAE-D: the service address (not a secret) is kept with
+    # the kind/model picks; only the key stays unstored.
+    assert "genBaseUrl" in draft_only
 
 
 def test_form_draft_sync_and_forget_helpers_exist():

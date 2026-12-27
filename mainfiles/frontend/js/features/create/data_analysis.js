@@ -17,7 +17,9 @@
  */
 import { apiFetch, apiPost, getApiBaseUrl } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { wireFormDraft } from '../../shared/inline_editor_back.js';
+import {
+  retryFormDraft, wireFormDraft,
+} from '../../shared/inline_editor_back.js';
 import {
   escapeHtml, plural, setWorkspaceDraftStatus,
 } from '../../shared/utils.js';
@@ -117,7 +119,7 @@ export async function renderDataSection(container) {
         <label><input type="checkbox" id="daOpNormalize" name="op-normalize"> Normalise numbers ($1,000 / 12% → 1000 / 0.12)</label>
         <fieldset class="data-fieldset">
           <legend>Fill missing values</legend>
-          <label>Column <select id="daFillColumn" class="provider-key-input"></select></label>
+          <label>Column <select id="daFillColumn" name="fill-column" class="provider-key-input"></select></label>
           <label>Method
             <select id="daFillMethod" name="fill-method" class="provider-key-input">
               <option value="">— none —</option>
@@ -138,7 +140,7 @@ export async function renderDataSection(container) {
         </fieldset>
         <fieldset class="data-fieldset">
           <legend>Verify a calculation</legend>
-          <label>Column <select id="daClaimColumn" class="provider-key-input"></select></label>
+          <label>Column <select id="daClaimColumn" name="claim-column" class="provider-key-input"></select></label>
           <label>Operation
             <select id="daClaimOp" name="claim-op" class="provider-key-input">
               <option value="mean">Mean</option>
@@ -193,12 +195,14 @@ export async function renderDataSection(container) {
   // or runs until Load is pressed again. RAC-D: the cleaning
   // switches and fill/claim picks were the RAB-D residual —
   // they reset on reload beside the kept CSV (measured:
-  // drop-duplicates came back unticked). Column picks still
-  // start fresh: they only exist once a dataset is loaded.
+  // drop-duplicates came back unticked). RAE-D: the fill/claim
+  // column picks were the RAC-D residual (city/area came back
+  // none, measured desktop + 390px); they are held pending
+  // until Load recreates the column options.
   const draftFields = '#daName, #daCsv, #daFillValue, '
     + '#daDeriveColumn, #daDeriveExpr, #daClaimValue, '
     + '#daOpTrim, #daOpDedup, #daOpDropEmpty, #daOpNormalize, '
-    + '#daFillMethod, #daClaimOp';
+    + '#daFillMethod, #daClaimOp, #daFillColumn, #daClaimColumn';
   const syncDraft = () => setWorkspaceDraftStatus(container,
     $('#daCsv').value.trim() !== ''
       || $('#daName').value.trim() !== 'Untitled dataset'
@@ -604,6 +608,8 @@ export async function renderDataSection(container) {
       if (columns.some((c) => c.name === claimBefore && c.kind === 'numeric')) {
         claimSelect.value = claimBefore;
       }
+      // RAE-D: re-apply column picks kept across a reload.
+      retryFormDraft(container);
       opsEl.hidden = false;
       artifactEl.innerHTML = '';
       artifactEl.dataset.html = '';
