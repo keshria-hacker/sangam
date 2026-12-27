@@ -26,7 +26,7 @@ import uuid
 import secrets
 from datetime import UTC, datetime, timedelta
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import and_, delete as sa_delete, desc, func, literal_column, or_, select, update
@@ -1709,6 +1709,46 @@ async def list_datasets(db: AsyncSession = Depends(get_db),
             "source": source, "created_at": _iso(d.created_at)})
     return {"datasets": datasets}
 
+async def _publish_sources(db, user_id, q="", offset=0, limit=100):
+    """Round Y-B: publish picker pages/searches ALL owner items.
+
+    Was first-100 only in overview: item 101+ unreachable. Search is
+    title-only, owner-scoped, LIKE wildcards literal."""
+    needle = (q or "").strip()
+    esc = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    art_where = [Artifact.user_id == user_id]
+    note_where = [NotebookNote.user_id == user_id]
+    if needle:
+        art_where.append(Artifact.title.ilike(f"%{esc}%", escape="\\"))
+        note_where.append(NotebookNote.title.ilike(f"%{esc}%", escape="\\"))
+    art_total = await db.scalar(select(func.count()).select_from(Artifact).where(*art_where))
+    note_total = await db.scalar(select(func.count()).select_from(NotebookNote).where(*note_where))
+    artifacts = (await db.execute(
+        select(Artifact.id, Artifact.title).where(*art_where)
+        .order_by(desc(Artifact.updated_at), Artifact.id)
+        .offset(offset).limit(limit))).all()
+    notes = (await db.execute(
+        select(NotebookNote.id, NotebookNote.title).where(*note_where)
+        .order_by(desc(NotebookNote.created_at), desc(NotebookNote.id))
+        .offset(offset).limit(limit))).all()
+    return {
+        "artifacts": [{"id": a.id, "title": a.title} for a in artifacts],
+        "notes": [{"id": n.id, "title": n.title} for n in notes],
+        "totals": {"artifacts": int(art_total or 0),
+                   "notes": int(note_total or 0)},
+        "offset": offset, "limit": limit,
+    }
+
+
+@router.get("/distribution/publish-sources")
+async def publish_sources(q: str = Query(default="", max_length=200),
+                          offset: int = Query(default=0, ge=0, le=100_000),
+                          limit: int = Query(default=100, ge=1, le=100),
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Search / load-more for the publish picker (owner-scoped)."""
+    return await _publish_sources(db, user.id, q, offset, limit)
+
 
 @router.get("/distribution/overview")
 async def distribution_overview(db: AsyncSession = Depends(get_db),
@@ -1726,16 +1766,7 @@ async def distribution_overview(db: AsyncSession = Depends(get_db),
     pages = (await list_pages(db, user))["pages"]
     widgets = (await list_embeds(db, user))["widgets"]
     datasets = (await list_datasets(db, user))["datasets"]
-    artifacts = (await db.execute(
-        select(Artifact.id, Artifact.title)
-        .where(Artifact.user_id == user.id)
-        .order_by(desc(Artifact.updated_at), Artifact.id)
-        .limit(100))).all()
-    notes = (await db.execute(
-        select(NotebookNote.id, NotebookNote.title)
-        .where(NotebookNote.user_id == user.id)
-        .order_by(desc(NotebookNote.created_at), desc(NotebookNote.id))
-        .limit(100))).all()
+    picker = await _publish_sources(db, user.id)
     token_rows = (await db.execute(
         select(PersonalApiToken.id, PersonalApiToken.name,
                PersonalApiToken.prefix, PersonalApiToken.scopes_json,
@@ -1758,8 +1789,8 @@ async def distribution_overview(db: AsyncSession = Depends(get_db),
         .order_by(desc(CustomAgent.updated_at)))).all()
     return {
         "pages": pages, "widgets": widgets, "datasets": datasets,
-        "artifacts": [{"id": a.id, "title": a.title} for a in artifacts],
-        "notes": [{"id": n.id, "title": n.title} for n in notes],
+        "artifacts": picker["artifacts"], "notes": picker["notes"],
+        "publish_totals": picker["totals"],
         "tokens": [{"id": t.id, "name": t.name, "prefix": t.prefix,
                     "scopes": _scopes(t.scopes_json),
                     "revoked_at": _iso(t.revoked_at)} for t in token_rows],

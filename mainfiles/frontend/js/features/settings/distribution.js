@@ -83,6 +83,7 @@ export async function renderDistributionSection(container, notice = '', focusSel
 
   let pages = []; let widgets = []; let datasets = [];
   let artifacts = []; let notes = []; let tokens = []; let agents = [];
+  let publishTotals = { artifacts: 0, notes: 0 };
   try {
     // Round S-D: one overview answer instead of seven requests
     // across five lazily-loaded route modules — cold, the slowest
@@ -90,6 +91,8 @@ export async function renderDistributionSection(container, notice = '', focusSel
     // section for ~5.5 s measured in Chromium.
     const overview = await jsonOrThrow(await apiGet('/distribution/overview'));
     ({ pages, widgets, datasets, artifacts, notes, tokens, agents } = overview);
+    publishTotals = overview.publish_totals
+      || { artifacts: artifacts.length, notes: notes.length };
   } catch (err) {
     body.innerHTML = `<p class="settings-hint" role="alert">Could not load sharing settings: ${escapeHtml(err.message)}</p>
       <button class="btn-secondary btn-sm" type="button" data-dist-retry>Try again</button>`;
@@ -102,9 +105,14 @@ export async function renderDistributionSection(container, notice = '', focusSel
 
   const chatTokens = tokens.filter((t) => !t.revoked_at
     && (t.scopes || []).includes('chat') && !(t.scopes || []).includes('admin-lite'));
-  const sourceOptions = [
-    ...artifacts.map((a) => `<option value="artifact:${escapeHtml(a.id)}">Artifact — ${escapeHtml(a.title)}</option>`),
-    ...notes.map((n) => `<option value="note:${escapeHtml(n.id)}">Note — ${escapeHtml(n.title)}</option>`),
+  // Round Y-B: picker searches/pages every artifact+note on the
+  // server (was first 100, rest unreachable). State lives here so
+  // Load more appends and search replaces, honestly counted.
+  let pubArtifacts = [...artifacts]; let pubNotes = [...notes];
+  let pubTotals = { ...publishTotals }; let pubQuery = '';
+  const sourceOptions = () => [
+    ...pubArtifacts.map((a) => `<option value="artifact:${escapeHtml(a.id)}">Artifact — ${escapeHtml(a.title)}</option>`),
+    ...pubNotes.map((n) => `<option value="note:${escapeHtml(n.id)}">Note — ${escapeHtml(n.title)}</option>`),
   ].join('');
 
   const pageRow = (p) => `
@@ -128,17 +136,20 @@ export async function renderDistributionSection(container, notice = '', focusSel
     <h4>Published pages</h4>
     <p class="settings-hint">A frozen snapshot behind an unguessable link. Editing the original does not change the page; republish to update (the old link dies). Links are shown once.</p>
     <div class="sp-row">
-      <select data-pub-source aria-label="Artifact or note to publish">${sourceOptions || '<option value="">No artifacts or notes yet</option>'}</select>
+      <input data-pub-search type="search" placeholder="Search artifacts and notes to publish" aria-label="Search artifacts and notes to publish" maxlength="200" style="flex:1;min-height:44px">
+    </div>
+    <div class="sp-row">
+      <select data-pub-source aria-label="Artifact or note to publish" style="min-height:44px">${sourceOptions() || '<option value="">No artifacts or notes yet</option>'}</select>
       <select data-pub-expiry aria-label="Link expiry">
         <option value="24">Expires in 1 day</option>
         <option value="168" selected>Expires in 7 days</option>
         <option value="720">Expires in 30 days</option>
         <option value="0">Never expires</option>
       </select>
-      <button class="btn-secondary btn-sm" data-pub-create ${sourceOptions ? '' : 'disabled title="Create an artifact or note first"'}>Publish</button>
+      <button class="btn-secondary btn-sm" style="min-height:44px" data-pub-create ${sourceOptions() ? '' : 'disabled title="Create an artifact or note first"'}>Publish</button>
     </div>
-    ${(artifacts.length >= 100 || notes.length >= 100)
-      ? '<p class="settings-hint">Showing the first 100 artifacts and notes to publish.</p>' : ''}
+    <p class="settings-hint" role="status" data-pub-count></p>
+    <p><button class="btn-secondary btn-sm" type="button" style="min-height:44px" data-pub-more hidden>Load more</button></p>
     <div class="sp-row">
       <input data-pub-desc placeholder="Short description shown on the page (optional)" aria-label="Page description" maxlength="300" style="flex:1">
     </div>
@@ -257,9 +268,80 @@ export async function renderDistributionSection(container, notice = '', focusSel
     } catch { /* the shown-once snippet stays; list catches up on re-entry */ }
   };
 
+  const pubSelect = body.querySelector('[data-pub-source]');
+  const pubCreate = body.querySelector('[data-pub-create]');
+  const pubMore = body.querySelector('[data-pub-more]');
+  const pubCount = body.querySelector('[data-pub-count]');
+  const syncPicker = (keepValue = '') => {
+    const shown = pubArtifacts.length + pubNotes.length;
+    const total = pubTotals.artifacts + pubTotals.notes;
+    pubSelect.innerHTML = sourceOptions() || `<option value="">${pubQuery
+      ? 'No matches — try another search' : 'No artifacts or notes yet'}</option>`;
+    if (keepValue && [...pubSelect.options].some((o) => o.value === keepValue)) {
+      pubSelect.value = keepValue;
+    }
+    pubCreate.disabled = !sourceOptions();
+    pubCount.textContent = total
+      ? `Showing ${shown} of ${total} artifacts and notes${pubQuery ? ' matching your search' : ''}.`
+      : (pubQuery ? 'No artifacts or notes match your search.' : '');
+    const more = pubArtifacts.length < pubTotals.artifacts
+      || pubNotes.length < pubTotals.notes;
+    pubMore.hidden = !more;
+    pubMore.setAttribute('aria-label',
+      `Load more artifacts and notes to publish, showing ${shown} of ${total}`);
+  };
+  syncPicker();
+  let pubSeq = 0; let pubTimer = null;
+  const loadPicker = async (append) => {
+    const seq = ++pubSeq;
+    const offset = append
+      ? Math.max(pubArtifacts.length, pubNotes.length) : 0;
+    pubMore.disabled = true;
+    try {
+      const params = new URLSearchParams({
+        q: pubQuery, offset: String(offset), limit: '100' });
+      const data = await jsonOrThrow(await apiGet(
+        `/distribution/publish-sources?${params}`));
+      if (seq !== pubSeq || !wrap.isConnected) return;
+      const keep = pubSelect.value;
+      if (append) {
+        const seenA = new Set(pubArtifacts.map((a) => a.id));
+        const seenN = new Set(pubNotes.map((n) => n.id));
+        pubArtifacts.push(...data.artifacts.filter((a) => !seenA.has(a.id)));
+        pubNotes.push(...data.notes.filter((n) => !seenN.has(n.id)));
+      } else { pubArtifacts = data.artifacts; pubNotes = data.notes; }
+      pubTotals = data.totals;
+      syncPicker(keep);
+      if (append) pubSelect.focus();
+    } catch (err) {
+      if (seq === pubSeq) {
+        say('Could not load more to publish — the list above is still here. Try again.');
+        fail(err);
+      }
+    } finally { if (seq === pubSeq) pubMore.disabled = false; }
+  };
+  body.querySelector('[data-pub-search]')?.addEventListener('input', (e) => {
+    clearTimeout(pubTimer);
+    pubTimer = setTimeout(() => {
+      pubQuery = e.target.value.trim();
+      loadPicker(false);
+    }, 250);
+  });
+  pubMore?.addEventListener('click', () => loadPicker(true));
+
   body.querySelector('[data-pub-create]')?.addEventListener('click',
     (event) => once(event.currentTarget, async () => {
-    const [kind, sourceId] = body.querySelector('[data-pub-source]').value.split(':');
+    const [kind, sourceId] = pubSelect.value.split(':');
+    if (!kind || !sourceId) return;
+    const label = pubSelect.selectedOptions[0]?.textContent || 'this page';
+    const expiry = body.querySelector('[data-pub-expiry]').selectedOptions[0]?.textContent || '';
+    // Publish always asks first (never Always): anyone with the
+    // link can read this snapshot until it expires or is revoked.
+    if (!await showConfirmDialog({
+      title: `Publish "${label}"?`,
+      message: `Anyone with the link can read this snapshot. ${expiry}. You can revoke it any time.`,
+      confirmLabel: 'Publish', danger: false,
+    })) return;
     try {
       const pubBody = {
         kind, source_id: sourceId,

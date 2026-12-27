@@ -1,5 +1,34 @@
 # Sangam changelog
 
+- Round Y lane B publish picker + delete-Undo truth
+  (2026-12-27, local lane branch `ry-b` only; no
+  merge/push/ZIP/file): Sharing publish picker reached only
+  the first 100 artifacts/notes — item 101+ was a dead end.
+  New owner-scoped GET /distribution/publish-sources
+  (title search, LIKE wildcards literal, offset/limit,
+  exact totals; route pin 1367 -> 1368, ARCHITECTURE row)
+  + overview publish_totals; picker shows honest
+  "Showing X of Y", search replaces, Load more appends
+  (44px controls), no-match plain state, failed load keeps
+  the list. Publish now asks first naming the item and
+  expiry (approval, never Always; cancel publishes
+  nothing). Fresh research/documents/design/media audit:
+  deleting a document/design artifact journaled versions
+  but not its saved mini-app data, so Undo silently
+  dropped it — KV rows now snapshot and restore; document
+  and media/studio deletes now say plainly when too large
+  to keep an undo copy instead of promising Undo then
+  staying silent. Proof: new tests 4 failed at base
+  bc7eba124, then 11 passed with overview+docs-drift and
+  31 passed with distribution/H4-design-media/first-load
+  budget isolated; real Chromium desktop 1280 + phone
+  390 with 105 seeded artifacts: Showing 100 of 105,
+  search found oldest (1 of 1), confirm shown, cancel
+  published nothing, Load more 105 of 105, 44px, no page
+  errors. First-load unchanged (lazy modules only,
+  budget test passed). Residuals: live provider/media/
+  mic, Windows/phone/owner retest owed; not perfect.
+
 - Round X merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially `--no-ff`
   (CHANGELOG keep-both), owner's reference-skill method
