@@ -33,6 +33,13 @@ folder swapped for a symlink between the check and the write
 (another program racing Sangam) is not defended; the shell tool
 (run_bash) is not confined by grants — it runs with the owner's
 own permissions after its own approval, as its label says.
+A hard link inside a granted folder pointing at a file outside
+it cannot be told apart from an ordinary file by path
+resolution (RZ-E judge defer): reading it reads the outside
+file's contents, though secret-shaped names stay refused and
+the approval preview/undo rules still apply to writes.
+Refusing every multi-link file would break ordinary shared
+folders, so this is documented, not faked as defended.
 """
 from __future__ import annotations
 
@@ -117,8 +124,12 @@ def validate_grant_path(raw: Any) -> Path:
             "saved keys and settings), so it cannot be shared. "
             "Choose a different folder.")
     project_root = Path(config.PROJECT_ROOT).resolve()
-    if resolved == project_root or _is_within(project_root,
-                                              resolved):
+    # RZ-E (judge A6): a folder INSIDE the install is just as
+    # unshareable as the install itself — granting
+    # <install>/mainfiles handed the file tools Sangam's own
+    # code to overwrite.
+    if _is_within(resolved, project_root) or _is_within(
+            project_root, resolved):
         raise FolderGrantError(
             "That is the folder Sangam itself is installed in, "
             "so it cannot be shared. Choose a different folder.")
@@ -162,6 +173,9 @@ def grant_out(grant: FolderGrant) -> dict[str, Any]:
         "path": grant.path,
         "label": grant.label or Path(grant.path).name,
         "permission": grant.permission,
+        # RZ-E (judge A8): the UI's moved/renamed note needs the
+        # real answer, not an assumed-present default.
+        "exists": Path(grant.path).is_dir(),
         "revoked": grant.revoked_at is not None,
         "created_at": grant.created_at.isoformat()
         if grant.created_at else None,

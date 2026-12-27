@@ -46,12 +46,22 @@ class DeferredApproval:
     call_id: str = ""  # tool-call id, so the run matches the decision back
     owner_id: str | None = None  # P5-C: account that deferred the call
     created_at: float = field(default_factory=time.time)
+    # RZ-E (judge A3/A7): server-built file-change preview for a
+    # write/edit approval (bounded diff, secret excluded), and
+    # the actual arguments (bounded) so Always/voice decisions
+    # judge this call, not just the tool name. ``args`` never
+    # leaves the server; only the preview rides to_dict.
+    file_change: dict | None = None
+    args: dict | None = None
 
     def to_dict(self) -> dict:
-        return {"id": self.id, "run_id": self.run_id, "tool": self.tool,
-                "args_preview": self.args_preview, "status": self.status,
-                "decision": self.decision, "reason": self.reason,
-                "source": self.source, "created_at": self.created_at}
+        out = {"id": self.id, "run_id": self.run_id, "tool": self.tool,
+               "args_preview": self.args_preview, "status": self.status,
+               "decision": self.decision, "reason": self.reason,
+               "source": self.source, "created_at": self.created_at}
+        if self.file_change is not None:
+            out["file_change"] = self.file_change
+        return out
 
 
 # P21-AUTO-AGENT: secret-named keys in every spelling a model or an
@@ -557,22 +567,49 @@ class AsyncApprovalChannel:
 
     def defer(self, run_id: str, tool: str, args: dict | None = None,
               call_id: str | None = None,
-              owner_id: str | None = None) -> DeferredApproval:
+              owner_id: str | None = None,
+              file_change: dict | None = None) -> DeferredApproval:
         """Park a risky call. ``args`` are preview-capped, never stored raw
-        beyond 500 chars (previews only — the full args stay with the run)."""
+        beyond 500 chars (previews only — the full args stay with the run).
+
+        RZ-E: a bounded copy of the arguments is kept server-side
+        (long strings cut) so the Always endpoint and the voice
+        gate judge the actual call; ``file_change`` is the
+        server-built write/edit preview shown before Allow/Deny.
+        """
         # P20-AUTO-AGENT: the preview is shown in the tray (and to a
         # paired device) — secret-looking values are redacted, the
         # rest stays readable so the user can judge the call.
         preview = "" if args is None else str(_redact_preview(args))[:500]
+        bounded_args = None
+        if isinstance(args, dict):
+            def _bound(value):
+                if isinstance(value, str):
+                    return value[:4000]
+                if isinstance(value, dict):
+                    return {str(k)[:80]: _bound(v)
+                            for k, v in list(value.items())[:50]
+                            if isinstance(v, (str, int, float, bool))
+                            or v is None}
+                return value
+
+            bounded_args = {
+                str(key)[:80]: _bound(value)
+                for key, value in list(args.items())[:50]
+                if isinstance(value, (str, int, float, bool))
+                or value is None or isinstance(value, dict)}
         with self._lock:
             return self._defer_locked(run_id, tool, preview, call_id,
-                                      owner_id)
+                                      owner_id, file_change,
+                                      bounded_args)
 
-    def _defer_locked(self, run_id, tool, preview, call_id, owner_id):
+    def _defer_locked(self, run_id, tool, preview, call_id, owner_id,
+                      file_change=None, bounded_args=None):
         item = DeferredApproval(
             id=f"def-{uuid.uuid4().hex[:12]}", run_id=run_id or "",
             tool=tool, args_preview=preview, call_id=call_id or "",
-            owner_id=owner_id)
+            owner_id=owner_id, file_change=file_change,
+            args=bounded_args)
         self._items[item.id] = item
         while len(self._items) > self.MAX_ITEMS:
             decided = next((i for i in self._items.values()

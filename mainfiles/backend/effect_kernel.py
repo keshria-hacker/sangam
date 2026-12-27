@@ -143,33 +143,120 @@ _BASH_SEND = re.compile(
     re.IGNORECASE)
 
 
-def _outside_workspace_write(args: Any,
-                             workspace_root: Any) -> bool:
-    """RZ-A: a write/edit whose path lands outside the workspace.
+# RZ-E (judge A1): the executor repairs argument spellings AFTER
+# the gate — ``Path``/``path_`` rename to ``path``, a lone
+# ``{"arguments": {...}}`` wrapper unwraps (tools/schemas.py
+# repair_tool_arguments). Judging only ``args["path"]`` let a
+# shared-folder write spelled ``Path`` slip past the never-Always
+# floor and run under allow_always/automatic. The floor therefore
+# judges every spelling the repair could produce, wrapper
+# included, and a missing/unreadable target fails closed.
+_WRAPPER_KEYS = ("arguments", "input", "params", "parameters")
 
-    Relative paths are workspace-relative by handler law, so they
-    are never outside. An absolute path is judged after symlink
-    resolution against ``workspace_root``; with no root given the
-    caller cannot prove the write stays in the workspace, so it
-    fails closed (asks). A Windows-drive path on a POSIX root (or
-    the reverse) is outside by construction.
-    """
+
+def _norm_arg_key(key: Any) -> str:
+    return "".join(ch for ch in str(key).lower() if ch.isalnum())
+
+
+def _unwrap_args(args: Any) -> dict | None:
+    """Args dict with a lone repair wrapper unwrapped, else None."""
     if not isinstance(args, dict):
-        return True  # unreadable write target: ask
-    path = args.get("path")
-    if not isinstance(path, str) or not path:
-        return False  # handler refuses; no effect to approve
+        return None
+    if len(args) == 1:
+        (only_key, only_value), = args.items()
+        if isinstance(only_value, str) and \
+                only_value.strip().startswith("{"):
+            try:
+                parsed = json.loads(only_value.strip())
+            except (ValueError, RecursionError):
+                parsed = None
+            if isinstance(parsed, dict):
+                only_value = parsed
+        if only_key in _WRAPPER_KEYS and isinstance(only_value, dict):
+            return only_value
+    return args
+
+
+def _arg_values(args: Any, canonical: str) -> list[Any]:
+    """Every value the executor repair could read as ``canonical``.
+
+    All spellings (case/hyphen/underscore variants) at the top
+    level and inside a wrapper dict count: if any of them names
+    a floor effect, the call asks. A duplicate spelling the
+    repair would drop can only cause an extra ask, never a pass.
+    """
+    wanted = _norm_arg_key(canonical)
+    values: list[Any] = []
+    seen: set[int] = set()
+
+    def collect(mapping: Any) -> None:
+        if not isinstance(mapping, dict) or id(mapping) in seen:
+            return
+        seen.add(id(mapping))
+        for key, value in mapping.items():
+            if _norm_arg_key(key) == wanted:
+                values.append(value)
+            elif key in _WRAPPER_KEYS:
+                inner = value
+                if isinstance(inner, str) and \
+                        inner.strip().startswith("{"):
+                    try:
+                        inner = json.loads(inner.strip())
+                    except (ValueError, RecursionError):
+                        inner = None
+                collect(inner)
+
+    collect(args)
+    return values
+
+
+def extract_tool_arg(args: Any, canonical: str) -> Any:
+    """The value repair would use for ``canonical`` (or None).
+
+    Repair precedence: an exact key wins; otherwise the first
+    spelling that normalises to it. Used to build the approval
+    preview for the same call the executor will run.
+    """
+    mapping = _unwrap_args(args)
+    if mapping is None:
+        return None
+    if canonical in mapping:
+        return mapping[canonical]
+    wanted = _norm_arg_key(canonical)
+    for key, value in mapping.items():
+        if _norm_arg_key(key) == wanted:
+            return value
+    return None
+
+
+def _path_outside_workspace(path: str, workspace_root: Any) -> bool:
     import os
     from pathlib import Path
 
-    windows = bool(re.match(r"^[A-Za-z]:[\\/]", path)) or \
-        path.startswith("\\\\")
+    # Windows drive (absolute or drive-relative), UNC,
+    # backslash-absolute and home-relative shapes are never
+    # provably inside the workspace.
+    windows = bool(re.match(r"^[A-Za-z]:", path)) or \
+        path.startswith("\\\\") or path.startswith("\\")
+    if path == "~" or path.startswith(("~/", "~\\")):
+        return True
     if not windows and not os.path.isabs(path):
-        return False
+        # Workspace-relative by handler law — but a ``..`` escape
+        # or a symlinked folder inside the workspace can still
+        # land in a shared folder, so judge the resolved target
+        # when the root is known.
+        if workspace_root is None:
+            return ".." in Path(path.replace("\\", "/")).parts
+        root = Path(str(workspace_root))
+        try:
+            (root / path).resolve().relative_to(root.resolve())
+            return False
+        except (ValueError, OSError, RuntimeError):
+            return True
     if workspace_root is None:
         return True
     root = Path(str(workspace_root))
-    if windows != bool(re.match(r"^[A-Za-z]:[\\/]",
+    if windows != bool(re.match(r"^[A-Za-z]:",
                                  str(workspace_root))):
         return True
     try:
@@ -177,6 +264,26 @@ def _outside_workspace_write(args: Any,
         return False
     except (ValueError, OSError, RuntimeError):
         return True
+
+
+def _outside_workspace_write(args: Any,
+                             workspace_root: Any) -> bool:
+    """RZ-A/RZ-E: a write/edit whose path lands outside the workspace.
+
+    Every path spelling/wrapper the executor repair accepts is
+    judged; a missing or unreadable path on a real call fails
+    closed (asks) instead of assuming the handler will refuse.
+    """
+    values = _arg_values(args, "path")
+    if not values:
+        return True  # unreadable write target: ask
+    for path in values:
+        if not isinstance(path, str) or not path.strip() \
+                or "\x00" in path:
+            return True
+        if _path_outside_workspace(path.strip(), workspace_root):
+            return True
+    return False
 
 
 def classify_tool_effect(tool_name: Any,
@@ -214,9 +321,14 @@ def classify_tool_effect(tool_name: Any,
     if tool_name in ("email_create_draft", "email_list_messages",
                      "email_read_message"):
         return None  # draft/read only — there is no send tool
-    if tool_name == "run_bash" and isinstance(args, dict):
-        command = args.get("command")
-        if isinstance(command, str):
+    if tool_name == "run_bash" and args is not None:
+        # RZ-E: judge every command spelling/wrapper the repair
+        # accepts (``Command`` deleted unasked under automatic).
+        commands = [value for value in _arg_values(args, "command")
+                    if isinstance(value, str)]
+        if not commands:
+            return DELETE  # unreadable shell call: fail closed
+        for command in commands:
             if _BASH_DELETE.search(command):
                 return DELETE
             if _BASH_PUBLISH.search(command):

@@ -260,6 +260,10 @@ class AgentStep:
     # both empty.
     stage: str = ""
     stage_status: str = ""
+    # RZ-E: server-built write/edit preview on approval_needed
+    # steps (bounded diff, secret excluded) so the run log shows
+    # the real before/after before Allow/Deny.
+    file_change: dict | None = None
 
 
 def _tools_schema(names: list[str]) -> list[dict]:
@@ -2006,7 +2010,10 @@ async def run_agent(task: str, model_id: str, db: Any,
                     and not (shell_verdict is not None
                              and shell_verdict.tier in ("ask", "block"))):
                 from .code_depth import classify_approval
-                _cls = classify_approval(permission_mode, fname, fargs)
+                from .tools.builtin import _get_workspace_root
+                _cls = classify_approval(
+                    permission_mode, fname, fargs,
+                    workspace_root=str(_get_workspace_root()))
                 if _cls["decision"] == "allow":
                     needs_approval = False
                     yield AgentStep(
@@ -2064,19 +2071,34 @@ async def run_agent(task: str, model_id: str, db: Any,
                 # runs have no bound context, so their approvals
                 # could never be resolved and always timed out.
                 gate = create_approval_gate(approval_id, owner_id=user_id)
+                # RZ-E (judge A3): read the before-content and
+                # build the bounded diff at the gate, so the
+                # inbox card and the run log show the real
+                # change before Allow/Deny (secret excluded).
+                file_change = None
+                if fname in ("write_file", "edit_file"):
+                    try:
+                        from .tools.builtin import file_change_preview
+
+                        file_change = await file_change_preview(
+                            fname, fargs, owner_id=user_id)
+                    except Exception:  # noqa: BLE001 — preview never blocks the gate
+                        file_change = None
                 try:
                     if db is not None:
                         # P3-3: the durable row carries the run id, so
                         # the permission inbox can list it after a
                         # restart even when the live gate is gone.
                         await record_approval_row(
-                            db, approval_id, fname, fargs, run_id=run_id)
+                            db, approval_id, fname, fargs, run_id=run_id,
+                            file_change=file_change)
                     yield AgentStep(kind="approval_needed",
                                     content=f"Approval needed: {fname}({json.dumps(fargs)[:200]})"
                                             + (f" — {decision_summary_text(decision_record)}"
                                                if decision_record is not None else ""),
                                     tool_name=fname, tool_args=fargs,
-                                    approval_id=approval_id)
+                                    approval_id=approval_id,
+                                    file_change=file_change)
                     outcome = await await_approval_gate(
                         gate, approval_id, db=db,
                         timeout=approval_timeout,

@@ -226,6 +226,8 @@ def step_to_dict(step: Any) -> dict:
         data["stage"] = step.stage
     if getattr(step, "stage_status", ""):
         data["stage_status"] = step.stage_status
+    if getattr(step, "file_change", None):
+        data["file_change"] = step.file_change
     return data
 
 

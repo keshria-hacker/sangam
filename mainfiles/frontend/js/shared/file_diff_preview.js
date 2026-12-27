@@ -7,16 +7,17 @@
  * imported by the approval strip, the run log and Settings, never
  * by first load.
  *
- * Assumed Lane A approval fields (all optional, read defensively —
- * see docs/planning/ROUNDZ_FOLDER_UI.md for the seam contract):
- *   item.file_change = { path, folder, grant_id, mode, diff,
- *                        old_text, new_text, is_new, is_delete,
- *                        truncated }
- *   item.diff / item.summary.diff = unified diff text
- *   item.tool_args / step.tool_args = { path, content,
- *                        old_text, new_text, folder, grant_path }
- * When no diff can be built the preview says so plainly instead of
- * letting a blind Allow look informed.
+ * Server-built approval field (docs/planning/ROUNDZ_FOLDER_UI.md):
+ *   item.file_change = { path, folder, mode, diff, is_new,
+ *                        truncated, outside_workspace, note }
+ * sent on both approval paths (chat tray + code-agent inbox /
+ * run log), diff bounded, secret-shaped targets excluded.
+ * Fallbacks (older steps): item.diff / item.summary.diff, or a
+ * diff built from item.tool_args — a content-only write fallback
+ * is labelled new-text-only, never shown as if everything were
+ * an addition to an empty file. When no diff can be built the
+ * preview says so plainly instead of letting a blind Allow look
+ * informed.
  */
 import { escapeHtml } from './utils.js';
 
@@ -176,6 +177,7 @@ export function extractFileChange(item) {
 
   let diff = firstString(change.diff, item.diff, summary.diff);
   let truncated = !!change.truncated;
+  let snippetOnly = false;
   if (!diff) {
     const oldText = change.old_text ?? change.before ?? args.old_text
       ?? args.old_string ?? (isDelete ? (change.content ?? args.content) : undefined);
@@ -187,6 +189,10 @@ export function extractFileChange(item) {
       : (typeof oldText === 'string' || typeof newText === 'string');
     if (known) {
       diff = buildUnifiedDiff(oldText || '', newText || '', path || 'file');
+      // RZ-E: an overwrite shown from the new content alone is
+      // not an all-additions diff — label it honestly.
+      snippetOnly = !isDelete && !isNew
+        && typeof oldText !== 'string' && typeof newText === 'string';
     }
   }
   if (diff.length > MAX_DIFF_CHARS) {
@@ -200,6 +206,8 @@ export function extractFileChange(item) {
   }
   return {
     tool, path, folder, mode, diff, truncated, isNew, isDelete,
+    snippetOnly,
+    note: firstString(change.note),
     counts: diffCounts(diff),
   };
 }
@@ -237,6 +245,8 @@ export function fileChangePreviewHtml(item) {
   return `<div class="file-change-preview" data-file-change-preview>
     <p class="file-change-where"><strong>${escapeHtml(verb)}${escapeHtml(counts)}</strong><br>
     <span>${escapeHtml(where)}</span><br><span>${escapeHtml(fileLine)}</span></p>
+    ${change.note ? `<p class="settings-hint">${escapeHtml(change.note)}</p>` : ''}
+    ${change.snippetOnly ? '<p class="settings-hint">This shows the new text only — Sangam could not show what it replaces here.</p>' : ''}
     ${diffHtml}
     ${change.truncated ? '<p class="settings-hint">Preview shortened — it shows the first part of the change only.</p>' : ''}
     <p class="settings-hint">Writing and deleting always ask you first.

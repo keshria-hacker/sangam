@@ -787,6 +787,14 @@ async def voice_approval_decision(
     if tray_item is not None and tray_item.owner_id == user.id:
         tool, source = tray_item.tool, "tray"
         args_text = tray_item.args_preview
+        # RZ-E: judge the actual call — the server-built preview
+        # (grant write = tap-only) and the bounded arguments.
+        import json as _json
+
+        args_text = _json.dumps({
+            "args": getattr(tray_item, "args", None) or {},
+            "file_change": getattr(tray_item, "file_change", None),
+        }) + args_text
         if tray_item.status != "pending":
             raise HTTPException(
                 status_code=409,

@@ -59,10 +59,16 @@ def test_stored_choice_precedence():
     skips asking but never skips a blacklist denial; stored ask
     forces asking even under automatic."""
     assert DEFAULT_POLICY.evaluate(
-        "write_file", {}, approval_policy="automatic",
+        "write_file", {"path": "notes.txt"},
+        approval_policy="automatic",
         stored_choice="deny_always").decision == "deny"
+    # RZ-E: a write with no readable path fails closed (asks);
+    # stored allow covers an ordinary workspace write.
     assert DEFAULT_POLICY.evaluate(
-        "write_file", {}, stored_choice="allow_always").decision == "allow"
+        "write_file", {}, stored_choice="allow_always").decision == "ask"
+    assert DEFAULT_POLICY.evaluate(
+        "write_file", {"path": "notes.txt"},
+        stored_choice="allow_always").decision == "allow"
     denied = DEFAULT_POLICY.evaluate(
         "run_bash", {"command": "rm -rf /"}, stored_choice="allow_always")
     assert denied.decision == "deny"

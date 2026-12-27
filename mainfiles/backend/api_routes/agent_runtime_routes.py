@@ -212,9 +212,21 @@ class DeferIn(BaseModel):
 async def runtime_defer(payload: DeferIn):
     if not payload.tool:
         raise HTTPException(422, "Name the tool first.")
+    # RZ-E: same server-built preview as the chat/code gates.
+    file_change = None
+    if payload.tool in ("write_file", "edit_file"):
+        try:
+            from backend.tools.builtin import file_change_preview
+
+            file_change = await file_change_preview(
+                payload.tool, payload.args,
+                owner_id=tool_owner_id.get())
+        except Exception:  # noqa: BLE001 — preview never blocks defer
+            file_change = None
     return CHANNEL.defer(payload.run_id, payload.tool, args=payload.args,
                          call_id=payload.call_id,
-                         owner_id=tool_owner_id.get()).to_dict()
+                         owner_id=tool_owner_id.get(),
+                         file_change=file_change).to_dict()
 
 
 @router.get("/agent/runtime/approvals/tray")
