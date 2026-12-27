@@ -52,10 +52,8 @@ let sidebarWidth = 280;
 let sidebarOpen = true; // desktop preference, persisted; mobile drawer is transient
 let releaseDrawerFocus;
 
-// P48-UI41: a malformed row (null, id-less, a non-list payload)
-// crashed renderChatHistory after the container was cleared — a
-// blank sidebar with the good chats hidden. Normalise at every
-// ingress (list, search, load-older); good rows always render.
+// P48-UI41: normalise malformed rows at every ingress so good
+// chats always render (a bad row once blanked the sidebar).
 function normalizeChatRows(rows) {
   if (!Array.isArray(rows)) return [];
   return rows.filter((chat) => chat && typeof chat === 'object'
@@ -144,12 +142,8 @@ export function openMobileSidebar() {
   elements.sidebarScrim?.classList.add('show');
   applySidebarState();
   releaseDrawerFocus = trapFocus(sidebar, { focusOnOpen: false, restoreFocus: false });
-  // D-SB-21: the drawer-close button is the drawer's first focusable —
-  // the base behaviour (the collapse button, labelled "Close menu" in
-  // mobile layout, took focus on open). This supersedes finding 2's
-  // workaround of focusing the search field: the close button is
-  // visible, first, and closes the drawer. openMobileSidebar only runs
-  // in mobile layout, so no desktop branch is needed.
+  // D-SB-21: drawer-close is first focusable and takes focus on
+  // open (mobile layout only, so no desktop branch).
   elements.drawerClose?.focus();
 }
 
@@ -223,11 +217,8 @@ function initSidebarLayout() {
     const before = document.activeElement;
     const focusInside = elements.sidebar?.contains(before);
     closeMobileSidebar();
-    // RJ-E: focus restored to the hidden phone toggle fell to
-    // <body>; land on the toggle this layout shows. RV-E: the
-    // same loss the other way — focus on the desktop toggle (or
-    // any control this layout hides/inerts) fell to <body> when
-    // the window shrank to phone width (measured 1280 -> 390).
+    // RJ-E/RV-E: focus restored to a toggle this layout hides
+    // fell to <body>; land on the toggle this layout shows.
     const active = document.activeElement;
     const lost = !active || active === document.body
       || active.closest?.('[inert]')
@@ -611,9 +602,31 @@ function startInlineRename(chatId) {
   // follows ran finish(true) again — a double rename, or a rename
   // despite Escape. Finishing is once-only.
   let renameFinished = false;
+  // RY-A: Back is the rename's Cancel (dirty asks; the
+  // question's blur must not save) — never the drawer's,
+  // at any width, ever.
+  let renameAsking = false;
+  const renameBack = async () => {
+    if (renameFinished) return;
+    if (input.value.trim() === currentTitle.trim()) { finish(false); return; }
+    renameAsking = true;
+    const approved = await showConfirmDialog({
+      title: 'Discard the new chat name?',
+      message: 'The name you typed has not been saved.',
+      confirmLabel: 'Discard my words',
+    });
+    renameAsking = false;
+    if (renameFinished) return;
+    if (approved) { finish(false); return; }
+    pushOverlayHistory(renameBack);
+    input.focus({ preventScroll: true });
+    input.select();
+  };
+  pushOverlayHistory(renameBack);
   function finish(save) {
     if (renameFinished) return;
     renameFinished = true;
+    popOverlayHistory(renameBack);
     var val = input.value.trim();
     // P51B111-C: clearing the name silently restored the old one.
     if (save && !val && currentTitle) {
@@ -640,7 +653,9 @@ function startInlineRename(chatId) {
     if (e.key === 'Enter') { e.preventDefault(); finish(true); }
     if (e.key === 'Escape') { e.preventDefault(); finish(false); }
   });
-  input.addEventListener('blur', function() { finish(true); });
+  input.addEventListener('blur', function() {
+    if (!renameAsking) finish(true);
+  });
 }
 
 function appendHistoryStatus(container, message, retry) {
