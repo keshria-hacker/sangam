@@ -646,6 +646,10 @@ def consequential_action(action: dict) -> dict | None:
         # judged, so the rest clicked with no review. A bare
         # Cancel (close the dialog) stays ordinary; cancelling a
         # subscription/booking/order/payment/account does not.
+        # RAF seam: noun views (#order-history) are not effects.
+        if tokens & {"history", "plans", "items", "list",
+                     "details", "methods", "settings"}:
+            tokens -= {"order", "book"}
         cancel_things = {"subscription", "membership", "booking",
                          "reservation", "order", "payment", "plan",
                          "account"}
