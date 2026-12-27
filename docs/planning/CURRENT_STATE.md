@@ -50,6 +50,20 @@ no frontend change, first-load pin 454,374/455,000 B gz
 (626 headroom). Residuals: no-filename fix-verify counts-only,
 Windows/live/phone/owner laptop owed; gate not passed, not
 perfect. Previously Round AC seam complete, local only, no
+Updated 2026-12-27 (Round AD lane E on `rad/e`, unmerged,
+local only, no file/push/merge; blocked sangam-raa-c
+untouched): trigger timezone/name/task, automation naive
+end time in its timezone, check path shapes, calendar
+until/all-day/repeat-days, email attachment names, reply
+instruction, draft account clearing, since:/before: local
+day, exact paise money, list limit 0 — all refuse plainly
+or land exactly, never silently changed; born-off,
+undo-quarantine, never-auto-send pinned. Evidence: lane
+tests 5 passed isolated, neighbours 71 + 26 passed;
+backend only, first-load unchanged 454,374/455,000 B gz
+(626 headroom). Live mailbox/provider, Windows, owner
+retest owed; gate not passed, not perfect. Previously
+Round AC seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially -- A controller/agent/MCP/browser floors, B beginner
 Back/password/draft UX, C defensive/browser/PAT floors, D

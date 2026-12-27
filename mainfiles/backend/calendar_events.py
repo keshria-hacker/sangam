@@ -338,6 +338,12 @@ def validate_recurrence(raw: Any) -> dict | None:  # noqa: PLR0912 — one branc
         raise CalendarError("How often it repeats must be between 1 and 366.")
     rule: dict[str, Any] = {"freq": freq, "interval": interval}
     by_weekday = raw.get("by_weekday")
+    if by_weekday is not None and by_weekday == []:
+        # RAD-E: an empty day list silently became "the start
+        # day" — no day chosen is not a choice Sangam may make.
+        raise CalendarError(
+            "Choose the repeat days by name, like Monday and "
+            "Wednesday — or leave the repeat days out.")
     if by_weekday:
         if freq != "weekly":
             raise CalendarError("Choosing repeat days works only for a weekly repeat.")
@@ -359,17 +365,25 @@ def validate_recurrence(raw: Any) -> dict | None:  # noqa: PLR0912 — one branc
             raise CalendarError("It can repeat between 1 and 1,000 times.")
         rule["count"] = count
     if raw.get("until"):
-        until = str(raw["until"]).strip()
-        try:
-            until_date = date.fromisoformat(until[:10])
-        except ValueError:
+        # RAD-E: until[:10] silently cut trailing words/times
+        # ("2027-01-31GARBAGE", a typed 9am) and saved a
+        # different repeat end than given. A whole date only.
+        until_raw = raw["until"]
+        until = until_raw.strip() if isinstance(until_raw, str) else ""
+        until_date = None
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", until):
+            try:
+                until_date = date.fromisoformat(until)
+            except ValueError:
+                until_date = None
+        if until_date is None:
             # P51B20-B: "31 Dec 2026" is a repeat-until date too.
             from .natural_dates import parse_natural_date
-            until_date = parse_natural_date(until)
-            if until_date is None:
-                raise CalendarError(
-                    "The repeat-until date was not understood — "
-                    "try 31 Dec 2026 or 2026-12-31.") from None
+            until_date = parse_natural_date(until) if until else None
+        if until_date is None:
+            raise CalendarError(
+                "The repeat-until date was not understood — "
+                "try 31 Dec 2026 or 2026-12-31.")
         rule["until"] = until_date.isoformat()
     exdates = raw.get("exdates") or []
     if exdates:
@@ -477,7 +491,14 @@ def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = N
         z = zone(tz_name)
         start_date = starts.astimezone(z).date()
         end_date = ends.astimezone(z).date()
-        if end_date <= start_date:
+        if end_date < start_date:
+            # RAD-E: an end before the start silently became a
+            # one-day event. Equal still means one day (the
+            # editor's "morning after" hint); before refuses.
+            raise CalendarError(
+                "The event must end after it starts — check the "
+                "end date, so nothing was saved.")
+        if end_date == start_date:
             try:
                 end_date = start_date + timedelta(days=1)
             except OverflowError:

@@ -152,7 +152,11 @@ async def list_life_entries(  # noqa: PLR0913, PLR0917 — FastAPI route: query 
                 asc(LifeEntry.id)),
         "title": (asc(func.lower(LifeEntry.title)), asc(LifeEntry.id)),
     }[sort]
-    limit = max(1, min(limit, 500))
+    if limit < 1:  # RAD-E: 0 silently became 1; over-cap clamps
+        raise HTTPException(
+            status_code=422,
+            detail="Show at least 1 entry at a time.")
+    limit = min(limit, 500)
     rows = (await db.execute(query.order_by(*order)
                              .limit(limit).offset(offset))).scalars().all()
     return {"entries": [entry_out(r) for r in rows], "total": total,

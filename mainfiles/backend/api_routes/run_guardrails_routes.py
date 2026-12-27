@@ -258,6 +258,44 @@ def _payload_timezone(payload: TriggerIn) -> str | None:
     return raw.strip() if isinstance(raw, str) and raw.strip() else None
 
 
+def _check_trigger_payload(payload: TriggerIn) -> None:
+    """RAD-E: a wrong-shape timezone (a list, a number) read as
+    "no timezone", so a 9am India trigger silently fired at 9am
+    UTC; a long name was cut to 200 and a list/oversize task
+    saved whole to fail (or ride the phone) later. Refuse
+    plainly, like automations already do. An empty timezone
+    still means world time (UTC), as the form promises."""
+    if not payload.name.strip():
+        raise HTTPException(status_code=422,
+                            detail="Give the trigger a name.")
+    if len(payload.name.strip()) > 200:
+        raise HTTPException(
+            status_code=422,
+            detail="That name is too long — keep it to 200 "
+                   "characters or fewer.")
+    config = payload.config or {}
+    tz_raw = config.get("timezone")
+    if tz_raw is not None and tz_raw != "":
+        from ..automations import automation_zone
+
+        if not isinstance(tz_raw, str) or not tz_raw.strip() \
+                or len(tz_raw) > 64 \
+                or automation_zone(tz_raw) is None:
+            raise HTTPException(
+                status_code=422,
+                detail="That timezone was not understood — write "
+                       "it like Asia/Kolkata, or leave it empty "
+                       "for world time (UTC).")
+    task = config.get("task")
+    if task is not None and (not isinstance(task, str)
+                             or len(task) > 20000):
+        raise HTTPException(
+            status_code=422,
+            detail="That trigger task is too long — keep it to "
+                   "20,000 characters or fewer, written as "
+                   "plain text.")
+
+
 async def _scheduler_enabled(db) -> bool:
     from ..scheduled_runs import enabled
 
@@ -311,9 +349,7 @@ async def create_trigger(payload: TriggerIn, request: Request,
     token of the first was lost. Validation/target refusals are
     pre-claim; the raw token rides the shown-once channel to the
     winner only and is never stored for replay."""
-    if not payload.name.strip():
-        raise HTTPException(status_code=422,
-                            detail="Give the trigger a name.")
+    _check_trigger_payload(payload)
     err = validate_trigger(payload.kind, payload.cron_expr,
                            payload.target_kind, payload.concurrency_policy,
                            payload.catchup_policy,
@@ -453,9 +489,7 @@ async def update_trigger(trigger_id: str, payload: TriggerIn,
         "name", "kind", "target_kind", "target_id", "config_json",
         "cron_expr", "enabled", "concurrency_policy", "catchup_policy",
         "webhook_token_hash", "last_fired_at", "next_fire_at")}
-    if not payload.name.strip():
-        raise HTTPException(status_code=422,
-                            detail="Give the trigger a name.")
+    _check_trigger_payload(payload)
     err = validate_trigger(payload.kind, payload.cron_expr,
                            payload.target_kind, payload.concurrency_policy,
                            payload.catchup_policy,
