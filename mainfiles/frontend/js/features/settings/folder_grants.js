@@ -63,10 +63,33 @@ export const FOLDER_SAFETY_WORDS = [
  */
 const QUOTE_PAIRS = { '"': '"', "'": "'", '“': '”', '‘': '’', '`': '`' };
 
+function looksLikeFullPath(text) {
+  return ['/', '\\', '~', '%'].includes(text[0])
+    || /^[A-Za-z]:[\\/]/.test(text);
+}
+
 export function cleanFolderPathInput(raw) {
-  let path = String(raw || '').trim();
+  // RAH-B: mirror the server cleaning (RAG-B) on the page —
+  // invisible characters and bold / angle / paren / bracket
+  // wrapping were refused here as a "short name" and never
+  // reached the server that already cleans them. ZWJ/ZWNJ stay:
+  // they are part of real emoji/script folder names.
+  let path = String(raw || '')
+    .replace(/[\ufeff\u200b\u2060\u00ad]/g, '').trim();
   while (path.length >= 2 && QUOTE_PAIRS[path[0]] === path[path.length - 1]) {
     path = path.slice(1, -1).trim();
+  }
+  for (const [opener, closer] of [['**', '**'], ['<', '>'],
+      ['(', ')'], ['[', ']']]) {
+    if (path.length > opener.length + closer.length
+        && path.startsWith(opener) && path.endsWith(closer)) {
+      const inner = path.slice(opener.length, -closer.length).trim();
+      // Only when the inside already looks like a full path —
+      // a folder really named **x** is untouched, and every
+      // refusal still runs on the cleaned path.
+      if (looksLikeFullPath(inner)) path = inner;
+      break;
+    }
   }
   const fileUrl = /^file:\/\//i.test(path);
   if (fileUrl) {
@@ -364,8 +387,8 @@ export async function renderFolderGrantsSection(container) {
             and choose <strong>“Copy as path”</strong>. On Mac: right-click,
             hold Option, choose “Copy … as Pathname”.</li>
           <li>Paste it in the box below exactly as copied — quotes like
-            <code>"D:\\projects\\my-project"</code>, curly quotes or backticks from a
-            document or chat, a <code>file:///</code> address, and
+            <code>"D:\\projects\\my-project"</code>, curly quotes, backticks or
+            <strong>bold</strong> from a document or chat, a <code>file:///</code> address, and
             a slash at the end are all fine, Sangam cleans them. Then tap
             <strong>Check folder</strong>.</li>
         </ol>
