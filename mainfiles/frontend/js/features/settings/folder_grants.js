@@ -10,15 +10,15 @@
  * Assumed Lane A API (documented for the seam in
  * docs/planning/ROUNDZ_FOLDER_UI.md; read defensively so small
  * shape differences do not break the page):
- *   GET    /code-agent/folder-grants
+ *   GET    /folder-grants
  *          -> { grants: [{ id, path, mode, label?, exists?,
  *                          created_at? }] }   (array also accepted)
- *   POST   /code-agent/folder-grants/validate { path, mode }
+ *   POST   /folder-grants/validate { path, mode }
  *          -> { ok, path, exists, is_dir, writable, warnings?,
  *               message? }
- *   POST   /code-agent/folder-grants { path, mode }
- *          mode: "read" | "read_write"  -> the created grant
- *   DELETE /code-agent/folder-grants/{id}
+ *   POST   /folder-grants { path, mode }
+ *          permission: "read" | "write"  -> the created grant
+ *   DELETE /folder-grants/{id}
  * Fallback bases /agent/folder-grants and /user/folder-grants are
  * tried only when the first base answers 404 (nothing was changed
  * by a 404, so trying the next base is safe).
@@ -34,10 +34,8 @@ import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
 const BASES = [
-  '/code-agent/folder-grants',
-  '/agent/folder-grants',
-  '/user/folder-grants',
-];
+  '/folder-grants',
+  ];
 let workingBase = null;
 
 export const FOLDER_SAFETY_WORDS = [
@@ -149,7 +147,7 @@ export async function validateFolderGrant(path, mode) {
   const res = await callApi('/validate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path, mode }),
+    body: JSON.stringify({ path, permission: mode === 'read_write' ? 'write' : 'read' }),
   });
   const data = await jsonOrEmpty(res);
   return {
@@ -169,18 +167,10 @@ export async function addFolderGrant(path, mode) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  try {
-    return await jsonOrEmpty(await post({ path, mode }));
-  } catch (error) {
-    // Defensive seam: a Lane A that names the field "access"
-    // answers 422 to "mode"; one retry with its words, nothing
-    // was created by the refused first try.
-    if (error?.status !== 422) throw error;
-    return jsonOrEmpty(await post({
-      path,
-      access: mode === 'read_write' ? 'read_write' : 'read_only',
-    }));
-  }
+  return jsonOrEmpty(await post({
+    path,
+    permission: mode === 'read_write' ? 'write' : 'read',
+  }));
 }
 
 export async function revokeFolderGrant(id) {

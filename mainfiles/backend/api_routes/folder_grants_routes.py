@@ -46,6 +46,7 @@ from ..folder_grants import (
     list_grants,
     revoke_grant,
     update_grant,
+    validate_grant_path,
 )
 from .common import router
 
@@ -82,6 +83,25 @@ async def list_folder_grants(
                                include_revoked=include_revoked)
     return {"grants": [grant_out(g) for g in grants],
             "workspace_root": str(settings.WORKSPACE_ROOT)}
+
+
+@router.post("/folder-grants/validate")
+async def validate_folder_grant(
+    payload: FolderGrantIn,
+    request: Request,
+    current_user=Depends(get_current_user),
+):
+    _require_owner_session(request)
+    if payload.permission not in ("read", "write"):
+        raise HTTPException(status_code=422, detail="Choose read only or read and write.")
+    try:
+        resolved = validate_grant_path(payload.path)
+    except FolderGrantError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    import os
+    return {"ok": True, "path": str(resolved), "exists": True,
+            "is_dir": True, "writable": os.access(resolved, os.W_OK),
+            "warnings": []}
 
 
 @router.post("/folder-grants")

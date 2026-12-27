@@ -29,27 +29,27 @@ real shape — the UI fallbacks are listed so either side can move.
 
 ## Assumed Lane A API (align here)
 
-Base: `GET/POST /code-agent/folder-grants` (fallbacks tried only on
+Base: `GET/POST /folder-grants` (fallbacks tried only on
 404: `/agent/folder-grants`, `/user/folder-grants`).
 
-- `GET /code-agent/folder-grants` →
+- `GET /folder-grants` →
   `{ "grants": [{ "id", "path", "mode": "read"|"read_write",
   "label"?, "exists"?, "created_at"? }] }`
   (UI also accepts a bare array, `folders`/`items`/`data`,
   `grant_id`, `folder_path`/`root`, `access`/`permission`,
   `writable: bool`, `missing: bool`.)
-- `POST /code-agent/folder-grants/validate` `{ "path", "mode" }` →
+- `POST /folder-grants/validate` `{ "path", "mode" }` →
   `{ "ok", "path" (normalised), "exists", "is_dir", "writable",
   "warnings": [], "message"? }`. If this route 404s the UI says it
   cannot check first and lets the add validate on the server.
-- `POST /code-agent/folder-grants` `{ "path", "mode" }` → created
+- `POST /folder-grants` `{ "path", "mode" }` → created
   grant. On 422 the UI retries once with
   `{ "path", "access": "read_only"|"read_write" }`.
   Errors the UI words plainly: 403 (phone cannot widen), 404 (not
   in this build), 409 (already added), 400/422 (authored plain
   `detail` shown if short).
-- `DELETE /code-agent/folder-grants/{id}` (fallback on 404/405:
-  `POST /code-agent/folder-grants/{id}/revoke`).
+- `DELETE /folder-grants/{id}` (fallback on 404/405:
+  `POST /folder-grants/{id}/revoke`).
 
 Approval payload (strip item / run step), all optional:
 `file_change: { path, folder, grant_id, mode, diff, old_text,

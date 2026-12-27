@@ -119,7 +119,7 @@ def test_settings_section_and_safety_words():
         "Folders on this computer", "Read only", "Read + write",
         "Check folder", "Add this folder", "Remove",
         "always ask", "no “Always”", "paired phone cannot",
-        "Copy as path", "/code-agent/folder-grants",
+        "Copy as path", "/folder-grants",
         "data-folder-path", 'role="status"',
     ):
         assert needle in grants, needle
