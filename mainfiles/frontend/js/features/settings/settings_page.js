@@ -81,7 +81,7 @@ const CUSTOM_SECTIONS = [
     terms: 'about version changelog credits documentation support notices help' },
   { id: 'shortcuts', category: 'general', label: 'Shortcuts', render: renderShortcutsSection,
     description: 'Rebind the keyboard shortcuts.',
-    terms: 'shortcuts keyboard keys rebind hotkeys' },
+    terms: 'shortcuts keyboard keys rebind hotkeys only navigate navigation focus tab' },
   // P3-66: opt-in Gotify push channel — server + token + per-event toggles + delivery log.
   // P47-TELLING: quiet hours + per-source toggles for proactive telling.
   { id: 'telling', category: 'general', label: 'Telling you things', render: renderTellingSection,
@@ -300,6 +300,7 @@ const CUSTOM_CONTROLS = {
     ['Automatically read replies aloud', 'Play each reply after it finishes.', '[data-voice-autospeak]', 'auto speak speech'],
     ['Local speech engine URL', 'Web address of a local speech engine on this machine or your private network.', '[data-voice-engine-url]', 'engine url address local speech voiceenginebaseurl'],
     ['Wake word', 'Not available yet — Sangam is not always listening.', '[data-voice-wakeword]', 'wake word hey sangam listening always'],
+    ['Captions', 'There is no captions switch — dictated words land as text and replies stay as text, in Voice.', '[data-captions-guide]', 'captions caption subtitles subtitle'],
   ],
   'quality-preview': [
     ['Text for writing cleanup', 'Enter a draft to check for repeated phrases or preview edits.', '[data-qp-input]', 'paste sample lint'],
@@ -335,8 +336,10 @@ const CUSTOM_CONTROLS = {
     // reach their Design controls directly — "code theme",
     // "syntax highlighting", "animation", "larger text" and
     // "word wrap" were measured dead ends.
-    ['Text size', 'How large text is across Sangam — in Design your Sangam.', '[data-design-font-size]', 'font size text size larger increase decrease bigger smaller zoom fontsize small easy read reading'],
-    ['Reduce motion', 'Calm the interface: fewer and gentler animations — in Design your Sangam.', '[data-design-key="reduceMotion"]', 'animation animations motion reduce calm accessibility'],
+    ['Text size', 'How large text is across Sangam — in Design your Sangam.', '[data-design-font-size]', 'font size text size larger increase decrease bigger smaller zoom fontsize small easy read reading low vision'],
+    ['Reduce motion', 'Calm the interface: fewer and gentler animations — in Design your Sangam.', '[data-design-key="reduceMotion"]', 'animation animations motion reduce calm accessibility off stop disable'],
+    ['Screen reader & accessibility', 'Sangam works with your device\u2019s screen reader — there is no switch to turn on. The honest guidance and the comfort controls are in Design your Sangam.', '[data-screen-reader-guide]', 'screen reader screenreader nvda jaws voiceover talkback blind accessibility'],
+    ['Larger touch areas', 'Bigger hit areas and stronger switch contrast — in Design your Sangam.', '[data-design-key="accessibilityMode"]', 'larger touch areas accessibility mode hit areas'],
     ['Colour vision (colour-blind friendly)', 'Red-green or blue-yellow friendly status colours — in Design your Sangam.', '[data-design-key="colourVision"]', 'colour vision color vision colour blind color blind colourblind colorblind deuteranopia protanopia tritanopia red green accessibility easy read reading'],
     ['Code colours', 'Colour scheme for code and syntax highlighting — in Design your Sangam.', '[data-design-key="codeTheme"]', 'code theme syntax highlighting color colour colors colours'],
     ['Wrap long code lines', 'Wrap long code lines instead of scrolling sideways — in Design your Sangam.', '[data-design-key="codeLinesWrap"]', 'word wrap line wrap code lines long lines'],
@@ -347,7 +350,7 @@ const CUSTOM_CONTROLS = {
     // background/sidebar/panel/tab bar/message box only found the
     // generic Design section beside the one specific place.
     ['Interface size', 'Make everything on screen bigger or smaller — in Design your Sangam.', '[data-design-ui-scale]', 'interface size zoom bigger smaller scale uiscale buttons button touch target'],
-    ['Font family', 'Interface font: Sangam, System or Serif — in Design your Sangam.', '[data-design-key="fontFamily"]', 'font family serif system fontfamily'],
+    ['Font family', 'Interface font: Sangam, System or Serif, with letter and line spacing beside it — in Design your Sangam.', '[data-design-key="fontFamily"]', 'font family serif system fontfamily dyslexia dyslexic'],
     ['Line spacing', 'Space between lines of text — in Design your Sangam.', '[data-design-key="lineHeight"]', 'line spacing height lineheight'],
     ['Letter spacing', 'Space between letters — in Design your Sangam.', '[data-design-key="letterSpacing"]', 'letter spacing letterspacing'],
     ['Spacing (density)', 'How much space sits between things — in Design your Sangam.', '[data-design-key="density"]', 'spacing density compact roomy'],
@@ -381,12 +384,13 @@ const CUSTOM_CONTROLS = {
     ['Autocomplete wording', 'Wording for ghost-text completion.', '[data-p-autocomplete]', 'autocomplete wording ghost autocompleteprompt'],
   ],
   distribution: [
+    ['Unpublish a page or widget', 'Revoke published page links and embedded widgets, in Sharing & distribution.', '[data-revoke-all]', 'unpublish private revoke published page widget embed stop sharing'],
     ['Export package', 'Export a shared package.', '[data-pkg-export]', 'export package'],
     ['Import package', 'Import a shared package.', '[data-pkg-import]', 'import package'],
   ],
   'privacy-overview': [
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
-      '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats'],
+      '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],
   'background-artwork': [
     ['Background artwork', 'Chalk scenes, devotional images, gradient, dots, grid, your own image, or none.', '[data-artwork]', 'wallpaper background picture chalk image address url blur'],
@@ -399,10 +403,11 @@ const CUSTOM_CONTROLS = {
     ['Change password', 'Change your password in Profile & password.', '[data-pw-current]', 'password change forgot password reset password'],
     ['Display name & avatar', 'Your name and picture on your messages.', '[data-profile-name]', 'profile display name avatar photo bio username change name'],
     ['Sign out', 'Sign out of Sangam on this device.', '[data-profile-signout]', 'sign out logout log out'],
-    ['Delete account', 'Permanently delete your account and its data, in Profile & password.', '[data-delete-account-password]', 'delete account remove account erase account close account deactivate clear data wipe'],
+    ['Delete account', 'Permanently delete your account and its data, in Profile & password.', '[data-delete-account-password]', 'delete account remove account erase account close account deactivate clear data wipe everything'],
   ],
   backups: [
-    ['Back up now', 'Save a copy of your data now, or check a copy can be restored.', '[data-backup-run]', 'backup now run snapshot restore automatic scheduled daily day save copy'],
+    ['Restore a backup by hand', 'Restoring is not a button yet — the by-hand steps, and what comes back switched off, are in Backups.', '[data-backup-restore-guide] summary', 'restore backup recover bring back data undo manual hand'],
+    ['Back up now', 'Save a copy of your data now, or check a copy can be restored.', '[data-backup-run]', 'backup now run snapshot automatic scheduled daily day save copy'],
   ],
   devices: [
     ['Device name for pairing', 'Name another device before starting pairing, in the Link your phone card.', '[data-pair-name]', 'phone laptop pair pairing connect link'],

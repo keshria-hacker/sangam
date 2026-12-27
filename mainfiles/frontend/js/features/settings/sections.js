@@ -881,6 +881,7 @@ export function renderVoiceSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-microphone" aria-hidden="true"></i> Voice</h3>
+    <p class="settings-hint" data-captions-guide tabindex="-1">Captions: there is no captions switch. Dictated words land as text in the message box for you to check, and replies stay as text you can read. Hearing replies read aloud is optional, in Voice.</p>
     <div class="sp-section-body" data-voice-body><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
   return import('../voice/voice.js').then((m) => {
