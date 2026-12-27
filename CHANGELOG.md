@@ -79,6 +79,31 @@
   (email/calendar are lazy; budget unchanged). Live
   mailbox/provider, Windows and owner retest still owed;
   not perfect, gate not passed.
+- Round Q lane D research/documents/design/media sweep
+  (2026-12-27, local lane branch `roundq-d` only; no
+  merge/push/ZIP/file): real Chromium desktop + 390px journeys
+  (isolated backend, mock provider, no media engines). Fixed:
+  (1) past-research list/status showed raw codes ("planned",
+  "done") — plain words now, and source-note/per-question
+  [S#] citations link to real safe sources like the report;
+  (2) media gallery search matched nothing for the plain kind
+  words its own cards show ("Text to speech", "Generate
+  image") and hid every card — plain kind/status phrases now
+  match; (3) PowerPoint/OpenDocument slide exports silently
+  dropped code blocks and second headings (verified in the
+  downloaded file at both widths) — every line is kept;
+  (4) multi-step media gallery showed raw status codes, hid
+  the failure reason, and had no Cancel or Delete+Undo —
+  plain status, error on the card, Cancel while live,
+  Delete with Undo when finished. Verified good, unchanged:
+  research plan review/reject + failed-search plain note,
+  document create/edit/save + other export formats, design
+  brief/guide persistence + CSS download after reload,
+  colour-vision set + reload, media delete+Undo, no phone
+  overflow. Proof: tests/test_roundq_d_*.py; browser
+  re-verified both widths. Windows/phone/owner retest owed;
+  not perfect, gate not passed.
+
 - Round P lane A shell residuals + welcome/chat/code/analyze
   (2026-12-27, local lane branch `roundp-a` only; no
   merge/push/ZIP/file): real Chromium desktop + 390px journeys

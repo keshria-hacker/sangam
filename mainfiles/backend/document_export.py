@@ -619,8 +619,15 @@ def _slides(content: str, title: str) -> list[tuple[str, list[str], str]]:
         for kind, payload in blocks:
             if kind.startswith("h") and not head:
                 head = str(payload)
-            elif kind in ("bullet", "number", "para"):
+            elif kind in ("bullet", "number", "para") or kind.startswith("h"):
+                # RQ-D: a second heading on the slide was silently
+                # dropped from PowerPoint/OpenDocument/handout.
                 bullets.append(str(payload))
+            elif kind == "code":
+                # RQ-D: code blocks vanished from slide exports
+                # with no note; keep every line as slide text.
+                bullets.extend(
+                    line for line in str(payload).splitlines() if line.strip())
             elif kind == "table":
                 bullets.extend(" · ".join(r) for r in payload)  # type: ignore[union-attr]
         if head or bullets or notes:

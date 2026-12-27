@@ -12,6 +12,7 @@
  */
 import { apiFetch, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 
 
@@ -20,6 +21,14 @@ import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 const KIND_LABELS = { tts: 'Voice a script', image: 'Image',
   audiobook: 'Audiobook', video: 'Video', music: 'Music' };
 const kindLabel = (kind) => KIND_LABELS[kind] || String(kind || 'Creation');
+
+// RQ-D: studio cards showed raw status codes ("awaiting_approval")
+// and hid the failure reason; plain words like the other gallery.
+const STATUS_LABELS = { pending: 'Waiting', running: 'Working…',
+  awaiting_approval: 'Waiting for your approval', succeeded: 'Done',
+  failed: 'Failed', cancelled: 'Cancelled' };
+const statusLabel = (status) => STATUS_LABELS[status]
+  || String(status || '').replaceAll('_', ' ');
 
 // P24-UI17: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking a file clears it.
@@ -237,7 +246,7 @@ export async function renderStudioSection(container) {
       });
       const data = await res.json();
       if (!container.isConnected) return;
-      showToast({ type: 'success', title: `Creation ${data.id} started (${data.status})` });
+      showToast({ type: 'success', title: `Creation started — ${statusLabel(data.status).toLowerCase()}` });
       // SG-0010: the job keeps running after the 202 — watch it until
       // a terminal state so the tab's close warning survives submit.
       if (data.id) { watchedJobs.add(data.id); syncPendingMarker(); watchPipelineJob(data.id); }
@@ -340,15 +349,25 @@ export async function renderStudioSection(container) {
       jobs.innerHTML = staged.map((j) => `
       <article class="sg-card">
         <div class="sg-card-head"><strong>${escapeHtml(kindLabel(j.kind))}</strong>
-          <span class="kn-chip">${escapeHtml(j.status)}</span></div>
-        <div class="sg-card-body"><span class="settings-hint">Job ${escapeHtml(j.id)}</span>
+          <span class="kn-chip">${escapeHtml(statusLabel(j.status))}</span></div>
+        <div class="sg-card-body"><span class="settings-hint">Code: <code>${escapeHtml(j.id)}</code></span>
+        ${j.status === 'failed' && j.error
+          ? `<p class="settings-hint">Error: ${escapeHtml(String(j.error).slice(0, 600))}</p>` : ''}
+        ${j.status === 'cancelled'
+          ? '<p class="settings-hint">Cancelled — completed work was kept.</p>' : ''}
         <details><summary>Stage detail</summary><pre class="settings-hint">${escapeHtml(JSON.stringify(j.result?.pipeline_state || {}, null, 2))}</pre></details></div>
         <div class="sg-card-foot">
         ${j.status === 'awaiting_approval'
           ? `<button class="btn-primary btn-sm" data-approve="${escapeHtml(j.id)}">Approve &amp; continue</button>`
           : ''}
+        ${['pending', 'running', 'awaiting_approval'].includes(j.status)
+          ? `<button class="btn-secondary btn-sm" data-cancel-job="${escapeHtml(j.id)}">Cancel</button>`
+          : ''}
         ${['failed', 'cancelled'].includes(j.status)
           ? `<button class="btn-secondary btn-sm" data-retry-job="${escapeHtml(j.id)}">Retry job</button>`
+          : ''}
+        ${['succeeded', 'failed', 'cancelled'].includes(j.status)
+          ? `<button class="btn-secondary btn-sm" data-delete-job="${escapeHtml(j.id)}">Delete</button>`
           : ''}
         </div>
       </article>`).join('');
@@ -388,6 +407,57 @@ export async function renderStudioSection(container) {
             if (container.isConnected) showToast({ type: 'error', title: 'Approve failed', message: err?.message || String(err) });
           }
         }, id));
+      });
+      jobs.querySelectorAll('[data-cancel-job]').forEach((b) => {
+        const id = b.dataset.cancelJob;
+        b.addEventListener('click', () => submit(b, async () => {
+          try {
+            await apiPost(`/media-jobs/${encodeURIComponent(id)}/cancel`, {});
+            showToast({ type: 'success', title: 'Cancelling the job' });
+            await loadJobs();
+          } catch (err) {
+            showToast({ type: 'error', title: 'Could not cancel the job',
+              message: err?.message || String(err) });
+          }
+        }, id));
+      });
+      jobs.querySelectorAll('[data-delete-job]').forEach((b) => {
+        const id = b.dataset.deleteJob;
+        b.addEventListener('click', async () => {
+          if (b.disabled) return;
+          const approved = await showConfirmDialog({
+            title: 'Delete this from the gallery?',
+            message: 'You can undo this straight after deleting. The result file stays on this computer; only this gallery card goes.',
+            confirmLabel: 'Delete',
+          });
+          if (!approved) return;
+          b.disabled = true;
+          try {
+            const deleted = await (await apiFetch(
+              `/media-jobs/${encodeURIComponent(id)}`,
+              { method: 'DELETE' })).json().catch(() => ({}));
+            showToast({ type: 'success', title: 'Deleted from the gallery',
+              ...(deleted.undo_journal_id ? { action: { label: 'Undo', run: async () => {
+                try {
+                  const result = await (await apiFetch(
+                    `/undo/${encodeURIComponent(deleted.undo_journal_id)}`,
+                    { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                      body: '{}' })).json();
+                  showToast({ type: 'success', title: 'Undone',
+                    message: result.message || '' });
+                  await loadJobs();
+                } catch (err) {
+                  showToast({ type: 'error', title: 'Could not undo',
+                    message: err?.message });
+                }
+              } } } : {}) });
+            await loadJobs();
+          } catch (err) {
+            showToast({ type: 'error', title: 'Delete failed',
+              message: err?.message || String(err) });
+            b.disabled = false;
+          }
+        });
       });
     } catch {
       if (!container.isConnected || revision !== listRevision) return;
@@ -497,7 +567,7 @@ export async function renderStudioSection(container) {
           }
           const pct = typeof r.provider_progress === 'number'
             ? ` (${Math.round(r.provider_progress)}%)` : '';
-          genResult.innerHTML = `<p class="settings-hint">Generating at your provider — ${escapeHtml(r.provider_status || data.status)}${pct}. This can take minutes.</p>`;
+          genResult.innerHTML = `<p class="settings-hint">Generating at your provider — ${escapeHtml(statusLabel(data.status).toLowerCase())}${pct}. This can take minutes.</p>`;
           genPollDelay = 3000;
           setTimeout(poll, genPollDelay);
         } catch {
