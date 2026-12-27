@@ -1,5 +1,39 @@
 # Sangam changelog
 
+- Round U lane D settings/backup/import/share + cold honesty
+  (2026-12-27, local lane branch `round-u-d` only; no
+  file/push/merge): reproduced in real Chromium desktop 1280 +
+  phone 390 (isolated DB). Sharing result messages vanished
+  with the old wrap on refresh (revoke-all/dataset-built said
+  into a removed element, focus fell to page body; page/widget
+  revoke, widget toggle, dataset approve/delete silent) —
+  refresh now carries a plain notice + focus target into the
+  fresh render. Package import of plain-text/`null` files
+  showed only the generic "Something went wrong… Try again.";
+  it now names the package file, and my-data/theme files get
+  their one right importer; 8 MB guard before parsing.
+  Settings import of `{}` read as calm "0 preferences will
+  change" and a my-data file without `chats` as "no Sangam
+  settings" — both plain refusals naming the right file/place.
+  Backups list hid copies past 10 silently (13 seeded, 10
+  shown): `GET /backups` gains offset + exact owner total,
+  screen says Showing X of Y with Show older backups
+  (newest-100 listing cap said plainly), long Windows paths
+  wrap instead of clipping at 435px on a 390px phone, focus
+  restored after run/verify/load-more, backup 404 plain with
+  next step. Restore quarantine unchanged (integrations/keys/
+  widgets off, links revoked); one-click restore still not
+  built, not faked. Cold start measured honestly, no deferral
+  claimed: `import backend.main` 772 modules, median 2.90 s
+  over 5 runs on the shared VM (range 1.93-3.14 s); backup/
+  share route modules already lazy, pinned. Proof:
+  tests/test_round_u_d_settings_backup_share.py 6 passed
+  isolated; related backup/sharing/settings suites 36 + 6
+  passed; first-load pin unchanged 453,863/455,000 B gz
+  (settings modules lazy). Live provider/mailbox/media/mic,
+  Windows/phone/owner retest still owed; gate not passed,
+  not perfect.
+
 - Round T merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially `--no-ff`
   into development-one (CHANGELOG keep-both), first-load

@@ -20,6 +20,7 @@ from backend.auth import get_current_user
 from backend.backup_jobs import (
     BackupRun,
     backup_out,
+    count_backups,
     default_destination,
     list_backups,
     run_backup,
@@ -200,10 +201,12 @@ async def run_backup_now(payload: BackupIn, db: AsyncSession = Depends(get_db),
 
 
 @router.get("/backups")
-async def get_backups(limit: int = 50, db: AsyncSession = Depends(get_db),
+async def get_backups(limit: int = 50, offset: int = 0,
+                      db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
-    rows = await list_backups(db, user.id, limit)
+    rows = await list_backups(db, user.id, limit, offset)
     return {"backups": [backup_out(r) for r in rows],
+            "total": await count_backups(db, user.id),
             "default_destination": str(default_destination())}
 
 
@@ -212,7 +215,8 @@ async def get_backup(backup_id: str, db: AsyncSession = Depends(get_db),
                      user=Depends(get_current_user)):
     row = await db.get(BackupRun, backup_id)
     if row is None or row.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Backup not found")
+        raise HTTPException(status_code=404, detail="That backup could not be found. "
+                            "It may have been removed when older copies were pruned. Run a new backup.")
     return backup_out(row)
 
 
@@ -221,7 +225,8 @@ async def verify_backup(backup_id: str, db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
     row = await db.get(BackupRun, backup_id)
     if row is None or row.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Backup not found")
+        raise HTTPException(status_code=404, detail="That backup could not be found. "
+                            "It may have been removed when older copies were pruned. Run a new backup.")
     if not row.path:
         # P51B120-D: plain — a running/failed backup has nothing
         # to check, and the owner needs the next step.
