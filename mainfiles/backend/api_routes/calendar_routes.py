@@ -268,10 +268,32 @@ async def add_event_exception(event_id: str, request: Request,
         raise HTTPException(status_code=422,
                             detail="This event's repeat could not be read. Edit the event and set the repeat again.")
     exdates = sorted(set(rule.get("exdates") or []) | {occurrence})
+    # Round Q-C: skipping was irreversible from the screen (the
+    # un-skip route exists but nothing called it) — journal it
+    # like an event edit so Undo brings the occurrence back.
+    # Skipping an already-skipped date changes nothing, journals
+    # nothing.
+    from ..undo_journal import (
+        calendar_snapshot, journal_add, state_fingerprint)
+    previous = calendar_snapshot(ev)
     rule["exdates"] = exdates
     ev.recurrence_json = json.dumps(rule)
+    journal_entry = None
+    if calendar_snapshot(ev) != previous:
+        journal_entry = await journal_add(
+            db, user.id, action="calendar_skip_occurrence",
+            surface="work.calendar",
+            label=f"Skipped one '{previous['title']}' occurrence",
+            inverse_kind="calendar_restore",
+            payload={"mode": "edit", "event": previous,
+                     "after_fingerprint": state_fingerprint(
+                         calendar_snapshot(ev))},
+            actor="user")
     await db.commit()
-    return {"ok": True, "id": ev.id, "exdates": exdates}
+    out = {"ok": True, "id": ev.id, "exdates": exdates}
+    if journal_entry is not None:
+        out["undo_journal_id"] = journal_entry.id
+    return out
 
 
 @router.delete("/calendar/events/{event_id}/exceptions")

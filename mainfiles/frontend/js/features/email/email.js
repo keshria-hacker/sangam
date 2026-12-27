@@ -909,7 +909,23 @@ export async function renderEmailPage(bodyEl) {
           } else {
             saved = await post('/email/drafts', payload);
           }
-          showToast({ type: 'success', title: 'Draft saved' });
+          // Round Q-C: an edit save journals its undo (previous
+          // draft + attachments); offer it like the delete does.
+          // Words typed while saving stay in the editor either way.
+          showToast({ type: 'success', title: 'Draft saved',
+            ...(saved?.undo_journal_id ? { action: {
+              label: 'Undo', run: async () => {
+                try {
+                  const result = await post(
+                    `/undo/${encodeURIComponent(saved.undo_journal_id)}`, {});
+                  showToast({ type: 'success', title: 'Undone',
+                    message: result.message || '' });
+                  await loadDrafts();
+                } catch (err) {
+                  showToast({ type: 'error', title: 'Could not undo',
+                    message: err?.message || String(err) });
+                }
+              } } } : {}) });
           if (editorSnapshot() !== submittedSnapshot) {
             // Words typed while saving are newer than what was
             // saved: keep the editor open on the saved draft and
