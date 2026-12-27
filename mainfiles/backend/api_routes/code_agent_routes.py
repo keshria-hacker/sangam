@@ -1643,7 +1643,8 @@ async def depth_helpers(payload: _DepthIn, user=Depends(get_current_user)):
     if kind == "classify":
         return _depth(cd.classify_approval,
                       data.get("mode"), data.get("tool"),
-                      data.get("args"))
+                      data.get("args"),
+                      workspace_root=str(_get_workspace_root()))
     from fastapi import HTTPException
     raise HTTPException(status_code=422, detail=(
         "Choose a helper: pull-request preview, deploy plan, "

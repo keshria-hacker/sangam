@@ -1,5 +1,29 @@
 # Sangam changelog
 
+- Round Z lane E (2026-12-27, local lane branch `roundz-e`
+  only; no file/push/merge): independent-judge fixes A1–A8.
+  The never-Always floor judges every argument spelling and
+  wrapper the executor repair accepts (`Path`/`path_`/
+  `{"arguments": …}`, `Command` deletes), missing/unreadable
+  write paths fail closed, relative symlinked-folder escapes
+  count as outside; accept-edits/auto reuse the kernel and
+  never downgrade a floor ask (Windows-drive/UNC/backslash
+  grant writes and `find -delete` ask). Approvals now carry
+  the promised server-built `file_change` preview (bounded
+  diff, before-content read at the gate, secret excluded)
+  on the chat tray and the code-agent inbox/run log;
+  content-only run-log fallbacks are labelled new-text-only.
+  `list_files` glob cannot escape a symlinked folder;
+  secret-file write/edit leak no diff and say undo is
+  unavailable; folders inside the install cannot be granted;
+  Always/voice judge the actual call and grant writes are
+  tap-only; `grant_out` carries live `exists`, re-add
+  updates (words/docs match, dead revoke fallback removed,
+  ROUNDZ_FOLDER_UI.md describes the real API). Undo refuses
+  plainly after a grant is revoked/made read-only; hard-link
+  reads remain a documented limit. First load unchanged
+  (453,179 B gz). Residuals: preview/write check-then-use
+  race, Windows/phone proof still owed.
 - Round Z lane A (2026-12-27, local lane branch `roundz-a`
   only; no file/push/merge): owner-chosen shared folders,
   backend only (Settings UI is Lane B). `folder_grants`

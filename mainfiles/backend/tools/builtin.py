@@ -113,6 +113,128 @@ def _unified_diff(before: str, after: str, path: str) -> str:
     return "".join(lines)[:MAX_FILE_DIFF_CHARS]
 
 
+# RZ-E (judge A3/A5): the approval preview the UI promised.
+# Built server-side at the gate, before the decision: the real
+# before-content is read then (bounded), the diff is bounded,
+# and a secret-shaped target contributes no contents at all.
+MAX_PREVIEW_DIFF_CHARS = 8000
+MAX_PREVIEW_READ_BYTES = 512 * 1024
+SECRET_PREVIEW_NOTE = (
+    "This looks like a secret file, so Sangam does not show its "
+    "contents here. Undo will not be available for this write.")
+
+
+async def file_change_preview(tool: str, args: Any,
+                              owner_id: str | None) -> dict | None:
+    """Server-built file_change for a write/edit approval, or None.
+
+    Shape: {path, folder, mode, diff, is_new, truncated,
+    outside_workspace, note}. ``mode`` is "workspace", "read" or
+    "read_write" (the grant the write lands in). A target Sangam
+    cannot use yet (no grant, read-only grant) still previews
+    honestly: the path, no invented diff, and the plain refusal
+    as the note. The file could change between preview and the
+    approved write; the write itself is journalled for undo.
+    """
+    if tool not in ("write_file", "edit_file"):
+        return None
+    from backend.effect_kernel import extract_tool_arg
+    from backend.folder_grants import (
+        FolderGrantError,
+        resolve_tool_path,
+    )
+    from backend.permission_policy import is_secret_file_path
+
+    raw_path = extract_tool_arg(args, "path")
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        return {"path": "", "folder": "", "mode": "", "diff": "",
+                "is_new": False, "truncated": False,
+                "outside_workspace": True,
+                "note": "Sangam could not read which file this "
+                        "would change. If you are not sure, tap "
+                        "Deny — nothing changes until you allow it."}
+    workspace_root = _get_workspace_root()
+    try:
+        resolved = await resolve_tool_path(
+            raw_path, write=True, workspace_root=workspace_root,
+            owner_id=owner_id)
+    except FolderGrantError as exc:
+        from backend.effect_kernel import classify_tool_effect
+
+        return {"path": raw_path, "folder": "", "mode": "",
+                "diff": "", "is_new": False, "truncated": False,
+                "outside_workspace": classify_tool_effect(
+                    tool, args, str(workspace_root)) == "write",
+                "note": str(exc)}
+    target = resolved.target
+    change = {
+        "path": str(target),
+        "folder": str(resolved.root),
+        "mode": ("workspace" if resolved.source == "workspace"
+                 else "read_write" if resolved.permission == "write"
+                 else "read"),
+        "diff": "", "is_new": not target.exists(),
+        "truncated": False,
+        "outside_workspace": resolved.source == "grant",
+        "note": "",
+    }
+    if is_secret_file_path(str(target)) or \
+            is_secret_file_path(raw_path):
+        change["note"] = SECRET_PREVIEW_NOTE
+        return change
+    if target.is_dir():
+        change["note"] = "That path is a folder, not a file."
+        return change
+
+    def _read_before() -> str | None:
+        if not target.is_file():
+            return ""
+        if target.stat().st_size > MAX_PREVIEW_READ_BYTES:
+            return None
+        return target.read_text(encoding="utf-8")
+
+    try:
+        before = await asyncio.to_thread(_read_before)
+    except (OSError, UnicodeDecodeError):
+        before = None
+    if before is None:
+        change["note"] = (
+            "Sangam could not show a preview of this change "
+            "(the file is large or not plain text). If you are "
+            "not sure, tap Deny — nothing changes until you "
+            "allow it.")
+        change["truncated"] = True
+        return change
+    if tool == "write_file":
+        content = extract_tool_arg(args, "content")
+        after = content if isinstance(content, str) else ""
+    else:
+        old_text = extract_tool_arg(args, "old_text")
+        new_text = extract_tool_arg(args, "new_text")
+        old_text = old_text if isinstance(old_text, str) else ""
+        new_text = new_text if isinstance(new_text, str) else ""
+        if old_text and old_text in before:
+            after = before.replace(old_text, new_text, 1)
+        else:
+            # Honest snippet: show the text swap itself, labelled.
+            before, after = old_text, new_text
+            change["note"] = (
+                "Preview shows the exact text being replaced; "
+                "that text was not found in the file just now, "
+                "so the edit may fail.")
+    lines = _fast_unified_diff(
+        before.splitlines(keepends=True),
+        after.splitlines(keepends=True),
+        fromfile=f"before: {target.name}",
+        tofile=f"after: {target.name}", n=3)
+    diff = "".join(lines)
+    if len(diff) > MAX_PREVIEW_DIFF_CHARS:
+        diff = diff[:MAX_PREVIEW_DIFF_CHARS]
+        change["truncated"] = True
+    change["diff"] = diff
+    return change
+
+
 # -----------------------------------------------------------------------------
 # Web Search Tool
 # -----------------------------------------------------------------------------
@@ -253,11 +375,13 @@ read_file_tool = ToolDefinition(
 
 
 def _list_files_sync(target: Path, path: str = ".",
-                     pattern: str = "*") -> dict[str, Any]:
+                     pattern: str = "*",
+                     root: Path | None = None) -> dict[str, Any]:
     """List files in a directory (sync body; FIX11-PERF).
 
     ``target`` is already resolved and confined by
-    ``_resolve_tool_target`` (workspace or shared folder).
+    ``_resolve_tool_target`` (workspace or shared folder);
+    ``root`` is that confinement root (RZ-E judge A4).
     """
 
     if not target.exists():
@@ -270,6 +394,27 @@ def _list_files_sync(target: Path, path: str = ".",
     # relative_to raised uncaught; "**/*" enumerated unbounded.
     if os.path.isabs(pattern) or ".." in Path(pattern).parts:
         return {"error": "pattern must stay inside the directory"}
+    confine = (root or target).resolve()
+    # RZ-E (judge A4): a glob through a symlinked folder
+    # (``link/*``) listed the outside folder's names and sizes —
+    # the lexical relative_to check passed and only the link
+    # itself was special-cased. Refuse a pattern whose fixed
+    # prefix resolves outside the root before globbing at all
+    # (globbing would also walk the outside tree), and drop any
+    # entry that resolves outside the root.
+    static_parts = []
+    for part in Path(pattern).parts:
+        if any(ch in part for ch in "*?["):
+            break
+        static_parts.append(part)
+    if static_parts:
+        try:
+            (target.joinpath(*static_parts).resolve()
+             .relative_to(confine))
+        except (ValueError, OSError, RuntimeError):
+            return {"error": "That pattern points outside the "
+                             "folder Sangam may use, so nothing "
+                             "was listed."}
     files = []
     truncated = False
     for item in target.glob(pattern):
@@ -287,6 +432,10 @@ def _list_files_sync(target: Path, path: str = ".",
             files.append({"name": str(rel), "type": "file",
                           "size": None})
             continue
+        try:
+            item.resolve().relative_to(confine)
+        except (ValueError, OSError, RuntimeError):
+            continue  # inside a symlinked dir pointing out: drop
         files.append({
             "name": str(rel),
             "type": "directory" if item.is_dir() else "file",
@@ -307,7 +456,8 @@ async def list_files_handler(path: str = ".", pattern: str = "*") -> dict[str, A
     if error is not None:
         return error
     return await asyncio.to_thread(
-        _list_files_sync, resolved.target, path, pattern)
+        _list_files_sync, resolved.target, path, pattern,
+        resolved.root)
 
 
 list_files_tool = ToolDefinition(
@@ -657,6 +807,15 @@ async def write_file_handler(path: str, content: str) -> dict[str, Any]:
     # diffs as all additions) so the Code workspace can show the change.
     if target.is_dir():
         return {"error": f"That path is a directory: {path}"}
+    # RZ-E (judge A5): a secret-shaped target's previous content
+    # was read and diffed into the result — the old secret (and
+    # the new one) rode into the run log/model context, and no
+    # undo snapshot exists for it. Never read it for a diff;
+    # say plainly that undo is unavailable.
+    from backend.permission_policy import is_secret_file_path
+
+    secret_target = is_secret_file_path(str(target)) or \
+        is_secret_file_path(path)
     existed = target.is_file()
     previous_exact: str | None = None
     try:
@@ -665,7 +824,8 @@ async def write_file_handler(path: str, content: str) -> dict[str, Any]:
         # FIX10-PERF: the read (and the fsync'd write below) run
         # off the event loop — a tool call must not stall chat
         # streaming for every other tab.
-        if existed and target.stat().st_size <= 2 * 1024 * 1024:
+        if existed and not secret_target and \
+                target.stat().st_size <= 2 * 1024 * 1024:
             previous = await asyncio.to_thread(
                 target.read_text, encoding="utf-8")
             previous_exact = previous
@@ -688,7 +848,19 @@ async def write_file_handler(path: str, content: str) -> dict[str, Any]:
     except OSError as exc:
         return {"error": f"Write failed: {exc}"}
     result = {"ok": True, "path": str(target), "size": len(content),
-              "diff": _unified_diff(previous, content, path)}
+              "diff": "" if secret_target else
+              _unified_diff(previous, content, path)}
+    if secret_target:
+        result["undo_available"] = False
+        result["note"] = (
+            "That looks like a secret file, so Sangam does not "
+            "show its contents and undo is not available for "
+            "this write.")
+    elif existed and previous_exact is None:
+        result["undo_available"] = False
+        result["note"] = (
+            "Undo is not available for this write (the previous "
+            "file was large or not plain text).")
     # P48-UNDO file snapshot: pre-write text in the journal
     # (owner-scoped; secret-shaped files and oversize/binary
     # previous content are never snapshotted — undo honestly
@@ -791,9 +963,22 @@ async def edit_file_handler(path: str, old_text: str, new_text: str) -> dict[str
         return {"error": f"Write failed: {exc}"}
     # SG-0088 (D-WS2-3): the replaced hunk as a unified diff, so the
     # Code workspace can show what the edit changed.
+    # RZ-E (judge A5): never diff a secret-shaped file — the diff
+    # carried the old secret into the run log, with no undo.
+    from backend.permission_policy import is_secret_file_path
+
+    secret_target = is_secret_file_path(str(target)) or \
+        is_secret_file_path(path)
     result = {"ok": True, "path": str(target), "replacements": 1,
               "other_matches": count - 1,
-              "diff": _unified_diff(content, new_content, path)}
+              "diff": "" if secret_target else
+              _unified_diff(content, new_content, path)}
+    if secret_target:
+        result["undo_available"] = False
+        result["note"] = (
+            "That looks like a secret file, so Sangam does not "
+            "show its contents and undo is not available for "
+            "this edit.")
     # P48-UNDO file snapshot (see write_file).
     owner_id = tool_owner_id.get()
     if owner_id:

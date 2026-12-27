@@ -2262,6 +2262,36 @@ def _restore_file_sync(payload: dict[str, Any]) -> str:
 
 async def _restore_file(db: AsyncSession, user_id: str,
                         payload: dict[str, Any]) -> str:
+    # RZ-E (judge defer, fixed): undo must not write back into a
+    # shared folder the owner has since revoked (or made
+    # read-only) — removing a folder cuts access at once, undo
+    # included. Only a covering grant row triggers this; plain
+    # workspace/worktree writes have no grant row and proceed.
+    from .folder_grant_models import FolderGrant
+
+    target = Path(str(payload.get("path") or ""))
+    try:
+        resolved_target = target.resolve()
+    except (OSError, RuntimeError):
+        resolved_target = target
+    grants = (await db.execute(select(FolderGrant).where(
+        FolderGrant.user_id == user_id))).scalars().all()
+    covering = []
+    for grant in grants:
+        try:
+            resolved_target.relative_to(Path(grant.path).resolve())
+            covering.append(grant)
+        except (ValueError, OSError, RuntimeError):
+            continue
+    if covering and not any(
+            grant.revoked_at is None and grant.permission == "write"
+            for grant in covering):
+        name = covering[0].label or Path(covering[0].path).name
+        raise UndoError(
+            f"{name} is no longer shared with Sangam for writing, "
+            "so undo will not write there. Share it again as "
+            "read-and-write in Settings if you still want this "
+            "undone. Nothing was changed.")
     return await asyncio.to_thread(_restore_file_sync, payload)
 
 

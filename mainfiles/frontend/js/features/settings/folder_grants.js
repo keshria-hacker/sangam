@@ -7,21 +7,21 @@
  * server validation is the honest route), pick read-only or
  * read + write, see every grant, and remove a grant at any time.
  *
- * Assumed Lane A API (documented for the seam in
- * docs/planning/ROUNDZ_FOLDER_UI.md; read defensively so small
- * shape differences do not break the page):
+ * Real API (docs/planning/ROUNDZ_FOLDER_UI.md):
  *   GET    /folder-grants
- *          -> { grants: [{ id, path, mode, label?, exists?,
- *                          created_at? }] }   (array also accepted)
- *   POST   /folder-grants/validate { path, mode }
- *          -> { ok, path, exists, is_dir, writable, warnings?,
- *               message? }
- *   POST   /folder-grants { path, mode }
- *          permission: "read" | "write"  -> the created grant
- *   DELETE /folder-grants/{id}
- * Fallback bases /agent/folder-grants and /user/folder-grants are
- * tried only when the first base answers 404 (nothing was changed
- * by a 404, so trying the next base is safe).
+ *          -> { grants: [{ id, path, label,
+ *                          permission: "read" | "write", exists,
+ *                          revoked, created_at, updated_at }],
+ *               workspace_root }
+ *   POST   /folder-grants/validate { path, permission }
+ *          -> { ok, path, exists, is_dir, writable, warnings }
+ *   POST   /folder-grants { path, permission, label? }
+ *          -> 201 { grant, undo_journal_id, message };
+ *             200 with the same shape when the folder was
+ *             already shared (adding it again updates it,
+ *             never a duplicate)
+ *   PATCH  /folder-grants/{id} { permission?, label? }
+ *   DELETE /folder-grants/{id}  (revoke; idempotent)
  *
  * Safety words shown in the UI, and enforced by Lane A: writing
  * and deleting always ask first, there is never an "Always" for
@@ -102,7 +102,9 @@ export function plainFolderError(error) {
     return 'Folder access is not available in this copy of Sangam yet. Nothing was changed.';
   }
   if (status === 409) {
-    return 'That folder is already added. Remove it first if you want to change read-only / read + write.';
+    // Adding an already-shared folder updates it (the server
+    // answers 200); a 409 is some other conflict.
+    return 'That folder is already added — adding it again updates read-only / read + write. Nothing was changed just now; try again.';
   }
   if (status === 422 || status === 400) {
     // Authored server sentences are the fix the person needs.
@@ -174,16 +176,9 @@ export async function addFolderGrant(path, mode) {
 }
 
 export async function revokeFolderGrant(id) {
-  try {
-    await callApi(`/${encodeURIComponent(id)}`, { method: 'DELETE' });
-  } catch (error) {
-    if (error?.status !== 404 && error?.status !== 405) throw error;
-    await callApi(`/${encodeURIComponent(id)}/revoke`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: '{}',
-    });
-  }
+  // DELETE is the real revoke route (idempotent). There is no
+  // fallback route; a 404 means the grant is not there.
+  await callApi(`/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 function grantRowHtml(grant) {

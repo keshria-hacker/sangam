@@ -92,13 +92,21 @@ def _plain_permission(mode: str) -> str:
             "no asking": "bypass"}.get(mode, mode)
 
 
-def classify_approval(mode: str, tool: str, args: dict | None) -> dict:
+def classify_approval(mode: str, tool: str, args: dict | None,
+                      workspace_root=None) -> dict:
     """Conservative auto-approval classifier. Returns allow|ask + reason.
 
     Never returns deny (policy/blacklist owns denial) and never allows
     shell metacharacters, network/install/delete commands, protected
     paths, paths escaping the workspace (``..``/absolute), commits, or
     arbitrary code execution.
+
+    RZ-E (judge A2): accept-edits/auto must never downgrade a
+    never-Always floor ask. A Windows-drive/UNC/backslash-absolute
+    grant write, a spelling/wrapper variant, a relative path
+    escaping through a symlinked folder, and a shell delete
+    (``find . -delete`` matched the safe list) all ask — judged
+    by the effect kernel, the same judgement the policy gate uses.
     """
     if args is None:
         args = {}
@@ -118,16 +126,29 @@ def classify_approval(mode: str, tool: str, args: dict | None) -> dict:
     if tool in _READ_ONLY:
         return {"decision": "allow", "reason": "read-only tool"}
     if mode in ("accept-edits", "auto") and tool in _EDIT_TOOLS:
-        path = args.get("path") if isinstance(args.get("path"), str) else ""
-        if not path or path.startswith(("/", "~")) or ".." in Path(path).parts:
+        from .effect_kernel import classify_tool_effect, extract_tool_arg
+
+        if classify_tool_effect(tool, args, workspace_root) is not None:
+            return {"decision": "ask",
+                    "reason": "shared-folder write always asks"}
+        path = extract_tool_arg(args, "path")
+        path = path if isinstance(path, str) else ""
+        if not path or path.startswith(("/", "~", "\\")) \
+                or re.match(r"^[A-Za-z]:", path) \
+                or ".." in Path(path.replace("\\", "/")).parts:
             return {"decision": "ask", "reason": "edit path outside workspace shape"}
-        if _PROTECTED.search(path):
+        if _PROTECTED.search(path.replace("\\", "/")):
             return {"decision": "ask", "reason": "protected path always asks"}
         return {"decision": "allow",
                 "reason": f"{mode}: workspace edit auto-approved"}
     if mode == "auto" and tool == "run_bash":
-        cmd = (args.get("command")
-               if isinstance(args.get("command"), str) else "").strip()
+        from .effect_kernel import classify_tool_effect, extract_tool_arg
+
+        if classify_tool_effect(tool, args, workspace_root) is not None:
+            return {"decision": "ask",
+                    "reason": "auto: delete/publish/send always asks"}
+        cmd_value = extract_tool_arg(args, "command")
+        cmd = (cmd_value if isinstance(cmd_value, str) else "").strip()
         if _SAFE_BASH.match(cmd):
             return {"decision": "allow", "reason": "auto: read-only command"}
         if _TEST_BASH.match(cmd):

@@ -19,7 +19,8 @@ API shape the Settings UI (Lane B) builds on:
              "undo_journal_id": str|null}
 
   grant = {"id", "path", "label", "permission": "read"|"write",
-           "revoked": bool, "created_at", "updated_at"}
+           "exists": bool, "revoked": bool,
+           "created_at", "updated_at"}
 
 Errors are plain words: 422 for a path/permission Sangam cannot
 accept, 404 for another account's grant, 403 when the caller is

@@ -33,7 +33,15 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 
 def _api_client(tmp_path, monkeypatch):
+    from backend import config
     from backend.config import settings
+
+    # RZ-E: folders inside the install cannot be granted, and
+    # the isolated runner's fixture temp lives inside its copy
+    # of the tree — pin the install folder to a fixture path so
+    # the shared folders below are outside it, as on a real PC.
+    monkeypatch.setattr(config, "PROJECT_ROOT",
+                        tmp_path / "SangamInstall")
     from backend.database import (
         Base,
         _register_models,
@@ -110,6 +118,8 @@ def test_validate_grant_path_refusals(tmp_path, monkeypatch):
     from backend import config
     from backend.folder_grants import FolderGrantError, validate_grant_path
 
+    monkeypatch.setattr(config, "PROJECT_ROOT",
+                        tmp_path / "SangamInstall")
     shared = tmp_path / "shared"
     shared.mkdir()
     assert validate_grant_path(str(shared)) == shared.resolve()
@@ -158,9 +168,12 @@ def test_validate_grant_path_refusals(tmp_path, monkeypatch):
 
 
 def test_validate_grant_path_workspace_redundant(tmp_path, monkeypatch):
+    from backend import config
     from backend.config import settings
     from backend.folder_grants import FolderGrantError, validate_grant_path
 
+    monkeypatch.setattr(config, "PROJECT_ROOT",
+                        tmp_path / "SangamInstall")
     workspace = tmp_path / "workspace"
     (workspace / "sub").mkdir(parents=True)
     monkeypatch.setattr(settings, "WORKSPACE_ROOT", workspace)
@@ -189,6 +202,7 @@ def test_folder_grant_crud_and_owner_scope(tmp_path, monkeypatch):
     grant = resp.json()["grant"]
     assert grant["path"] == str(shared.resolve())
     assert grant["permission"] == "read"
+    assert grant["exists"] is True
     assert grant["revoked"] is False
     assert grant["label"] == "shared"
     assert resp.json()["undo_journal_id"]
