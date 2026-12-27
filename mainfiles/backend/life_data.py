@@ -62,14 +62,31 @@ def entry_out(entry: LifeEntry, now: datetime | None = None) -> dict:
 def validate_entry(kind: object, title: object, amount: object,
                    currency: object) -> tuple[str, str, float | None, str]:
     """Normalise or raise ValueError with a plain message."""
-    kind_s = str(kind or "").strip().lower()
+    # RAC-E: wrong shapes were stringified ("['Call bank']" became
+    # the title) and long titles/currencies silently cut. Refuse
+    # plainly; the import counts the row unreadable instead.
+    if kind is not None and not isinstance(kind, str):
+        raise ValueError(KIND_PLAIN_ERROR)
+    kind_s = (kind or "").strip().lower()
     if kind_s not in KINDS:
         raise ValueError(KIND_PLAIN_ERROR)
-    title_s = " ".join(str(title or "").split())[:MAX_TITLE]
+    if title is not None and not isinstance(title, str):
+        raise ValueError("Write the title as plain text first.")
+    title_s = " ".join((title or "").split())
     if not title_s:
         raise ValueError("Write a title first.")
+    if len(title_s) > MAX_TITLE:
+        raise ValueError(
+            "That title is too long — keep it to 200 characters "
+            "or fewer, so nothing was saved.")
     amount_f: float | None = None
-    currency_s = str(currency or "").strip().upper()[:8]
+    if currency is not None and not isinstance(currency, str):
+        raise ValueError("Write the currency as plain text, like INR.")
+    currency_s = (currency or "").strip().upper()
+    if len(currency_s) > 8:
+        raise ValueError(
+            "That currency name is too long — use a short code "
+            "like INR, so nothing was saved.")
     if kind_s in MONEY_KINDS:
         if isinstance(amount, bool):
             raise ValueError("Add an amount for this money entry.")

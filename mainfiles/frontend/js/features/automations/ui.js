@@ -184,6 +184,19 @@ function zoneLabel(timezone) {
     : timezone ? `${timezone} time` : 'world time (UTC)';
 }
 
+function endDateValue(expiresAt, timezone) {
+  // RAC-E: the end date is end-of-day in the automation's own
+  // timezone; slicing the UTC text showed the next day for
+  // timezones behind UTC and re-saving extended it a day.
+  if (!expiresAt) return '';
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: timezone || 'UTC', year: 'numeric',
+      month: '2-digit', day: '2-digit',
+    }).format(new Date(expiresAt));
+  } catch { return String(expiresAt).slice(0, 10); }
+}
+
 function localTimezone() {
   // Round R-C: a new schedule starts in the person's own timezone
   // (India time for the owner), not silently in world time (UTC).
@@ -756,7 +769,7 @@ async function loadAutomations(bodyEl) {
           <span class="auto-badge" title="${escapeHtml(scheduleLabel(a.trigger, a.config?.timezone))}"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(scheduleLabel(a.trigger, a.config?.timezone))}</span>
           <span class="auto-badge"><i class="fa-solid ${icon}" aria-hidden="true"></i> ${escapeHtml(actionLabel(a.action))}</span>
           ${a.config?.check ? `<span class="auto-badge" title="Cheap check first — the action runs only on change"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> check first: ${escapeHtml({url:'web page',file:'file',internal:'Sangam counts'}[a.config.check.kind] || 'on change')}</span>` : ''}
-          ${a.expires_at ? `<span class="auto-badge" title="End date"><i class="fa-solid fa-flag-checkered" aria-hidden="true"></i> ${a.expired ? 'expired' : 'ends'} ${escapeHtml(String(a.expires_at).slice(0, 10))}</span>` : ''}
+          ${a.expires_at ? `<span class="auto-badge" title="End date"><i class="fa-solid fa-flag-checkered" aria-hidden="true"></i> ${a.expired ? 'expired' : 'ends'} ${escapeHtml(endDateValue(a.expires_at, a.config?.timezone))}</span>` : ''}
           <span class="auto-badge" title="Times it ran, and how many used a model">${plural(a.total_runs || 0, 'run')} · ${plural(a.model_runs || 0, 'model run')}</span>
         </div>
         ${a.check_state?.excerpt ? `<div class="auto-runs"><span title="Last checked value">Last check: ${escapeHtml(String(a.check_state.excerpt).slice(0, 80))}</span></div>` : ''}
@@ -1126,7 +1139,7 @@ async function openForm(bodyEl, auto) {
           <label class="popover-check"><input type="checkbox" name="check_notify"${check.notify_on_change !== false ? ' checked' : ''}> <span><strong>Notify on change</strong><small>Unchanged checks never notify</small></span></label>
         </div>
       </fieldset>
-      <label>End date (optional)<input type="date" name="expires_at" value="${escapeHtml(String(auto?.expires_at || '').slice(0, 10))}" class="provider-key-input">
+      <label>End date (optional)<input type="date" name="expires_at" value="${escapeHtml(endDateValue(auto?.expires_at, cfg.timezone))}" class="provider-key-input">
         <small class="settings-hint">After this date the automation disables itself instead of running.</small></label>
       <label>Max runs (optional)<input type="number" name="max_runs" min="1" max="10000" value="${escapeHtml(String(cfg.max_runs || ''))}" class="provider-key-input" placeholder="No cap"></label>
       <label>Budget per run, USD (optional)<input type="number" name="budget_usd_per_run" min="0" step="0.01" value="${escapeHtml(String(cfg.budget_usd_per_run || ''))}" class="provider-key-input" placeholder="No cap">

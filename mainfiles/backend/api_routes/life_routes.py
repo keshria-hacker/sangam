@@ -56,9 +56,16 @@ class LifePatchIn(BaseModel):
     done: StrictBool | None = None
 
 
-def _parse_due(raw: str | None) -> datetime | None:
-    if not raw:
+def _parse_due(raw: object) -> datetime | None:
+    if raw is None or raw == "":
         return None
+    if not isinstance(raw, str):
+        # RAC-E: a list/dict due date 500'd the whole import.
+        raise HTTPException(
+            status_code=422,
+            detail="That due date/time was not understood — "
+                   "try 21 Dec 2026 9:00 am or "
+                   "2026-12-21 09:00.")
     try:
         parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     except ValueError:
@@ -72,9 +79,10 @@ def _parse_due(raw: str | None) -> datetime | None:
                 detail="That due date/time was not understood — "
                        "try 21 Dec 2026 9:00 am or "
                        "2026-12-21 09:00.") from None
-    if parsed.tzinfo is not None:
-        parsed = parsed.astimezone(UTC).replace(tzinfo=None)
-    return parsed
+    # RAC-E: no offset means wall time where Sangam runs (the
+    # person's own computer, like instant commands) — storing
+    # "9:00 am" as 9am UTC showed/fired it at 2:30pm in India.
+    return parsed.astimezone(UTC).replace(tzinfo=None)
 
 
 async def _owned(db: AsyncSession, entry_id: str, user_id: str) -> LifeEntry:
@@ -364,8 +372,18 @@ async def life_import(request: Request, db: AsyncSession = Depends(get_db),
             kind, title, amount, currency = validate_entry(
                 raw.get("kind"), raw.get("title"), raw.get("amount"),
                 raw.get("currency"))
-            note = str(raw.get("note") or "").strip()[:2000]
-            category = str(raw.get("category") or "").strip()[:60]
+            # RAC-E: notes/categories were silently cut and
+            # wrong shapes stringified on import; an unreadable
+            # row is counted, never quietly changed.
+            note_raw, category_raw = raw.get("note"), raw.get("category")
+            if (note_raw is not None and not isinstance(note_raw, str)) \
+                    or (category_raw is not None
+                        and not isinstance(category_raw, str)):
+                raise ValueError("note/category must be text")
+            note = (note_raw or "").strip()
+            category = (category_raw or "").strip()
+            if len(note) > 2000 or len(category) > 60:
+                raise ValueError("note/category too long")
             due_at = _parse_due(raw.get("due_at")) if raw.get("due_at") else None
             created_at = _parse_due(raw.get("created_at")) \
                 if raw.get("created_at") else None

@@ -493,12 +493,15 @@ def validate_check_config(config: Any) -> str | None:
     return None
 
 
-def parse_expires_at(raw: Any) -> datetime | None:
+def parse_expires_at(raw: Any, tz_name: str | None = None) -> datetime | None:
     """Parse an expiry/end date: ISO datetime or plain YYYY-MM-DD.
 
-    A plain date means the end of that day (UTC) — "until Friday"
-    includes Friday. Raises ValueError on anything unparseable;
-    None/empty means no expiry.
+    A plain date means the end of that day in the automation's
+    timezone (UTC when none) — "until Friday" includes Friday
+    where the person lives. RAC-E: end-of-day UTC let an
+    Asia/Kolkata automation run until 5:29am IST on Saturday.
+    Raises ValueError on anything unparseable; None/empty means
+    no expiry.
     """
     if raw is None or (isinstance(raw, str) and not raw.strip()):
         return None
@@ -506,8 +509,10 @@ def parse_expires_at(raw: Any) -> datetime | None:
         return raw if raw.tzinfo else raw.replace(tzinfo=UTC)
     text = str(raw).strip()
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
-        day = datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=UTC)
-        return day + timedelta(days=1) - timedelta(seconds=1)
+        zone = automation_zone(tz_name) or UTC
+        day = datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=zone)
+        return (day + timedelta(days=1)
+                - timedelta(seconds=1)).astimezone(UTC)
     parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 

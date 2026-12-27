@@ -51,6 +51,17 @@ media kind/model picks, one kept poster slot; live
 provider/media/mic, Windows/owner retest owed; gate not
 passed, not perfect. Previously Round AB seam complete,
 local only, no
+Updated 2026-12-27 (Round AC lane E on `rac/e`, unmerged,
+local only, no file/push/merge: life import never
+cuts/stringifies/500s, naive life due time is local wall
+time (9am IST = 03:30 UTC), automation end date ends in its
+own timezone with UI date in that zone, watched-folder/
+calendar-link/email-account names, tokens and passwords
+refuse wrong shapes plainly, email search/limit never
+silently changed; 6 new tests passed isolated, neighbours
+43 + 37 passed. Live mailbox/provider, Windows, owner
+retest owed; gate not passed, not perfect. Previously
+Round AB seam complete, local only, no
 file/push/merge: lanes A-F merged serially -- A controller/
 agent/MCP/model/file floors, B beginner folder UX, C
 defensive self-test owner-session floors, D create drafts +
