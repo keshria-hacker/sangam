@@ -1,5 +1,14 @@
 # Sangam changelog
 
+- Round AF lane F (2026-12-28, local `raf/f` only; no
+  file/push/merge): stale pins honest (tools 105, tables
+  192, audit 105/102; computer_screen undo spec removed),
+  design-token literals fixed, tablet coarse 44px floors
+  restored (token/textarea/filter/composer-more), badge
+  contrast >=4.5:1 pinned, workflow palette CSS deferred;
+  first-load 428,387/455,000 B gz. Lane+neighbours 40 +
+  registration/computer 18 passed isolated; Chromium
+  coarse/fine re-measured. Gate not passed.
 - Round AE seam (2026-12-28, local only; no file/push/merge):
   lanes A-I + judge + browserfix merged serially; owner
   approved formerly blocked sangam-raa-c/rad-a/rad-d and

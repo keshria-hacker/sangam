@@ -1,6 +1,28 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-28 (Round AE seam complete, local only, no
+Updated 2026-12-28 (Round AF lane F on `raf/f`, unmerged,
+local only, no file/push/merge): stale pins made honest --
+tool count really 105 (94 + RAA-F computer x11, all surfaces
+agree; 7 pins + 2 audit counts 94/91 -> 105/102), tables
+really 192 (188 + computer x3 + folder_grants; cold-start
+pin re-set), computer_screen read-only undo spec removed
+(mutating == UNDO_SPECS holds again), design-token literals
+fixed in code (auth padding, computer-control Stop row).
+Tablet coarse pointers (>=641px) had lost 44px floors to
+later desktop rules (Chromium 768px: token 28, textarea 36,
+filter 32 wide, composer-more pills 38) -- re-floored last,
+coarse only; phone/fine unchanged. Contrast measured:
+semantic badge text on soft tints >=4.5:1 both themes,
+pinned. Workflow step-palette CSS deferred style.css ->
+surfaces.css; first-load 428,701 -> 428,387/455,000 B gz
+(26,613 headroom, budget unchanged). Evidence: lane tests
+5 failing-first (contrast passed) then lane+neighbours 40
+passed isolated, registration+computer-control 18 passed;
+Chromium coarse 390/700/768/1024 + fine 1280 re-measured,
+no overflow/errors. Residuals: Windows/live provider/
+mailbox/media/mic, real phone/tablet/screen-reader, owner
+laptop, CI green post-push; gate not passed, not perfect.
+Previously Updated 2026-12-28 (Round AE seam complete, local only, no
 file/push/merge: lanes A-I + independent judge + browserfix
 merged serially; owner approved formerly blocked
 sangam-raa-c/rad-a/rad-d 2026-12-27 23:46 IST and their work

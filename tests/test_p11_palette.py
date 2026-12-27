@@ -18,6 +18,8 @@ from mainfiles.backend.graph_canvas import NODE_KEYWORDS, node_catalog
 ROOT = Path(__file__).resolve().parents[1]
 JS = (ROOT / "mainfiles/frontend/js/features/workflows/workflows.js").read_text(encoding="utf-8")
 CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+# RAF-F: palette CSS deferred to surfaces.css (workflows surface only).
+SURFACES = (ROOT / "mainfiles/frontend/css/surfaces.css").read_text(encoding="utf-8")
 
 GROUPS = ["Start", "Do", "Think (AI)", "Decide", "Data", "Send"]
 
@@ -106,11 +108,11 @@ def test_frontend_palette_behaviour_pins():
 
 
 def test_palette_css_calm_and_comfortable():
-    start = CSS.index("P11-PALETTE")
-    block = CSS[start:CSS.index(".wf-node-failed_continued", start)]
+    start = SURFACES.index("P11-PALETTE")
+    block = SURFACES[start:]
     assert "min-height: 44px" in block          # comfortable hit areas
     assert "linear-gradient" not in block       # no gradients/glass
     assert "backdrop-filter" not in block
     assert "var(--bg-secondary)" in block       # paper theme tokens
     assert "@media (max-width: 640px)" in block  # mobile layout
-    assert ".wf-palette-btn" not in CSS         # old pill wall is gone
+    assert ".wf-palette-btn" not in CSS + SURFACES         # old pill wall is gone
