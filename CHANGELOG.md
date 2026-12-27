@@ -1,5 +1,17 @@
 # Sangam changelog
 
+- Round AI seam (2026-12-28, local `rai/seam` only; no
+  file/push/merge): lanes A/B/C/E/F + independent judge
+  merged serially (lane D create journeys blocked by system
+  folder notice, owner yes owed) — consequential floors,
+  paste traps, approval destinations, off-means-off,
+  misspelt-key refusals, coarse 44px, settings search,
+  timezone spellings, CSS deferral; judge breaks fixed
+  failing-first. Evidence: RAI lanes+judge+docs-drift 59
+  passed isolated, browser release EXIT 0 562 PASS (rerun
+  after analytics timeout flake), PoC PASS no new HIGH,
+  secret grep 0, first-load 426,082/455,000 B gz. Gate not
+  passed, not perfect.
 - Round AH independent judge (2026-12-28, local `rah/judge`
   only; no file/push/merge): stranger spellings of the merged
   seam — dynamic/browser/computer consequential floors aligned
