@@ -139,3 +139,14 @@ def test_damaged_chart_refused_plainly():
     assert "not json" not in str(exc.value)
 
 
+
+def test_media_local_edit_numbers_survive_reload():
+    src = (FE / "js/features/media/media.js").read_text(
+        encoding="utf-8")
+    panel = src.split("const fieldsBox", 1)[1].split(
+        "data-r2-url")[0]
+    assert "media-local-edit-fields" in panel
+    assert "saveExtraDraft" in panel
+    assert "wireExtraDraft" in panel
+    # Kept numbers render back into the fields, not just storage.
+    assert "fieldValues[op][key] = value" in panel
