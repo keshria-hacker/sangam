@@ -17,7 +17,7 @@
  */
 import { apiFetch, apiPost, getApiBaseUrl } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, plural } from '../../shared/utils.js';
 import { renderDataChart } from '../chat/data_chart.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
@@ -523,8 +523,8 @@ export async function renderDataSection(container) {
       resultsShown = false;
       const columns = normalizeColumns(preview.columns);
       previewEl.innerHTML = `<h3>Preview — ${escapeHtml(dataset.name || name)}</h3>`
-        + `<p class="settings-hint">${Number(preview.row_count) || 0} rows · `
-        + `${Number(preview.estimated_cells) || 0} estimated cells · first ${Math.min(PREVIEW_ROWS, Number(preview.row_count) || PREVIEW_ROWS)} rows shown.</p>`
+        + `<p class="settings-hint">${plural(Number(preview.row_count) || 0, 'row')} · `
+        + `${Number(preview.estimated_cells) || 0} estimated cells · first ${plural(Math.min(PREVIEW_ROWS, Number(preview.row_count) || PREVIEW_ROWS), 'row')} shown.</p>`
         + (Array.isArray(preview.warnings) ? preview.warnings : [])
           .map((w) => `<p class="team-error">${escapeHtml(w)}</p>`).join('')
         + sampleTable(columns, preview.sample_rows || []);

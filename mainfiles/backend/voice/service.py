@@ -206,12 +206,12 @@ def _no_tts_message() -> str:
     local_base = configured_base_url()
     if local_base:
         return (
-            f"Local speech engine at {local_base} is unreachable. "
+            "Your local speech engine is not reachable. "
             "Check the engine is running, then Test connection "
             "in Voice settings.")
     return (
-        "No TTS engine available — spoken replies are not set "
-        "up on this Sangam yet, so nothing was spoken. Set up "
+        "Speaking is not set up on this Sangam yet, so nothing "
+        "was spoken. Set up "
         "a local speech engine in Settings, then try again.")
 
 
@@ -273,12 +273,12 @@ def transcribe(audio: bytes, filename: str = "audio.webm",
         local_base = configured_base_url()
         if local_base:
             raise VoiceError(
-                f"Local speech engine at {local_base} is unreachable. "
+                "Your local speech engine is not reachable. "
                 "Check the engine is running, then Test connection in Voice settings."
             )
         raise VoiceError(
-            "No STT engine available — voice typing is not set up on "
-            "this Sangam yet, so nothing was transcribed and your "
+            "Listening is not set up on this Sangam yet, so nothing "
+            "was transcribed and your "
             "recording was not sent anywhere. Set up a local speech "
             "engine in Settings, then try again."
         )
@@ -321,12 +321,12 @@ def transcribe_with_language(
         local_base = configured_base_url()
         if local_base:
             raise VoiceError(
-                f"Local speech engine at {local_base} is unreachable. "
+                "Your local speech engine is not reachable. "
                 "Check the engine is running, then Test connection in Voice settings."
             )
         raise VoiceError(
-            "No STT engine available — voice typing is not set up on "
-            "this Sangam yet, so nothing was transcribed and your "
+            "Listening is not set up on this Sangam yet, so nothing "
+            "was transcribed and your "
             "recording was not sent anywhere. Set up a local speech "
             "engine in Settings, then try again."
         )
@@ -575,7 +575,7 @@ def transcribe_segments(audio: bytes, filename: str = "audio.webm") -> list[dict
     """
     engine = _stt()
     if engine is None:
-        raise VoiceError("No STT engine available.")
+        raise VoiceError("Listening is not set up on this Sangam yet.")
     fn = getattr(engine, "transcribe_segments", None)
     if fn is None:
         raise VoiceError(

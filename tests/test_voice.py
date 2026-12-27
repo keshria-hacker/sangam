@@ -61,9 +61,9 @@ def test_resolve_returns_none_without_engines():
 
 
 def test_voice_error_when_no_engine():
-    with pytest.raises(VoiceError, match="No TTS engine"):
+    with pytest.raises(VoiceError, match="Speaking is not set up"):
         svc.synthesize("hello")
-    with pytest.raises(VoiceError, match="No STT engine"):
+    with pytest.raises(VoiceError, match="Listening is not set up"):
         svc.transcribe(b"fake-audio")
 
 

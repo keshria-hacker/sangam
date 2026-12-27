@@ -441,21 +441,21 @@ export function renderModelFitSection(container) {
     }
   }
 
-  async function cookbookServeEngine(row, engine) {
+  async function cookbookServeEngine(row, engine, label) {
     const status = row.querySelector('[data-cookbook-status]');
-    status.textContent = `Testing ${engine}…`;
+    status.textContent = `Testing ${label}…`;
     try {
       const data = await (await apiPost(`/models/${engine}/serve`, {})).json();
       status.textContent = `${data.label} is serving ${data.model}: ${data.reply}`;
     } catch (error) {
-      status.textContent = `Could not serve via ${engine}. ${error.message}`;
+      status.textContent = `Could not serve with ${label}. ${error.message}`;
     }
   }
 
   cookbookOut.addEventListener('click', (event) => {
     const engineBtn = event.target.closest('[data-cookbook-serve-engine]');
     if (engineBtn) {
-      cookbookServeEngine(engineBtn.closest('[data-cookbook-row]'), engineBtn.dataset.cookbookServeEngine);
+      cookbookServeEngine(engineBtn.closest('[data-cookbook-row]'), engineBtn.dataset.cookbookServeEngine, engineBtn.textContent.trim());
       return;
     }
     const dl = event.target.closest('[data-cookbook-download]');
