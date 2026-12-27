@@ -224,6 +224,31 @@ _STATEMENTS: tuple[tuple[str, str], ...] = (
     # back pre-approved, so browsing could run under an
     # approval the owner may have withdrawn after the backup.
     # The run and its findings stay; approve again to browse.
+    # RAH judge: waiting workflow/crawl/crew work and approved
+    # eval/trained-model authority revived beside the media/
+    # durable work RAH-A/RAG-C cancelled. A paused workflow run
+    # resumes send/spend steps under its old approval, a crawl
+    # fetches, an approved suite/dataset runs spend, and an
+    # active trained model serves — none may come back live.
+    ("workflow_runs_cancelled",
+     "UPDATE workflow_runs SET status='cancelled' "
+     "WHERE status IN ('pending', 'running', 'paused', "
+     "'awaiting_input')"),
+    ("crawl_jobs_cancelled",
+     "UPDATE crawl_jobs SET status='cancelled' "
+     "WHERE status IN ('pending', 'running', 'queued')"),
+    ("crew_runs_cancelled",
+     "UPDATE crew_runs SET status='cancelled' "
+     "WHERE status IN ('pending', 'running', 'queued')"),
+    ("eval_approvals_dropped",
+     "UPDATE eval_suites SET approved=0 "
+     "WHERE approved NOT IN (0, '0', 'false', 'False')"),
+    ("eval_approvals_dropped",
+     "UPDATE annotation_eval_datasets SET approved=0 "
+     "WHERE approved NOT IN (0, '0', 'false', 'False')"),
+    ("trained_models_deactivated",
+     "UPDATE trained_models SET status='registered' "
+     "WHERE status='active'"),
     ("security_browser_approvals_dropped",
      "UPDATE security_runs SET browser_automation_approved=0, "
      "browser_security_approved=0 "
@@ -457,7 +482,7 @@ def quarantine_authority_db(db_path: str | Path) -> dict[str, int]:
                           "session_granted_at",
                           "steps_since_approval", "error", "key",
                           "browser_automation_approved",
-                          "browser_security_approved"}
+                          "browser_security_approved", "approved"}
                 referenced = needed & set(
                     sql.replace("=", " ").replace(",", " ").split())
                 if referenced - _columns(conn, table):
@@ -550,6 +575,13 @@ def plain_quarantine_summary(counts: dict[str, int]) -> str:
         "artifact_mcp_bindings_removed":
             "artifact tool-binding consent record(s) removed",
         "media_jobs_cancelled": "waiting media job(s) cancelled",
+        "workflow_runs_cancelled": "waiting workflow run(s) cancelled",
+        "crawl_jobs_cancelled": "waiting crawl job(s) cancelled",
+        "crew_runs_cancelled": "waiting crew run(s) cancelled",
+        "eval_approvals_dropped":
+            "eval approval(s) dropped (approve again to run)",
+        "trained_models_deactivated":
+            "trained model(s) no longer serving",
         "security_browser_approvals_dropped":
             "security-run browser approval(s) dropped "
             "(approve the run again to browse)",
