@@ -1628,7 +1628,10 @@ export async function renderBackupsSection(container, keep = {}) {
   const status = wrap.querySelector('[data-backups-status]');
   let data = null;
   let loadError = '';
-  try { data = await (await apiFetch('/backups?limit=10')).json(); }
+  // RU-D: the list used to fetch 10 and say nothing about the
+  // rest — older copies simply looked gone. Page honestly.
+  const shown = Math.min(100, Math.max(10, Number(keep.shown) || 10));
+  try { data = await (await apiFetch(`/backups?limit=${shown}`)).json(); }
   catch (error) { loadError = error.message || ''; }
   if (!wrap.isConnected) return;
   if (!data || !Array.isArray(data.backups)) {
@@ -1670,13 +1673,31 @@ export async function renderBackupsSection(container, keep = {}) {
     <div class="qp-actions"><button class="btn-primary btn-sm" type="button" data-backup-run>Back up now</button></div>
     <p class="settings-hint">Leave Destination folder blank to use Sangam's own backup folder, or type the full path of a folder. “Keep newest” is how many backup copies to keep.</p>
     <h4>Recent backups</h4>
-    ${data.backups.length ? `<ul>${data.backups.map((b) => `<li>
+    ${data.backups.length ? `<p class="settings-hint">Showing ${data.backups.length} of ${Number(data.total) || data.backups.length} backups, newest first.</p>
+    <ul>${data.backups.map((b) => `<li>
       <strong>${escapeHtml(statusLabel(b))}</strong>${b.status === 'succeeded' ? verifyLabel(b) : ''}
       ${b.size_bytes ? `· ${escapeHtml(fmtSize(b.size_bytes))}` : ''} · <span class="settings-hint">${escapeHtml(fmtWhen(b.created_at))}</span>
-      ${b.path ? `<br><span style="font-family:var(--font-mono);">${escapeHtml(b.path)}</span>` : ''}
+      ${b.path ? `<br><span style="font-family:var(--font-mono);overflow-wrap:anywhere;">${escapeHtml(b.path)}</span>` : ''}
       ${b.error ? `<br>${escapeHtml(b.error)}` : ''}
       ${b.path ? ` <button class="btn-secondary btn-sm" type="button" data-backup-verify="${escapeHtml(b.id)}">Verify restore</button>` : ''}
-    </li>`).join('')}</ul>` : '<p class="settings-hint">No backups yet. Use “Back up now” above to save your first copy.</p>'}`;
+    </li>`).join('')}</ul>
+    ${data.backups.length < (Number(data.total) || 0) && shown < 100
+      ? '<div class="qp-actions"><button class="btn-secondary btn-sm" type="button" data-backups-more>Show older backups</button></div>'
+      : (Number(data.total) || 0) > 100
+        ? '<p class="settings-hint">Only the newest 100 backups are listed here; older copies stay in the destination folder.</p>' : ''}`
+    : '<p class="settings-hint">No backups yet. Use “Back up now” above to save your first copy.</p>'}`;
+  body.querySelector('[data-backups-more]')?.addEventListener('click', async () => {
+    const keep = {
+      destination: body.querySelector('[data-backup-destination]')?.value || '',
+      retention: body.querySelector('[data-backup-retention]')?.value || '7',
+      shown: shown + 10,
+    };
+    wrap.remove();
+    await renderBackupsSection(container, keep);
+    // Focus stays with the list controls, never the page body.
+    (container.querySelector('[data-backups-more]')
+      || container.querySelector('[data-backup-run]'))?.focus();
+  });
   body.querySelector('[data-backup-run]')?.addEventListener('click', async (event) => {
     const runButton = event.currentTarget;
     const retentionInput = body.querySelector('[data-backup-retention]');
@@ -1706,11 +1727,14 @@ export async function renderBackupsSection(container, keep = {}) {
       const keep = {
         destination: body.querySelector('[data-backup-destination]').value,
         retention: retentionInput.value,
+        shown,
       };
       wrap.remove();
       await renderBackupsSection(container, keep);
       const freshStatus = container.querySelector('[data-backups-status]');
       if (freshStatus) freshStatus.textContent = message;
+      // RU-D: focus used to fall to the page body on re-render.
+      container.querySelector('[data-backup-run]')?.focus();
     } catch (error) {
       // P51B105-D: a failed run used to leave “Back up now”
       // disabled forever — no retry without leaving Settings.
@@ -1740,11 +1764,15 @@ export async function renderBackupsSection(container, keep = {}) {
         const keep = {
           destination: body.querySelector('[data-backup-destination]')?.value || '',
           retention: body.querySelector('[data-backup-retention]')?.value || '7',
+          shown,
         };
+        const verifyId = button.dataset.backupVerify;
         wrap.remove();
         await renderBackupsSection(container, keep);
         const freshStatus = container.querySelector('[data-backups-status]');
         if (freshStatus) freshStatus.textContent = message;
+        (container.querySelector(`[data-backup-verify="${verifyId}"]`)
+          || container.querySelector('[data-backup-run]'))?.focus();
       } catch (error) {
         if (wrap.isConnected) {
           status.textContent = `Restore check failed: ${error.message}`;
