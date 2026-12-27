@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from fastapi import Depends, HTTPException, Request
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import asc, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,6 +32,10 @@ from .common import router
 
 
 class LifeIn(BaseModel):
+    # RAG-E: an unknown/misspelt detail ("status") was
+    # silently dropped; refuse plainly instead.
+    model_config = ConfigDict(extra="forbid")
+
     kind: str = Field(max_length=16)
     title: str = Field(min_length=1, max_length=200)
     note: str = Field(default="", max_length=2000)
@@ -47,6 +51,9 @@ class LifeIn(BaseModel):
 
 
 class LifePatchIn(BaseModel):
+    # RAG-E: a patch "kind" change was ignored with a 200.
+    model_config = ConfigDict(extra="forbid")
+
     title: str | None = Field(default=None, max_length=200)
     note: str | None = Field(default=None, max_length=2000)
     category: str | None = Field(default=None, max_length=60)

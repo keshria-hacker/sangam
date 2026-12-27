@@ -1,5 +1,160 @@
 # Sangam changelog
 
+- Round AG seam (2026-12-28, local only; no file/push/merge):
+  lanes A-F + independent judge merged serially; seam evidence
+  RAG lane+judge 51 passed isolated, browser release EXIT 0
+  562 PASS, PoC PASS no new HIGH (59 files, 3 baseline),
+  secret grep 0, first-load 427,997/455,000 B gz.
+
+- Round AG independent judge (2026-12-28, local
+  `rag/judge` only; no file/push/merge): stranger
+  spellings of the merged seams — dynamic
+  add_member/topup/change-plan/credential/reserve/lock/
+  price/billing tools ask every time, noun views stay
+  reads; gh repo-delete/secret/api, kubectl delete/apply,
+  terraform apply/destroy, mail/sendmail, httpie and
+  axios/ajax/XHR/sendBeacon sends ask; browser
+  Refund/Deposit/Reserve/password/member/card/bank/
+  sign-contract and computer Reset/Revoke/Refund/
+  Reserve/Add-member clicks review (views ordinary);
+  MCP huge name/schema refused, description cut; paste
+  Bearer:/token:/Api-Key, bracket/italic wrapping, bidi
+  marks, url: address and trailing punctuation clean;
+  approval preview hoists target/callback/webhook/
+  return/redirect/account/wallet/host/file; folder,
+  original-file and conversation downloads refuse
+  error/empty replies; spaced/backslash/space-underscore
+  timezones read. Evidence: tests/test_rag_judge.py 8
+  failed-first then passed, lanes+neighbours 59 + 110
+  passed isolated; first-load unchanged
+  427,997/455,000 B gz. Gate not passed.
+- Round AG lane A controller/agent/browser/MCP/model/file
+  (2026-12-28, local `rag/a` only; no file/push/merge):
+  compound read+act dynamic tools (read_and_reply,
+  fetch_and_upload) and money/account verbs
+  (make/approve/collect payment, payout, release funds,
+  upgrade/renew, ban/suspend/block, reset/change
+  password, create_post, merge, top_up) ask every time
+  under automatic/allow_always; plural noun views
+  (list_uploads/payments) stay reads. Shell sends
+  (wget --method, PowerShell Invoke-RestMethod/-WebRequest
+  irm/iwr, gh pr/issue writes, git send-email) and code
+  sends/deletes (fetch/request/http.client POST,
+  fs.promises.rm, Deno.remove) ask. Browser Make/Confirm
+  payment, Deactivate/Disable/Block, Deploy/Merge,
+  Upgrade/Renew, Make offer, Add funds/Top up, Start
+  trial/subscription, Cash out clicks review (Payment
+  methods view ordinary). Computer Approve/Invite/
+  Deploy/Upgrade/Book/Block labels and NumLock/ScrollLock
+  ask; Disk Management/Programs and Features/System
+  Information/Local Security Policy/User Accounts/
+  Windows Memory Diagnostic/netplwiz/mdsched/dfrgui
+  refused. MCP tools/list nextCursor pagination followed
+  (bounded, looping/junk cursor honest error), junk
+  name/description no longer stringified into tools,
+  error message bounded + bool code dropped. Empty
+  file-list pattern is a plain error, not a crash.
+  Paired phone refused bulk memory forget/ops, artifact
+  retention prune, project-member grants and direct
+  bound-MCP calls (PAT already was); single-item phone
+  use ordinary. Evidence: tests/test_rag_a.py 12
+  failed-first then passed; lane+neighbours 96 passed
+  isolated; no frontend change, first-load unchanged
+  428,650/455,000 B gz. Gate not passed.
+- Round AG lane B beginner UX (2026-12-28, local `rag/b`
+  only; no file/push/merge): invisible PDF/web-copy
+  characters no longer break pasted keys, gateway addresses
+  or folder paths; key header lines, markdown bold,
+  <placeholder> brackets and Windows setx/set/$env: shapes
+  clean before save; gateway markdown-link and
+  OPENAI_BASE_URL=/base_url: pastes clean to the base
+  address with non-http(s) links still refused; folder
+  bold/angle wrapping cleans only around a full path and
+  refusals still run. Evidence: tests/test_rag_b.py 4
+  failing-first then passed, neighbours 24 + 20 passed
+  isolated; first-load unchanged 428,650/455,000 B gz.
+  Gate not passed.
+- Round AG lane C defensive/browser (2026-12-28, local `rag/c`
+  only; no file/push/merge): RoE scope is http(s)-only (pinned
+  port no longer admits ftp/file/gopher), IPv4-mapped IPv6 is
+  the named IPv4, driver scope mirrors Python (IPv6/trailing
+  dot); driver SSRF refuses 6to4/Teredo/ORCHID/benchmarking/
+  documentation IPv6 and blocks TikTok/Snapchat/Pinterest/
+  Reddit/HubSpot tracker subresources; robots space/%20 one
+  path; approval preview names endpoint/href/uri destinations,
+  hoists path/command/amount/payee over long siblings, and a
+  duplicate-padded recipient list names its true count;
+  paired phone refused calendar/quick-notes/chat-folder/
+  memory-summary whole-store exports; lowercase IBAN/GSTIN
+  scrubbed at the log boundary; restore cancels queued
+  durable/background/night work and removes project member
+  grants. Defensive only, no anti-detect. Evidence: lane
+  tests 12 failed-first then passed; lane+RAF-C+port-scope
+  29 passed, neighbours 130 passed, isolated
+  /dev/shm/rag-c. No frontend change.
+- Round AG lane D create/research journeys (2026-12-28, local
+  `rag/d` only; no file/push/merge): empty/error downloads
+  refused plainly on the surfaces RAF-D did not reach
+  (tracked-changes Word, stored gallery image, generated
+  video/music file); motion template, document page size/
+  margins, past-research search and media history search
+  picks survive reload beside kept words (clearing media
+  search clears the kept words); poster custom width/height
+  fields sync to the actual page on open/restore/preset/new/
+  undo/redo; research plan edits restore whole instead of
+  silently cutting to 500 (Approve still refuses over-long
+  in plain words). Evidence: tests/test_rag_d.py 4
+  failed-first then passed; lane + RAF/RAE/RAA/RAB/RAC-D
+  neighbours 38 passed isolated (/dev/shm/rag-d); JS parse
+  OK; changed JS ~1.5 KB gz total (lazy modules, first-load
+  budget 455,000 B gz unchanged, headroom was 26,350 B).
+  No layout/CSS change; desktop + 390px visual re-verify
+  owed at seam. Gate not passed, not perfect.
+
+- Round AG lane E (2026-12-28, local `rag/e` only; no
+  file/push/merge): life/email/calendar/automations IST,
+  no silent drop, born off, never auto-send, plain
+  refusals, undo quarantine. Reproduced first, then
+  fixed — a misspelt top-level/config key was silently
+  dropped everywhere the repeat/check keys already
+  refuse: calendar `timezome` saved 9am India as 9am UTC,
+  automation/trigger config `timezome` fired 9am UTC,
+  email draft `bcc` vanished (blind copy never sent, no
+  word; now plainly refused as unsupported) and `subjct`
+  saved an empty subject, life `status` saved not-done
+  and a patch `kind` change was ignored with a 200, and
+  account/subscription/exception/integration unknowns
+  dropped the same way. Calendar now reads lowercase
+  IANA (`asia/kolkata`) and triggers read lowercase/
+  Windows zone names like automations; junk life
+  currency (`RUPEES!!`) and a currency on a reminder
+  refuse plainly; an explicit empty automation end date
+  refuses instead of silently meaning never-ends.
+  Trigger/integration toggles send editable fields only.
+  Evidence: `tests/test_rag_e.py` 4 failed-first then
+  5 passed isolated (/dev/shm/rag-e), neighbours 88 + 38
+  passed, first-load unchanged 428,650/455,000 B gz.
+  Windows/live/phone/owner retest owed; gate not passed.
+- Round AG lane F (2026-12-28, local `rag/f` only; no
+  file/push/merge): coarse-pointer 44px floors restored for
+  measured sub-44 controls (group export, design segments,
+  announcement close + palette modes + Tune Reset at tablet
+  widths, chat-panel tabs, custom-section buttons/colour
+  picker, poster layer pick, slide Present, create editor
+  bar, settings search-clear; slide resize handle back to
+  its intended 24px in the last-loading sheet), Calendar+
+  Email CSS deferred to surfaces.css, stale first-load pins
+  truthful; first-load 427,997/455,000 B gz (27,003
+  headroom, budget unchanged). Contrast (accent-text, link
+  host, faded calendar/email text) and cold-start import
+  (779 modules, no heavy stacks) pinned as measured guards.
+  Evidence: lane tests 4 failed-first then passed isolated
+  (/dev/shm/rag-f), lane+neighbours 53 passed, pin/screens
+  neighbours 107 passed + 1 pre-existing stale FIX46-K
+  section pin scoped to its block and rerun green;
+  Chromium coarse 390/768/1024 re-measured 44px (resize
+  24px), desktop fine unchanged. Gate not passed.
+
 - Round AF seam (2026-12-28, local only; no file/push/merge):
   lanes A-F + independent judge merged serially (controller/
   agent/browser/MCP/model/file floors, beginner paste

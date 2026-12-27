@@ -113,9 +113,29 @@ def clean_folder_path_input(raw: Any) -> str:
     """
     if not isinstance(raw, str):
         return ""
-    text = raw.strip()
+    # RAG-B: invisible characters from a PDF/web copy (BOM,
+    # zero-width space, word joiner, soft hyphen) made an
+    # existing folder "not found". ZWJ/ZWNJ stay: they are
+    # part of real emoji/script folder names.
+    text = re.sub("[\ufeff\u200b\u2060\u00ad]", "", raw).strip()
     while len(text) >= 2 and _QUOTE_PAIRS.get(text[0]) == text[-1]:
         text = text[1:-1].strip()
+    # RAG-B: markdown bold / angle brackets from a chat
+    # message, only when what is inside already looks like a
+    # full path — a folder really named **x** is untouched,
+    # and every refusal still runs on the cleaned path.
+    for opener, closer in (("**", "**"), ("<", ">"),
+                           # RAG judge: (path) / [path] wrapping,
+                           # same full-path-only rule.
+                           ("(", ")"), ("[", "]")):
+        if len(text) > len(opener) + len(closer) \
+                and text.startswith(opener) \
+                and text.endswith(closer):
+            inner = text[len(opener):-len(closer)].strip()
+            if inner[:1] in ("/", "\\", "~", "%") \
+                    or _WINDOWS_DRIVE.match(inner):
+                text = inner
+            break
     if text.lower().startswith("file://"):
         from urllib.parse import unquote  # noqa: PLC0415
 

@@ -1,6 +1,132 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AG seam complete, local only, no
+file/push/merge: lanes A-F + independent judge merged
+serially -- A compound/money/account dynamic floor verbs,
+shell/code send spellings, browser/computer consequential
+family, MCP pagination+junk bounds, paired bulk doors;
+B invisible-char/header/markdown/Windows paste cleaning
+for keys/gateway/folders; C RoE http-only+mapped IPv6,
+SSRF transition ranges, robots %20, preview destinations,
+paired exports, restore queued-work quarantine; D
+empty/error downloads refused, picks kept, poster fields
+truthful, plan restore whole; E misspelt keys refuse
+plainly everywhere, lowercase/Windows zones, IST pinned,
+born-off/never-auto-send; F coarse 44px floors, calendar/
+email CSS deferred, first-load reclaim; judge 8 break
+groups fixed failing-first. Seam evidence final tree: RAG
+lane+judge 51 passed isolated, browser release exact CI
+EXIT 0 562 PASS, PoC changed-files PASS no new HIGH (59
+files, 3 baseline), secret grep 0, first-load
+427,997/455,000 B gz (27,003 headroom, budget unchanged).
+Residuals: dynamic-name judging name-based with per-call
+approval backstop, shell/code unconfined under Always
+(stated in UI), Bcc unsupported plainly, Windows
+GUI/controller, live provider/mailbox/media/mic, real
+phone/screen-reader, owner laptop, CI green post-push;
+gate not passed, not perfect. Previously 2026-12-28 (Round AG independent judge on
+`rag/judge`, local only, no file/push/merge: stranger
+spellings of the merged seams fixed failing-test-first —
+add_member/topup/change-plan/credential/reserve/lock/
+price/billing dynamic tools ask, noun views
+(list_charges/payment_history) stay reads; gh/kubectl/
+terraform/mail/httpie shell writes and axios/ajax/XHR/
+sendBeacon code sends ask; browser Refund/Deposit/
+Reserve/password/member/card/bank/sign-contract and
+computer Reset/Revoke/Refund/Reserve/Add-member clicks
+review, Payment methods/Order history views ordinary;
+MCP huge name/schema refused, description cut; paste
+Bearer:/token:/Api-Key, (x)/[x]/*x*/__x__, bidi marks,
+url: address, trailing ./, cleaned; approval preview
+target/callback/webhook/return/redirect/account/wallet/
+host/file hoisted; folder/original/conversation
+downloads refuse error/empty; "Asia / Kolkata" style
+zones read. Evidence: tests/test_rag_judge.py 8
+failed-first then passed; RAG lanes+RAF judge 59 and
+touched neighbours 110 passed isolated
+(/dev/shm/rag-judge); first-load unchanged
+427,997/455,000 B gz. Windows/live/phone/owner retest
+owed; gate not passed, not perfect. Previously 2026-12-28 (Round AG lane A on `rag/a`, unmerged,
+local only, no file/push/merge: compound read+act dynamic
+tools and money/account verbs (make/approve payment,
+payout, ban/suspend/block, reset-password, create-post,
+merge, upgrade/renew) ask every time, plural noun views
+stay reads; wget/PowerShell/gh/git-send-email and code
+fetch/request/http.client sends + fs.promises/Deno deletes
+ask; browser payment/deactivate/deploy/merge/upgrade/
+offer/funds/trial/subscription clicks review; computer
+approve/invite/deploy/upgrade/book/block labels +
+NumLock/ScrollLock ask, remaining system apps refused;
+MCP tools/list pagination followed bounded, junk
+name/description/error shapes bounded; empty file-list
+pattern plain error; paired phone refused bulk memory
+forget/prune, project-member grants, direct bound-MCP
+calls. Evidence: tests/test_rag_a.py 12 failed-first then
+passed; lane+neighbours 96 passed isolated
+(/dev/shm/rag-a). No frontend change, first-load
+unchanged 428,650/455,000 B gz. Residuals: dynamic-name
+judging name-based with per-call approval backstop,
+Windows GUI/controller, live provider/mailbox/media/mic,
+real phone/screen-reader, owner laptop, CI green
+post-push; gate not passed, not perfect. Previously Updated 2026-12-28 (Round AF seam complete, local only, no
+Updated 2026-12-28 (Round AG lane B on `rag/b`, unmerged,
+local only, no file/push/merge: beginner paste shapes
+round 2 — invisible characters from a PDF/web copy (BOM,
+zero-width, soft hyphen) no longer break a pasted key,
+gateway address or folder path (folder ZWJ names kept);
+key header lines (x-api-key:/api-key:), markdown bold,
+<placeholder> brackets and Windows setx/set/$env: shapes
+clean before save; gateway markdown-link/bold/angle and
+OPENAI_BASE_URL=/base_url: lines clean to the base
+address, non-http(s) markdown links still refused plainly;
+folder bold/angle wrapping cleans only around a full path,
+whole-computer/unknown-%VAR% refusals still run. Evidence:
+tests/test_rag_b.py 4 failing-first then passed; lane +
+RAF-B/folder/judge neighbours 24 passed and gateway/
+settings neighbours 20 passed isolated (/dev/shm/rag-b).
+No frontend change, first-load unchanged 428,650/455,000
+B gz. Windows/live provider/real phone/owner retest owed;
+gate not passed, not perfect. Previously 2026-12-28 (Round AF seam complete, local only, no
+Updated 2026-12-28 (Round AG lane D on `rag/d`, unmerged,
+local only, no file/push/merge: create/research journeys --
+empty/error downloads refused (tracked Word, gallery image,
+generated media file), motion template + document page
+size/margins + research/media history search picks kept,
+poster custom size fields sync to the page, research plan
+restore never cuts words; test_rag_d 4 failed-first then
+passed, neighbours 38 passed isolated; seam owes desktop +
+390px visual re-verify. Previously updated 2026-12-28
+(Round AF seam complete, local only, no
+Updated 2026-12-28 (Round AG lane E on `rag/e`, unmerged,
+local only, no file/push/merge: life/email/calendar/
+automations IST, no silent drop, born-off, never
+auto-send, plain refusals, undo quarantine. Misspelt/
+unknown keys refuse plainly everywhere the repeat/check
+keys already did — calendar `timezome` (9am India saved
+9am UTC), automation/trigger config `timezome`, email
+draft `bcc` (blind copy vanished unsent, now plainly
+refused as unsupported) and `subjct`, life `status` and
+patch `kind`, account/subscription/exception/integration
+unknowns; calendar reads lowercase IANA and triggers
+read lowercase/Windows zones like automations; junk life
+currency and currency on non-money entries refuse; an
+explicit empty automation end date refuses instead of
+meaning never-ends. Trigger/integration toggles send
+editable fields only. Evidence: tests/test_rag_e.py 4
+failed-first then 5 passed isolated (/dev/shm/rag-e),
+neighbours 88 + 38 passed, first-load unchanged
+428,650/455,000 B gz. Windows/live/phone/owner retest
+owed; gate not passed, not perfect. Previously
 Updated 2026-12-28 (Round AF seam complete, local only, no
+Updated 2026-12-28 (Round AG lane F on `rag/f`, unmerged,
+local only, no file/push/merge: coarse 44px floors for
+measured sub-44 controls incl. tablet widths, slide resize
+handle restored to 24px, Calendar+Email CSS deferred to
+surfaces.css, stale first-load pins truthful, first-load
+427,997/455,000 B gz (27,003 headroom, budget unchanged);
+contrast + cold-start import pinned as measured guards.
+Windows/live/phone/owner retest owed; gate not passed, not
+perfect. Previously Updated 2026-12-28 (Round AF seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially -- A dynamic floor verb family + execute kind,
 browser consequential verbs/bounds, controller devtools/

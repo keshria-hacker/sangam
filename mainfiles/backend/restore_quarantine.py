@@ -36,7 +36,10 @@ the backend serves anything:
   they still want — nothing posts, sends, syncs, exports or
   spends just because a backup file was copied in.
 
-Content (chats, notes, files, the workflows themselves) is kept.
+Queued durable tasks, background turns and night items are
+cancelled (RAG-C) and project member grants are removed, so no
+waiting work or shared access revives either. Content (chats,
+notes, files, the workflows themselves) is kept.
 Only authority is quarantined. Every table/column is checked for
 existence first, so an old backup missing newer tables quarantines
 what it has instead of failing the restore. Counts are returned
@@ -175,6 +178,26 @@ _STATEMENTS: tuple[tuple[str, str], ...] = (
      "UPDATE undo_journal SET status='undone' "
      "WHERE inverse_kind LIKE 'computer_control%' "
      "AND status='pending'"),
+    # RAG-C: queued work is execution authority too — a restored
+    # durable task / background turn / night item came back live
+    # and could run (and spend) after the restore with no fresh
+    # approval, exactly the armed-automation class above.
+    # Finished rows keep their history; only waiting work stops.
+    ("durable_tasks_cancelled",
+     "UPDATE durable_tasks SET status='cancelled' "
+     "WHERE status IN ('queued', 'claimed')"),
+    ("background_turns_cancelled",
+     "UPDATE background_turns SET status='cancelled' "
+     "WHERE status IN ('queued', 'running')"),
+    ("night_items_cancelled",
+     "UPDATE night_items SET status='cancelled' "
+     "WHERE status IN ('queued', 'running')"),
+    # RAG-C: a project member grant is authority over the
+    # owner's project (the share-link class RI-D deletes); a
+    # restored database must not revive a grant the owner may
+    # have removed after the backup. No revoked column exists,
+    # so the grant row goes; re-sharing is one deliberate click.
+    ("project_members_removed", "DELETE FROM project_members"),
 )
 
 # RJ-A: notification channels have no ``enabled`` column — they
@@ -484,6 +507,11 @@ def plain_quarantine_summary(counts: dict[str, int]) -> str:
         "notify_channels_off": "notification channel(s) switched off",
         "scheduled_runs_off": "scheduled runs switched off",
         "gotify_channels_off": "Gotify channel(s) switched off",
+        "durable_tasks_cancelled": "queued task(s) cancelled",
+        "background_turns_cancelled":
+            "queued background turn(s) cancelled",
+        "night_items_cancelled": "queued night item(s) cancelled",
+        "project_members_removed": "project member grant(s) removed",
     }
     parts = [f"{count} {labels[key]}" for key, count in counts.items()
              if key in labels]

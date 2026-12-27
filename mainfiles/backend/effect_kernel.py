@@ -111,17 +111,38 @@ _DYNAMIC_FLOOR_TOKENS = (
                         "trash", "cancel", "close", "kill",
                         "terminate", "disable", "deactivate",
                         "unsubscribe", "discard", "revoke", "deleted",
-                        "removed", "clear"})),
+                        "removed", "clear",
+                        # RAG-A: ban/suspend/block end an account's
+                        # access exactly like disable/deactivate.
+                        "ban", "suspend", "block",
+                        # RAG judge: lock/freeze ends access too.
+                        "lock", "freeze"})),
     (PUBLISH, frozenset({"publish", "share", "grant", "upload",
-                         "deploy", "public"})),
+                         "deploy", "public",
+                         # RAG-A: merging lands code on the shared
+                         # branch; releasing ships it — publish.
+                         "merge", "release"})),
     (SEND, frozenset({"send", "email", "mail", "notify", "message",
                       "sms", "tweet", "webhook", "invite",
                       "submit", "reply", "forward", "dispatch",
-                      "sent"})),
+                      "sent",
+                      # RAG-A: approving is an authority act
+                      # (approve_payment is spend, paired below).
+                      "approve"})),
     (SPEND, frozenset({"pay", "charge", "purchase", "spend", "buy",
                        "transfer", "refund", "withdraw", "checkout",
                        "order", "book", "donate", "subscribe",
-                       "bid", "rent", "invoice", "paid", "void", "wire"})),
+                       "bid", "rent", "invoice", "paid", "void", "wire",
+                       # RAG-A: the money nouns/verbs themselves —
+                       # make/collect/approve payment, payout,
+                       # release/add funds, upgrade/renew a plan
+                       # spend exactly like pay. Read views cancel
+                       # (list_payments/get_payment stay reads).
+                       "payment", "payout", "funds", "upgrade",
+                       "downgrade", "renew",
+                       # RAG judge: topup (one word) and reserve
+                       # spend like top_up / book.
+                       "topup", "reserve"})),
     (EXECUTE, frozenset({"execute", "eval", "spawn", "exec",
                          "invoke"})),
 )
@@ -133,6 +154,13 @@ _DYNAMIC_FLOOR_TOKENS = (
 # strong effect verb beside a read verb still asks.
 _READ_TOKENS = frozenset({"list", "read", "get", "search", "fetch",
                           "draft", "view", "show", "count"})
+# RAG-A: singular verb forms are strong, plural noun views are
+# not — fetch_upload/search_invite act, list_uploads/list_invites
+# only read. Judged on the raw tokens, before stemming.
+_READ_CANCEL_STRONG_RAW = {
+    PUBLISH: frozenset({"upload", "deploy"}),
+    SEND: frozenset({"invite", "reply", "forward", "approve"}),
+}
 _READ_CANCEL_STRONG = {
     # Noun-shaped tokens (uploads/invites/grants) cancel beside a
     # read verb; the verb forms floor on their own without one.
@@ -220,7 +248,11 @@ _BASH_DELETE_CORE = (
     r"|\bcat\s+/dev/null\s*>"
     r"|\bcp\s+(?:-\S+\s+)*/dev/null\s"
     r"|\bmv\b[^;&|]*\s/dev/null\s*(?:$|[;&|])"
-    r"|\b(?:perl|php)\b[^;&|]*\bunlink\s*\(")
+    r"|\b(?:perl|php)\b[^;&|]*\bunlink\s*\("
+    # RAG judge: gh/kubectl/terraform deletes destroy exactly
+    # like rm — they ran unasked beside it.
+    r"|\bgh\s+repo\s+delete\b|\bkubectl\s+delete\b"
+    r"|\bterraform\s+destroy\b")
 _BASH_DELETE = re.compile(
     _BASH_DELETE_CORE + r"|(?<![\w-])(?:del|erase)\b",
     re.IGNORECASE)
@@ -268,7 +300,26 @@ _BASH_SEND = re.compile(
     r"|(?<![\w-])(?:scp|sftp|ftp|tftp)\b"
     r"|\brsync\b[^;&|]*(?:[\w.-]+@[\w.-]+:|rsync://)"
     r"|\baws\s+s3\s+(?:cp|mv|sync)\b"
-    r"|\brclone\s+(?:copy|move|sync|copyto|moveto)\b",
+    r"|\brclone\s+(?:copy|move|sync|copyto|moveto)\b"
+    # RAG-A: wget --method/--body-data, PowerShell
+    # Invoke-RestMethod/-WebRequest (irm/iwr) with a write
+    # method or body, gh pr/issue writes and git send-email
+    # send/publish exactly like curl -d / git push.
+    r"|\bwget\b[^;&|]*(?:--method(?:\s+|=)(?:POST|PUT|PATCH|DELETE)"
+    r"|--body-(?:data|file)\b)"
+    r"|(?<![\w-])(?:Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b"
+    r"[^;&|]*(?:-Method\s+(?:Post|Put|Patch|Delete)\b"
+    r"|-Body\b|-InFile\b|-Form\b)"
+    r"|\bgh\s+(?:pr\s+(?:create|merge|comment|review|edit|close)"
+    r"|issue\s+(?:create|comment|edit|close))\b"
+    r"|\bgit\b(?:\s+(?:-C\s+\S+|-c\s+\S+))*\s+send-email\b"
+    # RAG judge: gh secret/api writes, kubectl/terraform apply,
+    # mail/sendmail and httpie writes send/publish like curl -d.
+    r"|\bgh\s+(?:secret\s+(?:set|delete)|api\b[^;&|]*"
+    r"(?:-X\s*|--method(?:\s+|=))(?:POST|PUT|PATCH|DELETE))\b"
+    r"|\bkubectl\s+apply\b|\bterraform\s+apply\b"
+    r"|(?<![\w-])(?:sendmail|mail)\s+[^;&|]*@"
+    r"|\bhttps?\s+(?:POST|PUT|PATCH|DELETE)\s+https?://",
     re.IGNORECASE)
 
 # RZ-G: execute_code runs a program, not a shell line — judge
@@ -282,7 +333,10 @@ _CODE_DELETE = re.compile(
     r"|shutil\.rmtree|\.unlink\s*\(\s*\)"
     r"|fs\.(?:rm|rmdir|unlink)(?:Sync)?\s*\("
     r"|fs['\"]\s*\)\s*\.\s*(?:rm|rmdir|unlink)(?:Sync)?\s*\("
-    r"|File\.(?:delete|unlink)\b|FileUtils\.rm(?:_rf)?\b)",
+    r"|File\.(?:delete|unlink)\b|FileUtils\.rm(?:_rf)?\b"
+    # RAG-A: fs.promises.rm / Deno.remove delete like fs.rm.
+    r"|fs\.promises\.(?:rm|rmdir|unlink)\s*\("
+    r"|Deno\.(?:remove|removeSync)\s*\()",
     re.IGNORECASE)
 # RAE-G: code that shells out (os.system/subprocess) is judged
 # with the shell patterns — ``os.system('rm -rf x')`` deleted
@@ -296,7 +350,21 @@ _CODE_SEND = re.compile(
     r"\b(?:requests|httpx|aiohttp)\s*\.\s*"
     r"(?:post|put|patch|delete)\s*\("
     r"|\burllib\.request\.urlopen\s*\([^)]*\bdata\s*="
-    r"|\bsmtplib\b|\bsocket\.socket\b",
+    r"|\bsmtplib\b|\bsocket\.socket\b"
+    # RAG-A: fetch POST, requests.request('POST', …) and
+    # http.client .request('POST', …) send like requests.post.
+    r"|\bfetch\s*\([^)]*method\s*:\s*['\"]"
+    r"(?:POST|PUT|PATCH|DELETE)['\"]"
+    r"|\b(?:requests|httpx)\s*\.\s*request\s*\(\s*['\"]"
+    r"(?:POST|PUT|PATCH|DELETE)['\"]"
+    r"|\.request\s*\(\s*['\"](?:POST|PUT|PATCH|DELETE)['\"]"
+    # RAG judge: axios writes, $.ajax writes, XHR open-write
+    # and sendBeacon send exactly like fetch POST.
+    r"|\baxios\s*\.\s*(?:post|put|patch|delete)\s*\("
+    r"|\$\.ajax\s*\([^)]*(?:type|method)\s*:\s*['\"]"
+    r"(?:POST|PUT|PATCH|DELETE)['\"]"
+    r"|\.open\s*\(\s*['\"](?:POST|PUT|PATCH|DELETE)['\"]"
+    r"|\bsendBeacon\s*\(",
     re.IGNORECASE)
 
 
@@ -575,18 +643,70 @@ def classify_tool_effect(tool_name: Any,
     # postMessage); a trailing noun (blog_post) is just a thing.
     if tokens and tokens[0] == "post":
         return PUBLISH
+    # RAG-A: two-token effects whose halves are ordinary alone —
+    # create_post publishes, reset/change_password takes over an
+    # account, approve/release of money spends, top_up adds funds.
+    if "create" in token_set and "post" in token_set \
+            and "draft" not in token_set:
+        return PUBLISH
+    if token_set & {"reset", "change"} and "password" in token_set:
+        return DELETE
+    if token_set & {"approve", "release"} and \
+            token_set & {"payment", "funds", "payout", "money"}:
+        return SPEND
+    if {"top", "up"} <= token_set:
+        return SPEND
+    # RAG judge: authority/money pairs whose halves are ordinary
+    # alone — add_member grants access, reset/rotate/create a
+    # credential, change a plan/price/billing spends.
+    if "add" in token_set and token_set & {"member", "user"}:
+        return PUBLISH
+    if token_set & {"reset", "rotate", "create", "revoke"} and \
+            token_set & {"key", "token", "secret", "credential"}:
+        return DELETE
+    if token_set & {"change", "set", "update"} and \
+            token_set & {"plan", "price", "billing"}:
+        return SPEND
+    # RAG judge: a noun view (payment_history, refund_status,
+    # order_history) only reads — it asked as spend while
+    # list_payments stayed a read. A strong leading verb
+    # (delete_history, cancel_*) still floors below.
+    if tokens and tokens[-1] in {"history", "status", "settings",
+                                  "details", "overview", "summary"} \
+            and tokens[0] not in {"delete", "remove", "cancel",
+                                  "clear", "make", "place",
+                                  "confirm", "change", "set",
+                                  "update", "reset"}:
+        return None
     # RAF-A: run_script/run_command run code; a bare run_* name
     # (run_report) does not declare that by itself.
     if token_set & {"run", "launch", "start", "runner"} and \
             token_set & {"script", "command", "code", "shell",
                          "program", "process"}:
         return EXECUTE
+    # RAG-A: a compound name (read_and_reply, fetch_then_upload)
+    # declares both halves — the read half must not cancel the
+    # acting half.
+    compound = bool(token_set & {"and", "then"})
     for kind, verbs in _DYNAMIC_FLOOR_TOKENS:
         if token_set & verbs:
             strong = _READ_CANCEL_STRONG.get(kind)
+            strong_raw = _READ_CANCEL_STRONG_RAW.get(kind)
             if strong is not None and token_set & _READ_TOKENS \
-                    and not (token_set & strong):
+                    and not compound \
+                    and not (token_set & strong) \
+                    and not (strong_raw
+                             and set(tokens) & strong_raw):
                 continue
+            # RAG judge: list_charges is a plural noun view like
+            # list_payments — the stem (charge) is a strong verb,
+            # but every floor token as written is plural.
+            if token_set & _READ_TOKENS and not compound:
+                raw_hits = [t for t in tokens
+                            if _token_stems(t) & verbs]
+                if raw_hits and all(t.endswith("s")
+                                    for t in raw_hits):
+                    continue
             return kind
     return None
 
@@ -1016,8 +1136,31 @@ _PAIRED_REFUSALS = (
     (_ANY, re.compile(r"^/(memory|life|teams|security-review)/"
                       r"export$"),
      "export all saved data"),
+    # RAG-C: the whole-store exports RAF-C closed for a PAT were
+    # still open to a paired phone — same class, same floor.
+    (_ANY, re.compile(r"^/calendar/export\.ics$"),
+     "export all saved data"),
+    (_ANY, re.compile(r"^/quick-notes/export$"),
+     "export all saved data"),
+    (_ANY, re.compile(r"^/chat/export-folder$"),
+     "export all saved data"),
+    (_ANY, re.compile(r"^/memory/summary\.md$"),
+     "export all saved data"),
     (_ANY, re.compile(r"^/agents/[^/]+/export$"),
      "export agents"),
+    # RAG-A: bulk deletion behind a self-supplied confirm, an
+    # authority grant, and direct bound-MCP-tool calls are not
+    # ordinary phone use — a PAT is already refused each of
+    # these; a paired phone must not be the wider door. Single
+    # deletes and deciding one approval stay ordinary.
+    (_MUT, re.compile(r"^/memory/(forget|ops/apply)$"),
+     "forget many memories at once"),
+    (_MUT, re.compile(r"^/artifacts/retention/prune$"),
+     "delete many artifacts at once"),
+    (_MUT, re.compile(r"^/projects/[^/]+/members(/[^/]+)?$"),
+     "change who can access a project"),
+    (_MUT, re.compile(r"^/artifacts/[^/]+/mcp/call$"),
+     "call bound MCP tools directly"),
 )
 
 

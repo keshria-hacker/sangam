@@ -511,7 +511,10 @@ def _list_files_sync(target: Path, path: str = ".",
 
     # RAF-A: a junk pattern type crashed the handler instead of
     # a plain error; an absurd pattern length is refused too.
-    if not isinstance(pattern, str) or len(pattern) > 512:
+    # RAG-A: an empty pattern crashed in Path.glob instead of
+    # the plain error every other junk pattern gets.
+    if not isinstance(pattern, str) or not pattern.strip() \
+            or len(pattern) > 512:
         return {"error": "pattern must be a short glob like \"*.py\""}
     # FIX5-JARVIS: pattern "../*" escaped the directory and
     # relative_to raised uncaught; "**/*" enumerated unbounded.

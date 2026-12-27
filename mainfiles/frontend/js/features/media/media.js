@@ -405,6 +405,18 @@ function renderTrackPanel(bodyEl, panel, goCreate) {
         <div id="mjList" class="sg-gallery"></div>
         <div data-mj-pager></div>
       </section>`;
+  // RAG-D: the history search reset on reload beside the kept
+  // job words. Keep it, and restore it into the list filter so
+  // the first load already honours it.
+  wireFormDraft(panel, 'media-history-search', {
+    only: '[data-media-history-q]',
+    onRestore: () => {
+      const input = panel.querySelector('[data-media-history-q]');
+      const list = panel.querySelector('#mjList');
+      if (list) list.dataset.searchQ = input?.value.trim() || '';
+      loadJobs(bodyEl, { reset: true });
+    },
+  });
   let historyTimer = null;
   panel.querySelector('[data-media-history-q]')?.addEventListener('input', (event) => {
     clearTimeout(historyTimer);
@@ -427,7 +439,13 @@ function renderTrackPanel(bodyEl, panel, goCreate) {
     }
     if (event.target.closest('[data-mj-clear-search]')) {
       const input = panel.querySelector('[data-media-history-q]');
-      if (input) { input.value = ''; input.focus(); }
+      if (input) {
+        input.value = '';
+        // RAG-D: tell the kept draft too, or the cleared
+        // search resurrects on reload.
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.focus();
+      }
       const list = panel.querySelector('#mjList');
       if (list) list.dataset.searchQ = '';
       loadJobs(bodyEl, { reset: true });

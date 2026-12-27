@@ -694,6 +694,12 @@ export async function renderResearchWorkspace(body) {
   jobsRetry.addEventListener('click', () => { void loadJobs(jobs.value); });
   jobsMore.addEventListener('click', () => { void loadJobs(jobs.value, revision, true); });
 
+  // RAG-D: the past-research search reset on reload beside the
+  // kept question (diagram saved-search already survives).
+  wireFormDraft(jobsSearch.parentElement, 'research-jobs-search', {
+    only: '[data-jobs-search]',
+    onRestore: () => { void loadJobs(); },
+  });
   let jobsSearchTimer = null;
   jobsSearch.addEventListener('input', () => {
     clearTimeout(jobsSearchTimer);
@@ -912,8 +918,11 @@ export async function renderResearchWorkspace(body) {
           && typeof entry.comment === 'string'
           && typeof entry.skipped === 'boolean');
         if (!kept) continue;
-        row.text.value = kept.text.slice(0, 500);
-        row.comment.value = kept.comment.slice(0, 500);
+        // RAG-D: restore whole — cutting to 500 here silently
+        // changed the person's words; Approve already refuses
+        // over-long searches in plain words.
+        row.text.value = kept.text;
+        row.comment.value = kept.comment;
         row.skip.checked = kept.skipped;
       }
     }

@@ -17,7 +17,8 @@ import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { getModels, getSelectedModel } from '../../core/state.js';
 import {
-  saveExtraDraft, syncFormDraft, wireExtraDraft, wireFormDraft,
+  retryFormDraft, saveExtraDraft, syncFormDraft, wireExtraDraft,
+  wireFormDraft,
 } from '../../shared/inline_editor_back.js';
 import { setWorkspaceDraftStatus } from '../../shared/utils.js';
 
@@ -337,11 +338,18 @@ export async function renderMotionSection(bodyEl) {
     sceneDirty, { warnOnUnload: false });
   bodyEl.addEventListener('input', syncDraft);
   bodyEl.addEventListener('change', syncDraft);
+  // RAG-D: the template pick reset to "Blank scene…" on reload
+  // beside the kept scene it came from. Keep it too; its
+  // options load later, so retryFormDraft re-applies it below.
   wireFormDraft(bodyEl, 'motion', {
     only: '[data-motion-title], [data-motion-code], '
-      + '[data-motion-quality]',
+      + '[data-motion-quality], [data-motion-template]',
     max: 200000,
-    onRestore: () => { sceneDirty = true; syncDraft(); },
+    onRestore: () => {
+      sceneDirty = true;
+      templateValue = templateSelect.value;
+      syncDraft();
+    },
   });
   wireExtraDraft(bodyEl, 'motion-steps', (saved) => {
     // RAF-D: restoring the kept scene words marks the scene
@@ -496,6 +504,7 @@ export async function renderMotionSection(bodyEl) {
       enginesLine.textContent += ' Templates could not be loaded.';
     }
     if (failed && !disposed) loadRetryBtn.hidden = false;
+    if (!disposed) retryFormDraft(bodyEl);
   }
   loadRetryBtn.addEventListener('click', () => { void loadMeta(); });
   await loadMeta();

@@ -212,6 +212,16 @@ def normalise_account_payload(payload: dict, *,
     separately by the caller (write-only); empty on update = keep."""
     if not isinstance(payload, dict):
         raise EmailError("Account payload must be an object")
+    # RAG-E: an unknown/misspelt detail was silently dropped.
+    if set(payload) - {
+            "label", "email_address", "username", "imap_host",
+            "imap_port", "imap_security", "smtp_host", "smtp_port",
+            "smtp_security", "smtp_username", "from_name",
+            "enabled", "password"}:
+        raise EmailError(
+            "That extra account detail is not accepted here — "
+            "check the account and save again, so nothing was "
+            "saved.")
     # RAA-E: bool("false") is True — an account asked to stay off
     # came on (sync/send authority). Only a real true/false counts.
     if "enabled" in payload and not isinstance(payload["enabled"], bool):
@@ -1324,6 +1334,23 @@ def merge_draft_attachments(existing_json: str, new_checked: list,
 def normalise_draft_payload(payload: dict) -> dict:
     if not isinstance(payload, dict):
         raise EmailError("Draft payload must be an object")
+    # RAG-E: "bcc" vanished — the blind copy was never sent
+    # and nothing said so; a misspelt "subjct" saved an empty
+    # subject the same way. Refuse plainly, save nothing.
+    if payload.get("bcc"):
+        raise EmailError(
+            "Blind copy (Bcc) is not supported yet, so this "
+            "draft was not saved and nothing was sent. Add "
+            "those people to Cc instead, or send them a "
+            "separate email.")
+    if set(payload) - {
+            "to", "cc", "bcc", "subject", "body", "attachments",
+            "account_id", "attachments_mode",
+            "remove_attachment_indexes"}:
+        raise EmailError(
+            "That extra draft detail is not accepted here — "
+            "check the draft and save again, so nothing was "
+            "saved or sent.")
     to = _check_recipients(payload.get("to"), "To")
     # Round S-C: someone already in To does not also need Cc —
     # keeping both sent them two copies of one confirmed send.

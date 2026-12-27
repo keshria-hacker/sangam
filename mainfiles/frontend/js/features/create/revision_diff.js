@@ -299,9 +299,17 @@ export function wireChangeReview(panel, artifact, { onUseDraft, onClose } = {}) 
         throw new Error(plainApiMessage(res.status, err.detail));
       }
       const blob = await res.blob();
+      // RAG-D: an empty reply saved as a Word file and reported
+      // "Downloaded" — refuse it plainly, like every other
+      // create download (RAF-D).
+      if (blob.size === 0) {
+        throw new Error('The Word file came back empty, so nothing was saved to your device. Try again.');
+      }
       const disposition = res.headers.get('Content-Disposition') || '';
-      const name = decodeURIComponent(
-        disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1] || '')
+      const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1] || '';
+      let decoded = '';
+      try { decoded = decodeURIComponent(encoded); } catch { decoded = ''; }
+      const name = decoded
         || disposition.match(/filename="([^"]+)"/)?.[1]
         || 'document-tracked.docx';
       const url = URL.createObjectURL(blob);

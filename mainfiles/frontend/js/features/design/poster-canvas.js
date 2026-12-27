@@ -977,6 +977,17 @@ export async function renderPosterSection(bodyEl) {
     });
   }
 
+  // RAG-D: the custom width/height fields kept showing the
+  // starter 1080x1350 after opening/restoring a poster of a
+  // different size, so Apply would resize the page to numbers
+  // nobody chose. Sync them whenever the design is replaced.
+  function syncCustomSizeFields() {
+    const wField = $('[data-poster-custom-w]');
+    const hField = $('[data-poster-custom-h]');
+    if (wField) wField.value = String(design.width);
+    if (hField) hField.value = String(design.height);
+  }
+
   function renderBackground() {
     const box = $('[data-poster-bg-swatches]');
     box.innerHTML = swatchRow(design.background, 'data-poster-bg');
@@ -1272,6 +1283,7 @@ export async function renderPosterSection(bodyEl) {
       design.height = next.height;
       preset = next;
     });
+    syncCustomSizeFields();
     announce(`Size changed to ${next.label}. Layers were scaled to fit.`);
   });
   $('[data-poster-custom-apply]').addEventListener('click', () => {
@@ -1500,6 +1512,7 @@ export async function renderPosterSection(bodyEl) {
     future.push(designJson());
     design = JSON.parse(history.pop());
     if (!design.layers.some((l) => l.id === selectedId)) selectedId = null;
+    syncCustomSizeFields();
     renderAll();
     announce('Undone.');
   }
@@ -1508,6 +1521,7 @@ export async function renderPosterSection(bodyEl) {
     history.push(designJson());
     design = JSON.parse(future.pop());
     if (!design.layers.some((l) => l.id === selectedId)) selectedId = null;
+    syncCustomSizeFields();
     renderAll();
     announce('Redone.');
   }
@@ -1678,6 +1692,7 @@ export async function renderPosterSection(bodyEl) {
       preset = match || { id: 'custom', label: 'My own size', width: design.width, height: design.height };
       sizeSelect.value = match ? match.id : 'custom';
       $('[data-poster-custom]').classList.toggle('hidden', Boolean(match));
+      syncCustomSizeFields();
       selectedId = null;
       history = [];
       future = [];
@@ -1706,6 +1721,7 @@ export async function renderPosterSection(bodyEl) {
     selectedId = null;
     history = [];
     future = [];
+    syncCustomSizeFields();
     renderAll();
     announce('New poster started.');
   });
@@ -1846,6 +1862,7 @@ export async function renderPosterSection(bodyEl) {
     const sizeField = $('[data-poster-size]');
     if (sizeField) sizeField.value = match ? match.id : 'custom';
     $('[data-poster-custom]')?.classList.toggle('hidden', Boolean(match));
+    syncCustomSizeFields();
     selectedId = null;
     history = [];
     future = [];

@@ -184,11 +184,39 @@ _PLAIN_ZONES = {
 }
 
 
+_WINDOWS_ZONES_CI = {key.lower(): value
+                     for key, value in _WINDOWS_ZONES.items()}
+_ZONE_NAMES_CI: dict[str, str] | None = None
+
+
 def canonical_zone_name(name: str | None) -> str:
     text = (name or "UTC").strip() or "UTC"
+    # RAG judge: "Asia / Kolkata", "Asia\\Kolkata" and
+    # "america/new york" are the same zone written the way a
+    # person types it — spaces around the slash, a backslash,
+    # or a space where IANA has an underscore.
+    if "/" in text or "\\" in text:
+        text = "/".join(part.strip().replace(" ", "_")
+                        for part in text.replace("\\", "/")
+                        .split("/"))
     if text in _WINDOWS_ZONES:
         return _WINDOWS_ZONES[text]
-    return _PLAIN_ZONES.get(text.lower(), text)
+    plain = _PLAIN_ZONES.get(text.lower())
+    if plain is not None:
+        return plain
+    # RAG-E: lowercase IANA ("asia/kolkata") and lowercase
+    # Windows names were refused here while automations read
+    # them — one spelling, one reading, everywhere.
+    windows = _WINDOWS_ZONES_CI.get(text.lower())
+    if windows is not None:
+        return windows
+    global _ZONE_NAMES_CI
+    if _ZONE_NAMES_CI is None:
+        from zoneinfo import available_timezones
+
+        _ZONE_NAMES_CI = {zone.lower(): zone
+                          for zone in available_timezones()}
+    return _ZONE_NAMES_CI.get(text.lower(), text)
 
 
 def zone(name: str | None) -> ZoneInfo:
@@ -441,6 +469,17 @@ def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = N
 
     On update, missing keys keep the existing row's values.
     """
+    # RAG-E: a misspelt key ("timezome") was silently dropped,
+    # so a 9am India event saved as 9am UTC. Unknown details
+    # refuse plainly, like the repeat/check keys already do.
+    if not isinstance(payload, dict) or set(payload) - {
+            "title", "description", "location", "starts_at",
+            "ends_at", "timezone", "all_day", "color",
+            "recurrence", "reminder_minutes"}:
+        raise CalendarError(
+            "That event detail was not understood — check the "
+            "event and save it again, so nothing was saved.")
+
     def pick(key, current):
         return payload[key] if key in payload and payload[key] is not None else current
 

@@ -57,7 +57,55 @@ def clean_gateway_endpoint(endpoint: str) -> str:
     reachable") all mean the same base address. Anything that is
     still not an address is refused in plain words.
     """
-    ep = (endpoint or "").strip().strip('"\'`').strip().rstrip("/")
+    # RAG-B: invisible characters from a PDF/web copy, a
+    # markdown link / bold / angle-bracket wrapping from a chat
+    # message, and an OPENAI_BASE_URL=… / base_url: … line from
+    # setup instructions all mean the same base address. The
+    # scheme check below still runs on the cleaned address, so
+    # a markdown link cannot smuggle a non-http(s) scheme in.
+    import re
+
+    ep = re.sub("[\ufeff\u200b\u200c\u200d\u2060\u00ad]",
+                "", endpoint or "").strip()
+    link = re.fullmatch(r"\[[^\]]*\]\(([^()\s]+)\)", ep)
+    if link:
+        ep = link.group(1).strip()
+    # The name must carry an underscore (OPENAI_BASE_URL,
+    # base_url) or be a bare config word, so a LAN hostname
+    # like url:8080 is never mistaken for an assignment.
+    assign = re.match(
+        r"^(?:export\s+)?[\"']?(?:[A-Za-z_][A-Za-z0-9_]*_"
+        r"(?:URL|ENDPOINT|BASE)[A-Za-z0-9_]*"
+        r"|endpoint|baseurl|base-url)[\"']?\s*[:=]\s*(.*)$",
+        ep, re.IGNORECASE | re.DOTALL)
+    if assign:
+        ep = assign.group(1).strip()
+    # RAG judge: "url: http://…" from setup docs. Only when a
+    # real address follows, so a LAN host named url:8080 is
+    # never mistaken for an assignment.
+    ep = re.sub(r"^(?:url|uri|address|gateway)\s*:\s*"
+                r"(?=https?://)", "", ep, flags=re.IGNORECASE)
+    for _ in range(4):
+        before = ep
+        ep = ep.strip().strip('"\'`').strip()
+        if len(ep) >= 4 and ep.startswith("**") and ep.endswith("**"):
+            ep = ep[2:-2].strip()
+        elif len(ep) >= 4 and ep.startswith("__") \
+                and ep.endswith("__"):
+            ep = ep[2:-2].strip()
+        elif len(ep) >= 2 and ep[0] == "<" and ep[-1] == ">":
+            ep = ep[1:-1].strip()
+        # RAG judge: (addr) / [addr] / *addr* chat wrapping.
+        elif len(ep) >= 2 and (ep[0], ep[-1]) in (
+                ("(", ")"), ("[", "]"), ("*", "*")):
+            ep = ep[1:-1].strip()
+        if ep == before:
+            break
+    # RAG judge: a sentence full stop / comma glued to the
+    # copied address is wrapping, not part of the path.
+    if "://" in ep:
+        ep = ep.rstrip(".,;")
+    ep = ep.rstrip("/")
     if not ep or any(ch.isspace() for ch in ep):
         raise ValueError(
             "Paste the gateway address first — for example "

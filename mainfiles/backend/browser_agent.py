@@ -662,24 +662,37 @@ def consequential_action(action: dict) -> dict | None:
         if _name_words and _name_words[-1] in _view_words \
                 and _name_words[0] in ("order", "orders",
                                        "book", "booking",
-                                       "bookings"):
-            tokens -= {"order", "book"}
+                                       "bookings", "payment",
+                                       "payments"):
+            tokens -= {"order", "book", "payment"}
         elif a11y is None and tokens \
-                and tokens <= {"order", "book", "booking"} | _view_words \
+                and tokens <= {"order", "book", "booking",
+                               "payment", "payments"} | _view_words \
                 and tokens & _view_words:
-            tokens -= {"order", "book"}
+            tokens -= {"order", "book", "payment"}
         cancel_things = {"subscription", "membership", "booking",
                          "reservation", "order", "payment", "plan",
                          "account"}
+        # RAG-A: Make/Confirm payment, Deactivate/Disable/Block,
+        # Deploy/Merge, Upgrade/Renew/Make offer spend or end
+        # access exactly like Pay/Delete/Publish — they clicked
+        # with no review. Plural noun views (Deploys/Offers/
+        # Blocked users) carry none of these raw tokens.
         for verbs, purpose in (
                 ({"delete", "remove", "destroy", "erase", "purge",
                   "trash", "unsubscribe", "approve", "authorize",
-                  "authorise", "revoke"}, "form"),
+                  "authorise", "revoke", "deactivate", "disable",
+                  "block", "ban", "suspend"}, "form"),
                 ({"pay", "buy", "subscribe", "order", "book",
                   "donate", "transfer", "withdraw", "checkout",
-                  "bid", "rent"},
+                  "bid", "rent", "payment", "upgrade", "renew",
+                  "offer",
+                  # RAG judge: refund/deposit/reserve/downgrade
+                  # move money or commit like pay/book.
+                  "refund", "deposit", "reserve", "downgrade"},
                  "purchase"),
-                ({"publish", "share", "upload", "grant"}, "form"),
+                ({"publish", "share", "upload", "grant", "deploy",
+                  "merge"}, "form"),
                 ({"reply", "forward", "invite"}, "message")):
             # "Post" the button publishes; "Blog post" the link
             # only reads — exact accessible name, or a bare
@@ -704,7 +717,25 @@ def consequential_action(action: dict) -> dict | None:
                 ({"place", "order"}, "purchase"),
                 ({"order", "now"}, "purchase"),
                 ({"close", "account"}, "form"),
-                ({"cancel", "subscription"}, "form")):
+                ({"cancel", "subscription"}, "form"),
+                # RAG-A: two-token money starts whose halves are
+                # ordinary alone (Add funds / Top up / Start
+                # trial / Start|Resume subscription / Cash out).
+                ({"add", "funds"}, "purchase"),
+                ({"top", "up"}, "purchase"),
+                ({"start", "trial"}, "purchase"),
+                ({"start", "subscription"}, "purchase"),
+                ({"resume", "subscription"}, "purchase"),
+                ({"cash", "out"}, "purchase"),
+                # RAG judge: credential/member/card/bank/legal
+                # pairs whose halves are ordinary alone.
+                ({"reset", "password"}, "form"),
+                ({"change", "password"}, "form"),
+                ({"add", "member"}, "form"),
+                ({"add", "card"}, "purchase"),
+                ({"save", "card"}, "purchase"),
+                ({"link", "bank"}, "purchase"),
+                ({"sign", "contract"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,

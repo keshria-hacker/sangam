@@ -473,7 +473,16 @@ async function loadTriggers(bodyEl) {
           const saved = await (await apiFetch(`/run-triggers/${encodeURIComponent(id)}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...whole, enabled }),
+            // RAG-E: send only editable fields — unknown
+            // details now refuse instead of dropping silently.
+            body: JSON.stringify({
+              name: whole.name, kind: whole.kind,
+              target_kind: whole.target_kind,
+              target_id: whole.target_id, config: whole.config,
+              cron_expr: whole.cron_expr, enabled,
+              concurrency_policy: whole.concurrency_policy,
+              catchup_policy: whole.catchup_policy,
+            }),
           })).json().catch(() => ({}));
           showToast({ type: 'success', title: enabled ? 'Trigger enabled' : 'Trigger paused',
             message: enabled && saved.kind === 'cron' && saved.scheduler_enabled === false
@@ -1493,7 +1502,12 @@ async function loadIntegrations(bodyEl) {
           await apiFetch(`/automation-integrations/${encodeURIComponent(id)}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...integration, enabled }),
+            // RAG-E: editable fields only (see trigger toggle).
+            body: JSON.stringify({
+              type: integration.type, name: integration.name,
+              target: integration.target,
+              trigger_id: integration.trigger_id, enabled,
+            }),
           });
           showToast({ type: 'success', title: enabled ? 'Connection on' : 'Connection paused' });
           await loadIntegrations(bodyEl);

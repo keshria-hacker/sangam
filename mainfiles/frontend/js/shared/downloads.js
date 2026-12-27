@@ -28,6 +28,10 @@ export async function downloadConversationExport(chatId, format, { signal } = {}
   }
   const blob = await response.blob();
   if (signal?.aborted) return false;
+  // RAG judge: an empty reply saved as a successful export.
+  if (blob.size === 0) {
+    throw new Error('That export came back empty. Please try again.');
+  }
   const disposition = response.headers.get('content-disposition') || '';
   const named = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1]
     || /filename="([^"]+)"/i.exec(disposition)?.[1];
@@ -41,8 +45,17 @@ export async function downloadConversationExport(chatId, format, { signal } = {}
 export async function downloadFolderExport(groupName, { signal } = {}) {
   const path = `/chat/export-folder?group_name=${encodeURIComponent(groupName)}`;
   const response = await apiFetch(path, { signal, cache: 'no-store', redirect: 'error' });
+  // RAG judge: an error/empty reply saved as a successful zip.
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(plainApiMessage(response.status, body.detail,
+      response.statusText, null, body.error?.message));
+  }
   const blob = await response.blob();
   if (signal?.aborted) return false;
+  if (blob.size === 0) {
+    throw new Error('That export came back empty. Please try again.');
+  }
   downloadBlob(blob, `sangam-folder-${groupName}.zip`);
   return true;
 }
@@ -65,8 +78,17 @@ export function originalFileDownload(file, { signal } = {}) {
       const response = await apiFetch(`/files/${encodeURIComponent(file.file_id)}/download`, {
         signal, cache: 'no-store', redirect: 'error',
       });
+      // RAG judge: an error/empty reply saved as the file.
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(plainApiMessage(response.status, body.detail,
+          response.statusText, null, body.error?.message));
+      }
       const blob = await response.blob();
       if (!button.isConnected || signal?.aborted) return;
+      if (blob.size === 0) {
+        throw new Error('That file came back empty. Please try again.');
+      }
       downloadBlob(blob, file.filename);
       status.textContent = 'Download started.';
     } catch (error) {

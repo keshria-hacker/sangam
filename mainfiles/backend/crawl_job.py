@@ -290,7 +290,10 @@ def _normalise_robots_path(value: str) -> str:
                 i += 3
                 continue
         flush()
-        out.append(raw[i])
+        # RAG-C: a literal space and its fetched spelling %20 are
+        # one path — a Disallow written either way must match the
+        # other spelling (reserved escapes like %2F stay distinct).
+        out.append("%20" if raw[i] == " " else raw[i])
         i += 1
     flush()
     decoded = "".join(out)

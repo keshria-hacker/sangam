@@ -377,11 +377,18 @@ class MCPClient:
             err = message["error"]
             if not isinstance(err, dict):
                 err = {"message": str(err) if err else "MCP error"}
+            # RAG-A: a huge error message rode back unbounded
+            # into chat/logs, and a bool code (True == 1) posed
+            # as JSON-RPC code 1. Bound the words, drop junk code.
+            message_text = err.get("message", "MCP error")
+            if not isinstance(message_text, str):
+                message_text = "MCP error"
+            code = err.get("code")
             future.set_exception(
                 MCPError(
-                    str(err.get("message", "MCP error")),
-                    code=err.get("code") if isinstance(
-                        err.get("code"), int) else None,
+                    message_text[:2000],
+                    code=code if isinstance(code, int)
+                    and not isinstance(code, bool) else None,
                     data=err.get("data"),
                 )
             )
@@ -452,29 +459,80 @@ class MCPClient:
         Garbage shapes from a weak server are an honest MCPError
         (P18-STRESS), never an AttributeError crash; a well-formed
         empty answer still degrades to no tools."""
-        result = await self._request("tools/list", {}) or {}
-        if not isinstance(result, dict):
-            raise MCPError("MCP server returned a malformed tools/list result")
-        entries = result.get("tools") or []
-        if not isinstance(entries, list):
-            raise MCPError("MCP server returned a malformed tools/list result")
-        tools = []
-        for entry in entries:
-            if not isinstance(entry, dict):
+        # RAG-A: tools/list is paginated in the MCP spec — a
+        # nextCursor page was silently dropped, so every tool
+        # past page one simply never existed in Sangam. Follow
+        # the cursor, bounded: a looping/junk cursor or an
+        # endless list is an honest MCPError, never a hang or a
+        # silently partial tool list.
+        tools: list[MCPTool] = []
+        cursor: str | None = None
+        seen_cursors: set[str] = set()
+        for _page in range(100):
+            params = {"cursor": cursor} if cursor else {}
+            result = await self._request("tools/list", params) or {}
+            if not isinstance(result, dict):
                 raise MCPError(
                     "MCP server returned a malformed tools/list result")
-            schema = entry.get("inputSchema")
-            annotations = entry.get("annotations")
-            tools.append(
-                MCPTool(
-                    name=str(entry.get("name") or ""),
-                    description=str(entry.get("description") or ""),
-                    input_schema=schema if isinstance(schema, dict) else {},
-                    destructive_hint=isinstance(annotations, dict)
-                    and annotations.get("destructiveHint") is True,
+            entries = result.get("tools") or []
+            if not isinstance(entries, list):
+                raise MCPError(
+                    "MCP server returned a malformed tools/list result")
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    raise MCPError(
+                        "MCP server returned a malformed "
+                        "tools/list result")
+                schema = entry.get("inputSchema")
+                annotations = entry.get("annotations")
+                # RAG-A: junk name/description shapes stringified
+                # into a registered tool the server never named
+                # (name=123 called back as "123"). Only real
+                # strings count; a nameless tool is skipped by
+                # the bridge, a junk description falls back.
+                name = entry.get("name")
+                description = entry.get("description")
+                # RAG judge: a huge name/schema rode back
+                # unbounded beside the junk-shape bounds — an
+                # honest error, never a silently huge tool.
+                # A long description is only display text, so
+                # it is cut, not refused.
+                if isinstance(name, str) and len(name) > 256:
+                    raise MCPError(
+                        "MCP server returned a malformed "
+                        "tools/list result")
+                if isinstance(schema, dict) and \
+                        len(json.dumps(schema, default=str)) > 65536:
+                    raise MCPError(
+                        "MCP server returned a malformed "
+                        "tools/list result")
+                if isinstance(description, str):
+                    description = description[:2000]
+                tools.append(
+                    MCPTool(
+                        name=name if isinstance(name, str) else "",
+                        description=description
+                        if isinstance(description, str) else "",
+                        input_schema=schema
+                        if isinstance(schema, dict) else {},
+                        destructive_hint=isinstance(annotations, dict)
+                        and annotations.get("destructiveHint") is True,
+                    )
                 )
-            )
-        return tools
+            if len(tools) > 8192:
+                raise MCPError(
+                    "MCP server advertised too many tools")
+            next_cursor = result.get("nextCursor")
+            if next_cursor is None or next_cursor == "":
+                return tools
+            if not isinstance(next_cursor, str) \
+                    or next_cursor in seen_cursors:
+                raise MCPError(
+                    "MCP server returned a malformed tools/list "
+                    "cursor")
+            seen_cursors.add(next_cursor)
+            cursor = next_cursor
+        raise MCPError("MCP server returned too many tools/list pages")
 
     async def call_tool(self, name: str, arguments: dict | None = None) -> MCPToolResult:
         """Invoke a server tool (tools/call)."""

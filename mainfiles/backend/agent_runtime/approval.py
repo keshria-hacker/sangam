@@ -560,8 +560,17 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
     urls = []
     if isinstance(args.get("urls"), (list, tuple)):
         urls.extend(args["urls"])
-    if isinstance(args.get("url"), str) and args["url"].strip():
-        urls.append(args["url"])
+    # RAG-C: the same destination under its other argument names
+    # (endpoint/href/uri/webhook_url) rode the generic preview —
+    # full path/query shown, or pushed past the cut by a long
+    # sibling. Every destination spelling gets this treatment.
+    for key in ("url", "endpoint", "href", "uri", "webhook_url",
+                # RAG judge: the same destination under its
+                # other names hid behind a long sibling.
+                "target", "callback", "webhook", "return_url",
+                "redirect_uri"):
+        if isinstance(args.get(key), str) and args[key].strip():
+            urls.append(args[key])
     if not urls:
         return None
     from urllib.parse import unquote, urlparse
@@ -715,12 +724,37 @@ class AsyncApprovalChannel:
         # it went to (blind approval, the urls precedent).
         preview_args = args
         if isinstance(args, dict):
+            # RAG-C: judgement arguments first, every spelling —
+            # a long content/note sibling pushed the file path,
+            # command, delete list, amount and payee past the
+            # 500-char cut (blind approval, the recipient class).
             first = ("to", "cc", "bcc", "recipient", "recipients",
-                     "email", "url", "urls", "webhook_url",
-                     "destination", "channel", "phone", "number")
+                     "email", "url", "urls", "endpoint", "href",
+                     "uri", "webhook_url", "destination", "channel",
+                     "phone", "number", "path", "file_path",
+                     "filepath", "paths", "files", "command", "cmd",
+                     "argv", "amount", "payee",
+                     # RAG judge: account/wallet/host and
+                     # file/filename judge first too.
+                     "account", "wallet", "host", "target",
+                     "callback", "webhook", "return_url",
+                     "redirect_uri", "file", "filename")
             preview_args = {
                 **{k: args[k] for k in first if k in args},
                 **{k: v for k, v in args.items() if k not in first}}
+            # RAG-C: a recipient list padded with duplicates hid
+            # the real last recipient past the cut. Name the true
+            # count and the distinct recipients instead.
+            for key in ("to", "cc", "bcc", "recipients"):
+                value = preview_args.get(key)
+                if isinstance(value, (list, tuple)) and len(value) > 8:
+                    distinct = list(dict.fromkeys(
+                        str(v) for v in value))
+                    shown = ", ".join(distinct[:8])
+                    if len(distinct) > 8:
+                        shown += f" and {len(distinct) - 8} more"
+                    preview_args[key] = (
+                        f"{len(value)} recipient(s): {shown}")
         preview = "" if args is None else str(
             _redact_preview(preview_args))[:500]
         if isinstance(args, dict):
@@ -731,7 +765,10 @@ class AsyncApprovalChannel:
                 # whole preview, hiding every other argument
                 # (a recipient, a body) from the approver.
                 rest = {k: v for k, v in preview_args.items()
-                        if k not in ("urls", "url")}
+                        if k not in ("urls", "url", "endpoint",
+                                     "href", "uri", "webhook_url",
+                                     "target", "callback", "webhook",
+                                     "return_url", "redirect_uri")}
                 if rest:
                     preview += (" · Other details: "
                                 + str(_redact_preview(rest))[:500])

@@ -20,7 +20,7 @@ from backend.run_guardrails import (
 )
 from backend.single_call_once import KeyedIn, run_create_once
 from fastapi import Depends, HTTPException, Request
-from pydantic import BaseModel, Field, StrictBool, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlalchemy import case, desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,6 +40,9 @@ from .common import router
 
 
 class AutomationIn(KeyedIn):
+    # RAG-E: unknown details were silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     name: str
     trigger: str  # hourly|daily|weekly|weekdays|weekends[@HH:MM]|cron
     action: str  # agent|chat|briefing|backup|dependency-brief
@@ -118,6 +121,15 @@ def _validate(payload: AutomationIn) -> datetime | None:
         err = validate_backup_config(payload.config)
         if err:
             raise HTTPException(status_code=422, detail=err)
+    # RAG-E: an explicit empty end date silently meant
+    # "never ends"; omitted/null is how no end date is said.
+    if isinstance(payload.expires_at, str) \
+            and not payload.expires_at.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Enter the end date as a date like "
+                   "2026-12-31, or leave it out for no end "
+                   "date — nothing was saved.")
     try:
         expires_at = parse_expires_at(
             payload.expires_at,
