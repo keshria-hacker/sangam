@@ -1,5 +1,24 @@
 # Sangam changelog
 
+- Round AK lane D (2026-12-28, local `rak/d` only; no
+  file/push/merge): create journeys — a rendered motion
+  video now downloads from Motion through the guarded
+  in-page fetch (error/empty refused plainly, scene title
+  as filename; was: player right-click only, saving an
+  error reply as the file); writing-polish words stay
+  unstored as promised but now mark the tab dirty and ask
+  before leaving (was: reload/close lost them silently),
+  panel says so; clean-pasted-text result offers Copy
+  cleaned text like its neighbours; data report/dataset
+  downloads refuse a second click while one runs (was:
+  double-click saved the file twice). Evidence: test_rak_d
+  4 failed-first then passed; lane+RAJ/RAH/RAG/RAF/RAE/RAC/
+  RAB-D+motion/writing/polish/data neighbours 129 passed,
+  4 skipped isolated (/dev/shm/rak-d), roundx/raj-judge
+  download pins 3 passed, first-load pin passed (changed
+  surfaces lazy, 425,103/455,000 B gz unchanged). Windows/
+  live render/phone/owner retest owed; gate not passed,
+  not perfect.
 - Round AJ seam (2026-12-28, local `raj/seam` only; no
   file/push/merge): lanes A/B/D/E/F + independent judge
   merged serially (lane C blocked by classifier, raj/c no
