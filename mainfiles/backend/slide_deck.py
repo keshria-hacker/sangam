@@ -324,7 +324,7 @@ def _md_row(line: str) -> list[str]:
     return cells
 
 
-def markdown_to_deck(content: str) -> dict:  # noqa: PLR0912 — headings/points/tables in one pass
+def markdown_to_deck(content: str) -> dict:  # noqa: PLR0912,PLR0915 — headings/points/tables/pictures in one pass
     """Convert an old markdown deck so it opens in the drag editor.
 
     Round S-B: a second heading kept its ``##`` hashes as a point,
@@ -332,11 +332,39 @@ def markdown_to_deck(content: str) -> dict:  # noqa: PLR0912 — headings/points
     ``>``, nested points flattened, a table without outer pipes
     was not a table, and an over-long table/notes were silently
     cut to fit. The words now arrive as themselves, and what
-    cannot fit is a plain refusal naming the limit."""
+    cannot fit is a plain refusal naming the limit.
+
+    Round V-A: a Markdown picture became a text point holding
+    its raw ``![alt](data:...)`` syntax, so the handout printed
+    base64 instead of the picture. Pictures now become real
+    image blocks (code-fence syntax stays literal code; a
+    picture in speaker notes is named in words there)."""
+    picture_re = re.compile(
+        r"!\[([^\]]{0,500})\]\(\s*"
+        r"(data:image/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+"
+        r"|https?://[^\s()]+)"
+        r"(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
     parts = re.split(r"(?m)^\s*(?:---|\*\*\*)\s*$", content or "")
     slides = []
     for part in parts:
         head, points, tables, note_lines = "", [], [], []
+        pictures: list[tuple[str, str]] = []
+
+        def take_pictures(text: str,
+                          pictures: list = pictures) -> str:
+            def repl(match: re.Match) -> str:
+                alt = re.sub(r"[\[\]()\r\n]+", " ",
+                             match.group(1)).strip()
+                pictures.append((alt or "Picture", match.group(2)))
+                return ""
+            cleaned = picture_re.sub(repl, text)
+            cleaned = re.sub(r"[ \t]{2,}", " ", cleaned).strip()
+            return re.sub(r" ([.,;:!?])", r"\1", cleaned)
+
+        def name_pictures(text: str) -> str:
+            return picture_re.sub(
+                lambda m: f"{m.group(1).strip() or 'Picture'} "
+                          "(picture)", text)
         in_notes = False
         fence: tuple[str, int] | None = None
         lines = part.splitlines()
@@ -363,11 +391,12 @@ def markdown_to_deck(content: str) -> dict:  # noqa: PLR0912 — headings/points
             # keeps the presenter's words as notes, not a bullet).
             if s.startswith("> Speaker notes:"):
                 in_notes = True
-                note_lines.append(s[len("> Speaker notes:"):].strip())
+                note_lines.append(name_pictures(
+                    s[len("> Speaker notes:"):].strip()))
                 i += 1
                 continue
             if in_notes and s.startswith(">"):
-                note_lines.append(s[1:].strip())
+                note_lines.append(name_pictures(s[1:].strip()))
                 i += 1
                 continue
             in_notes = False
@@ -390,21 +419,24 @@ def markdown_to_deck(content: str) -> dict:  # noqa: PLR0912 — headings/points
                             f"A slide table holds at most "
                             f"{MAX_TABLE_ROWS} rows — split this "
                             "table across slides.")
-                    tables.append(rows)
+                    tables.append([[take_pictures(cell)
+                                    for cell in row] for row in rows])
                     continue
             heading = re.match(r"^#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$",
                                s)
             if heading:
+                text = take_pictures(heading.group(1).strip())
                 if not head:
-                    head = heading.group(1).strip()
-                else:
-                    points.append(heading.group(1).strip())
+                    head = text
+                elif text:
+                    points.append(text)
             elif s and i + 1 < len(lines) and re.fullmatch(
                     r"={3,}[ \t]*", lines[i + 1].strip()):
+                text = take_pictures(s)
                 if not head:
-                    head = s
-                else:
-                    points.append(s)
+                    head = text
+                elif text:
+                    points.append(text)
                 i += 1
             elif re.match(r"^([-*_])(\s*\1){2,}$", s):
                 pass  # a rule inside a slide is spacing, not a point
@@ -413,22 +445,34 @@ def markdown_to_deck(content: str) -> dict:  # noqa: PLR0912 — headings/points
                 # document_export._bullet_text).
                 _task = re.match(
                     r"^(?:\[([ xX])\]\s+)?(.*)$", bullet.group(2))
-                _rest = _task.group(2) if _task else bullet.group(2)
+                _rest = take_pictures(
+                    _task.group(2) if _task else bullet.group(2))
                 if _task and _task.group(1) is not None:
                     _rest = (f"[{'x' if _task.group(1) in 'xX' else ' '}] "
-                             + _rest)
-                level = min(len(bullet.group(1).expandtabs(4)) // 2, 2)
-                points.append("  " * level + "• " + _rest)
+                             + _rest).strip()
+                if _rest:
+                    level = min(len(bullet.group(1).expandtabs(4)) // 2, 2)
+                    points.append("  " * level + "• " + _rest)
             elif (quote := re.match(r"^\s{0,3}>[ \t]?(.*)$", raw)):
-                if quote.group(1).strip():
-                    points.append(quote.group(1).strip())
+                text = take_pictures(quote.group(1).strip())
+                if text:
+                    points.append(text)
             elif s:
-                points.append(s)
+                text = take_pictures(s)
+                if text:
+                    points.append(text)
             i += 1
-        if head or points or tables or note_lines:
-            layout = ("title" if not slides and not points and not tables
+        if head or points or tables or note_lines or pictures:
+            layout = ("title" if not slides and not points
+                      and not tables and not pictures
                       else "title-points")
             blocks = layout_blocks(layout, head, "\n".join(points))
+            if pictures and points:
+                # Points shrink so the picture band below them
+                # does not overlap (tables shrink further below).
+                for block in blocks:
+                    if block["kind"] == "text" and block["y"] == 26:
+                        block["h"] = 18 if tables else 32
             for rows in tables:
                 width = max(len(r) for r in rows)
                 if width > MAX_TABLE_COLS:
@@ -443,10 +487,52 @@ def markdown_to_deck(content: str) -> dict:  # noqa: PLR0912 — headings/points
                         "shorten it or split the table.")
                 blocks.append({
                     "id": f"b{len(blocks) + 1}", "kind": "table",
-                    "x": 6, "y": 46 if points else 26, "w": 88, "h": 44,
+                    "x": 6, "y": 46 if points else 26, "w": 88,
+                    "h": 28 if pictures else 44,
                     "rows": [(row + [""] * width)[:width]
                              for row in rows],
                     "header": True, "size": 18})
+            if pictures:
+                if tables:
+                    band_y, band_h = 76, 18
+                elif points:
+                    band_y, band_h = 60, 34
+                else:
+                    band_y, band_h = 26, 64
+                cols = min(len(pictures),
+                           max(1, math.ceil(math.sqrt(len(pictures)))))
+                rows = math.ceil(len(pictures) / cols)
+                cell_w = (88 - 2 * (cols - 1)) / cols
+                cell_h = (band_h - 2 * (rows - 1)) / rows
+                for index, (alt, src) in enumerate(pictures):
+                    col, row = index % cols, index // cols
+                    x = 6 + col * (cell_w + 2)
+                    y = band_y + row * (cell_h + 2)
+                    w, h = cell_w, cell_h
+                    # Keep the picture's own shape inside its
+                    # cell (percent of a 13.333x7.5in slide).
+                    try:
+                        import base64 as _b64  # noqa: PLC0415
+                        import io as _io  # noqa: PLC0415
+
+                        from PIL import Image as _Image  # noqa: PLC0415
+                        raw = _b64.b64decode(src.split(",", 1)[1])
+                        with _Image.open(_io.BytesIO(raw)) as image:
+                            nat_w, nat_h = (image.size[0] / 96,
+                                            image.size[1] / 96)
+                        scale = min(cell_w / 100 * 13.333 / nat_w,
+                                    cell_h / 100 * 7.5 / nat_h, 2.5)
+                        w = nat_w * scale / 13.333 * 100
+                        h = nat_h * scale / 7.5 * 100
+                        x += (cell_w - w) / 2
+                        y += (cell_h - h) / 2
+                    except Exception:  # noqa: BLE001 — web/damaged: cell
+                        pass
+                    blocks.append({
+                        "id": f"b{len(blocks) + 1}", "kind": "image",
+                        "x": round(x, 2), "y": round(y, 2),
+                        "w": round(w, 2), "h": round(h, 2),
+                        "src": src, "alt": alt})
             notes = "\n".join(n for n in note_lines if n)
             if len(notes) > MAX_NOTES:
                 raise SlideDeckError(

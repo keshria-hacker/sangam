@@ -61,7 +61,7 @@ def test_word_and_odt_embed_embedded_picture_link_web_picture():
     # The web picture stays a linked description, never fetched,
     # and the export note says so plainly.
     assert "inline dog" in document_xml
-    assert "linked by its description" in docx.note
+    assert "live on the web were not embedded" in docx.note
 
     odt = export_document("Trip", DOC, "document", "odt")
     with zipfile.ZipFile(io.BytesIO(odt.data)) as zf:
@@ -70,15 +70,21 @@ def test_word_and_odt_embed_embedded_picture_link_web_picture():
         manifest = zf.read("META-INF/manifest.xml").decode()
     assert '<draw:image xlink:href="Pictures/pic1.png"' in content
     assert "Pictures/pic1.png" in manifest
-    assert "linked by its description" in odt.note
+    assert "live on the web were not embedded" in odt.note
 
 
-def test_word_only_formats_name_pictures_and_say_so():
+def test_word_only_formats_name_pictures_and_say_so(real_pil):
     from backend.document_export import export_document
 
-    for fmt in ("txt", "pdf", "pptx", "odp", "csv"):
+    # Round V-A: PDF/PowerPoint/ODP now show the embedded picture
+    # (see test_round_v_a_slide_pictures.py); only the word-only
+    # formats still name every picture.
+    for fmt in ("txt", "csv"):
         result = export_document("Trip", DOC, "document", fmt)
         assert "Pictures are named in words" in result.note, fmt
+    for fmt in ("pdf", "pptx", "odp"):
+        result = export_document("Trip", DOC, "document", fmt)
+        assert "live on the web were not embedded" in result.note, fmt
     txt = export_document("Trip", DOC, "document", "txt").data.decode()
     assert "Pixel (embedded image)" in txt
     assert "inline dog (image: https://example.com/dog.jpg)" in txt
