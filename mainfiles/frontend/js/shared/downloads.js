@@ -22,8 +22,9 @@ export async function downloadConversationExport(chatId, format, { signal } = {}
   // export file, and the server's chat-title filename was ignored
   // for sangam-chat-<id>. Say the plain reason; keep the title.
   if (!response.ok) {
-    const detail = (await response.json().catch(() => ({}))).detail;
-    throw new Error(plainApiMessage(response.status, detail));
+    const body = await response.json().catch(() => ({}));
+    throw new Error(plainApiMessage(response.status, body.detail,
+      response.statusText, null, body.error?.message));
   }
   const blob = await response.blob();
   if (signal?.aborted) return false;
