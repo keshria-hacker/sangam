@@ -544,7 +544,7 @@ def _redact_preview(value, key: str = "", depth: int = 0,
     return value
 
 
-def _destination_preview(args: dict) -> str | None:
+def _destination_preview(args: dict, tool: str = "") -> str | None:
     """RAC-C: every destination of a batch-egress call, by host.
 
     The generic preview caps at 500 chars, so an 8-page
@@ -553,11 +553,18 @@ def _destination_preview(args: dict) -> str | None:
     sites they never saw (blind approval, SB-05 class). When the
     call carries a ``urls`` list, the preview names the count and
     every host (scrubbed, no path/query/secret can ride along);
-    the full addresses stay with the run as before."""
-    urls = args.get("urls")
-    if not isinstance(urls, (list, tuple)) or not urls:
+    the full addresses stay with the run as before. RAF-C: a
+    single ``url`` gets the same treatment (it previously rode
+    the generic preview, look-alike host and all, and a long
+    sibling argument could push it past the cut)."""
+    urls = []
+    if isinstance(args.get("urls"), (list, tuple)):
+        urls.extend(args["urls"])
+    if isinstance(args.get("url"), str) and args["url"].strip():
+        urls.append(args["url"])
+    if not urls:
         return None
-    from urllib.parse import urlparse
+    from urllib.parse import unquote, urlparse
 
     hosts = []
     carries_data = False
@@ -565,8 +572,34 @@ def _destination_preview(args: dict) -> str | None:
         host = ""
         if isinstance(url, str):
             try:
-                parsed = urlparse(url)
+                parsed = urlparse(url.strip())
                 host = (parsed.hostname or "").lower().rstrip(".")
+                # RAF-C: judge the host a browser resolves —
+                # percent-decoded (%65vil.example is
+                # evil.example), numeric IPv4 spellings as the
+                # dotted quad they encode (0x7f000001 /
+                # 2130706433 / 0177.0.0.1 are 127.0.0.1), IPv6
+                # compressed. The scope check canonicalises the
+                # same way (security_guardrails._canonical_host).
+                if "%" in host:
+                    host = unquote(host).rstrip(".")
+                if ":" in host:
+                    import ipaddress
+
+                    try:
+                        host = ipaddress.IPv6Address(host).compressed
+                    except ValueError:
+                        pass
+                elif host and re.fullmatch(
+                        r"(0[xX][0-9a-fA-F]+|\d+)"
+                        r"(\.(0[xX][0-9a-fA-F]+|\d+)){0,3}", host):
+                    import socket
+
+                    try:
+                        host = socket.inet_ntoa(
+                            socket.inet_aton(host))
+                    except OSError:
+                        pass
                 # RAE-C: show the real destination — scheme
                 # (http is cleartext), non-default port (a
                 # different service) and the punycode spelling
@@ -581,19 +614,24 @@ def _destination_preview(args: dict) -> str | None:
                         host = _idna.encode(host).decode("ascii")
                     except Exception:  # noqa: BLE001 — keep raw
                         pass
+                scheme = (parsed.scheme or "").lower()
                 if host:
-                    scheme = (parsed.scheme or "").lower()
                     try:
                         port = parsed.port
                     except ValueError:
                         port = None
-                    default = 443 if scheme == "https" else 80
+                    default = {"https": 443, "http": 80}.get(scheme)
                     shown_host = f"[{host}]" if ":" in host else host
                     if port and port != default:
                         shown_host = f"{shown_host}:{port}"
+                    # RAF-C: name every scheme — ftp:// read as a
+                    # bare host and file:/data: as unreadable, so
+                    # the owner could not judge what kind of
+                    # address they were approving.
                     host = (f"{scheme}://{shown_host}"
-                            if scheme in ("http", "https")
-                            else shown_host)
+                            if scheme else shown_host)
+                elif scheme:
+                    host = f"{scheme}: (no site named)"
                 # RAD-C: hosts-only hid that an address carries
                 # extra data after "?" (or sign-in details in
                 # the address) — that data is sent to the site,
@@ -623,11 +661,15 @@ def _destination_preview(args: dict) -> str | None:
     if carries_data:
         suffix += (" — some addresses carry extra data in "
                    "the page path, after the ?, or sign-in "
-                   "details inside the address; that data is "
-                   "sent to those sites too")
+                   "details inside the address; that data goes "
+                   "with the address too")
     # RAD judge: reserve room for the warning — truncating the
     # whole preview cut it off behind 50 long hosts.
-    preview = f"Read {len(urls)} page(s) from: {shown}"
+    # RAF-C: neutral wording — a singular ``url`` may be a send
+    # or download destination, not a page read.
+    preview = (f"Read {len(urls)} page(s) from: {shown}"
+               if tool == "extract_web_page"
+               else f"Address(es) in this call ({len(urls)}): {shown}")
     return preview[:2200 - len(suffix)] + suffix
 
 
@@ -667,16 +709,29 @@ class AsyncApprovalChannel:
         # P20-AUTO-AGENT: the preview is shown in the tray (and to a
         # paired device) — secret-looking values are redacted, the
         # rest stays readable so the user can judge the call.
-        preview = "" if args is None else str(_redact_preview(args))[:500]
+        # RAF-C: destination arguments judge first — a long body
+        # ahead of "to" pushed the recipient past the 500-char
+        # cut, so the owner approved a send without seeing who
+        # it went to (blind approval, the urls precedent).
+        preview_args = args
         if isinstance(args, dict):
-            destinations = _destination_preview(args)
+            first = ("to", "cc", "bcc", "recipient", "recipients",
+                     "email", "url", "urls", "webhook_url",
+                     "destination", "channel", "phone", "number")
+            preview_args = {
+                **{k: args[k] for k in first if k in args},
+                **{k: v for k, v in args.items() if k not in first}}
+        preview = "" if args is None else str(
+            _redact_preview(preview_args))[:500]
+        if isinstance(args, dict):
+            destinations = _destination_preview(args, tool)
             if destinations:
                 preview = destinations
                 # RAD-C: the destination preview replaced the
                 # whole preview, hiding every other argument
                 # (a recipient, a body) from the approver.
-                rest = {k: v for k, v in args.items()
-                        if k != "urls"}
+                rest = {k: v for k, v in preview_args.items()
+                        if k not in ("urls", "url")}
                 if rest:
                     preview += (" · Other details: "
                                 + str(_redact_preview(rest))[:500])

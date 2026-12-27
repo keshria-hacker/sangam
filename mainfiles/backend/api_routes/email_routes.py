@@ -548,17 +548,28 @@ async def triage_email_bulk(request: Request,
         raise  # FIX18: json_body's plain 422 was swallowed; action ran with defaults
     except Exception:  # noqa: BLE001
         payload = {}
-    stmt = select(EmailMessageRow).where(
+    # RAF-E: an empty account/folder silently widened to all
+    # mail, and the batch stopped at 500 with no word. An
+    # explicit empty choice refuses plainly (omitted/null is
+    # still all mail, as the button sends), and every matching
+    # message is triaged in chunks with an exact count.
+    for _key, _plain in (
+            ("account_id", "Choose the mail account to sort, "
+                           "or leave it out to sort all mail — "
+                           "nothing changed."),
+            ("folder", "Choose the folder to sort by its name, "
+                       "like INBOX, or leave it out to sort "
+                       "all mail — nothing changed.")):
+        if payload.get(_key) is not None and (
+                not isinstance(payload[_key], str)
+                or not payload[_key].strip()):
+            raise HTTPException(status_code=422, detail=_plain)
+    stmt = select(EmailMessageRow.id).where(
         EmailMessageRow.user_id == user.id)
-    for _key in ("account_id", "folder"):
-        if payload.get(_key) is not None \
-                and not isinstance(payload[_key], str):
-            raise HTTPException(status_code=422,
-                                detail=f"{_key} must be text")
-    if isinstance(payload.get("account_id"), str) and payload["account_id"]:
+    if isinstance(payload.get("account_id"), str):
         stmt = stmt.where(
             EmailMessageRow.account_id == payload["account_id"])
-    if isinstance(payload.get("folder"), str) and payload["folder"]:
+    if isinstance(payload.get("folder"), str):
         stmt = stmt.where(EmailMessageRow.folder == payload["folder"])
     if not _bool_or_422(
             payload, "all",
@@ -566,12 +577,19 @@ async def triage_email_bulk(request: Request,
             "mail — that choice was not understood, so nothing "
             "changed."):
         stmt = stmt.where(EmailMessageRow.triage_source == "")
-    rows = (await db.execute(stmt.limit(500))).scalars().all()
-    # FIX19-SPEED: one commit for the batch (was one per message).
-    for msg in rows:
-        await triage_message(db, msg, use_model=False, commit=False)
-    await db.commit()
-    return {"triaged": len(rows)}
+    ids = (await db.execute(
+        stmt.order_by(EmailMessageRow.id))).scalars().all()
+    triaged = 0
+    for start in range(0, len(ids), 500):
+        chunk = (await db.execute(select(EmailMessageRow).where(
+            EmailMessageRow.id.in_(ids[start:start + 500])))
+        ).scalars().all()
+        for msg in chunk:
+            await triage_message(db, msg, use_model=False,
+                                 commit=False)
+        await db.commit()
+        triaged += len(chunk)
+    return {"triaged": triaged}
 
 
 # --- Drafts / compose / reply / send ---------------------------------------
@@ -895,6 +913,8 @@ async def create_reply_draft(message_id: str, request: Request,
     else:
         body, source = None, "manual"
     values = reply_draft_values(msg, body=body)
+    if values.get("note"):
+        note = f"{note} {values['note']}" if note else values["note"]
     draft = await _make_draft(
         db, user, {**values, "attachments": []},
         account_id=msg.account_id, reply_to=msg.id, source=source,

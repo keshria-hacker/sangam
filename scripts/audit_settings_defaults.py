@@ -81,8 +81,17 @@ PINNED: dict[str, tuple[object, str]] = {
     # Sending / speaking never happens by itself.
     "voiceAutoSend": (False, "off: dictation never auto-sends"),
     "voiceAutoSpeak": (False, "off"),
-    "browserVoiceInput": (False, "off"),
-    "browserVoiceOutput": (False, "off"),
+    # RL-B: default on deliberately — tapping mic / Speak is
+    # the consent for that one use, and the switch really
+    # stops the browser lane when turned off. (RAF judge: this
+    # pin still said off, so the audit failed on a truthful
+    # default instead of a dangerous one.)
+    "browserVoiceInput": (True, "on-rationale: mic tap is "
+                          "the consent for that one use; off "
+                          "stops the browser lane"),
+    "browserVoiceOutput": (True, "on-rationale: Speak tap is "
+                           "the consent for that one use; off "
+                           "stops browser read-aloud"),
     "notifyOnDone": (True, "on-rationale: local completion "
                      "notice only, sends nothing externally"),
     # Privacy / indexing of private data.

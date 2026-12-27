@@ -1,6 +1,129 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AF seam complete, local only, no
+file/push/merge: lanes A-F + independent judge merged
+serially -- A dynamic floor verb family + execute kind,
+browser consequential verbs/bounds, controller devtools/
+system-app refusals, MCP bounds, Auto junk guards, file
+write bound; B key/address/folder paste cleaning + Caps
+Lock hint; C PAT bulk exports session-only, approval
+preview destination honesty, review secret binding/spend
+clicks/financial redaction, RoE IPv6/dot scope, robots
+full-name group; D document/slides drafts default-on
+whole, motion steps + picks/plan kept, empty downloads
+refused; E calendar/email/life/automation IST no-cut
+plain refusals, born-off; F stale pins truthful (105
+tools, 192 tables), tablet coarse 44px, contrast pinned,
+first-load reclaim; judge 6 break groups + stale pins
+(sb03/raa_d/rk_e) fixed failing-first; seam browser e2e
+follows default-on document drafts, duplicate Documents
+tab stays clean copy. Seam evidence final tree: RAF
+lane+judge 53 passed isolated, browser release exact CI
+EXIT 0 562 PASS, PoC changed-files PASS no new HIGH (88
+files, 7 baseline), secret grep 0, first-load
+428,650/455,000 B gz (26,350 headroom, budget
+unchanged). Residuals: PAT /code-graph/export deferred
+(judge), dynamic-name judging name-based with per-call
+approval backstop, Windows GUI/controller, live
+provider/mailbox/media/mic, real phone/screen-reader,
+owner laptop, CI green post-push; gate not passed, not
+perfect. Previously Updated 2026-12-28 (Round AF independent judge on
+`raf/judge`, local only, no file/push/merge: stranger
+spellings of the merged seams fixed failing-test-first —
+exec/invoke/launch-process/command-runner tools and
+clear/void/wire/make-public ask every time; the seam
+order-history noun guard no longer hides an "Order items"
+checkout or bare "Book" button (grant/bid/rent/post-to-feed
+clicks ask too); LAN/IPv6 gateway pastes read http like
+localhost; lowercase openai_api_key= lines clean; automation
+timezones read Windows names, lowercase IANA and plain cities
+like the calendar; system apps refused by display name and
+wt. Known stale pins made truthful: settings-defaults audit
+now records the deliberate RL-B browser-voice default-on
+(tap is consent), research/image draft selectors pin the
+widened kept picks, RK-E CSS marker follows the renamed
+comment. Evidence: tests/test_raf_judge.py 8 failed-first
+then passed; RAF lanes + stale pins + neighbours 136 passed
+isolated (/dev/shm/raf-judge). No frontend change, first-load
+unchanged 428,650/455,000 B gz. Windows/live/phone/owner
+retest owed; gate not passed, not perfect. Previously
+Updated 2026-12-28 (Round AF lane B on `raf/b`, unmerged,
+local only, no file/push/merge: beginner paste shapes —
+provider/gateway keys pasted quoted, with Bearer, as a
+NAME= line, or line-wrapped are cleaned before test/save
+(wrapping alone refused blank, stored key never destroyed
+by a wrapping-only replace); gateway address pasted
+without scheme or ending /chat/completions|/models cleans
+to the base address, non-addresses refused plainly;
+folder path in backticks cleans like quotes, known
+%LOCALAPPDATA%/%APPDATA%/%TEMP%/%TMP%/%PUBLIC% expand
+only when set with all refusals still running, unknown
+%VAR% refused by name; Caps Lock note while typing in
+every password box. Evidence: 4 new tests failing-first
+then passed, neighbours 143 passed + ENOSPC-errored files
+rerun green in smaller batches (23+15+12; shared /dev/shm
+filled by parallel lanes), JS parse OK, first-load
+428,971/455,000 B gz (26,029 headroom, budget unchanged).
+Windows/live
+provider/real phone/owner retest owed; gate not passed,
+not perfect. Previously Round AE seam complete, local only, no
+Updated 2026-12-28 (Round AF lane C on `raf/c`, unmerged,
+local only, no file/push/merge): PAT whole-store exports
+session-only, approval preview single-url/scheme/real-IP/
+recipient-first, browser review binds named secret +
+spend/authority clicks + financial/identity redaction, RoE
+IPv6/numeric-IP scope + own-code dot refusal, robots
+full-name group applies. Evidence: lane tests 10
+failed-first then passed isolated, neighbours rerun green
+after shm disk-full (1 pre-existing sb03 settings-audit
+failure, untouched files); no frontend change, first-load
+428,701/455,000 B gz. Residuals: Windows/live/phone/owner
+laptop owed; gate not passed, not perfect. Previously
+Updated 2026-12-28 (Round AF lane E on `raf/e` from RAE
+seam `a43406155`, local only, no file/push/merge):
+life/email/calendar/automations IST no-silent-cut round —
+empty calendar timezone, naive exdates, impossible plain
+repeats, misspelt repeat/check keys, subscription born-off,
+.ics cut/reminder honesty, life import/tool due shapes,
+bulk triage exact + empty-scope refusal, attachment
+name/type, reply-tail note (never auto-send), IST stored
+Asia/Kolkata for automations/triggers/tool (born off),
+plain trigger refusals, tool wrong-shape drops. Evidence:
+RAF-E 4 passed isolated, lane+neighbours 138, automation/
+calendar neighbours 74, first-load 428,701/455,000 B gz
+unchanged. Gate not passed. Previously
 Updated 2026-12-28 (Round AE seam complete, local only, no
+Updated 2026-12-28 (Round AF lane D on `raf/d`, local only,
+no file/push/merge: create journeys -- document/slides
+drafts default-on and found across workspace tabs, motion
+steps restore + 12 cap, checkpoint/poster-size/word-target/
+diagram picks + research plan edits kept, empty downloads
+refused, plain media revision error; Chromium desktop +
+390px re-verified, first-load 428,693/455,000 B gz).
+Previously updated 2026-12-28 (Round AE seam complete, local only, no
+Updated 2026-12-28 (Round AF lane F on `raf/f`, unmerged,
+local only, no file/push/merge): stale pins made honest --
+tool count really 105 (94 + RAA-F computer x11, all surfaces
+agree; 7 pins + 2 audit counts 94/91 -> 105/102), tables
+really 192 (188 + computer x3 + folder_grants; cold-start
+pin re-set), computer_screen read-only undo spec removed
+(mutating == UNDO_SPECS holds again), design-token literals
+fixed in code (auth padding, computer-control Stop row).
+Tablet coarse pointers (>=641px) had lost 44px floors to
+later desktop rules (Chromium 768px: token 28, textarea 36,
+filter 32 wide, composer-more pills 38) -- re-floored last,
+coarse only; phone/fine unchanged. Contrast measured:
+semantic badge text on soft tints >=4.5:1 both themes,
+pinned. Workflow step-palette CSS deferred style.css ->
+surfaces.css; first-load 428,701 -> 428,387/455,000 B gz
+(26,613 headroom, budget unchanged). Evidence: lane tests
+5 failing-first (contrast passed) then lane+neighbours 40
+passed isolated, registration+computer-control 18 passed;
+Chromium coarse 390/700/768/1024 + fine 1280 re-measured,
+no overflow/errors. Residuals: Windows/live provider/
+mailbox/media/mic, real phone/tablet/screen-reader, owner
+laptop, CI green post-push; gate not passed, not perfect.
+Previously Updated 2026-12-28 (Round AE seam complete, local only, no
 file/push/merge: lanes A-I + independent judge + browserfix
 merged serially; owner approved formerly blocked
 sangam-raa-c/rad-a/rad-d 2026-12-27 23:46 IST and their work

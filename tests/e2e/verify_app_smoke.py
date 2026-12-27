@@ -2911,14 +2911,15 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(chat_recovery_setting).not_to_be_checked()
             assert _chat_draft_recovery_enabled(page) is False
             document_recovery_setting = privacy.get_by_role('checkbox', name='Recover Documents drafts on reload')
-            expect(document_recovery_setting).not_to_be_checked()
-            document_recovery_setting.check()
-            expect(document_recovery_setting).to_be_checked()
+            expect(document_recovery_setting).to_be_checked()  # RAF-D default-on
             assert _document_draft_recovery_enabled(page) is True
-            expect(storage_note).to_have_text('Draft recovery preference updated.')
             document_recovery_setting.uncheck()
             expect(document_recovery_setting).not_to_be_checked()
             assert _document_draft_recovery_enabled(page) is False
+            expect(storage_note).to_have_text('Draft recovery preference updated.')
+            document_recovery_setting.check()
+            expect(document_recovery_setting).to_be_checked()
+            assert _document_draft_recovery_enabled(page) is True
             # D-P4-A3-2 (F-P2-07): the new-chat memory default lives in
             # Knowledge & Memory now, not Privacy & Data.
             settings.get_by_role('button', name='Knowledge & Memory').click()
@@ -6066,13 +6067,12 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(rollback_source).to_have_value('Second rollback source')
             page.locator('.tab-active .tab-close').click()
             print('PASS: Documents can cancel, undo and save a source restore as a new version', flush=True)
-            # FIN-6 (D-FIN-6-2): same REF-4 move as block A — both toggles
-            # were off (memory went off in block B; documents recovery was
-            # never enabled before this point).
+            # FIN-6 (D-FIN-6-2): same REF-4 move as block A — memory
+            # went off in block B; documents recovery is default-on
+            # since RAF-D and block A left it enabled.
             assert _workspace_memory_enabled(page) is False
             _set_workspace_memory(page, True)
-            assert _document_draft_recovery_enabled(page) is False
-            _set_document_draft_recovery(page, True)
+            assert _document_draft_recovery_enabled(page) is True
             copy_tab.click()
             # FIN-6 (D-FIN-6-7): the copy editor holds the document id on its
             # root; read it before Back so the reopen below can target this

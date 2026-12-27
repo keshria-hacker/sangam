@@ -508,7 +508,9 @@ list_automations_tool = ToolDefinition(
 
 async def create_automation_handler(name: str, trigger: str, task: str,
                                     action: str = "chat",
-                                    enabled: bool = False) -> dict[str, Any]:
+                                    enabled: bool = False,
+                                    timezone: str | None = None,
+                                    ) -> dict[str, Any]:
     owner_id = _owner()
     if not owner_id:
         return {"error": _OWNER_ERROR}
@@ -518,19 +520,37 @@ async def create_automation_handler(name: str, trigger: str, task: str,
                for v in (name, trigger, task, action)):
         return {"error": "name, trigger, task and action must be text"}
     name, trigger, task = name.strip(), trigger.strip(), task.strip()
+    # RAF-E: a long name was silently cut to 200, and there
+    # was no timezone at all — "daily 9am" fired at 9am UTC,
+    # 2:30pm in India. Refuse the cut; take the timezone the
+    # plain way (IST = Asia/Kolkata, stored plainly).
+    if len(name) > 200:
+        return {"error": "That name is too long — keep it to "
+                         "200 characters or fewer, so nothing "
+                         "was saved."}
     from ..automations import (
+        canonical_automation_timezone,
         compute_next_run,
         config_timezone,
         validate_automation,
         validate_briefing_config,
         validate_check_config,
     )
+    canonical_tz = None
+    if timezone is not None:
+        canonical_tz = canonical_automation_timezone(timezone)
+        if canonical_tz is None:
+            return {"error": "That timezone was not understood "
+                             "— write it like Asia/Kolkata or "
+                             "IST, so nothing was saved."}
     from ..models import Automation
 
     # P18-AUTO-AGENT: a chat automation delivers config["message"]
     # at run time; storing the text only under "task" delivered an
     # empty chat recorded as "completed". Store both shapes.
     config: dict[str, Any] = {"task": task}
+    if canonical_tz is not None:
+        config["timezone"] = canonical_tz
     if action == "chat":
         config["message"] = task
     for error in (validate_automation(trigger, action),
@@ -547,7 +567,7 @@ async def create_automation_handler(name: str, trigger: str, task: str,
     # separate, separately-approved path).
     auto = Automation(
         id=f"auto-{uuid.uuid4().hex[:12]}", user_id=owner_id,
-        name=name.strip()[:200], trigger=trigger, action=action,
+        name=name, trigger=trigger, action=action,
         config_json=json.dumps(config), enabled=False,
         created_at=datetime.now(UTC))
     auto.next_run = compute_next_run(
@@ -579,7 +599,7 @@ async def create_automation_handler(name: str, trigger: str, task: str,
 
 create_automation_tool = ToolDefinition(
     name="create_automation",
-    description="Create a scheduled automation draft (off by default; the user turns it on). trigger: hourly|daily|weekly|weekdays|weekends[@HH:MM]|cron expression. Requires user approval.",
+    description="Create a scheduled automation draft (off by default; the user turns it on). trigger: hourly|daily|weekly|weekdays|weekends[@HH:MM]|cron expression, read in timezone when given (pass Asia/Kolkata or IST for India time, so daily@09:00 means 9am India). Requires user approval.",
     parameters={"type": "object", "properties": {
         "name": {"type": "string"},
         "trigger": {"type": "string",
@@ -589,7 +609,9 @@ create_automation_tool = ToolDefinition(
         "action": {"type": "string", "enum": ["chat", "agent", "briefing"],
                    "default": "chat"},
         "enabled": {"type": "boolean", "default": False,
-                    "description": "Ignored: agent-created automations are always saved off as drafts"}},
+                    "description": "Ignored: agent-created automations are always saved off as drafts"},
+        "timezone": {"type": "string",
+                     "description": "Timezone the schedule is read in, e.g. Asia/Kolkata or IST for India time"}},
         "required": ["name", "trigger", "task"],
         "additionalProperties": False},
     handler=create_automation_handler, capabilities=["automations_write"],
@@ -655,6 +677,12 @@ async def add_life_entry_handler(kind: str, title: str, note: str = "",
                          "2,000 characters or fewer, so nothing "
                          "was saved."}
     due = None
+    # RAF-E: due_at:false was silently dropped and a list
+    # crashed; a wrong shape refuses plainly, nothing saved.
+    if due_at is not None and (not isinstance(due_at, str)
+                               or not due_at.strip()):
+        return {"error": "That due date and time was not "
+                         "understood. Try 21 Dec 2026 9:00 am."}
     if due_at:
         try:
             due = datetime.fromisoformat(due_at.replace("Z", "+00:00"))
@@ -2310,7 +2338,8 @@ def _edit_fingerprint(snapshot: dict[str, Any]) -> str:
 async def update_automation_handler(
         automation_id: str, name: str | None = None,
         trigger: str | None = None,
-        task: str | None = None) -> dict[str, Any]:
+        task: str | None = None,
+        timezone: str | None = None) -> dict[str, Any]:
     owner_id = _owner()
     if not owner_id:
         return {"error": _OWNER_ERROR}
@@ -2321,16 +2350,30 @@ async def update_automation_handler(
         if value is not None and (not isinstance(value, str)
                                   or not value.strip()):
             return {"error": f"{label} must be non-empty text"}
-    if name is None and trigger is None and task is None:
+    # RAF-E: a long name was silently cut to 200.
+    if name is not None and len(name.strip()) > 200:
+        return {"error": "That name is too long — keep it to "
+                         "200 characters or fewer, so nothing "
+                         "was changed."}
+    if name is None and trigger is None and task is None \
+            and timezone is None:
         return {"error": "Give at least one change: name, trigger "
                          "or task. Nothing was changed."}
     from ..automations import (
+        canonical_automation_timezone,
         compute_next_run,
         config_timezone,
         validate_automation,
         validate_briefing_config,
         validate_check_config,
     )
+    canonical_tz = None
+    if timezone is not None:
+        canonical_tz = canonical_automation_timezone(timezone)
+        if canonical_tz is None:
+            return {"error": "That timezone was not understood "
+                             "— write it like Asia/Kolkata or "
+                             "IST, so nothing was changed."}
     from ..models import Automation
     from ..undo_journal import (
         automation_snapshot,
@@ -2353,9 +2396,11 @@ async def update_automation_handler(
             return {"error": f"A '{auto.action}' automation has no "
                              "task text to change. Nothing was "
                              "changed."}
-        new_name = name.strip()[:200] if name else auto.name
+        new_name = name.strip() if name else auto.name
         new_trigger = trigger.strip() if trigger else auto.trigger
         new_config = dict(config)
+        if canonical_tz is not None:
+            new_config["timezone"] = canonical_tz
         if task is not None:
             new_config["task"] = task.strip()
             if auto.action == "chat":
@@ -2396,7 +2441,9 @@ async def update_automation_handler(
                 next_run=(compute_next_run(
                     new_trigger, auto.expires_at,
                     tz_name=config_timezone(new_config))
-                    if auto.enabled and new_trigger != auto.trigger
+                    if auto.enabled and (
+                        new_trigger != auto.trigger
+                        or canonical_tz is not None)
                     else (auto.next_run if auto.enabled else None))))
         if result.rowcount != 1:
             await db.rollback()
@@ -2437,14 +2484,16 @@ async def update_automation_handler(
 
 update_automation_tool = ToolDefinition(
     name="update_automation",
-    description="Edit one of the user's automations: name, schedule trigger, and/or task text. It never turns the automation on or off. Use list_automations first for the id. Requires user approval.",
+    description="Edit one of the user's automations: name, schedule trigger, task text and/or timezone (Asia/Kolkata or IST for India time). It never turns the automation on or off. Use list_automations first for the id. Requires user approval.",
     parameters={"type": "object", "properties": {
         "automation_id": {"type": "string"},
         "name": {"type": "string"},
         "trigger": {"type": "string",
                     "description": "e.g. daily@08:00, weekdays@09:00, hourly, or a cron expression"},
         "task": {"type": "string",
-                 "description": "What Sangam should do when it runs (chat/agent automations)"}},
+                 "description": "What Sangam should do when it runs (chat/agent automations)"},
+        "timezone": {"type": "string",
+                     "description": "Timezone the schedule is read in, e.g. Asia/Kolkata or IST"}},
         "required": ["automation_id"], "additionalProperties": False},
     handler=update_automation_handler,
     capabilities=["automations_write"],

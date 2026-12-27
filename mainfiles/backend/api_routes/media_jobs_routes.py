@@ -1629,8 +1629,12 @@ async def approve_media_job(job_id: str, background_tasks: BackgroundTasks,
                        MediaJob.user_id == user.id,
                        MediaJob.status == "awaiting_approval")
                 .values(status="failed",
-                        error=(f"Stage {paused!r} exceeded "
-                               f"max_revisions ({max_revisions})"),
+                        # RAF-D: raw max_revisions jargon reached
+                        # the gallery as the failure reason.
+                        error=("This creation was changed too many "
+                               f"times (at most {max_revisions} "
+                               "revisions), so it stopped. Start "
+                               "it again to keep going."),
                         updated_at=datetime.now(UTC)))
             if not failed.rowcount:
                 await db.rollback()

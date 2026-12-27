@@ -18,7 +18,7 @@ import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops } from '../../s
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { renderMermaidSvg } from '../../shared/markdown.js';
 import {
-  forgetFormDraft, syncFormDraft, wireFormDraft,
+  forgetFormDraft, retryFormDraft, syncFormDraft, wireFormDraft,
 } from '../../shared/inline_editor_back.js';
 import { mermaidDiagramText } from '../../shared/mermaid_text.js';
 
@@ -795,7 +795,12 @@ export async function renderDiagramsSection(bodyEl) {
       const res = await apiPost(kind === 'png' ? '/diagrams/export-png' : '/diagrams/export-svg',
         { diagram: ir.diagram, nodes: ir.nodes });
       const blob = await res.blob();
+      if (blob.size === 0) {
+        throw new Error('The export came back empty, so nothing was downloaded. Try again.');
+      }
       download(kind === 'png' ? 'diagram.png' : 'diagram.svg', blob);
+      showToast({ type: 'success',
+        title: `Standalone ${kind.toUpperCase()} downloaded` });
     } catch (err) {
       showToast({ type: 'error', title: `Standalone ${kind.toUpperCase()} export failed`, message: err?.message || String(err) });
     } finally { setOpBusy(false); }
@@ -1021,7 +1026,9 @@ export async function renderDiagramsSection(bodyEl) {
   wireFormDraft(bodyEl, 'diagram', {
     only: '[data-diag-editor], [data-diag-name], [data-diag-box], '
       + '[data-diag-from], [data-diag-to], [data-diag-brand-name], '
-      + '[data-diag-brand-accent], [data-diag-import-format]',
+      + '[data-diag-brand-accent], [data-diag-import-format], '
+      + '[data-diag-brand], [data-diag-type-chooser], '
+      + '[data-diag-saved-search]',
     max: 200000,
     onRestore: () => { sourceChanged(); syncBrand(); syncBuilder(); },
   });
@@ -1029,4 +1036,9 @@ export async function renderDiagramsSection(bodyEl) {
   await Promise.all([renderCatalogue(), renderIrTypes(), refreshSaved(), refreshBrands().catch(() => {
     if (bodyEl.isConnected) showToast({ type: 'error', title: 'Could not load brands' });
   })]);
+  if (bodyEl.isConnected) {
+    retryFormDraft(bodyEl);
+    const typeSel = bodyEl.querySelector('[data-diag-type-chooser]');
+    if (typeSel?.value) markCurrentType(typeSel.value, typeSel.value);
+  }
 }

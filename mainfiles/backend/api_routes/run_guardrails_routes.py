@@ -286,6 +286,29 @@ def _check_trigger_payload(payload: TriggerIn) -> None:
                 detail="That timezone was not understood — write "
                        "it like Asia/Kolkata, or leave it empty "
                        "for world time (UTC).")
+    # RAF-E: store the plain timezone name (IST ->
+    # Asia/Kolkata) so the card says India time plainly; a
+    # wrong-shape model/project choice refuses at save time
+    # instead of silently falling back when fired.
+    if isinstance(tz_raw, str) and tz_raw.strip():
+        from ..automations import canonical_automation_timezone
+
+        canonical = canonical_automation_timezone(tz_raw)
+        if canonical is not None:
+            payload.config = {**config, "timezone": canonical}
+            config = payload.config
+    for key, label, limit in (
+            ("model", "model", 200),
+            ("project_id", "project", 128)):
+        value = config.get(key)
+        if value is not None and (not isinstance(value, str)
+                                  or not value.strip()
+                                  or len(value) > limit):
+            raise HTTPException(
+                status_code=422,
+                detail=f"Choose the {label} by its name, as "
+                       "plain text — that choice was not "
+                       "understood, so nothing was saved.")
     task = config.get("task")
     if task is not None and (not isinstance(task, str)
                              or len(task) > 20000):

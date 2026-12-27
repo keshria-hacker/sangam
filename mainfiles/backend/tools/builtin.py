@@ -509,6 +509,10 @@ def _list_files_sync(target: Path, path: str = ".",
     if not target.is_dir():
         return {"error": f"Not a directory: {path}"}
 
+    # RAF-A: a junk pattern type crashed the handler instead of
+    # a plain error; an absurd pattern length is refused too.
+    if not isinstance(pattern, str) or len(pattern) > 512:
+        return {"error": "pattern must be a short glob like \"*.py\""}
     # FIX5-JARVIS: pattern "../*" escaped the directory and
     # relative_to raised uncaught; "**/*" enumerated unbounded.
     if os.path.isabs(pattern) or ".." in Path(pattern).parts:
@@ -932,6 +936,12 @@ def _git_config_write_refusal(path: str, target: Path) -> dict[str, Any] | None:
 async def write_file_handler(path: str, content: str) -> dict[str, Any]:
     """Write (create or overwrite) a file in the workspace or in
     a folder the owner shared read-and-write (RZ-A)."""
+    # RAF-A: content was unbounded — one call could fill the
+    # disk. Same 16 MB ceiling edit_file already enforces on
+    # the file it edits; nothing is written past it.
+    if not isinstance(content, str) or len(content) > 16 * 1024 * 1024:
+        return {"error": "That content is too large to write in "
+                "one go (over 16 MB). Split it into smaller files."}
     resolved, error = await _resolve_tool_target(path, write=True)
     if error is not None:
         return error
@@ -1099,6 +1109,10 @@ async def edit_file_handler(path: str, old_text: str, new_text: str) -> dict[str
     """Replace old_text with new_text in a file (exact match required).
 
     Workspace or a read-and-write shared folder (RZ-A)."""
+    if not isinstance(new_text, str) \
+            or len(new_text) > 16 * 1024 * 1024:
+        return {"error": "That replacement is too large (over "
+                "16 MB). Split the edit into smaller pieces."}
     resolved, error = await _resolve_tool_target(path, write=True)
     if error is not None:
         return error
@@ -1425,10 +1439,30 @@ async def calendar_create_event_handler(
     if not owner_id:
         return {"error": "Sign in first, then ask for your calendar again."}
     from ..calendar_events import CalendarError, CalendarEvent, event_out, normalise_event_payload
+    # RAF-E: wrong-shape end/repeat/reminder values were
+    # silently dropped (ends_at:false saved a one-hour event,
+    # reminder_minutes:false saved no reminder). Anything
+    # given must be real; omitted/null keeps the default.
+    for value, plain in (
+            (ends_at, "Choose when the event ends — that date "
+                      "and time was not understood, so nothing "
+                      "was saved."),
+            (recurrence_freq, "That repeat was not understood "
+                              "— try daily, weekly, monthly or "
+                              "yearly, so nothing was saved.")):
+        if value is not None and (not isinstance(value, str)
+                                  or not value.strip()):
+            return {"error": plain}
+    if reminder_minutes is not None and not isinstance(
+            reminder_minutes, list):
+        return {"error": "Reminders are set as minutes before "
+                         "the event, like 15 or 60, so nothing "
+                         "was saved."}
     payload: dict[str, Any] = {
         "title": title, "starts_at": starts_at, "timezone": timezone,
         "description": description, "location": location, "all_day": all_day,
-        "reminder_minutes": reminder_minutes or [],
+        "reminder_minutes": (reminder_minutes
+                             if reminder_minutes is not None else []),
     }
     if ends_at:
         payload["ends_at"] = ends_at
@@ -1736,6 +1770,14 @@ async def email_create_draft_handler(to: list[str], subject: str,
         draft_out,
         normalise_draft_payload,
     )
+    # RAF-E: a wrong-shape reply link was silently dropped,
+    # so the draft lost its threading with nothing said.
+    if reply_to_message_id is not None and (
+            not isinstance(reply_to_message_id, str)
+            or not reply_to_message_id.strip()):
+        return {"error": "That reply link was not understood, "
+                         "so no draft was made and nothing "
+                         "was sent."}
     try:
         values = normalise_draft_payload(
             {"to": to, "subject": subject, "body": body})

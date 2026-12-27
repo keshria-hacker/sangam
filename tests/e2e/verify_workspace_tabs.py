@@ -6328,8 +6328,10 @@ def verify_privacy_overview(page, url):
         expect(page.locator('[data-privacy-memories]')).to_contain_text('3 saved memories on this installation')
         assert requests.count('/api/memory/stats') == 2
         # P4-G6: Chat recovery is default-on in localStorage (the
-        # :preference key survives opt-out); Documents stays opt-in
-        # sessionStorage. Toggle each from its real initial state.
+        # :preference key survives opt-out); Documents is likewise
+        # default-on localStorage since RAF-D (explicit opt-out
+        # recorded in its :preference key). Toggle each from its
+        # real initial state.
         chat_box = page.get_by_role('checkbox', name='Recover Chat drafts on reload')
         chat_keys = '''() => Object.keys(localStorage).filter(key =>
             key.startsWith('sangam:chat-drafts:') && key.endsWith(':privacy-fixture')).length'''
@@ -6344,13 +6346,16 @@ def verify_privacy_overview(page, url):
         expect(page.locator('[data-privacy-storage]')).to_have_text('Draft recovery preference updated.')
         assert page.evaluate(chat_keys) == 0  # still no draft typed
         doc_box = page.get_by_role('checkbox', name='Recover Documents drafts on reload')
-        doc_keys = '''() => Object.keys(sessionStorage).filter(key =>
-            key.startsWith('sangam:document-drafts:') && key.endsWith(':privacy-fixture')).length'''
+        doc_pref = '''() => { const key = Object.keys(localStorage).find(key =>
+            key.startsWith('sangam:document-drafts:') && key.endsWith(':preference'));
+            return key ? localStorage.getItem(key) : null; }'''
+        expect(doc_box).to_be_checked()  # RAF-D default-on
+        doc_box.uncheck()
+        expect(page.locator('[data-privacy-storage]')).to_have_text('Draft recovery preference updated.')
+        assert page.evaluate(doc_pref) == 'disabled'
         doc_box.check()
         expect(page.locator('[data-privacy-storage]')).to_have_text('Draft recovery preference updated.')
-        assert page.evaluate(doc_keys) == 1
-        doc_box.uncheck()
-        assert page.evaluate(doc_keys) == 0
+        assert page.evaluate(doc_pref) == 'enabled'
         print('PASS: Privacy & Data recovers partial failures and controls account-scoped browser draft storage')
     finally:
         page.unroute(pattern, serve_privacy)

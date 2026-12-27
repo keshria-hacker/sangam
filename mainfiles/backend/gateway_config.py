@@ -47,12 +47,67 @@ def get_endpoint() -> str:
     return (ep or DEFAULT_LOCAL_ENDPOINT).rstrip("/")
 
 
+def clean_gateway_endpoint(endpoint: str) -> str:
+    """Clean a gateway address pasted the way beginners copy it.
+
+    ``localhost:8080/v1`` (no scheme, from a README), a quoted
+    address, and ``…/v1/chat/completions`` or ``…/v1/models``
+    (copied from API docs — Sangam appends ``/models`` itself, so
+    keeping them probed a nonsense address and only said "not
+    reachable") all mean the same base address. Anything that is
+    still not an address is refused in plain words.
+    """
+    ep = (endpoint or "").strip().strip('"\'`').strip().rstrip("/")
+    if not ep or any(ch.isspace() for ch in ep):
+        raise ValueError(
+            "Paste the gateway address first — for example "
+            "http://localhost:8080/v1, or the address your "
+            "gateway gave you.")
+    if "://" in ep:
+        scheme, rest = ep.split("://", 1)
+        if scheme.lower() not in ("http", "https") or not rest:
+            raise ValueError(
+                "That address does not look right. It should start "
+                "with http:// or https:// — for example "
+                "http://localhost:8080/v1.")
+        ep = f"{scheme.lower()}://{rest}"
+    else:
+        authority = ep.split("/", 1)[0]
+        if authority.startswith("[") and "]" in authority:
+            host = authority[1:authority.index("]")].lower()
+        else:
+            host = authority.split(":", 1)[0].lower()
+        # A single-label LAN name with a port (my-pc:8080/v1)
+        # is an address; a bare word is not.
+        if "." not in host and ":" not in host \
+                and host != "localhost" \
+                and not (":" in authority
+                         and authority.rpartition(":")[2].isdigit()):
+            raise ValueError(
+                "That address does not look right. Paste the full "
+                "gateway address — for example "
+                "http://localhost:8080/v1.")
+        # RAF judge: a home-network gateway (192.168.x / 10.x /
+        # [::1]) is http like localhost — forcing https made
+        # the plain paste fail as "not reachable".
+        import ipaddress
+
+        try:
+            local = ipaddress.ip_address(host).is_private \
+                or ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            local = host == "localhost" or host.endswith(".local") \
+                or "." not in host
+        ep = f"{'http' if local else 'https'}://{ep}"
+    for suffix in ("/chat/completions", "/completions", "/models"):
+        if ep.lower().endswith(suffix):
+            ep = ep[: -len(suffix)].rstrip("/")
+            break
+    return ep
+
+
 def set_endpoint(endpoint: str) -> str:
-    ep = (endpoint or "").strip().rstrip("/")
-    if not ep:
-        raise ValueError("Endpoint URL is required")
-    if not ep.startswith(("http://", "https://")):
-        raise ValueError("Endpoint must start with http:// or https://")
+    ep = clean_gateway_endpoint(endpoint)
     with _lock:
         cfg = _read()
         cfg["endpoint"] = ep

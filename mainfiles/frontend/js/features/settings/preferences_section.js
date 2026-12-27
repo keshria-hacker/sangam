@@ -329,7 +329,7 @@ export async function renderProfileSection(container, preserved = null) {
         const drafts = await import('../chat/draft_recovery.js');
         drafts.clearDraftRecoveryForLogout();
         const docs = await import('../create/document_drafts.js');
-        docs.setDocumentDraftRecoveryEnabled(false);
+        docs.clearDocumentDraftsForLogout();
       } catch { /* reload still lands signed out */ }
       localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
       // Device caches keyed to the deleted account must go too:

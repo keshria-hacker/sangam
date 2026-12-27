@@ -135,10 +135,10 @@ export async function renderComputerControlSection(container) {
           (delete/send/post/publish/buy still ask every time)
         </label>
       </fieldset>
-      <div class="folder-grant-actions" style="flex-wrap:wrap;gap:0.5rem">
+      <div class="folder-grant-actions" style="flex-wrap:wrap;gap:var(--space-4)">
         ${status.enabled
           ? `<button type="button" class="btn-danger" data-cc-stop
-               style="font-size:1rem;padding:0.6rem 1.2rem">Stop now</button>
+               style="font-size:var(--text-base);padding:var(--space-5) var(--space-10)">Stop now</button>
              <button type="button" class="btn-secondary btn-sm" data-cc-off>Turn off</button>`
           : `<button type="button" class="btn-primary" data-cc-on
                ${unavailable ? 'disabled' : ''}>Turn on computer control</button>`}

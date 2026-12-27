@@ -1,5 +1,95 @@
 # Sangam changelog
 
+- Round AF seam (2026-12-28, local only; no file/push/merge):
+  lanes A-F + independent judge merged serially (controller/
+  agent/browser/MCP/model/file floors, beginner paste
+  cleaning, defensive PAT/preview/RoE, create drafts whole,
+  life/email/calendar/automation IST, stale pins truthful +
+  speed/a11y); browser e2e follows default-on document
+  drafts. Evidence: RAF lane+judge 53 passed isolated,
+  browser release EXIT 0 562 PASS, PoC PASS no new HIGH,
+  secret grep 0, first-load 428,650/455,000 B gz.
+
+- Round AF independent judge (2026-12-28, local `raf/judge`
+  only; no file/push/merge): exec/invoke/launch/runner and
+  clear/void/wire/make-public dynamic tools ask every time;
+  "Order items"/bare "Book" clicks review again beside the
+  order-history view; grant/bid/rent/post-to-feed ask; LAN
+  and IPv6 gateway pastes read http; lowercase env key lines
+  clean; automation timezones read Windows/lowercase/plain
+  city names; system apps refused by display name + wt.
+  Stale pins truthful (browser-voice audit rationale,
+  research/image draft selectors, RK-E CSS marker).
+  Evidence: judge tests 8 failed-first then passed, lanes +
+  neighbours 136 passed isolated; first-load unchanged
+  428,650/455,000 B gz. Gate not passed.
+- Round AF lane C defensive/browser/floors (2026-12-28, local
+  `raf/c` only; no file/push/merge): PAT whole-store exports
+  session-only (data/life/calendar/notes/folder/backup/agent/
+  workflow/team/package/security exports), approval preview
+  names single-url + every scheme + real IP/host spelling and
+  hoists recipients over long bodies, browser review hash
+  binds named secret, spend/authority clicks consequential,
+  financial/identity fill fields redacted, RoE IPv6/numeric-IP
+  allowlist matches its host, own-code "."/".." admits
+  nothing, robots group naming Sangam in full applies.
+  Evidence: lane tests 10 failed-first then passed isolated;
+  neighbours 191 passed in first run (disk-full failures
+  rerun green: 45 + hunt/sb03 subset; 1 pre-existing sb03
+  settings-audit failure untouched by this lane). No frontend
+  change, first-load unchanged 428,701/455,000 B gz.
+  Windows/live/phone/owner retest owed; gate not passed.
+- Round AF lane D create journeys (2026-12-28, local `raf/d`
+  only; no file/push/merge): document/slides draft recovery
+  default-on localStorage like chat (explicit Privacy opt-out,
+  session snapshot migrated, logout clears words not the
+  preference, draft found across workspace tabs, too-large
+  said plainly); motion steps restore beside kept scene and
+  cap at the 12 a render accepts; approval-pause tick, poster
+  download size, writing word target, diagram brand/type/
+  search picks and research plan edits survive reload; empty
+  export/download replies refused plainly (documents/slides,
+  research, data, diagram; stored empty/non-text data report/
+  CSV 422); media revision-limit failure in plain words.
+  Reproduced + re-verified in Chromium desktop 1280 + 390px,
+  overflow 0. First-load 428,693/455,000 B gz.
+- Round AF lane E (2026-12-28, local `raf/e` only; no
+  file/push/merge): life/email/calendar/automations IST,
+  no silent cut/stringify, born off, never auto-send.
+  Reproduced first, then fixed — empty calendar timezone
+  silently became UTC, naive skipped dates in a repeat rule
+  read as UTC not the event timezone, "every 0/999 days"
+  saved one-off, misspelt repeat/check keys dropped, a
+  subscription asked off was born on and synced, .ics
+  over-cap fields cut / 90-second reminder became a minute /
+  extra reminders unreported (import toast now names unused
+  parts), life import due_at:"" dropped and the life tool
+  dropped/crashed on wrong-shape due dates, bulk mail triage
+  stopped at 500 and empty account/folder widened to all
+  mail, blank attachment names/bogus types renamed/retyped,
+  reply drafts silently dropped the quoted tail (now said
+  plainly, still never sent), IST refused for
+  automations/triggers while the calendar reads it as India
+  time (now stored Asia/Kolkata, 9am = 03:30 UTC, born off),
+  the automation tool had no timezone and cut long names,
+  trigger refusals echoed raw field words, and the
+  calendar/email tools dropped wrong-shape
+  end/repeat/reminder/reply shapes. Evidence:
+  `tests/test_raf_e_journeys.py` 4 passed isolated
+  (/dev/shm/raf-e), lane+neighbours 138 passed, automation/
+  calendar neighbours 74 passed, first-load unchanged
+  428,701/455,000 B gz. Windows/live mailbox/phone/owner
+  retest owed; gate not passed, not perfect.
+
+- Round AF lane F (2026-12-28, local `raf/f` only; no
+  file/push/merge): stale pins honest (tools 105, tables
+  192, audit 105/102; computer_screen undo spec removed),
+  design-token literals fixed, tablet coarse 44px floors
+  restored (token/textarea/filter/composer-more), badge
+  contrast >=4.5:1 pinned, workflow palette CSS deferred;
+  first-load 428,387/455,000 B gz. Lane+neighbours 40 +
+  registration/computer 18 passed isolated; Chromium
+  coarse/fine re-measured. Gate not passed.
 - Round AE seam (2026-12-28, local only; no file/push/merge):
   lanes A-I + judge + browserfix merged serially; owner
   approved formerly blocked sangam-raa-c/rad-a/rad-d and

@@ -61,7 +61,7 @@ def _eager_files() -> list[Path]:
 def test_first_load_pin_unchanged():
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in _eager_files())
-    assert source_gz == 428_701, source_gz  # RAE-F re-pin (budget 455,000, headroom 26,299 B)
+    assert source_gz == 428_650, source_gz  # RAF-F re-pin (budget 455,000, headroom 26,613 B)
     assert source_gz <= 455_000             # budget unchanged
 
 

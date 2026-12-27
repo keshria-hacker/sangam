@@ -528,11 +528,23 @@ _CREDENTIAL_SEGMENTS = frozenset({
     "otp", "totp", "mfa", "pin", "token", "secret", "credential",
     "credentials", "cvv", "cvc", "auth", "cookie", "session",
     "private", "signing", "bearer", "keystore", "mnemonic",
+    # RAF-C: financial/identity fields showed their values in
+    # the fill plan (#cc-number, #iban, #ssn, #seed-phrase).
+    # Segment matching keeps #author/#shipping/#account-name/
+    # #card-title readable.
+    "cc", "iban", "ssn", "aadhaar", "aadhar", "ifsc", "expiry",
+    "dob", "mnemonics",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
                       "verificationcode", "securitycode",
-                      "cardnumber", "recoverycode", "backupcode")
+                      "cardnumber", "recoverycode", "backupcode",
+                      # RAF-C: joined spellings of the same fields.
+                      "ccnumber", "ccnum", "cardnum", "pannumber",
+                      "bankaccount", "accountnumber",
+                      "routingnumber", "seedphrase",
+                      "recoveryphrase", "accesskey", "sshkey",
+                      "dateofbirth", "socialsecurity")
 
 
 def _is_credential_field(*labels: str) -> bool:
@@ -604,14 +616,96 @@ def consequential_action(action: dict) -> dict | None:
         spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ",
                         selector + " " + str(
                             (a11y or {}).get("name") or ""))
-        tokens = {t for t in re.split(
-            r"[^a-z0-9]+", spaced.lower()) if t}
+        raw_tokens = [t for t in re.split(
+            r"[^a-z0-9]+", spaced.lower()) if t]
+        # RAF-A: plural/-ing spellings (Deletes, Subscribing) are
+        # the same control as the bare verb.
+        tokens = set(raw_tokens)
+        _stem_bases = {"delete", "remove", "destroy", "erase",
+                       "purge", "trash", "publish", "share",
+                       "upload", "reply", "forward", "invite",
+                       "unsubscribe", "approve", "revoke",
+                       "subscribe", "donate", "transfer",
+                       "withdraw", "order", "book", "pay", "buy"}
+        for token in raw_tokens:
+            for cand in (token[:-2] if token.endswith("es") else "",
+                         token[:-1] if token.endswith("s") else "",
+                         token[:-3] if token.endswith("ing") else "",
+                         token[:-3] + "e" if token.endswith("ing") else ""):
+                # -ing always stems (Subscribing); plural -s only
+                # for verbs whose plural is not a noun view
+                # (#transfers/#subscriptions stay ordinary).
+                if cand in _stem_bases and (
+                        token.endswith("ing") or cand not in
+                        {"transfer", "subscribe", "order", "book"}):
+                    tokens.add(cand)
+        # RAF-A: the whole consequential verb family — Subscribe/
+        # Order/Book/Donate/Transfer/Withdraw spend, Upload/Post
+        # publish, Reply/Forward/Invite send, Unsubscribe ends a
+        # paid thing. Only Delete/Pay/Buy/Publish/Share were
+        # judged, so the rest clicked with no review. A bare
+        # Cancel (close the dialog) stays ordinary; cancelling a
+        # subscription/booking/order/payment/account does not.
+        # RAF seam: noun views (#order-history) are not effects.
+        # RAF judge: the guard stripped order/book whenever a
+        # view word rode anywhere in selector+name, so an
+        # "Order items" checkout button (and a bare "Book"
+        # button in #bookDetails) clicked unreviewed. A view
+        # is a noun phrase: the accessible name itself ends in
+        # the view word, or (no name) the selector is only
+        # order/book + view words.
+        _view_words = {"history", "list",
+                       "details", "methods", "settings"}
+        _name_words = [t for t in re.split(
+            r"[^a-z0-9]+",
+            str((a11y or {}).get("name") or "").lower()) if t]
+        if _name_words and _name_words[-1] in _view_words \
+                and _name_words[0] in ("order", "orders",
+                                       "book", "booking",
+                                       "bookings"):
+            tokens -= {"order", "book"}
+        elif a11y is None and tokens \
+                and tokens <= {"order", "book", "booking"} | _view_words \
+                and tokens & _view_words:
+            tokens -= {"order", "book"}
+        cancel_things = {"subscription", "membership", "booking",
+                         "reservation", "order", "payment", "plan",
+                         "account"}
         for verbs, purpose in (
                 ({"delete", "remove", "destroy", "erase", "purge",
-                  "trash"}, "form"),
-                ({"pay", "buy"}, "purchase"),
-                ({"publish", "share"}, "form")):
-            if tokens & verbs:
+                  "trash", "unsubscribe", "approve", "authorize",
+                  "authorise", "revoke"}, "form"),
+                ({"pay", "buy", "subscribe", "order", "book",
+                  "donate", "transfer", "withdraw", "checkout",
+                  "bid", "rent"},
+                 "purchase"),
+                ({"publish", "share", "upload", "grant"}, "form"),
+                ({"reply", "forward", "invite"}, "message")):
+            # "Post" the button publishes; "Blog post" the link
+            # only reads — exact accessible name, or a bare
+            # #post selector with no name to judge.
+            post_button = purpose == "form" and (
+                str((a11y or {}).get("name") or "").strip().lower()
+                in ("post", "post now", "post comment", "post reply",
+                    "post to feed", "post to timeline")
+                or (a11y is None and tokens == {"post"}))
+            if tokens & verbs or post_button or (
+                    "cancel" in tokens and tokens & cancel_things):
+                hit = {"action": "click",
+                       "selector": selector or None,
+                       "purpose": purpose}
+                if a11y is not None:
+                    hit["a11y"] = a11y
+                return hit
+        # RAF-C: two-token effects whose halves are ordinary
+        # alone (#placeOrder camel-splits to place+order, which
+        # the place-order substring pattern never saw).
+        for pair, purpose in (
+                ({"place", "order"}, "purchase"),
+                ({"order", "now"}, "purchase"),
+                ({"close", "account"}, "form"),
+                ({"cancel", "subscription"}, "form")):
+            if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,
                        "purpose": purpose}
@@ -647,6 +741,13 @@ def plan_hash_for_actions(actions: list[dict]) -> str:
                      "text": action.get("text")}
             if isinstance(action.get("a11y"), dict):
                 entry["a11y"] = action["a11y"]
+            # RAF-C: bind WHICH named secret will be typed — the
+            # review shows <secret:name>, but the hash ignored
+            # the name, so a review of one secret confirmed
+            # typing a different one under the same review_id.
+            if isinstance(action.get("secret"), str) \
+                    and action["secret"]:
+                entry["secret"] = action["secret"]
             entries.append(entry)
         elif action.get("action") in ("navigate", "download"):
             entries.append({"action": action["action"],
@@ -916,6 +1017,18 @@ def validate_actions(actions: object, patterns: list[str] | None = None,
             raise BrowserActionError(f"action {i}: unknown action {kind!r}")
         if kind in ("navigate", "download") and not action.get("url"):
             raise BrowserActionError(f"action {i}: {kind} needs url")
+        # RAF-A: shape bounds before the driver — a non-string or
+        # 100k-char selector/url/text/name rode through verbatim
+        # (driver stall / giant plan hash / filename failure)
+        # while extract fields were already bounded.
+        for field, cap in (("selector", 2000), ("url", 8192),
+                           ("text", 20000), ("name", 128)):
+            value = action.get(field)
+            if value is not None and (
+                    not isinstance(value, str) or len(value) > cap):
+                raise BrowserActionError(
+                    f"action {i}: {field} must be text of at most "
+                    f"{cap} characters")
         a11y = None
         if kind in ("click", "type", "submit"):
             selector = action.get("selector")

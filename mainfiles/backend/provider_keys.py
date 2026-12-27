@@ -42,6 +42,7 @@ consumers (OAuth tokens, gateway key) are unchanged.
 """
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -64,6 +65,58 @@ def mask_key(api_key: str) -> str:
     if not api_key:
         return "···"
     return f"{api_key[:6]}···{api_key[-4:]}" if len(api_key) > 10 else "···"
+
+
+_KEY_QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`"}
+# An env/JSON assignment a beginner copies from setup instructions:
+# OPENAI_API_KEY=…, export …="…", "api_key": "…". The name must
+# signal a secret (KEY/TOKEN/SECRET) so a bare key containing '='
+# padding is never mistaken for an assignment.
+_KEY_ASSIGNMENT = re.compile(
+    r"""^(?:export\s+)?["']?[A-Za-z_][A-Za-z0-9_]*"""
+    r"""(?:KEY|TOKEN|SECRET)[A-Za-z0-9_]*["']?\s*[:=]\s*(.*)$""",
+    re.IGNORECASE | re.DOTALL)
+_KEY_BEARER = re.compile(
+    r"^(?:authorization\s*:\s*)?bearer(?:\s+|$)", re.IGNORECASE)
+
+
+def clean_pasted_api_key(raw: Any) -> str:
+    """Clean a key pasted the way beginners actually copy it (RAF-B).
+
+    Quotes/backticks around it, a ``Bearer`` prefix from API docs,
+    an ``NAME=value`` line from setup instructions, a trailing
+    comma from JSON, and line-wrap whitespace from an email/PDF
+    are wrapping, not part of the key. Saving them verbatim made
+    the connection check fail and told the beginner their key was
+    wrong. Wrapping alone cleans to "" (refused as blank upstream).
+    """
+    text = str(raw or "").strip()
+    match = _KEY_ASSIGNMENT.match(text)
+    # Only an assignment when the name looks like one: an env
+    # name (any case, RAF judge: openai_api_key=… from a .env
+    # file) or a quoted JSON name. A bare key that merely
+    # contains "key" inside a word (monkey…=) stays whole: the
+    # secret word must be an underscore part or uppercase.
+    _name = re.match(
+        r"""^(?:export\s+)?["']?([A-Za-z0-9_]+)["']?\s*[:=]""",
+        text)
+    _parts = (_name.group(1).lower().split("_")
+              if _name else [])
+    if match and _name and (
+            _name.group(1).isupper()
+            or {"key", "token", "secret"} & set(_parts)):
+        text = match.group(1).strip()
+    for _ in range(4):
+        before = text
+        text = _KEY_BEARER.sub("", text.strip())
+        text = text.rstrip(",;").strip()
+        if len(text) >= 2 and _KEY_QUOTE_PAIRS.get(text[0]) == text[-1]:
+            text = text[1:-1].strip()
+        if text == before:
+            break
+    # A wrapped copy breaks the key across lines/spaces; provider
+    # keys never contain whitespace of their own.
+    return re.sub(r"\s+", "", text)
 
 
 def _now() -> datetime:

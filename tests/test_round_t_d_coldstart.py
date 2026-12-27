@@ -75,9 +75,11 @@ def test_startup_import_defers_llm_providers_websearch_httpx():
     # 951 at base; exact count can drift with unrelated imports, so
     # pin the ceiling the deferral earned, not a brittle equality.
     assert int(lines[1]) <= 800, proc.stdout
-    # Routes/tables unchanged from base 6464caee6.
+    # Routes unchanged from base 6464caee6; tables 188 -> 192
+    # (RAF-F re-pin: +RAA-F computer_control x3 +RZ-A folder_grants,
+    # both intentional features after this test was written).
     assert lines[2] == "fe47d83206e05a5f 24", proc.stdout
-    assert lines[3] == "b72db5694bf7004b 188", proc.stdout
+    assert lines[3] == "b6510a5252a17dc3 192", proc.stdout
 
 
 def test_lazy_surfaces_resolve_to_real_objects():
@@ -163,5 +165,5 @@ def test_first_load_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in files)
-    assert total == 428_701, total  # RAC-B beginner Back/password/draft-warning
+    assert total == 428_650, total  # RAC-B beginner Back/password/draft-warning
     assert total <= 455_000

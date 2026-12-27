@@ -123,6 +123,14 @@ function readSteps(container) {
     }
     steps.push({ title, t: Number.isFinite(t) ? t : 0 });
   }
+  // RAF-D: a render accepts at most 12 storyboard steps; the
+  // refusal used to arrive only from the server at Render.
+  if (steps.length > 12) {
+    showToast({ type: 'error',
+      title: 'A render can use at most 12 storyboard steps',
+      message: `This scene has ${steps.length}. Remove ${steps.length - 12} step${steps.length - 12 === 1 ? '' : 's'}, then render. Nothing was sent.` });
+    return null;
+  }
   return steps;
 }
 
@@ -271,6 +279,7 @@ export async function renderMotionSection(bodyEl) {
   // render at a time for the whole run, the exact scene a result
   // belongs to, and send-to-chat that cannot duplicate a chat.
   let sceneDirty = false;
+  let stepsTouched = false;
   let templateValue = '';
   let renderActive = false;
   let renderedScene = null; // snapshot the shown video belongs to
@@ -305,13 +314,15 @@ export async function renderMotionSection(bodyEl) {
       .map((step) => ({ title: step.title, t: step.t }));
     const isDefault = raw.length === 1
       && raw[0].title === 'Opening frame' && String(raw[0].t) === '0';
-    saveExtraDraft('motion-steps', isDefault ? null : raw.slice(0, 50));
+    saveExtraDraft('motion-steps', isDefault ? null : raw);
   };
   const onSteps = (next) => {
-    steps = next; sceneDirty = true; saveStepsDraft(); syncDraft();
+    steps = next; sceneDirty = true; stepsTouched = true;
+    saveStepsDraft(); syncDraft();
   };
   stepsBox.addEventListener('input', () => {
-    sceneDirty = true; saveStepsDraft(); syncStaleNote();
+    sceneDirty = true; stepsTouched = true;
+    saveStepsDraft(); syncStaleNote();
   });
   renderStepsEditor(stepsBox, steps, onSteps);
   // RAB-D: the typed scene vanished on reload with no warning
@@ -333,7 +344,12 @@ export async function renderMotionSection(bodyEl) {
     onRestore: () => { sceneDirty = true; syncDraft(); },
   });
   wireExtraDraft(bodyEl, 'motion-steps', (saved) => {
-    if (sceneDirty || !Array.isArray(saved) || !saved.length
+    // RAF-D: restoring the kept scene words marks the scene
+    // dirty, and that used to block restoring the steps beside
+    // them (measured desktop + 390px: steps came back as the
+    // single opening frame). Only steps typed in this visit
+    // must not be overwritten.
+    if (stepsTouched || !Array.isArray(saved) || !saved.length
         || saved.length > 50
         || !saved.every((step) => step
           && typeof step.title === 'string' && step.title.length <= 200
@@ -510,6 +526,7 @@ export async function renderMotionSection(bodyEl) {
     steps = tpl ? (tpl.steps || []).map((s) => ({ title: s.title, t: s.t }))
       : [{ title: 'Opening frame', t: 0 }];
     renderStepsEditor(stepsBox, steps, onSteps);
+    stepsTouched = true;
     sceneDirty = false;
     syncFormDraft(bodyEl);
     saveStepsDraft();
@@ -519,8 +536,14 @@ export async function renderMotionSection(bodyEl) {
 
   bodyEl.querySelector('[data-motion-add-step]').addEventListener('click', () => {
     steps = readStepsRaw(stepsBox);
+    if (steps.length >= 12) {
+      showToast({ type: 'info',
+        title: 'A render can use at most 12 storyboard steps',
+        message: 'Remove a step first if you need a different one.' });
+      return;
+    }
     steps.push({ title: '', t: 0 });
-    sceneDirty = true;
+    sceneDirty = true; stepsTouched = true;
     renderStepsEditor(stepsBox, steps, onSteps);
     saveStepsDraft(); syncDraft();
     const titles = stepsBox.querySelectorAll('[data-motion-step-title]');

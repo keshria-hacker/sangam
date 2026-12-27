@@ -155,11 +155,10 @@ UNDO_SPECS: dict[str, tuple[str, str | None, str | None]] = {
                           "A stopped delegation cannot be restarted; "
                           "delegate the task again if needed."),
     # RAA-F: a computer action already happened on the real
+    # (computer_screen is read-only — a look, nothing to undo,
+    # so it carries no spec and mutating == UNDO_SPECS holds)
     # desktop; there is no journal inverse (restore quarantine
     # and stop remove authority, they do not undo clicks).
-    "computer_screen": ("none", None,
-                      "That computer action already happened "
-                      "and cannot be undone from here."),
     "computer_screenshot": ("none", None,
                       "That computer action already happened "
                       "and cannot be undone from here."),
