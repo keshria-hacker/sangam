@@ -1,5 +1,145 @@
 # Sangam changelog
 
+- Round O lane E cold-start import slice + first-load trim +
+  plain errors (2026-12-27, local lane branch `roundo-e` only;
+  no merge/push/ZIP/file): fresh `import backend.main` was
+  compiling backend.contracts (157 KB, only for PaginationParams
+  via eager chats routes), backend.rag (218 KB, api re-exports +
+  chat-stream), memory.store/extract/retrieval and summarizer
+  before first paint, though the background warm-up already
+  loads memory/rag/contracts during welcome/sign-in.
+  PaginationParams/paginate now live in light
+  backend.pagination (contracts re-exports identical objects),
+  api rag re-exports resolve lazily, and chat-stream
+  memory/rag/summarizer names are call-time wrappers keeping
+  the historical patch points (load failure lands in the same
+  guarded degraded-memory/weak-evidence/skipped-summary paths).
+  Modules at import 974 -> 967, tables still 188; the removed
+  set's isolated import cost measured 26 ms CPU median on this
+  VM (whole-import CPU ~2.0-2.2 s is load-noise dominated, no
+  bigger claim). First load: Design Studio / Code Agent /
+  Image Studio tab CSS plus their equal-specificity later
+  overrides moved render-blocking style.css -> deferred
+  surfaces.css in original relative order (chat-first
+  .btn-danger/.file-chip-thumb/voice stay eager):
+  454,812 -> 452,694/455,000 B gz (188 -> 2,306 B headroom,
+  budget unchanged, exact pins in 10 files re-measured).
+  Plain errors: composer lazy chunks (slash/triggers/format/
+  ghost) failed silently — typing "/" did nothing with no hint;
+  they now say once, plainly, that some composer helpers could
+  not load and chat still works. Proof: new
+  tests/test_roundo_e_coldstart_firstload.py + first-load/CSS
+  pins 14 passed isolated; rag-to-thread, startup-defer,
+  project-memory scope and extension-contract suites 14 passed
+  isolated. Windows/phone/owner retest remain the real proof;
+  not perfect, gate not passed.
+- Round O lane A chat/code/analyze + model/local + voice
+  (2026-12-27, local lane branch `roundo-a` only; no
+  merge/push/ZIP): reproduced in real Chromium desktop +
+  390px (isolated backend, mock provider). Code: a fresh
+  empty editor named hello.py wiped the saved hello.py to
+  0 lines on one accidental Save — empty save over a file
+  not opened here now refuses plainly (emptying an opened
+  file stays allowed); Estimate cost named the raw model
+  id and scoring jargon, now names the model as the picker
+  does in plain words. Voice studio threw away the
+  server's plain transcription reason ("Transcription
+  failed." only, recording already deleted) and said
+  hold/release for a tap/tap-again mic — reason, unchanged
+  words and microphone-permission fix now show; speaking/
+  listening not-set-up messages drop STT/TTS jargon and
+  the local-engine URL that made the plain filter fall
+  back to generic. Local models: LM Studio/vLLM serve
+  said "Could not serve via lm-studio. Sangam is not
+  ready…" for the same URL-in-detail reason — now "Could
+  not serve with LM Studio. LM Studio is not reachable on
+  this computer. Start LM Studio, load a model, and
+  enable its local server." Analyze: ragged CSV said
+  "1 cells" with no next step and a 1-row preview said
+  "1 rows" — plain plurals plus the fix. Chat send,
+  draft-after-reload, failed-send draft + plain retry,
+  mic-empty, model picker, does-not-fit download confirm
+  and voice conversation verified working as-is. Proof:
+  Chromium verify 18/18 desktop+phone; new
+  tests/test_roundo_a_code_voice_model.py. First-load
+  unchanged 454,812/455,000 B gz (188 B headroom; every
+  touched frontend module is lazy). Windows/phone/owner
+  retest remain the real proof.
+
+- Round O lane B research/documents/design/media
+  (2026-12-27, local lane branch `roundo-b` only; no
+  file/push/merge): real Chromium journeys desktop +
+  390px phone against an isolated backend — research
+  run/review-plan, document create/type/save/export
+  PDF, design generate with no model, poster
+  save/download PNG/add text, media storyboard film,
+  TTS with no engine, save-from-link unavailable.
+  One defect fixed: a failed research job re-showed
+  its plan card as a fresh "Review the plan" with no
+  hint that approving re-runs the search; it now says
+  "Try this research again", "The last run did not
+  finish", and "Approve and run again" (fresh plans
+  keep the old wording). research.js is lazy-loaded,
+  so first-load is unchanged. Proof: browser
+  re-verified desktop + phone, overflow 0, no page
+  errors; new
+  tests/test_roundo_b_research_retry_label.py plus
+  the P18 plan-surface test passed isolated.
+- Round O lane C automation/calendar/life/email
+  (2026-12-27, local lane branch `roundo-c` only; no
+  file/push/merge): real-browser journeys desktop + 390px.
+  Email draft attachments were invisible — row, editor and
+  send confirmation never named them, and adding a file
+  while editing silently replaced every stored attachment.
+  Rows and the send confirmation now name attached files
+  (names extracted in SQL; contents stay out of the light
+  list), the editor lists stored attachments with Remove
+  each, and editing appends/removes by index (caps re-checked
+  across old + new; bad index refused, draft untouched).
+  A webhook trigger's shown-once secret lived only in an
+  auto-dismissing toast with no Copy button: it now stays
+  60s with Copy code, and a failed copy re-shows it.
+  Calculator/converter printed raw floats
+  (0.30000000000000004); answers now use ten significant
+  figures. Bill split with every line unreadable named the
+  lines instead of "Add at least one expense". Safety
+  floors unchanged: email never auto-sends, automations/
+  triggers/connections start switched off. Proof: browser
+  re-verified desktop + 390px (append/remove, copy to
+  clipboard, 0.3, 0.6213711922 mi); new
+  tests/test_roundo_c_auto_calendar_life_email.py 8 passed
+  isolated; affected g3/p7_9/p7_10/lane_c/p8/fix42/roundn_d
+  46 passed + 1 stale fix42 cc pin to current truth, then
+  green; first-load pin green (lazy modules only).
+- Round O lane D settings-search Back (2026-12-27, local
+  lane branch `roundo-d` only; no merge/push/ZIP): phone
+  Back from a settings-search result landing went straight
+  to the Chat tab and the next Back left Sangam (the Round
+  N residual), reproduced in real Chromium phone 390px +
+  desktop 1280px on an isolated backend; Back from the
+  results themselves did the same. The search now registers
+  with the shared overlay Back stack: Back from a landing
+  returns to the results with the words restored (desktop
+  refocuses the search box; a phone does not pop its
+  keyboard), Back from the results clears the search and
+  stays in Settings, and only then does Back leave
+  Settings. Clearing by tap/Escape/category/section chip
+  consumes the entry (no dead Back), leaving the Settings
+  tab disarms it, and a dialog over the landing still
+  closes first. Same probe also re-verified: colour-vision
+  modes change the palette and persist across reload,
+  backup run completes restore-verified, bad settings
+  import refuses in plain words, settings export
+  downloads, no 340px overflow. Proof:
+  tests/test_ro_d_settings_search_back.py (node harness
+  over the real focus_trap module + wiring pins) and
+  affected settings/Back suites isolated; first-load
+  unchanged (settings page is lazy; 454,812/455,000 B gz).
+  Residuals: public-links landing opens/focuses only
+  after the slow section settles (~3 s desktop); the
+  browser title can be overwritten by the pinned chat
+  while Settings is active (chat lane). Windows/phone/
+  owner retest remain the real proof.
 - Round N merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially into
   development-one, comment trim, first-load re-pinned

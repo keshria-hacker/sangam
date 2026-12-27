@@ -48,6 +48,7 @@ import { renderArtworkSection } from './artwork_section.js';
 import { wireSettingsPortability } from './settings_portability.js';
 import { PRESETS } from '../presets/presets.js';
 import { registerSectionActivator } from '../tabs/tabs.js';
+import { pushOverlayHistory, popOverlayHistory } from '../../shared/focus_trap.js';
 import { apiFetch } from '../../shared/http.js';
 import { getFeatures } from '../../shared/features.js';
 import { getModels } from '../../core/state.js';
@@ -863,6 +864,14 @@ function renderSaveStatus() {
 
 document.addEventListener('sangam:settings-save-state', renderSaveStatus);
 
+// RO-D: one live settings-search Back registration (below). Leaving
+// the Settings tab disarms it, so Back on another tab is never
+// swallowed by a search nobody can see.
+let disarmSettingsSearchBack = null;
+document.addEventListener('sangam:tab-changed', (event) => {
+  if (event.detail?.destination !== 'settings') disarmSettingsSearchBack?.();
+});
+
 /** Render the Settings page into bodyEl. */
 export function renderSettingsPage(bodyEl) {
   let activeCategory = 'general';
@@ -915,6 +924,40 @@ export function renderSettingsPage(bodyEl) {
   });
   renderSaveStatus();
   const searchStatus = bodyEl.querySelector('#spSearchStatus');
+  const searchClearBtn = bodyEl.querySelector('#spSearchClear');
+  // RO-D: phone Back from settings search went straight to the Chat
+  // tab (and the next Back left Sangam): searching and landing on a
+  // result pushed no history, so Back ate the Settings tab entry.
+  // Register the search with the overlay Back stack (focus_trap):
+  // Back from a result landing returns to the results, Back from
+  // the results clears the search, and only then does Back leave
+  // Settings. Clearing by tap/Escape/category consumes the entry,
+  // so no dead Back remains (measured desktop + 390px).
+  disarmSettingsSearchBack?.();
+  const restoreSearch = () => {
+    query = backQuery; backQuery = '';
+    searchInput.value = query;
+    searchClearBtn.hidden = false;
+    renderCats(); renderList();
+  };
+  const searchBack = () => {
+    if (backQuery && !query) {
+      restoreSearch();
+      // Desktop keeps the keyboard flow; on a phone, focusing would
+      // pop the keyboard up over the results Back just returned to.
+      if (!matchMedia('(pointer:coarse)').matches) searchInput.focus();
+      pushOverlayHistory(searchBack); // next Back clears the search
+    } else if (query) {
+      query = ''; searchInput.value = '';
+      searchClearBtn.hidden = true;
+      renderCats(); renderList();
+    }
+  };
+  const syncSearchBack = () => {
+    if (query || backQuery) pushOverlayHistory(searchBack);
+    else popOverlayHistory(searchBack);
+  };
+  disarmSettingsSearchBack = () => popOverlayHistory(searchBack);
   const navEl = document.createElement('div');
   const rowsEl = document.createElement('div');
   const customEl = document.createElement('div');
@@ -1019,6 +1062,7 @@ export function renderSettingsPage(bodyEl) {
     searchInput.value = '';
     const clearBtn = bodyEl.querySelector('#spSearchClear');
     if (clearBtn) clearBtn.hidden = true;
+    syncSearchBack(); // RO-D: landing stays armed; plain nav disarms
     renderCats();
     renderList(sectionId);
     if (!sectionId) { resetSettingsScroll(); return; }
@@ -1116,11 +1160,9 @@ export function renderSettingsPage(bodyEl) {
         back.className = 'btn-secondary btn-sm';
         back.textContent = `Back to search results for \u201c${backQuery}\u201d`;
         back.addEventListener('click', () => {
-          query = backQuery; backQuery = '';
-          searchInput.value = query;
-          const clearBtn = bodyEl.querySelector('#spSearchClear');
-          if (clearBtn) clearBtn.hidden = false;
-          renderCats(); renderList(); searchInput.focus();
+          restoreSearch();
+          syncSearchBack(); // RO-D: Back now clears these results
+          searchInput.focus();
         });
         backRow.append(back);
       }
@@ -1368,6 +1410,7 @@ export function renderSettingsPage(bodyEl) {
           if (g.id === group.id) chip.setAttribute('aria-current', 'page');
           chip.addEventListener('click', () => {
             backQuery = '';
+            syncSearchBack(); // RO-D: leaving the landing disarms
             activeGroup[activeCategory] = g.id;
             activeSection = null;
             renderList();
@@ -1572,6 +1615,7 @@ export function renderSettingsPage(bodyEl) {
     backQuery = '';
     query = searchInput.value.trim();
     searchClear.hidden = !query;
+    syncSearchBack(); // RO-D: first word arms Back; erasing disarms
     renderCats();
     renderList();
   });

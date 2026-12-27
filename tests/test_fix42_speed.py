@@ -138,7 +138,13 @@ def test_light_lists_and_detail_whole():
             assert len(json.dumps(out).encode()) < 100_000
             assert out["total"] == 50
             row = out["drafts"][0]
-            assert "body" not in row and "cc" not in row
+            # G3/RO-C: cc and attachment names (small) ride the
+            # light row so the send confirmation names every
+            # recipient and file; body and attachment contents
+            # stay out.
+            assert "body" not in row
+            assert row["cc"] == ["c@d.e"]
+            assert row["attachment_names"] == ["f.txt"]
             assert "attachments" not in row
             assert row["subject"] and row["to"] == ["a@b.c"]
             whole = await get_email_draft(row["id"], db=db, user=u)

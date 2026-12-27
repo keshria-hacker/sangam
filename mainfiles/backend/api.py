@@ -866,7 +866,9 @@ if not _lazy_routes_enabled():
 from .config import settings  # noqa: F401
 from .database import AsyncSessionLocal, get_db  # noqa: F401
 from .models import Chat, Message, ProviderKey, UploadedFile, UserPreference  # noqa: F401
-from .rag import index_document, retrieve_relevant_chunks  # noqa: F401
+# Round O lane E: backend.rag (218 KB) re-exports resolve lazily
+# below (_LAZY_MODULE_REEXPORTS) — nothing eager needs them at
+# startup; the background warm-up loads rag during welcome/sign-in.
 from .schemas import (  # noqa: F401, I001 — registration order is load-bearing
     ChatDetailOut,
     ChatOut,
@@ -1066,11 +1068,14 @@ _LAZY_REEXPORTS: dict[str, tuple[str, str]] = {
 # FIX17-SPEED: backend.document (58 KB) was compiled at startup
 # only to re-export two names here; no eager module imports it
 # (files/knowledge routes are lazy and import it themselves).
+# Round O lane E adds backend.rag's two re-exports the same way.
 # The names resolve through __getattr__ on first access, exactly
 # like the lazy route re-exports above.
 _LAZY_MODULE_REEXPORTS: dict[str, tuple[str, str]] = {
     "extract_text": ("backend.document", "extract_text"),
     "truncate_preview": ("backend.document", "truncate_preview"),
+    "index_document": ("backend.rag", "index_document"),
+    "retrieve_relevant_chunks": ("backend.rag", "retrieve_relevant_chunks"),
 }
 
 

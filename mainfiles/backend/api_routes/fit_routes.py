@@ -743,7 +743,7 @@ async def local_serve(engine: str, payload: LocalServeIn,
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(
             status_code=503,
-            detail=f"{label} is not reachable at {base}. {hint}") from exc
+            detail=f"{label} is not reachable on this computer. {hint}") from exc
     model = payload.model.strip() or (models[0] if models else "")
     if not model:
         raise HTTPException(
@@ -768,7 +768,7 @@ async def local_serve(engine: str, payload: LocalServeIn,
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(
             status_code=503,
-            detail=f"{label} is not reachable at {base}. {hint}") from exc
+            detail=f"{label} is not reachable on this computer. {hint}") from exc
     reply = ""
     try:
         reply = data["choices"][0]["message"]["content"] or ""

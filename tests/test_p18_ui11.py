@@ -34,8 +34,10 @@ def test_focus_ring_and_forced_colours():
     assert '[aria-selected="true"]' in css
     assert "outline:2px solid CanvasText !important" in css
     # Gallery actions reachable without hover (keyboard + touch).
-    assert ".gallery-item:focus-within .gallery-item-actions" in css
-    assert "@media (hover:none){.gallery-item-actions{opacity:1;}}" in css
+    # RO-E: Image Studio rules live in deferred surfaces.css.
+    surfaces = _read("css/surfaces.css")
+    assert ".gallery-item:focus-within .gallery-item-actions" in surfaces
+    assert "@media (hover:none){.gallery-item-actions{opacity:1;}}" in surfaces
     # Narrow everyday/life forms: controls shrink, textareas fill.
     assert ".calendar-io :is(input,select){min-width:0; max-width:100%;}" in css
     assert ".calendar-panel textarea{width:100%;" in css

@@ -28,17 +28,10 @@ from ..context_manager import DEFAULT_CONTEXT_SAFETY_MARGIN, create_context_mana
 from ..database import get_db, shielded_session
 from ..jsonutil import loads_or
 from ..graph_provenance import AnswerProvenance
-from ..memory import (
-    extract_from_turn_background,
-    extract_from_turn_llm_background,
-    recall_with_status,
-)
 from ..models import (
     Chat, ChatMediaReference, ChatReplyFailure, ChatReplyOrigin, ChatTurnFailure, Message, Project, ProjectPlanItem, ProjectSavedReply, SavedChatArtifact,
     SavedChatCode, UploadedFile,
 )
-from ..rag import TOP_K as RAG_TOP_K
-from ..rag import retrieve_corrective_chunks, retrieve_relevant_chunks  # noqa: F401 — retrieve_relevant_chunks kept for patch points
 from ..rag_visibility import rag_visible_to
 from backend.research.depth_widgets import (
     answer_widgets_for,
@@ -73,7 +66,6 @@ from ..response_postprocessor import post_process_response
 from ..schemas import ChatMessageIn, ChatStreamRequest
 from ..stage_timing import StageTimer
 from ..notebook_sources import notebook_chat_file_filter  # Q3-PERF: light helper, notebooks routes are lazy
-from ..summarizer import should_summarize, summarize_chat_for_account
 from ..providers.ollama import (
     OLLAMA_SAMPLING_PARAMETERS,
     ollama_accepts_chat_images,
@@ -169,6 +161,60 @@ SSE_HEADERS = {
     "Cache-Control": "no-cache, no-transform",
     "X-Accel-Buffering": "no",
 }
+
+# Round O lane E: memory / RAG / summarizer are first-chat paths,
+# not first-paint paths. Importing them here compiled
+# memory.store+extract+retrieval, rag (218 KB) and summarizer
+# before the app could answer, even though backend.main's
+# background warm-up already loads memory.store + rag during
+# welcome/sign-in. These thin wrappers load the real function on
+# first call and keep the historical module-global names, so
+# tests patching chat_stream_routes.<name> patch exactly what the
+# handler calls. A load failure lands in the same guarded
+# except blocks as a recall/retrieval/extraction failure did
+# before (degraded memory / weak evidence / skipped summary),
+# never a raw error to the user.
+def retrieve_corrective_chunks(*args, **kwargs):
+    from ..rag import retrieve_corrective_chunks as _fn  # noqa: PLC0415
+
+    return _fn(*args, **kwargs)
+
+
+def retrieve_relevant_chunks(*args, **kwargs):  # patch point, as before
+    from ..rag import retrieve_relevant_chunks as _fn  # noqa: PLC0415
+
+    return _fn(*args, **kwargs)
+
+
+async def recall_with_status(*args, **kwargs):
+    from ..memory import recall_with_status as _fn  # noqa: PLC0415
+
+    return await _fn(*args, **kwargs)
+
+
+def extract_from_turn_background(*args, **kwargs):
+    from ..memory import extract_from_turn_background as _fn  # noqa: PLC0415
+
+    return _fn(*args, **kwargs)
+
+
+def extract_from_turn_llm_background(*args, **kwargs):
+    from ..memory import extract_from_turn_llm_background as _fn  # noqa: PLC0415
+
+    return _fn(*args, **kwargs)
+
+
+async def should_summarize(*args, **kwargs):
+    from ..summarizer import should_summarize as _fn  # noqa: PLC0415
+
+    return await _fn(*args, **kwargs)
+
+
+async def summarize_chat_for_account(*args, **kwargs):
+    from ..summarizer import summarize_chat_for_account as _fn  # noqa: PLC0415
+
+    return await _fn(*args, **kwargs)
+
 
 
 async def _with_idle_heartbeat(source, interval=SSE_HEARTBEAT_INTERVAL,
@@ -1137,7 +1183,7 @@ async def chat_stream(  # noqa: PLR0912
                 # explicit set is intersected with the owner-visible
                 # pool above, so scoping is unchanged.
                 # P7-11b: user retrieval tuning (TopK) bounds the fetch.
-                _tuning_top_k = RAG_TOP_K
+                from ..rag import TOP_K as _tuning_top_k  # noqa: PLC0415 — first retrieval loads rag
                 _rag_template = ""
                 _upload_mode = "relevant"
                 try:

@@ -534,7 +534,10 @@ export async function renderEmailPage(bodyEl) {
             ? 'AI draft — check it before sending'
             : d.source === 'template'
               ? 'starter template — finish it before sending'
-              : 'written by you')}</span></span>
+              : 'written by you')}${(Array.isArray(d.attachment_names)
+              && d.attachment_names.length)
+              ? ` · attached: ${escapeHtml(d.attachment_names.join(', '))}`
+              : ''}</span></span>
         <span class="email-nav">
           ${d.status !== 'sent' && d.status !== 'sending' ? `<button type="button" class="btn-secondary btn-sm" data-draft-action
             data-draft-edit="${d.id}" aria-label="Edit draft ${escapeHtml(d.subject || '(no subject)')}">Edit</button>
@@ -690,12 +693,18 @@ export async function renderEmailPage(bodyEl) {
     if (btn) btn.disabled = true;
     try {
     const cc = (Array.isArray(draft.cc) ? draft.cc : []).filter(Boolean);
+    // RO-C: approval must name every file leaving the device,
+    // not just the people — attachments were invisible here.
+    const attached = (Array.isArray(draft.attachment_names)
+      ? draft.attachment_names : []).filter(Boolean);
     const ok = await showConfirmDialog({
       title: 'Send this email?',
       message: `“${draft.subject || '(no subject)'}” will be sent from `
         + `${fromAccount.email_address} to `
         + `${(Array.isArray(draft.to) ? draft.to : []).join(', ')}`
         + `${cc.length ? `, copy to ${cc.join(', ')}` : ''} now. `
+        + `${attached.length
+          ? `Attached: ${attached.join(', ')}. ` : ''}`
         + 'This cannot be undone.',
       confirmLabel: 'Send now', danger: false,
     });
@@ -724,6 +733,9 @@ export async function renderEmailPage(bodyEl) {
   // a save finishing. Snapshot the fields; dirty means "different
   // from what was opened/last saved".
   let editorOpenedSnapshot = null;
+  // RO-C: indexes of stored attachments the person removed in
+  // the editor; part of the dirty snapshot like typed words.
+  let editorRemovedAttachments = new Set();
   function editorSnapshot() {
     const form = $('[data-email-draft-form]');
     if (!form) return null;
@@ -731,7 +743,8 @@ export async function renderEmailPage(bodyEl) {
     const files = form.querySelector('[name="files"]')?.files;
     return JSON.stringify([val('account_id'), val('to'), val('cc'),
       val('subject'), val('body'),
-      [...(files || [])].map((f) => `${f.name}:${f.size}`)]);
+      [...(files || [])].map((f) => `${f.name}:${f.size}`),
+      [...editorRemovedAttachments].sort((a, b) => a - b)]);
   }
   function editorDirty() {
     const now = editorSnapshot();
@@ -780,7 +793,10 @@ export async function renderEmailPage(bodyEl) {
           value="${escapeHtml(draft?.subject || '')}"></label>
         <label>Body <textarea name="body" rows="10">${
           escapeHtml(draft?.body || '')}</textarea></label>
-        <label>Attachments (max 3 MB total)
+        <div data-existing-attachments></div>
+        <label>${draft?.attachments?.length
+          ? 'Add more attachments (max 3 MB total, kept with the ones above)'
+          : 'Attachments (max 3 MB total)'}
           <input type="file" name="files" multiple></label>
         <div class="email-nav">
           <button type="submit" class="btn-primary btn-sm">Save draft</button>
@@ -788,6 +804,34 @@ export async function renderEmailPage(bodyEl) {
         </div>
         <p class="settings-hint" data-email-editor-status role="status"></p>
       </form>`;
+    // RO-C: stored attachments are named in the editor with a
+    // Remove each — they used to be invisible, and adding a
+    // file silently replaced them all on save.
+    editorRemovedAttachments = new Set();
+    let existingAttachments = Array.isArray(draft?.attachments)
+      ? draft.attachments : [];
+    const renderExistingAttachments = () => {
+      const wrap = editor.querySelector('[data-existing-attachments]');
+      if (!wrap) return;
+      const kept = existingAttachments
+        .map((a, i) => ({ a, i }))
+        .filter(({ i }) => !editorRemovedAttachments.has(i));
+      wrap.innerHTML = kept.length
+        ? `<p class="settings-hint">Already attached (kept when you save):</p>`
+          + kept.map(({ a, i }) => `<p class="settings-hint">`
+            + `${escapeHtml(a.filename || 'attachment')} `
+            + `<button type="button" class="btn-secondary btn-sm" `
+            + `data-remove-attachment="${i}" `
+            + `aria-label="Remove attachment ${escapeHtml(a.filename || 'attachment')}">Remove</button></p>`).join('')
+        : '';
+      wrap.querySelectorAll('[data-remove-attachment]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          editorRemovedAttachments.add(Number(btn.dataset.removeAttachment));
+          renderExistingAttachments();
+        });
+      });
+    };
+    renderExistingAttachments();
     editorOpenedSnapshot = editorSnapshot();
     editor.querySelector('[data-email="cancel-editor"]')
       .addEventListener('click', async () => {
@@ -829,6 +873,13 @@ export async function renderEmailPage(bodyEl) {
           cc: String(form.get('cc') || '').split(',').map((s) => s.trim()).filter(Boolean),
           subject: form.get('subject'), body: form.get('body'),
           ...(attachments.length ? { attachments } : {}),
+          // RO-C: editing appends new files to the kept stored
+          // ones and removes only the named indexes — never a
+          // silent replace-all.
+          ...(state.editingDraft ? {
+            attachments_mode: 'append',
+            remove_attachment_indexes: [...editorRemovedAttachments],
+          } : {}),
         };
         try {
           let saved = null;
@@ -847,6 +898,17 @@ export async function renderEmailPage(bodyEl) {
             // saved: keep the editor open on the saved draft and
             // name them unsaved instead of wiping them.
             if (saved?.id) state.editingDraft = saved;
+            // The stored set changed under the open editor:
+            // re-name it from the saved draft so a later Remove
+            // points at the right file.
+            existingAttachments = Array.isArray(saved?.attachments)
+              ? saved.attachments : existingAttachments;
+            editorRemovedAttachments = new Set();
+            renderExistingAttachments();
+            // Picked files are stored now; clear the picker so
+            // saving the newer words does not append them twice.
+            const picker = editor.querySelector('[name="files"]');
+            if (picker) picker.value = '';
             editorOpenedSnapshot = submittedSnapshot;
             editor.querySelector('[data-email-editor-status]').textContent =
               'Saved. Words you typed while saving are still here, unsaved — save again to keep them.';
