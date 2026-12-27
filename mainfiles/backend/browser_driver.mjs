@@ -475,7 +475,11 @@ const main = async () => {
           if (!['http:', 'https:', 'ws:', 'wss:'].includes(reqUrl.protocol)) {
             return route.abort('blockedbyclient');
           }
-          const host = reqUrl.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+          // RAI-C: example.com. is example.com — the trailing
+          // dot missed the pinned-host check, so a pinned page
+          // spelled with one re-resolved unpinned.
+          const host = reqUrl.hostname.toLowerCase()
+            .replace(/^\[|\]$/g, '').replace(/\.+$/, '');
           // RAB-F: tracker/analytics subresources never load. A
           // main-frame navigation (the page asked for) is exempt.
           const req = route.request();
@@ -515,7 +519,7 @@ const main = async () => {
           try {
             const wsUrl = new URL(ws.url());
             const host = wsUrl.hostname.toLowerCase()
-              .replace(/^\[|\]$/g, '');
+              .replace(/^\[|\]$/g, '').replace(/\.+$/, '');
             if (blockTrackers && isTrackerHost(host)) {
               trackersBlocked += 1;
               await ws.close({ code: 1008, reason: 'blocked' });
@@ -560,10 +564,16 @@ const main = async () => {
     const base = String(rawName || fallback)
       .replace(/[^A-Za-z0-9._-]/g, '_');
     let name = `${base}.${ext}`;
-    for (let n = 2; usedArtefactNames.has(`${dir}/${name}`); n += 1) {
+    // RAI-C: a pre-existing artefact from an earlier run in
+    // the same profile, and case variants (Page/page) on a
+    // case-insensitive filesystem, overwrote each other too.
+    for (let n = 2;
+      usedArtefactNames.has(`${dir}/${name}`.toLowerCase())
+        || fs.existsSync(path.join(dir, name));
+      n += 1) {
       name = `${base}-${n}.${ext}`;
     }
-    usedArtefactNames.add(`${dir}/${name}`);
+    usedArtefactNames.add(`${dir}/${name}`.toLowerCase());
     return path.join(dir, name);
   };
   const results = [];

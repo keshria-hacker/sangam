@@ -578,11 +578,30 @@ def _norm_preview_key(key) -> str:
     return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
 _DESTINATION_LIST_KEYS = frozenset({
     "urls", "links", "addresses", "endpoints", "hrefs",
+    # RAI-C: plural spellings of the same list argument.
+    "destinations", "hosts", "sites", "domains", "origins",
+    "remotes", "locations", "redirects",
 })
 _AMBIGUOUS_DESTINATION_KEYS = frozenset({
     "destination", "address", "link", "site", "domain",
     "origin", "remote", "location",
+    # RAI-C: redirect/next/server are destinations only when
+    # the value is address-shaped (a page number or prose
+    # under "next" stays ordinary text).
+    "redirect", "redirect_to", "return_to", "next", "goto",
+    "server",
 })
+
+
+def _is_destination_key(name: str) -> bool:
+    """RAI-C: any *_url/*_uri/*_href argument is a destination
+    (checkout_url/paymentUrl hid behind a long sibling while
+    the enumerated spellings judged first), as are the
+    hostname/redirect spellings."""
+    return name in _DESTINATION_KEYS \
+        or name in _AMBIGUOUS_DESTINATION_KEYS \
+        or name in ("hostname", "host_name") \
+        or name.endswith(("_url", "_uri", "_href"))
 
 
 def _destination_preview(args: dict, tool: str = "") -> str | None:
@@ -611,6 +630,7 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
     # address-shaped, so a postal address stays ordinary text.
     urls: list = []
     total_seen = [0]
+    truncated = [False]
 
     def _address_shaped(value: str) -> bool:
         text = value.strip()
@@ -623,37 +643,93 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+(:\d+)?(/\S*)?",
             text))
 
+    def _note(value: str) -> None:
+        total_seen[0] += 1
+        if len(urls) < 200:
+            urls.append(value)
+        else:
+            truncated[0] = True
+
     def _collect(node, depth: int) -> None:
         # RAH judge: depth 6 like the redactor (four objects
         # down hid), and the true count is tracked past the
         # stored cap (150 addresses claimed 100, hiding 50).
+        # RAI-C: shape swaps count too ({"url": [...]},
+        # {"urls": "https://..."}), the count stays true past
+        # the 50-item walk cap, and anything the bounded walk
+        # could not reach is announced, never silently dropped.
         if depth > 6:
+            if node:
+                truncated[0] = True
             return
         if isinstance(node, dict):
-            for key, value in list(node.items())[:50]:
+            items = list(node.items())
+            # RAI-C: past the 50-key walk cap, still scan for
+            # plainly named destinations (bounded) — a url
+            # buried at key 61 hid silently.
+            for key, value in items[50:1000]:
                 name = _norm_preview_key(key)
-                if name in _DESTINATION_LIST_KEYS and isinstance(
-                        value, (list, tuple)):
-                    for item in value:
-                        if isinstance(item, str) and item.strip():
-                            total_seen[0] += 1
-                            if len(urls) < 200:
-                                urls.append(item)
-                        else:
-                            _collect(item, depth + 1)
-                elif name in _DESTINATION_KEYS and isinstance(
-                        value, str) and value.strip():
-                    if name in _AMBIGUOUS_DESTINATION_KEYS \
-                            and not _address_shaped(value):
-                        continue
-                    total_seen[0] += 1
-                    if len(urls) < 200:
-                        urls.append(value)
+                if _is_destination_key(name) \
+                        or name in _DESTINATION_LIST_KEYS:
+                    _collect({key: value}, depth)
+                elif isinstance(value, (dict, list, tuple)) and value:
+                    truncated[0] = True
+            if len(items) > 1000:
+                truncated[0] = True
+            for key, value in items[:50]:
+                name = _norm_preview_key(key)
+                if name in _DESTINATION_LIST_KEYS:
+                    if isinstance(value, str) and value.strip():
+                        _note(value)
+                    elif isinstance(value, (list, tuple)):
+                        for item in value:
+                            if isinstance(item, str) and item.strip():
+                                _note(item)
+                            else:
+                                _collect(item, depth + 1)
+                    else:
+                        _collect(value, depth + 1)
+                elif _is_destination_key(name):
+                    if isinstance(value, str) and value.strip():
+                        if name in _AMBIGUOUS_DESTINATION_KEYS \
+                                and not _address_shaped(value):
+                            continue
+                        _note(value)
+                    elif isinstance(value, (list, tuple)):
+                        for item in value:
+                            if isinstance(item, str) and item.strip():
+                                if name in _AMBIGUOUS_DESTINATION_KEYS \
+                                        and not _address_shaped(item):
+                                    continue
+                                _note(item)
+                            else:
+                                _collect(item, depth + 1)
+                    else:
+                        _collect(value, depth + 1)
                 else:
                     _collect(value, depth + 1)
         elif isinstance(node, (list, tuple)):
-            for item in list(node)[:50]:
-                _collect(item, depth + 1)
+            for index, item in enumerate(node):
+                if index < 50:
+                    _collect(item, depth + 1)
+                elif index < 1000:
+                    # Past the walk cap: still count a plainly
+                    # named destination so the total is true.
+                    if isinstance(item, dict):
+                        for key, value in list(item.items())[:50]:
+                            if _is_destination_key(
+                                    _norm_preview_key(key)) \
+                                    and isinstance(value, str) \
+                                    and value.strip():
+                                _note(value)
+                    elif isinstance(item, str) and item.strip() \
+                            and _address_shaped(item):
+                        _note(item)
+                    else:
+                        truncated[0] = True
+                else:
+                    truncated[0] = True
+                    break
 
     _collect(args, 0)
     if not urls:
@@ -666,14 +742,27 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         host = ""
         if isinstance(url, str):
             try:
-                parsed = urlparse(url.strip())
+                # RAI-C: judge the address a browser resolves —
+                # backslashes are slashes and tab/newline are
+                # stripped, so https:\\evil.example and
+                # https:evil.example name evil.example, not
+                # "(no site named)".
+                cleaned = re.sub(r"[\t\r\n]", "", url.strip()) \
+                    .replace("\\", "/")
+                parsed = urlparse(cleaned)
+                if not parsed.hostname and parsed.scheme in (
+                        "http", "https", "ws", "wss", "ftp") \
+                        and parsed.path.strip("/"):
+                    parsed = urlparse(
+                        f"{parsed.scheme}://"
+                        + parsed.path.lstrip("/"))
                 if not parsed.hostname and re.fullmatch(
-                        r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+"
-                        r"(:\d+)?(/\S*)?", url.strip()):
+                        r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*"
+                        r"(:\d+)?(/\S*)?", cleaned):
                     # RAH-C: a bare host spelling (example.com)
                     # parses as a path; judge the host it names.
                     # (data:/file: spellings keep their scheme.)
-                    parsed = urlparse("//" + url.strip())
+                    parsed = urlparse("//" + cleaned)
                 host = (parsed.hostname or "").lower().rstrip(".")
                 # RAF-C: judge the host a browser resolves —
                 # percent-decoded (%65vil.example is
@@ -760,6 +849,10 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
     if total_urls > 50:
         suffix += (f" (and {total_urls - 50} more address(es) "
                    "not shown)")
+    elif truncated[0]:
+        # RAI-C: the bounded walk could not reach everything;
+        # say so instead of implying the list is complete.
+        suffix += " (some addresses in this call are not shown)"
     if carries_data:
         suffix += (" — some addresses carry extra data in "
                    "the page path, after the ?, or sign-in "
@@ -899,8 +992,10 @@ class AsyncApprovalChannel:
                 # whole preview, hiding every other argument
                 # (a recipient, a body) from the approver.
                 rest = {k: v for k, v in preview_args.items()
-                        if _norm_preview_key(k) not in
-                        _DESTINATION_KEYS | _DESTINATION_LIST_KEYS}
+                        if not _is_destination_key(
+                            _norm_preview_key(k))
+                        and _norm_preview_key(k) not in
+                        _DESTINATION_LIST_KEYS}
                 if rest:
                     preview += (" · Other details: "
                                 + str(_redact_preview(rest))[:500])

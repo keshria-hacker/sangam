@@ -305,8 +305,13 @@ def fix_verification_record(*, before_validated: int,
         # one; a same-named file in another folder still is.
         # RAD-C: dot segments resolve too (src/../app.py is
         # app.py), via normpath rather than prefix stripping.
-        cleaned = posixpath.normpath(
-            path.strip().replace("\\", "/"))
+        # RAI-C: a quoted/backticked paste ("src/app.py") and a
+        # decomposed-unicode name are the same file too.
+        import unicodedata
+
+        cleaned = posixpath.normpath(unicodedata.normalize(
+            "NFC", path.strip().strip("\"'`").strip())
+            .replace("\\", "/"))
         # RAH-C: the owner's Windows spelling src/App.py is the
         # same file as src/app.py — case alone read as a
         # different file and refused an honest re-check.
@@ -373,11 +378,11 @@ def fix_verification_record(*, before_validated: int,
     if unchecked and verdict in ("partly-fixed", "still-present"):
         summary += (f" {', '.join(unchecked)} was not "
                     "re-checked either.")
-    if after_unvalidated and verdict in (
-            "verified-fixed", "partly-fixed", "not-fully-checked"):
+    if after_unvalidated:
         # RAH-C: unconfirmed candidates still showing were
         # silently dropped from the summary — "none confirmed"
-        # read as "all clear".
+        # read as "all clear". RAI-C: every verdict names
+        # them, not only the fixed/partly ones.
         summary += (f" {after_unvalidated} unconfirmed "
                     "candidate(s) still show: not proven "
                     "problems, but not cleared either.")

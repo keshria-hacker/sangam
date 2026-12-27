@@ -561,10 +561,28 @@ def _is_credential_field(*labels: str) -> bool:
     for label in labels:
         if not label:
             continue
-        segments = [s.lower() for s in re.split(
-            r"[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])", label) if s]
+        # RAI-C: digit-suffixed siblings (#password1, #otp1,
+        # #cvv2) and acronym joins (#OTPCode) showed their
+        # values — the approval secret-key judge already strips
+        # trailing digits and splits acronyms; this one did not.
+        segments = [s.lower().rstrip("0123456789") for s in re.split(
+            r"[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])"
+            r"|(?<=[A-Z])(?=[A-Z][a-z])", label) if s]
         if any(segment in _CREDENTIAL_SEGMENTS
                for segment in segments):
+            return True
+        # RAI-C: bare field names that are the credential
+        # itself (#code, #key, #card, #answer) and bank
+        # identifiers (#wallet, #pan, #bic, #sort-code).
+        # Segment/bare matching keeps #keyboard, #card-title,
+        # #monkey and #keynote readable.
+        if any(segment in ("wallet", "pan", "bic")
+               for segment in segments):
+            return True
+        if len(segments) == 1 and segments[0] in (
+                "code", "key", "card", "answer"):
+            return True
+        if {"sort", "code"} <= set(segments):
             return True
         joined = "".join(segments)
         if any(part in joined for part in _CREDENTIAL_JOINED):
@@ -623,9 +641,16 @@ def consequential_action(action: dict) -> dict | None:
         # so it clicked with no review. Judge whole word tokens
         # (camelCase split too), so #deleted-items and
         # #payment-methods — views, not effects — stay ordinary.
-        spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ",
-                        selector + " " + str(
-                            (a11y or {}).get("name") or ""))
+        # RAI-C: invisible characters in an accessible name
+        # (Del<ZWSP>ete) split the verb token and clicked
+        # unreviewed; fullwidth spellings read the same way.
+        import unicodedata
+
+        label = unicodedata.normalize(
+            "NFKC", selector + " " + str(
+                (a11y or {}).get("name") or ""))
+        label = re.sub(r"[\u200b-\u200d\ufeff\u00ad]", "", label)
+        spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", label)
         raw_tokens = [t for t in re.split(
             r"[^a-z0-9]+", spaced.lower()) if t]
         # RAF-A: plural/-ing spellings (Deletes, Subscribing) are
@@ -640,12 +665,21 @@ def consequential_action(action: dict) -> dict | None:
                        # RAH-C: terminating/wiping/disconnecting/
                        # installing are the same effects in -ing.
                        "terminate", "wipe", "disconnect",
-                       "unlink", "install"}
+                       "unlink", "install",
+                       # RAI-C: dropping/resetting/restarting/
+                       # overwriting/unfollowing likewise.
+                       "drop", "reset", "restart", "overwrite",
+                       "unfollow", "shutdown", "logoff"}
         for token in raw_tokens:
             for cand in (token[:-2] if token.endswith("es") else "",
                          token[:-1] if token.endswith("s") else "",
                          token[:-3] if token.endswith("ing") else "",
-                         token[:-3] + "e" if token.endswith("ing") else ""):
+                         token[:-3] + "e" if token.endswith("ing") else "",
+                         # RAI-C: doubled-consonant -ing
+                         # (dropping -> drop).
+                         token[:-4] if token.endswith("ing")
+                         and len(token) > 5
+                         and token[-4] == token[-5] else ""):
                 # -ing always stems (Subscribing); plural -s only
                 # for verbs whose plural is not a noun view
                 # (#transfers/#subscriptions stay ordinary).
@@ -735,6 +769,11 @@ def consequential_action(action: dict) -> dict | None:
                   # expunge/sever end access like wipe/ban.
                   "flush", "nuke", "shadowban", "mute",
                   "timeout", "expunge", "sever"}, "form"),
+                  # RAI-C: Drop/Shutdown/Logoff/Reset/Restart/
+                  # Overwrite/Unfollow destroy, end sessions or
+                  # replace state like Delete/Logout.
+                  "drop", "shutdown", "logoff", "reset",
+                  "restart", "overwrite", "unfollow"}, "form"),
                 ({"pay", "buy", "subscribe", "order", "book",
                   "donate", "transfer", "withdraw", "checkout",
                   "bid", "rent", "payment", "upgrade", "renew",
@@ -1760,7 +1799,17 @@ def run_browser_actions(  # noqa: PLR0913, PLR0917 — established driver seam, 
                 r"[A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\]|"
                 r"[0-9A-Fa-f]*:[0-9A-Fa-f:]+", str(pin_host)):
             raise BrowserActionError(f"pinned host {pin_host!r} is invalid")
-        clean_pins[str(pin_host).lower()] = str(pin_ip)
+        # RAI-C: one canonical pin key — EXAMPLE.com. and
+        # [::1] never matched the driver's host spelling, so
+        # the pin silently did not apply and the browser
+        # re-resolved the name (the rebinding window the pin
+        # exists to close).
+        clean_host = str(pin_host).strip().lower() \
+            .strip("[]").rstrip(".")
+        if not clean_host:
+            raise BrowserActionError(
+                f"pinned host {pin_host!r} is invalid")
+        clean_pins[clean_host] = str(pin_ip)
     payload = {"actions": clean, "profileDir": str(profile),
                "pinnedHosts": clean_pins,
                "blockPrivateRequests": bool(block_private_requests),

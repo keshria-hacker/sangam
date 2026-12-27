@@ -198,6 +198,7 @@ def test_driver_websocket_guard_and_artefact_names():
     assert match, "artefactFile helper not found"
     script = (
         "const path = require('path');\n"
+        "const fs = require('fs');\n"
         + match.group(0).replace("const usedArtefactNames",
                                  "const usedArtefactNames")
         + "\nconst a = artefactFile('/p/pdfs', 'page', 'page', 'pdf');"
