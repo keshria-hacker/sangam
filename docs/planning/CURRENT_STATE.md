@@ -1,6 +1,22 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round AB seam complete, local only, no
+Updated 2026-12-27 (Round AC lane F on `rac/f`, unmerged,
+local only, no file/push/merge: colour-vision palette now
+paints at first paint from a validated cache — a returning
+deuteranopia user no longer sees default red/green for the
+first ~0.7 s; teams/learn chunks (92 KB decoded) no longer
+fetch+parse on every login, they load on demand; slide move
+buttons 44x44 on coarse pointers; settings search offers a
+one-tap did-you-mean for a one-word typo; print + analytics
+CSS deferred to surfaces.css. First load 453,188/455,000 B
+gz. Evidence: lane + neighbours 17 passed isolated, a11y/
+coldstart/settings neighbours 30 passed with 1 pre-existing
+failure (p51b84 section count 37 vs 35, also on base);
+Chromium 390px verified palette from 106 ms, boot requests
+98→94 with mic visible, typo suggestion + Back, print,
+no overflow; 203 frontend modules parse+link. Residuals:
+Windows/live legs/owner retest owed; gate not passed, not
+perfect. Previously Round AB seam complete, local only, no
 file/push/merge: lanes A-F merged serially -- A controller/
 agent/MCP/model/file floors, B beginner folder UX, C
 defensive self-test owner-session floors, D create drafts +

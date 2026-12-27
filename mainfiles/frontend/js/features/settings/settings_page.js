@@ -12,7 +12,7 @@
  * Smart gateway, feature toggles, memory browser, voice settings) migrated from
  * the deleted legacy modal. See ./sections.js.
  */
-import { SETTING_CATEGORIES, SETTINGS_SCHEMA, FRIENDLY_EDITOR_ONLY_KEYS, matchesSettingsQuery, searchSettings, settingsSearchWords } from '../../shared/settings_schema.js';
+import { SETTING_CATEGORIES, SETTINGS_SCHEMA, FRIENDLY_EDITOR_ONLY_KEYS, matchesSettingsQuery, searchSettings, settingsSearchSuggestion, settingsSearchWords } from '../../shared/settings_schema.js';
 import {
   getSetting, setSetting, resetSetting, resetAllSettings,
   getSettingsSaveState, retrySettingsSave,
@@ -1317,7 +1317,32 @@ export function renderSettingsPage(bodyEl) {
       const connectedResults = document.createElement('div');
       const empty = document.createElement('p');
       empty.className = 'no-results';
-      empty.textContent = `No settings match “${search}”. Try fewer words — for example “backup”, “colour” or “password” — or choose a category on the left.`;
+      // RAC-F: a typo gets a one-tap correction, not a dead end.
+      const suggestion = settingsSearchSuggestion(search, [
+        ...CUSTOM_SECTIONS.flatMap((s) => [s.label, s.terms]),
+        ...Object.values(CUSTOM_CONTROLS).flat()
+          .flatMap(([label, , , terms]) => [label, terms]),
+        ...HEADER_ACTIONS.flatMap(([label, , , terms]) => [label, terms]),
+      ]);
+      if (suggestion) {
+        empty.textContent = `No settings match “${search}”. Did you mean `;
+        const fix = document.createElement('button');
+        fix.type = 'button';
+        fix.className = 'btn-secondary btn-sm';
+        fix.textContent = `“${suggestion}”`;
+        fix.setAttribute('aria-label',
+          `Search settings for ${suggestion}`);
+        fix.addEventListener('click', () => {
+          searchInput.value = suggestion;
+          searchInput.dispatchEvent(
+            new Event('input', { bubbles: true }));
+          searchInput.focus();
+        });
+        empty.append(fix,
+          document.createTextNode('? Or choose a category on the left.'));
+      } else {
+        empty.textContent = `No settings match “${search}”. Try fewer words — for example “backup”, “colour” or “password” — or choose a category on the left.`;
+      }
       const announce = (count) => {
         searchStatus.textContent = `${count} ${count === 1 ? 'match' : 'matches'} for “${search}”.`;
         empty.hidden = count > 0;
