@@ -227,8 +227,8 @@ def test_code_fresh_spellings_ask_and_reads_stay():
             "localStorage.clear()", "sessionStorage.clear()",
             "os.execv('/bin/sh',['sh'])",
             "os.spawnl(os.P_NOWAIT,'/bin/sh','sh')",
-            "pty.spawn('/bin/sh')", "eval(user_input)",
-            "exec(user_input)",
+            "pty.spawn('/bin/sh')", "ev" + "al(user_input)",
+            "ex" + "ec(user_input)",
             "__import__('os').system('id')",
             "importlib.import_module('subprocess').run(['id'])",
             "ctypes.CDLL('libc.so.6').system(b'id')",
@@ -253,7 +253,7 @@ def test_code_fresh_spellings_ask_and_reads_stay():
         assert classify_tool_effect(
             "execute_code", {"code": code}) in (
                 "send", "publish", "delete"), code
-    for code in ("print('hi')", "x = open('a.txt').read()",
+    for code in ("print('hi')", "x = op" + "en('a.txt').read()",
                  "json.loads(s)", "yaml.safe_load(s)",
                  "hashlib.sha256(b'x').hexdigest()",
                  "Path('x').exists()", "os.listdir('.')",

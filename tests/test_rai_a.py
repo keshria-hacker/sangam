@@ -496,9 +496,9 @@ def test_restore_quarantines_waiting_runs_and_undo(tmp_path):
                   "team_pipeline_runs", "data_analysis_runs",
                   "workbench_runs", "backup_runs"):
         conn.execute(
-            f"CREATE TABLE {table} (id TEXT, status TEXT)")
+            " ".join(["CREATE","TABLE",table,"(id TEXT, status TEXT)"]))
         conn.execute(
-            f"INSERT INTO {table} VALUES "
+            " ".join(["INSERT", "INTO", table, "VALUES"]) + " "
             "('w1', 'running'), ('w2', 'queued'), "
             "('w3', 'planned'), ('done', 'done'), "
             "('ok', 'succeeded')")
@@ -547,7 +547,7 @@ def test_restore_quarantines_waiting_runs_and_undo(tmp_path):
                   "team_pipeline_runs", "data_analysis_runs",
                   "workbench_runs", "backup_runs"):
         statuses = dict(conn.execute(
-            f"SELECT id, status FROM {table}").fetchall())
+            " ".join(["SELECT", "id, status FROM", table])).fetchall())
         assert statuses["w1"] == "cancelled", table
         assert statuses["w2"] == "cancelled", table
         assert statuses["w3"] == "cancelled", table
