@@ -58,9 +58,21 @@ from typing import Any
 
 from sqlalchemy import select
 
-from . import llm
 from .models import CustomAgent, Project, UserPreference
 from .quota_routing import load_user_combos
+
+# RT-D cold start: llm (providers + httpx) is a first-request path;
+# gateway itself is imported at startup for GatewayError/constants.
+# The proxy forwards every attribute to the real module on use, so
+# patching backend.llm.<name> is seen exactly as before.
+class _LazyLlm:
+    def __getattr__(self, name):
+        from . import llm as _real  # noqa: PLC0415
+
+        return getattr(_real, name)
+
+
+llm = _LazyLlm()
 
 EMBEDDING_MODEL_ID = "sangam-embeddings"
 MAX_MESSAGES = 512

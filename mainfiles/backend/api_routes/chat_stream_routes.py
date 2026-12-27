@@ -11,7 +11,6 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from anyio import CancelScope
-from backend.providers import PROVIDERS, get_catalog_model, load_openrouter_catalog_model
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -19,7 +18,7 @@ from sqlalchemy import delete, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import concurrency, llm, websearch
+from .. import concurrency
 from ..auth import get_current_user
 from ..config import settings
 from ..context_manager import DEFAULT_CONTEXT_SAFETY_MARGIN, create_context_manager
@@ -44,46 +43,6 @@ from ..response_events import (
 from ..schemas import ChatMessageIn, ChatStreamRequest
 from ..stage_timing import StageTimer
 from ..notebook_sources import notebook_chat_file_filter  # Q3-PERF: light helper, notebooks routes are lazy
-from ..providers.ollama import (
-    OLLAMA_SAMPLING_PARAMETERS,
-    ollama_accepts_chat_images,
-    is_code_ask,
-    ollama_chat_capabilities,
-    read_ollama_chat_details,
-    tiny_local_plain_chat,
-)
-from ..providers.model_discovery import OPENROUTER_CHAT_IMAGE_BYTES, OPENROUTER_CHAT_IMAGE_MIMES
-from ..providers.anthropic import (
-    anthropic_chat_auto_reply_tokens,
-    anthropic_chat_context_window,
-    anthropic_chat_efforts,
-    anthropic_chat_output_limit,
-    anthropic_prefers_default_sampling,
-)
-from ..providers.gemini import (
-    GEMINI_CHAT_IMAGE_BYTES,
-    GEMINI_CHAT_IMAGE_MIMES,
-    gemini_accepts_chat_images,
-    gemini_chat_auto_reply_tokens,
-    gemini_chat_context_window,
-    gemini_chat_output_limit,
-    gemini_has_separate_output_budget,
-    gemini_prefers_default_sampling,
-    gemini_reasoning_options,
-)
-from ..providers.deepseek_models import (
-    DEEPSEEK_CHAT_IMAGE_BYTES,
-    DEEPSEEK_CHAT_IMAGE_MAX_EDGE,
-    DEEPSEEK_CONTEXT_WINDOW,
-    deepseek_auto_reply_tokens,
-    deepseek_chat_capabilities,
-    deepseek_chat_slug,
-    deepseek_sampling,
-    deepseek_wire_effort,
-)
-from ..providers.groq_models import GROQ_GPT_OSS_CONTEXT_WINDOW, groq_gpt_oss_capabilities, groq_gpt_oss_slug
-from ..providers.mistral_models import mistral_chat_capabilities, mistral_chat_profile
-from ..providers.openai_models import openai_chat_profile
 from ..tools.charts import requested_chart_tool
 from .chat_audio import CHAT_AUDIO_CONTENT_TYPE, ChatAudioRequestRoute, is_chat_audio_request, validate_chat_wav
 from .chat_media import TOOL_IMAGE_LIMIT, GeneratedMediaBuffer, generated_tool_image, prune_generated_media
@@ -267,6 +226,128 @@ class _LazyRiConfig:
 ri_config = _LazyRiConfig()
 
 
+# RT-D cold start: llm / providers / websearch are first-message
+# paths, not first-paint paths (same precedent as Round O / RS-E
+# above). Their top imports compiled backend.llm, the whole
+# providers package (every provider implementation) and websearch —
+# and through them httpx/httpcore — before the app could answer the
+# welcome screen or /health. backend.main's background warm-up loads
+# them during welcome/sign-in; a message sent before that finishes
+# loads them inline on that one turn — slower once, never a false
+# ready. Proxies/wrappers keep the historical module-global names,
+# so tests patching chat_stream_routes.<name> (or backend.llm.<name>,
+# which the proxy forwards to) patch exactly what the handler calls.
+class _LazyModule:
+    """Forward attribute reads to the real module, loaded on use."""
+
+    def __init__(self, module):
+        object.__setattr__(self, "_module", module)
+
+    def __getattr__(self, name):
+        import importlib  # noqa: PLC0415
+
+        return getattr(importlib.import_module(self._module, __package__), name)
+
+
+llm = _LazyModule("..llm")
+websearch = _LazyModule("..websearch")
+
+get_catalog_model = _lazy_chat_fn("..providers", "get_catalog_model")
+load_openrouter_catalog_model = _lazy_chat_fn(
+    "..providers", "load_openrouter_catalog_model")
+ollama_accepts_chat_images = _lazy_chat_fn(
+    "..providers.ollama", "ollama_accepts_chat_images")
+is_code_ask = _lazy_chat_fn("..providers.ollama", "is_code_ask")
+ollama_chat_capabilities = _lazy_chat_fn(
+    "..providers.ollama", "ollama_chat_capabilities")
+read_ollama_chat_details = _lazy_chat_fn(
+    "..providers.ollama", "read_ollama_chat_details")
+tiny_local_plain_chat = _lazy_chat_fn(
+    "..providers.ollama", "tiny_local_plain_chat")
+anthropic_chat_auto_reply_tokens = _lazy_chat_fn(
+    "..providers.anthropic", "anthropic_chat_auto_reply_tokens")
+anthropic_chat_context_window = _lazy_chat_fn(
+    "..providers.anthropic", "anthropic_chat_context_window")
+anthropic_chat_efforts = _lazy_chat_fn(
+    "..providers.anthropic", "anthropic_chat_efforts")
+anthropic_chat_output_limit = _lazy_chat_fn(
+    "..providers.anthropic", "anthropic_chat_output_limit")
+anthropic_prefers_default_sampling = _lazy_chat_fn(
+    "..providers.anthropic", "anthropic_prefers_default_sampling")
+gemini_accepts_chat_images = _lazy_chat_fn(
+    "..providers.gemini", "gemini_accepts_chat_images")
+gemini_chat_auto_reply_tokens = _lazy_chat_fn(
+    "..providers.gemini", "gemini_chat_auto_reply_tokens")
+gemini_chat_context_window = _lazy_chat_fn(
+    "..providers.gemini", "gemini_chat_context_window")
+gemini_chat_output_limit = _lazy_chat_fn(
+    "..providers.gemini", "gemini_chat_output_limit")
+gemini_has_separate_output_budget = _lazy_chat_fn(
+    "..providers.gemini", "gemini_has_separate_output_budget")
+gemini_prefers_default_sampling = _lazy_chat_fn(
+    "..providers.gemini", "gemini_prefers_default_sampling")
+gemini_reasoning_options = _lazy_chat_fn(
+    "..providers.gemini", "gemini_reasoning_options")
+deepseek_auto_reply_tokens = _lazy_chat_fn(
+    "..providers.deepseek_models", "deepseek_auto_reply_tokens")
+deepseek_chat_capabilities = _lazy_chat_fn(
+    "..providers.deepseek_models", "deepseek_chat_capabilities")
+deepseek_chat_slug = _lazy_chat_fn(
+    "..providers.deepseek_models", "deepseek_chat_slug")
+deepseek_sampling = _lazy_chat_fn(
+    "..providers.deepseek_models", "deepseek_sampling")
+deepseek_wire_effort = _lazy_chat_fn(
+    "..providers.deepseek_models", "deepseek_wire_effort")
+groq_gpt_oss_capabilities = _lazy_chat_fn(
+    "..providers.groq_models", "groq_gpt_oss_capabilities")
+groq_gpt_oss_slug = _lazy_chat_fn(
+    "..providers.groq_models", "groq_gpt_oss_slug")
+mistral_chat_capabilities = _lazy_chat_fn(
+    "..providers.mistral_models", "mistral_chat_capabilities")
+mistral_chat_profile = _lazy_chat_fn(
+    "..providers.mistral_models", "mistral_chat_profile")
+openai_chat_profile = _lazy_chat_fn(
+    "..providers.openai_models", "openai_chat_profile")
+
+# Provider constants the handler reads as plain values. They resolve
+# through module __getattr__ for outside readers; the handler binds
+# them as locals after model validation (providers is loaded by
+# then), so no proxy object ever leaks into image/sampling checks.
+_LAZY_PROVIDER_CONSTANTS = {
+    "PROVIDERS": ("..providers", "PROVIDERS"),
+    "OLLAMA_SAMPLING_PARAMETERS": (
+        "..providers.ollama", "OLLAMA_SAMPLING_PARAMETERS"),
+    "OPENROUTER_CHAT_IMAGE_BYTES": (
+        "..providers.model_discovery", "OPENROUTER_CHAT_IMAGE_BYTES"),
+    "OPENROUTER_CHAT_IMAGE_MIMES": (
+        "..providers.model_discovery", "OPENROUTER_CHAT_IMAGE_MIMES"),
+    "GEMINI_CHAT_IMAGE_BYTES": (
+        "..providers.gemini", "GEMINI_CHAT_IMAGE_BYTES"),
+    "GEMINI_CHAT_IMAGE_MIMES": (
+        "..providers.gemini", "GEMINI_CHAT_IMAGE_MIMES"),
+    "DEEPSEEK_CHAT_IMAGE_BYTES": (
+        "..providers.deepseek_models", "DEEPSEEK_CHAT_IMAGE_BYTES"),
+    "DEEPSEEK_CHAT_IMAGE_MAX_EDGE": (
+        "..providers.deepseek_models", "DEEPSEEK_CHAT_IMAGE_MAX_EDGE"),
+    "DEEPSEEK_CONTEXT_WINDOW": (
+        "..providers.deepseek_models", "DEEPSEEK_CONTEXT_WINDOW"),
+    "GROQ_GPT_OSS_CONTEXT_WINDOW": (
+        "..providers.groq_models", "GROQ_GPT_OSS_CONTEXT_WINDOW"),
+}
+
+
+def __getattr__(name):
+    target = _LAZY_PROVIDER_CONSTANTS.get(name)
+    if target is None:
+        raise AttributeError(
+            f"module {__name__!r} has no attribute {name!r}")
+    import importlib  # noqa: PLC0415
+
+    value = getattr(importlib.import_module(target[0], __package__), target[1])
+    globals()[name] = value
+    return value
+
+
 async def _with_idle_heartbeat(source, interval=SSE_HEARTBEAT_INTERVAL,
                                idle_timeout=None):
     """Yield ``(is_heartbeat, item)`` from an async-iterator source.
@@ -355,7 +436,17 @@ _EVIDENCE_ARTIFACT_LIMIT = 50
 # tests/test_llm.py::test_resolve_handles_missing_curated, so the
 # fallback itself must keep accepting it) and would only fail later at
 # litellm — the stream route rejects it up front with a fast 400 instead.
-_ROUTABLE_PROVIDERS = frozenset(PROVIDERS) | {"mock"}
+_ROUTABLE_PROVIDERS_CACHE: frozenset | None = None
+
+
+def _routable_providers() -> frozenset:
+    """RT-D: built on first message, not at startup import."""
+    global _ROUTABLE_PROVIDERS_CACHE  # noqa: PLW0603
+    if _ROUTABLE_PROVIDERS_CACHE is None:
+        from ..providers import PROVIDERS  # noqa: PLC0415
+
+        _ROUTABLE_PROVIDERS_CACHE = frozenset(PROVIDERS) | {"mock"}
+    return _ROUTABLE_PROVIDERS_CACHE
 
 
 def _evidence_json(items, limit):
@@ -601,8 +692,29 @@ async def chat_stream(  # noqa: PLR0912
     # validation and fail mid-stream at litellm — HTTP 200 with SSE
     # error events, and the turn lost. A provider Sangam cannot route
     # to is knowably invalid before the turn starts.
-    if model_info.provider_id not in _ROUTABLE_PROVIDERS:
+    if model_info.provider_id not in _routable_providers():
         raise HTTPException(status_code=400, detail=f"Unknown model: {payload.model}")
+    # RT-D: provider constants as plain locals (see
+    # _LAZY_PROVIDER_CONSTANTS); providers is already loaded by the
+    # model validation above, so this is a sys.modules lookup.
+    from ..providers.deepseek_models import (  # noqa: PLC0415
+        DEEPSEEK_CHAT_IMAGE_BYTES,
+        DEEPSEEK_CHAT_IMAGE_MAX_EDGE,
+        DEEPSEEK_CONTEXT_WINDOW,
+    )
+    from ..providers.gemini import (  # noqa: PLC0415
+        GEMINI_CHAT_IMAGE_BYTES,
+        GEMINI_CHAT_IMAGE_MIMES,
+    )
+    from ..providers.groq_models import (  # noqa: PLC0415
+        GROQ_GPT_OSS_CONTEXT_WINDOW,
+    )
+    from ..providers.model_discovery import (  # noqa: PLC0415
+        OPENROUTER_CHAT_IMAGE_BYTES,
+        OPENROUTER_CHAT_IMAGE_MIMES,
+    )
+    from ..providers.ollama import OLLAMA_SAMPLING_PARAMETERS  # noqa: PLC0415
+
     resolved_model_id = model_info.litellm_id or payload.model
     capabilities = model_info.capabilities
     verify_openrouter = model_info.provider_id == "openrouter"
@@ -989,7 +1101,7 @@ async def chat_stream(  # noqa: PLR0912
     # can answer with current information. Failures never break the chat — they
     # surface as a notice inside the stream instead.
     web_context = ""
-    web_results: list[websearch.SearchResult] = []
+    web_results: list = []  # list[websearch.SearchResult]; RT-D: no load to annotate
     web_search_failed = False  # P51B2-A: honest Thinking step below
     # SG-0286/SG-0287: automatic current-information detection. When
     # the client did not request search, the detector decides on the
@@ -3444,7 +3556,7 @@ async def temporary_chat_stream(
 
     model_info = get_catalog_model(payload.model) or llm._resolve_model(payload.model)
     if not _is_virtual(payload.model) and (
-            model_info is None or model_info.provider_id not in _ROUTABLE_PROVIDERS):
+            model_info is None or model_info.provider_id not in _routable_providers()):
         raise HTTPException(status_code=400, detail=f"Unknown model: {payload.model}")
     generation_slot = concurrency.try_acquire_generation(current_user.id)
     if generation_slot is None:
