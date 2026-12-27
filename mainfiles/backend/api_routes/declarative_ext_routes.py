@@ -22,6 +22,7 @@ from ..declarative_ext import (
     apply_filters,
     load_actions_filters,
     load_filters_strict,
+    preserve_switches,
     save_actions_filters,
     validate_actions,
     validate_filters,
@@ -39,9 +40,16 @@ async def get_actions_filters(db: AsyncSession = Depends(get_db),
 async def put_actions_filters(payload: dict[str, Any],
                               db: AsyncSession = Depends(get_db),
                               user=Depends(get_current_user)):
+    # Round W: an update omitting a switch keeps its current
+    # state (matched by id); a brand-new action is born off, a
+    # brand-new privacy filter born on (see declarative_ext).
+    current = await load_actions_filters(db, user.id)
     try:
-        actions = validate_actions(payload.get("actions"))
-        filters = validate_filters(payload.get("filters"))
+        actions = validate_actions(preserve_switches(
+            payload.get("actions"), current["actions"],
+            ("enabled", "send")))
+        filters = validate_filters(preserve_switches(
+            payload.get("filters"), current["filters"], ("enabled",)))
     except DeclarativeExtError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     try:

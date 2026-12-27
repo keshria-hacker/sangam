@@ -60,7 +60,7 @@ export async function renderActionsFiltersSection(container) {
   }
 
   function actionRow(action, index) {
-    return `<fieldset data-af-action="${index}">
+    return `<fieldset data-af-action="${index}" data-af-id="${escapeHtml(action.id || '')}">
       <legend class="settings-hint">Action ${index + 1}</legend>
       <label>Button label
         <input class="provider-key-input" data-af-field="label" maxlength="40"
@@ -77,7 +77,7 @@ export async function renderActionsFiltersSection(container) {
   }
 
   function filterRow(filter, index) {
-    return `<fieldset data-af-filter="${index}">
+    return `<fieldset data-af-filter="${index}" data-af-id="${escapeHtml(filter.id || '')}">
       <legend class="settings-hint">Filter ${index + 1}</legend>
       <label>Name
         <input class="provider-key-input" data-af-field="label" maxlength="40"
@@ -102,10 +102,12 @@ export async function renderActionsFiltersSection(container) {
   function render() {
     body.innerHTML = `
       <h4>Reply buttons</h4>
+      <p class="settings-hint">A new button starts off. Tick “Show this button” when you are ready for it to appear under replies.</p>
       <div data-af-actions>${state.actions.map(actionRow).join('') ||
         '<p class="settings-hint">No actions yet. Add one and it appears under every reply.</p>'}</div>
       <button type="button" class="btn-secondary btn-sm" data-af-add-action>Add action</button>
       <h4>Privacy filters</h4>
+      <p class="settings-hint">A new filter starts on, so the text it hides is hidden from the first message you send after saving.</p>
       ${state.filters_unreadable
         ? '<p class="settings-hint" role="alert">Your saved privacy filters could not be read, so sending messages is paused rather than risk sending unhidden text. Add your filters again below and save to replace the unreadable ones.</p>'
         : ''}
@@ -129,7 +131,7 @@ export async function renderActionsFiltersSection(container) {
   function collect() {
     previewText = body.querySelector('[data-af-preview-text]')?.value || '';
     const read = (selector) => [...body.querySelectorAll(selector)].map((row) => {
-      const item = {};
+      const item = row.dataset.afId ? { id: row.dataset.afId } : {};
       for (const field of row.querySelectorAll('[data-af-field]')) {
         item[field.dataset.afField] = field.type === 'checkbox' ? field.checked : field.value;
       }
@@ -146,7 +148,7 @@ export async function renderActionsFiltersSection(container) {
   function wire() {
     body.querySelector('[data-af-add-action]')?.addEventListener('click', () => {
       state = collect();
-      state.actions.push({ label: '', prompt: '{{CONTENT}}', send: false, enabled: true });
+      state.actions.push({ label: '', prompt: '{{CONTENT}}', send: false, enabled: false });
       render();
       body.querySelector(`[data-af-action="${state.actions.length - 1}"] [data-af-field="label"]`)?.focus();
     });
@@ -222,7 +224,7 @@ export async function renderActionsFiltersSection(container) {
       status.textContent = 'Saving…';
       try {
         state = await jsonOrThrow(await apiPut('/ext/actions-filters', collect()));
-        status.textContent = 'Saved. Reply buttons appear under replies; filters guard every message sent to a model.';
+        status.textContent = 'Saved. Buttons you switched on appear under replies; filters guard every message sent to a model.';
         showToast({ type: 'success', title: 'Actions & filters', message: 'Saved.' });
         render();
         body.querySelector('[data-af-save]')?.focus();
