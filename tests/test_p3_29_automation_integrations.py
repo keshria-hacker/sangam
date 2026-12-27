@@ -278,7 +278,7 @@ def test_triggered_run_posts_exactly_once_to_slack(tmp_path, monkeypatch):
     trigger = _make_trigger(client, headers, auto_id)
     r = client.post("/api/automation-integrations", json={
         "type": "slack", "name": "Reports", "target": "#reports",
-        "secret": FAKE_SLACK_URL}, headers=headers)
+        "secret": FAKE_SLACK_URL, "enabled": True}, headers=headers)
     assert r.status_code == 201, r.text
 
     transport = _StubTransport(status=200)
@@ -330,7 +330,7 @@ def test_failing_webhook_retries_boundedly_and_run_still_succeeds(
     r = client.post("/api/automation-integrations", json={
         "type": "webhook_out", "name": "Sink",
         "target": "http://127.0.0.1:9/sink",
-        "secret": FAKE_HMAC_KEY}, headers=headers)
+        "secret": FAKE_HMAC_KEY, "enabled": True}, headers=headers)
     assert r.status_code == 201, r.text
     intg_id = r.json()["id"]
 
@@ -364,7 +364,7 @@ def test_planted_secret_never_in_stored_error(tmp_path, monkeypatch):
     headers = _auth_headers(client)
     r = client.post("/api/automation-integrations", json={
         "type": "slack", "name": "Reports", "target": "#reports",
-        "secret": FAKE_SLACK_URL}, headers=headers)
+        "secret": FAKE_SLACK_URL, "enabled": True}, headers=headers)
     assert r.status_code == 201, r.text
     intg_id = r.json()["id"]
 
@@ -402,13 +402,13 @@ def test_github_post_and_hmac_signature(tmp_path, monkeypatch):
 
     r = client.post("/api/automation-integrations", json={
         "type": "github", "name": "Issues", "target": "acme/sangam",
-        "secret": FAKE_GITHUB_PAT}, headers=headers)
+        "secret": FAKE_GITHUB_PAT, "enabled": True}, headers=headers)
     assert r.status_code == 201, r.text
     gh_id = r.json()["id"]
     r = client.post("/api/automation-integrations", json={
         "type": "webhook_out", "name": "Signed sink",
         "target": "https://example.com/hook",
-        "secret": FAKE_HMAC_KEY}, headers=headers)
+        "secret": FAKE_HMAC_KEY, "enabled": True}, headers=headers)
     assert r.status_code == 201, r.text
 
     transport = _StubTransport(status=201)
@@ -457,7 +457,7 @@ def test_trigger_scoping_and_disabled(tmp_path, monkeypatch):
     r = client.post("/api/automation-integrations", json={
         "type": "webhook_out", "name": "A only",
         "target": "https://example.com/a",
-        "trigger_id": trigger_a["id"]}, headers=headers)
+        "trigger_id": trigger_a["id"], "enabled": True}, headers=headers)
     assert r.status_code == 201, r.text
     r = client.post("/api/automation-integrations", json={
         "type": "webhook_out", "name": "Off",
@@ -484,7 +484,7 @@ def test_test_endpoint_posts_test_event(tmp_path, monkeypatch):
     headers = _auth_headers(client)
     r = client.post("/api/automation-integrations", json={
         "type": "webhook_out", "name": "Sink",
-        "target": "https://example.com/hook"}, headers=headers)
+        "target": "https://example.com/hook", "enabled": True}, headers=headers)
     assert r.status_code == 201, r.text
     intg_id = r.json()["id"]
 
@@ -524,7 +524,7 @@ def test_failed_automation_run_still_posts_failure(tmp_path, monkeypatch):
     trigger = _make_trigger(client, headers, auto_id, "broken")
     r = client.post("/api/automation-integrations", json={
         "type": "webhook_out", "name": "Sink",
-        "target": "https://example.com/hook"}, headers=headers)
+        "target": "https://example.com/hook", "enabled": True}, headers=headers)
     assert r.status_code == 201, r.text
     intg_id = r.json()["id"]
 
