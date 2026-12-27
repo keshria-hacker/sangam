@@ -1679,6 +1679,26 @@ async def _restore_life(db: AsyncSession, user_id: str,
     if not entry_id:
         raise UndoError("That journal entry has no entry to restore.")
     existing = await db.get(LifeEntry, entry_id)
+    if payload.get("mode") == "edit":
+        # Round N-D: undoing an edit puts the previous fields
+        # back, only over the exact state that edit left.
+        if existing is None or existing.user_id != user_id:
+            raise UndoError("That entry is gone, so its previous "
+                            "state cannot be put back.")
+        expected = str(payload.get("after_fingerprint") or "")
+        if expected and \
+                state_fingerprint(life_snapshot(existing)) != expected:
+            raise _changed_since("Entry", existing.title)
+        existing.title = str(snap.get("title") or "")[:200]
+        existing.note = str(snap.get("note") or "")
+        existing.category = str(snap.get("category") or "")[:60]
+        existing.amount = snap.get("amount")
+        existing.currency = str(snap.get("currency") or "")[:8]
+        existing.due_at = _parse_dt(snap.get("due_at"))
+        existing.done = bool(snap.get("done"))
+        existing.updated_at = _now()
+        await db.flush()
+        return f"Entry '{existing.title}' is back as it was."
     if existing is not None:
         raise UndoError(
             "An entry with that identity exists again, so undo "
@@ -1712,6 +1732,18 @@ async def _restore_habit(db: AsyncSession, user_id: str,
     habit_id = str(snap.get("id") or "")
     if not habit_id:
         raise UndoError("That journal entry has no habit to restore.")
+    if payload.get("mode") == "rename":
+        # Round N-D: undoing a rename restores the old name only;
+        # ticks and streak are untouched either way.
+        habit = await db.get(Habit, habit_id)
+        if habit is None or habit.user_id != user_id:
+            raise UndoError("That habit is gone, so its previous "
+                            "name cannot be put back.")
+        if habit.title != str(payload.get("after_title") or ""):
+            raise _changed_since("Habit", habit.title)
+        habit.title = str(snap.get("title") or "")[:120]
+        await db.flush()
+        return f"Habit is '{habit.title}' again."
     if await db.get(Habit, habit_id) is not None:
         raise UndoError(
             "A habit with that identity exists again, so undo "

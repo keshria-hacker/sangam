@@ -331,6 +331,24 @@ async def update_automation(automation_id: str, payload: AutomationIn,
     seen = (auto.name, auto.trigger, auto.action, auto.config_json,
             auto.enabled, auto.expires_at)
     expires_at = _validate(payload)
+    # Round N-D: an edit journals its undo like the delete and the
+    # agent-tool edit do. A pure on/off toggle journals nothing,
+    # and secrets are never journaled (scrubbed config = no undo).
+    from ..undo_journal import (
+        automation_snapshot, journal_add, scrub_payload,
+        state_fingerprint)
+    previous = automation_snapshot(auto)
+    try:
+        old_config = json.loads(auto.config_json or "{}")
+    except (ValueError, RecursionError):
+        old_config = {}
+    edited = (payload.name.strip()[:200], payload.trigger,
+              payload.action, payload.config, expires_at) != (
+        auto.name, auto.trigger, auto.action,
+        old_config if isinstance(old_config, dict) else {},
+        auto.expires_at)
+    journalable = edited and scrub_payload(
+        old_config if isinstance(old_config, dict) else {}) == old_config
     _pat_automation_guard(request, payload)
     result = await db.execute(
         update(Automation).where(
@@ -356,8 +374,27 @@ async def update_automation(automation_id: str, payload: AutomationIn,
             status_code=409,
             detail="This automation changed while you were saving — "
                    "reload it and save again.")
+    journal_entry = None
+    if journalable:
+        await db.refresh(auto)
+        snap = automation_snapshot(auto)
+        journal_entry = await journal_add(
+            db, user.id, action="update_automation",
+            surface="work.automations",
+            label=f"Edited automation '{auto.name}'",
+            inverse_kind="automation_restore",
+            payload={"mode": "edit", "automation_id": auto.id,
+                     "previous": previous,
+                     "after_fingerprint": state_fingerprint({
+                         key: snap.get(key) for key in (
+                             "name", "trigger", "action", "config",
+                             "expires_at")})},
+            actor="user")
     await db.commit()
-    return {"ok": True}
+    out = {"ok": True}
+    if journal_entry is not None:
+        out["undo_journal_id"] = journal_entry.id
+    return out
 
 
 @router.delete("/automations/{automation_id}")

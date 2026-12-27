@@ -216,8 +216,8 @@ const SCHEDULER_OFF = 'scheduled runs are off in this Sangam, so '
 
 // Refine F undo visibility: deletes are journaled server-side and
 // return undo_journal_id — offer Undo where the user already is.
-function deletedToast(title, undoId, reload) {
-  showToast({ type: 'success', title,
+function deletedToast(title, undoId, reload, message = '') {
+  showToast({ type: 'success', title, message,
     ...(undoId ? { action: { label: 'Undo', run: async () => {
       try {
         const result = await (await apiFetch(
@@ -1253,8 +1253,9 @@ async function openForm(bodyEl, auto) {
         body: JSON.stringify(updating ? payload
           : { ...payload, idempotency_key: runIntentKey(createScope) }),
       });
+      const savedBody = await response.json().catch(() => ({}));
       if (!updating) {
-        automationId = (await response.json()).id;
+        automationId = savedBody.id;
         runIntentKeys.delete(createScope);
       }
       if (!form.isConnected) return;
@@ -1268,13 +1269,17 @@ async function openForm(bodyEl, auto) {
       // automation is saved switched off, never auto-activated.
       // Refine F: switched on is not enough when scheduled runs
       // are off; never promise a schedule that will not fire.
-      showToast({ type: 'success',
-        title: updating ? 'Automation updated' : 'Automation created',
-        message: !payload.enabled
+      // Round N-D: an edit journals its undo — offer it here.
+      // Undoing never turns it on (restored config stays off).
+      deletedToast(
+        updating ? 'Automation updated' : 'Automation created',
+        updating ? savedBody.undo_journal_id : null,
+        () => loadAutomations(bodyEl),
+        !payload.enabled
           ? 'It is switched off, so it will not run. Switch it on in the list when you are ready.'
           : schedulerOff
             ? `It is switched on, but ${SCHEDULER_OFF}`
-            : 'It is switched on and will run on its schedule.' });
+            : 'It is switched on and will run on its schedule.');
       if (!form.isConnected) return;
       if (fingerprint() === submitted) {
         closeForm();

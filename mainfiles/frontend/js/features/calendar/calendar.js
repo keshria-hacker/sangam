@@ -610,7 +610,25 @@ export async function renderCalendarPage(bodyEl) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         })).json().catch(() => null);
-        showToast({ type: 'success', title: target ? 'Event saved' : 'Event created' });
+        // Round N-D: an edit journals its undo — offer it here.
+        showToast({ type: 'success',
+          title: target ? 'Event saved' : 'Event created',
+          ...(saved?.undo_journal_id ? { action: {
+            label: 'Undo', run: async () => {
+              try {
+                const result = await (await apiFetch(
+                  `/undo/${encodeURIComponent(saved.undo_journal_id)}`,
+                  { method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: '{}' })).json();
+                showToast({ type: 'success', title: 'Undone',
+                  message: result.message || '' });
+                await load();
+              } catch (err) {
+                showToast({ type: 'error', title: 'Could not undo',
+                  message: err?.message || '' });
+              }
+            } } } : {}) });
         const keepOpen = editorSnapshot() !== submittedSnapshot;
         if (keepOpen) {
           // Edits typed while saving are newer than what was saved:
