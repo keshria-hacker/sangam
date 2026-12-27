@@ -1116,6 +1116,21 @@ export function showToolCallInNode(node, toolCall, source = null) {
   const retryable = Boolean(toolCall.error) && toolCall.retryable === true
     && typeof source?.chatId === 'string' && source.chatId
     && typeof source?.messageId === 'string' && source.messageId;
+  // RT-A: a failed step says so in plain words and its Retry stays
+  // visible — inside the collapsed details nobody could find it.
+  let note = toolEl.querySelector('.tool-call-error-note');
+  if (toolCall.error) {
+    if (!note) {
+      note = document.createElement('p');
+      note.className = 'tool-call-error-note';
+      toolEl.appendChild(note);
+    }
+    note.textContent = retryable
+      ? 'This step did not finish. You can try it again.'
+      : 'This step did not finish.';
+  } else {
+    note?.remove();
+  }
   let retryBtn = toolEl.querySelector('.tool-call-retry-btn');
   if (!retryable) {
     retryBtn?.remove();
@@ -1126,8 +1141,9 @@ export function showToolCallInNode(node, toolCall, source = null) {
     retryBtn.type = 'button';
     retryBtn.className = 'btn-secondary btn-sm tool-call-retry-btn';
     retryBtn.textContent = 'Retry';
-    retryBtn.setAttribute('aria-label', `Retry ${toolCall.name || 'tool'} call`);
-    toolEl.querySelector('details').appendChild(retryBtn);
+    retryBtn.setAttribute('aria-label',
+      `Retry: ${toolActivityLabel(toolCall.name) || 'this step'}`);
+    toolEl.appendChild(retryBtn);
     retryBtn.addEventListener('click', async () => {
       if (retryBtn.disabled) return;
       retryBtn.disabled = true;
@@ -1146,9 +1162,9 @@ export function showToolCallInNode(node, toolCall, source = null) {
         // Retry button with it) after a 200.
         if (next.error == null) delete toolCall.error;
         showToolCallInNode(node, toolCall, source);
-        showToast({ type: 'success', title: 'Tool call retried' });
+        showToast({ type: 'success', title: 'That worked this time' });
       } catch (error) {
-        showToast({ type: 'error', title: 'Could not retry the tool call', message: plainMsg(error) });
+        showToast({ type: 'error', title: 'Could not try that again', message: plainMsg(error) });
       } finally {
         retryBtn.disabled = false;
         finish();
