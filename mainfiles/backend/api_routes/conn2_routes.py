@@ -11,7 +11,7 @@ from typing import Any
 
 from fastapi import Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, StrictBool
-from sqlalchemy import case, desc, func, select
+from sqlalchemy import case, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..artifact_kv import artifact_kv_write_lock
@@ -246,70 +246,28 @@ def _owned_media_item(row) -> dict:
 async def media_history(  # noqa: PLR0913,PLR0917 — filter params + deps
         kind: str = "", status: str = "", q: str = "",
                         limit: int = Query(default=100, ge=1, le=500),
+                        offset: int = Query(default=0, ge=0),
                         db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
-    """One owner-scoped history: media jobs + owned generated media."""
+    """One owner-scoped history: media jobs + owned generated media.
 
+    Round T-C: count used to cap at 500 per source and a search
+    only looked at the newest 500 of each, so older items were
+    silently unfindable. Filters (including the search words)
+    now run in SQL, count is exact, and limit/offset page the
+    merged newest-first list so every item stays reachable.
+    """
     needle = q.strip().lower()
-    if not needle and limit >= 1:
-        # FIX28-B: without a text needle, kind/status are plain
-        # column filters and the merged top-`limit` can draw at most
-        # `limit` rows from either source (each source is newest-
-        # first and the merge sort is stable), so fetch/parse only
-        # those instead of 500 + 500 rows with their input/result
-        # JSON. `count` keeps its exact old meaning — filtered rows
-        # capped at 500 per source — via capped count subqueries.
-        # A needle still needs every title, so it keeps the old path.
-        job_where = [MediaJob.user_id == user.id]
-        if kind:
-            job_where.append(MediaJob.kind == kind)
-        if status:
-            job_where.append(MediaJob.status == status)
-        fetch = min(limit, 500)
-        rows = (await db.execute(
-            select(MediaJob.id, MediaJob.kind, MediaJob.status,
-                   *_media_title_columns(),
-                   MediaJob.error, MediaJob.created_at)
-            .where(*job_where)
-            .order_by(desc(MediaJob.created_at)).limit(fetch))).all()
-        items = [_media_job_item(job) for job in rows]
-        count = await db.scalar(select(func.count()).select_from(
-            select(MediaJob.id).where(*job_where).limit(500).subquery()))
-        if (not kind or kind == "image") \
-                and (not status or status == "succeeded"):
-            owned = (await db.execute(
-                select(ChatGeneratedMediaOwnership.media_id,
-                       ChatGeneratedMediaOwnership.claimed_at)
-                .where(ChatGeneratedMediaOwnership.owner_id == user.id)
-                .order_by(desc(ChatGeneratedMediaOwnership.claimed_at))
-                .limit(fetch))).all()
-            items.extend(_owned_media_item(row) for row in owned)
-            count += await db.scalar(select(func.count()).select_from(
-                select(ChatGeneratedMediaOwnership.media_id)
-                .where(ChatGeneratedMediaOwnership.owner_id == user.id)
-                .limit(500).subquery()))
-        items.sort(key=lambda i: i["created_at"] or "", reverse=True)
-        return {"items": items[:limit], "count": count}
-
-    # FIX15-SPEED: light columns (updated_at/user_id never read).
-    # FIX32-C: title fields only (see _media_title_columns).
-    rows = (await db.execute(
-        select(MediaJob.id, MediaJob.kind, MediaJob.status,
-               *_media_title_columns(),
-               MediaJob.error, MediaJob.created_at)
-        .where(MediaJob.user_id == user.id)
-        .order_by(desc(MediaJob.created_at)).limit(500))).all()
-    items: list[dict] = [_media_job_item(job) for job in rows]
-    owned = (await db.execute(
-        select(ChatGeneratedMediaOwnership.media_id,
-               ChatGeneratedMediaOwnership.claimed_at)
-        .where(ChatGeneratedMediaOwnership.owner_id == user.id)
-        .order_by(desc(ChatGeneratedMediaOwnership.claimed_at))
-        .limit(500))).all()
-    items.extend(_owned_media_item(row) for row in owned)
+    if len(needle) > 200:
+        raise HTTPException(
+            status_code=422,
+            detail="That search is too long (200 characters at "
+                   "most). Shorten it, then try again.")
+    page_offset = min(offset, 100_000_000)
+    fetch = page_offset + limit
     # RQ-D: cards show plain kind/status words ("Text to speech",
-    # "Waiting for your approval"), so searching those exact words
-    # must match -- it returned nothing before.
+    # "Waiting for your approval"), so searching those exact
+    # words must match.
     kind_words = {
         "tts": "text to speech", "dub": "voice a script",
         "transcribe": "transcribe audio", "image": "generate image",
@@ -327,22 +285,84 @@ async def media_history(  # noqa: PLR0913,PLR0917 — filter params + deps
         "succeeded": "done", "failed": "failed",
         "cancelled": "cancelled",
     }
-    items = [i for i in items
-             if (not kind or i["kind"] == kind)
-             and (not status or i["status"] == status)
-             and (not needle or needle in i["title"].lower()
-                  or needle in i["kind"]
-                  or needle in kind_words.get(i["kind"], "")
-                  # RL-D: the search box promises "Prompt, kind, or
-                  # status" -- status (and the gallery code) must
-                  # actually match, in plain words too.
-                  or needle in i["status"]
-                  or needle in status_words.get(i["status"], "")
-                  or needle in str(i["id"]).lower()
-                  or (needle == "working"
-                      and i["status"] in ("pending", "running")))]
-    items.sort(key=lambda i: i["created_at"] or "", reverse=True)
-    return {"items": items[:limit], "count": len(items)}
+    job_where = [MediaJob.user_id == user.id]
+    if kind:
+        job_where.append(MediaJob.kind == kind)
+    if status:
+        job_where.append(MediaJob.status == status)
+    if needle:
+        esc = needle.replace("\\", "\\\\").replace("%", "\\%") \
+            .replace("_", "\\_")
+        like = f"%{esc}%"
+        prompt, _pt, text, _tt = _media_title_columns()
+        match = [
+            func.lower(MediaJob.id).like(like, escape="\\"),
+            func.lower(MediaJob.kind).like(like, escape="\\"),
+            func.lower(MediaJob.status).like(like, escape="\\"),
+            func.lower(func.coalesce(prompt, "")).like(
+                like, escape="\\"),
+            func.lower(func.coalesce(text, "")).like(
+                like, escape="\\"),
+        ]
+        kinds = [k for k, words in kind_words.items()
+                 if needle in words]
+        if kinds:
+            match.append(MediaJob.kind.in_(kinds))
+        statuses = [k for k, words in status_words.items()
+                    if needle in words]
+        if needle == "working":
+            statuses += ["pending", "running"]
+        if statuses:
+            match.append(MediaJob.status.in_(sorted(set(statuses))))
+        job_where.append(or_(*match))
+    count = await db.scalar(
+        select(func.count()).select_from(MediaJob)
+        .where(*job_where)) or 0
+    rows = (await db.execute(
+        select(MediaJob.id, MediaJob.kind, MediaJob.status,
+               *_media_title_columns(),
+               MediaJob.error, MediaJob.created_at)
+        .where(*job_where)
+        .order_by(desc(MediaJob.created_at), desc(MediaJob.id))
+        .limit(fetch))).all()
+    items = [_media_job_item(job) for job in rows]
+    owned_matches = (
+        (not kind or kind == "image")
+        and (not status or status == "succeeded")
+        and (not needle or needle in "generated image"
+             or needle in "image" or needle in "generate image"
+             or needle in "succeeded" or needle in "done"))
+    if (not kind or kind == "image") \
+            and (not status or status == "succeeded"):
+        owned_where = [
+            ChatGeneratedMediaOwnership.owner_id == user.id]
+        if needle and not owned_matches:
+            # Title/kind/status words did not match; only the
+            # media code itself can still match.
+            esc = needle.replace("\\", "\\\\") \
+                .replace("%", "\\%").replace("_", "\\_")
+            owned_where.append(func.lower(
+                ChatGeneratedMediaOwnership.media_id).like(
+                    f"%{esc}%", escape="\\"))
+        count += await db.scalar(
+            select(func.count())
+            .select_from(ChatGeneratedMediaOwnership)
+            .where(*owned_where)) or 0
+        owned = (await db.execute(
+            select(ChatGeneratedMediaOwnership.media_id,
+                   ChatGeneratedMediaOwnership.claimed_at)
+            .where(*owned_where)
+            .order_by(
+                desc(ChatGeneratedMediaOwnership.claimed_at),
+                desc(ChatGeneratedMediaOwnership.media_id))
+            .limit(fetch))).all()
+        items.extend(_owned_media_item(row) for row in owned)
+    items.sort(key=lambda i: (i["created_at"] or "", i["id"]),
+               reverse=True)
+    page = items[page_offset:page_offset + limit]
+    return {"items": page, "count": count, "total": count,
+            "has_more": page_offset + len(page) < count,
+            "limit": limit, "offset": page_offset}
 
 
 # ---------------------------------------------------------------- artifact MCP

@@ -13,7 +13,7 @@
 import { apiFetch, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, plural, setWorkspaceDraftStatus } from '../../shared/utils.js';
 
 
 // G4: creation cards showed raw kind codes ("tts"); use the
@@ -63,6 +63,7 @@ export async function renderStudioSection(container) {
       <section class="sg-panel" aria-label="Your creations">
         <div class="sg-panel-head"><h3 class="sg-panel-title">Gallery</h3></div>
         <div id="studioJobs" class="sg-gallery"><p class="settings-hint">Loading your creations…</p></div>
+        <div data-studio-pager></div>
       </section>
       <details class="sg-panel sg-panel-collapse">
       <summary id="studioDiagramTitle">Diagram check</summary>
@@ -329,14 +330,54 @@ export async function renderStudioSection(container) {
     },
   });
 
-  async function loadJobs() {
+  // Round T-C: creations silently stopped at the newest 100
+  // media jobs (staged ones filtered client-side, so far fewer
+  // could show). Page staged creations from the server with an
+  // honest count and Load more, like the main gallery.
+  async function loadJobs(append = false) {
+    if (append && jobs.dataset.loadingMore) return;
     const revision = ++listRevision;
+    const shownBefore = append
+      ? jobs.querySelectorAll('.sg-card').length
+      : Number(jobs.dataset.shown || '0');
+    const target = append ? shownBefore + 50
+      : Math.max(50, shownBefore);
+    const pager = container.querySelector('[data-studio-pager]');
+    if (append) {
+      jobs.dataset.loadingMore = '1';
+      const btn = pager?.querySelector('[data-studio-load-more]');
+      if (btn) { btn.disabled = true; btn.textContent = 'Loading more…'; }
+    }
     try {
-      const data = await (await apiFetch('/media-jobs')).json();
-      if (!container.isConnected || revision !== listRevision) return;
-      const staged = (data.jobs || []).filter((j) => j.input && j.input.pipeline);
-      jobs.dataset.hasJobs = staged.length ? '1' : '';
-      if (!staged.length) {
+      const staged = [];
+      let total = 0;
+      let offset = append ? shownBefore : 0;
+      while (offset < target) {
+        const limit = Math.min(100, target - offset);
+        const data = await (await apiFetch(
+          `/media-jobs?staged_only=true&limit=${limit}&offset=${offset}`)).json();
+        if (!container.isConnected || revision !== listRevision) return;
+        const page = data.jobs || [];
+        staged.push(...page);
+        total = Number(data.total ?? staged.length);
+        offset += page.length;
+        if (!page.length || offset >= total) break;
+      }
+      const shown = (append ? shownBefore : 0) + staged.length;
+      jobs.dataset.shown = String(shown);
+      jobs.dataset.hasJobs = shown ? '1' : '';
+      if (pager) {
+        pager.innerHTML = total > shown
+          ? `<p class="settings-hint" role="status">Showing ${shown} of ${plural(total, 'creation')}.</p>`
+            + '<button class="btn-secondary btn-sm" type="button" data-studio-load-more '
+            + `aria-label="Load more creations, showing ${shown} of ${total}">Load more</button>`
+          : total > 50
+            ? `<p class="settings-hint" role="status">Showing all ${plural(total, 'creation')}.</p>`
+            : '';
+        pager.querySelector('[data-studio-load-more]')
+          ?.addEventListener('click', () => void loadJobs(true));
+      }
+      if (!staged.length && !append) {
         jobs.innerHTML = '<p class="settings-hint">No creations yet — start one above.</p>'
           + '<button type="button" class="btn-secondary btn-sm sg-empty-action" data-studio-start>Write what to make</button>';
         jobs.querySelector('[data-studio-start]')?.addEventListener('click', () => {
@@ -346,7 +387,7 @@ export async function renderStudioSection(container) {
         });
         return;
       }
-      jobs.innerHTML = staged.map((j) => `
+      const cardsHtml = staged.map((j) => `
       <article class="sg-card">
         <div class="sg-card-head"><strong>${escapeHtml(kindLabel(j.kind))}</strong>
           <span class="kn-chip">${escapeHtml(statusLabel(j.status))}</span></div>
@@ -371,7 +412,10 @@ export async function renderStudioSection(container) {
           : ''}
         </div>
       </article>`).join('');
-      jobs.querySelectorAll('[data-retry-job]').forEach((b) => {
+      if (append) jobs.insertAdjacentHTML('beforeend', cardsHtml);
+      else jobs.innerHTML = cardsHtml;
+      jobs.querySelectorAll('[data-retry-job]:not([data-wired])').forEach((b) => {
+        b.dataset.wired = '1';
         const id = b.dataset.retryJob;
         b.disabled = activeRequests.has(id);
         b.addEventListener('click', () => submit(b, async () => {
@@ -390,7 +434,8 @@ export async function renderStudioSection(container) {
           }
         }, id));
       });
-      jobs.querySelectorAll('[data-approve]').forEach((b) => {
+      jobs.querySelectorAll('[data-approve]:not([data-wired])').forEach((b) => {
+        b.dataset.wired = '1';
         const id = b.dataset.approve;
         b.disabled = activeRequests.has(id);
         b.addEventListener('click', () => submit(b, async () => {
@@ -408,7 +453,8 @@ export async function renderStudioSection(container) {
           }
         }, id));
       });
-      jobs.querySelectorAll('[data-cancel-job]').forEach((b) => {
+      jobs.querySelectorAll('[data-cancel-job]:not([data-wired])').forEach((b) => {
+        b.dataset.wired = '1';
         const id = b.dataset.cancelJob;
         b.addEventListener('click', () => submit(b, async () => {
           try {
@@ -421,7 +467,8 @@ export async function renderStudioSection(container) {
           }
         }, id));
       });
-      jobs.querySelectorAll('[data-delete-job]').forEach((b) => {
+      jobs.querySelectorAll('[data-delete-job]:not([data-wired])').forEach((b) => {
+        b.dataset.wired = '1';
         const id = b.dataset.deleteJob;
         b.addEventListener('click', async () => {
           if (b.disabled) return;
@@ -461,6 +508,16 @@ export async function renderStudioSection(container) {
       });
     } catch {
       if (!container.isConnected || revision !== listRevision) return;
+      if (append) {
+        const pagerEl = container.querySelector('[data-studio-pager]');
+        if (pagerEl) {
+          pagerEl.innerHTML = '<p class="settings-hint" role="status">Could not load more — the creations above are still here. '
+            + '<button class="btn-secondary btn-sm" type="button" data-studio-load-more aria-label="Try loading more creations again">Try again</button></p>';
+          pagerEl.querySelector('[data-studio-load-more]')
+            ?.addEventListener('click', () => void loadJobs(true));
+        }
+        return;
+      }
       // P41-UI34 (P40-UI33 leftover): never wipe shown jobs on a
       // failed refresh — keep them, labelled, with retry in place.
       const note = document.createElement('p');
@@ -479,6 +536,8 @@ export async function renderStudioSection(container) {
       jobs.querySelector('[data-studio-jobs-note]')?.remove();
       if (jobs.dataset.hasJobs) jobs.prepend(note);
       else jobs.replaceChildren(note);
+    } finally {
+      delete jobs.dataset.loadingMore;
     }
   }
 

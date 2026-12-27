@@ -326,18 +326,13 @@ function renderLocalEditPanel(bodyEl, panel, goTrack) {
 }
 
 
-// RL-D: hide gallery cards the history search did not match
-// (null = no search, show all). The matched set rides on the
-// list element so a gallery refresh re-applies it.
-function applyGalleryFilter(root, matchedIds) {
-  const list = root.querySelector('#mjList');
-  if (!list) return;
-  if (matchedIds) list.dataset.filterIds = JSON.stringify([...matchedIds]);
-  else delete list.dataset.filterIds;
-  list.querySelectorAll('[data-job-id].sg-card').forEach((card) => {
-    card.hidden = Boolean(matchedIds) && !matchedIds.has(card.dataset.jobId);
-  });
-}
+// Round T-C: the gallery used to stop silently at the newest
+// 100 jobs — older work had no card, and search found its name
+// but nothing to act on. Cards now page from the server
+// (50 at a time, honest "Showing X of Y", Load more), and the
+// search runs server-side over every job, so a match is always
+// a real, actionable card.
+const GALLERY_PAGE = 50;
 
 function renderTrackPanel(bodyEl, panel, goCreate) {
   panel.innerHTML = `
@@ -351,43 +346,35 @@ function renderTrackPanel(bodyEl, panel, goCreate) {
         </label>
         <div data-media-history role="status"></div>
         <div id="mjList" class="sg-gallery"></div>
+        <div data-mj-pager></div>
       </section>`;
   let historyTimer = null;
-  let historySeq = 0;
   panel.querySelector('[data-media-history-q]')?.addEventListener('input', (event) => {
     clearTimeout(historyTimer);
     const q = event.target.value.trim();
-    const box = panel.querySelector('[data-media-history]');
-    // P40-UI33: clearing stops any in-flight search resurrecting
-    // results; a slow earlier search never overwrites a newer one.
-    const seq = ++historySeq;
-    if (!q) { box.innerHTML = ''; applyGalleryFilter(panel, null); return; }
-    historyTimer = setTimeout(async () => {
-      try {
-        const data = await (await apiFetch(
-          `/media-history?q=${encodeURIComponent(q)}`)).json();
-        if (!panel.isConnected || seq !== historySeq) return;
-        const items = data.items || [];
-        // RL-D: the search sits in the Gallery, so it filters the
-        // gallery cards too — "No history matches" above a full
-        // gallery read as broken. Matched ids come from the same
-        // history answer, so prompt/title matches stay visible.
-        applyGalleryFilter(panel, new Set(items.map((i) => i.id)));
-        box.innerHTML = items.length
-          ? `<p class="settings-hint">${data.count > items.length
-              ? `Showing ${items.length} of ${plural(data.count, 'matching item')}:`
-              : `${plural(data.count, 'matching item')}:`}</p>`
-            + items.map((i) => `<p class="settings-hint">${escapeHtml(kindLabel(i.kind))} · ${escapeHtml(statusLabel(i.status))} · ${escapeHtml(i.title)}</p>`).join('')
-          : '<p class="settings-hint">No history matches that search.</p>';
-      } catch {
-        if (panel.isConnected && seq === historySeq) box.innerHTML = '<p class="settings-hint">Could not search history.</p>';
-      }
+    // Debounced; loadJobs' load-version guard means a slow
+    // earlier search never overwrites a newer one.
+    historyTimer = setTimeout(() => {
+      if (!panel.isConnected) return;
+      const list = panel.querySelector('#mjList');
+      if (list) list.dataset.searchQ = q;
+      loadJobs(bodyEl, { reset: true });
     }, 300);
   });
   panel.addEventListener('click', (event) => {
     if (event.target.closest('[data-mj-create]')) goCreate();
     if (event.target.closest('[data-mj-retry]')) loadJobs(bodyEl);
     if (event.target.closest('[data-mj-refresh-all]')) loadJobs(bodyEl);
+    if (event.target.closest('[data-mj-load-more]')) {
+      loadJobs(bodyEl, { append: true });
+    }
+    if (event.target.closest('[data-mj-clear-search]')) {
+      const input = panel.querySelector('[data-media-history-q]');
+      if (input) { input.value = ''; input.focus(); }
+      const list = panel.querySelector('#mjList');
+      if (list) list.dataset.searchQ = '';
+      loadJobs(bodyEl, { reset: true });
+    }
   });
 }
 
@@ -497,8 +484,10 @@ function watchJob(bodyEl, statusEl, jobId) {
   schedule();
 }
 
-async function loadJobs(bodyEl) {
+async function loadJobs(bodyEl, { append = false, reset = false } = {}) {
   const box = bodyEl.querySelector('#mjList');
+  if (!box) return;
+  if (append && box.dataset.loadingMore) return;
   const current = String(Number(box.dataset.loadVersion || '0') + 1);
   box.dataset.loadVersion = current;
   // SG-0033: capture focus before the wipe destroys the focused row,
@@ -515,25 +504,75 @@ async function loadJobs(bodyEl) {
   }
   // P40-UI33: a refresh keeps the shown jobs on screen (labelled if
   // it fails) instead of wiping to Loading / an error-only box.
-  if (!box.dataset.hasJobs) box.innerHTML = '<p class="settings-hint" role="status">Loading your media…</p>';
+  if (!box.dataset.hasJobs && !append) box.innerHTML = '<p class="settings-hint" role="status">Loading your media…</p>';
+  const q = box.dataset.searchQ || '';
+  const shownBefore = append
+    ? box.querySelectorAll('[data-job-id].sg-card').length
+    : Number(box.dataset.shown || '0');
+  // A refresh keeps as many cards as the person had loaded;
+  // a new search starts again from the first page.
+  const target = append ? shownBefore + GALLERY_PAGE
+    : reset ? GALLERY_PAGE
+    : Math.max(GALLERY_PAGE, shownBefore);
+  const pager = bodyEl.querySelector('[data-mj-pager]');
+  if (append) {
+    box.dataset.loadingMore = '1';
+    const btn = pager?.querySelector('[data-mj-load-more]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Loading more…'; }
+  }
   try {
-    const data = await (await apiFetch('/media-jobs')).json();
-    if (!bodyEl.isConnected || box.dataset.loadVersion !== current) return;
-    const jobs = data.jobs || [];
-    box.dataset.hasJobs = jobs.length ? '1' : '';
-    if (!jobs.length) {
+    const jobs = [];
+    let total = 0;
+    let offset = append ? shownBefore : 0;
+    while (offset < target) {
+      const limit = Math.min(100, target - offset);
+      const params = new URLSearchParams(
+        { limit: String(limit), offset: String(offset) });
+      if (q) params.set('q', q);
+      const data = await (await apiFetch(
+        `/media-jobs?${params}`)).json();
+      if (!bodyEl.isConnected || box.dataset.loadVersion !== current) return;
+      const page = data.jobs || [];
+      jobs.push(...page);
+      total = Number(data.total ?? jobs.length);
+      offset += page.length;
+      if (!page.length || offset >= total) break;
+    }
+    const shown = (append ? shownBefore : 0) + jobs.length;
+    box.dataset.shown = String(shown);
+    box.dataset.total = String(total);
+    box.dataset.hasJobs = shown ? '1' : '';
+    const historyBox = bodyEl.querySelector('[data-media-history]');
+    if (historyBox) {
+      historyBox.innerHTML = q && total
+        ? `<p class="settings-hint">${plural(total, 'matching item')}:</p>`
+        : '';
+    }
+    if (pager) {
+      pager.innerHTML = total > shown
+        ? `<p class="settings-hint" role="status">Showing ${shown} of ${plural(total, 'item')}${q ? ' matching your search' : ''}.</p>`
+          + '<button class="btn-secondary btn-sm" type="button" data-mj-load-more '
+          + `aria-label="Load more media items, showing ${shown} of ${total}">Load more</button>`
+        : total > GALLERY_PAGE
+          ? `<p class="settings-hint" role="status">Showing all ${plural(total, 'item')}${q ? ' matching your search' : ''}.</p>`
+          : '';
+    }
+    if (!jobs.length && !append) {
       // REF-9 (principle 4): the empty state names the job, the one
       // action that fills it, and where that action lives — in the
       // empty state itself. One wording: the Runs mirror is gone.
-      box.innerHTML = '<div class="sg-empty"><p>No media jobs yet. Your results will collect here.</p>'
-        + '<div class="sg-empty-actions"><button class="btn-secondary btn-sm" type="button" data-mj-create>Create a media job</button></div></div>';
+      box.innerHTML = q
+        ? '<div class="sg-empty"><p>No history matches that search.</p>'
+          + '<div class="sg-empty-actions"><button class="btn-secondary btn-sm" type="button" data-mj-clear-search>Clear search</button></div></div>'
+        : '<div class="sg-empty"><p>No media jobs yet. Your results will collect here.</p>'
+          + '<div class="sg-empty-actions"><button class="btn-secondary btn-sm" type="button" data-mj-create>Create a media job</button></div></div>';
       restoreListFocus(bodyEl, box);
       // D-P4-A1-3: the early return below used to skip loadRecentJobs,
       // so "Recent jobs" stayed on "Loading…" forever on an account
       // with no jobs. The recent list loads on every path out of here.
       return;
     }
-    box.innerHTML = jobs.map((j) => {
+    const cardsHtml = jobs.map((j) => {
       const r = j.result || {};
       // Round S-B: cards named only the kind — two jobs of one
       // kind were indistinguishable, and approval was blind.
@@ -583,7 +622,10 @@ async function loadJobs(bodyEl) {
           ? `<button class="btn-secondary btn-sm mj-delete-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Delete ${escapeHtml(kindLabel(j.kind))} job ${escapeHtml(j.id)} from the gallery">Delete</button>` : ''}
         <button class="btn-secondary btn-sm mj-refresh-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Refresh ${escapeHtml(kindLabel(j.kind))} job ${escapeHtml(j.id)}">Refresh</button></div></article>`;
     }).join('');
-    box.querySelectorAll('.mj-refresh-btn').forEach((btn) => {
+    if (append) box.insertAdjacentHTML('beforeend', cardsHtml);
+    else box.innerHTML = cardsHtml;
+    box.querySelectorAll('.mj-refresh-btn:not([data-wired])').forEach((btn) => {
+      btn.dataset.wired = '1';
       btn.addEventListener('click', () => loadJobs(bodyEl));
     });
     // Round S-B: one action at a time per card — Approve stayed
@@ -598,7 +640,8 @@ async function loadJobs(bodyEl) {
         }
       };
     };
-    box.querySelectorAll('.mj-full-text-btn').forEach((btn) => {
+    box.querySelectorAll('.mj-full-text-btn:not([data-wired])').forEach((btn) => {
+      btn.dataset.wired = '1';
       btn.addEventListener('click', async () => {
         if (btn.disabled) return;
         btn.disabled = true;
@@ -627,7 +670,8 @@ async function loadJobs(bodyEl) {
     // SG-0379 (D-CR-11): a failed or cancelled job can start a fresh
     // attempt with the same kind + input; the original row stays as
     // the record. The retried job is watched like a fresh create.
-    box.querySelectorAll('.mj-retry-btn').forEach((btn) => {
+    box.querySelectorAll('.mj-retry-btn:not([data-wired])').forEach((btn) => {
+      btn.dataset.wired = '1';
       btn.addEventListener('click', async () => {
         if (btn.disabled) return;
         const unlock = lockCard(btn);
@@ -652,7 +696,8 @@ async function loadJobs(bodyEl) {
     // H4: the gallery had no way to approve, cancel or delete a
     // job — an approval-paused job announced itself and then
     // stranded the person here.
-    box.querySelectorAll('.mj-approve-btn, .mj-cancel-btn').forEach((btn) => {
+    box.querySelectorAll('.mj-approve-btn:not([data-wired]), .mj-cancel-btn:not([data-wired])').forEach((btn) => {
+      btn.dataset.wired = '1';
       btn.addEventListener('click', async () => {
         if (btn.disabled) return;
         const approve = btn.classList.contains('mj-approve-btn');
@@ -671,7 +716,8 @@ async function loadJobs(bodyEl) {
         }
       });
     });
-    box.querySelectorAll('.mj-delete-btn').forEach((btn) => {
+    box.querySelectorAll('.mj-delete-btn:not([data-wired])').forEach((btn) => {
+      btn.dataset.wired = '1';
       btn.addEventListener('click', async () => {
         if (btn.disabled) return;
         const approved = await showConfirmDialog({
@@ -708,13 +754,15 @@ async function loadJobs(bodyEl) {
         }
       });
     });
-    if (box.dataset.filterIds) {
-      try { applyGalleryFilter(bodyEl, new Set(JSON.parse(box.dataset.filterIds))); }
-      catch { delete box.dataset.filterIds; }
-    }
-    restoreListFocus(bodyEl, box);
+    if (!append) restoreListFocus(bodyEl, box);
   } catch {
-    if (bodyEl.isConnected && box.dataset.loadVersion === current) {
+    if (bodyEl.isConnected && box.dataset.loadVersion === current && append) {
+      const pagerEl = bodyEl.querySelector('[data-mj-pager]');
+      if (pagerEl) {
+        pagerEl.innerHTML = '<p class="settings-hint" role="status">Could not load more — the items above are still here. '
+          + '<button class="btn-secondary btn-sm" type="button" data-mj-load-more aria-label="Try loading more media items again">Try again</button></p>';
+      }
+    } else if (bodyEl.isConnected && box.dataset.loadVersion === current) {
       if (box.dataset.hasJobs) {
         box.querySelector('[data-mj-stale]')?.remove();
         box.insertAdjacentHTML('afterbegin',
@@ -726,6 +774,8 @@ async function loadJobs(bodyEl) {
       }
       restoreListFocus(bodyEl, box);
     }
+  } finally {
+    delete box.dataset.loadingMore;
   }
 }
 

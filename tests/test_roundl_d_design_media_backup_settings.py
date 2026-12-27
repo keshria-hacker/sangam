@@ -100,14 +100,15 @@ def test_media_history_search_matches_status_and_code(tmp_path, monkeypatch):
 
 
 def test_gallery_search_filters_cards():
+    # Round T-C superseded the RL-D hide-loaded-cards filter:
+    # it could only filter the newest 100 cards, so an older
+    # match showed its name but no card. Search now runs
+    # server-side over every job; clearing it reloads page one.
     media = _read("features/media/media.js")
-    assert "function applyGalleryFilter" in media
-    # Matched ids from the history answer hide non-matching cards;
-    # clearing the search shows everything again.
-    assert "applyGalleryFilter(panel, new Set(items.map((i) => i.id)))" in media
-    assert "applyGalleryFilter(panel, null)" in media
-    # A gallery refresh re-applies the active filter.
-    assert "box.dataset.filterIds" in media
+    assert "applyGalleryFilter" not in media
+    assert "list.dataset.searchQ = q" in media
+    assert "params.set('q', q)" in media
+    assert "data-mj-clear-search" in media
 
 
 def test_backups_tell_how_restore_works():
