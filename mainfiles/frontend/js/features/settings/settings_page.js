@@ -86,7 +86,7 @@ const CUSTOM_SECTIONS = [
   // P47-TELLING: quiet hours + per-source toggles for proactive telling.
   { id: 'telling', category: 'general', label: 'Telling you things', render: renderTellingSection,
     description: 'What Sangam proactively tells you, quiet hours, and spoken urgent things.',
-    terms: 'telling proactive quiet hours reminders approvals budget urgent speak digest needs you stop off disable silence notifications alerts disturb dnd mute' },
+    terms: 'telling proactive quiet hours timezone time zone reminders approvals budget urgent speak digest needs you stop off disable silence notifications alerts disturb dnd mute' },
   { id: 'gotify', category: 'general', label: 'Push notifications', render: renderGotifySection,
     description: 'Send run alerts to your phone via your own Gotify server (opt-in).',
     terms: 'gotify push notifications phone alerts server token run finished failed stop off disable' },
@@ -172,7 +172,7 @@ const CUSTOM_SECTIONS = [
     description: 'Apply a whole working setup at once — tools, default prompt, agent defaults and settings — with preview and undo.',
     terms: 'setup preset researcher coder writer reversible undo apply' },
   { id: 'devices', category: 'devices', label: 'Devices & LAN access', render: renderDevicesSection,
-    description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code TLS encrypted encryption secure certificate pairing revoke connect link pair offline install pwa home screen' },
+    description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code camera scan TLS encrypted encryption secure certificate pairing revoke connect link pair offline install pwa home screen' },
   { id: 'privacy-overview', category: 'privacy', label: 'Data overview', render: renderPrivacySection,
     description: 'Inspect memories, projects, connected services and draft retention.',
     terms: 'privacy data overview storage browser draft recovery artifact retention delete remove erase account clear history archive chats conversations cookies tracking tracker telemetry' },
@@ -373,7 +373,7 @@ const CUSTOM_CONTROLS = {
   ],
   'theme-tokens': [
     ['Theme (Paper or Ink)', 'Light Paper, dark Ink, System, High contrast or OLED — in Design your Sangam.', '[data-design-key="theme"]', 'dark mode light paper ink appearance look night night mode follow system system theme'],
-    ['Accent colour', 'The accent used for controls and links — in Design your Sangam.', '[data-accent-picker]', 'color colour accent'],
+    ['Accent colour', 'The accent used for controls and links — in Design your Sangam.', '[data-accent-picker]', 'color colour accent swatch swatches'],
     ['Saved themes & ready looks', 'Save your whole look, or apply a ready one — in Design your Sangam.', '[data-saved-name]', 'saved themes presets look design'],
     // P51B94-C: friendly-editor keys (fontSize/reduceMotion/
     // codeTheme/codeLinesWrap) have no schema row, so search must
@@ -401,9 +401,9 @@ const CUSTOM_CONTROLS = {
     ['Corner style', 'How rounded buttons and cards look — in Design your Sangam.', '[data-design-key="cornerStyle"]', 'corner style corners rounded sharp cornerstyle'],
     ['Message actions', 'Copy, Regenerate and friends under each message — in Design your Sangam.', '[data-design-key="messageActionsVisibility"]', 'message actions copy regenerate visibility messageactionsvisibility'],
     ['Attach button', 'Show or hide the attach button beside the message box — in Design your Sangam.', '[data-design-key="composerShowAttach"]', 'show attach button hide attachment file composershowattach'],
-    ['Message box', 'Message box size, corners, see-through, tint and buttons — in Design your Sangam.', '[data-design-key="composerSize"]', 'message box composer size buttons composersize'],
+    ['Message box', 'Message box size, corners, see-through, tint and buttons — in Design your Sangam.', '[data-design-key="composerSize"]', 'message box composer size buttons translucent glass composersize'],
     ['Sidebar starts open', 'Open the sidebar when Sangam starts on a wide screen — in Design your Sangam.', '[data-design-key="sidebarStartsOpen"]', 'sidebar starts open closed sidebarstartsopen'],
-    ['Tab bar look', 'See-through, Solid bar or Soft colour tint at the top — in Design your Sangam.', '[data-tabbar-style]', 'tab bar look style see-through solid tint tabbarstyle'],
+    ['Tab bar look', 'See-through, Solid bar or Soft colour tint at the top — in Design your Sangam.', '[data-tabbar-style]', 'tab bar look style see-through translucent glass solid tint tabbarstyle'],
     ['Side panel position', 'Which side of the chat the panel opens on — in Design your Sangam.', '[data-design-key="panelSide"]', 'side panel position left right panelside'],
     ['Background strength', 'How strongly the background artwork shows — in Design your Sangam.', '[data-design-bg-strength]', 'background strength opacity chatbackgroundopacity'],
     ['Background shows', 'Background artwork everywhere, or only in chat — in Design your Sangam.', '[data-design-key="backgroundScope"]', 'background shows everywhere only chat scope backgroundscope'],
@@ -446,6 +446,12 @@ const CUSTOM_CONTROLS = {
   'default-models': [
     ['Default model', 'The model new chats start with.', '[data-default-model]', 'default model new chats defaultmodel'],
     ['Pinned models', 'Models pinned to the top of the picker.', '[data-pinned-models]', 'pinned favourite favorite models picker'],
+  ],
+  // RAH-F: "timezone"/"time zone" dead-ended although the
+  // Timezone field sits in Telling; land on the field itself.
+  telling: [
+    ['Timezone', 'Quiet hours use this timezone — in Telling you things.', '[data-telling-timezone]', 'timezone time zone quiet hours clock'],
+    ['Quiet hours', 'Hold non-urgent tellings between these times — in Telling you things.', '[data-telling-quiet-start]', 'quiet hours do not disturb dnd night silence'],
   ],
   profile: [
     ['Change password', 'Change your password in Profile & password.', '[data-pw-current]', 'password change forgot password reset password'],

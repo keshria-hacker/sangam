@@ -36,6 +36,16 @@
   isolated; neighbour suites passed isolated (one harness
   timeout under shared scratch rerun green). Gate not
   passed.
+- Round AH lane F speed/accessibility/phone (2026-12-28,
+  local `rah/f` only; no file/push/merge): composer More pill
+  back to 44px on coarse pointers at >=641px (measured 36px
+  at 641/768/1024/1280, phone already 44); settings search
+  finds Timezone/quiet hours, camera pairing, accent swatch
+  and translucent/glass; workflow/notebook/engineering CSS
+  deferred to surfaces.css with its wf-canvas overrides.
+  First-load 427,163/455,000 B gz (27,837 B headroom,
+  budget unchanged). Colour-vision first paint, contrast,
+  focus ring, phone Back and 390px overflow measured/guarded.
 
 - Round AG seam (2026-12-28, local only; no file/push/merge):
   lanes A-F + independent judge merged serially; seam evidence
