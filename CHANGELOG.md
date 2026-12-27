@@ -1,5 +1,36 @@
 # Sangam changelog
 
+- Round S lane E phone/accessibility/speed + Learn/inspector
+  Back + cold start (2026-12-27, local lane branch `rounds-e`
+  only; no merge/push/ZIP/file): real Chromium 390px/320px +
+  desktop 1280, isolated backend, mock provider. Fixed:
+  (1) Inspector open + phone Back left Sangam entirely
+  (about:blank, typed draft lost) — now Back closes the panel
+  only, draft kept, focus back where it was; manual close
+  leaves no dead Back entry. (2) Learn @-mention list open +
+  Back jumped from Learn to chat — now Back/Escape close only
+  the list, topic draft kept, focus in the topic box; an
+  outside tap (incl. switching destination) also closes it.
+  Skill importer Back-tested: empty closes with focus back on
+  Import skill; with a draft Back asks discard, second Back
+  cancels the ask only, draft kept. Fresh sweep clean: no
+  sub-44px visible controls on chat/Learn/importer, drawer
+  Tab trap held and Back closed it, reduced-motion zeroed
+  transitions, contrast AA in every colour-vision mode
+  (semantic >= 5.57:1 from computed styles), warm APIs
+  5-9 ms typical on this loaded VM. Cold start honest:
+  fresh/warm health swung 3.2-12.2 s with parallel-lane load;
+  import 967 -> 951 modules by deferring capability /
+  continuation / response-intelligence / post-processing
+  (~230 KB) from chat-stream top imports to first-message
+  wrappers warmed during welcome/sign-in (inline load if a
+  message beats the warm — never a false ready; CPU saving
+  inside VM noise, not claimed as seconds). First-load
+  unchanged 453,624/455,000 B gz. Residuals: llm/providers/
+  httpx (~0.45 s importtime) still eager via chat constants
+  — next slice, not faked; Windows/phone/owner retest owed;
+  gate not passed, not perfect.
+
 - Round R merge seam (2026-12-27, local only; no file, no
   push, no merge): lanes A-E merged serially `--no-ff`
   into `development-one` (CHANGELOG keep-both), seam
