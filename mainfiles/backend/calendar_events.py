@@ -222,7 +222,27 @@ def parse_instant(value: Any, tz_name: str = "UTC") -> datetime:
     else:
         raise CalendarError("Choose a date and time.")
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=zone(tz_name))
+        z = zone(tz_name)
+        aware = dt.replace(tzinfo=z)
+        # RAB-E: a wall time inside the spring-forward gap (02:30
+        # on the day clocks jump 02:00 -> 03:00) does not happen;
+        # zoneinfo silently shifted it an hour, then the event was
+        # saved at a time the person never typed or refused with
+        # the wrong reason ("must end after it starts"). Round-trip
+        # mismatch = nonexistent. A bare date (midnight, no time
+        # typed) still means the start of that local day.
+        bare_date = isinstance(value, str) and bool(
+            re.fullmatch(r"\d{4}-\d{2}-\d{2}", value.strip()))
+        if not bare_date:
+            back = aware.astimezone(UTC).astimezone(z).replace(
+                tzinfo=None)
+            if back != dt:
+                raise CalendarError(
+                    "That time does not happen on that day in "
+                    f"{canonical_zone_name(tz_name)} — the clocks "
+                    "jump forward over it. Pick a time before or "
+                    "after the jump; nothing was saved.")
+        dt = aware
     try:
         return dt.astimezone(UTC)
     except OverflowError:
@@ -400,11 +420,35 @@ def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = N
         raise CalendarError(
             "Choose all-day or timed for this event — that choice "
             "was not understood, so nothing was saved.")
-    title = str(pick("title", existing.title if existing else "") or "").strip()
+    # RAB-E: wrong-shape text was stringified ("['Dentist']",
+    # "{'room': 5}") and long description/location were silently
+    # cut. Refuse plainly instead — nothing the person typed is
+    # changed without telling them (the title-cap precedent).
+    def text_field(key, current, label, limit):
+        value = pick(key, current)
+        if value is None:
+            value = ""
+        if not isinstance(value, str):
+            raise CalendarError(
+                f"The event {label} must be written as text — "
+                "that was not understood, so nothing was saved.")
+        if len(value) > limit:
+            raise CalendarError(
+                f"The event {label} is too long ({limit:,} "
+                "characters at most) — shorten it, so nothing "
+                "was saved.")
+        return value
+
+    title = text_field(
+        "title", existing.title if existing else "", "title", 200).strip()
     if not title:
         raise CalendarError("Enter an event title.")
-    if len(title) > 200:
-        raise CalendarError("The event title is too long (200 characters at most).")
+    description = text_field(
+        "description", existing.description if existing else "",
+        "description", 10000)
+    location = text_field(
+        "location", existing.location if existing else "",
+        "location", 200)
 
     if "starts_at" in payload and payload["starts_at"]:
         starts = parse_instant(payload["starts_at"], tz_name)
@@ -465,7 +509,8 @@ def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = N
         reminders = _safe_reminders(existing.reminder_minutes_json)
     else:
         reminders = []
-    color_raw = str(pick("color", existing.color if existing else "") or "")
+    color_raw = text_field(
+        "color", existing.color if existing else "", "colour", 64)
     # P51B20-B: "red" / "#f00" are colours a person writes; they
     # were refused with hex jargon. Stored canonical #rrggbb.
     color = normalise_colour(color_raw) if color_raw.strip() else ""
@@ -475,8 +520,8 @@ def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = N
             "or #ff0000.")
     return {
         "title": title,
-        "description": str(pick("description", existing.description if existing else "") or "")[:10000],
-        "location": str(pick("location", existing.location if existing else "") or "")[:200],
+        "description": description,
+        "location": location,
         "starts_at": _naive_utc(starts),
         "ends_at": _naive_utc(ends),
         "timezone": tz_name,

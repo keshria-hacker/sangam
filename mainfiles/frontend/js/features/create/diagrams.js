@@ -17,6 +17,9 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { renderMermaidSvg } from '../../shared/markdown.js';
+import {
+  forgetFormDraft, syncFormDraft, wireFormDraft,
+} from '../../shared/inline_editor_back.js';
 import { mermaidDiagramText } from '../../shared/mermaid_text.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
@@ -289,7 +292,8 @@ export async function renderDiagramsSection(bodyEl) {
   let debounce = null;
   const readBrand = () => JSON.stringify([brandName.value, brandAccent.value]);
   const syncBrand = () => setWorkspaceDraftStatus(brandForm, savedBrand !== readBrand());
-  const syncSource = () => setWorkspaceDraftStatus(editor, savedSource !== editor.value);
+  const syncSource = () => setWorkspaceDraftStatus(editor,
+    savedSource !== editor.value, { warnOnUnload: false });
   // P35-UI28: one file operation at a time — Save, Save as new,
   // Open, Copy, import and standalone export each guarded only
   // themselves, so they could race and re-point the editor at a
@@ -368,6 +372,7 @@ export async function renderDiagramsSection(bodyEl) {
   const appendLine = (line) => {
     ensureFlowchart();
     editor.value = `${editor.value.trimEnd()}\n    ${line}`;
+    syncFormDraft(bodyEl);
     sourceChanged();
   };
   bodyEl.querySelector('[data-diag-add-box]').addEventListener('click', () => {
@@ -521,6 +526,8 @@ export async function renderDiagramsSection(bodyEl) {
       if (nameInput.value === typedName) nameInput.value = name;
       savedSource = snapshot; syncSource();
       const newer = editor.value !== snapshot;
+      if (newer) syncFormDraft(bodyEl);
+      else forgetFormDraft(bodyEl);
       showToast({ type: 'success',
         title: asNew ? 'Saved as a new diagram' : 'Diagram saved',
         message: newer
@@ -563,6 +570,7 @@ export async function renderDiagramsSection(bodyEl) {
       openedVersion = data.version || null;
       nameInput.value = openedTitle;
       savedSource = editor.value; syncSource();
+      forgetFormDraft(bodyEl);
       showToast({ type: 'success', title: `Opened "${openedTitle}"` });
     } catch (err) {
       showToast({ type: 'error', title: 'Could not open diagram', message: err?.message || String(err) });
@@ -599,6 +607,7 @@ export async function renderDiagramsSection(bodyEl) {
       openedVersion = null;
     }
     editor.value = value;
+    syncFormDraft(bodyEl);
     sourceChanged();
   }
 
@@ -983,6 +992,18 @@ export async function renderDiagramsSection(bodyEl) {
       },
     }).catch(() => { /* Tweaks panel unavailable; preview works without it. */ });
   }
+
+  // RAB-D: unsaved diagram words vanished on reload, replaced
+  // by the starter template with no warning (measured desktop
+  // + 390px). Keep source + name on this device, account-
+  // scoped like chat drafts; a saved/opened diagram forgets
+  // the draft (it lives in Sangam), and template/import/open
+  // sync it so reload never resurrects replaced words.
+  wireFormDraft(bodyEl, 'diagram', {
+    only: '[data-diag-editor], [data-diag-name]',
+    max: 200000,
+    onRestore: () => sourceChanged(),
+  });
 
   await Promise.all([renderCatalogue(), renderIrTypes(), refreshSaved(), refreshBrands().catch(() => {
     if (bodyEl.isConnected) showToast({ type: 'error', title: 'Could not load brands' });

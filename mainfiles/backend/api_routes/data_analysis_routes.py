@@ -192,13 +192,13 @@ async def _execute_run(run_id: str) -> None:
             spec = json.loads(run.spec_json)
         except (ValueError, TypeError, RecursionError):
             run.status = "failed"
-            run.error = f"Run {run.id}: stored run spec is corrupt."
+            run.error = "This analysis could not be read, so it did not run. Load the dataset and run it again."
             run.updated_at = datetime.now(UTC)
             await db.commit()
             return
         if not isinstance(spec, dict):
             run.status = "failed"
-            run.error = f"Run {run.id}: stored run spec is corrupt."
+            run.error = "This analysis could not be read, so it did not run. Load the dataset and run it again."
             run.updated_at = datetime.now(UTC)
             await db.commit()
             return
@@ -471,7 +471,7 @@ async def create_run_artifact(run_id: str, db: AsyncSession = Depends(get_db),
 
     run = await _get_owned_run(db, run_id, user.id)
     if run.status != "done" or not run.result_json:
-        raise HTTPException(status_code=409, detail="Run is not finished yet")
+        raise HTTPException(status_code=409, detail="This analysis is not finished yet. Wait for it to finish, then try again.")
     # D-STAB6-3: the corrupt blob IS the content here — no honest
     # degraded value exists (an empty artifact would fabricate an
     # analysis), so this one read fails with a named 422, not a 500.
@@ -479,7 +479,7 @@ async def create_run_artifact(run_id: str, db: AsyncSession = Depends(get_db),
     if result is None or not isinstance(result, dict):
         raise HTTPException(
             status_code=422,
-            detail=f"Run {run.id}: stored result is corrupt and cannot be turned into an artifact")
+            detail="This analysis could not be read, so no document was made. Run the analysis again.")
     dataset = await db.get(DataAnalysisDataset, run.dataset_id)
     name = dataset.name if dataset else "Analysis"
     chart = result.get("chart") or {}
@@ -508,13 +508,13 @@ async def download_report(run_id: str, db: AsyncSession = Depends(get_db),
     """Download the run's Markdown report (SG-0708)."""
     run = await _get_owned_run(db, run_id, user.id)
     if run.status != "done" or not run.result_json:
-        raise HTTPException(status_code=409, detail="Run is not finished yet")
+        raise HTTPException(status_code=409, detail="This analysis is not finished yet. Wait for it to finish, then try again.")
     # D-STAB6-3: the corrupt blob IS the report — named 422, not a 500.
     result = loads_or(run.result_json, None)
     if result is None or not isinstance(result, dict) or "report" not in result:
         raise HTTPException(
             status_code=422,
-            detail=f"Run {run.id}: stored result is corrupt and has no report to download")
+            detail="This analysis report could not be read, so there is nothing to download. Run the analysis again.")
     return PlainTextResponse(result["report"], media_type="text/markdown",
                              headers={"Content-Disposition":
                                       f"attachment; filename=analysis-{run.id}.md"})
@@ -526,13 +526,13 @@ async def download_dataset(run_id: str, db: AsyncSession = Depends(get_db),
     """Download the transformed dataset as CSV (SG-0708)."""
     run = await _get_owned_run(db, run_id, user.id)
     if run.status != "done" or not run.result_json:
-        raise HTTPException(status_code=409, detail="Run is not finished yet")
+        raise HTTPException(status_code=409, detail="This analysis is not finished yet. Wait for it to finish, then try again.")
     # D-STAB6-3: the corrupt blob IS the dataset — named 422, not a 500.
     result = loads_or(run.result_json, None)
     if result is None or not isinstance(result, dict) or "transformed_csv" not in result:
         raise HTTPException(
             status_code=422,
-            detail=f"Run {run.id}: stored result is corrupt and has no dataset to download")
+            detail="This analysis dataset could not be read, so there is nothing to download. Run the analysis again.")
     return PlainTextResponse(result["transformed_csv"], media_type="text/csv",
                              headers={"Content-Disposition":
                                       f"attachment; filename=analysis-{run.id}.csv"})

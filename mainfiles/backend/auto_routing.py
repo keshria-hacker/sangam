@@ -486,6 +486,7 @@ _NEED_PLAIN = {
     "tools": "using tools",
     "reasoning": "deeper reasoning",
     "vision": "seeing pictures",
+    "chat_image_input": "seeing pictures",
     "documents": "reading documents",
     "citations": "citing sources",
     "structured_output": "structured answers",
@@ -801,9 +802,13 @@ async def _catalog_and_stats(db: Any, user_id: str | None):
         chain.cooled_down_providers(user_id)
 
 
+_IMAGE_PART_TYPES = frozenset({"image", "image_url", "input_image"})
+
+
 def _needs_from_request(
     *, reasoning_effort: str | None, allow_tools: bool,
     messages: list[dict] | None, routing_mode: str | None,
+    needs_image_input: bool = False,
 ) -> tuple[list[str], str | None]:
     """Capability needs + preference override from the request shape
     and the composer mode dial."""
@@ -817,13 +822,29 @@ def _needs_from_request(
         needs.append("reasoning")
     if allow_tools:
         needs.append("tools")
+    if needs_image_input:
+        needs.append("chat_image_input")
+    # RAB-A: a picture can arrive as chat ``parts`` (type image),
+    # an OpenAI-style content list, or route-built content_parts.
+    # Only the last was recognised, so Auto picked a text-only
+    # model for an attached picture and the send then failed.
     for message in messages or []:
-        parts = message.get("content_parts") if isinstance(message, dict) else None
-        if isinstance(parts, list) and any(
-                isinstance(p, dict) and p.get("type") in ("image_url", "input_image")
-                for p in parts):
+        if not isinstance(message, dict):
+            continue
+        if message.get("saved_image_message_id"):
             needs.append("chat_image_input")
             break
+        for key in ("content_parts", "parts", "content"):
+            parts = message.get(key)
+            if isinstance(parts, list) and any(
+                    isinstance(p, dict)
+                    and p.get("type") in _IMAGE_PART_TYPES
+                    for p in parts):
+                needs.append("chat_image_input")
+                break
+        else:
+            continue
+        break
     return list(dict.fromkeys(needs)), prefer
 
 
@@ -837,6 +858,7 @@ async def resolve_virtual_model(  # noqa: PLR0913 — request shape for needs in
     allow_tools: bool = False,
     routing_mode: str | None = None,
     context_need_tokens: int | None = None,
+    needs_image_input: bool = False,
 ) -> dict[str, Any] | None:
     """Resolve an auto/combo/alias model to a concrete model.
 
@@ -859,7 +881,8 @@ async def resolve_virtual_model(  # noqa: PLR0913 — request shape for needs in
     aliases = await load_user_aliases(db, user_id)
     needs, prefer = _needs_from_request(
         reasoning_effort=reasoning_effort, allow_tools=allow_tools,
-        messages=messages, routing_mode=routing_mode)
+        messages=messages, routing_mode=routing_mode,
+        needs_image_input=needs_image_input)
 
     target = requested
     via: list[str] = []

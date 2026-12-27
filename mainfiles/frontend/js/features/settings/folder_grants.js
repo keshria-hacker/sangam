@@ -35,6 +35,7 @@ import { apiFetch } from '../../shared/http.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
+import { wireFormDraft } from '../../shared/inline_editor_back.js';
 
 const BASES = [
   '/folder-grants',
@@ -51,20 +52,54 @@ export const FOLDER_SAFETY_WORDS = [
 ];
 
 /**
- * Clean a pasted path the way a beginner pastes it (RAA-A):
- * Windows "Copy as path" adds double quotes, and a trailing
- * slash is common. Both are removed; the server still checks
- * the cleaned path before anything is shared.
+ * Clean a pasted path the way a beginner pastes it (RAA-A,
+ * RAB-B): Windows "Copy as path" adds double quotes, a path
+ * copied from a document or chat may carry curly “smart”
+ * quotes, a folder dragged into a browser gives a file:///
+ * address, and a trailing slash is common. All are cleaned to
+ * the plain path; the server still checks the cleaned path
+ * before anything is shared, so cleaning never bypasses a
+ * refusal (root/home/system/data/install stay refused).
  */
+const QUOTE_PAIRS = { '"': '"', "'": "'", '“': '”', '‘': '’' };
+
 export function cleanFolderPathInput(raw) {
   let path = String(raw || '').trim();
-  while (path.length >= 2 && path[0] === path[path.length - 1]
-      && (path[0] === '"' || path[0] === "'")) {
+  while (path.length >= 2 && QUOTE_PAIRS[path[0]] === path[path.length - 1]) {
     path = path.slice(1, -1).trim();
+  }
+  const fileUrl = /^file:\/\//i.test(path);
+  if (fileUrl) {
+    // file:///D:/projects/my%20app, file:///home/you/app,
+    // file://server/shared/app (a network folder).
+    let rest = path.replace(/^file:\/\//i, '');
+    let host = '';
+    if (!rest.startsWith('/')) {
+      const slash = rest.indexOf('/');
+      host = slash === -1 ? rest : rest.slice(0, slash);
+      rest = slash === -1 ? '' : rest.slice(slash);
+    }
+    try { rest = decodeURIComponent(rest); } catch { /* keep as pasted */ }
+    if (host && host.toLowerCase() !== 'localhost') {
+      path = `\\\\${host}${rest.replace(/\//g, '\\')}`;
+    } else {
+      path = /^\/[A-Za-z]:[\\/]/.test(rest) ? rest.slice(1) : rest;
+    }
   }
   const trimmed = path.replace(/[\\/]+$/, '');
   if (trimmed && !/^[A-Za-z]:$/.test(trimmed)) path = trimmed;
   return path;
+}
+
+/** Same folder? Windows/UNC paths compare case-insensitively. */
+export function sameFolderPath(a, b) {
+  const norm = (value) => {
+    const cleaned = cleanFolderPathInput(value).replace(/[\\/]+$/, '');
+    return /^[A-Za-z]:[\\/]/.test(cleaned) || cleaned.startsWith('\\\\')
+      ? cleaned.replace(/\//g, '\\').toLowerCase()
+      : cleaned;
+  };
+  return Boolean(a && b) && norm(a) === norm(b);
 }
 
 /** Client-side path check: instant plain feedback, server decides. */
@@ -87,8 +122,11 @@ export function validateFolderPathInput(raw) {
   if (isWindows && /[<>"|?*]/.test(path)) {
     return { ok: false, message: 'That path contains a character Windows folder names cannot have (one of < > " | ? *). Copy the path again from File Explorer and paste it as it is.' };
   }
+  if (/^%[A-Za-z]+%[^\\/]/.test(path)) {
+    return { ok: false, message: 'That path is missing a backslash after the %…% part — write it like %USERPROFILE%\\Documents\\my-project, or paste the full path from File Explorer with “Copy as path”.' };
+  }
   const isHomeShortcut = path === '~' || path.startsWith('~/') || path.startsWith('~\\')
-    || /^%USERPROFILE%([\\/]|$)/i.test(path) || /^%HOME%([\\/]|$)/i.test(path)
+    || /^%(USERPROFILE|HOME|ONEDRIVE)%([\\/]|$)/i.test(path)
     || /^\$\{HOME\}([\\/]|$)/.test(path) || /^\$HOME([\\/]|$)/.test(path);
   const isPosix = path.startsWith('/');
   if (!isWindows && !isPosix && !isHomeShortcut) {
@@ -96,7 +134,8 @@ export function validateFolderPathInput(raw) {
   }
   const trimmed = path.replace(/[\\/]+$/, '');
   if (!trimmed || trimmed === '~' || /^[A-Za-z]:$/.test(trimmed)
-      || /^%USERPROFILE%$/i.test(trimmed) || /^\$HOME$/.test(trimmed)) {
+      || /^%(USERPROFILE|HOME|ONEDRIVE)%$/i.test(trimmed)
+      || /^\$\{?HOME\}?$/.test(trimmed)) {
     return { ok: false, message: 'That is the whole drive or your whole home folder — too much to share. Choose one specific folder inside it, like D:\\projects\\my-project.' };
   }
   return { ok: true, path };
@@ -104,11 +143,18 @@ export function validateFolderPathInput(raw) {
 
 export function normalizeSuggestions(data) {
   const rows = Array.isArray(data?.suggestions) ? data.suggestions : [];
-  return rows.filter((row) => row && typeof row.path === 'string' && row.path)
+  const items = rows.filter((row) => row && typeof row.path === 'string' && row.path)
     .map((row) => ({
       label: String(row.label || row.path),
       path: String(row.path),
     })).slice(0, 6);
+  // Two "projects" buttons (home and D:\) look identical; name
+  // the full path on duplicates so the tap is an informed one.
+  const counts = new Map();
+  for (const item of items) counts.set(item.label, (counts.get(item.label) || 0) + 1);
+  return items.map((item) => (counts.get(item.label) > 1
+    ? { ...item, label: `${item.label} — ${item.path}` }
+    : item));
 }
 
 export function normalizeMode(value, writable) {
@@ -133,6 +179,7 @@ export function normalizeGrants(data) {
     exists: row.exists !== false && row.missing !== true,
     revoked: row.revoked === true,
     createdAt: row.created_at || row.createdAt || '',
+    updatedAt: row.updated_at || row.updatedAt || '',
   })).filter((grant) => grant.path);
 }
 
@@ -144,7 +191,15 @@ export function plainFolderError(error) {
     return 'This cannot be changed from here. Folder access can only be added or widened on the computer Sangam is running on — a paired phone cannot widen it.';
   }
   if (status === 404) {
-    return 'Folder access is not available in this copy of Sangam yet. Nothing was changed.';
+    // The server's own plain sentence (that folder could not be
+    // found / may have been removed) is the fix; only a bare
+    // 404 means the route itself is missing in this copy. A raw
+    // machine code is never words for the person.
+    const authored = detail && detail.length < 240
+      && detail.includes(' ') && !detail.includes('_');
+    return authored
+      ? `${detail} Nothing was changed just now.`
+      : 'Folder access is not available in this copy of Sangam yet. Nothing was changed.';
   }
   if (status === 409) {
     // Adding an already-shared folder updates it (the server
@@ -304,8 +359,10 @@ export async function renderFolderGrantsSection(container) {
             and choose <strong>“Copy as path”</strong>. On Mac: right-click,
             hold Option, choose “Copy … as Pathname”.</li>
           <li>Paste it in the box below exactly as copied — quotes like
-            <code>"D:\\projects\\my-project"</code> and a slash at the end
-            are fine, Sangam cleans them. Then tap <strong>Check folder</strong>.</li>
+            <code>"D:\\projects\\my-project"</code>, curly quotes from a
+            document, a <code>file:///</code> address from a browser, and
+            a slash at the end are all fine, Sangam cleans them. Then tap
+            <strong>Check folder</strong>.</li>
         </ol>
         <p class="settings-hint">Examples: <code>D:\\projects\\college-app</code>,
           <code>C:\\Users\\you\\Documents\\college-app</code>,
@@ -321,6 +378,9 @@ export async function renderFolderGrantsSection(container) {
           placeholder="D:\\projects\\my-project  or  /home/you/my-project"
           aria-describedby="folderGrantStatus">
       </label>
+      <p class="settings-hint">If you leave and come back, Sangam keeps the
+        path you typed on this device until you add the folder or clear the
+        box — nothing is shared until you tap Add.</p>
       <fieldset class="folder-mode-fieldset">
         <legend>What may Sangam do in this folder?</legend>
         <label class="approval-option">
@@ -351,14 +411,37 @@ export async function renderFolderGrantsSection(container) {
   const checkBtn = container.querySelector('[data-check-folder]');
   const addBtn = container.querySelector('[data-add-folder]');
   let busy = false;
+  // Last loaded grants, so Check/Add can say "already added"
+  // (and never silently downgrade read + write to read only).
+  let knownGrants = [];
 
   const chosenMode = () => form.querySelector(
     'input[name="folder-mode"]:checked')?.value || 'read';
   const setStatus = (text) => { status.textContent = text; };
   const setBusy = (value) => {
     busy = value;
-    checkBtn.disabled = value;
-    addBtn.disabled = value;
+    // aria-disabled, not disabled: disabling the tapped button
+    // dropped keyboard/screen-reader focus to the page body
+    // (measured desktop + 390px). The busy guard above the
+    // handlers still refuses a second tap.
+    for (const btn of [checkBtn, addBtn]) {
+      if (value) btn.setAttribute('aria-disabled', 'true');
+      else btn.removeAttribute('aria-disabled');
+    }
+  };
+  // RAB-B: the typed path survives Back/reload/return (per
+  // account, this device). Only the path is kept — the mode is
+  // always born read only, never restored as read + write.
+  wireFormDraft(form, 'folder-grant', {
+    only: '[data-folder-path]',
+    onRestore: () => setStatus(
+      'Your typed folder path was kept. Nothing is shared yet — '
+      + 'choose read only or read + write, then tap Check folder.'),
+  });
+  const fillPath = (value) => {
+    pathInput.value = value;
+    // Programmatic fills must reach the draft keeper too.
+    pathInput.dispatchEvent(new Event('input', { bubbles: true }));
   };
 
   function renderSuggestions(suggestions) {
@@ -375,7 +458,7 @@ export async function renderFolderGrantsSection(container) {
       </div>`;
     suggestionsEl.querySelectorAll('[data-suggestion]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        pathInput.value = btn.dataset.path || '';
+        fillPath(btn.dataset.path || '');
         pathInput.removeAttribute('aria-invalid');
         setStatus(`Filled in: ${pathInput.value}. Edit it to one project folder inside if you can, choose read only or read + write, then tap Check folder. Nothing is shared yet.`);
         pathInput.focus();
@@ -383,13 +466,17 @@ export async function renderFolderGrantsSection(container) {
     });
   }
 
-  async function loadGrants() {
+  async function loadGrants(focusGrantId = null) {
     try {
       const { grants, suggestions } = await fetchFolderGrantsFull();
       if (!container.isConnected) return;
+      knownGrants = grants;
       renderSuggestions(suggestions);
       const active = grants.filter((g) => !g.revoked);
-      const removed = grants.filter((g) => g.revoked);
+      // Most recently removed first: "Add again" for the folder
+      // just removed must not be buried under older ones.
+      const removed = grants.filter((g) => g.revoked)
+        .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
       listEl.innerHTML = active.length
         ? `<ul class="folder-grant-list">${active.map(grantRowHtml).join('')}</ul>`
         : `<p class="settings-hint">No folders added yet. Sangam can only
@@ -407,7 +494,7 @@ export async function renderFolderGrantsSection(container) {
           const row = btn.closest('[data-removed-id]');
           const grant = removed.find((g) => g.id === row?.dataset.removedId);
           if (!grant) return;
-          pathInput.value = grant.path;
+          fillPath(grant.path);
           const readRadio = form.querySelector(
             'input[name="folder-mode"][value="read"]');
           if (readRadio) readRadio.checked = true;
@@ -437,7 +524,7 @@ export async function renderFolderGrantsSection(container) {
               ? `Now read + write: ${grant.path}. The file tools will still ask you before every write there.`
               : `Now read only: ${grant.path}. The file tools cannot change files there.`);
             showToast({ type: 'success', title: widen ? 'Writing allowed.' : 'Now read only.' });
-            await loadGrants();
+            await loadGrants(grant.id);
           } catch (error) {
             setStatus(plainFolderError(error));
           } finally { setBusy(false); }
@@ -459,18 +546,27 @@ export async function renderFolderGrantsSection(container) {
             await revokeFolderGrant(grant.id);
             setStatus(`Removed. Sangam can no longer use ${grant.path}. Your files were not deleted. To use it again, tap “Add again” under Removed earlier.`);
             showToast({ type: 'success', title: 'Folder removed.' });
-            await loadGrants();
+            await loadGrants(grant.id);
           } catch (error) {
             setStatus(plainFolderError(error));
           } finally { setBusy(false); }
         });
       });
+      if (focusGrantId) {
+        // The tapped row was re-rendered; land focus on its new
+        // button (or its Add-again after removal), never on the
+        // page body where keyboard/screen-reader place is lost.
+        const row = container.querySelector(
+          `[data-grant-id="${CSS.escape(focusGrantId)}"], `
+          + `[data-removed-id="${CSS.escape(focusGrantId)}"]`);
+        row?.querySelector('button')?.focus({ preventScroll: true });
+      }
     } catch (error) {
       if (!container.isConnected) return;
       listEl.innerHTML = `<p class="settings-hint">${escapeHtml(plainFolderError(error))}</p>
         <button type="button" class="btn-secondary btn-sm" data-retry-grants>Try again</button>`;
       listEl.querySelector('[data-retry-grants]')
-        ?.addEventListener('click', loadGrants);
+        ?.addEventListener('click', () => loadGrants());
     }
   }
 
@@ -485,9 +581,12 @@ export async function renderFolderGrantsSection(container) {
     pathInput.removeAttribute('aria-invalid');
     // Show the cleaned path (quotes/trailing slash removed) so
     // the person sees exactly what Sangam will check.
-    if (pathInput.value !== result.path) pathInput.value = result.path;
+    if (pathInput.value !== result.path) fillPath(result.path);
     return result.path;
   }
+
+  const knownGrantFor = (path) => knownGrants.find(
+    (grant) => sameFolderPath(grant.path, path)) || null;
 
   async function checkFolder() {
     const path = checkedInput();
@@ -502,10 +601,23 @@ export async function renderFolderGrantsSection(container) {
         return null;
       }
       const warnings = result.warnings.filter(Boolean).join(' ');
-      const writeNote = chosenMode() === 'read_write' && result.writable === false
-        ? ' Sangam cannot write there, so read + write would not work — read only will.'
-        : '';
-      setStatus(`Found it: ${result.path}. ${modeLabel(chosenMode())} is fine to add.${writeNote}${warnings ? ` ${warnings}` : ''}`);
+      const cannotWrite = chosenMode() === 'read_write'
+        && result.writable === false;
+      const known = knownGrantFor(result.path);
+      let lead;
+      if (known && !known.revoked) {
+        lead = `Already added: ${result.path} (${modeLabel(known.mode)}).`
+          + (normalizeMode(known.mode) === normalizeMode(chosenMode())
+            ? ' Adding it again would change nothing.'
+            : ` Adding it now would change it to ${modeLabel(chosenMode()).toLowerCase()} — Sangam will ask you first.`);
+      } else if (known?.revoked) {
+        lead = `Found it: ${result.path}. You removed this folder earlier, so Sangam cannot use it now; adding it shares it again.`;
+      } else if (cannotWrite) {
+        lead = `Found it: ${result.path}. Sangam cannot write there, so read + write would not work — choose read only above, and Sangam can still look at the files.`;
+      } else {
+        lead = `Found it: ${result.path}. ${modeLabel(chosenMode())} is fine to add.`;
+      }
+      setStatus(`${lead}${warnings ? ` ${warnings}` : ''}`);
       return result;
     } catch (error) {
       if (error?.status === 404) {
@@ -529,29 +641,51 @@ export async function renderFolderGrantsSection(container) {
     if (!path || busy) return;
     const checked = await checkFolder();
     if (!checked) return;
-    if (chosenMode() === 'read_write') {
-      const sure = await showConfirmDialog({
+    const known = knownGrantFor(checked.path || path);
+    if (known && !known.revoked
+        && normalizeMode(known.mode) === normalizeMode(chosenMode())) {
+      setStatus(`Already added: ${known.path} (${modeLabel(known.mode)}). Nothing was changed.`);
+      return;
+    }
+    const narrowing = known && !known.revoked
+      && normalizeMode(known.mode) === 'read_write'
+      && chosenMode() !== 'read_write';
+    if (chosenMode() === 'read_write' || narrowing) {
+      const sure = await showConfirmDialog(narrowing ? {
+        title: 'Make this folder read only?',
+        message: `${known.path} is already added with writing allowed. Adding it as read only means Sangam will only look at files there and will not change them. You can allow writing again later.`,
+        confirmLabel: 'Make read only',
+      } : {
         title: 'Add this folder with writing allowed?',
         message: `Sangam may propose changes to files in ${path}, and will still ask you before every write, showing the change first. There is no “Always” for writing in a folder you added. You can make it read only or remove it later.`,
         confirmLabel: 'Add with writing',
       });
       if (!sure) {
-        setStatus('Not added. Nothing was shared — choose read only above if you only want Sangam to look.');
+        setStatus(narrowing
+          ? 'Not changed. The folder stays read + write.'
+          : 'Not added. Nothing was shared — choose read only above if you only want Sangam to look.');
         return;
       }
     }
     setBusy(true);
     setStatus('Adding that folder…');
+    const mode = chosenMode();
     try {
-      const added = await addFolderGrant(path, chosenMode());
+      const added = await addFolderGrant(path, mode);
       const shownPath = added?.grant?.path || path;
-      pathInput.value = '';
-      setStatus(`${added?.created === false ? 'Already added — updated' : 'Added'}: ${shownPath} (${modeLabel(chosenMode())}). `
-        + (chosenMode() === 'read_write'
+      fillPath('');
+      // The next folder starts safest: read only, empty box,
+      // focus back in the box (never lost to the page body).
+      const readRadio = form.querySelector(
+        'input[name="folder-mode"][value="read"]');
+      if (readRadio) readRadio.checked = true;
+      setStatus(`${added?.created === false ? 'Already added — updated' : 'Added'}: ${shownPath} (${modeLabel(mode)}). `
+        + (mode === 'read_write'
           ? 'The file tools will still ask you before every write there.'
           : 'The file tools can read there, and cannot change files there.'));
       showToast({ type: 'success', title: 'Folder added.' });
       await loadGrants();
+      pathInput.focus({ preventScroll: true });
     } catch (error) {
       setStatus(plainFolderError(error));
     } finally { setBusy(false); }
@@ -578,6 +712,17 @@ export async function renderFolderGrantsSummary(container) {
       : `<p class="settings-hint">No computer folders added yet — the agent
          file tools can only use Sangam's own workspace. Command and code tools are not confined to added folders — their approval settings are the control. Add a folder in Settings →
          Agents &amp; Safety → Folders on this computer.</p>`;
+    // One tap to the exact Settings section (beginners should
+    // not have to hunt through Settings from the Code page).
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = 'btn-secondary btn-sm';
+    openBtn.textContent = 'Open folder settings';
+    openBtn.addEventListener('click', async () => {
+      const { showToolSection } = await import('../tabs/tabs.js');
+      showToolSection('settings', 'folder-grants');
+    });
+    container.append(openBtn);
   } catch (error) {
     if (!container.isConnected) return;
     container.innerHTML = `<p class="settings-hint">${escapeHtml(plainFolderError(error))}</p>`;

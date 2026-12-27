@@ -1,5 +1,140 @@
 # Sangam changelog
 
+- Round AB seam (2026-12-27, local only, no file/push/merge):
+  lanes A-F merged serially into development-one; RAB +
+  docs-drift 44 passed isolated, browser release EXIT 0,
+  PoC PASS no new HIGH, secret 0, first-load 453,390/
+  455,000 B gz. Blocked sangam-raa-c untouched.
+
+- Round AB lane B folder UX judge pass (2026-12-27, local
+  `rab/b-folder-ux` only; no file/push/merge): reproduced in
+  real Chromium desktop 1280 + phone 390, then fixed — typed
+  folder path kept per account on this device across
+  Back/reload (path only, mode born read only), focus lands
+  back in the box / on the row instead of the page body
+  (busy buttons use aria-disabled), curly-quote and file:///
+  pastes clean to the real path in UI + server (refusals
+  still stand), Check names already-added / removed-earlier
+  and re-adding can no longer silently downgrade read + write
+  (narrowing asks first, same mode changes nothing), read +
+  write no longer sticks for the next folder, removed-earlier
+  is most-recent first, duplicate suggestion labels name
+  their path, a missing grant shows the server's plain
+  sentence (raw codes never leak), and the Code page folder
+  summary has a one-tap jump to the exact Settings section.
+  Evidence: `tests/test_rab_b_folder_ux.py` 3 passed;
+  folder neighbours 20 passed + 1 failure fixed and re-run
+  (rab + rz_b 8 passed); browser judge before/after at both
+  sizes, no page errors, no horizontal overflow. Windows
+  GUI / owner laptop still owed; gate not passed, not perfect.
+- Round AB lane C defensive self-test (2026-12-27, local
+  `rab/c-defensive` off `994cd67e4`; no file/push/merge;
+  given #124 engagement RoE/plan/fix-verify, defensive only,
+  no offensive tooling): judge attempts reproduced first —
+  a crafted engagement record (confirmations dropped, checks
+  as one string, non-allowlisted check added, hash recomputed)
+  still passed the probe gate; a paired phone could create
+  campaigns, plant "validated" findings, advance/submit/learn
+  and execute a dry-run plan (delete_campaign) with a
+  self-supplied confirm; an admin-lite PAT could mutate the
+  same surfaces; red-team run + routing benchmark were
+  paired-reachable; paired path refusals could be spelled
+  around with dot segments. Fixes: stored-plan shape judged
+  before hash/status (confirmations exactly True, allowlisted
+  checks list, stop rule), plan born unapproved with audit
+  history/fix-verify records preserved across plan replacement,
+  fix-verify baseline excludes duplicates, whole hunt
+  self-test owner-session only (paired + PAT floors and route
+  locks; reads ordinary), red-team/benchmark owner-session,
+  paired refusals decide on the canonical path, restore
+  quarantine drops every non-"planned" engagement status and
+  removes malformed records. Evidence: new
+  `tests/test_rab_c_defensive.py` (8) inside isolated runs —
+  40 passed with red-team + F+G judge-fix, 83 passed hunt +
+  security-scan, 26 passed docs-drift + account-security,
+  19 passed engagement (one combined hunt/scan/red-team run
+  hit the 540s runner cap under parallel load with no
+  failures shown; rerun split green above). Windows/live
+  legs unproven,
+  gate not passed, not perfect.
+- Round AB lane D create journeys (2026-12-27, local
+  `rab/d-create` only, unmerged; no file/push/merge):
+  reproduced in real Chromium desktop 1280 + phone 390 —
+  typed words in Writing (clean/rewrite/comments/reader/
+  citation), Data (pasted CSV + operation words), Motion
+  (title + scene code), Diagrams (source + name, replaced
+  by the starter template) and media studio (script,
+  diagram JSON, subtitle segments, video/music prompt +
+  lyrics) vanished on reload with no warning, and closing
+  the tab never asked for Writing/Data/Motion. They now
+  keep account-scoped form drafts like chat drafts and mark
+  the tab dirty so close asks first (discard forgets the
+  draft). Writing polish is deliberately not kept (it
+  promises nothing is stored); the studio provider key and
+  approval checkpoint are never persisted; template/open/
+  import/save sync or forget the draft (`syncFormDraft` /
+  `forgetFormDraft`) so replaced or saved words never
+  resurrect as unsaved work. A finished research report
+  could not leave Sangam at all — it now downloads whole
+  as Markdown, Word or PDF (report, per-question findings,
+  claim backing, full source excerpts with addresses,
+  source notes, search log; Word/PDF also save a document
+  in Create → Documents and the toast names it). Data
+  report/CSV downloads fetch in-page so a failure is plain
+  words and nothing is downloaded, instead of saving the
+  server's error reply as the file; corrupt-result data
+  errors no longer leak the run id or say "corrupt".
+  Evidence: `tests/test_rab_d_create_journeys.py` plus
+  RAA-D/Round-Y-C neighbours 15 passed isolated; Chromium
+  desktop + 390px reload/discard/template-replace and
+  research MD/DOCX/PDF downloads (sources inside) verified;
+  frontend 203 modules parse+link. Residuals: motion steps/
+  quality, writing tone/language picks, data cleaning
+  switches start at defaults; live provider/media/mic,
+  Windows/owner retest owed; gate not passed, not perfect.
+- Round AB lane E phone/life journeys (2026-12-27, local
+  `rab/e-phone-life` from `994cd67e4`, unmerged; no
+  file/push/merge): nothing silently changed or cut. Share
+  publish now needs a real yes (`confirmed: 1`/`1.0` published
+  before). A calendar time inside the spring-forward gap is
+  refused plainly ("does not happen on that day") in the API
+  and the editor, instead of silently shifting an hour.
+  Calendar title/description/location/colour wrong-shape values
+  refuse plainly and long description/location are no longer
+  silently cut; email draft subject/body likewise (500 /
+  100,000 caps, plain). Automation task/message capped at
+  20,000 and model must be a plain name. Calendar chips,
+  "+N more" and guide summaries measure 44px again on coarse
+  pointers (surfaces.css 40px floors clobbered the phone floor;
+  Chromium-measured 40 -> 44). Evidence:
+  `tests/test_rab_e_phone_life.py` 7 passed (all 7 failed
+  before the fix); neighbours 42 passed direct (RAA-E,
+  calendar, email, automations, share/backup); isolated run
+  timed out at 540s under parallel-lane load with 32 passed /
+  no failures in its log. One pre-existing failure at base in
+  `test_round_u_d_settings_backup_share.py` (naive source-index
+  assert; import path checks shape before checksum use),
+  untouched by this lane. Real phone / owner laptop unproven;
+  gate not passed, not perfect.
+- Round AB Lane F given #125 (2026-12-27, local
+  `rab/f-browser` only; no file/push/merge): legitimate
+  headless-browser mechanisms only (credit A140). Bounded
+  parallel text-first batch reads (`extract_urls`, ≤8 pages,
+  ≤4 in flight, one per host spaced by robots Crawl-delay —
+  new `robots_crawl_delay` — duplicates once, per-page honest
+  errors; `extract_web_page` tool gains `urls`, same ask-tier
+  approval and born-off approval-gated MCP exposure),
+  Retry-After surfaced on 429/503, tracker/analytics
+  subresource blocking in the browser driver (main-frame
+  never blocked, counted, opt-out), and a `pdf` browser
+  action beside screenshot. Anti-detect/fingerprint
+  spoofing/stealth evasion/proxy abuse explicitly not built
+  (SECURITY.md §11). Evidence: 11 new lane tests passed
+  isolated; neighbouring extract/robots/browser/schema
+  suites 90 passed + 1 stale-at-base schema-count pin
+  (94→105, RAA-F computer x11) fixed and re-run with docs
+  drift pins (124→125 given, A139→A140).
+
 - Round AA F+G judge REJECT fix lane (2026-12-27, local
   `development-one` only; no file/push/merge): F1 automation
   (incl. run-now/night/trigger), delegated, durable and

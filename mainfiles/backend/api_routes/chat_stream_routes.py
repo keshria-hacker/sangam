@@ -666,6 +666,9 @@ async def chat_stream(  # noqa: PLR0912
                 allow_tools=payload.allow_tools,
                 routing_mode=payload.routing_mode
                 or ("analyze" if payload.task_mode == "analyze" else None),
+                # RAB-A: an attached picture must steer Auto to a
+                # model that can see it, not fail after routing.
+                needs_image_input=bool(payload.require_image_input),
             )
             if _resolved is not None:
                 virtual_decision = decision_out(_resolved)

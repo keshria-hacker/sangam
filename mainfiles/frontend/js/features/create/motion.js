@@ -16,6 +16,10 @@ import { apiFetch, apiGet, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { getModels, getSelectedModel } from '../../core/state.js';
+import {
+  syncFormDraft, wireFormDraft,
+} from '../../shared/inline_editor_back.js';
+import { setWorkspaceDraftStatus } from '../../shared/utils.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking clears it.
@@ -294,6 +298,21 @@ export async function renderMotionSection(bodyEl) {
   }
   stepsBox.addEventListener('input', () => { sceneDirty = true; syncStaleNote(); });
   renderStepsEditor(stepsBox, steps, (next) => { steps = next; sceneDirty = true; });
+  // RAB-D: the typed scene vanished on reload with no warning
+  // (measured desktop + 390px), and closing the tab never
+  // asked. Keep title + code on this device, account-scoped
+  // like chat drafts; storyboard steps and quality start at
+  // their defaults, and nothing renders until Render is
+  // pressed again. A template pick syncs the kept words to
+  // the template, so reload never resurrects a replaced scene.
+  const syncDraft = () => setWorkspaceDraftStatus(bodyEl,
+    sceneDirty, { warnOnUnload: false });
+  bodyEl.addEventListener('input', syncDraft);
+  wireFormDraft(bodyEl, 'motion', {
+    only: '[data-motion-title], [data-motion-code]',
+    max: 200000,
+    onRestore: () => { sceneDirty = true; syncDraft(); },
+  });
 
   const showJob = async (job) => {
     const mine = ++showSeq;
@@ -460,6 +479,8 @@ export async function renderMotionSection(bodyEl) {
       : [{ title: 'Opening frame', t: 0 }];
     renderStepsEditor(stepsBox, steps, (next) => { steps = next; sceneDirty = true; });
     sceneDirty = false;
+    syncFormDraft(bodyEl);
+    syncDraft();
     syncStaleNote();
   });
 

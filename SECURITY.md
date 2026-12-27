@@ -370,7 +370,14 @@ about everything beyond it.
 - **Browser tasks** (headless Chromium) treat pages as
   untrusted: page content cannot grant authority, downloads and
   navigation stay inside the task's approved scope, and egress
-  to model-chosen URLs is confirmed (§6.1).
+  to model-chosen URLs is confirmed (§6.1). Known
+  tracker/analytics subresources are blocked by default (the
+  page asked for is never blocked; count reported). Batch page
+  reads are bounded (≤8, ≤4 in flight, one per host) and honour
+  robots Crawl-delay and Retry-After. Sangam does **not** do
+  anti-detect/fingerprint spoofing, stealth evasion or proxy
+  abuse (given #125 boundary, credit A140): it identifies
+  itself honestly and respects site terms.
 - **Markdown and rendered content** cannot smuggle authority:
   phishing forms and hidden links in model/markdown output are
   neutralised, raw HTML is sanitised before render, and share
@@ -458,7 +465,11 @@ plain words (my own Sangam/code or a system I am allowed to test;
 nobody else's; only to find and fix problems), sees the plan,
 and approves that exact plan. A plan starts unapproved, changing
 it voids the approval, and a paired phone or an API key can
-never give that approval. Checks run only over code the owner
+never give that approval — nor create or change a campaign,
+plant findings, run a stage, execute a cleanup plan, or run
+the guardrail probes; the whole self-test is owner-session
+only, reads aside. A restored plan returns unapproved in any
+spelling. Checks run only over code the owner
 pastes in, and fixing is verified with an honest before/after
 record. Given reference #124 was adapted on exactly this
 defensive basis (credit A139).

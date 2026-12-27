@@ -1771,6 +1771,14 @@ details.sg-panel-collapse > summary,
   gap:var(--space-4);}
 .runs-prune .btn-danger{min-height:40px;}
 .calendar-chip,.calendar-more{min-height:40px;}
+/* RAB-E phone: surfaces.css loads after style.css, so the 40px
+   desktop floors above (and .ds-guide summary below) clobbered
+   style.css's 44px coarse-pointer floor — measured 40px in
+   Chromium at 390px with touch. Restore 44 on coarse pointers. */
+@media (pointer:coarse){
+  .calendar-chip,.calendar-more{min-height:44px;}
+  .ds-guide > summary{min-height:44px;}
+}
 /* FIX27-C phone: sidebar search + empty-state link stayed 40 on
    coarse pointers (drawer), poster zoom/Fit 41-42 wide, segment
    "All" 39 wide. 44 floor is width too, not only height. */

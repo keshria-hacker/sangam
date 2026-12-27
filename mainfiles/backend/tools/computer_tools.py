@@ -41,8 +41,10 @@ async def _perform(action: str, args: dict,
         auth_kind=tool_auth_kind.get(), approval_id=approval_id)
 
 
-async def _screen() -> dict[str, Any]:
-    return await _perform("screen", {})
+async def _screen(approval_id: str | None = None) -> dict[str, Any]:
+    # RAB-A: reads count toward the 8-step cap, so a keep-going
+    # approval must be retryable on the screen tool too.
+    return await _perform("screen", {}, approval_id)
 
 
 async def _screenshot(approval_id: str | None = None) -> dict[str, Any]:
@@ -139,7 +141,7 @@ computer_screen_tool = _tool(
     "Look at this computer's screen as text first: open windows, "
     "the front window, and button/field names. Use this before "
     "any screenshot; screenshot only when a button has no name.",
-    {}, [], _screen, read_only=True)
+    {"approval_id": _APPROVAL}, [], _screen, read_only=True)
 computer_screenshot_tool = _tool(
     "computer_screenshot",
     "Take a picture of this computer's screen. Privacy: it can "

@@ -1,6 +1,69 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round AA seam complete, local only, no
+Updated 2026-12-27 (Round AB seam complete, local only, no
+file/push/merge: lanes A-F merged serially -- A controller/
+agent/MCP/model/file floors, B beginner folder UX, C
+defensive self-test owner-session floors, D create drafts +
+research download, E phone/life no-silent-cut, F given
+#125 legitimate browser mechanisms A140, no anti-detect.
+Blocked worktree sangam-raa-c untouched, Lane C confinement
+residuals stand. Seam evidence final tree: RAB tests +
+docs-drift 44 passed isolated, first-load pin 453,390/
+455,000 B gz, browser release exact CI EXIT 0 PASS,
+PoC changed-files PASS no new HIGH (59 files, 2 baseline),
+secret grep 0. Residuals: Windows GUI/controller, live
+provider/mailbox/media/mic, real phone, owner laptop,
+CI green post-push; gate not passed, not perfect.
+Previously Round AB lane B on `rab/b-folder-ux`,
+unmerged, local only, no file/push/merge: folder-UX judge
+pass — typed path draft kept, focus kept, smart-quote and
+file:/// pastes cleaned, already-added named, no silent
+downgrade, mode resets to read only, recent-first removed
+list, Code-page jump to folder settings; 3 new tests passed,
+browser before/after desktop + 390px. Previously Round AA
+seam complete, local only, no
+Updated 2026-12-27 (Round AB lane D on `rab/d-create`,
+unmerged, local only, no file/push/merge: Writing/Data/
+Motion/Diagrams/media-studio typed words survive reload
+(account-scoped form drafts; writing-polish deliberately
+not kept — it promises nothing is stored; provider key and
+approval checkpoint never persisted; template/open/save
+sync or forget the draft so replaced words never resurrect;
+tab close asks for Writing/Data/Motion), finished research
+reports download whole as Markdown/Word/PDF (findings,
+claim backing, full sources, notes, search log; Word/PDF
+also save a document in Create → Documents, named in the
+toast), Data report/CSV downloads fetch in-page so an error
+is plain words, never an error file, and corrupt-result
+errors name no run id. Evidence: lane tests + RAA-D +
+Round-Y-C 15 passed isolated; real Chromium desktop 1280 +
+390px — words kept after reload on every surface, key not
+in draft storage, discard-on-close forgets, diagram
+template replace does not resurrect, research MD/DOCX/PDF
+downloads verified with sources inside; frontend modules
+203 parse+link. Residuals: motion storyboard steps/quality,
+writing tone/language picks and data cleaning switches
+start at defaults; live provider/media/mic, Windows and
+owner retest owed; gate not passed, not perfect.
+Previously Round AA seam complete, local only, no
+Updated 2026-12-27 (Round AB lane E on `rab/e-phone-life`,
+unmerged, local only: share publish needs a real yes, DST-gap
+calendar times refuse plainly in API + editor, calendar/email
+text never silently cut or stringified, automation task/message
+caps, calendar/guide 44px coarse floor restored; 7 new tests
+passed, neighbours 42 passed direct, isolated run timed out
+under parallel load with no failures in log; real phone/owner
+laptop unproven, gate not passed. Previously Round AA seam
+complete, local only, no
+Updated 2026-12-27 (Round AB Lane F given #125 on
+`rab/f-browser`, unmerged, local only, no file/push/merge:
+legitimate browser mechanisms only, credit A140 — bounded
+parallel batch page reads honouring robots Crawl-delay +
+Retry-After, tracker subresource blocking, page PDF action;
+no anti-detect/stealth/proxy evasion. 11 new tests passed
+isolated. A140 may conflict at merge if another RAB lane
+also took the next A number — renumber at seam. Previously
+Round AA seam complete, local only, no
 file/push/merge: lanes A/B/D/E/F/G merged serially, Lane C
 confinement BLOCKED on flagged worktree sangam-raa-c needing
 owner yes — hardlink/TOCTOU/shell-confinement residuals stand,

@@ -117,8 +117,11 @@ async def get_security_taxonomy(user=Depends(get_current_user)):
 
 
 @router.get("/security-review/routing-benchmark")
-async def get_routing_benchmark(user=Depends(get_current_user)):
-    """Run the skill-routing regression benchmark and return the result."""
+async def get_routing_benchmark(request: Request,
+                                user=Depends(get_current_user)):
+    """Run the skill-routing regression benchmark and return the result.
+    RAB-C: compute, not a stored read — owner-session only."""
+    _require_owner_session(request)
     return await asyncio.to_thread(run_routing_benchmark)
 
 

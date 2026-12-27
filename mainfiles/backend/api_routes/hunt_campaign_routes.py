@@ -328,9 +328,12 @@ async def _get_campaign(db: AsyncSession, campaign_id: str,
 
 def _scope_of(campaign: HuntCampaign) -> dict:
     try:
-        return json.loads(campaign.scope_json or "{}")
+        scope = json.loads(campaign.scope_json or "{}")
     except (ValueError, RecursionError):
         return {}
+    # RAB-C: a restored/crafted scope that is not an object must
+    # fail closed (no plan, probe refuses), never crash or pass.
+    return scope if isinstance(scope, dict) else {}
 
 
 async def _campaign_detail(db: AsyncSession,
@@ -621,11 +624,12 @@ async def _build_canonical_report(db: AsyncSession,
 
 
 @router.post("/hunt-campaigns", status_code=201)
-async def create_campaign(payload: CampaignIn,
+async def create_campaign(payload: CampaignIn, request: Request,
                           db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
     """Create a hunt campaign (stage "new"). The scope record is
     enforced before anything exists: no scope, no campaign."""
+    _require_owner_session(request)
     try:
         scope = validate_scope(payload.scope.model_dump())
     except ValueError as exc:
@@ -692,9 +696,11 @@ async def get_campaign(campaign_id: str,
 
 
 def _require_owner_session(request: Request) -> None:
-    """RAA-G: authorising a security check is owner-session only.
-    A paired phone or a personal API token can never confirm the
-    rules, approve a plan, run a probe stage or verify a fix."""
+    """RAA-G/RAB-C: the security self-test is owner-session only,
+    whole. A paired phone or a personal API token can never
+    create or change a campaign, plant findings, confirm the
+    rules, approve a plan, run a stage, verify a fix or execute
+    a dry-run plan. Reads stay ordinary."""
     if getattr(request.state, "auth_kind", None) != "session":
         raise HTTPException(
             status_code=403,
@@ -724,7 +730,9 @@ async def show_engagement_plan(campaign_id: str,
     campaign = await _get_campaign(db, campaign_id, user.id)
     scope = _scope_of(campaign)
     try:
-        engagement = new_engagement(scope, payload.model_dump())
+        engagement = new_engagement(
+            scope, payload.model_dump(),
+            previous=scope.get("engagement"))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     await _save_engagement(db, campaign, engagement)
@@ -779,7 +787,10 @@ async def fix_verify(campaign_id: str, payload: FixVerifyIn,
     before = await db.scalar(
         select(func.count()).select_from(HuntCampaignFinding).where(
             HuntCampaignFinding.campaign_id == campaign.id,
-            HuntCampaignFinding.validation_status == "validated"))
+            HuntCampaignFinding.validation_status == "validated",
+            # RAB-C: a duplicate is the same problem counted
+            # twice — it must not inflate the fix baseline.
+            HuntCampaignFinding.status != "duplicate"))
     review = await asyncio.to_thread(
         run_poc_review, payload.code, language=language,
         filename=payload.filename)
@@ -804,6 +815,7 @@ async def advance_campaign(  # noqa: PLR0912, PLR0911, PLR0915 — one branch pe
                            db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
     """Advance the stage machine one step, running the stage's work."""
+    _require_owner_session(request)
     campaign = await _get_campaign(db, campaign_id, user.id)
     # P40-STRESS bounds: the raw payload dict was unbounded — an
     # endpoints list could mint brain rows without limit and stage
@@ -1182,8 +1194,10 @@ async def _record_learn(db: AsyncSession, campaign: HuntCampaign,
 
 @router.post("/hunt-campaigns/{campaign_id}/brain", status_code=201)
 async def add_brain_endpoint(campaign_id: str, payload: BrainIn,
+                             request: Request,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
+    _require_owner_session(request)
     campaign = await _get_campaign(db, campaign_id, user.id)
     if campaign.status == "done":
         raise HTTPException(status_code=422,
@@ -1202,8 +1216,10 @@ async def add_brain_endpoint(campaign_id: str, payload: BrainIn,
 
 @router.post("/hunt-campaigns/{campaign_id}/findings", status_code=201)
 async def add_finding(campaign_id: str, payload: FindingIn,
-                      db: AsyncSession = Depends(get_db),
+                      request: Request,
+                             db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
+    _require_owner_session(request)
     campaign = await _get_campaign(db, campaign_id, user.id)
     if campaign.status == "done":
         raise HTTPException(status_code=422,
@@ -1231,9 +1247,11 @@ async def add_finding(campaign_id: str, payload: FindingIn,
 
 @router.post("/hunt-campaigns/{campaign_id}/triage")
 async def triage_campaign(campaign_id: str,
-                          db: AsyncSession = Depends(get_db),
+                          request: Request,
+                             db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
     """Batch triage: the 7-Question Gate over all findings."""
+    _require_owner_session(request)
     campaign = await _get_campaign(db, campaign_id, user.id)
     findings = (await db.execute(
         select(HuntCampaignFinding)
@@ -1265,8 +1283,10 @@ async def triage_campaign(campaign_id: str,
 
 @router.post("/hunt-campaigns/{campaign_id}/chains", status_code=201)
 async def create_chain(campaign_id: str, payload: ChainIn,
-                       db: AsyncSession = Depends(get_db),
+                       request: Request,
+                             db: AsyncSession = Depends(get_db),
                        user=Depends(get_current_user)):
+    _require_owner_session(request)
     campaign = await _get_campaign(db, campaign_id, user.id)
     if campaign.status == "done":
         raise HTTPException(status_code=422,
@@ -1276,8 +1296,10 @@ async def create_chain(campaign_id: str, payload: ChainIn,
 
 @router.post("/hunt-campaigns/{campaign_id}/dupcheck")
 async def dupcheck_campaign(campaign_id: str, payload: DupcheckIn,
-                            db: AsyncSession = Depends(get_db),
+                            request: Request,
+                             db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
+    _require_owner_session(request)
     campaign = await _get_campaign(db, campaign_id, user.id)
     if payload.finding_id:
         row = await db.get(HuntCampaignFinding, payload.finding_id)
@@ -1305,8 +1327,10 @@ async def dupcheck_campaign(campaign_id: str, payload: DupcheckIn,
 
 @router.post("/hunt-campaigns/{campaign_id}/learn", status_code=201)
 async def record_learn(campaign_id: str, payload: LearnIn,
-                       db: AsyncSession = Depends(get_db),
+                       request: Request,
+                             db: AsyncSession = Depends(get_db),
                        user=Depends(get_current_user)):
+    _require_owner_session(request)
     campaign = await _get_campaign(db, campaign_id, user.id)
     if campaign.current_stage != "learn" and campaign.status != "done":
         raise HTTPException(
@@ -1323,8 +1347,10 @@ async def record_learn(campaign_id: str, payload: LearnIn,
 
 @router.post("/hunt-campaigns/{campaign_id}/report")
 async def render_campaign_report(campaign_id: str, payload: ReportIn,
-                                 db: AsyncSession = Depends(get_db),
+                                 request: Request,
+                             db: AsyncSession = Depends(get_db),
                                  user=Depends(get_current_user)):
+    _require_owner_session(request)
     campaign = await _get_campaign(db, campaign_id, user.id)
     report = await _build_canonical_report(db, campaign)
     if payload.format.strip().lower() == "json":
@@ -1341,8 +1367,10 @@ async def render_campaign_report(campaign_id: str, payload: ReportIn,
 
 @router.post("/hunt-campaigns/{campaign_id}/render-check")
 async def check_campaign_render(campaign_id: str, payload: RenderCheckIn,
-                                db: AsyncSession = Depends(get_db),
+                                request: Request,
+                             db: AsyncSession = Depends(get_db),
                                 user=Depends(get_current_user)):
+    _require_owner_session(request)
     campaign = await _get_campaign(db, campaign_id, user.id)
     if not campaign.report_json:
         raise HTTPException(
@@ -1368,10 +1396,12 @@ async def check_campaign_render(campaign_id: str, payload: RenderCheckIn,
 
 @router.post("/hunt-campaigns/{campaign_id}/dry-run-plans", status_code=201)
 async def create_dry_run_plan(campaign_id: str, payload: DryRunPlanIn,
-                              db: AsyncSession = Depends(get_db),
+                              request: Request,
+                             db: AsyncSession = Depends(get_db),
                               user=Depends(get_current_user)):
     """The dry-run plan: prints exactly what would change, changes
     nothing. Execution is a separate, explicit step."""
+    _require_owner_session(request)
     campaign = await _get_campaign(db, campaign_id, user.id)
     try:
         operations = validate_plan_operations(payload.operations)
@@ -1394,13 +1424,16 @@ async def create_dry_run_plan(campaign_id: str, payload: DryRunPlanIn,
 
 
 @router.post("/hunt-campaigns/{campaign_id}/dry-run-plans/{plan_id}/execute")
-async def execute_dry_run_plan(campaign_id: str, plan_id: str,
+async def execute_dry_run_plan(  # noqa: PLR0913, PLR0917 — route params + owner lock
+        campaign_id: str, plan_id: str,
                                payload: DryRunExecuteIn,
-                               db: AsyncSession = Depends(get_db),
+                               request: Request,
+                             db: AsyncSession = Depends(get_db),
                                user=Depends(get_current_user)):
     """Execute exactly the plan's operations. Without explicit
     confirmation (``execute: true``) this is refused; the plan
     object executed is the plan object shown."""
+    _require_owner_session(request)
     campaign = await _get_campaign(db, campaign_id, user.id)
     if not payload.execute:
         raise HTTPException(

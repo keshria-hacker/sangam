@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 
 from fastapi import Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import DateTime, LargeBinary, cast, delete, func, literal, select, union_all, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -35,6 +35,18 @@ _PRIVATE_HEADERS = {
 class PublishChatShare(BaseModel):
     confirmed: Literal[True]
     revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    @field_validator("confirmed", mode="before")
+    @classmethod
+    def _confirmed_is_a_real_yes(cls, value):
+        # RAB-E: Literal[True] accepted 1 / 1.0 (1 == True), so a
+        # wrong-shape payload published without the reviewed yes.
+        # Publishing is a never-Always floor: only a real true counts.
+        if not isinstance(value, bool):
+            raise ValueError(
+                "Confirm publishing with a real yes — nothing "
+                "was published.")
+        return value
 
 
 ShareMessage = Annotated[str | None, Query(pattern=r"^[0-9a-f]{12}$")]

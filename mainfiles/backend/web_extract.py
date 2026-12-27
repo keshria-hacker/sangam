@@ -41,13 +41,18 @@ stated in ``warnings``, never silently dropped.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
+from contextlib import asynccontextmanager
 import csv
 import io
 import json
 import math
 import re
+import time
 import xml.etree.ElementTree as ET
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 
@@ -83,6 +88,13 @@ MAX_FEED_ENTRIES = 100
 MAX_PDF_PAGES = 100
 MAX_STRUCTURED_ITEMS = 10
 WORDS_PER_MINUTE = 200
+# RAB-F (given #125): bounded parallel batch reads. At most 8 pages,
+# at most 4 in flight, one at a time per host, spaced by the host's
+# robots Crawl-delay; a delay longer than the wait cap is reported
+# honestly for the later pages instead of waited out or ignored.
+MAX_BATCH_URLS = 8
+MAX_BATCH_PARALLEL = 4
+MAX_CRAWL_DELAY_WAIT_SECONDS = 30.0
 USER_AGENT = "Sangam/1.0 (+local-first)"
 
 # Plain-language message + suggested HTTP status per failure kind.
@@ -108,8 +120,13 @@ _KIND_INFO = {
 class ExtractError(ValueError):
     """An extraction failure; ``kind`` is stable, message is plain."""
 
-    def __init__(self, kind: str, message: str | None = None):
+    def __init__(self, kind: str, message: str | None = None,
+                 retry_after_seconds: float | None = None):
         self.kind = kind
+        # RAB-F (given #125): a 429/503 Retry-After the site actually
+        # stated, clamped; None when it stated none. Callers surface
+        # it instead of retrying blindly into the same limit.
+        self.retry_after_seconds = retry_after_seconds
         status, default = _KIND_INFO.get(kind, (502, "That page could not be read."))
         self.status = status
         super().__init__(message or default)
@@ -7641,8 +7658,10 @@ async def _fetch_once(url: str, max_bytes: int):
         raise ExtractError("network") from exc
 
 
-async def _robots_allowed(url: str, cache: dict) -> bool:
-    from .crawl_job import robots_allowed  # noqa: PLC0415 — lazy: crawl_job pulls the DB layer
+async def _robots_policy(url: str, cache: dict) -> tuple[bool, float | None]:
+    """(allowed, crawl_delay_seconds) for one URL, robots cached per
+    origin in ``cache`` so a batch reads each host's robots once."""
+    from .crawl_job import robots_allowed, robots_crawl_delay  # noqa: PLC0415 — lazy: crawl_job pulls the DB layer
 
     parsed = urlparse(url)
     origin = f"{parsed.scheme}://{parsed.netloc}"
@@ -7657,7 +7676,69 @@ async def _robots_allowed(url: str, cache: dict) -> bool:
             robots_txt = None  # fail-open on robots, never on SSRF
         cache[origin] = robots_txt
     robots_path = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
-    return robots_allowed(cache[origin], robots_path)
+    return (robots_allowed(cache[origin], robots_path),
+            robots_crawl_delay(cache[origin]))
+
+
+async def _robots_allowed(url: str, cache: dict) -> bool:
+    allowed, _delay = await _robots_policy(url, cache)
+    return allowed
+
+
+def _parse_retry_after(headers: dict) -> float | None:
+    """Retry-After as clamped seconds (delta or HTTP-date), else None."""
+    raw = (headers.get("retry-after") or "").strip()
+    if not raw:
+        return None
+    try:
+        return max(0.0, min(float(raw), 3600.0))
+    except ValueError:
+        pass
+    try:
+        when = parsedate_to_datetime(raw)
+    except (TypeError, ValueError):
+        return None
+    if when is None:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return max(0.0, min((when - datetime.now(UTC)).total_seconds(), 3600.0))
+
+
+class _HostGate:
+    """Per-host politeness gate for batch reads (RAB-F, given #125):
+    one page fetch at a time per host, and a later fetch to the same
+    host starts no sooner than the host's robots Crawl-delay after
+    the previous one started. The first fetch to a host never waits.
+    A stated delay beyond the wait cap raises a plain robots error
+    for that page — Sangam neither hammers the site nor parks the
+    whole batch for minutes."""
+
+    def __init__(self) -> None:
+        self._locks: dict[str, asyncio.Lock] = {}
+        self._last_start: dict[str, float] = {}
+
+    @asynccontextmanager
+    async def turn(self, host: str, delay: float | None):
+        """Hold the host's turn for one fetch: waits out the stated
+        Crawl-delay since the previous fetch to this host started,
+        then stamps this start. Released between redirect hops, so a
+        same-host redirect re-enters cleanly."""
+        lock = self._locks.setdefault(host, asyncio.Lock())
+        async with lock:
+            last = self._last_start.get(host)
+            if last is not None and delay:
+                wait = last + delay - time.monotonic()
+                if wait > MAX_CRAWL_DELAY_WAIT_SECONDS:
+                    raise ExtractError(
+                        "robots",
+                        f"That site asks for {delay:g} seconds between "
+                        "reads, so Sangam left this page for later "
+                        "instead of reading it too soon.")
+                if wait > 0:
+                    await asyncio.sleep(wait)
+            self._last_start[host] = time.monotonic()
+            yield
 
 
 # P34-EXTRACT-RAG: a body opening with a block-level tag is
@@ -7816,22 +7897,32 @@ def _dispatch(  # noqa: PLR0911, PLR0912 — one return per document kind
     raise ExtractError("unsupported_type")
 
 
-async def extract_url(url: str) -> dict:  # noqa: PLR0912 — one branch per failure kind
+async def extract_url(url: str, *, _robots_cache: dict | None = None,
+                      _gate: _HostGate | None = None) -> dict:  # noqa: PLR0912 — one branch per failure kind
     """Fetch (safely) and extract one public page or document.
 
     Redirects are followed manually (max MAX_REDIRECTS), each hop
     re-validated by the pinned fetcher and re-checked against that
-    host's robots.txt.
+    host's robots.txt. ``_robots_cache``/``_gate`` are the batch
+    seams (``extract_urls``): a shared robots cache and the per-host
+    Crawl-delay gate. A lone read passes neither and never waits.
     """
     url = (url or "").strip()
     if not url:
         raise ExtractError("invalid_url", "Paste a web page address first.")
-    robots_cache: dict = {}
+    robots_cache: dict = _robots_cache if _robots_cache is not None else {}
     current = url
     for _hop in range(MAX_REDIRECTS + 1):
-        if not await _robots_allowed(current, robots_cache):
+        allowed, delay = await _robots_policy(current, robots_cache)
+        if not allowed:
             raise ExtractError("robots")
-        status, headers, body = await _fetch_once(current, MAX_BODY_BYTES)
+        if _gate is not None:
+            async with _gate.turn(urlparse(current).netloc.lower(), delay):
+                status, headers, body = await _fetch_once(
+                    current, MAX_BODY_BYTES)
+        else:
+            status, headers, body = await _fetch_once(
+                current, MAX_BODY_BYTES)
         if status in (301, 302, 303, 307, 308):
             location = headers.get("location") or ""
             if not location:
@@ -7842,11 +7933,62 @@ async def extract_url(url: str) -> dict:  # noqa: PLR0912 — one branch per fai
             raise ExtractError("blocked")
         if status == 404:
             raise ExtractError("not_found")
-        if status == 429:
-            raise ExtractError("rate_limited")
+        if status == 429 or (status == 503 and _parse_retry_after(headers) is not None):
+            retry_after = _parse_retry_after(headers)
+            message = None
+            if retry_after is not None:
+                message = ("That site asked Sangam to slow down. "
+                           f"Try again in about {retry_after:g} seconds.")
+            raise ExtractError("rate_limited", message,
+                               retry_after_seconds=retry_after)
         if status != 200:
             raise ExtractError("server",
                                f"That site answered with HTTP {status}.")
         content_type = (headers.get("content-type") or "").lower()
         return _dispatch(body, content_type, current)
     raise ExtractError("redirect_loop")
+
+
+async def extract_urls(urls: list[str], *,
+                       max_parallel: int = MAX_BATCH_PARALLEL) -> list[dict]:
+    """Read several public pages in bounded parallel (RAB-F, #125).
+
+    Text-first extraction per page (the same SSRF-pinned,
+    robots-respecting ``extract_url``), at most ``MAX_BATCH_URLS``
+    pages and ``MAX_BATCH_PARALLEL`` in flight, one at a time per
+    host spaced by that host's robots Crawl-delay, one robots read
+    per host, exact duplicates fetched once. Order is preserved and
+    one page failing never fails the rest: each entry is
+    ``{url, ok: True, result}`` or ``{url, ok: False, error, kind}``
+    (plus ``retry_after_seconds`` when the site stated one).
+    """
+    cleaned = [(u or "").strip() for u in (urls or [])]
+    cleaned = [u for u in cleaned if u]
+    if not cleaned:
+        raise ExtractError("invalid_url", "Paste a web page address first.")
+    if len(cleaned) > MAX_BATCH_URLS:
+        raise ExtractError(
+            "invalid_url",
+            f"Sangam reads at most {MAX_BATCH_URLS} pages at a time.")
+    parallel = max(1, min(int(max_parallel or 1), MAX_BATCH_PARALLEL))
+    semaphore = asyncio.Semaphore(parallel)
+    robots_cache: dict = {}
+    gate = _HostGate()
+    unique = list(dict.fromkeys(cleaned))
+
+    async def _one(target: str) -> dict:
+        async with semaphore:
+            try:
+                result = await extract_url(
+                    target, _robots_cache=robots_cache, _gate=gate)
+            except ExtractError as exc:
+                entry = {"url": target, "ok": False,
+                         "error": str(exc), "kind": exc.kind}
+                if exc.retry_after_seconds is not None:
+                    entry["retry_after_seconds"] = exc.retry_after_seconds
+                return entry
+            return {"url": target, "ok": True, "result": result}
+
+    fetched = {entry["url"]: entry
+               for entry in await asyncio.gather(*(_one(u) for u in unique))}
+    return [fetched[u] for u in cleaned]
