@@ -23,6 +23,24 @@ judging name-based with per-call approval backstop,
 Windows GUI/controller, live provider/mailbox/media/mic,
 real phone/screen-reader, owner laptop, CI green
 post-push; gate not passed, not perfect. Previously Updated 2026-12-28 (Round AF seam complete, local only, no
+Updated 2026-12-28 (Round AG lane B on `rag/b`, unmerged,
+local only, no file/push/merge: beginner paste shapes
+round 2 — invisible characters from a PDF/web copy (BOM,
+zero-width, soft hyphen) no longer break a pasted key,
+gateway address or folder path (folder ZWJ names kept);
+key header lines (x-api-key:/api-key:), markdown bold,
+<placeholder> brackets and Windows setx/set/$env: shapes
+clean before save; gateway markdown-link/bold/angle and
+OPENAI_BASE_URL=/base_url: lines clean to the base
+address, non-http(s) markdown links still refused plainly;
+folder bold/angle wrapping cleans only around a full path,
+whole-computer/unknown-%VAR% refusals still run. Evidence:
+tests/test_rag_b.py 4 failing-first then passed; lane +
+RAF-B/folder/judge neighbours 24 passed and gateway/
+settings neighbours 20 passed isolated (/dev/shm/rag-b).
+No frontend change, first-load unchanged 428,650/455,000
+B gz. Windows/live provider/real phone/owner retest owed;
+gate not passed, not perfect. Previously 2026-12-28 (Round AF seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially -- A dynamic floor verb family + execute kind,
 browser consequential verbs/bounds, controller devtools/
