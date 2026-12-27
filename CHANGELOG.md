@@ -1,5 +1,38 @@
 # Sangam changelog
 
+- Round N lane A residuals (2026-12-27, local lane branch
+  `roundn-a` only; no merge/push/ZIP): sent-attachment buttons
+  and div-modal Back, reproduced in real Chromium desktop +
+  390px (isolated backend, mock provider). Sending two files
+  showed "Open attached file 1/2" before and after reload —
+  the message payload carried only file ids, so no button
+  could name its file; media buttons said "Open image in tab"
+  though the filename was already in the payload. GET
+  /chats/{id} now names each message's files (one query for
+  the page, scoped exactly like opening the file: a deleted
+  or another account's file keeps the plain numbered label
+  and never leaks its name; file-less messages keep their
+  exact old shape), and the buttons say "Open
+  quarterly-report.txt" / "Open pasted.png in tab" in-session
+  and after reload, keyboard-reachable and working; Compare
+  evidence names its files the same way. Back with a
+  non-native div modal open left Sangam entirely
+  (about:blank): shortcuts help, skill import, prompt
+  variables and the search overlay were never registered
+  with the shared overlay stack (Round M fixed nested stack
+  + native dialogs). All div modals register now — those
+  four plus slide presenting and the chat context menu — so
+  Back closes the top one only and never leaves Sangam; a
+  dirty skill draft asks before discarding and refusing
+  keeps Back armed; nested confirm-over-shortcuts closes
+  one at a time; manual Escape close leaves no dead Back.
+  Proof: Chromium probe 22/22 desktop, 20/20 phone (390px);
+  new tests/test_rn_a_attachment_names_modal_back.py plus
+  RM-E/RL-E/RM-A suites 18 passed isolated; smoke e2e button
+  names updated to the named labels (stricter, none
+  weakened). First-load 454,680/455,000 B gz (320 B
+  headroom, budget unchanged; coordinator re-pins at seam).
+  Windows/phone/owner retest remain the real proof.
 - Round M lane A chat journeys (2026-12-27, local lane
   branch `roundm-a` only; no merge/push/ZIP): deep chat
   journeys in real Chromium desktop + 390px (code

@@ -897,7 +897,7 @@ def verify_eval_cluster(page, backend_url, db_path=None):
 def verify_hosted_media_replies(page):
     composer_image = page.locator('#messageInput')
     generated_reply = page.locator('#messages [data-test-id="msg-assistant"]')
-    result_button = generated_reply.get_by_role('button', name='Open image in tab')
+    result_button = generated_reply.get_by_role('button', name='Open OpenRouter pixel.png in tab')
     attachment_view = page.locator('.chat-attachment-view')
     stream_route = '**/api/chat/stream'
     media_path = re.compile(r'/api/chats/[a-f0-9]{12}/messages/[a-f0-9]{12}/attachments/[a-f0-9]{12}$')
@@ -1022,7 +1022,7 @@ def verify_hosted_media_replies(page):
     assert player_box and player_box['x'] >= 0 and player_box['x'] + player_box['width'] <= 320
     page.set_viewport_size(saved_viewport)
     with page.expect_response(is_saved_attachment) as audio_read:
-        generated_reply.get_by_role('button', name='Open audio in tab').press('Enter')
+        generated_reply.get_by_role('button', name='Open Hosted clip.wav in tab').press('Enter')
     assert audio_read.value.ok
     audio_tab = page.get_by_role('tab', name='Audio attachment, shown beside current tab', exact=True)
     expect(audio_tab).to_have_attribute('aria-selected', 'true')
@@ -3457,7 +3457,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             attachment_route = f'**/api/chats/*/messages/*/attachments/{image_id}'
             page.route(attachment_route, lambda route: route.fulfill(status=503, json={'detail': 'Preview temporarily unavailable'}))
             composer_image.fill('Keep this draft while reviewing the image')
-            page.locator('#messages').get_by_role('button', name='Open image in tab').press('Enter')
+            page.locator('#messages').get_by_role('button', name='Open pasted.png in tab').press('Enter')
             attachment_tab = page.get_by_role('tab', name='Image attachment, shown beside current tab', exact=True)
             # P38-ARTIFACT-PANEL: opens beside chat; focus moves into
             # the panel, the tab is selected, the draft stays put.
@@ -3514,7 +3514,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             composer_image.fill(generated_prompt)
             page.locator('#sendBtn').click()
             generated_reply = page.locator('#messages [data-test-id="msg-assistant"]')
-            result_button = generated_reply.get_by_role('button', name='Open image in tab')
+            result_button = generated_reply.get_by_role('button', name='Open Generated pixel.png in tab')
             expect(result_button).to_be_visible()
             expect(generated_reply).to_contain_text('Generated pixel.png')
             composer_image.fill('Draft beside the generated result')
@@ -3967,7 +3967,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert [message['role'] for message in persisted['messages']] == ['user', 'assistant', 'user', 'assistant']
             assert persisted['messages'][-1]['id'] == replacement_id
             assert persisted['messages'][2]['file_ids'] == [attached_file_id]
-            attached = page.locator('#messages [data-test-id="msg-user"]').last.get_by_role('button', name='Open attached file')
+            attached = page.locator('#messages [data-test-id="msg-user"]').last.get_by_role('button', name='Open regenerate.txt')
             attached.scroll_into_view_if_needed()
             attached.click()
             document_tab = page.get_by_role('tab', name='File attachment, shown beside current tab', exact=True)

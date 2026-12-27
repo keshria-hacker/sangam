@@ -1315,6 +1315,7 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
 .chat-compare-evidence pre{max-block-size:18rem; overflow:auto; margin-block:var(--space-4);}
 .chat-compare-evidence [role="status"]{margin-block:var(--space-4);}
 .chat-file-actions{display:flex; flex-wrap:wrap; gap:var(--space-3); margin-block-start:var(--space-3);}
+.chat-file-actions .msg-action-btn,.media-item>.msg-action-btn{overflow-wrap:anywhere; text-align:start;}
 /* P1 escalation chip (SG-0469/SG-0470): one-tap offer under a reply the
 server auto-selected for the Code path or the artifact workspace. */
 .chat-suggestion{display:flex; flex-wrap:wrap; gap:var(--space-3); margin-block-start:var(--space-3);}

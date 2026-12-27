@@ -279,6 +279,15 @@ def _parse_evidence_json(value: Any) -> list[dict]:
     return []
 
 
+class AttachedFileOut(BaseModel):
+    """A file sent with a message, named so its button can say
+    which file it opens after a reload (Round N lane A)."""
+
+    id: str
+    filename: str
+    extension: str = ""
+
+
 class MessageOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -291,6 +300,11 @@ class MessageOut(BaseModel):
     feedback_note: str | None = None
     created_at: datetime
     file_ids: list[str] = Field(default_factory=list)
+    # Names for file_ids, in the same order, for the files the
+    # caller may open (get_chat fills this; omitted when empty so
+    # file-less messages serialise exactly as before).
+    files: list[AttachedFileOut] = Field(
+        default_factory=list, exclude_if=lambda value: not value)
     # Multimodal attachments (image/audio). Serialized from Message.media_json.
     media: list[MediaAttachment] = Field(default_factory=list)
     content_type: str = "text"           # "text" | "multimodal"
@@ -335,6 +349,7 @@ class MessageOut(BaseModel):
             "feedback_note": getattr(data, "feedback_note", None),
             "created_at": getattr(data, "created_at", None),
             "file_ids": [file_id for file_id in (getattr(data, "file_ids", None) or "").split(",") if file_id],
+            "files": getattr(data, "attached_files", None) or [],
             "media": attachments,
             "content_type": "multimodal" if attachments else "text",
             "tool_calls": _parse_evidence_json(getattr(data, "tool_calls_json", None)),

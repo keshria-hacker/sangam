@@ -12,7 +12,7 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { renderRichMarkdown } from '../../shared/markdown.js';
-import { trapFocus } from '../../shared/focus_trap.js';
+import { popOverlayHistory, pushOverlayHistory, trapFocus } from '../../shared/focus_trap.js';
 import { mountLessonNarration } from './lesson_narration.js';
 import { lessonDisplay, splitLessonScenes } from './lesson_text.js';
 
@@ -1056,7 +1056,17 @@ export function openSkillImporter(hostEl) {
     pending?.abort();
     releaseTrap();
     modal.remove();
+    popOverlayHistory(backClose);
   };
+  // RN-A: Back closes it like Escape. A dirty draft asks first
+  // (the confirm stacks on top); refusing the discard keeps this
+  // modal open, so it registers for Back again.
+  const backClose = () => {
+    void close().then(() => {
+      if (modal.isConnected) pushOverlayHistory(backClose);
+    });
+  };
+  pushOverlayHistory(backClose);
   modal.querySelectorAll('[data-close]').forEach((button) => button.addEventListener('click', () => close()));
   modal.addEventListener('click', (event) => { if (event.target === modal) close(); });
   modal.addEventListener('keydown', (event) => {
