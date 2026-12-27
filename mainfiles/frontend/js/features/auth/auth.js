@@ -161,14 +161,15 @@ function passwordRuleError(password) {
       + 'invisible character — remove it and try again.';
   }
   // RAI-B: invisible inside / quote-wrapped paste traps too.
-  if (/[\u200b-\u200d\ufeff\u2060\u00ad\u200e\u200f\u202a-\u202e\u2066-\u2069\u00a0]/.test(password)) {
+  if (/[\u200b-\u200d\ufeff\u2060\u00ad\u200e\u200f\u202a-\u202e\u2066-\u2069\u00a0\u2009\u200a\u202f\u205f\u3000\t\n\r\x00\x07\x1b\x7f]/.test(password)) {
     return 'Your password has an invisible character in it, '
       + 'probably from copying it — type it by hand and try again.';
   }
-  if (/^\*\*[\s\S]+\*\*$/.test(password)
+  if (/^(\*\*|__|~~)[\s\S]+(\*\*|__|~~)$/.test(password)
       || (password.length >= 2
         && ({ '"': '"', "'": "'", '`': '`', '\u201c': '\u201d',
-              '\u2018': '\u2019' })[password[0]]
+              '\u2018': '\u2019', '(': ')', '[': ']', '{': '}',
+              '<': '>', '*': '*', '_': '_' })[password[0]]
           === password[password.length - 1])) {
     return 'Your password looks wrapped in quotes or marks from '
       + 'copying it — remove the wrapping at both ends.';
@@ -723,7 +724,7 @@ async function submitAuthForm(event) {
   // RAI-B: quoted/invisible username paste cleans like the server.
   const username = elements.authUsername.value
     .replace(/[\u200b-\u200d\ufeff\u2060\u00ad\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
-    .trim().replace(/^["'`\u201c\u2018]|["'`\u201d\u2019]$/g, '').trim();
+    .trim().replace(/^(\*\*|["'`\u201c\u2018(\[{<])+|(\*\*|["'`\u201d\u2019)\]}>])+$/g, '').trim();
   const password = elements.authPassword.value;
 
   clearAuthError(elements.authError,

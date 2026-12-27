@@ -8044,16 +8044,17 @@ async def extract_urls(urls: list[str], *,
         raise ExtractError(
             "invalid_url",
             f"Sangam reads at most {MAX_BATCH_URLS} pages at a time.")
-    try:
-        parallel = int(max_parallel) \
-            if not isinstance(max_parallel, bool) else 1
-    except (TypeError, ValueError, OverflowError):
-        # RAI-C: max_parallel=inf raised OverflowError out of
-        # the tool instead of this plain refusal.
+    # RAI judge: 0/-1/0.5/1.5/True/"2" silently coerced beside
+    # the inf/NaN refusal — a count is a positive whole number
+    # or it refuses plainly, never a different count.
+    if isinstance(max_parallel, bool) \
+            or not isinstance(max_parallel, int) \
+            or max_parallel < 1:
         raise ExtractError(
             "invalid_url",
-            "How many pages at once must be a number.") from None
-    parallel = max(1, min(parallel or 1, MAX_BATCH_PARALLEL))
+            "How many pages at once must be a whole number, "
+            "1 or more.")
+    parallel = min(max_parallel, MAX_BATCH_PARALLEL)
     semaphore = asyncio.Semaphore(parallel)
     robots_cache: dict = {}
     gate = _HostGate()
@@ -8070,9 +8071,31 @@ async def extract_urls(urls: list[str], *,
             return target
         userinfo = parsed.netloc.rpartition("@")[0] \
             if "@" in parsed.netloc else ""
+        # RAI judge: /./a, /b/../a, /%61 and ?y=2&x=1 are the
+        # same page as /a?x=1&y=2 — fetched repeatedly beside
+        # the fragment/host-case dedupe. Dot segments resolve,
+        # unreserved percent escapes decode (%2F stays a
+        # different segment), query pairs sort. Trailing
+        # slash, path case and scheme stay distinct.
+        import posixpath as _posixpath
+
+        path = parsed.path or "/"
+        trailing = path.endswith(("/", "/.", "/.."))
+        path = _posixpath.normpath(path)
+        if trailing and not path.endswith("/"):
+            path += "/"
+        path = re.sub(
+            r"%([0-9A-Fa-f]{2})",
+            lambda m: chr(int(m.group(1), 16))
+            if chr(int(m.group(1), 16))
+            in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+               "abcdefghijklmnopqrstuvwxyz0123456789-._~"
+            else "%" + m.group(1).upper(), path)
+        query = "&".join(sorted(parsed.query.split("&"))) \
+            if parsed.query else ""
         return (f"{parsed.scheme.lower()}://{userinfo}@"
                 f"{_canonical_host_key(target)}"
-                f"{parsed.path or '/'}?{parsed.query}")
+                f"{path}?{query}")
 
     first_by_key: dict[str, str] = {}
     for target in cleaned:

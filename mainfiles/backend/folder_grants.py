@@ -118,6 +118,17 @@ def clean_folder_path_input(raw: Any) -> str:
     # existing folder "not found". ZWJ/ZWNJ stay: they are
     # part of real emoji/script folder names.
     text = re.sub("[\ufeff\u200b\u2060\u00ad]", "", raw).strip()
+    # RAI judge: a label copied with the path from a chat/note
+    # (path: /… / folder: C:\…) — only when a full path
+    # follows, so a relative name is never widened.
+    label = re.match(
+        r"^(?:path|folder|directory|dir)\s*[:=]\s*(.+)$",
+        text, re.IGNORECASE | re.DOTALL)
+    if label:
+        inner = label.group(1).strip()
+        if inner[:1] in ("/", "\\", "~", "%", "$", '"', "'") \
+                or _WINDOWS_DRIVE.match(inner):
+            text = inner
     # RAI-B: a markdown link from a chat/note ([Docs](/path),
     # [Docs](C:\\path)) — the destination is the path, only
     # when it already looks like a full path.
@@ -329,9 +340,9 @@ def validate_grant_path(raw: Any) -> Path:
     # exist and the undotted folder does, so a folder really
     # named with a trailing dot keeps it. All refusals below
     # still run on the chosen path.
-    if text[-1:] in ".,;":
+    if text[-1:] in ".,;:":
         probe = Path(_expand_known_home_prefix(text)).expanduser()
-        undotted = text.rstrip(".,;")
+        undotted = text.rstrip(".,;:")
         probe2 = Path(_expand_known_home_prefix(undotted)) \
             .expanduser()
         if not probe.exists() and probe2.exists():

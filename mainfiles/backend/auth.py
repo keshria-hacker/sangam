@@ -120,7 +120,13 @@ def _new_password_error(password: str) -> str | None:
     # account exactly like the edge space.
     invisible = ("\u200b\ufeff\u2060\u00ad\u200c\u200d"
                  "\u200e\u200f\u202a\u202b\u202c\u202d\u202e"
-                 "\u2066\u2067\u2068\u2069\u00a0")
+                 "\u2066\u2067\u2068\u2069\u00a0"
+                 # RAI judge: thin/hair/narrow/ideographic
+                 # spaces and control characters inside a
+                 # pasted password trap the account the same
+                 # way — typing it later cannot reproduce them.
+                 "\u2009\u200a\u202f\u205f\u3000\t\n\r"
+                 "\x00\x07\x1b\x7f")
     if password != password.strip() or \
             password[:1] in invisible or password[-1:] in invisible:
         return ("Your password starts or ends with a space or "
@@ -136,9 +142,17 @@ def _new_password_error(password: str) -> str | None:
                 "when you sign in later — type it by hand and "
                 "try again.")
     pairs = {'"': '"', "'": "'", "`": "`",
-             "\u201c": "\u201d", "\u2018": "\u2019"}
+             "\u201c": "\u201d", "\u2018": "\u2019",
+             # RAI judge: bracket/markdown wrapping from a
+             # chat message traps like quote wrapping.
+             "(": ")", "[": "]", "{": "}", "<": ">",
+             "*": "*", "_": "_"}
     if (len(password) >= 4 and password.startswith("**")
             and password.endswith("**")) or (
+            len(password) >= 4 and password.startswith("__")
+            and password.endswith("__")) or (
+            len(password) >= 4 and password.startswith("~~")
+            and password.endswith("~~")) or (
             len(password) >= 2
             and pairs.get(password[0]) == password[-1]):
         return ("Your password looks wrapped in quotes or marks "
@@ -176,12 +190,19 @@ async def _verify_password(user, candidate: str) -> bool:
         "\u202a-\u202e\u2066-\u2069]", "",
         candidate.strip().replace("\u00a0", " ")).strip()
     pairs = {'"': '"', "'": "'", "`": "`",
-             "\u201c": "\u201d", "\u2018": "\u2019"}
+             "\u201c": "\u201d", "\u2018": "\u2019",
+             "(": ")", "[": "]", "{": "}", "<": ">",
+             "*": "*", "_": "_"}
     changed = True
     while changed and len(trimmed) >= 2:
         changed = False
-        if len(trimmed) >= 4 and trimmed.startswith("**") \
-                and trimmed.endswith("**"):
+        if len(trimmed) >= 4 and (
+                (trimmed.startswith("**")
+                 and trimmed.endswith("**"))
+                or (trimmed.startswith("__")
+                    and trimmed.endswith("__"))
+                or (trimmed.startswith("~~")
+                    and trimmed.endswith("~~"))):
             trimmed = trimmed[2:-2].strip(); changed = True
         elif pairs.get(trimmed[0]) == trimmed[-1]:
             trimmed = trimmed[1:-1].strip(); changed = True

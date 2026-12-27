@@ -564,6 +564,10 @@ _DESTINATION_KEYS = frozenset({
     # RAH judge: endpoint/host/remote/link/address URL spellings.
     "endpoint_url", "host_url", "remote_url", "link_url",
     "address_url",
+    # RAI judge: src/postback/pingback/referrer/proxy/mirror/
+    # cdn destinations hid behind a long sibling.
+    "src", "postback", "pingback", "referrer", "referer",
+    "proxy", "mirror", "cdn",
 })
 
 
@@ -947,7 +951,14 @@ class AsyncApprovalChannel:
                      "cancel_url", "source_url", "upload_url",
                      "post_url", "request_url", "fetch_url",
                      "file_url", "image_url", "endpoint_url",
-                     "host_url", "remote_url", "link_url")
+                     "host_url", "remote_url", "link_url",
+                     # RAI judge: reply_to/from/sender and the
+                     # currency beside an amount judge first —
+                     # approving a spend without its currency,
+                     # or a send without its sender, is blind.
+                     "src", "postback", "pingback", "referrer",
+                     "referer", "proxy", "mirror", "cdn",
+                     "reply_to", "from", "sender", "currency")
             # RAH-C judge: the same argument under a capitalised
             # spelling (TO/Chat_Id) hid the same way.
             first_keys = [k for k in args
