@@ -698,6 +698,9 @@ async def test_ollama_stream_uses_table_timeout(monkeypatch):
     real_client = httpx.AsyncClient
 
     def respond(request):
+        # RZ-C: bounded /api/tags probe runs before the stream.
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": []})
         assert request.url.path == "/api/chat"
         return httpx.Response(200, text="\n".join([
             json.dumps({"message": {"content": "Reply"}, "done": False}),

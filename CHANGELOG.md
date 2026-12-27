@@ -43,6 +43,40 @@
   Chromium 1280px + 390px with a mock folder-grants API
   (add/check/revoke/diff, 0 overflow, 0 page errors).
 
+- Round Z lane C residuals (2026-12-27, local lane branch
+  `roundz-c` only; no file/package/link/push/merge):
+  routing-rule delete was the last instant delete in
+  Automatic model choice — it now asks first naming the rule
+  and model (Cancel keeps it, a change while deciding
+  deletes nothing, focus/status as before; smoke confirms).
+  Duplicate package import guard was session-only, so a
+  reload duplicated everything again — it is now a bounded
+  (50) per-account device record of content hashes (never
+  contents), own exported files are recognised and ask with
+  own-file words, checksum-less packages are hashed from
+  their items, and blocked storage still guards the session.
+  Absent/hung Ollama waited the 90 s generation timeout
+  (measured against a server that accepts but never
+  answers; list waited 10 s, auto-start backoff ~11 s) — a
+  bounded 1.5 s probe now refuses fast in plain
+  could-not-connect words (one bounded auto-start attempt
+  for a local base, success cached 30 s, failure never
+  cached), list/fetch/details probes are bounded, and
+  auto-start polls readiness with a 2.5 s deadline instead
+  of fixed sleep + retries; the 90 s read timeout stays
+  for a model really generating. Three stale hub.js test
+  pins fixed at root cause (Approve/Deny labels name the
+  plain tool words, export-menu keyboard covers the source
+  item, third newer-words guard) — behaviour had improved,
+  pins had not. Proof: new tests 4 failed at base
+  800c33d1b, pass after; real Chromium desktop 1280 +
+  phone 390, 12/12 (routing delete Cancel/confirm both
+  sizes, own-file ask, import anyway, duplicate ask after
+  reload, no overflow/page errors); first-load unchanged
+  452,972/455,000 B gz (lazy modules only). Residuals:
+  live Ollama/provider, Windows and owner retest owed;
+  other pre-existing base assertion failures outside
+  hub.js remain (listed in the lane report); not perfect.
 - Round Y lane H (2026-12-27, local only, no push): CI
   browser-release failed late at the workspace-memory
   restart journey (New Chat, reload, old conversation

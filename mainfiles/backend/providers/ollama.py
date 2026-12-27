@@ -40,6 +40,52 @@ _ollama_last_start_attempt = 0.0
 _OLLAMA_START_RETRY_SECONDS = 60.0
 OLLAMA_SAMPLING_PARAMETERS = ("top_p", "top_k", "repeat_penalty", "seed")  # P8-MISC-1 deterministic seed
 
+# RZ-C: absent/hung Ollama must refuse fast in plain words, not
+# after the 90 s generation read timeout (measured: a server that
+# accepts but never answers held a chat stream for 90 s, and
+# list_models for 10 s). A bounded probe of /api/tags runs before
+# streaming; any HTTP answer means a server is there (its own
+# error words then apply), only connect/timeout means absent.
+# A success is cached briefly so a busy chat does not probe per
+# message; a failure is never cached, so starting Ollama and
+# sending again works at once.
+OLLAMA_PROBE_TIMEOUT_SECONDS = 1.5
+_OLLAMA_PROBE_CACHE_SECONDS = 30.0
+_ollama_probe_ok_at: dict[str, float] = {}
+
+
+async def probe_ollama(base_url: str | None = None, *,
+                       timeout: float = OLLAMA_PROBE_TIMEOUT_SECONDS,
+                       use_cache: bool = False,
+                       require_ok: bool = False) -> bool:
+    base = (base_url or settings.OLLAMA_BASE_URL).rstrip("/")
+    if use_cache:
+        ok_at = _ollama_probe_ok_at.get(base, 0.0)
+        if ok_at and time.monotonic() - ok_at < _OLLAMA_PROBE_CACHE_SECONDS:
+            return True
+    try:
+        async with async_client(
+                timeout=httpx.Timeout(timeout, connect=timeout)) as client:
+            response = await client.get(
+                f"{base}/api/tags", headers={"Accept": "application/json"})
+    except (httpx.HTTPError, httpx.InvalidURL):
+        _ollama_probe_ok_at.pop(base, None)
+        return False
+    if require_ok and response.status_code != 200:
+        return False
+    _ollama_probe_ok_at[base] = time.monotonic()
+    return True
+
+
+def _ollama_unreachable_words(base_url: str) -> str:
+    return (
+        "Sangam could not connect to Ollama on this computer "
+        f"({base_url}) — the connection got no answer, so Ollama "
+        "is not running, or not answering. Start the Ollama app "
+        "(or run `ollama serve` in a terminal), then send your "
+        "message again. Nothing was sent anywhere."
+    )
+
 # P51-FIX (owner laptop 2026-12-17): a tiny local model took 47 s to
 # answer "hi" — cold load + prompt evaluation on a weak laptop, then
 # Ollama unloaded it after its 5-minute default so the next message
@@ -802,7 +848,7 @@ async def read_ollama_chat_details(model_id: str) -> dict:
         return {}
     if not name:
         return {}
-    async with async_client(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as client:
+    async with async_client(timeout=OLLAMA_PROBE_TIMEOUT_SECONDS) as client:
         return await read_model_details(client, settings.OLLAMA_BASE_URL.rstrip("/"), name)
 
 
@@ -888,8 +934,17 @@ async def _try_start_ollama() -> bool:
             close_fds=True,
             **no_window_kwargs(),
         )
-        # Give it a moment to start
-        await asyncio.sleep(2)
+        # RZ-C: poll for readiness with a deadline instead of a
+        # fixed sleep — a dead process refuses at once, a live
+        # one is usable as soon as it answers, and a hung start
+        # is bounded (~2.5 s) instead of stacking retries.
+        deadline = time.monotonic() + 2.5
+        while time.monotonic() < deadline:
+            if _ollama_process.poll() is not None:
+                return False
+            if await probe_ollama(timeout=0.5):
+                return True
+            await asyncio.sleep(0.2)
         return _ollama_process.poll() is None
     except Exception:
         _ollama_process = None
@@ -951,23 +1006,32 @@ class OllamaProvider(BaseProvider):
     """Ollama local model provider with native streaming API."""
 
     async def list_models(self, api_key: str | None = None) -> list[ModelInfo]:
-        await _try_start_ollama()
-
-        models = []
-        # Connection timeout: 5s, Total timeout: 10s
-        timeout = httpx.Timeout(10.0, connect=5.0)
-        try:
+        # RZ-C: fetch first with a bounded probe timeout (was
+        # auto-start sleep + 10 s total even when Ollama was
+        # already running or absent); auto-start only on failure,
+        # then one bounded retry.
+        async def _fetch() -> list[ModelInfo]:
+            timeout = httpx.Timeout(
+                OLLAMA_PROBE_TIMEOUT_SECONDS,
+                connect=OLLAMA_PROBE_TIMEOUT_SECONDS)
             async with async_client(timeout=timeout) as client:
                 response = await client.get(
                     f"{settings.OLLAMA_BASE_URL.rstrip('/')}/api/tags",
                     headers={"Accept": "application/json"},
                 )
                 response.raise_for_status()
-                models = ollama_models_from_tags(response.json())
+                return ollama_models_from_tags(response.json())
+
+        try:
+            return await _fetch()
         except (httpx.HTTPError, ValueError, KeyError):
             pass
-
-        return models
+        if await _try_start_ollama():
+            try:
+                return await _fetch()
+            except (httpx.HTTPError, ValueError, KeyError):
+                pass
+        return []
 
     async def stream_completion(  # noqa: PLR0917
         self,
@@ -980,7 +1044,18 @@ class OllamaProvider(BaseProvider):
         **kwargs: Any,
     ) -> Any:
         """Use Ollama's native /api/chat endpoint for streaming."""
-        await _try_start_ollama()
+        # RZ-C: bounded probe first — absent/hung Ollama refuses
+        # in plain words within ~1.5 s (plus one bounded
+        # auto-start attempt for a local base), instead of the
+        # 90 s generation timeout. The long read timeout below
+        # stays for a model that is really generating.
+        _base = settings.OLLAMA_BASE_URL.rstrip("/")
+        if not await probe_ollama(_base, use_cache=True):
+            _local = httpx.URL(_base).host in {
+                "localhost", "127.0.0.1", "::1"}
+            if not (_local and await _try_start_ollama()
+                    and await probe_ollama(_base)):
+                raise RuntimeError(_ollama_unreachable_words(_base))
 
         # Extract model name from litellm_id
         litellm_id = model_id

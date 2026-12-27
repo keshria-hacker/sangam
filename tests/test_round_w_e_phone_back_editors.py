@@ -65,7 +65,8 @@ def test_agent_form_and_builder_back_is_cancel():
     # newer-words guard; busy save/create refuses and re-arms.
     assert "async function confirmDiscardAgentForm()" in src
     assert "async function confirmDiscardBuilder()" in src
-    assert src.count("Your newer words were kept") == 2
+    # RZ-C: builder + agent form + shared inline-form guard.
+    assert src.count("Your newer words were kept") == 3
     assert "if (saving) { if (closer) pushOverlayHistory(closer); return; }" in src
     assert "if (creating) { if (closer) pushOverlayHistory(closer); return; }" in src
     # Reopening the builder asks before resetting typed words.

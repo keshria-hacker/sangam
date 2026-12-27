@@ -3047,6 +3047,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert route_for('alternative') == 'mock::alternate-route'
             for _ in range(2):
                 routes_section.locator('#routeList').get_by_role('button', name='Delete rule').first.click()
+                # RZ-C: rule delete asks first, like combo/alias.
+                rule_overlay = page.locator('[data-test-id="confirm-overlay"]')
+                expect(rule_overlay).to_contain_text('Delete routing rule')
+                rule_overlay.get_by_role('button', name='Delete rule', exact=True).click()
             print('PASS: Keyboard routing priority and edits reach the authenticated evaluator with the saved model', flush=True)
             routes_section.locator('#comboAdd').click()
             combo = routes_section.locator('[data-combo-form]')

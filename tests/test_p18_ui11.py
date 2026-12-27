@@ -108,7 +108,9 @@ def test_named_per_item_buttons():
     checks = {
         "js/features/agents/hub.js": [
             'aria-label="Remove knowledge source',
-            'aria-label="Approve ${escapeHtml(t.tool)}"',
+            # RZ-C: label names the plain tool words, not the raw id.
+            'aria-label="Approve: ${escapeHtml(plainToolName(t.tool))}"',
+            'aria-label="Deny: ${escapeHtml(plainToolName(t.tool))}"',
             'aria-label="Revoke stored choice for',
         ],
         "js/features/create/writing_studio.js": [
