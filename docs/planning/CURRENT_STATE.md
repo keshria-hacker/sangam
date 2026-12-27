@@ -1,5 +1,25 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AF independent judge on
+`raf/judge`, local only, no file/push/merge: stranger
+spellings of the merged seams fixed failing-test-first —
+exec/invoke/launch-process/command-runner tools and
+clear/void/wire/make-public ask every time; the seam
+order-history noun guard no longer hides an "Order items"
+checkout or bare "Book" button (grant/bid/rent/post-to-feed
+clicks ask too); LAN/IPv6 gateway pastes read http like
+localhost; lowercase openai_api_key= lines clean; automation
+timezones read Windows names, lowercase IANA and plain cities
+like the calendar; system apps refused by display name and
+wt. Known stale pins made truthful: settings-defaults audit
+now records the deliberate RL-B browser-voice default-on
+(tap is consent), research/image draft selectors pin the
+widened kept picks, RK-E CSS marker follows the renamed
+comment. Evidence: tests/test_raf_judge.py 8 failed-first
+then passed; RAF lanes + stale pins + neighbours 136 passed
+isolated (/dev/shm/raf-judge). No frontend change, first-load
+unchanged 428,650/455,000 B gz. Windows/live/phone/owner
+retest owed; gate not passed, not perfect. Previously
 Updated 2026-12-28 (Round AF lane B on `raf/b`, unmerged,
 local only, no file/push/merge: beginner paste shapes —
 provider/gateway keys pasted quoted, with Bearer, as a

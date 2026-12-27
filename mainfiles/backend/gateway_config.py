@@ -72,14 +72,32 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 "http://localhost:8080/v1.")
         ep = f"{scheme.lower()}://{rest}"
     else:
-        host = ep.split("/", 1)[0].split(":", 1)[0].lower()
-        if "." not in host and host != "localhost":
+        authority = ep.split("/", 1)[0]
+        if authority.startswith("[") and "]" in authority:
+            host = authority[1:authority.index("]")].lower()
+        else:
+            host = authority.split(":", 1)[0].lower()
+        # A single-label LAN name with a port (my-pc:8080/v1)
+        # is an address; a bare word is not.
+        if "." not in host and ":" not in host \
+                and host != "localhost" \
+                and not (":" in authority
+                         and authority.rpartition(":")[2].isdigit()):
             raise ValueError(
                 "That address does not look right. Paste the full "
                 "gateway address — for example "
                 "http://localhost:8080/v1.")
-        local = host in ("localhost", "127.0.0.1", "::1") \
-            or host.endswith(".local")
+        # RAF judge: a home-network gateway (192.168.x / 10.x /
+        # [::1]) is http like localhost — forcing https made
+        # the plain paste fail as "not reachable".
+        import ipaddress
+
+        try:
+            local = ipaddress.ip_address(host).is_private \
+                or ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            local = host == "localhost" or host.endswith(".local") \
+                or "." not in host
         ep = f"{'http' if local else 'https'}://{ep}"
     for suffix in ("/chat/completions", "/completions", "/models"):
         if ep.lower().endswith(suffix):

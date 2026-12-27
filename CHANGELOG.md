@@ -1,5 +1,18 @@
 # Sangam changelog
 
+- Round AF independent judge (2026-12-28, local `raf/judge`
+  only; no file/push/merge): exec/invoke/launch/runner and
+  clear/void/wire/make-public dynamic tools ask every time;
+  "Order items"/bare "Book" clicks review again beside the
+  order-history view; grant/bid/rent/post-to-feed ask; LAN
+  and IPv6 gateway pastes read http; lowercase env key lines
+  clean; automation timezones read Windows/lowercase/plain
+  city names; system apps refused by display name + wt.
+  Stale pins truthful (browser-voice audit rationale,
+  research/image draft selectors, RK-E CSS marker).
+  Evidence: judge tests 8 failed-first then passed, lanes +
+  neighbours 136 passed isolated; first-load unchanged
+  428,650/455,000 B gz. Gate not passed.
 - Round AF lane C defensive/browser/floors (2026-12-28, local
   `raf/c` only; no file/push/merge): PAT whole-store exports
   session-only (data/life/calendar/notes/folder/backup/agent/

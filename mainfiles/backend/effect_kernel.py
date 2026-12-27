@@ -111,9 +111,9 @@ _DYNAMIC_FLOOR_TOKENS = (
                         "trash", "cancel", "close", "kill",
                         "terminate", "disable", "deactivate",
                         "unsubscribe", "discard", "revoke", "deleted",
-                        "removed"})),
+                        "removed", "clear"})),
     (PUBLISH, frozenset({"publish", "share", "grant", "upload",
-                         "deploy"})),
+                         "deploy", "public"})),
     (SEND, frozenset({"send", "email", "mail", "notify", "message",
                       "sms", "tweet", "webhook", "invite",
                       "submit", "reply", "forward", "dispatch",
@@ -121,8 +121,9 @@ _DYNAMIC_FLOOR_TOKENS = (
     (SPEND, frozenset({"pay", "charge", "purchase", "spend", "buy",
                        "transfer", "refund", "withdraw", "checkout",
                        "order", "book", "donate", "subscribe",
-                       "bid", "rent", "invoice", "paid"})),
-    (EXECUTE, frozenset({"execute", "eval", "spawn"})),
+                       "bid", "rent", "invoice", "paid", "void", "wire"})),
+    (EXECUTE, frozenset({"execute", "eval", "spawn", "exec",
+                         "invoke"})),
 )
 # Read/draft verbs that cancel a floor token in the same name:
 # ``email_list_messages`` reads mail, it does not send it;
@@ -576,9 +577,9 @@ def classify_tool_effect(tool_name: Any,
         return PUBLISH
     # RAF-A: run_script/run_command run code; a bare run_* name
     # (run_report) does not declare that by itself.
-    if "run" in token_set and token_set & {
-            "script", "command", "code", "shell", "program",
-            "process"}:
+    if token_set & {"run", "launch", "start", "runner"} and \
+            token_set & {"script", "command", "code", "shell",
+                         "program", "process"}:
         return EXECUTE
     for kind, verbs in _DYNAMIC_FLOOR_TOKENS:
         if token_set & verbs:

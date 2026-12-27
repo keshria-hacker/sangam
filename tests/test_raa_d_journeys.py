@@ -87,10 +87,15 @@ def test_code_words_persist_but_permission_never_does():
 def test_research_voice_image_media_words_persist():
     research = _read("js/features/knowledge/research.js")
     assert "wireFormDraft(form, 'research'" in research
-    assert "only: 'textarea[name=\"question\"], [data-domains], [data-focus]'" in research
+    # RAF judge: RAE-D widened the kept pick (depth + screenshot
+    # switch beside the question); pin the whole selector.
+    assert "only: 'textarea[name=\"question\"], [data-domains], [data-focus], '" in research
+    assert "'input[name=\"research-depth\"], [data-pixel-read]'" in research
     voice = _read("js/features/voice/studio.js")
     assert "'voice-tts'" in voice and "only: '#vsTtsText'" in voice
     image = _read("js/features/image/image.js")
-    assert "'image-prompt'" in image and "only: '#studioPrompt'" in image
+    # Same widening for the image pick beside the prompt.
+    assert "'image-prompt'" in image
+    assert "only: '#studioPrompt, #studioEngine, #studioStyle, '" in image
     media = _read("js/features/media/media.js")
     assert "'media-job'" in media and "only: '#mjText, #mjKind'" in media

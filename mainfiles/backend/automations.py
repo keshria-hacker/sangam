@@ -681,6 +681,11 @@ _PLAIN_ZONES = {
     "kolkata": "Asia/Kolkata", "calcutta": "Asia/Kolkata",
     "delhi": "Asia/Kolkata", "new delhi": "Asia/Kolkata",
     "bharat": "Asia/Kolkata", "gmt": "UTC", "utc": "UTC",
+    # RAF judge: the calendar's other plain city words too.
+    "london": "Europe/London", "dubai": "Asia/Dubai",
+    "singapore": "Asia/Singapore", "tokyo": "Asia/Tokyo",
+    "sydney": "Australia/Sydney", "new york": "America/New_York",
+    "los angeles": "America/Los_Angeles",
 }
 
 
@@ -690,8 +695,23 @@ def canonical_automation_timezone(name: Any) -> str | None:
         return None
     text = name.strip()
     canonical = _PLAIN_ZONES.get(text.lower(), text)
-    return canonical if automation_zone(canonical) is not None \
-        else None
+    if automation_zone(canonical) is not None:
+        return canonical
+    # RAF judge: Windows zone names ("India Standard Time")
+    # and lowercase IANA spellings ("asia/kolkata") are what
+    # the calendar already reads; automations refused both.
+    from .calendar_events import canonical_zone_name
+
+    canonical = canonical_zone_name(text)
+    if automation_zone(canonical) is not None:
+        return canonical
+    from zoneinfo import available_timezones
+
+    lowered = {zone.lower(): zone
+               for zone in available_timezones()}
+    canonical = lowered.get(text.lower())
+    return canonical if canonical and \
+        automation_zone(canonical) is not None else None
 
 
 def automation_zone(name: Any):

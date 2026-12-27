@@ -403,7 +403,15 @@ _SHELL_APPS = frozenset({
     "settings", "mssettings", "mstsc", "quickassist",
     "credentialmanager", "certmgr", "taskschd", "msinfo32",
     "optionalfeatures", "windowsfeatures", "cleanmgr",
-    "perfmon", "resmon", "dxdiag"})
+    "perfmon", "resmon", "dxdiag",
+    # RAF judge: the display names a model naturally asks for,
+    # and wt (the Windows Terminal alias) — the exe names above
+    # never matched "Task Scheduler" / "Registry Editor".
+    "wt", "taskscheduler", "registryeditor", "windowssecurity",
+    "windowsdefender", "remotedesktop", "diskcleanup",
+    "eventviewer", "devicemanager", "computermanagement",
+    "systemconfiguration", "certificatemanager",
+    "performancemonitor", "grouppolicyeditor"})
 # RAD-H: ShellExecute by bare name runs these file types as code
 # or system settings (services.msc, appwiz.cpl, evil.bat,
 # setup.msi) — an app name is not a script/installer/settings file.

@@ -647,8 +647,26 @@ def consequential_action(action: dict) -> dict | None:
         # Cancel (close the dialog) stays ordinary; cancelling a
         # subscription/booking/order/payment/account does not.
         # RAF seam: noun views (#order-history) are not effects.
-        if tokens & {"history", "plans", "items", "list",
-                     "details", "methods", "settings"}:
+        # RAF judge: the guard stripped order/book whenever a
+        # view word rode anywhere in selector+name, so an
+        # "Order items" checkout button (and a bare "Book"
+        # button in #bookDetails) clicked unreviewed. A view
+        # is a noun phrase: the accessible name itself ends in
+        # the view word, or (no name) the selector is only
+        # order/book + view words.
+        _view_words = {"history", "list",
+                       "details", "methods", "settings"}
+        _name_words = [t for t in re.split(
+            r"[^a-z0-9]+",
+            str((a11y or {}).get("name") or "").lower()) if t]
+        if _name_words and _name_words[-1] in _view_words \
+                and _name_words[0] in ("order", "orders",
+                                       "book", "booking",
+                                       "bookings"):
+            tokens -= {"order", "book"}
+        elif a11y is None and tokens \
+                and tokens <= {"order", "book", "booking"} | _view_words \
+                and tokens & _view_words:
             tokens -= {"order", "book"}
         cancel_things = {"subscription", "membership", "booking",
                          "reservation", "order", "payment", "plan",
@@ -658,16 +676,18 @@ def consequential_action(action: dict) -> dict | None:
                   "trash", "unsubscribe", "approve", "authorize",
                   "authorise", "revoke"}, "form"),
                 ({"pay", "buy", "subscribe", "order", "book",
-                  "donate", "transfer", "withdraw", "checkout"},
+                  "donate", "transfer", "withdraw", "checkout",
+                  "bid", "rent"},
                  "purchase"),
-                ({"publish", "share", "upload"}, "form"),
+                ({"publish", "share", "upload", "grant"}, "form"),
                 ({"reply", "forward", "invite"}, "message")):
             # "Post" the button publishes; "Blog post" the link
             # only reads — exact accessible name, or a bare
             # #post selector with no name to judge.
             post_button = purpose == "form" and (
                 str((a11y or {}).get("name") or "").strip().lower()
-                in ("post", "post now", "post comment", "post reply")
+                in ("post", "post now", "post comment", "post reply",
+                    "post to feed", "post to timeline")
                 or (a11y is None and tokens == {"post"}))
             if tokens & verbs or post_button or (
                     "cancel" in tokens and tokens & cancel_things):

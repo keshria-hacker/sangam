@@ -92,12 +92,19 @@ def clean_pasted_api_key(raw: Any) -> str:
     """
     text = str(raw or "").strip()
     match = _KEY_ASSIGNMENT.match(text)
-    # Only an assignment when the name looks like one: an env name
-    # (uppercase/underscore) or a quoted JSON name. A bare key that
-    # merely contains "key…=" in lowercase stays whole.
-    if match and re.match(
-            r"""^(?:export\s+)?(?:"[A-Za-z0-9_]+"|'[A-Za-z0-9_]+'"""
-            r"""|[A-Z0-9_]+)\s*[:=]""", text):
+    # Only an assignment when the name looks like one: an env
+    # name (any case, RAF judge: openai_api_key=… from a .env
+    # file) or a quoted JSON name. A bare key that merely
+    # contains "key" inside a word (monkey…=) stays whole: the
+    # secret word must be an underscore part or uppercase.
+    _name = re.match(
+        r"""^(?:export\s+)?["']?([A-Za-z0-9_]+)["']?\s*[:=]""",
+        text)
+    _parts = (_name.group(1).lower().split("_")
+              if _name else [])
+    if match and _name and (
+            _name.group(1).isupper()
+            or {"key", "token", "secret"} & set(_parts)):
         text = match.group(1).strip()
     for _ in range(4):
         before = text
