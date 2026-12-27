@@ -537,7 +537,15 @@ async def probe_provider_key(
     # with an empty balance to check their internet connection.
     error = payload.get("error") if isinstance(payload, dict) else None
     message = error.get("message") if isinstance(error, dict) else ""
-    words = f"{provider_code or ''} {message if isinstance(message, str) else ''}".lower()
+    # RP-B: Google buries the real reason in error.details[].reason
+    # (API_KEY_INVALID) under a generic INVALID_ARGUMENT status.
+    reasons = ""
+    if isinstance(error, dict) and isinstance(error.get("details"), list):
+        reasons = " ".join(
+            str(d.get("reason")) for d in error["details"]
+            if isinstance(d, dict) and d.get("reason"))
+    words = (f"{provider_code or ''} {reasons} "
+             f"{message if isinstance(message, str) else ''}").lower()
     if status == 402 or any(marker in words for marker in (
             "insufficient_quota", "insufficient credits", "insufficient balance",
             "insufficient funds", "credit balance is too low", "billing hard limit",
@@ -547,7 +555,15 @@ async def probe_provider_key(
             outcome="no_credits", http_status=status, provider_code=provider_code,
             detail="The provider account has no credits or hit its billing limit",
         )
-    if status in {401, 403}:
+    # RP-B: a rejected key does not always wear 401/403 — Gemini,
+    # the wizard's free-starter default, answers 400 "API key not
+    # valid" (reason API_KEY_INVALID). That fell through to "error",
+    # so setup blamed the provider's side and told the beginner to
+    # retry the same bad key. The provider's own words decide.
+    if status in {401, 403} or any(marker in words for marker in (
+            "api_key_invalid", "api key not valid", "api key expired",
+            "invalid_api_key", "invalid api key", "authentication_error",
+            "unauthenticated")):
         return KeyProbeResult(
             outcome="invalid_key", http_status=status, provider_code=provider_code,
             detail="The provider rejected the API key",

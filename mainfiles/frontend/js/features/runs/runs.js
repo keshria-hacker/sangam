@@ -2574,7 +2574,9 @@ async function loadArtifacts(bodyEl, { offset = 0, paging = false, filters = {} 
     const data = await (await apiFetch(`/artifacts?${params}`, { signal: request.signal })).json();
     if (!current()) return;
     const arts = data.artifacts || [];
-    const empty = filters.type || filters.query ? 'No artifacts match these filters.'
+    // RP-B: the person opened Saved outputs/documents — "artifacts"
+    // is Sangam's inside word, not theirs.
+    const empty = filters.type || filters.query ? 'Nothing saved matches that search. Try different words, or clear the filters.'
       : 'Nothing saved yet. Make something in Create, or ask an agent, and it will land here.';
     results.innerHTML = listHtml(arts, empty,
       (a) => {
