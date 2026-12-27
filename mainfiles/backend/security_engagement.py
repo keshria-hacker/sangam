@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import posixpath
 from datetime import UTC, datetime
 
 # The only checks a plan may name. Each maps to an existing Sangam
@@ -302,18 +303,22 @@ def fix_verification_record(*, before_validated: int,
         # RAC judge: ./src/app.py and src\app.py are the same
         # file as src/app.py (Windows spelling), not a different
         # one; a same-named file in another folder still is.
-        cleaned = path.strip().replace("\\", "/")
-        while "//" in cleaned:
-            cleaned = cleaned.replace("//", "/")
-        while cleaned.startswith("./"):
-            cleaned = cleaned[2:]
-        return cleaned
+        # RAD-C: dot segments resolve too (src/../app.py is
+        # app.py), via normpath rather than prefix stripping.
+        cleaned = posixpath.normpath(
+            path.strip().replace("\\", "/"))
+        return "" if cleaned == "." else cleaned
 
     checked = _norm(checked_file) if isinstance(
         checked_file, str) else ""
     known_files = {_norm(f) for f in baseline_files
                    if isinstance(f, str) and f.strip()} \
         if isinstance(baseline_files, (list, tuple, set)) else set()
+    known_files.discard("")
+    # RAD-C: re-checking one of several baseline files clean
+    # claimed "verified-fixed" for all of them — the other
+    # files' confirmed problems were never re-checked.
+    unchecked = sorted(known_files - {checked}) if checked else []
     if before_validated > 0 and checked and known_files \
             and checked not in known_files:
         verdict = "different-file"
@@ -327,6 +332,13 @@ def fix_verification_record(*, before_validated: int,
         summary = ("No confirmed problem was on record before, so "
                    "this run cannot prove a fix. It only shows "
                    f"{after_validated} confirmed problem(s) now.")
+    elif after_validated == 0 and unchecked:
+        verdict = "not-fully-checked"
+        summary = (f"Before: {before_validated} confirmed "
+                   f"problem(s). {checked} now checks clean, but "
+                   f"{', '.join(unchecked)} was not re-checked, "
+                   "so this cannot prove every fix yet — paste "
+                   "the fixed code from each file and check again.")
     elif after_validated == 0:
         verdict = "verified-fixed"
         summary = (f"Before: {before_validated} confirmed "
@@ -342,6 +354,9 @@ def fix_verification_record(*, before_validated: int,
         summary = (f"Before: {before_validated} confirmed "
                    f"problem(s). After: {after_validated} still "
                    "confirmed. The fix did not remove them.")
+    if unchecked and verdict in ("partly-fixed", "still-present"):
+        summary += (f" {', '.join(unchecked)} was not "
+                    "re-checked either.")
     return {
         "at": _now_iso(),
         "before_validated": before_validated,

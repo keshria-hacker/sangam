@@ -6,7 +6,6 @@
 import { initAppState, getModels, getChats, getActiveChatId, getAttachedFiles, getChatHistoryLoad, getMessages, getIsGenerating, getLastUserText } from './core/state.js';
 import { initElements as initChatElements, initChatEvents, handleSend, regenerate, stopGeneration, autoResizeTextarea, scrollToBottom, focusMessage, openConversation as openDefaultChatConversation, startNewChat as chatStartNewChat } from './features/chat/chat.js';
 import { initElements as initModelsElements, loadProvidersAndModels, renderModelList, renderProviderFilters, renderConnPulse, selectModel, openModelDropdown, closeModelDropdown, initModelSelector } from './features/models/models.js';
-import { applyAppearance, initAppearance } from './features/settings/appearance.js';
 import { initElements as initAuthElements, initializeAuth, setStartApplicationCallback, initAuth } from './features/auth/auth.js';
 import { initTabs, openToolTab, showTool, showToolSub, registerTabRenderer, takeRememberedChatId, getChatWorkspaceActions, getActiveTabId, openChatWorkspace } from './features/tabs/tabs.js';
 import { popOverlayHistory, pushOverlayHistory, trapFocus } from './shared/focus_trap.js';
@@ -28,6 +27,33 @@ function matchShortcut(e) {
   return shortcutsModule
     ? shortcutsModule.matchShortcutEvent(e, getSetting('customShortcuts'))
     : null;
+}
+// RAD-F speed: appearance.js (6.4 KB gz) loads in parallel at
+// boot, not in the eager graph: the index.html pre-paint script
+// already paints the saved look (theme/accent/colour-vision/
+// font/scale/artwork/banner/custom CSS) from cache, so first
+// paint does not wait on this module. Single-flight; a failed
+// load resets so the theme toggle / startApplication retries,
+// and the pre-painted look stands meanwhile.
+let appearancePromise = null;
+let appearanceInited = false;
+function loadAppearance() {
+  if (!appearancePromise) {
+    appearancePromise = import('./features/settings/appearance.js')
+      .then((m) => {
+        // RAD judge: init on the first SUCCESSFUL load, not
+        // only the boot attempt — a failed boot load left the
+        // theme button/settings sync dead even after a later
+        // load succeeded (toast said Dark, screen stayed light).
+        if (!appearanceInited) {
+          appearanceInited = true;
+          m.initAppearance();
+        }
+        return m;
+      })
+      .catch(() => { appearancePromise = null; return null; });
+  }
+  return appearancePromise;
 }
 // builtin_contributions.js is comment-only; not imported.
 import { registerNavHandler } from './core/nav.js';
@@ -243,7 +269,7 @@ function initGlobalListeners() {
     // Toggle theme
     if (action === 'toggle-theme') {
       e.preventDefault();
-      import('./features/settings/appearance.js').then((m) => m.toggleTheme());
+      loadAppearance().then((m) => m?.toggleTheme());
     }
     // Toggle web search (Ctrl+Shift+W is reserved by browsers to close
     // the window and cannot be intercepted — the old binding was dangerous.)
@@ -418,7 +444,8 @@ function setupGlobalNamespace() {
     // Settings (lazy: RL-E first-load reclaim)
     openSettings: () => import('./features/settings/open.js')
       .then((m) => m.openSettings()),
-    applySettings: applyAppearance,
+    applySettings: () => loadAppearance()
+      .then((m) => m?.applyAppearance()),
     // Sidebar
     openMobileSidebar,
     closeMobileSidebar,
@@ -498,8 +525,12 @@ export async function startApplication() {
     const defTokens = getSetting('defaultMaxTokens');
     if (defTokens) setMaxTokens(defTokens);
   } catch (e) { console.warn('[settings] startup load failed', e); }
-  // Apply saved appearance settings (theme/font/density from settings store)
-  applyAppearance();
+  // Apply saved appearance settings (theme/font/density from
+  // settings store). Awaited: the initial settings merge emits
+  // no change event, so this is the one guaranteed re-apply
+  // after server settings land (RAD-F lazy appearance).
+  const appearance = await loadAppearance();
+  appearance?.applyAppearance();
   // RJ
   try {
     if (!localStorage.getItem('sangam:setup-done')
@@ -713,7 +744,7 @@ async function init() {
 
   // Initialize modules
   initAuth();
-  initAppearance();
+  loadAppearance(); // inits on first successful load (above)
   initModelSelector();
   initChatEvents();
   initSidebar();

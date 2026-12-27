@@ -330,7 +330,23 @@ async function showFirstRunSetup() {
   const body = panel.querySelector('#setupStepBody');
   const label = panel.querySelector('#setupStepLabel');
   const bar = panel.querySelector('#setupProgressBar');
-  panel.querySelector('#setupSkipLink').addEventListener('click', skipSetup);
+  // RAD judge: what a skip can honestly promise depends on
+  // the phase — mid-test/check nothing from it is saved, but a
+  // save already in flight cannot be unsent by skipping.
+  let setupSkipped = false;
+  let stepPhase = '';
+  panel.querySelector('#setupSkipLink').addEventListener('click', () => {
+    // RAD-B: skipping mid key-test used to save the key anyway
+    // when the test finished, overriding the newer "later" tap.
+    setupSkipped = true;
+    if (stepBusy) {
+      showToast({ type: 'info', title: 'Setup skipped',
+        message: stepPhase === 'saving'
+          ? 'The key is already being saved, so skipping setup will not undo that save. You can remove it later in Settings.'
+          : 'The check will finish in the background, but nothing from it will be saved. You can connect a provider later in Settings.' });
+    }
+    skipSetup();
+  });
 
   // P9-WELCOME: short friendly setup after sign-up — name, language
   // confirm, theme — all optional, applied as you choose, then the
@@ -360,8 +376,12 @@ async function showFirstRunSetup() {
   };
   paintSetupWords();
   // RJ-B: the greeting follows the name as it is typed, not only
-  // after leaving the field.
-  nameInput.addEventListener('input', paintSetupWords);
+  // after leaving the field. RAD-B: save as typed too — a reload
+  // before leaving the field used to throw the name away.
+  nameInput.addEventListener('input', () => {
+    setSetting('displayName', nameInput.value.trim().slice(0, 80));
+    paintSetupWords();
+  });
   nameInput.addEventListener('change', () => {
     setSetting('displayName', nameInput.value.trim().slice(0, 80));
     paintSetupWords();
@@ -419,7 +439,14 @@ async function showFirstRunSetup() {
   // showing again, so Back there still switches tabs.
   let stepBusy = false;
   const stepBack = () => {
-    if (stepBusy) { pushOverlayHistory(stepBack); return; }
+    if (stepBusy) {
+      // RAD-B: a silent refusal read as a dead Back button for
+      // the whole check (measured ~45s unreachable provider).
+      pushOverlayHistory(stepBack);
+      showToast({ type: 'info', title: 'Still checking',
+        message: 'Wait a moment for this check to finish, then Back works. Or tap “I’ll configure later”.' });
+      return;
+    }
     if (!panel.isConnected) return;
     if (panel.offsetParent === null) return 'suspend';
     popOverlayHistory(stepBack);
@@ -505,7 +532,7 @@ async function showFirstRunSetup() {
         if (!key) { status.textContent = 'Paste a key first.'; markInvalid(keyInput); return; }
         // One test + save at a time; Back is disabled too, so a
         // late reply cannot finish setup after the person left.
-        saveBtn.disabled = true; stepBusy = true;
+        saveBtn.disabled = true; stepBusy = true; stepPhase = 'testing';
         body.querySelector('#setupBack').disabled = true;
         status.textContent = 'Testing the key…';
         try {
@@ -539,6 +566,10 @@ async function showFirstRunSetup() {
             status.textContent = `${labelFor(pid)} accepted the key but lists no models for it yet, so there is nothing to chat with. It was not saved — try another provider, or check the account has a model enabled.`;
             return;
           }
+          // RAD-B: skipped while testing — the newer tap wins,
+          // the key is not saved behind the person's back.
+          if (setupSkipped || !panel.isConnected) return;
+          stepPhase = 'saving';
           const save = await apiFetch(`/settings/providers/${encodeURIComponent(pid)}/key`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
@@ -552,7 +583,7 @@ async function showFirstRunSetup() {
         } catch (err) {
           status.textContent = err?.message || String(err);
         } finally {
-          saveBtn.disabled = false; stepBusy = false;
+          saveBtn.disabled = false; stepBusy = false; stepPhase = '';
           const back = body.querySelector('#setupBack');
           if (back) back.disabled = false;
         }
@@ -580,7 +611,7 @@ async function showFirstRunSetup() {
       const ollamaBtn = body.querySelector('#setupOllama');
       ollamaBtn.addEventListener('click', async () => {
         if (ollamaBtn.disabled) return;
-        ollamaBtn.disabled = true; stepBusy = true;
+        ollamaBtn.disabled = true; stepBusy = true; stepPhase = 'checking';
         body.querySelector('#setupBack').disabled = true;
         const status = body.querySelector('#setupOllamaStatus');
         status.textContent = 'Checking…';
@@ -592,6 +623,9 @@ async function showFirstRunSetup() {
           // running — the backend now says so in a header. Without
           // it, never claim "reachable".
           const reachable = res.headers.get('x-sangam-ollama-reachable');
+          // RAD judge: skipped mid-check — the newer tap wins;
+          // no "ready" toast, no setup-done, banner stays.
+          if (setupSkipped) return;
           if (res.ok && Array.isArray(models) && models.length) {
             showToast({ type: 'success', title: 'Ollama ready', message: `${models.length} local ${models.length === 1 ? 'model' : 'models'} found.` });
             markDone();
@@ -605,7 +639,7 @@ async function showFirstRunSetup() {
         } catch {
           status.textContent = 'Ollama is not reachable on this machine. If it is not installed yet, get it free from ollama.com/download and open it once. If it is installed, open the Ollama app (or start it with `ollama serve`), then check again — or use a cloud key instead.';
         } finally {
-          ollamaBtn.disabled = false; stepBusy = false;
+          ollamaBtn.disabled = false; stepBusy = false; stepPhase = '';
           const back = body.querySelector('#setupBack');
           if (back) back.disabled = false;
         }

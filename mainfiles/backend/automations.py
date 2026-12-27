@@ -444,12 +444,16 @@ def validate_check_config(config: Any) -> str | None:
         return ("Choose what to watch: a web page, a file, "
                 "or something inside Sangam.")
     if kind == "url":
-        url = str(check.get("url") or "").strip()
+        # RAD-E: a list path/url was stringified ("['notes.txt']")
+        # and saved, to fail on schedule instead of at save time.
+        url_raw = check.get("url")
+        url = url_raw.strip() if isinstance(url_raw, str) else ""
         if not url.lower().startswith(("http://", "https://")) or len(url) > 2000:
             return ("Enter a web address starting with http:// or "
                     "https:// for this check to watch.")
     elif kind == "file":
-        path = str(check.get("path") or "").strip()
+        path_raw = check.get("path")
+        path = path_raw.strip() if isinstance(path_raw, str) else ""
         if not path or len(path) > 1000:
             return ("Enter the file this check should watch, "
                     "inside the workspace.")
@@ -505,16 +509,24 @@ def parse_expires_at(raw: Any, tz_name: str | None = None) -> datetime | None:
     """
     if raw is None or (isinstance(raw, str) and not raw.strip()):
         return None
+    zone = automation_zone(tz_name) or UTC
     if isinstance(raw, datetime):
-        return raw if raw.tzinfo else raw.replace(tzinfo=UTC)
-    text = str(raw).strip()
+        # RAD-E: a naive end time is wall time in the
+        # automation's timezone, like the plain date below —
+        # "ends 31 Jan 9am" in Asia/Kolkata stored as 9am UTC
+        # ran until 2:30pm IST. No timezone keeps UTC.
+        return raw.astimezone(UTC) if raw.tzinfo else \
+            raw.replace(tzinfo=zone).astimezone(UTC)
+    if not isinstance(raw, str):
+        raise ValueError("end date must be text")
+    text = raw.strip()
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
-        zone = automation_zone(tz_name) or UTC
         day = datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=zone)
         return (day + timedelta(days=1)
                 - timedelta(seconds=1)).astimezone(UTC)
     parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC) if parsed.tzinfo else \
+        parsed.replace(tzinfo=zone).astimezone(UTC)
 
 
 def validate_briefing_config(config: Any) -> str | None:

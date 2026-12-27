@@ -934,6 +934,13 @@ def paired_device_refusal(method: Any, path: Any) -> str | None:
         return "do that"
     verb = method.upper()
     route = _normalise_api_path(path)
+    # RAD-C: cancelling/pausing a security browser run only
+    # removes authority (the computer-control stop precedent; a
+    # PAT already could) — a paired phone must be able to stop
+    # a runaway run. Resume/run/approve stay refused below.
+    if verb == "POST" and re.match(
+            r"^/security/runs/[^/]+/browser/(cancel|pause)$", route):
+        return None
     for methods, pattern, reason in _PAIRED_REFUSALS:
         if methods is not None and verb not in methods:
             continue

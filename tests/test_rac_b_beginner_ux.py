@@ -50,8 +50,10 @@ CSS = (_ROOT / "mainfiles/frontend/css/style.css").read_text()
 def test_setup_step2_back_returns_to_step1():
     assert "pushOverlayHistory(stepBack)" in SETUP
     assert "popOverlayHistory(stepBack)" in SETUP
-    # Busy key-test / Ollama check refuses Back and stays armed.
-    assert "if (stepBusy) { pushOverlayHistory(stepBack); return; }" in SETUP
+    # Busy key-test / Ollama check refuses Back and stays armed
+    # (RAD-B: and now says why instead of reading as dead).
+    assert "if (stepBusy) {" in SETUP
+    assert "pushOverlayHistory(stepBack);" in SETUP
     assert SETUP.count("stepBusy = true") == 2
     assert SETUP.count("stepBusy = false") == 3  # declaration + 2 finally
     # Jump to Settings suspends instead of swallowing tab Back.

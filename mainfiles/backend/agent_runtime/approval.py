@@ -560,21 +560,45 @@ def _destination_preview(args: dict) -> str | None:
     from urllib.parse import urlparse
 
     hosts = []
-    for url in urls[:50]:
+    carries_data = False
+    for index, url in enumerate(urls):
         host = ""
         if isinstance(url, str):
             try:
-                host = (urlparse(url).hostname or "").lower()
+                parsed = urlparse(url)
+                host = (parsed.hostname or "").lower()
+                # RAD-C: hosts-only hid that an address carries
+                # extra data after "?" (or sign-in details in
+                # the address) — that data is sent to the site,
+                # so the owner is warned without showing it.
+                # RAD judge: scan every address, not only the
+                # 50 whose hosts are shown.
+                if parsed.query or parsed.username \
+                        or parsed.password:
+                    carries_data = True
             except ValueError:
                 host = ""
-        hosts.append(_scrub_preview_text(host)[:253]
-                     if host else "(address unreadable)")
+        if index < 50:
+            hosts.append(_scrub_preview_text(host)[:253]
+                         if host else "(address unreadable)")
     # RAC judge: the 500-char cap hid the last hosts of a full
     # 8-page batch with long names — the blind approval this
     # preview exists to prevent. Hosts only, deduped, room for
     # every destination the batch tool can carry.
     shown = ", ".join(dict.fromkeys(hosts))
-    return (f"Read {len(urls)} page(s) from: {shown}"[:2200])
+    suffix = ""
+    if len(urls) > 50:
+        suffix += (f" (and {len(urls) - 50} more address(es) "
+                   "not shown)")
+    if carries_data:
+        suffix += (" — some addresses carry extra data after "
+                   "the ? or sign-in details inside the "
+                   "address; that data is sent to those sites "
+                   "too")
+    # RAD judge: reserve room for the warning — truncating the
+    # whole preview cut it off behind 50 long hosts.
+    preview = f"Read {len(urls)} page(s) from: {shown}"
+    return preview[:2200 - len(suffix)] + suffix
 
 
 class AsyncApprovalChannel:
@@ -618,6 +642,14 @@ class AsyncApprovalChannel:
             destinations = _destination_preview(args)
             if destinations:
                 preview = destinations
+                # RAD-C: the destination preview replaced the
+                # whole preview, hiding every other argument
+                # (a recipient, a body) from the approver.
+                rest = {k: v for k, v in args.items()
+                        if k != "urls"}
+                if rest:
+                    preview += (" · Other details: "
+                                + str(_redact_preview(rest))[:500])
         bounded_args = None
         if isinstance(args, dict):
             def _bound(value):

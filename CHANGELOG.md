@@ -1,5 +1,87 @@
 # Sangam changelog
 
+- Round AD seam (2026-12-27, local only; no file/push/merge):
+  lanes B/C/E/F + judge merged; A and D blocked awaiting owner
+  yes for flagged worktrees sangam-rad-a/sangam-rad-d.
+  First-load 447,713/455,000 B gz (7,287 headroom). Seam
+  evidence: RAD tests 24 passed isolated, browser 562 PASS,
+  PoC PASS no new HIGH, secret 0. Gate not passed.
+- Round AD judge (2026-12-27, local `rad/judge` only; no
+  file/push/merge): independent breaks in merged B/C/E/F,
+  reproduced first (Chromium desktop + 390px, own inputs),
+  fixed with failing-first regressions -- Back from Settings
+  skipped the current chat (chat moves are now history
+  places, not overlay closers), setup skip mid-save/mid-check
+  false promise + override, approval query warning truncated/
+  unscanned tail, faß/fass IDNA merge fetching wrong robots,
+  all-day end-before-start same date, appearance init only
+  on boot attempt. First-load 447,713/455,000 B gz.
+  Lane+judge 32 passed isolated, neighbours 57 passed.
+  Windows/live/phone/owner retest owed; gate not passed.
+- Round AD lane F first-load reclaim (2026-12-27, local
+  `rad/f` only; no file/push/merge): 454,374 -> 446,989/
+  455,000 B gz (7,940 headroom, budget unchanged).
+  appearance.js lazy-loads in parallel at boot (pre-paint
+  cache paints the saved look; server appearance still
+  awaited+applied), Poster CSS deferred to surfaces.css
+  with cascade + coarse 44px rules preserved. Lane +
+  neighbours 44 passed isolated; Chromium 390px sign-in/
+  colour-vision/theme/mic/poster verified. Windows/live/
+  phone/owner retest owed; gate not passed, not perfect.
+- Round AD lane B beginner UX (2026-12-27, local `rad/b`
+  only; no file/push/merge): reproduced first in Chromium
+  390px + desktop, then fixed — opening a saved chat or
+  tapping New chat pushed no history, so phone Back left
+  Sangam (now Back returns to the previous chat/home, draft
+  intact, refused streaming move stays armed, signed-out
+  Back never reopens); first-run key-test Back was silently
+  refused for the whole check and skipping mid-test still
+  saved the key (now Back says why, skip says nothing will
+  be saved and the save is skipped); setup name saved only
+  on leaving the field (now as typed); Settings change/
+  delete password boxes were blind with no rules up front
+  (now Show/Hide + rules). Evidence:
+  `tests/test_rad_b_beginner_ux.py` 4 passed isolated,
+  neighbours 100 passed + 1 pre-existing backend
+  import-count failure, 203 frontend modules parse+link,
+  first-load 454,303/455,000 B gz (697 headroom; sidebar
+  comment trims paid for the eager Back arm). Windows/
+  owner retest owed; gate not passed, not perfect.
+- Round AD lane C defensive/browser/floors (2026-12-27, local
+  `rad/c` only; no file/push/merge; blocked sangam-raa-c
+  untouched): reproduced first, then fixed — fix-verify
+  claimed verified-fixed after re-checking only one of two
+  baseline files (now not-fully-checked naming the rest;
+  src/../app.py is app.py), batch approval preview hid
+  query/sign-in data carriage and every other argument,
+  unicode/punycode spellings of one site split the batch
+  Crawl-delay gate + robots cache, tracker blocking left
+  service-worker fetches outside interception, a paired phone
+  could not cancel/pause a security browser run (resume stays
+  owner-session), diffs truncated before secret scrubbing.
+  Evidence: `tests/test_rad_c_defensive_browser_floors.py`
+  6 passed isolated (failed first); neighbours 68 passed;
+  no frontend change (first-load 454,374/455,000 B gz).
+  Windows/live/phone/owner retest owed; gate not passed.
+- Round AD lane E life/email/calendar/automation (2026-12-27,
+  local `rad/e` only; no file/push/merge; blocked
+  sangam-raa-c untouched): reproduced first, then fixed —
+  wrong-shape trigger timezone fired 9am India at 9am UTC
+  (name cut, list/oversize task saved), naive automation end
+  time stored as UTC, list check-file path stringified,
+  calendar repeat-until trailing words cut, all-day end
+  before start silently one day, empty repeat days silently
+  the start day, email attachment names stringified/cut,
+  reply instruction stringified/cut in the model prompt,
+  clearing a draft's sending account kept the old one,
+  since:/before: read as UTC days, sub-paise money rounded
+  (0.001 became zero), reminder amount dropped, list limit 0
+  became 1. Born-off, undo-quarantine and never-auto-send
+  pinned. Evidence: `tests/test_rad_e_journeys.py` 5 passed
+  isolated; neighbours 71 + 26 passed isolated. Backend
+  only, first-load unchanged 454,374/455,000 B gz (626
+  headroom). Live mailbox/provider, Windows, owner retest
+  owed; gate not passed, not perfect.
 - Round AC seam (2026-12-27, local only; no file/push/merge):
   lanes A-F + judge merged serially, evidence on final tree:
   RAC tests 59 passed isolated, browser release EXIT 0

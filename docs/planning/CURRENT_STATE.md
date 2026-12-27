@@ -1,6 +1,105 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round AC seam complete, local only, no
+Updated 2026-12-27 (Round AD seam complete, local only, no
+file/push/merge: lanes B/C/E/F + independent judge merged
+serially -- B beginner Back/setup/password, C defensive/
+browser/PAT floors, E life/email/calendar/automation IST
+no-cut, F first-load reclaim, judge 6 breaks fixed. Lanes
+A (controller/agent/MCP/model/file) and D (create journeys)
+BLOCKED: system flagged worktrees sangam-rad-a/sangam-rad-d,
+need owner plain yes; blocked sangam-raa-c untouched,
+confinement residuals stand. Seam evidence final tree: RAD
+B/C/E/F + judge 24 passed isolated, first-load
+447,713/455,000 B gz (7,287 headroom, was 626, budget
+unchanged), browser release exact CI EXIT 0 562 PASS, PoC
+changed-files PASS no new HIGH (49 files, 1 baseline),
+secret grep 0. Residuals: Windows GUI/controller, live
+provider/mailbox/media/mic, real phone, owner laptop, CI
+green post-push; gate not passed, not perfect. Previously
+Updated 2026-12-27 (Round AD judge on `rad/judge` from
+merged tip `0cb42b9ca`, local only, no file/push/merge;
+blocked sangam-raa-c/rad-a/rad-d untouched): 6 accepted
+breaks fixed failing-first -- chat Back was an overlay entry
+a tab switch replaced (Back from Settings skipped the
+current chat; chat moves are now history places naming the
+chat, draft returns), setup skip mid-save promised nothing
+saved then saved / skip mid-Ollama-check still marked done
+(phase-aware wording + skipped guard), batch-approval
+query-data warning truncated behind long hosts and unscanned
+past 50, IDNA2003 merged faß into fass (wrong robots site;
+IDNA2008 now), all-day end before start same date became
+one day, failed appearance boot load left theme button/sync
+dead after a later successful load. First-load
+447,713/455,000 B gz (7,287 headroom, budget unchanged).
+Evidence: judge 6 failing-first then lane B/C/E/F + judge
+32 passed isolated, neighbours 57 passed, 203 modules
+parse+link, Chromium desktop + 390px Back/draft/password/
+appearance/setup re-verified. Windows/live/phone/owner
+retest owed; gate not passed, not perfect. Previously
+Updated 2026-12-27 (Round AD lane F on `rad/f`, unmerged,
+local only, no file/push/merge; blocked sangam-raa-c
+untouched): first-load reclaim 454,374 -> 446,989/455,000 B
+gz (7,940 headroom, budget unchanged) -- appearance.js
+(6,450 B gz) left the eager graph (parallel single-flight
+load at boot; pre-paint cache already paints the saved look
+incl. colour-vision; startApplication still awaits it before
+applying server-loaded appearance; theme toggle + global
+applySettings share the loader) and the Create > Poster CSS
+block moved style.css -> deferred surfaces.css before the
+existing poster overrides, coarse 44px rules relocated with
+it. Evidence: lane test failing-first (3) then lane +
+neighbours 44 passed isolated; Chromium 390px coarse --
+welcome/sign-in clean, colour-vision palette at reload,
+theme toggle cycles, mic 44x44 visible, poster fixture
+flex/column with check/summary/input/swatch/layer-btn 44px,
+no overflow/errors; 203 frontend modules parse+link.
+Pre-existing base failures (not this lane): round_t_d routes
+hash, 2 design-token literals. Residuals: appearance still
+fetches in parallel at boot (parse off critical path, not
+zero bytes); Windows/live provider/mic/phone/owner retest
+owed; gate not passed, not perfect. Previously Updated 2026-12-27 (Round AC seam complete, local only, no
+Updated 2026-12-27 (Round AD lane B on `rad/b`, unmerged,
+local only, no file/push/merge; blocked sangam-raa-c
+untouched: beginner deep journeys — opening a saved chat /
+New chat now arms phone Back to the previous place instead
+of leaving Sangam (draft returns, refused move stays armed,
+signed-out Back never reopens), setup busy Back says why and
+skipping mid key-test no longer saves the key, setup name
+saves as typed, Settings password boxes get Show/Hide with
+rules up front; 4 new tests passed, neighbours 100 passed +
+1 pre-existing backend import-count failure, first-load
+454,303/455,000 B gz (697 headroom), Chromium 390px +
+desktop before/after. Windows/owner retest owed; gate not
+passed, not perfect. Previously Round AC seam complete,
+local only, no
+Updated 2026-12-27 (Round AD lane C on `rad/c`, unmerged,
+local only, no file/push/merge; blocked sangam-raa-c
+untouched): #124 fix-verify one-of-several baseline files is
+not-fully-checked (dot-segment spellings same file), #125
+batch IDNA spellings share gate + robots (no anti-detect),
+tracker blocking also blocks service workers, batch approval
+preview warns about query/sign-in data and keeps other args,
+paired phone can cancel/pause (not resume) a security browser
+run, diffs scrub before truncating. Evidence: new RAD-C tests
+6 passed isolated (failed first), neighbours 68 passed;
+no frontend change, first-load pin 454,374/455,000 B gz
+(626 headroom). Residuals: no-filename fix-verify counts-only,
+Windows/live/phone/owner laptop owed; gate not passed, not
+perfect. Previously Round AC seam complete, local only, no
+Updated 2026-12-27 (Round AD lane E on `rad/e`, unmerged,
+local only, no file/push/merge; blocked sangam-raa-c
+untouched): trigger timezone/name/task, automation naive
+end time in its timezone, check path shapes, calendar
+until/all-day/repeat-days, email attachment names, reply
+instruction, draft account clearing, since:/before: local
+day, exact paise money, list limit 0 — all refuse plainly
+or land exactly, never silently changed; born-off,
+undo-quarantine, never-auto-send pinned. Evidence: lane
+tests 5 passed isolated, neighbours 71 + 26 passed;
+backend only, first-load unchanged 454,374/455,000 B gz
+(626 headroom). Live mailbox/provider, Windows, owner
+retest owed; gate not passed, not perfect. Previously
+Round AC seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially -- A controller/agent/MCP/browser floors, B beginner
 Back/password/draft UX, C defensive/browser/PAT floors, D

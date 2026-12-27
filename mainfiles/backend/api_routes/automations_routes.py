@@ -446,6 +446,10 @@ async def list_briefings(automation_id: str, limit: int = 50,
     # ownership check hauled the full automation entity.
     # substr 201 keeps the ellipsis decision exact; the full
     # briefing lives in its chat.
+    if limit < 1:  # RAD-E: 0 silently became 1; over-cap clamps
+        raise HTTPException(
+            status_code=422,
+            detail="Show at least 1 briefing at a time.")
     owned = await db.scalar(select(Automation.id).where(
         Automation.id == automation_id,
         Automation.user_id == user.id))
