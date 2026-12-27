@@ -1,5 +1,25 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AG lane E on `rag/e`, unmerged,
+local only, no file/push/merge: life/email/calendar/
+automations IST, no silent drop, born-off, never
+auto-send, plain refusals, undo quarantine. Misspelt/
+unknown keys refuse plainly everywhere the repeat/check
+keys already did — calendar `timezome` (9am India saved
+9am UTC), automation/trigger config `timezome`, email
+draft `bcc` (blind copy vanished unsent, now plainly
+refused as unsupported) and `subjct`, life `status` and
+patch `kind`, account/subscription/exception/integration
+unknowns; calendar reads lowercase IANA and triggers
+read lowercase/Windows zones like automations; junk life
+currency and currency on non-money entries refuse; an
+explicit empty automation end date refuses instead of
+meaning never-ends. Trigger/integration toggles send
+editable fields only. Evidence: tests/test_rag_e.py 4
+failed-first then 5 passed isolated (/dev/shm/rag-e),
+neighbours 88 + 38 passed, first-load unchanged
+428,650/455,000 B gz. Windows/live/phone/owner retest
+owed; gate not passed, not perfect. Previously
 Updated 2026-12-28 (Round AF seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially -- A dynamic floor verb family + execute kind,

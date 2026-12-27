@@ -26,7 +26,7 @@ from backend.plan_annotation import apply_annotations
 from backend.run_board import EDITED_PREFIX
 from backend.run_events import publish_run_event
 from fastapi import Depends, HTTPException, Request
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import case, desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -238,6 +238,9 @@ async def reset_budget(budget_id: str, db: AsyncSession = Depends(get_db),
 # ---------------------------------------------------------------- triggers
 
 class TriggerIn(KeyedIn):
+    # RAG-E: unknown details were silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     name: str
     kind: str  # cron | webhook | api
     target_kind: str = "automation"  # automation | agent_task
@@ -274,13 +277,23 @@ def _check_trigger_payload(payload: TriggerIn) -> None:
             detail="That name is too long — keep it to 200 "
                    "characters or fewer.")
     config = payload.config or {}
+    # RAG-E: a misspelt config key ("timezome") was kept but
+    # never read, so 9am India fired at 9am UTC.
+    if set(config) - {"task", "timezone", "model", "project_id"}:
+        raise HTTPException(
+            status_code=422,
+            detail="That trigger detail was not understood — "
+                   "check the trigger and save again, so "
+                   "nothing was saved.")
     tz_raw = config.get("timezone")
     if tz_raw is not None and tz_raw != "":
-        from ..automations import automation_zone
+        from ..automations import canonical_automation_timezone
 
+        # RAG-E: lowercase/Windows zone names automations
+        # read were refused here; one spelling, one reading.
         if not isinstance(tz_raw, str) or not tz_raw.strip() \
                 or len(tz_raw) > 64 \
-                or automation_zone(tz_raw) is None:
+                or canonical_automation_timezone(tz_raw) is None:
             raise HTTPException(
                 status_code=422,
                 detail="That timezone was not understood — write "
