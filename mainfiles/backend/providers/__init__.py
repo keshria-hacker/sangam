@@ -834,7 +834,17 @@ async def _chat_approval(tool_call, *, db, user_id) -> bool:
     # this exact call even with a stored allow_always.
     from backend.effect_kernel import is_never_always
 
-    floor = is_never_always(tool_call.name, tool_call.arguments)
+    # RZ-A: shared-folder writes ask every time in chat too.
+    _workspace_root = None
+    if tool_call.name in ("write_file", "edit_file"):
+        try:
+            from backend.tools.builtin import _get_workspace_root
+
+            _workspace_root = str(_get_workspace_root())
+        except Exception:  # noqa: BLE001 — kernel asks instead
+            _workspace_root = None
+    floor = is_never_always(tool_call.name, tool_call.arguments,
+                            _workspace_root)
     if choice == "allow_always" and not sensitive_setting and not floor:
         return True
     if not gated and not floor and choice != "ask":

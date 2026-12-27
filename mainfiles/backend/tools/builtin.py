@@ -62,6 +62,38 @@ def _is_path_allowed(target: Path) -> bool:
         return False
 
 
+async def _resolve_tool_target(path: str, *, write: bool):
+    """RZ-A: the one resolver every file tool shares.
+
+    Relative paths stay in the workspace; absolute paths must
+    land in the workspace or in a folder the owner shared with
+    Sangam (read grant never writes). Returns (resolved, None)
+    or (None, {"error": plain words}).
+    """
+    from backend.folder_grants import (
+        FolderGrantError,
+        resolve_tool_path,
+        workspace_resolved_path,
+    )
+
+    def _sync_half():
+        return workspace_resolved_path(path, _get_workspace_root())
+
+    try:
+        # FIX27-B: path resolution runs off the event loop; only
+        # an absolute path outside the workspace needs the grant
+        # check (database) on the loop.
+        resolved = await asyncio.to_thread(_sync_half)
+        if resolved is None:
+            resolved = await resolve_tool_path(
+                path, write=write,
+                workspace_root=_get_workspace_root(),
+                owner_id=tool_owner_id.get())
+    except FolderGrantError as exc:
+        return None, {"error": str(exc)}
+    return resolved, None
+
+
 # SG-0088 (D-WS2-3): a capped unified diff of a file edit, so the Code
 # workspace can show what an agent run changed. The diff is bounded
 # (3 lines of context, 2000 chars) because the result is serialised
@@ -157,24 +189,17 @@ web_search_tool = ToolDefinition(
 # File System Tools
 # -----------------------------------------------------------------------------
 async def read_file_handler(path: str) -> dict[str, Any]:
-    """Read a file from the local filesystem."""
+    """Read a file from the workspace or a shared folder."""
+    resolved, error = await _resolve_tool_target(path, write=False)
+    if error is not None:
+        return error
     # FIX27-B: resolve/stat/read ran on the event loop (the sibling
     # list/write/edit tools already run off-loop).
-    return await asyncio.to_thread(_read_file_sync, path)
+    return await asyncio.to_thread(
+        _read_file_sync, resolved.target, path)
 
 
-def _read_file_sync(path: str) -> dict[str, Any]:
-    workspace_root = _get_workspace_root()
-
-    # Resolve path relative to workspace root if not absolute
-    if os.path.isabs(path):
-        target = Path(path).resolve()
-    else:
-        target = (workspace_root / path).resolve()
-
-    # Security: Ensure target is within workspace root
-    if not _is_path_allowed(target):
-        return {"error": f"Access denied: path outside workspace root: {path}"}
+def _read_file_sync(target: Path, path: str) -> dict[str, Any]:
 
     if not target.exists():
         return {"error": f"File not found: {path}"}
@@ -207,7 +232,9 @@ def _read_file_sync(path: str) -> dict[str, Any]:
 
 read_file_tool = ToolDefinition(
     name="read_file",
-    description="Read the contents of a file from the local filesystem.",
+    description=("Read the contents of a file. Relative paths are inside "
+        "Sangam's workspace; a full path may also point into a folder "
+        "the user shared with Sangam."),
     parameters={
         "type": "object",
         "properties": {
@@ -225,19 +252,13 @@ read_file_tool = ToolDefinition(
 )
 
 
-def _list_files_sync(path: str = ".", pattern: str = "*") -> dict[str, Any]:
-    """List files in a directory (sync body; FIX11-PERF)."""
-    workspace_root = _get_workspace_root()
+def _list_files_sync(target: Path, path: str = ".",
+                     pattern: str = "*") -> dict[str, Any]:
+    """List files in a directory (sync body; FIX11-PERF).
 
-    # Resolve path relative to workspace root if not absolute
-    if os.path.isabs(path):
-        target = Path(path).resolve()
-    else:
-        target = (workspace_root / path).resolve()
-
-    # Security: Ensure target is within workspace root
-    if not _is_path_allowed(target):
-        return {"error": f"Access denied: path outside workspace root: {path}"}
+    ``target`` is already resolved and confined by
+    ``_resolve_tool_target`` (workspace or shared folder).
+    """
 
     if not target.exists():
         return {"error": f"Directory not found: {path}"}
@@ -259,6 +280,13 @@ def _list_files_sync(path: str = ".", pattern: str = "*") -> dict[str, Any]:
         if len(files) >= 500:
             truncated = True
             break
+        if item.is_symlink():
+            # RZ-A: never follow a link for type/size — a link
+            # inside a shared folder may point outside it; the
+            # name is listed, the target is not touched.
+            files.append({"name": str(rel), "type": "file",
+                          "size": None})
+            continue
         files.append({
             "name": str(rel),
             "type": "directory" if item.is_dir() else "file",
@@ -275,12 +303,18 @@ async def list_files_handler(path: str = ".", pattern: str = "*") -> dict[str, A
     FIX11-PERF: glob + per-entry stat ran on the event loop; a
     ``**/*`` pattern over a big workspace froze chat for the walk.
     """
-    return await asyncio.to_thread(_list_files_sync, path, pattern)
+    resolved, error = await _resolve_tool_target(path, write=False)
+    if error is not None:
+        return error
+    return await asyncio.to_thread(
+        _list_files_sync, resolved.target, path, pattern)
 
 
 list_files_tool = ToolDefinition(
     name="list_files",
-    description="List files in a directory matching a pattern.",
+    description=("List files in a directory matching a pattern. Relative "
+        "paths are inside Sangam's workspace; a full path may also "
+        "point into a folder the user shared with Sangam."),
     parameters={
         "type": "object",
         "properties": {
@@ -609,14 +643,13 @@ def _git_config_write_refusal(path: str, target: Path) -> dict[str, Any] | None:
 
 
 async def write_file_handler(path: str, content: str) -> dict[str, Any]:
-    """Write (create or overwrite) a file in the workspace."""
-    workspace_root = _get_workspace_root()
-    if os.path.isabs(path):
-        target = Path(path).resolve()
-    else:
-        target = (workspace_root / path).resolve()
-    if not _is_path_allowed(target):
-        return {"error": f"Access denied: path outside workspace root: {path}"}
+    """Write (create or overwrite) a file in the workspace or in
+    a folder the owner shared read-and-write (RZ-A)."""
+    resolved, error = await _resolve_tool_target(path, write=True)
+    if error is not None:
+        return error
+    target = resolved.target
+    workspace_root = resolved.root
     refusal = _git_config_write_refusal(path, target)
     if refusal:
         return refusal
@@ -679,7 +712,11 @@ async def write_file_handler(path: str, content: str) -> dict[str, Any]:
 
 write_file_tool = ToolDefinition(
     name="write_file",
-    description="Create or overwrite a file with the given content. Creates parent directories as needed.",
+    description=("Create or overwrite a file with the given content. "
+        "Creates parent directories as needed. Relative paths are "
+        "inside Sangam's workspace; a full path may also point into "
+        "a folder the user shared read-and-write (each such write "
+        "asks the user first)."),
     parameters={
         "type": "object",
         "properties": {
@@ -699,14 +736,14 @@ write_file_tool = ToolDefinition(
 
 
 async def edit_file_handler(path: str, old_text: str, new_text: str) -> dict[str, Any]:
-    """Replace old_text with new_text in a file (exact match required)."""
-    workspace_root = _get_workspace_root()
-    if os.path.isabs(path):
-        target = Path(path).resolve()
-    else:
-        target = (workspace_root / path).resolve()
-    if not _is_path_allowed(target):
-        return {"error": f"Access denied: path outside workspace root: {path}"}
+    """Replace old_text with new_text in a file (exact match required).
+
+    Workspace or a read-and-write shared folder (RZ-A)."""
+    resolved, error = await _resolve_tool_target(path, write=True)
+    if error is not None:
+        return error
+    target = resolved.target
+    workspace_root = resolved.root
     refusal = _git_config_write_refusal(path, target)
     if refusal:
         return refusal
@@ -777,7 +814,10 @@ async def edit_file_handler(path: str, old_text: str, new_text: str) -> dict[str
 
 edit_file_tool = ToolDefinition(
     name="edit_file",
-    description="Replace an exact text snippet in a file. Fails if old_text is not found verbatim.",
+    description=("Replace an exact text snippet in a file. Fails if "
+        "old_text is not found verbatim. Relative paths are inside "
+        "Sangam's workspace; a full path may also point into a "
+        "folder the user shared read-and-write."),
     parameters={
         "type": "object",
         "properties": {

@@ -470,6 +470,9 @@ if not _lazy_routes_enabled():
 # P28-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
 if not _lazy_routes_enabled():
     from .api_routes import artifact_kv_routes  # noqa: F401 — P7-11 artifact KV storage
+# RZ-A: owner-chosen shared folders (/folder-grants); eager, small,
+# Settings-only surface.
+from .api_routes import folder_grants_routes  # noqa: F401
 # P28-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
 if not _lazy_routes_enabled():
     from .api_routes import conn2_routes  # noqa: F401 — P8-CONN-2 dictionary/seeder/media-history/artifact-MCP

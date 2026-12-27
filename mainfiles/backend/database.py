@@ -1334,6 +1334,7 @@ def _register_models() -> None:
         durable_conversation_models,  # P40-PERF: tables (was via durable_conversations)
         durable_task_models,  # P41-PERF: table (was via durable_tasks)
         email_models,  # P38-PERF: email tables (was via email_inbox, 55 KB)
+        folder_grant_models,  # RZ-A: shared-folder grants table, light
         embedding_guard_models,  # P40-PERF: tables (was via embedding_guard)
         engineering_models,  # P40-PERF: tables (was via engineering_pipeline)
         eval_depth_models,  # P39-PERF: trained-model table (was via eval_depth)

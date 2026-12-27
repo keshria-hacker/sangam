@@ -38,8 +38,12 @@ DELETE = "delete"
 PUBLISH = "publish"
 SPEND = "spend"
 SEND = "send"
+# RZ-A: writing a file outside Sangam's workspace (a folder the
+# owner shared) overwrites the owner's own files, so it asks for
+# every call like a delete. Workspace writes keep their policy.
+WRITE = "write"
 
-NEVER_ALWAYS_KINDS = frozenset({DELETE, PUBLISH, SPEND, SEND})
+NEVER_ALWAYS_KINDS = frozenset({DELETE, PUBLISH, SPEND, SEND, WRITE})
 
 # Built-in tools whose effect is on the floor whatever the args say.
 _FLOOR_TOOLS: dict[str, str] = {
@@ -139,12 +143,55 @@ _BASH_SEND = re.compile(
     re.IGNORECASE)
 
 
+def _outside_workspace_write(args: Any,
+                             workspace_root: Any) -> bool:
+    """RZ-A: a write/edit whose path lands outside the workspace.
+
+    Relative paths are workspace-relative by handler law, so they
+    are never outside. An absolute path is judged after symlink
+    resolution against ``workspace_root``; with no root given the
+    caller cannot prove the write stays in the workspace, so it
+    fails closed (asks). A Windows-drive path on a POSIX root (or
+    the reverse) is outside by construction.
+    """
+    if not isinstance(args, dict):
+        return True  # unreadable write target: ask
+    path = args.get("path")
+    if not isinstance(path, str) or not path:
+        return False  # handler refuses; no effect to approve
+    import os
+    from pathlib import Path
+
+    windows = bool(re.match(r"^[A-Za-z]:[\\/]", path)) or \
+        path.startswith("\\\\")
+    if not windows and not os.path.isabs(path):
+        return False
+    if workspace_root is None:
+        return True
+    root = Path(str(workspace_root))
+    if windows != bool(re.match(r"^[A-Za-z]:[\\/]",
+                                 str(workspace_root))):
+        return True
+    try:
+        Path(path).resolve().relative_to(root.resolve())
+        return False
+    except (ValueError, OSError, RuntimeError):
+        return True
+
+
 def classify_tool_effect(tool_name: Any,
-                         args: Any = None) -> str | None:
+                         args: Any = None,
+                         workspace_root: Any = None) -> str | None:
     """Floor kind for one tool call, or None when not on the floor.
 
     Fail closed on junk: a non-text tool name or non-dict args for
     an arming tool still classify (the caller then asks).
+    ``workspace_root`` only matters for write_file/edit_file: a
+    write outside it (RZ-A shared folder) is on the floor, a
+    workspace write is not. With no args at all (the permissions
+    screen asking about the tool in general) write_file stays
+    off the floor — its stored choice simply never covers a
+    shared-folder write, which is judged per call here.
     """
     if not isinstance(tool_name, str) or not tool_name:
         return SEND  # unknown effect: ask, never blanket-allow
@@ -160,6 +207,10 @@ def classify_tool_effect(tool_name: Any,
     kind = _FLOOR_TOOLS.get(tool_name)
     if kind is not None:
         return kind
+    if tool_name in ("write_file", "edit_file") and args is not None:
+        if _outside_workspace_write(args, workspace_root):
+            return WRITE
+        return None
     if tool_name in ("email_create_draft", "email_list_messages",
                      "email_read_message"):
         return None  # draft/read only — there is no send tool
@@ -188,9 +239,11 @@ def classify_tool_effect(tool_name: Any,
     return None
 
 
-def is_never_always(tool_name: Any, args: Any = None) -> bool:
+def is_never_always(tool_name: Any, args: Any = None,
+                    workspace_root: Any = None) -> bool:
     """True when blanket policies must not cover this call."""
-    return classify_tool_effect(tool_name, args) in NEVER_ALWAYS_KINDS
+    return classify_tool_effect(
+        tool_name, args, workspace_root) in NEVER_ALWAYS_KINDS
 
 
 # ---------------------------------------------------------------------------
@@ -486,6 +539,11 @@ _PAIRED_REFUSALS = (
     (_MUT, re.compile(r"^/auth/(change-password|forgot-password|"
                       r"reset-password|register|delete-account)(/|$)"),
      "change the account password or delete the account"),
+    # RZ-A: shared-folder grants are owner-session authority —
+    # listing reveals folder paths, creating/widening hands over
+    # the computer's files. Reads refused too.
+    (_ANY, re.compile(r"^/folder-grants(/|$)"),
+     "manage shared folders"),
     # Blanket approvals: never-Always floor stays owner-only.
     (_MUT, re.compile(r"^/permissions/tools(/|$)"),
      "set always-allow approval rules"),

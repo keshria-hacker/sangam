@@ -29,7 +29,9 @@ the backend serves anything:
   switched off; notification channels (Telegram/email/Gotify)
   are auto-disabled with a plain reason the Settings page
   already shows; published-page links are revoked (republish
-  mints a fresh link). The rows and their encrypted credentials
+  mints a fresh link); shared-folder grants (RZ-A) are revoked
+  and their pending undo entries expire, so undo cannot revive
+  a grant after a restore. The rows and their encrypted credentials
   are kept, so the owner reviews and turns back on only what
   they still want — nothing posts, sends, syncs, exports or
   spends just because a backup file was copied in.
@@ -131,6 +133,20 @@ _STATEMENTS: tuple[tuple[str, str], ...] = (
     ("published_pages_revoked",
      "UPDATE published_pages SET revoked_at=:now "
      "WHERE revoked_at IS NULL"),
+    # RZ-A: a shared-folder grant is authority over this
+    # computer's files; a restored database must not revive it
+    # (the owner may have revoked it after the backup, and the
+    # folder may not even be theirs on this machine). Rows stay
+    # for review; re-sharing is one deliberate click.
+    ("folder_grants_revoked",
+     "UPDATE folder_grants SET revoked_at=:now "
+     "WHERE revoked_at IS NULL"),
+    # RZ-A: the undo entry for a grant change could otherwise
+    # re-grant after the restore — expire it like approvals.
+    ("folder_grant_undo_expired",
+     "UPDATE undo_journal SET status='undone' "
+     "WHERE inverse_kind='folder_grant_restore' "
+     "AND status='pending'"),
 )
 
 # RJ-A: notification channels have no ``enabled`` column — they
@@ -310,7 +326,8 @@ def quarantine_authority_db(db_path: str | Path) -> dict[str, int]:
                 # skip that kind rather than fail the whole restore.
                 needed = {"revoked_at", "next_run", "decided_at",
                           "choice", "approval_policy", "used",
-                          "status", "enabled", "next_fire_at"}
+                          "status", "enabled", "next_fire_at",
+                          "inverse_kind"}
                 referenced = needed & set(
                     sql.replace("=", " ").replace(",", " ").split())
                 if referenced - _columns(conn, table):
@@ -376,6 +393,11 @@ def plain_quarantine_summary(counts: dict[str, int]) -> str:
             "turn them back on in Settings)",
         "embed_widgets_off": "public embed widget(s) switched off",
         "published_pages_revoked": "published page link(s) revoked",
+        "folder_grants_revoked":
+            "shared folder(s) no longer shared (share again in "
+            "Settings if you still want Sangam to use them)",
+        "folder_grant_undo_expired":
+            "shared-folder undo entr(ies) expired",
         "notify_channels_off": "notification channel(s) switched off",
         "scheduled_runs_off": "scheduled runs switched off",
         "gotify_channels_off": "Gotify channel(s) switched off",

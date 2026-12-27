@@ -1060,6 +1060,12 @@ full backup, automation trust.
 
 ## Honest residuals — not done, not claimed
 
+- Round Z lane A backend (branch `roundz-a`, unmerged):
+  owner-chosen shared folders — `/api/folder-grants` CRUD,
+  file tools confined to workspace + active grants,
+  shared-folder writes never-Always, restore quarantine
+  revokes grants. No Settings UI yet (Lane B); shell tools
+  not grant-confined. Detail in CHANGELOG.
 - 4 Partials stay Partial: SG-0095 (by re-decision),
   SG-0184 + SG-0189 (live-provider runs owed), SG-0676
   (live real-time voice engine owed). Wake word not shipped.

@@ -111,6 +111,10 @@ INVERSE_KINDS = frozenset({
     # Round T-B: deleting a research job was permanent with no
     # Undo — report, sources and ledger went for good.
     "research_job_restore",
+    # RZ-A: shared-folder grant create/change/revoke undo —
+    # restores the previous permission/revoked state (a grant
+    # that did not exist before is revoked again).
+    "folder_grant_restore",
 })
 
 #: Plain-words retention, surfaced in the API/tool/UI so pruning is
@@ -2261,6 +2265,48 @@ async def _restore_file(db: AsyncSession, user_id: str,
     return await asyncio.to_thread(_restore_file_sync, payload)
 
 
+async def _restore_folder_grant(db: AsyncSession, user_id: str,
+                                payload: dict[str, Any]) -> str:
+    """RZ-A: put a shared-folder grant back as it was.
+
+    ``previous`` is the snapshot before the journaled change, or
+    None when the grant was newly created (undo then revokes
+    it). Owner-scoped; a grant row that is gone, or a previous
+    permission this build does not know, refuses plainly.
+    Restore quarantine expires these entries, so undo cannot
+    revive a grant a restore just revoked.
+    """
+    from .folder_grant_models import FolderGrant
+
+    grant = await db.get(FolderGrant,
+                         str(payload.get("grant_id") or ""))
+    if grant is None or grant.user_id != user_id:
+        raise UndoError("That shared folder was not found, so "
+                        "nothing was changed.")
+    previous = payload.get("previous")
+    name = grant.label or Path(grant.path).name
+    if previous is None:
+        grant.revoked_at = _now()
+        grant.updated_at = grant.revoked_at
+        await db.flush()
+        return f"{name} is no longer shared with Sangam."
+    if not isinstance(previous, dict) or \
+            previous.get("permission") not in ("read", "write"):
+        raise UndoError("That undo record is damaged, so "
+                        "nothing was changed.")
+    grant.permission = previous["permission"]
+    if isinstance(previous.get("label"), str):
+        grant.label = previous["label"][:120]
+    grant.revoked_at = _now() if previous.get("revoked") else None
+    grant.updated_at = _now()
+    await db.flush()
+    if grant.revoked_at is not None:
+        return f"{name} is no longer shared with Sangam."
+    words = ("read and write" if grant.permission == "write"
+             else "read")
+    return f"{name} is shared with Sangam again ({words})."
+
+
 async def _restore_telling(db: AsyncSession, user_id: str,
                            payload: dict[str, Any]) -> str:
     """P50-JARVIS: put the previous telling preferences back.
@@ -3369,6 +3415,7 @@ _RESTORERS = {
     "habit_restore": _restore_habit,  # RJ-F
     "email_draft_restore": _restore_email_draft,  # Round P-D
     "research_job_restore": _restore_research_job,  # Round T-B
+    "folder_grant_restore": _restore_folder_grant,  # RZ-A
 }
 
 
