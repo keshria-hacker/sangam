@@ -163,7 +163,11 @@ export function getDocumentDraft(workspace, id) {
   // edited title stayed in storage). A draft belongs to the
   // document, not to the tab it was typed in.
   return drafts.get(draftKey(workspace, id))
-    || [...drafts.values()].find((draft) => draft.id === id);
+    // ...unless that tab is still open (Duplicate Documents tab
+    // is a clean copy of the saved document; the unsaved draft
+    // stays in its own tab).
+    || [...drafts.values()].find((draft) => draft.id === id
+      && !document.getElementById(draft.workspace));
 }
 
 export function rememberDocumentDraft(workspace, editor) {
