@@ -1554,6 +1554,12 @@ export function initSidebar() {
     // here then closed the drawer on the same Escape.
     if (e.key === 'Escape' && !e.defaultPrevented && elements.sidebar?.classList.contains('mobile-open')
         && elements.sidebar.contains(e.target)) {
+      // RAE browserfix: one Escape, one layer. Consume it (like
+      // the picker/menu handlers) — closing the drawer removes
+      // its role="dialog", so a later split-Escape handler no
+      // longer saw the dialog exclusion and closed the split on
+      // the same keypress when this handler registered first.
+      e.preventDefault();
       closeMobileSidebar();
       elements.mobileSidebarToggle?.focus();
     }
