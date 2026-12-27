@@ -84,15 +84,12 @@ export async function renderDistributionSection(container) {
   let pages = []; let widgets = []; let datasets = [];
   let artifacts = []; let notes = []; let tokens = []; let agents = [];
   try {
-    [pages, widgets, datasets, artifacts, notes, tokens, agents] = await Promise.all([
-      apiGet('/distribution/pages').then(jsonOrThrow).then((d) => d.pages),
-      apiGet('/distribution/embeds').then(jsonOrThrow).then((d) => d.widgets),
-      apiGet('/distribution/eval-loop/datasets').then(jsonOrThrow).then((d) => d.datasets),
-      apiGet('/artifacts?limit=100').then(jsonOrThrow).then((d) => d.artifacts || []),
-      apiGet('/notes?limit=100').then(jsonOrThrow).then((d) => d.notes || []),
-      apiGet('/security/api-tokens').then(jsonOrThrow).then((d) => d.tokens || []),
-      apiGet('/agents').then(jsonOrThrow).then((d) => (Array.isArray(d) ? d : [])),
-    ]);
+    // Round S-D: one overview answer instead of seven requests
+    // across five lazily-loaded route modules — cold, the slowest
+    // first-hit import (dropdown-only data) gated the whole
+    // section for ~5.5 s measured in Chromium.
+    const overview = await jsonOrThrow(await apiGet('/distribution/overview'));
+    ({ pages, widgets, datasets, artifacts, notes, tokens, agents } = overview);
   } catch (err) {
     body.innerHTML = `<p class="settings-hint" role="alert">Could not load sharing settings: ${escapeHtml(err.message)}</p>
       <button class="btn-secondary btn-sm" type="button" data-dist-retry>Try again</button>`;
@@ -109,6 +106,23 @@ export async function renderDistributionSection(container) {
     ...artifacts.map((a) => `<option value="artifact:${escapeHtml(a.id)}">Artifact — ${escapeHtml(a.title)}</option>`),
     ...notes.map((n) => `<option value="note:${escapeHtml(n.id)}">Note — ${escapeHtml(n.title)}</option>`),
   ].join('');
+
+  const pageRow = (p) => `
+      <div class="provider-status-row">
+        <span class="provider-label">${escapeHtml(p.title)}</span>
+        <span class="provider-state">${p.revoked ? 'revoked' : (p.expired ? 'expired' : `live · ${p.view_count} views · expires ${escapeHtml(fmtDate(p.expires_at))}`)}</span>
+        ${p.revoked ? '' : `<button class="btn-secondary btn-sm" data-dist-action data-pub-diff="${escapeHtml(p.id)}" aria-label="What changed in published page ${escapeHtml(p.title)}">What changed?</button>
+        <button class="btn-secondary btn-sm" data-dist-action data-pub-republish="${escapeHtml(p.id)}" aria-label="Republish ${escapeHtml(p.title)}">Republish</button>
+        <button class="btn-secondary btn-sm" data-dist-action data-pub-revoke="${escapeHtml(p.id)}" aria-label="Revoke published page ${escapeHtml(p.title)}">Revoke</button>`}
+      </div>`;
+  const widgetRow = (w) => `
+      <div class="provider-status-row">
+        <span class="provider-label">${escapeHtml(w.name)}</span>
+        <span class="provider-state">${w.revoked ? 'revoked' : `${w.enabled ? 'on' : 'off'} · ${escapeHtml(w.origins.join(', '))} · today ${w.today.messages}/${w.daily_message_limit} messages`}</span>
+        ${w.revoked ? '' : `<button class="btn-secondary btn-sm" data-dist-action data-emb-usage="${escapeHtml(w.id)}" aria-label="Last 7 days for widget ${escapeHtml(w.name)}">Last 7 days</button>
+        <button class="btn-secondary btn-sm" data-dist-action data-emb-toggle="${escapeHtml(w.id)}" data-enabled="${w.enabled}" aria-label="Turn ${w.enabled ? 'off' : 'on'} widget ${escapeHtml(w.name)}">${w.enabled ? 'Turn off' : 'Turn on'}</button>
+        <button class="btn-secondary btn-sm" data-dist-action data-emb-revoke="${escapeHtml(w.id)}" aria-label="Revoke widget ${escapeHtml(w.name)}">Revoke</button>`}
+      </div>`;
 
   body.innerHTML = `
     <h4>Published pages</h4>
@@ -129,14 +143,7 @@ export async function renderDistributionSection(container) {
       <input data-pub-desc placeholder="Short description shown on the page (optional)" aria-label="Page description" maxlength="300" style="flex:1">
     </div>
     <div data-pub-result></div>
-    <div data-pub-list>${pages.map((p) => `
-      <div class="provider-status-row">
-        <span class="provider-label">${escapeHtml(p.title)}</span>
-        <span class="provider-state">${p.revoked ? 'revoked' : (p.expired ? 'expired' : `live · ${p.view_count} views · expires ${escapeHtml(fmtDate(p.expires_at))}`)}</span>
-        ${p.revoked ? '' : `<button class="btn-secondary btn-sm" data-dist-action data-pub-diff="${escapeHtml(p.id)}" aria-label="What changed in published page ${escapeHtml(p.title)}">What changed?</button>
-        <button class="btn-secondary btn-sm" data-dist-action data-pub-republish="${escapeHtml(p.id)}" aria-label="Republish ${escapeHtml(p.title)}">Republish</button>
-        <button class="btn-secondary btn-sm" data-dist-action data-pub-revoke="${escapeHtml(p.id)}" aria-label="Revoke published page ${escapeHtml(p.title)}">Revoke</button>`}
-      </div>`).join('') || '<p class="settings-hint">Nothing published yet.</p>'}</div>
+    <div data-pub-list>${pages.map(pageRow).join('') || '<p class="settings-hint">Nothing published yet.</p>'}</div>
 
     <div data-pub-diff-out></div>
     <p><button class="btn-secondary btn-sm" data-revoke-all>Revoke everything (all pages + widgets)</button></p>
@@ -159,14 +166,7 @@ export async function renderDistributionSection(container) {
     </div>
     ${chatTokens.length ? '' : '<p class="settings-hint" id="embCreateHint">Create widget turns on after you make a chat-only key in Security.</p>'}
     <div data-emb-result></div>
-    <div data-emb-list>${widgets.map((w) => `
-      <div class="provider-status-row">
-        <span class="provider-label">${escapeHtml(w.name)}</span>
-        <span class="provider-state">${w.revoked ? 'revoked' : `${w.enabled ? 'on' : 'off'} · ${escapeHtml(w.origins.join(', '))} · today ${w.today.messages}/${w.daily_message_limit} messages`}</span>
-        ${w.revoked ? '' : `<button class="btn-secondary btn-sm" data-dist-action data-emb-usage="${escapeHtml(w.id)}" aria-label="Last 7 days for widget ${escapeHtml(w.name)}">Last 7 days</button>
-        <button class="btn-secondary btn-sm" data-dist-action data-emb-toggle="${escapeHtml(w.id)}" data-enabled="${w.enabled}" aria-label="Turn ${w.enabled ? 'off' : 'on'} widget ${escapeHtml(w.name)}">${w.enabled ? 'Turn off' : 'Turn on'}</button>
-        <button class="btn-secondary btn-sm" data-dist-action data-emb-revoke="${escapeHtml(w.id)}" aria-label="Revoke widget ${escapeHtml(w.name)}">Revoke</button>`}
-      </div>`).join('') || '<p class="settings-hint">No widgets yet.</p>'}</div>
+    <div data-emb-list>${widgets.map(widgetRow).join('') || '<p class="settings-hint">No widgets yet.</p>'}</div>
 
     <h4>Agent &amp; prompt packages</h4>
     <p class="settings-hint">Export all your agents and prompts as one shareable JSON file (checksum-protected; no ids, keys or knowledge links inside). Importing never grants automatic tool approval.</p>
@@ -220,6 +220,33 @@ export async function renderDistributionSection(container) {
     });
   };
 
+
+  // Round S-D: after Publish / Republish / Create widget the list
+  // below used to keep saying "Nothing published yet" / "No
+  // widgets yet" until the section was re-entered — and a full
+  // re-render would wipe the link/snippet shown only once. Refresh
+  // just the list, in place.
+  const refreshPages = async () => {
+    try {
+      const data = await jsonOrThrow(await apiGet('/distribution/pages'));
+      const list = body.querySelector('[data-pub-list]');
+      list.innerHTML = data.pages.map(pageRow).join('')
+        || '<p class="settings-hint">Nothing published yet.</p>';
+      syncRovingTabStops(list, '[data-dist-action]');
+      bindPages();
+    } catch { /* the shown-once link stays; list catches up on re-entry */ }
+  };
+  const refreshWidgets = async () => {
+    try {
+      const data = await jsonOrThrow(await apiGet('/distribution/embeds'));
+      const list = body.querySelector('[data-emb-list]');
+      list.innerHTML = data.widgets.map(widgetRow).join('')
+        || '<p class="settings-hint">No widgets yet.</p>';
+      syncRovingTabStops(list, '[data-dist-action]');
+      bindWidgets();
+    } catch { /* the shown-once snippet stays; list catches up on re-entry */ }
+  };
+
   body.querySelector('[data-pub-create]')?.addEventListener('click',
     (event) => once(event.currentTarget, async () => {
     const [kind, sourceId] = body.querySelector('[data-pub-source]').value.split(':');
@@ -239,44 +266,48 @@ export async function renderDistributionSection(container) {
       } else {
         showOnce('[data-pub-result]', 'Published link', data.url);
         say('Page published.');
+        refreshPages();
       }
     } catch (err) { fail(err); }
     }));
-  body.querySelectorAll('[data-pub-revoke]').forEach((btn) =>
-    btn.addEventListener('click', () => once(btn, async () => {
-    if (!await showConfirmDialog({ title: 'Revoke link?', message: 'Anyone with this link will immediately lose access.', confirmLabel: 'Revoke link' })) return;
-    try { await jsonOrThrow(await apiDelete(`/distribution/pages/${btn.dataset.pubRevoke}`)); refresh(); }
-    catch (err) { fail(err); }
-    })));
-  body.querySelectorAll('[data-pub-republish]').forEach((btn) =>
-    btn.addEventListener('click', () => once(btn, async () => {
-    try {
-      const slot = `pub-republish-${btn.dataset.pubRepublish}`;
-      const data = await jsonOrThrow(await apiPost(
-        `/distribution/pages/${btn.dataset.pubRepublish}/republish`,
-        { expires_in_hours: 168,
-          idempotency_key: intentKey(slot, btn.dataset.pubRepublish) }));
-      intentSettled(slot);
-      if (data.deduplicated) {
-        say(data.detail || 'Already republished — the link from the first answer is still live.');
-      } else {
-        showOnce('[data-pub-result]', 'New published link (old link is dead)', data.url);
-      }
-    } catch (err) { fail(err); }
-    })));
+  const bindPages = () => {
+    body.querySelectorAll('[data-pub-revoke]').forEach((btn) =>
+      btn.addEventListener('click', () => once(btn, async () => {
+      if (!await showConfirmDialog({ title: 'Revoke link?', message: 'Anyone with this link will immediately lose access.', confirmLabel: 'Revoke link' })) return;
+      try { await jsonOrThrow(await apiDelete(`/distribution/pages/${btn.dataset.pubRevoke}`)); refresh(); }
+      catch (err) { fail(err); }
+      })));
+    body.querySelectorAll('[data-pub-republish]').forEach((btn) =>
+      btn.addEventListener('click', () => once(btn, async () => {
+      try {
+        const slot = `pub-republish-${btn.dataset.pubRepublish}`;
+        const data = await jsonOrThrow(await apiPost(
+          `/distribution/pages/${btn.dataset.pubRepublish}/republish`,
+          { expires_in_hours: 168,
+            idempotency_key: intentKey(slot, btn.dataset.pubRepublish) }));
+        intentSettled(slot);
+        if (data.deduplicated) {
+          say(data.detail || 'Already republished — the link from the first answer is still live.');
+        } else {
+          showOnce('[data-pub-result]', 'New published link (old link is dead)', data.url);
+        refreshPages();
+        }
+      } catch (err) { fail(err); }
+      })));
 
-  body.querySelectorAll('[data-pub-diff]').forEach((btn) => btn.addEventListener('click', async () => {
-    const out = body.querySelector('[data-pub-diff-out]');
-    try {
-      const data = await jsonOrThrow(await apiGet(`/distribution/pages/${btn.dataset.pubDiff}/diff`));
-      out.innerHTML = data.source_gone
-        ? `<p class="settings-hint">${escapeHtml(data.detail)}</p>`
-        : (data.changed
-          ? `<p class="settings-hint">Changed since publishing (${data.published_chars} → ${data.current_chars} characters). Republishing replaces the snapshot and kills the old link.</p>
-             <pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(data.diff)}</pre>`
-          : '<p class="settings-hint">No changes since publishing.</p>');
-    } catch (err) { fail(err); }
-  }));
+    body.querySelectorAll('[data-pub-diff]').forEach((btn) => btn.addEventListener('click', async () => {
+      const out = body.querySelector('[data-pub-diff-out]');
+      try {
+        const data = await jsonOrThrow(await apiGet(`/distribution/pages/${btn.dataset.pubDiff}/diff`));
+        out.innerHTML = data.source_gone
+          ? `<p class="settings-hint">${escapeHtml(data.detail)}</p>`
+          : (data.changed
+            ? `<p class="settings-hint">Changed since publishing (${data.published_chars} → ${data.current_chars} characters). Republishing replaces the snapshot and kills the old link.</p>
+               <pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(data.diff)}</pre>`
+            : '<p class="settings-hint">No changes since publishing.</p>');
+      } catch (err) { fail(err); }
+    }));
+  };
   body.querySelector('[data-revoke-all]')?.addEventListener('click',
     (event) => once(event.currentTarget, async () => {
     if (!await showConfirmDialog({ title: 'Revoke everything?', message: 'Every published page link and embedded chat stops working immediately.', confirmLabel: 'Revoke everything' })) return;
@@ -286,13 +317,30 @@ export async function renderDistributionSection(container) {
       refresh();
     } catch (err) { fail(err); }
     }));
-  body.querySelectorAll('[data-emb-usage]').forEach((btn) => btn.addEventListener('click', async () => {
-    try {
-      const data = await jsonOrThrow(await apiGet(`/distribution/embeds/${btn.dataset.embUsage}/usage?days=7`));
-      say(`Last 7 days: ${data.total_messages} messages, about $${data.total_est_cost_usd} estimated.`);
-    } catch (err) { fail(err); }
-  }));
-
+  const bindWidgets = () => {
+    body.querySelectorAll('[data-emb-usage]').forEach((btn) => btn.addEventListener('click', async () => {
+      try {
+        const data = await jsonOrThrow(await apiGet(`/distribution/embeds/${btn.dataset.embUsage}/usage?days=7`));
+        say(`Last 7 days: ${data.total_messages} messages, about $${data.total_est_cost_usd} estimated.`);
+      } catch (err) { fail(err); }
+    }));
+    body.querySelectorAll('[data-emb-toggle]').forEach((btn) =>
+      btn.addEventListener('click', () => once(btn, async () => {
+      try {
+        await jsonOrThrow(await apiPut(`/distribution/embeds/${btn.dataset.embToggle}`,
+          { enabled: btn.dataset.enabled !== 'true' }));
+        refresh();
+      } catch (err) { fail(err); }
+      })));
+    body.querySelectorAll('[data-emb-revoke]').forEach((btn) =>
+      btn.addEventListener('click', () => once(btn, async () => {
+      if (!await showConfirmDialog({ title: 'Revoke widget?', message: 'The embedded chat will stop working everywhere immediately.', confirmLabel: 'Revoke widget' })) return;
+      try { await jsonOrThrow(await apiDelete(`/distribution/embeds/${btn.dataset.embRevoke}`)); refresh(); }
+      catch (err) { fail(err); }
+      })));
+  };
+  bindPages();
+  bindWidgets();
   body.querySelector('[data-emb-create]')?.addEventListener('click',
     (event) => once(event.currentTarget, async () => {
     const originsInput = body.querySelector('[data-emb-origins]');
@@ -320,24 +368,10 @@ export async function renderDistributionSection(container) {
       } else {
         showOnce('[data-emb-result]', 'Embed snippet for your site', data.snippet);
         say('Widget created.');
+        refreshWidgets();
       }
     } catch (err) { fail(err); }
     }));
-  body.querySelectorAll('[data-emb-toggle]').forEach((btn) =>
-    btn.addEventListener('click', () => once(btn, async () => {
-    try {
-      await jsonOrThrow(await apiPut(`/distribution/embeds/${btn.dataset.embToggle}`,
-        { enabled: btn.dataset.enabled !== 'true' }));
-      refresh();
-    } catch (err) { fail(err); }
-    })));
-  body.querySelectorAll('[data-emb-revoke]').forEach((btn) =>
-    btn.addEventListener('click', () => once(btn, async () => {
-    if (!await showConfirmDialog({ title: 'Revoke widget?', message: 'The embedded chat will stop working everywhere immediately.', confirmLabel: 'Revoke widget' })) return;
-    try { await jsonOrThrow(await apiDelete(`/distribution/embeds/${btn.dataset.embRevoke}`)); refresh(); }
-    catch (err) { fail(err); }
-    })));
-
   body.querySelector('[data-pkg-export]').addEventListener('click',
     (event) => once(event.currentTarget, async () => {
     try {

@@ -196,6 +196,19 @@ const CATEGORY_GROUPS = {
     { id: 'basics', label: 'Opening & about', sections: ['about', 'shortcuts'],
       schemaKeys: ['landingMode', 'calendarDefaultView', 'filesDefaultSort', 'designPreviewWidth'] },
   ],
+  // Round S-D: Privacy & Data was one ungrouped scroll, so opening
+  // Sharing also rendered and fetched Data overview and Security
+  // (three lazily-loaded backends competing cold — Sharing took
+  // ~5-8 s to become usable measured in Chromium). One group per
+  // job, like Models/General; search still lands on the owning
+  // group, and every schema row keeps a browse home below.
+  privacy: [
+    { id: 'data', label: 'Your data', sections: ['privacy-overview'],
+      schemaKeys: ['analyticsOptIn', 'filesFastSearch', 'emailFastSearch',
+        'geolocationEnabled', 'homeLocation'] },
+    { id: 'security', label: 'Security', sections: ['security'] },
+    { id: 'sharing', label: 'Sharing', sections: ['distribution'] },
+  ],
 };
 // FIX13-UISET: the two long categories were one ungrouped scroll
 // (Chat 63 rows, Appearance 36) — every control in a deliberate
@@ -241,7 +254,7 @@ const ROW_HEADINGS = {
   knowledge: 'Memory & uploads',
   research: 'Web search choices',
   agents: 'Agent limits & approvals',
-  privacy: 'Data choices',
+  'privacy/data': 'Data choices',
   devices: 'LAN access switches',
 };
 // P51B84-SETTINGS: no "Most used" shortcut list — it repeated seven
