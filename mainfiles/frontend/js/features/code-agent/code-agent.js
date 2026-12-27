@@ -317,12 +317,15 @@ async function renderCodeAgentView(bodyEl) {
         + 'name to save this part as a copy instead.');
     }
     const savePath = humanPath.value.trim();
+    // RY-A: snapshot what was sent; words typed while saving are
+    // not on disk and must stay dirty, not be marked saved.
+    const sentContent = humanCode.value;
     const data = await humanJson('/code-agent/workspace/file', {
-      path: savePath, content: humanCode.value,
+      path: savePath, content: sentContent,
       ...(caHumanOpened.path === savePath && caHumanOpened.sha256
         ? { expected_sha256: caHumanOpened.sha256 } : {}),
     });
-    caHumanSaved = humanCode.value;
+    caHumanSaved = sentContent;
     caHumanOpened = { path: savePath, sha256: data.sha256 || null };
     humanStatus.textContent = `Saved ${data.path} (${data.lines} lines).`;
     return data;
@@ -364,11 +367,13 @@ async function renderCodeAgentView(bodyEl) {
       // RR-A: Run saves first — say so, or the person cannot tell
       // their unsaved edit just replaced the file on disk.
       const hadUnsaved = caHumanDirty();
-      await humanSave();
+      const saved = await humanSave();
       humanStatus.textContent = hadUnsaved
         ? 'Saved your changes. Running…' : 'Running…';
+      // Run the file that was saved, even if the name box changed
+      // while saving.
       const run = await humanJson('/code-agent/workspace/run',
-        { path: humanPath.value.trim() });
+        { path: saved.path });
       humanOut.classList.remove('hidden');
       humanOut.textContent = [run.stdout, run.stderr].filter(Boolean).join('\n')
         || '(no output)';

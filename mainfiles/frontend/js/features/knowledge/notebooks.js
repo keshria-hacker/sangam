@@ -511,6 +511,7 @@ async function openNotebook(bodyEl, nbId) {
     }
     const button = el(panel, 'nbEditSaveBtn');
     button.disabled = true;
+    const sentWords = JSON.stringify([editName.value, editDesc.value]);
     try {
       const nb = await (await apiFetch(path, {
         method: 'PUT',
@@ -520,12 +521,19 @@ async function openNotebook(bodyEl, nbId) {
             ? { expected_updated_at: editUpdatedAt } : {}) }),
       })).json();
       editUpdatedAt = nb.updated_at || editUpdatedAt;
-      editName.value = nb.name;
-      editDesc.value = nb.description || '';
-      editBaseline = JSON.stringify([editName.value, editDesc.value]);
-      syncEditDirty();
       panel.querySelector('[data-nb-heading]').textContent = nb.name;
-      editStatus.textContent = 'Notebook saved.';
+      if (JSON.stringify([editName.value, editDesc.value]) === sentWords) {
+        editName.value = nb.name;
+        editDesc.value = nb.description || '';
+        editBaseline = JSON.stringify([editName.value, editDesc.value]);
+        editStatus.textContent = 'Notebook saved.';
+      } else {
+        // RY-A: words typed while saving stay; they are unsaved.
+        editBaseline = JSON.stringify([nb.name, nb.description || '']);
+        editStatus.textContent = 'Notebook saved. Your newer words '
+          + 'above are not saved yet.';
+      }
+      syncEditDirty();
       await loadNotebooks(bodyEl);
     } catch (err) {
       editStatus.textContent = `Could not save: ${errMessage(err)}`;
@@ -893,6 +901,30 @@ async function viewNote(bodyEl, panel, id, path, noteId) {
       || Boolean(el(box, 'nbRenameTitle').value.trim())
       || Boolean(el(box, 'nbRewriteInstruction').value.trim())
       || Boolean(el(box, 'nbRewriteResult').firstElementChild);
+    // RY-A: rename/rewrite-apply (and their previews) were not
+    // busy-guarded: Back mid-apply asked to "discard" a change
+    // already sent, Discard closed the note, then the apply landed
+    // and reopened it. One busy count for every note write; Back/
+    // Close refuse plainly while it runs, buttons disable so a
+    // double tap cannot send twice.
+    let noteBusy = 0;
+    const syncNoteBusy = () => {
+      const busy = noteBusy > 0;
+      for (const id of ['nbEditNoteSaveBtn', 'nbRenamePreviewBtn',
+        'nbRenameApplyBtn', 'nbRewriteBtn', 'nbAttachNoteBtn',
+        'nbRewriteApplyBtn', 'nbRewriteDiscardBtn']) {
+        const btn = el(box, id);
+        if (btn) btn.disabled = busy;
+      }
+    };
+    const noteWrite = async (work) => {
+      noteBusy += 1;
+      syncNoteBusy();
+      try { return await work(); } finally {
+        noteBusy -= 1;
+        if (box.isConnected) syncNoteBusy();
+      }
+    };
     const closeNote = () => {
       disarmNoteBack(box);
       delete box.dataset.noteId;
@@ -905,8 +937,11 @@ async function viewNote(bodyEl, panel, id, path, noteId) {
       }
     };
     async function cancelNote(closer) {
-      if (el(box, 'nbEditNoteSaveBtn').disabled) {
+      if (noteBusy > 0) {
         if (closer) pushOverlayHistory(closer);
+        showToast({ type: 'info', title: 'Wait a moment',
+          message: 'This note is still saving. Nothing is lost; '
+            + 'close when it finishes.' });
         return;
       }
       if (noteDirty()) {
@@ -929,10 +964,9 @@ async function viewNote(bodyEl, panel, id, path, noteId) {
     }
     armNoteBack(box, (closer) => cancelNote(closer)).dirty = noteDirty;
     el(box, 'nbCloseNoteBtn').addEventListener('click', () => void cancelNote(null));
-    el(box, 'nbEditNoteSaveBtn').addEventListener('click', async (event) => {
-      const button = event.currentTarget;
+    el(box, 'nbEditNoteSaveBtn').addEventListener('click', async () => {
       const status = el(box, 'nbEditNoteStatus');
-      button.disabled = true;
+      await noteWrite(async () => {
       try {
         await (await apiFetch(`${path}/notes/${encodeURIComponent(noteId)}`, {
           method: 'PUT',
@@ -946,14 +980,15 @@ async function viewNote(bodyEl, panel, id, path, noteId) {
         await loadNotes(bodyEl, panel, id, path);
       } catch (err) {
         status.textContent = `Could not save: ${errMessage(err)}`;
-        if (button.isConnected) button.disabled = false;
       }
+      });
     });
     box.querySelector('[data-nb-note-heading]')?.focus();
     const previewBox = el(box, 'nbRenamePreview');
     el(box, 'nbRenamePreviewBtn').addEventListener('click', async () => {
       const newTitle = el(box, 'nbRenameTitle').value.trim();
       if (!newTitle) { showToast({ type: 'error', message: 'Enter a new title first.' }); markInvalid(el(box, 'nbRenameTitle')); return; }
+      await noteWrite(async () => {
       try {
         const data = await (await apiFetch(`${path}/notes/${encodeURIComponent(noteId)}?preview=true`, {
           method: 'PUT',
@@ -965,6 +1000,7 @@ async function viewNote(bodyEl, panel, id, path, noteId) {
       } catch (err) {
         previewBox.textContent = `Rename preview failed: ${errMessage(err)}`;
       }
+      });
     });
     el(box, 'nbAttachNoteBtn').addEventListener('click', async () => {
       try {
@@ -981,6 +1017,7 @@ async function viewNote(bodyEl, panel, id, path, noteId) {
       }
     });
     el(box, 'nbRewriteBtn').addEventListener('click', async () => {
+      await noteWrite(async () => {
       const resultBox = el(box, 'nbRewriteResult');
       const selection = String(window.getSelection?.() || '');
       const payload = {
@@ -1010,6 +1047,7 @@ async function viewNote(bodyEl, panel, id, path, noteId) {
           resultBox.innerHTML = '';
         });
         el(resultBox, 'nbRewriteApplyBtn').addEventListener('click', async () => {
+          await noteWrite(async () => {
           try {
             // Apply the exact previewed text; the server validates
             // the selection still exists before splicing.
@@ -1021,19 +1059,26 @@ async function viewNote(bodyEl, panel, id, path, noteId) {
             })).json();
             clearIntentKey(applyScope);
             showToast({ type: 'success', message: 'Rewrite applied' });
-            await viewNote(bodyEl, panel, id, path, noteId);
+            // Never reopen a note the person already closed by
+            // another path while the apply was in flight.
+            if (box.dataset.noteId === noteId && box.firstElementChild) {
+              await viewNote(bodyEl, panel, id, path, noteId);
+            }
             await loadNotes(bodyEl, panel, id, path);
           } catch (err) {
             showToast({ type: 'error', message: `Apply failed: ${errMessage(err)}` });
           }
+          });
         });
       } catch (err) {
         resultBox.innerHTML = `<p class="settings-hint">Rewrite failed: ${escapeHtml(errMessage(err))}</p>`;
       }
+      });
     });
     el(box, 'nbRenameApplyBtn').addEventListener('click', async () => {
       const newTitle = el(box, 'nbRenameTitle').value.trim();
       if (!newTitle) { showToast({ type: 'error', message: 'Enter a new title first.' }); markInvalid(el(box, 'nbRenameTitle')); return; }
+      await noteWrite(async () => {
       try {
         const data = await (await apiFetch(`${path}/notes/${encodeURIComponent(noteId)}`, {
           method: 'PUT',
@@ -1041,11 +1086,14 @@ async function viewNote(bodyEl, panel, id, path, noteId) {
           body: JSON.stringify({ title: newTitle }),
         })).json();
         showToast({ type: 'success', message: `Renamed — links rewritten in ${plural(data.links_rewritten_in, 'note')}.` });
-        await viewNote(bodyEl, panel, id, path, noteId);
+        if (box.dataset.noteId === noteId && box.firstElementChild) {
+          await viewNote(bodyEl, panel, id, path, noteId);
+        }
         await loadNotes(bodyEl, panel, id, path);
       } catch (err) {
         showToast({ type: 'error', message: `Rename failed: ${errMessage(err)}` });
       }
+      });
     });
   } catch {
     if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load note.</p>';

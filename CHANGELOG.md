@@ -1,5 +1,33 @@
 # Sangam changelog
 
+- Round Y lane A chat/code/model/voice (2026-12-27, local
+  lane branch `ry-a` only; no file/package/link/push/
+  merge): rename/rewrite-apply Back residual closed.
+  Reproduced in Chromium (390 + 1280, mock APIs): Back
+  mid notebook rename-apply asked to discard a change
+  already sent, Discard closed the note, then the apply
+  landed and reopened it; chat rename Back closed the
+  drawer and blur silently saved the typed name; chat
+  rewrite Back mid-apply closed the dialog and the
+  failure was silent. Fixed: one busy guard for every
+  notebook-note write (save/rename/rewrite + previews,
+  buttons disable, Back/Close refuse plainly, finished
+  apply never reopens a closed note); chat rename Back
+  is Cancel (dirty asks, keep re-arms/refocuses, the
+  question's blur never saves); all six chat panels
+  (side/multi/edit/overview/rewrite/background-command)
+  refuse Back/Close while a write runs and ask before
+  discarding typed words. Also: code save snapshots what
+  was sent (typing during save stays dirty, Run runs the
+  saved file) and notebook rename save keeps newer
+  words unsaved instead of overwriting them. Judge pass
+  clean: dirty keep/discard, clean Back, lock result
+  visible, mic-no-engine and model no-results plain
+  with draft kept, 44px guard buttons, no overflow.
+  First-load pin unchanged 453,003/455,000 B gz
+  (sidebar comment trim). Not perfect; live provider/
+  mic, Windows and owner phone retest owed.
+
 - Round X merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially `--no-ff`
   (CHANGELOG keep-both), owner's reference-skill method
