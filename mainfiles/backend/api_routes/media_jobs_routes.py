@@ -36,7 +36,7 @@ from datetime import datetime, UTC
 
 from fastapi import BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import case, desc, func, literal_column, select, update
+from sqlalchemy import case, desc, func, literal_column, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -1326,9 +1326,31 @@ async def media_edit_capabilities_route(user=Depends(get_current_user)):
             "storyboard_video": storyboard_capabilities()}
 
 
+# Plain words the gallery cards show (kindLabel/statusLabel in
+# media.js); searching them must match, like /media-history (RQ-D).
+_PLAIN_KIND_WORDS = {
+    "tts": "text to speech", "dub": "voice a script",
+    "transcribe": "transcribe audio", "image": "generate image",
+    "video": "generate video", "music": "generate music",
+    "audiobook": "audiobook", "motion": "motion video",
+    "video_frames": "video frames", "video_summary": "video summary",
+    "local_edit": "edit on this computer",
+    "fetch_url": "save from a link",
+    "storyboard_video": "storyboard film",
+}
+_PLAIN_STATUS_WORDS = {
+    "pending": "waiting", "running": "working",
+    "awaiting_approval": "waiting for your approval",
+    "succeeded": "done", "failed": "failed", "cancelled": "cancelled",
+}
+
+
 @router.get("/media-jobs")
-async def list_media_jobs(limit: int = 100, db: AsyncSession = Depends(get_db),
-                          user=Depends(get_current_user)):
+async def list_media_jobs(  # noqa: PLR0912,PLR0913,PLR0915,PLR0917
+        limit: int = 100, offset: int = 0, q: str = "",
+        staged_only: bool = False,
+        db: AsyncSession = Depends(get_db),
+        user=Depends(get_current_user)):
     # FIX31-C: light list. The three list consumers (media, studio,
     # motion) read id/kind/status/error, input.pipeline (presence
     # only, to spot pipeline jobs), and result text (sliced to 300
@@ -1369,6 +1391,48 @@ async def list_media_jobs(limit: int = 100, db: AsyncSession = Depends(get_db),
     # the full result-text length so a cut transcript can say
     # it is cut instead of ending mid-sentence in silence.
     title_fields = ("title", "prompt", "text", "url", "operation")
+    # Round T-C: the gallery silently stopped at the newest 100
+    # jobs — older work was unreachable and unsearchable as a
+    # card (search found its name but no card to act on). Page
+    # with limit/offset, report the exact total, and let q
+    # search every job server-side (prompt/title words, kind
+    # and status in plain words, or the gallery code).
+    page_limit = max(1, min(limit, 500))
+    page_offset = min(max(0, offset), 100_000_000)
+    where = [MediaJob.user_id == user.id]
+    if staged_only:
+        where.append(_field_type(inp, "$.pipeline").is_not(None))
+    needle = q.strip().lower()
+    if needle:
+        if len(needle) > 200:
+            raise HTTPException(
+                status_code=422,
+                detail="That search is too long (200 characters "
+                       "at most). Shorten it, then try again.")
+        esc = needle.replace("\\", "\\\\").replace("%", "\\%") \
+            .replace("_", "\\_")
+        like = f"%{esc}%"
+        match = [
+            func.lower(MediaJob.id).like(like, escape="\\"),
+            func.lower(MediaJob.kind).like(like, escape="\\"),
+            func.lower(MediaJob.status).like(like, escape="\\"),
+        ]
+        match += [func.lower(func.coalesce(
+            _field(inp, f"$.{name}"), "")).like(like, escape="\\")
+            for name in title_fields]
+        kinds = [k for k, words in _PLAIN_KIND_WORDS.items()
+                 if needle in words]
+        if kinds:
+            match.append(MediaJob.kind.in_(kinds))
+        statuses = [k for k, words in _PLAIN_STATUS_WORDS.items()
+                    if needle in words]
+        if needle == "working":
+            statuses += ["pending", "running"]
+        if statuses:
+            match.append(MediaJob.status.in_(sorted(set(statuses))))
+        where.append(or_(*match))
+    total = await db.scalar(
+        select(func.count()).select_from(MediaJob).where(*where)) or 0
     rows = (await db.execute(
         select(
             MediaJob.id, MediaJob.kind, MediaJob.status, MediaJob.error,
@@ -1395,9 +1459,11 @@ async def list_media_jobs(limit: int = 100, db: AsyncSession = Depends(get_db),
             *[_field(res, f"$.{name}").label(name)
               for name in result_fields],
         )
-        .where(MediaJob.user_id == user.id)
-        .order_by(desc(MediaJob.created_at))
-        .limit(max(1, min(limit, 500)))
+        .where(*where)
+        # Round T-C: id breaks created-at ties so pages never
+        # repeat or skip a job (seeded/bulk jobs share a second).
+        .order_by(desc(MediaJob.created_at), desc(MediaJob.id))
+        .limit(page_limit).offset(page_offset)
     )).all()
 
     def _value(raw, raw_type):
@@ -1443,7 +1509,9 @@ async def list_media_jobs(limit: int = 100, db: AsyncSession = Depends(get_db),
             "updated_at": row.updated_at.isoformat()
             if row.updated_at else None,
         })
-    return {"jobs": jobs}
+    return {"jobs": jobs, "total": total, "limit": page_limit,
+            "offset": page_offset,
+            "has_more": page_offset + len(jobs) < total}
 
 
 @router.get("/media-jobs/{job_id}")

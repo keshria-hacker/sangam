@@ -1,5 +1,37 @@
 # Sangam changelog
 
+- Round T lane C media gallery paging + automation/life/email
+  (2026-12-27, local lane branch `rt-c-media-auto` only; no
+  merge/push/ZIP/file): real Chromium desktop 1280 + phone
+  390, 130 seeded gallery items. Fixed: the media gallery
+  silently stopped at the newest 100 jobs (no count, no way
+  to older work; searching the oldest item found its name but
+  showed zero cards, so nothing to act on), /media-history
+  capped count and search at the newest 500 per source, and
+  the multi-step studio list filtered staged creations from
+  the newest 100 jobs. Now /media-jobs pages with
+  limit/offset + exact total, searches every job server-side
+  (prompt/title, plain kind/status words, gallery code;
+  wildcards literal), staged_only pages creations;
+  /media-history filters in SQL with exact count + offset.
+  Gallery and studio show honest "Showing X of Y" with Load
+  more (50 at a time; refresh keeps loaded cards; append
+  failure keeps cards with Try again). Proof:
+  tests/test_round_t_c_media_auto.py 9 passed isolated
+  (530 seeded, past both old caps), Round Q-D/S-B/L-D + T-C
+  33 passed (one stale RL-D source-shape test updated to the
+  server-search mechanism), first-load pin test + P8 conn2
+  9 passed (453,592/455,000 B gz unchanged, media modules
+  lazy); Chromium both widths: 50 -> Load more -> all 130,
+  oldest searchable as an actionable card, studio 50 -> 130,
+  no overflow/page errors. Verified good, unchanged:
+  templates/canvas born switched off, scheduled-runs plain
+  words, calendar all-day + reminders, habit/money delete
+  Undo, email draft + attachment stays unsent. Residuals:
+  live provider/mailbox/media/mic legs unexercised,
+  Windows/phone/owner retest owed; not perfect, gate not
+  passed.
+
 - Round S merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially `--no-ff`
   into development-one (CHANGELOG keep-both), route pin
