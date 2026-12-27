@@ -1,5 +1,38 @@
 # Sangam changelog
 
+- Round R lane D settings accessibility/backup/share findability
+  (2026-12-27, local lane branch `roundr-d` only; no
+  merge/push/ZIP/file): real Chromium desktop 1280 + phone 390
+  (isolated backend). Settings search dead-ended at 0 matches for
+  "screen reader"/screenreader/nvda/voiceover/talkback, "low
+  vision", "larger touch areas" (that editor had no search entry
+  at all), "keyboard only", captions/subtitles, dyslexia,
+  "animations off", "erase everything", "bring back backup",
+  "undo restore" and unpublish; "make private" led with the
+  speech-engine URL, "recover my data" with Data overview, and
+  "restore backup" focused "Back up now". Now: screen-reader
+  phrases land on honest guidance in Design (Motion & comfort) —
+  Sangam works with the device's screen reader (NVDA/JAWS/
+  VoiceOver/TalkBack), no switch exists and none was invented —
+  beside Larger touch areas (now searchable by name) and Reduce
+  motion; captions land on the same honesty in Voice (no captions
+  switch; dictated words and replies stay text); restore phrases
+  land on the by-hand guide (opens, quarantine words kept,
+  one-click restore still not built/not faked); unpublish/make
+  private land on the two revoke places (chat links, published
+  pages/widgets); low vision/dyslexia/keyboard-only/animations-
+  off/erase-everything land on Text size/Font family/Shortcuts/
+  Reduce motion/Delete account. Verified both widths: focus
+  centred in view, no overflow/page errors, touch/colour-vision
+  toggles persist, backup completes restore-verified, settings
+  export downloads, theme-file import refuses plainly, delete
+  account disabled with plain reason. Tests: new lane test +
+  settings/backup/share neighbours 53 passed isolated; first-load
+  within 455,000 B gz budget (settings files lazy). Residual:
+  Sharing & distribution section loads slowly cold (~8 s desktop
+  in probe) so its landing focus arrives late; Windows/phone/
+  owner retest owed, gate not passed, not perfect.
+
 - Round Q merge seam (2026-12-27, local only; no file/push/merge):
   lanes A-E merged serially `--no-ff` into `development-one`
   (CHANGELOG keep-both). RQ-A create-hub/section-More Back +
