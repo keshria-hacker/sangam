@@ -8,6 +8,78 @@ import { apiDelete, apiGet, apiPatch, apiPost, apiPostForm, plainApiMessage } fr
 import { showToast } from '../../shared/toast.js';
 import { copyTextToClipboard, escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
+import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
+
+// RX-C: phone Back is each inline editor's Cancel (life entry,
+// habit rename) — it closes only the editor, asking about unsaved
+// words exactly as Cancel does and staying armed while a save is
+// in flight or the person keeps editing, instead of switching tab
+// underneath and leaving the editor open unseen (measured 390px:
+// Back from a dirty life editor landed on Chat). Navigated away
+// from by tap, Back first lands back on this tab/section with the
+// editor still armed ('suspend'); manual closes disarm, so no
+// dead Back remains. Words typed while the discard question is
+// open are never discarded under the first answer.
+function inlineFormWords(form) {
+  return JSON.stringify([...form.querySelectorAll('input, select, textarea')]
+    .map((el) => (el.type === 'checkbox' ? el.checked : el.value)));
+}
+async function confirmDiscardInline(form, baseline, label) {
+  if (inlineFormWords(form) === baseline) return true;
+  const judged = inlineFormWords(form);
+  const ok = await showConfirmDialog({
+    title: `Discard your unsaved ${label} changes?`,
+    message: 'What you typed has not been saved. '
+      + 'Discarding loses those changes.',
+    confirmLabel: 'Discard my changes',
+  });
+  if (ok && form.isConnected && inlineFormWords(form) !== judged) {
+    showToast({ type: 'info', title: 'Your newer words were kept',
+      message: 'The editor changed while you were deciding, so nothing was discarded.' });
+    return false;
+  }
+  return ok;
+}
+function armInlineBack(form, handler) {
+  let armed = false;
+  let suspended = false;
+  let dead = false;
+  const rearm = () => {
+    if (!dead && !armed && form.isConnected) {
+      armed = true;
+      pushOverlayHistory(closer);
+    }
+  };
+  const closer = () => {
+    armed = false;
+    if (!form.isConnected) { history.back(); return undefined; }
+    if (!form.offsetParent) {
+      if (!suspended) { suspended = true; armed = true; return 'suspend'; }
+      return 'pass';
+    }
+    suspended = false;
+    return handler(rearm);
+  };
+  const onVisible = () => {
+    if (!form.isConnected) { disarm(); return; }
+    if (form.offsetParent) rearm();
+  };
+  // Nested section strips do not announce themselves; any tap
+  // that brings the editor back into view re-arms it too.
+  const onTap = () => setTimeout(onVisible, 0);
+  document.addEventListener('sangam:tab-changed', onVisible);
+  document.addEventListener('sangam:section-selected', onVisible);
+  document.addEventListener('click', onTap, true);
+  rearm();
+  const disarm = () => {
+    dead = true;
+    document.removeEventListener('sangam:tab-changed', onVisible);
+    document.removeEventListener('sangam:section-selected', onVisible);
+    document.removeEventListener('click', onTap, true);
+    if (armed) { armed = false; popOverlayHistory(closer); }
+  };
+  return disarm;
+}
 
 // RO-C: calculator/converter answers printed the raw float
 // (0.1+0.2 = 0.30000000000000004, 1 km = 0.621371192237334 mi).
@@ -194,7 +266,18 @@ export async function renderLifeSection(container) {
   // G3: edit in place (the PATCH API always supported it; the
   // page never offered it). Kind stays fixed and is named, so a
   // money-out entry cannot silently become money-in.
-  function openEditor(entry) {
+  let editorDisarm = null;
+  let editorBaseline = null;
+  async function openEditor(entry) {
+    // RX-C: opening another entry used to silently replace typed
+    // words; ask first, and never while a save is in flight.
+    const open = editorEl.querySelector('[data-life-edit-form]');
+    if (open) {
+      if (open.dataset.busy) return;
+      if (!await confirmDiscardInline(open, editorBaseline, 'entry')) return;
+      editorDisarm?.();
+      editorDisarm = null;
+    }
     const moneyKind = ['expense', 'income'].includes(entry.kind);
     editorEl.innerHTML = `
       <form data-life-edit-form class="calendar-io">
@@ -214,11 +297,24 @@ export async function renderLifeSection(container) {
         <span data-life-edit-status role="status"></span>
       </form>`;
     const form = editorEl.querySelector('[data-life-edit-form]');
-    form.elements.title.focus();
-    form.querySelector('[data-life-edit-cancel]').addEventListener('click', () => {
+    editorBaseline = inlineFormWords(form);
+    const closeEditor = () => {
+      editorDisarm?.();
+      editorDisarm = null;
+      editorBaseline = null;
       editorEl.innerHTML = '';
       listEl.querySelector(`[data-life-edit="${CSS.escape(entry.id)}"]`)?.focus();
-    });
+    };
+    const cancelEditor = async (rearm) => {
+      if (form.dataset.busy) { rearm?.(); return; }
+      if (await confirmDiscardInline(form, editorBaseline, 'entry')) {
+        closeEditor();
+      } else if (form.isConnected) rearm?.();
+    };
+    editorDisarm = armInlineBack(form, cancelEditor);
+    form.elements.title.focus();
+    form.querySelector('[data-life-edit-cancel]')
+      .addEventListener('click', () => void cancelEditor(null));
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const release = guardSubmit(e);
@@ -250,6 +346,9 @@ export async function renderLifeSection(container) {
         }
         const saved = await apiPatch(
           `/life/entries/${entry.id}`, payload).then(jsonOrThrow);
+        editorDisarm?.();
+        editorDisarm = null;
+        editorBaseline = null;
         editorEl.innerHTML = '';
         showToast({ type: 'success', title: 'Entry saved',
           ...undoAction(saved.undo_journal_id, load) });
@@ -1243,12 +1342,17 @@ export function renderEverydaySection(container) {
   // ---- Habits
   const habitsEl = $('[data-ev-habits]');
   let habitsSeq = 0;
+  const renameDisarms = new Map();
   async function loadHabits() {
     const seq = ++habitsSeq;
     try {
       const data = await apiGet(
         `/everyday/habits?today=${localToday()}`).then(jsonOrThrow);
       if (!wrap.isConnected || seq !== habitsSeq) return;
+      // RX-C: a list reload (tick, add, delete) used to destroy an
+      // open rename form and its typed words; carry it over.
+      const openRenames = [...habitsEl.querySelectorAll(
+        '[data-ev-habit-rename-form]')];
       habitsEl.innerHTML = data.habits.length
         ? `<ul>${data.habits.map((habit) => `<li>
             <button type="button" class="btn-secondary btn-sm"
@@ -1296,11 +1400,29 @@ export function renderEverydaySection(container) {
             <button type="button" class="btn-secondary btn-sm"
               data-ev-habit-rename-cancel>Cancel</button>
             <span role="status"></span>`;
+          form.dataset.habitId = btn.dataset.evHabitRename;
           row.appendChild(form);
+          const baseline = inlineFormWords(form);
+          const closeRename = () => {
+            renameDisarms.get(btn.dataset.evHabitRename)?.();
+            renameDisarms.delete(btn.dataset.evHabitRename);
+            form.remove();
+            habitsEl.querySelector(
+              `[data-ev-habit-rename="${CSS.escape(btn.dataset.evHabitRename)}"]`)
+              ?.focus();
+          };
+          const cancelRename = async (rearm) => {
+            if (form.dataset.busy) { rearm?.(); return; }
+            if (await confirmDiscardInline(form, baseline, 'habit name')) {
+              closeRename();
+            } else if (form.isConnected) rearm?.();
+          };
+          renameDisarms.set(btn.dataset.evHabitRename,
+            armInlineBack(form, cancelRename));
           form.elements.title.focus();
           form.elements.title.select();
           form.querySelector('[data-ev-habit-rename-cancel]')
-            .addEventListener('click', () => { form.remove(); btn.focus(); });
+            .addEventListener('click', () => void cancelRename(null));
           form.addEventListener('submit', async (e) => {
             e.preventDefault();
             const release = guardSubmit(e);
@@ -1319,6 +1441,9 @@ export function renderEverydaySection(container) {
               showToast({ type: 'success', title: 'Habit renamed',
                 message: 'Your streak and tick history stayed.',
                 ...undoAction(saved.undo_journal_id, loadHabits) });
+              renameDisarms.get(btn.dataset.evHabitRename)?.();
+              renameDisarms.delete(btn.dataset.evHabitRename);
+              form.remove();
               await loadHabits();
               habitsEl.querySelector(
                 `[data-ev-habit-rename="${CSS.escape(btn.dataset.evHabitRename)}"]`)?.focus();
@@ -1368,8 +1493,20 @@ export function renderEverydaySection(container) {
           });
         });
       });
+      for (const form of openRenames) {
+        const row = habitsEl.querySelector(
+          `[data-ev-habit-rename="${CSS.escape(form.dataset.habitId || '')}"]`)
+          ?.closest('li');
+        if (row) row.appendChild(form);
+        else {
+          renameDisarms.get(form.dataset.habitId)?.();
+          renameDisarms.delete(form.dataset.habitId);
+        }
+      }
     } catch (err) {
       if (!wrap.isConnected || seq !== habitsSeq) return;
+      renameDisarms.forEach((disarm) => disarm());
+      renameDisarms.clear();
       habitsEl.innerHTML = `<p class="settings-hint" role="alert">Could not load habits: `
         + `${escapeHtml(err.message)}</p>`
         + '<button type="button" class="btn-secondary btn-sm" data-ev-habits-retry>Try again</button>';

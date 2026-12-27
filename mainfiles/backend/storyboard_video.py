@@ -57,8 +57,22 @@ def validate_scenes(scenes) -> list[dict]:
     for i, scene in enumerate(scenes, start=1):
         if not isinstance(scene, dict):
             raise StoryboardError(f"Scene {i} must be an object.")
-        title = str(scene.get("title") or "").strip()[:120]
-        body = str(scene.get("body") or "").strip()[:600]
+        # RX-B: over-long words were silently cut to 120/600
+        # and the film simply showed less. Refuse plainly,
+        # naming the scene and the limit, like every other
+        # bound here.
+        title = str(scene.get("title") or "").strip()
+        body = str(scene.get("body") or "").strip()
+        if len(title) > 120:
+            raise StoryboardError(
+                f"Scene {i} title is too long — at most 120 "
+                f"characters, so nothing is cut from the film. "
+                f"Shorten it and try again.")
+        if len(body) > 600:
+            raise StoryboardError(
+                f"Scene {i} words are too long — at most 600 "
+                f"characters, so nothing is cut from the film. "
+                f"Shorten them and try again.")
         if not title and not body:
             raise StoryboardError(f"Scene {i} needs a title or some words.")
         try:
@@ -84,6 +98,33 @@ def _font(size: int, bold: bool = False):
     return ImageFont.load_default(size=size)
 
 
+def _scene_text_lines(scene: dict) -> dict:
+    """RX-B: every validated word reaches the card. The old
+    card showed the first 3 title lines and 6 body lines and
+    silently dropped the rest, even inside the limits. Shrink
+    the type until all lines fit the card instead."""
+    title, body = scene.get("title") or "", scene.get("body") or ""
+    # Title and body shrink together, keeping their balance.
+    for step in range(14):
+        title_size = 56 - 2 * step
+        body_size = 34 - step
+        title_lines = textwrap.wrap(
+            title, width=max(8, int(1088 / (0.58 * title_size)))) if title else []
+        body_lines = textwrap.wrap(
+            body, width=max(8, int(1088 / (0.52 * body_size)))) if body else []
+        height = (len(title_lines) * title_size * 1.22
+                  + (24 if title_lines else 0)
+                  + len(body_lines) * body_size * 1.35)
+        if height <= 440:
+            return {"title_lines": title_lines,
+                    "body_lines": body_lines,
+                    "title_size": title_size, "body_size": body_size}
+    # Smallest sizes still hold the capped words (120/600).
+    return {"title_lines": textwrap.wrap(title, width=62) if title else [],
+            "body_lines": textwrap.wrap(body, width=104) if body else [],
+            "title_size": 30, "body_size": 20}
+
+
 def _scene_card(scene: dict, index: int, total: int, path: Path) -> None:
     from PIL import Image, ImageDraw  # noqa: PLC0415 — lazy: Pillow only when rendering
 
@@ -92,15 +133,18 @@ def _scene_card(scene: dict, index: int, total: int, path: Path) -> None:
     # One accent hairline + scene count; no shadows, no decoration.
     draw.line([(96, 120), (176, 120)], fill=_ACCENT, width=4)
     draw.text((96, 140), f"{index} / {total}", fill=_MUTED, font=_font(26))
+    layout = _scene_text_lines(scene)
     y = 220
-    if scene["title"]:
-        for line in textwrap.wrap(scene["title"], width=34)[:3]:
-            draw.text((96, y), line, fill=_INK, font=_font(56, bold=True))
-            y += 68
+    for line in layout["title_lines"]:
+        draw.text((96, y), line, fill=_INK,
+                  font=_font(layout["title_size"], bold=True))
+        y += int(layout["title_size"] * 1.22)
+    if layout["title_lines"]:
         y += 24
-    for line in textwrap.wrap(scene["body"], width=52)[:6]:
-        draw.text((96, y), line, fill=_MUTED, font=_font(34))
-        y += 46
+    for line in layout["body_lines"]:
+        draw.text((96, y), line, fill=_MUTED,
+                  font=_font(layout["body_size"]))
+        y += int(layout["body_size"] * 1.35)
     img.save(path, format="PNG")
 
 

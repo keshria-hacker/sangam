@@ -1,5 +1,174 @@
 # Sangam changelog
 
+- Round X merge seam (2026-12-27, local only; no
+  file/push/merge): lanes A-E merged serially `--no-ff`
+  (CHANGELOG keep-both), owner's reference-skill method
+  applied as mechanism only (invariants, judge pass,
+  evidence receipt, unchecked list; no installer/scripts,
+  no branding, credit owed later). Inline-editor phone
+  Back residual closed across documents/research/studio/
+  design/poster, workflow canvas/app/life/habit/goal, and
+  project-plan/notebook/learnings editors; chat/model/code
+  and settings/share/design honesty fixes in lane entries
+  below. Seam judge caught Chat tools intercepting the
+  split-panel Close click (RX-A layer) — Close paints
+  above the bar now, regression asserted. Proof: RX tests
+  27 passed isolated; docs-drift + pin tests 6 passed
+  (frontend JS 200); browser release exact CI command
+  EXIT 0, 562 PASS on rerun; PoC changed-files PASS no
+  new HIGH (32 files, 0 known baseline); secret grep 0
+  in 1,225 non-test/docs files; first-load pin
+  453,003/455,000 B gz (1,997 B headroom, budget
+  unchanged). Residuals in CURRENT_STATE; gate not
+  passed, not perfect, owner retest owed.
+
+- Round X lane A chat/code/model/voice (2026-12-27, local
+  lane branch `lane/rx-a` only; no merge/push/ZIP/file):
+  deep Chromium journeys (desktop 1280 + phone 390, mock
+  model, fake mic, no live provider) reproduced and fixed
+  three defects. (1) Chat tools menu painted under the
+  first message bubble on desktop — "Find in chat" could
+  not be clicked (elementFromPoint hit the bubble; the
+  compare bar's translateX trapped the menu's layer); the
+  bar now carries its own menu layer. (2) Choosing a model
+  with a draft waiting landed focus on the model button, so
+  Enter reopened the picker instead of sending; focus now
+  returns to the message box when a draft waits (no draft
+  keeps button focus, Esc/Back unchanged). (3) Code Open
+  demanded "Discard and open" before checking the file
+  exists; it now reads first, asks only on success, and
+  cancelling keeps the unsaved code with plain words.
+  Judge pass held: failed-send draft+Retry, table/code
+  scroll regions, plain code/voice/attachment errors,
+  dictation cancel, Esc focus returns, per-chat draft
+  across branch/reload, workspace-escape refusals.
+  Proof: tests/test_roundx_a_chat_code_model.py 3 passed
+  isolated; related fix41/round-o/models/round-q-b 64
+  passed + 1 first-load pin moved 452,668 -> 452,852/
+  455,000 B gz (seam re-pin owed, budget unchanged);
+  Chromium re-verification of all three fixes desktop +
+  390px, no page errors. Live provider/mic/Windows/owner
+  retest still owed; not perfect, gate not passed.
+- Round X lane B research/documents/design/media
+  (2026-12-27, local lane branch `lane/rx-b` only; no
+  file/push/merge): phone Back is now the opened inline
+  editor's Cancel/close across these destinations — it used
+  to switch tab to Chat and leave the editor open unseen
+  (measured Chromium 390 + 1280): document editor (Contents/
+  Review/old-version layer first, dirty asks the same discard
+  question, newer words kept, busy save/delete/export
+  refuses, focus back on New blank), slide text/table and
+  sheet cell edits cancel like Escape, research plan card
+  hides with a "Show the plan again" note (Back never
+  approves/rejects; dirty asks, decision in flight refuses),
+  studio Diagram/Subtitles, design guide, poster groups and
+  research result sections close last-opened first with
+  words kept and focus on the summary; manual close leaves
+  no dead Back and a navigated-away editor does not swallow
+  Back. Also fixed: document delete left the New blank
+  header/job line hidden with focus on <body>; title over
+  200 chars silently cut on save (now plain refusal);
+  storyboard lines dropped words after the third '|' and
+  turned bad seconds into 3, backend cut title/body to
+  120/600 and the film card showed only 3/6 lines (now
+  pipes keep, bad/over-long refuse plainly naming the
+  scene, type shrinks so every word reaches the card);
+  media/studio download links 16px tall at 390px (now
+  44px); over-long media/studio text/prompt/lyrics/model/
+  address, local-edit codes and fetch links refuse plainly
+  naming the limit; diagram check answered raw JSON with
+  machine codes (now plain valid/problems + fixes); design
+  draft rewrote whole storage every keystroke (now 250ms
+  debounce, flushed on save/page-hide/dispose); Hindi
+  poster title downloaded as '-.png' (filename keeps
+  letters + combining marks); research report crashed on
+  missing cost token counts / showed [undefined] sources /
+  could crash on malformed double-check (now plain
+  not-reported/Source/no-claims words). Proof:
+  tests/test_roundx_b_inline_editors.py 9 passed isolated
+  (incl. real Chromium journeys at 390 + 1280); neighbours
+  Round W-C/W-E + slides/sheet/local-media/poster 65 passed
+  isolated; first-load pin unchanged 452,668/455,000 B gz
+  (helper + editors lazy, download rule in deferred CSS).
+  Residuals: live provider/media-engine/mailbox/mic legs,
+  Windows GUI/WebView2 and owner laptop/phone retest owed;
+  always-visible media/studio/design forms keep words on
+  Back-to-previous-tab; busy save/approve Back-refusal
+  source-guarded, not browser-timed. Gate not passed, not
+  perfect.
+- Round X lane C canvas/life/goal Back (2026-12-27, local
+  lane branch `lane/rx-c` only; no merge/push/ZIP/file):
+  phone Back is now Cancel for the workflow canvas, app form,
+  life entry editor, habit rename and goal editor (dirty asks
+  the same discard question as Cancel/Close, decline keeps
+  words and re-arms, newer words during the question kept,
+  clean closes with focus on the opener, save/run in flight
+  refuses, manual close leaves no dead Back, navigated-away
+  Back lands back on the editor's tab still armed via shared
+  suspend/pass handling). Canvas gains a Close button;
+  trigger-only and typed AI/group/playground changes count as
+  unsaved; the app form asks before replacing a dirty canvas;
+  life/goal/habit Cancel asks when dirty; opening another life
+  entry asks; habit/goal reloads carry the open editor over.
+  Born-off/no-auto-send/no-auto-activate unchanged; closing
+  never saves or runs. Proof: real Chromium 390px + desktop
+  1280 journeys (reproduced on base, verified after fix,
+  incl. save-in-flight and newer-words judge cases);
+  Automations/Calendar/Email/Workflows 390px audit clean
+  (overflow/unnamed/sub-44px, sr-only excluded); first-load
+  452,811/455,000 B gz (2,189 B headroom, budget unchanged;
+  seam re-pins exact pins). Residuals: live provider/mailbox
+  legs unexercised, Windows/phone/owner retest owed, gate
+  not passed, not perfect.
+- Round X lane D settings/design/backup/share honesty
+  (2026-12-27, local lane branch `lane/rx-d` only; no
+  file/push/merge): reproduced in real Chromium desktop 1280 +
+  phone 390 (isolated DB), brief/invariants + judge pass.
+  Republish killed the old published link with no confirmation
+  and silently reset "Never expires" to 7 days (hardcoded
+  168h) — it now confirms like Revoke and keeps about the same
+  expiry (never stays never; expired pages use the Link expiry
+  choice, said plainly). Embed widget daily limit 0 silently
+  became 100 and a cleared spend cap silently became $0 — both
+  now refuse plainly with the field marked/focused, as does a
+  malformed allowed website. Background artwork blur 99
+  silently snapped back and an unusable own-image address was
+  saved with "Your own image" shown chosen over a blank
+  background — both now refuse in plain words, previous value
+  kept, and choosing Your own image with no usable address
+  asks for the address first. Backup "Keep newest" refusal now
+  sets aria-invalid. Reset all settings now names saved
+  themes/own styling/rebound shortcuts and suggests exporting
+  first. Restore quarantine unchanged; one-click restore
+  still not built, not faked. Proof:
+  tests/test_roundx_d_settings_share_design.py 6 passed
+  isolated; neighbours (Round U-D, distribution, Round R-D,
+  saved themes) 63 passed isolated; Chromium desktop+390
+  journeys re-verified (confirm cancel/keep-never, widget
+  refusals + good create 25/$0, artwork refusals, reset
+  words), no overflow/page errors; first-load unchanged
+  452,668/455,000 B gz (settings modules lazy). Residuals:
+  publish picker still first-100 artifacts/notes (said
+  plainly, no search), live provider/mailbox/media/mic,
+  Windows/phone/owner retest owed; gate not passed, not
+  perfect.
+- Round X lane E (2026-12-27, local only; no
+  file/push/merge): phone Back now closes the remaining
+  knowledge inline editors as their Cancel/Close — project
+  plan editor, notebook note detail (new visible Close note,
+  44px on phone) and Learnings supersede form. Dirty asks the
+  same discard question as Cancel (supersede Cancel previously
+  discarded typed words silently; switching note/notebook also
+  replaced unsaved note words silently — both ask now),
+  keep-editing keeps words and re-arms, save in flight
+  refuses, focus returns to the opener, no dead Back, chat
+  draft kept. Reproduced then verified in real Chromium at
+  390px, 320px and desktop 1280 (isolated backend); no
+  overflow, reduced motion collapses. First load unchanged
+  452,668/455,000 B gz (lazy modules). Residuals: rename/
+  rewrite-apply in flight not Back-guarded; live legs,
+  Windows/phone/owner retest owed; not perfect.
+
 - Round W merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially `--no-ff`
   (CHANGELOG keep-both); seam draft-map fixes + fixture

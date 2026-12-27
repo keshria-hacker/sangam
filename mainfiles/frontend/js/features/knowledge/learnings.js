@@ -8,6 +8,9 @@
 // report of it.
 import { apiGet, apiPost } from '../../shared/http.js';
 import { escapeHtml } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
+import { showToast } from '../../shared/toast.js';
+import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
 
 const KINDS = ['decision', 'gotcha', 'ruled-out'];
 const SCOPES = ['personal', 'project', 'team'];
@@ -281,10 +284,50 @@ export async function renderLearningsWorkspace(body) {
       <button type="button" class="btn-secondary btn-sm" data-supersede-cancel>Cancel</button>`;
     slot.append(form);
     form.querySelector('input').focus();
-    form.querySelector('[data-supersede-cancel]').addEventListener('click', () => {
+    // RX-E: phone Back is this form's Cancel, and Cancel itself no
+    // longer throws typed words away silently (measured 390px:
+    // Back switched tab leaving the form open unseen; dirty Cancel
+    // removed it with no question). A form navigated away from
+    // lets Back continue to the previous tab.
+    const words = () => JSON.stringify(
+      [form.elements.title.value, form.elements.content.value]);
+    const dirty = () => Boolean(
+      form.elements.title.value.trim() || form.elements.content.value.trim());
+    const closeForm = () => {
+      popOverlayHistory(backClose);
       form.remove();
       button.focus();
-    });
+    };
+    async function cancelForm(closer) {
+      if (form.querySelector('[type="submit"]').disabled) {
+        if (closer) pushOverlayHistory(closer);
+        return;
+      }
+      if (dirty()) {
+        const snapshot = words();
+        const approved = await showConfirmDialog({
+          title: 'Discard your replacement words?',
+          message: 'The replacement you typed has not been saved and will be permanently removed.',
+          confirmLabel: 'Discard changes',
+        });
+        if (!approved || words() !== snapshot) {
+          if (approved) {
+            showToast({ type: 'info', title: 'Your newer words were kept',
+              message: 'The form changed while you were deciding, so nothing was discarded.' });
+          }
+          if (closer && form.isConnected) pushOverlayHistory(closer);
+          return;
+        }
+      }
+      closeForm();
+    }
+    const backClose = () => {
+      if (!form.isConnected || !form.offsetParent) { history.back(); return; }
+      void cancelForm(backClose);
+    };
+    pushOverlayHistory(backClose);
+    form.querySelector('[data-supersede-cancel]')
+      .addEventListener('click', () => void cancelForm(null));
     form.addEventListener('submit', async (submitEvent) => {
       submitEvent.preventDefault();
       const saveButton = form.querySelector('[type="submit"]');
@@ -309,6 +352,7 @@ export async function renderLearningsWorkspace(body) {
           : 'Learning superseded. Your newer edits are still in the form — copy them before leaving this list.';
         if (!unchanged) controls.forEach((b) => { b.disabled = false; });
         if (unchanged) {
+          popOverlayHistory(backClose);
           await refresh('learnings');
           const next = listEl.querySelector(`[data-supersede="${CSS.escape(id)}"]`);
           (next || statusEl).focus();

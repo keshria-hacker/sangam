@@ -1705,6 +1705,9 @@ export async function renderBackupsSection(container, keep = {}) {
     if (!Number.isInteger(retention) || retention < 1 || retention > 100) {
       // Plain, in the label's own words, before anything runs.
       status.textContent = '“Keep newest” must be a whole number from 1 to 100. Nothing was backed up.';
+      retentionInput.setAttribute('aria-invalid', 'true');
+      retentionInput.addEventListener('input', () =>
+        retentionInput.removeAttribute('aria-invalid'), { once: true });
       retentionInput.focus();
       return;
     }

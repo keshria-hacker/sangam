@@ -12,6 +12,9 @@
  */
 import { copyTextToClipboard, escapeHtml, plural } from '../../shared/utils.js';
 import {
+  armInlineEditorBack, disarmInlineEditorBack, editorVisible,
+} from '../../shared/inline_editor_back.js';
+import {
   buildConditionalRule, buildDefinedName, buildValidationRule,
   chartData, chartSvg,
   colToLetters, conditionalDescription, conditionalRuleSpec,
@@ -1577,6 +1580,17 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
     formulaInput.value = input.value;
+    // RX-B: phone Back cancels the cell edit like Escape —
+    // the typed value is not committed and the formula bar
+    // goes back to the cell's own words.
+    armInlineEditorBack(input, {
+      visible: () => editorVisible(input),
+      close: () => {
+        editing = null;
+        formulaInput.value = cellAt(row, col).v || '';
+        render(); focusCell();
+      },
+    });
     input.addEventListener('input', () => { formulaInput.value = input.value; });
     input.addEventListener('keydown', (event) => {
       event.stopPropagation();
@@ -1587,9 +1601,14 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         if (finishEdit(input.value)) {
           move(sel.row, sel.col + (event.shiftKey ? -1 : 1));
         }
-      } else if (event.key === 'Escape') { editing = null; render(); focusCell(); }
+      } else if (event.key === 'Escape') {
+        editing = null;
+        formulaInput.value = cellAt(row, col).v || '';
+        render(); focusCell();
+      }
     });
     input.addEventListener('blur', () => {
+      disarmInlineEditorBack(input);
       if (editing) finishEdit(input.value);
     });
   }

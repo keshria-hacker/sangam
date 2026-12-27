@@ -605,10 +605,10 @@ def test_ia_counts_match_architecture():
         # (ARCHITECTURE.md §4.2 updated 34 -> 35 in the same commit).
         "settings_custom_sections": 35,
         # P10-SHEET: +2 modules (spreadsheet.js, spreadsheet_core.js); P10-SLIDES +1; merged 151 -> 154.
-        # SB-05 re-pin (2026-12-23): measured 199 on development-one
-        # (1 app.js + 3 core + 121 features + 67 shared + 7 vendor;
+        # Round X re-pin (2026-12-27): measured 200 on development-one
+        # (1 app.js + 3 core + 121 features + 68 shared + 7 vendor;
         # ARCHITECTURE.md §4.3 updated in the same commit).
-        "frontend_js_files": 199,
+        "frontend_js_files": 200,
     }
     for key, want in expected.items():
         assert numbers[key] == want, (

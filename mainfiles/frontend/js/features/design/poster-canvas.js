@@ -26,6 +26,7 @@ import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops } from '../../s
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { ARTWORK, artworkUrl } from '../../shared/artwork.js';
 import { contrastRatio, parseColorToRgb } from '../../shared/theme_tokens.js';
+import { wireAllDetailsBack, wireDetailsBack } from '../../shared/inline_editor_back.js';
 
 
 const PRESETS = [
@@ -424,6 +425,7 @@ export async function renderPosterSection(bodyEl) {
   const scrollBox = $('[data-poster-scroll]');
   const status = $('[data-poster-status]');
   const saveState = $('[data-poster-save-state]');
+  wireAllDetailsBack(bodyEl); // RX-B: Back closes poster groups
 
   const selected = () => design.layers.find((l) => l.id === selectedId) || null;
   const designJson = () => JSON.stringify(design);
@@ -806,6 +808,7 @@ export async function renderPosterSection(bodyEl) {
         <p class="settings-hint">In poster pixels, from the top-left corner.</p>
       </details>`;
 
+    wireDetailsBack(box.querySelector('details')); // RX-B
     const update = (field, value, { history = true } = {}) => {
       const apply = () => { layer[field] = value; };
       if (history) commit(apply);
@@ -1745,7 +1748,13 @@ export async function renderPosterSection(bodyEl) {
         `/posters/export-${kind === 'svg' ? 'svg' : 'png'}`, payload);
       const blob = await response.blob();
       if (blob.size === 0) throw new Error('The download came back empty, so nothing was saved to your device. Try again.');
-      const name = `${(snapshotTitle.trim() || 'poster').replace(/[^\w-]+/g, '-').toLowerCase()}.${kind}`;
+      // RX-B: \w stripped every non-English title — a Hindi
+      // poster downloaded as '-.png'. Keep the person's own
+      // letters, like the document source export does.
+      const base = (snapshotTitle.trim() || 'poster')
+        .replace(/[^\p{L}\p{M}\p{N}_-]+/gu, '-')
+        .replace(/^-+|-+$/g, '').toLowerCase() || 'poster';
+      const name = `${base}.${kind}`;
       downloadBlob(blob, name);
       announce(`${kind.toUpperCase()} downloaded.`);
       showToast({ type: 'success', title: `Downloaded ${name}` });

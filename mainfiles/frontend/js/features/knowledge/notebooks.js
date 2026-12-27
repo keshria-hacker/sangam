@@ -11,6 +11,39 @@ import { apiFetch } from '../../shared/http.js';
 import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { showToast } from '../../shared/toast.js';
+import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
+
+// RX-E: phone Back closes the open note (its Close note twin),
+// asking about unsaved note words first, instead of switching tab
+// underneath and leaving the note open unseen (measured 390px).
+// One stable closer per detail box; a note already navigated away
+// from lets Back continue to the previous tab.
+const noteBack = new WeakMap();
+function armNoteBack(box, handler) {
+  let rec = noteBack.get(box);
+  if (!rec) {
+    rec = {};
+    rec.closer = () => {
+      if (!box.isConnected || !box.firstElementChild || !box.offsetParent) {
+        history.back();
+        return;
+      }
+      void rec.handler(rec.closer);
+    };
+    noteBack.set(box, rec);
+  }
+  rec.handler = handler;
+  pushOverlayHistory(rec.closer);
+  return rec;
+}
+function disarmNoteBack(box) {
+  const rec = box && noteBack.get(box);
+  if (rec) popOverlayHistory(rec.closer);
+}
+function noteDetailDirty(box) {
+  const rec = box && noteBack.get(box);
+  return Boolean(rec?.dirty?.());
+}
 
 
 // P24-UI17: validation marks and focuses the blamed field (the
@@ -331,14 +364,16 @@ async function openNotebook(bodyEl, nbId) {
   const currentPanel = detail.firstElementChild;
   if (currentPanel && detail.dataset.notebookId
       && detail.dataset.notebookId !== nbId
-      && currentPanel.dataset.nbEditDirty === 'true') {
+      && (currentPanel.dataset.nbEditDirty === 'true'
+        || noteDetailDirty(el(currentPanel, 'nbNoteDetail')))) {
     const approved = await showConfirmDialog({
       title: 'Discard your unsaved notebook changes?',
-      message: 'The name or description you typed has not been saved.',
+      message: 'Words you typed in this notebook have not been saved.',
       confirmLabel: 'Discard my changes',
     });
     if (!approved) return;
   }
+  disarmNoteBack(currentPanel && el(currentPanel, 'nbNoteDetail'));
   detail.dataset.notebookId = nbId;
   const path = `/notebooks/${encodeURIComponent(nbId)}`;
   const cached = (notebookCache.get(bodyEl) || [])
@@ -726,6 +761,7 @@ async function loadNotes(bodyEl, panel, id, path, query = '') {
             { method: 'DELETE' })).json().catch(() => ({}));
           const detailBox = el(panel, 'nbNoteDetail');
           if (detailBox?.dataset.noteId === noteId) {
+            disarmNoteBack(detailBox);
             delete detailBox.dataset.noteId;
             detailBox.replaceChildren();
           }
@@ -773,6 +809,17 @@ function noteFromChat(bodyEl, panel, id, path) {
 async function viewNote(bodyEl, panel, id, path, noteId) {
   const box = el(panel, 'nbNoteDetail');
   if (!box?.isConnected) return;
+  // RX-E: opening another note used to replace unsaved note words
+  // silently; ask first, exactly as closing the note does.
+  if (box.dataset.noteId && box.dataset.noteId !== noteId
+      && noteDetailDirty(box)) {
+    const approved = await showConfirmDialog({
+      title: 'Discard your unsaved note changes?',
+      message: 'The note words you typed have not been saved.',
+      confirmLabel: 'Discard my changes',
+    });
+    if (!approved || !box.isConnected) return;
+  }
   const isCurrent = beginRead(box);
   box.innerHTML = '<p class="settings-hint">Loading note…</p>';
   try {
@@ -785,6 +832,7 @@ async function viewNote(bodyEl, panel, id, path, noteId) {
     box.innerHTML = `
       <div class="nb-note-detail">
         <h5 tabindex="-1" data-nb-note-heading>${escapeHtml(note.title)}</h5>
+        <button class="btn-secondary btn-sm" id="nbCloseNoteBtn">Close note</button>
         <p>${escapeHtml(note.content || '')}</p>
         <div id="nbEditNoteBox">
           <strong>Edit note</strong>
@@ -835,6 +883,52 @@ async function viewNote(bodyEl, panel, id, path, noteId) {
     // changed elsewhere refuses plainly instead of overwriting.
     const editContent = el(box, 'nbEditNoteContent');
     editContent.value = note.content || '';
+    const noteWords = () => JSON.stringify([
+      editContent.value,
+      el(box, 'nbRenameTitle').value,
+      el(box, 'nbRewriteInstruction').value,
+      Boolean(el(box, 'nbRewriteResult').firstElementChild),
+    ]);
+    const noteDirty = () => editContent.value !== (note.content || '')
+      || Boolean(el(box, 'nbRenameTitle').value.trim())
+      || Boolean(el(box, 'nbRewriteInstruction').value.trim())
+      || Boolean(el(box, 'nbRewriteResult').firstElementChild);
+    const closeNote = () => {
+      disarmNoteBack(box);
+      delete box.dataset.noteId;
+      const owned = box.contains(document.activeElement)
+        || document.activeElement === document.body;
+      box.replaceChildren();
+      if (owned) {
+        (panel.querySelector(`[data-nb-note-view="${CSS.escape(noteId)}"]`)
+          || el(panel, 'nbNoteSearch'))?.focus();
+      }
+    };
+    async function cancelNote(closer) {
+      if (el(box, 'nbEditNoteSaveBtn').disabled) {
+        if (closer) pushOverlayHistory(closer);
+        return;
+      }
+      if (noteDirty()) {
+        const snapshot = noteWords();
+        const approved = await showConfirmDialog({
+          title: 'Discard your unsaved note changes?',
+          message: 'The note words you typed have not been saved and will be permanently removed.',
+          confirmLabel: 'Discard my changes',
+        });
+        if (!approved || noteWords() !== snapshot) {
+          if (approved) {
+            showToast({ type: 'info', title: 'Your newer words were kept',
+              message: 'The note changed while you were deciding, so nothing was discarded.' });
+          }
+          if (closer && box.firstElementChild) pushOverlayHistory(closer);
+          return;
+        }
+      }
+      closeNote();
+    }
+    armNoteBack(box, (closer) => cancelNote(closer)).dirty = noteDirty;
+    el(box, 'nbCloseNoteBtn').addEventListener('click', () => void cancelNote(null));
     el(box, 'nbEditNoteSaveBtn').addEventListener('click', async (event) => {
       const button = event.currentTarget;
       const status = el(box, 'nbEditNoteStatus');
