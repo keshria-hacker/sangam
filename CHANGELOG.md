@@ -33,6 +33,46 @@
   model picker, mic draft kept, Speak failure plain, phone
   send/no overflow. Live provider/mic/Windows/owner retest
   owed; not perfect, gate not passed.
+- Round R lane B research/documents/design/media/slides
+  (2026-12-27, local lane branch `roundr-b` only; no
+  merge/push/ZIP/file): (1) Duplicate planned research jobs
+  (Round Q residual) reproduced — every create minted a fresh
+  not-started row, so re-reviewing the same plan after a reload
+  piled identical jobs into Recent research. Planning is now
+  idempotent on both create paths (plain + notebook): an
+  identical still-planned job for the same owner/notebook/depth/
+  domains (case/whitespace and domain order ignored) is returned
+  with `reused_existing`, its plan edits/skips/rejection kept,
+  never reset; a different shape, another owner, or a job that
+  already ran creates fresh. Pre-fix duplicates are not silently
+  deleted (a reviewed one is preferred, the rest stay listed).
+  UI says plainly "You already had this plan waiting — showing
+  that one. No duplicate was made…"; Run research on a waiting
+  rejected plan re-shows it for review instead of failing or
+  searching. (2) Export list numbers: txt stripped every list
+  marker and PDF turned numbered items into dashes — the typed
+  numbers (incl. a list starting at 3 and a restart) now survive
+  txt/PDF/HTML (`value=`)/ODT (`start-value`)/sheet rows/slides;
+  Word keeps its real List Number style. Verified: new
+  `tests/test_roundr_b_research_dedupe.py` 7 tests (6 failed
+  pre-fix), RQ-D + P18 plan + office P11–P14 + export/import +
+  research clusters 173 passed isolated across runs in total, first-load
+  pin unchanged 453,627/455,000 B gz (research.js is lazy).
+  Real Chromium desktop 1280 + 390px, isolated backend, mock
+  provider, no media engines: 31/31 probe checks — plan review
+  twice across reload = one stored job + plain reuse words at
+  both widths, reject then Run re-shows plan with nothing
+  searched, media no-engine plain failure reason, plain-kind
+  search, Delete+Undo restores, design guide check plain status,
+  writing studio, slide editor both slides, media studio, no
+  horizontal overflow, no page errors. Live web research was
+  not run (human-check blocked here; no fake-key/provider test
+  attempted) — citations were verified in prior rounds and by
+  the export/source fixtures, not live. Residuals: Word
+  numbering still auto-renumbers (start-at-3 not preserved in
+  .docx), pre-existing duplicate planned rows remain for the
+  user to delete, Windows/phone/owner retest owed, gate not
+  passed, not perfect.
 
 - Round Q merge seam (2026-12-27, local only; no file/push/merge):
   lanes A-E merged serially `--no-ff` into `development-one`
