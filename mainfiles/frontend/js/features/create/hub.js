@@ -30,7 +30,7 @@ import { registerSectionActivator } from '../tabs/tabs.js';
 import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
 import {
   armInlineEditorBack, disarmInlineEditorBack, editorVisible,
-  wireAllDetailsBack,
+  saveExtraDraft, wireAllDetailsBack, wireExtraDraft,
 } from '../../shared/inline_editor_back.js';
 import { mountSpreadsheet } from './spreadsheet.js';
 import { evaluateWorkbook, formatValue, parseWorkbook, serializeWorkbook, sheetTemplate } from './spreadsheet_core.js';
@@ -422,6 +422,32 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
   let creatingArtifact = false;
   let deletingArtifact = false;
   let exportingArtifact = false;
+  // RAG-D: page size/margins reset to A4/Normal on every
+  // reopen/reload beside the kept document draft. Keep the
+  // print picks on this device, account-scoped like drafts;
+  // the editor re-renders its selects, so render the kept
+  // pick back as the selected option each time.
+  const pagePicks = { size: 'A4', margin: '18mm' };
+  wireExtraDraft(root, 'document-page', (saved) => {
+    if (saved && ['A4', 'Letter'].includes(saved.size)) {
+      pagePicks.size = saved.size;
+    }
+    if (saved && ['18mm', '10mm', '25mm'].includes(saved.margin)) {
+      pagePicks.margin = saved.margin;
+    }
+    const sizeEl = root.querySelector('[data-page-size]');
+    if (sizeEl) sizeEl.value = pagePicks.size;
+    const marginEl = root.querySelector('[data-page-margin]');
+    if (marginEl) marginEl.value = pagePicks.margin;
+  });
+  root.addEventListener('change', (event) => {
+    if (event.target.matches?.('[data-page-size]')) {
+      pagePicks.size = event.target.value;
+    } else if (event.target.matches?.('[data-page-margin]')) {
+      pagePicks.margin = event.target.value;
+    } else return;
+    saveExtraDraft('document-page', { ...pagePicks });
+  });
   const captureDraft = () => {
     root.dataset.documentRecoverable = String(rememberDocumentDraft(workspace, editing));
   };
@@ -784,11 +810,11 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           <span class="create-tool-group" role="group" aria-label="Page">
             <label class="settings-hint">Page
               <select class="provider-key-input" data-page-size aria-label="Page size">
-                <option value="A4">A4</option><option value="Letter">Letter</option>
+                <option value="A4"${pagePicks.size === 'A4' ? ' selected' : ''}>A4</option><option value="Letter"${pagePicks.size === 'Letter' ? ' selected' : ''}>Letter</option>
               </select></label>
             <label class="settings-hint">Margins
               <select class="provider-key-input" data-page-margin aria-label="Page margins">
-                <option value="18mm">Normal</option><option value="10mm">Narrow</option><option value="25mm">Wide</option>
+                <option value="18mm"${pagePicks.margin === '18mm' ? ' selected' : ''}>Normal</option><option value="10mm"${pagePicks.margin === '10mm' ? ' selected' : ''}>Narrow</option><option value="25mm"${pagePicks.margin === '25mm' ? ' selected' : ''}>Wide</option>
               </select></label>
             <button type="button" class="btn-secondary btn-sm" data-doc-print>Print</button>
           </span>

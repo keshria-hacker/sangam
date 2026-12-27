@@ -207,7 +207,16 @@ function renderGallery(bodyEl, hostedGallery, hostedKey = null) {
       if (btn.disabled) return;
       btn.disabled = true;
       try {
-        const url = stored ? URL.createObjectURL(await (await apiFetch(`/media/${img.id}`)).blob()) : img.url;
+        // RAG-D: an error/empty reply was saved as a .png with
+        // no word said. Refuse it plainly instead.
+        let url = img.url;
+        if (stored) {
+          const res = await apiFetch(`/media/${img.id}`);
+          if (!res.ok) throw new Error('That image could not be fetched from Sangam. Nothing was downloaded.');
+          const blob = await res.blob();
+          if (blob.size === 0) throw new Error('That image came back empty, so nothing was saved to your device. Try again.');
+          url = URL.createObjectURL(blob);
+        }
         const a = document.createElement('a');
         a.href = url;
         a.download = img.filename || 'generated.png';
