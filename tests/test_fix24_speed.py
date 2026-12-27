@@ -61,7 +61,7 @@ def _eager_files() -> list[Path]:
 def test_first_load_pin_unchanged():
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in _eager_files())
-    assert source_gz == 454_380, source_gz  # RM seam re-pin: A+E first-load (budget 455,000, headroom 620 B)
+    assert source_gz == 454_812, source_gz  # RN seam re-pin (budget 455,000, headroom 188 B)
     assert source_gz <= 455_000             # budget unchanged
 
 

@@ -11,6 +11,7 @@
 import { escapeHtml } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
+import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
 import { ARTWORK, artworkUrl } from '../../shared/artwork.js';
 
 const THEMES = {
@@ -948,7 +949,9 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
     };
     const go = (next) => { index = clamp(next, 0, deck.slides.length - 1); draw(); };
     const stop = () => {
+      if (!presenting) return;
       presenting = false;
+      popOverlayHistory(stop);
       document.removeEventListener('keydown', onKey, true);
       overlay.remove();
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -982,6 +985,7 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
     bar.querySelector('[data-p="next"]').addEventListener('click', () => go(index + 1));
     bar.querySelector('[data-p="stop"]').addEventListener('click', stop);
     draw();
+    pushOverlayHistory(stop);
     overlay.focus();
     // Fullscreen is a nicety; presenting works without it.
     overlay.requestFullscreen?.().catch(() => {});

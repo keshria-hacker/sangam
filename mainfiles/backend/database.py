@@ -1137,6 +1137,37 @@ async def _refresh_fts_settings_optin(conn: Any) -> None:
     _fts_settings_optin.update(optin)
 
 
+async def _begin_schema_transaction(conn: Any) -> None:
+    """RN-B cold start: open the SQLite transaction explicitly.
+
+    The pysqlite/aiosqlite legacy isolation level only auto-BEGINs
+    before DML, so schema DDL inside ``engine.begin()`` ran in
+    SQLite autocommit: every CREATE/ALTER/DROP committed alone and
+    paid its own WAL fsync. Fresh ``create_all`` is 544 statements
+    — measured 16,640 ms sync on the loaded VM (fresh-boot
+    ``db_ready_ms`` 13-26 s) vs 414 ms for the identical DDL after
+    an explicit BEGIN, and a fresh init transaction of ~0.86 s.
+    One explicit BEGIN makes fresh creation and every upgrade step
+    a single transaction with one commit at the outer
+    ``engine.begin()`` exit — faster, and a failed upgrade now
+    rolls back whole instead of leaving a half-applied schema.
+    Savepoints inside (perf indexes, FTS) nest under it unchanged;
+    a failed statement does not poison a SQLite transaction, so
+    the best-effort steps keep their exact behaviour. SQLite only:
+    other dialects keep SQLAlchemy's own transaction handling. A
+    connection already inside a transaction is left as it is.
+    """
+    if not str(settings.DATABASE_URL).lower().startswith("sqlite"):
+        return
+    from sqlalchemy import text
+
+    try:
+        await conn.execute(text("BEGIN"))
+    except Exception as exc:  # noqa: BLE001 — re-raised unless nested
+        if "within a transaction" not in str(exc).lower():
+            raise
+
+
 async def apply_fts_settings() -> dict:
     """Apply the saved fast-search toggles now (Settings save path).
 
@@ -1147,6 +1178,7 @@ async def apply_fts_settings() -> dict:
     there (a large library takes a few seconds to index once).
     """
     async with engine.begin() as conn:
+        await _begin_schema_transaction(conn)  # RN-B: one commit, not per-DDL
         await _refresh_fts_settings_optin(conn)
         for key in _FTS_SETTINGS_KEYS:
             await _ensure_one_fts(conn, key)
@@ -1512,6 +1544,9 @@ async def init_db() -> None:
     try:
         _ensure_sqlite_parent_dir()
         async with engine.begin() as conn:
+            # RN-B: explicit BEGIN — DDL otherwise autocommits per
+            # statement (544 fsyncs on a fresh database).
+            await _begin_schema_transaction(conn)
             # FIX6-REL: dedupe before create_all builds the new
             # unique index over an upgraded database's duplicates.
             await _dedupe_tool_permissions(conn)
@@ -1574,6 +1609,7 @@ async def reset_db() -> None:
     """Drop and recreate all tables (for testing)."""
     _register_models()
     async with engine.begin() as conn:
+        await _begin_schema_transaction(conn)  # RN-B: see init_db
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
         # drop_all removes the FTS sync triggers with messages but not

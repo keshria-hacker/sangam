@@ -383,6 +383,10 @@ const CUSTOM_CONTROLS = {
     ['Export package', 'Export a shared package.', '[data-pkg-export]', 'export package'],
     ['Import package', 'Import a shared package.', '[data-pkg-import]', 'import package'],
   ],
+  'privacy-overview': [
+    ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
+      '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot'],
+  ],
   'background-artwork': [
     ['Background artwork', 'Chalk scenes, devotional images, gradient, dots, grid, your own image, or none.', '[data-artwork]', 'wallpaper background picture chalk image address url blur'],
   ],
@@ -1039,6 +1043,8 @@ export function renderSettingsPage(bodyEl) {
       if (revision !== listRevision || !target.isConnected || target.hidden || document.activeElement !== target) return;
       const field = target.querySelector(selector);
       if (!field?.getClientRects().length || field.matches(':disabled, [aria-disabled="true"]')) return;
+      const details = field.closest('details');
+      if (details && field.tagName === 'SUMMARY') details.open = true;
       field.focus({ preventScroll: true });
       // Centre the field: 'nearest' parked it at the list edge, so
       // Delete account landed on blank boxes with its heading and

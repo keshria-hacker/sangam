@@ -1748,8 +1748,12 @@ export function wireChatAttachments(node, message, chatId) {
     files.className = 'chat-file-actions';
     files.setAttribute('role', 'group');
     files.setAttribute('aria-label', 'Attached files');
+    const names = new Map((message.files || [])
+      .filter((file) => validId(file?.id) && file.filename)
+      .map((file) => [file.id, file.filename]));
     fileIds.forEach((fileId, index) => files.append(action(fileId, 'file',
-      fileIds.length === 1 ? 'Open attached file' : `Open attached file ${index + 1}`)));
+      names.has(fileId) ? `Open ${names.get(fileId)}`
+        : fileIds.length === 1 ? 'Open attached file' : `Open attached file ${index + 1}`)));
     const before = body.querySelector(':scope > .msg-actions');
     body.insertBefore(files, before);
   }
@@ -1758,7 +1762,8 @@ export function wireChatAttachments(node, message, chatId) {
     if (!validId(media?.id) || (media.kind !== 'image' && media.kind !== 'audio')) continue;
     if (media.generated && media.kind === 'audio') wireInlineChatAudio(item, media, chatId, message.id);
     item.append(action(media.id, media.kind,
-      media.kind === 'image' ? 'Open image in tab' : 'Open audio in tab'));
+      media.filename ? `Open ${media.filename} in tab`
+        : media.kind === 'image' ? 'Open image in tab' : 'Open audio in tab'));
   }
 }
 
@@ -2457,6 +2462,7 @@ function buildMessageNode(msg, {
         ${canContinue ? '<button type="button" class="continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}
       </div>` : ''}
       ${truncatedHtml}
+      ${msg.generation?.web_search_status === 'failed' ? '<div class="chat-auto-search">Web search unavailable — written without web sources.</div>' : msg.generation?.web_search_status === 'empty' ? '<div class="chat-auto-search">Searched the web, found no sources — written without web sources.</div>' : ''}
       <div class="msg-actions always-visible" role="group" aria-label="Message actions">
         <button type="button" class="msg-action-btn copy-msg-btn" data-test-id="copy-msg-btn" aria-label="Copy message" title="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> <span class="msg-action-label">Copy</span></button>
         <button type="button" class="msg-action-btn copy-selection-btn" hidden>Copy selection</button>

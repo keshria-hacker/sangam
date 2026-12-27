@@ -10,7 +10,7 @@
  */
 import { apiFetch, apiGet, apiPatch, apiPost } from '../../shared/http.js';
 import { escapeHtml, webLink, plural } from '../../shared/utils.js';
-import { trapFocus } from '../../shared/focus_trap.js';
+import { popOverlayHistory, pushOverlayHistory, trapFocus } from '../../shared/focus_trap.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
 
@@ -82,7 +82,9 @@ export function initSearchEntry() {
   void openSearchOverlay(q, FOCI.includes(params.get('focus')) ? params.get('focus') : 'all');
 }
 
+let closeSearchOverlay = null;
 async function openSearchOverlay(query, focus) {
+  closeSearchOverlay?.();
   document.querySelector('[data-search-overlay]')?.remove();
   const overlay = document.createElement('div');
   overlay.className = 'auth-overlay';
@@ -119,6 +121,8 @@ async function openSearchOverlay(query, focus) {
   const close = () => {
     if (closed) return;
     closed = true;
+    if (closeSearchOverlay === close) closeSearchOverlay = null;
+    popOverlayHistory(close);
     releaseTrap();
     overlay.remove();
     const url = new URL(window.location.href);
@@ -126,6 +130,8 @@ async function openSearchOverlay(query, focus) {
     url.searchParams.delete('focus');
     window.history.replaceState(window.history.state, '', url);
   };
+  closeSearchOverlay = close;
+  pushOverlayHistory(close);
   overlay.querySelector('[data-search-close]').addEventListener('click', close);
   overlay.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }

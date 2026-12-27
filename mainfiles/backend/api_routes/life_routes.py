@@ -171,6 +171,8 @@ async def patch_life_entry(entry_id: str, payload: LifePatchIn,
                            db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
     entry = await _owned(db, entry_id, user.id)
+    from ..undo_journal import journal_add, life_snapshot, state_fingerprint
+    previous = life_snapshot(entry)
     if payload.title is not None:
         title = " ".join(payload.title.split())[:200]
         if not title:
@@ -192,9 +194,25 @@ async def patch_life_entry(entry_id: str, payload: LifePatchIn,
         entry.due_at = _parse_due(payload.due_at) if payload.due_at else None
     if payload.done is not None:
         entry.done = payload.done
+    # Round N-D: an edit journals its undo like the delete beside
+    # it (a mistyped money amount was permanent). No change, no
+    # journal entry.
+    journal_entry = None
+    if life_snapshot(entry) != previous:
+        journal_entry = await journal_add(
+            db, user.id, action="edit_life_entry", surface="home",
+            label=f"Edited {entry.kind} entry '{previous['title']}'",
+            inverse_kind="life_restore",
+            payload={"mode": "edit", "entry": previous,
+                     "after_fingerprint": state_fingerprint(
+                         life_snapshot(entry))},
+            actor="user")
     await db.commit()
     await db.refresh(entry)
-    return {"entry": entry_out(entry)}
+    out = {"entry": entry_out(entry)}
+    if journal_entry is not None:
+        out["undo_journal_id"] = journal_entry.id
+    return out
 
 
 @router.delete("/life/entries/{entry_id}")

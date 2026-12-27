@@ -31,7 +31,7 @@ from ..export_provenance import ExportProvenance, chat_provenance, provenance_is
 from ..transcript import serialise_transcript_message
 from ..models import (
     Artifact, ArtifactVersion, Chat, ChatGeneratedMedia, ChatMediaReference, ChatReplyFailure, ChatReplyOrigin,
-    ChatTurnFailure, Message, Project,
+    ChatTurnFailure, Message, Project, UploadedFile,
     SavedChatArtifact, SavedChatCode, User,
 )
 from ..providers import get_catalog_model
@@ -1453,6 +1453,26 @@ async def get_chat(  # noqa: PLR0913, PLR0917 — route params
     has_more = len(rows) > page.limit
     messages = [_message_from_row(row) for row in rows[:page.limit]]
     messages.reverse()
+    # Round N lane A: name the files sent with each message, so the
+    # reopened chat's buttons say "Open quarterly-report.txt", not
+    # "Open attached file 1". One query for the whole page, scoped
+    # exactly like opening the file (UploadedFile.visible_to): a
+    # file the caller may not open — or one since deleted — keeps
+    # the plain numbered label instead of leaking its name.
+    page_file_ids = list(dict.fromkeys(
+        file_id for message in messages
+        for file_id in (message.file_ids or "").split(",") if file_id))
+    if page_file_ids:
+        named = {row.id: row for row in (await db.execute(
+            select(UploadedFile.id, UploadedFile.filename, UploadedFile.extension)
+            .where(UploadedFile.id.in_(page_file_ids),
+                   UploadedFile.visible_to(current_user.id)))).all()}
+        for message in messages:
+            message.attached_files = [
+                {"id": file_id, "filename": named[file_id].filename,
+                 "extension": named[file_id].extension or ""}
+                for file_id in (message.file_ids or "").split(",")
+                if file_id in named]
 
     details = ChatDetailOut(
         id=chat.id,

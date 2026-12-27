@@ -48,6 +48,21 @@ async function onceBtn(btn, run) {
   }
 }
 
+function undoAction(undoId, reload) {
+  return undoId ? { action: { label: 'Undo', run: async () => {
+    try {
+      const result = await apiPost(
+        `/undo/${encodeURIComponent(undoId)}`, {}).then(jsonOrThrow);
+      showToast({ type: 'success', title: 'Undone',
+        message: result.message || '' });
+      await reload();
+    } catch (err) {
+      showToast({ type: 'error', title: 'Could not undo',
+        message: err.message });
+    }
+  } } } : {};
+}
+
 async function jsonOrThrow(response) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(
@@ -213,9 +228,11 @@ export async function renderLifeSection(container) {
           }
           payload.amount = amount;
         }
-        await apiPatch(`/life/entries/${entry.id}`, payload).then(jsonOrThrow);
+        const saved = await apiPatch(
+          `/life/entries/${entry.id}`, payload).then(jsonOrThrow);
         editorEl.innerHTML = '';
-        showToast({ type: 'success', title: 'Entry saved' });
+        showToast({ type: 'success', title: 'Entry saved',
+          ...undoAction(saved.undo_journal_id, load) });
         await load();
         listEl.querySelector(`[data-life-edit="${CSS.escape(entry.id)}"]`)?.focus();
       } catch (err) {
@@ -1271,11 +1288,12 @@ export function renderEverydaySection(container) {
                 markInvalid(form.elements.title);
                 return;
               }
-              await apiPatch(
+              const saved = await apiPatch(
                 `/everyday/habits/${btn.dataset.evHabitRename}?today=${localToday()}`,
                 { title }).then(jsonOrThrow);
               showToast({ type: 'success', title: 'Habit renamed',
-                message: 'Your streak and tick history stayed.' });
+                message: 'Your streak and tick history stayed.',
+                ...undoAction(saved.undo_journal_id, loadHabits) });
               await loadHabits();
               habitsEl.querySelector(
                 `[data-ev-habit-rename="${CSS.escape(btn.dataset.evHabitRename)}"]`)?.focus();

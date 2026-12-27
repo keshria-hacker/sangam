@@ -3879,6 +3879,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const userMsg = {
       role: 'user', content: prompt || (audioInput ? '(Sent with a WAV recording)' : '(Sent with attached files)'), created_at: new Date().toISOString(),
       file_ids: fileIds, media_ids: mediaIds, webSearch, allowTools, toolNames,
+      files: files.filter((file) => file.id)
+        .map((file) => ({ id: file.id, filename: file.name, extension: file.ext || '' })),
       media: uploadedImages.map((image) => ({ ...image, vision_provider: originModel.provider })),
     };
     setMessages([...getMessages(), userMsg]);
@@ -4784,6 +4786,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // finalized reply so the user sees the search was automatic.
     // Null when the turn did not auto-search.
     let pendingAutoSearch = null;
+    let pendingSearchNotice = null;
     // P3-26: the route-level `provider_fallback` SSE event for this
     // turn (from/to model + provider, error category), rendered as a
     // small note on the finalized reply so the user sees the reply
@@ -5089,6 +5092,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             const parsed = JSON.parse(data);
             if (parsed && (parsed.kind === 'code' || parsed.kind === 'artifact')) pendingSuggestion = parsed.kind;
           } catch { /* Ignore a malformed optional suggestion. */ }
+          continue;
+        }
+        if (event === 'web_search_notice') {
+          try {
+            const s = JSON.parse(data)?.status;
+            if (s === 'failed' || s === 'empty') pendingSearchNotice = s;
+          } catch { /* malformed optional notice */ }
           continue;
         }
         if (event === 'web_search_auto') {
@@ -5523,7 +5533,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           if (pendingSuggestion && !interrupted) {
             appendSuggestionChip(finalNode, pendingSuggestion, userMessage?.content || '');
           }
-          if (pendingAutoSearch && !interrupted) {
+          if (pendingSearchNotice && !interrupted) {
+            appendAutoSearchNote(finalNode, pendingSearchNotice === 'failed'
+              ? 'Web search unavailable — written without web sources'
+              : 'Searched the web, found no sources — written without web sources', true);
+          } else if (pendingAutoSearch && !interrupted) {
             appendAutoSearchNote(finalNode, pendingAutoSearch);
           }
           if (pendingProviderFallback && !interrupted) {
@@ -5731,12 +5745,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
    * the search already happened, so there is nothing to tap. It
    * tells the user why the reply is grounded in web results.
    */
-  function appendAutoSearchNote(node, reason) {
+  function appendAutoSearchNote(node, reason, plain = false) {
     const body = node.querySelector('.msg-body');
     if (!body || body.querySelector('.chat-auto-search')) return;
     const row = document.createElement('div');
     row.className = 'chat-auto-search';
-    row.textContent = `Searched the web automatically — ${reason}.`;
+    row.textContent = plain ? `${reason}.` : `Searched the web automatically — ${reason}.`;
     const before = body.querySelector(':scope > .msg-actions');
     body.insertBefore(row, before);
   }

@@ -1,5 +1,178 @@
 # Sangam changelog
 
+- Round N merge seam (2026-12-27, local only; no
+  file/push/merge): lanes A-E merged serially into
+  development-one, comment trim, first-load re-pinned
+  454,812/455,000 B gz (188 B headroom, budget
+  unchanged), RN + pin tests 35 passed isolated, browser
+  release exact CI command EXIT 0 (561 PASS), PoC
+  changed-files PASS no new HIGH (44 files, 13 known
+  baseline), secret grep 0. Residuals in CURRENT_STATE.
+- Round N lane A residuals (2026-12-27, local lane branch
+  `roundn-a` only; no merge/push/ZIP): sent-attachment buttons
+  and div-modal Back, reproduced in real Chromium desktop +
+  390px (isolated backend, mock provider). Sending two files
+  showed "Open attached file 1/2" before and after reload —
+  the message payload carried only file ids, so no button
+  could name its file; media buttons said "Open image in tab"
+  though the filename was already in the payload. GET
+  /chats/{id} now names each message's files (one query for
+  the page, scoped exactly like opening the file: a deleted
+  or another account's file keeps the plain numbered label
+  and never leaks its name; file-less messages keep their
+  exact old shape), and the buttons say "Open
+  quarterly-report.txt" / "Open pasted.png in tab" in-session
+  and after reload, keyboard-reachable and working; Compare
+  evidence names its files the same way. Back with a
+  non-native div modal open left Sangam entirely
+  (about:blank): shortcuts help, skill import, prompt
+  variables and the search overlay were never registered
+  with the shared overlay stack (Round M fixed nested stack
+  + native dialogs). All div modals register now — those
+  four plus slide presenting and the chat context menu — so
+  Back closes the top one only and never leaves Sangam; a
+  dirty skill draft asks before discarding and refusing
+  keeps Back armed; nested confirm-over-shortcuts closes
+  one at a time; manual Escape close leaves no dead Back.
+  Proof: Chromium probe 22/22 desktop, 20/20 phone (390px);
+  new tests/test_rn_a_attachment_names_modal_back.py plus
+  RM-E/RL-E/RM-A suites 18 passed isolated; smoke e2e button
+  names updated to the named labels (stricter, none
+  weakened). First-load 454,680/455,000 B gz (320 B
+  headroom, budget unchanged; coordinator re-pins at seam).
+  Windows/phone/owner retest remain the real proof.
+- Round N lane B cold start + welcome/login/setup
+  (2026-12-27, local lane branch `roundn-b` only; no
+  merge/push/ZIP): fresh-database startup was paying one
+  WAL fsync per schema statement — the SQLite driver's
+  legacy isolation only auto-BEGINs before DML, so all 544
+  CREATE TABLE/INDEX statements in `init_db` autocommitted
+  alone (fresh `db_ready_ms` 13.4-26.0 s on the loaded VM;
+  `create_all` alone 16,640 ms sync vs 414 ms inside an
+  explicit BEGIN). `init_db`, `reset_db` and the FTS
+  settings toggle now open the SQLite transaction
+  explicitly (`_begin_schema_transaction`): one commit for
+  fresh creation and every upgrade step, and a failed
+  upgrade rolls back whole instead of half-applying.
+  After: fresh `db_ready_ms` 653-1,908 ms, warm restart
+  178-436 ms (was 299-786 ms), fresh server health
+  32.5 s -> 7.2 s end-to-end on the loaded VM; import
+  (~2-5 s under load) is now the biggest slice. Laptop
+  timing unproven. Real Chromium desktop + 390px journey
+  verified unchanged: pure welcome -> create account
+  (plain short-password/mismatch errors, typed values
+  kept) -> setup wizard (free model on this computer
+  first, Gemini free-starter default, key optional,
+  rejected key "not saved", cloud draft kept across Back,
+  Ollama not-reachable verdict plain) -> skip banner,
+  "No model yet", composer draft kept across reload;
+  390px wrong-password plain error with username kept,
+  no horizontal overflow, no page errors. Proof: new
+  `tests/test_roundn_b_coldstart.py` 5 passed isolated
+  (BEGIN-first shape reproduced failing before the fix,
+  atomic rollback, upgrade restore with data kept,
+  wording pins, first-load budget), targeted fix4/fix6
+  init tests and p13/p15 perf suites green. First-load
+  unchanged 454,380/455,000 B gz (no frontend change).
+- Round N lane C chat/thinking/suggestions/voice/research
+  (2026-12-27, local lane branch `roundn-c` only; no
+  merge/push/ZIP): deep journeys in real Chromium desktop +
+  390px (send/stream/Stop/queue, Continue, edit/regenerate,
+  Thinking real steps, suggestion chips, draft on
+  failure/reload/switch, dictation, read-aloud, research)
+  reproduced one genuine defect: a Research/manual web
+  search that failed or found nothing left no plain note on
+  the reply — the truth sat only in the collapsed Thinking
+  steps, so the reply looked web-backed when written
+  without sources, and an auto-search failure would still
+  have claimed it searched. The stream now carries
+  `web_search_notice`, the reply shows "Web search
+  unavailable — written without web sources" (or the
+  no-sources words) live and after reload
+  (`generation.web_search_status`), winning over the
+  auto-search claim. Verified working unchanged: queue
+  while streaming, Stop returns the queued words to the
+  draft, Continue on truncated/interrupted replies, edit/
+  regenerate, Thinking expand/collapse with real steps,
+  chips filtering junk and protecting the draft, plain
+  stream error with draft kept + Retry, dictation
+  tap-to-stop editable text, plain mic-refused/no-engine
+  errors, research citations labelled under "Context
+  supplied to the model". Proof: new
+  `tests/test_roundn_c_chat.py` + auto-search suite green
+  isolated; Chromium re-probe shows the note live and
+  after reload; first-load 454,637/455,000 B gz (363 B
+  headroom, budget unchanged).
+
+- Round N lane D edit-Undo (2026-12-27, local lane branch
+  `roundn-d` only; no merge/push/ZIP/file): deep journeys in
+  real Chromium desktop + 390px, Asia/Kolkata (documents
+  create/edit/export .docx, code block in preview,
+  design/media/email honest empty/connect states,
+  automation create/edit, calendar event + reminder,
+  life money, habit rename) found one defect class:
+  editing a life entry (money included), renaming a
+  habit, editing a calendar event and editing an
+  automation saved with no way back, while every delete
+  beside them journals an Undo and the agent-tool edits
+  already journal theirs — a mistyped amount or moved
+  event was permanent unless remembered exactly. All
+  four edit saves now journal a conflict-guarded Undo in
+  the same transaction and offer it in the save toast;
+  no-change saves and pure automation on/off toggles
+  journal nothing, automation secrets are never
+  journaled, and undoing an automation edit restores
+  the previous settings switched off for review (never
+  auto-activates; email still never auto-sends).
+  Verified in Chromium: money 450→4500→Undo→450, habit
+  rename→Undo, event edit→Undo, automation message
+  edit→Undo restored and still off, document export
+  download, 390px calendar no horizontal overflow, no
+  page errors. Proof: new
+  `tests/test_roundn_d_edit_undo.py` 7 passed +
+  `test_g3_life_email.py` 6 passed isolated (13 total,
+  scratch `~/workspace/scratch-rnd`); first-load
+  unchanged 454,380/455,000 B gz (620 B headroom; lane
+  files are lazy). Residuals: design draft/reload and
+  media gallery remove/Undo not re-driven this lane
+  (covered by Round L/M lanes; empty states verified);
+  Windows/phone/provider proof still owed. Not perfect,
+  gate not passed.
+- Round N lane E settings/design, backup/share,
+  phone/accessibility (2026-12-27, local lane branch
+  `roundn-e` only; no merge/push/ZIP): deep journeys in
+  real Chromium desktop + 390/340px reproduced four
+  genuine defects. Settings search dead-ended on natural
+  phrases ("how do i backup", "my password", "make text
+  bigger", "turn on dark mode" all 0 matches) while
+  "the"/"a"/"i" flooded 38/84/61 — filler words are now
+  dropped in section/control matching too, and a
+  filler-only query matches exact label words only
+  ("about" still finds About). The public-link revoke
+  place was unsearchable ("share" found only packages,
+  "revoke" only paired devices, "public link" the wrong
+  section); Review public conversation links is a search
+  result now and landing opens its collapsed list —
+  verified publish (absolute link) → public open →
+  search-landing revoke on 390px. The colour-vision hint
+  measured 611px at 390px and clipped off the right edge
+  (flex:none); it shrinks and wraps now, no overflow at
+  390/340px. Backup restore words never said where the
+  current sangam.db lives, omitted the -wal/-shm replay
+  hazard and the loss statement; the plain steps name
+  SangamData/history/sangam.db, both sidecars, and that
+  newer data is absent from a restored copy (one-click
+  restore still not built, quarantine words kept).
+  Verified working unchanged: theme/accent/colour-vision
+  whole-app + persistence + AA contrast pairs, save
+  retry on reconnect, backup create + restore-verified,
+  delete-account findability/focus, 44px phone targets,
+  visible keyboard focus, Back in settings/overlays.
+  Proof: new `tests/test_rn_e_settings_backup_phone.py`;
+  first-load 454,417/455,000 B gz (583 B headroom,
+  budget unchanged). Windows/phone/owner retest owed;
+  not perfect, gate not passed.
+
 - Round M lane A chat journeys (2026-12-27, local lane
   branch `roundm-a` only; no merge/push/ZIP): deep chat
   journeys in real Chromium desktop + 390px (code
