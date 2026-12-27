@@ -479,7 +479,11 @@ export const SETTINGS_SCHEMA = [
   { key: 'chunkMode', label: "How documents are split", description: "Paragraphs (default), sentences, headings as topics, or a separator pattern. Applies to new indexing and reindexing.", type: 'select', options: [{ v: 'paragraph', l: "Paragraphs" }, { v: 'sentence', l: "Sentences" }, { v: 'heading', l: "Headings / topics" }, { v: 'separator', l: "Separator pattern" }], default: 'paragraph', category: 'knowledge' },
   { key: 'chunkSeparator', label: "Separator pattern", description: "Pattern that starts a new chunk when splitting by separator (for example a line of dashes).", type: 'string', default: '', category: 'knowledge' },
   { key: 'showInputSelections', label: "Show input selections", description: "Show the selected-tools picker in the composer.", type: 'boolean', default: true, category: 'chat' },
-  { key: 'voiceAutoSend', label: "Auto-send after voice transcription", description: "Send dictated text immediately.", type: 'boolean', default: false, category: 'voice_output' },
+  // RP-B: no code ever read this switch — dictated words always land
+  // in the message box for checking first (owner rule), so a live
+  // toggle promised auto-send Sangam never does. Honest disabled,
+  // like the wake-word switch; the stored key stays harmless.
+  { key: 'voiceAutoSend', label: "Auto-send after voice transcription (not available)", description: "Dictated words always land in the message box for you to check and edit first — Sangam never sends them by itself, so this switch cannot turn auto-send on.", type: 'boolean', default: false, category: 'voice_output', disabled: true },
   { key: 'notificationSound', label: "Notification sound", description: "Play a sound when a reply finishes while you are away.", type: 'boolean', default: false, category: 'general' },
 
   // P8-PREF-1 personalization — edited on the Personalization page.

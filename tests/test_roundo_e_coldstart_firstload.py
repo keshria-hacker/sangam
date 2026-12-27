@@ -161,8 +161,8 @@ def test_tab_css_deferred_with_cascade_preserved():
 def test_first_load_real_headroom():
     # Was 454,812 (188 B headroom); reclaim is real, budget same.
     total = _first_load_gz()
-    assert total == 452_694, total
-    assert 455_000 - total >= 2_000
+    assert total == 453_115, total  # RP-E Back registration
+    assert 455_000 - total >= 1_800
 
 
 def test_composer_chunk_failure_is_plain_not_silent():

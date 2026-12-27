@@ -24,13 +24,13 @@ import { applyI18n, t } from '../../shared/i18n.js';
 import {
   CHAT_CONTEXT_SAFETY_MARGIN, canAdjustTemperature, getAgentPlanFirst, getMode, getModelToolSelection, getModelToolsSkipped,
   getPinnedSampling, getSearchDepth, isChatPreset, isToolEnabled, modeUnavailableReason, replyLimitForModel, resetMessageTools,
-  samplingForModel, setMode, setModelToolSelection, setToolEnabled, syncPinnedToolControl, wireWorkspaceTune,
+  closeComposerPopovers, samplingForModel, setMode, setModelToolSelection, setToolEnabled, syncPinnedToolControl, wireWorkspaceTune,
 } from '../composer/popovers.js';
 import { readModelToolSelection, wireModelToolSelection } from '../composer/model_tool_selection.js';
 import { getProviderInfo as getProviderDisplayInfo, getModelReasoningEfforts,
   getProviderReachabilityState,
   closeModelDropdown, getModelCatalogState, modelSupportsChatTools, selectModel as chooseChatModel, warmLocalModel, wireWorkspaceModelPicker } from '../models/models.js';
-import { getActiveTabId, openToolTab, switchTab } from '../tabs/tabs.js';
+import { getActiveTabId, openToolTab, setChatTitle, switchTab } from '../tabs/tabs.js';
 import {
   createMessageRenderer,
   loadChatImage,
@@ -1259,7 +1259,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       if (refocus && sendBtn.classList.contains('hidden')) {
         elements.messageInput?.focus({ preventScroll: true });
       }
-      if (isPinned) document.title = 'Generating… — Sangam';
+      if (isPinned) setChatTitle('Generating… — Sangam');
     } else {
       const refocus = document.activeElement === stopBtn;
       stopBtn.classList.add('hidden');
@@ -1269,8 +1269,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       if (getActiveChatId()) void loadFollowupChips(getActiveChatId());
       if (isPinned) {
         const chat = getChats?.().find((c) => c.id === getActiveChatId());
-        document.title = getSetting('displayChatTitleInTab') !== false && chat?.title
-          ? `${chat.title} — Sangam` : 'Sangam — your all-in-one AI workspace';
+        setChatTitle(getSetting('displayChatTitleInTab') !== false && chat?.title
+          ? `${chat.title} — Sangam` : 'Sangam — your all-in-one AI workspace');
         onReplyFinished();
       }
     }
@@ -1722,6 +1722,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   // More 736,389 320x393 under model 474,342 360x440) and Escape
   // closed only Sources, stealing focus under the remaining menus.
   function closeComposerMore() {
+    closeComposerPopovers(); // RP-E: no open drill-in inside a closed More
     popOverlayHistory(closeComposerMore);
     composerMoreOpen = false;
     // RL-E: Back/Escape close must not drop focus to <body>.
@@ -3105,7 +3106,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         { model: getWorkspaceModel()?.id || null }).then(async (res) => {
         const data = await res.json();
         if (data.title && getSetting('displayChatTitleInTab') !== false && isPinned) {
-          document.title = `${data.title} — Sangam`;
+          setChatTitle(`${data.title} — Sangam`);
         }
         if (isPinned) {
           const sidebar = await import('../sidebar/sidebar.js');
@@ -6282,7 +6283,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         // RL-E: Back closes More (resize/re-render re-opens are
         // deduped by the helper; manual closes consume the entry).
         if (open) pushOverlayHistory(closeComposerMore);
-        else popOverlayHistory(closeComposerMore);
+        else { closeComposerPopovers(); popOverlayHistory(closeComposerMore); }
         if (open) { closeNotebookSourcePicker(); closeModelDropdown(); }
         composerMoreOpen = open;
         more.hidden = !open;
@@ -6470,8 +6471,16 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // and dialogs return focus to this visible button, not a
     // hidden menu item.
     const toolsMenu = elements.compareBar?.querySelector('.chat-tools-menu');
+    // RP-E: Back closes this menu (like Escape) instead of
+    // leaving Sangam; focus returns to Chat tools.
+    const closeToolsForBack = () => {
+      setToolsOpen(false);
+      elements.toolsBtn?.focus({ preventScroll: true });
+    };
     const setToolsOpen = (open) => {
       if (!toolsMenu || !elements.toolsBtn) return;
+      if (open) pushOverlayHistory(closeToolsForBack);
+      else popOverlayHistory(closeToolsForBack);
       toolsMenu.hidden = !open;
       elements.toolsBtn.setAttribute('aria-expanded', String(open));
     };

@@ -1,5 +1,153 @@
 # Sangam changelog
 
+- Round P lane A shell residuals + welcome/chat/code/analyze
+  (2026-12-27, local lane branch `roundp-a` only; no
+  merge/push/ZIP/file): real Chromium desktop + 390px journeys
+  (isolated backend, mock provider). Three Round O residuals
+  fixed: (1) a pinned-chat reply finishing while Settings was
+  open renamed the browser tab to the chat title — chat titles
+  now go through tabs.setChatTitle, shown only while Chat is
+  active and otherwise remembered for the return (no stale
+  "Generating…" either); (2) the public-links settings-search
+  landing opened/focused only after the whole Data overview
+  section settled (3.8s desktop, 1.7s phone) though its summary
+  renders at once — a field already on the page now lands
+  immediately (0.14s/0.17s) and re-centres after settling if
+  focus stayed, fields that appear after loading still wait;
+  (3) overflow:hidden shell containers (.app-shell, .tab-strip,
+  .tool-view) are still scroll containers, so scrolling one slid
+  Settings header buttons under the tab bar with no way back —
+  overflow:clip now, and the real scrollers (.tool-view-body,
+  .sp-list) gain scroll-padding-top. Fresh journeys verified
+  working as-is: welcome, wrong-password plain error with
+  username kept, draft across reload, send/stream, Stop ->
+  Continue joins the same reply, edit, regenerate, Thinking
+  shows the real connecting step, code Copy/Run/Download,
+  attachment chip + named source, Analyze plain answer.
+  Proof: tests/test_roundp_a_shell_chat.py + RO-D suite
+  5 passed isolated, fix3/fix5/RN-E 28 passed isolated,
+  frontend 199 modules parse+link. First-load 452,807/455,000
+  B gz measured (2,193 B headroom, budget unchanged; exact
+  pins re-measured at the seam). Windows/phone/owner retest
+- Round P lane B model/voice/research/documents
+  (2026-12-27, local lane branch `roundp-b` only; no
+  merge/push/ZIP/file): deep journeys in real Chromium
+  desktop + 390px (fresh accounts, mock provider and a
+  no-model instance, fake keys only; live provider/Ollama/
+  mic legs unexercised). Fixed: (1) Gemini — the setup
+  wizard's free-starter default — rejects a bad key with
+  HTTP 400 "API key not valid" (details reason
+  API_KEY_INVALID), which the key probe classified as
+  generic provider trouble, so setup blamed Gemini's side
+  and told the beginner to retry the same bad key; the
+  probe now names invalid/expired keys from the provider's
+  own words (credits/rate-limit/trouble unchanged).
+  (2) Settings had a live "Auto-send after voice
+  transcription" switch no code reads — dictated words
+  always land editable (owner rule); it is now honest
+  disabled with plain words, like the wake-word switch
+  (stored key harmless, eager settings core unchanged).
+  (3) Saved-outputs/document search with no match said
+  "No artifacts match these filters" — now plain words.
+  Verified good, unchanged: wizard free/local first, key
+  optional, Ollama-unreachable guidance, Settings key
+  saved-not-tested, mic/read-aloud off toasts, research
+  plan approve/skip-all/failure-retry honesty, document
+  create/edit/export in every offered format (PDF emoji
+  refusal plain), document title+content search, no
+  phone overflow. Proof: new
+  tests/test_roundp_b_model_voice_documents.py; browser
+  re-verified both widths. Windows/phone/owner retest
+  remain the real proof; not perfect, gate not passed.
+- Round P lane C design/media/automation/notifications
+  (2026-12-27, local lane branch `roundp-c` only; no
+  merge/push/ZIP/file): reproduced in real Chromium desktop +
+  390px (isolated backend, mock provider, no media engines).
+  An automation set for 09:00 India time (next run correctly
+  03:30 UTC) was labelled "Every day at 09:00 UTC" — the light
+  list dropped config.timezone and the card assumed UTC; the
+  list now carries the timezone slice and the card says India
+  time (IST) / the real zone / world time (UTC), check-first
+  badge in plain words. Run-while-off reasons lived only in
+  hover titles (invisible on a phone) on the automation card
+  and workflow list row; both now say it on the card/row
+  (canvas already did; template workflows verified born off).
+  Media history search showed raw status codes and job
+  announcements said "succeeded"/"awaiting approval" — plain
+  words now, like the gallery chips; no-engine failure already
+  plain. A saved design system came back after reload inside
+  the closed guide section (download row/status invisible);
+  the section now opens when one exists (brief draft already
+  survived). Notifications for a background chat reply,
+  calendar/life reminder, backup or agent task had no Open
+  button; Open now reaches chat/calendar/backups/activity as
+  well as workflow/automation, and no longer leaves a dead
+  Back entry. Theme/accent/colour-vision verified applying
+  and surviving reload; 390px no overflow. Safety floors
+  unchanged (born off, Run disabled while off, approvals
+  untouched); no first-load growth (all touched surfaces
+  lazy). Proof: tests/test_roundp_c_design_media_automation.py
+  + lane H4 pin updated. Windows/phone/owner retest remain
+  the real proof; not perfect, gate not passed.
+- Round P lane D calendar/life/email/settings/backup
+  (2026-12-27, local lane branch `roundp-d` only; no
+  merge/push/ZIP/file): reproduced in real Chromium desktop
+  1280 + phone 390 (Asia/Kolkata, isolated backend, mock
+  provider). Email: deleting a draft was permanent with no
+  Undo, unlike calendar/life/habit deletes — it now journals
+  the whole draft (attachments included, bytes under the
+  content key so the journal scrubber cannot redact the file)
+  in the same transaction; Undo restores it exactly and never
+  sends (oversize drafts honestly say no undo copy). Life:
+  money printed raw (INR 1234.5, net -1234.5) — rows, month
+  summary, bill split and money maths now read grouped with
+  two decimals (123,456.50). Settings search: "import chats"
+  landed on a memory toggle — Export/Import your data now
+  answer to chat/conversation phrases, honest scope words
+  unchanged. Backup: restore guidance now names that public
+  links are revoked, embed widgets return switched off, and
+  paired phones / personal API tokens are revoked (one-click
+  restore still not built, not faked). Calendar: all-day
+  editor explains Ends is the morning after the last day.
+  Verified journeys: event create/edit/delete+Undo with IST
+  reminders, all-day/weekly agenda truth, life money
+  add/edit+Undo, habit tick, draft compose/attach/copy/
+  delete+Undo, settings phrase search, delete-account and
+  colour-blind findable, backup run + restore guidance.
+  Proof: tests/test_roundp_d_calendar_life_email_settings_backup.py
+  + Round O lane C suite 14 passed isolated; affected
+  undo/email/settings-search/first-load suites in lane
+  report. Windows/owner retest remain the real proof; not
+  perfect, gate not passed.
+- Round P lane E phone Back / accessibility / speed / plain
+  errors (2026-12-27, local lane branch `roundp-e` only; no
+  merge/push/ZIP/file): reproduced in real Chromium desktop +
+  390px + 320px (isolated backend, mock provider). Phone Back
+  left Sangam entirely from the Chat tools menu, Format bar,
+  slash menu, @/#/$ trigger menu and tab actions menu (never
+  registered with the overlay-history stack; typed draft lost
+  with the page), and closed two layers at once from the
+  More > Mode/Tools/Tune drill-in (Escape already closed only
+  the sub-popover). All six now register on open / unregister
+  on every close path, Back mirrors Escape, focus returns to
+  the owning button or message box, draft kept; closing More
+  no longer strands an open drill-in inside it. Slash-command
+  and workspace-open failures showed raw error text; now plain
+  words with a next step ("Your message is kept"). Checked
+  clean, no change needed: 44px touch targets on chat/Settings
+  at 390/320, accessible names, drawer/model/tab-picker Back +
+  focus restore, keyboard focus visible, contrast >=4.5:1 in
+  light/dark and all three colour-vision modes on chat,
+  reduced-motion (no running animations). Speed measured
+  honestly on the loaded shared VM (no claim): backend import
+  cumulative ~6.2 s under importtime, warm /api/health median
+  ~16 ms; first load 452,694 -> 453,115/455,000 B gz (1,885 B
+  headroom, budget unchanged; +421 for eager Back wiring).
+  Proof: Chromium journeys above at 390/320 + desktop tab
+  actions; new tests/test_roundp_e_phone_back.py. Windows/
+  real phone/owner retest remain the real proof; not perfect,
+  gate not passed.
+
 - Round O lane E cold-start import slice + first-load trim +
   plain errors (2026-12-27, local lane branch `roundo-e` only;
   no merge/push/ZIP/file): fresh `import backend.main` was

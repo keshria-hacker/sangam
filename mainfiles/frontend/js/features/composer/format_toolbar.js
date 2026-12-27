@@ -9,6 +9,7 @@
  */
 
 import { replaceTextareaRange, syncRovingTabStops } from '../../shared/utils.js';
+import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
 
 const ACTIONS = [
   { id: 'bold', label: 'Bold', icon: 'fa-bold', hint: 'Ctrl+B' },
@@ -276,7 +277,12 @@ export function initFormatToolbar(textarea, signal) {
   if (controls && anchor) controls.insertBefore(toggle, anchor);
   else controls?.appendChild(toggle);
 
+  // RP-E: Back closes the format bar (like Escape), never
+  // leaves Sangam; the draft and caret stay in the message box.
+  const closeForBack = () => { setOpen(false); textarea.focus(); };
   function setOpen(open) {
+    if (open) pushOverlayHistory(closeForBack);
+    else popOverlayHistory(closeForBack);
     bar.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
     if (open) textarea.focus();

@@ -493,6 +493,7 @@ export async function renderCalendarPage(bodyEl) {
             value="${endValue}"></label>
           <label><input type="checkbox" name="all_day" ${ev?.all_day ? 'checked' : ''}> All day</label>
         </div>
+        <p class="settings-hint" data-cal-allday-hint ${ev?.all_day ? '' : 'hidden'}>All day: “Ends” is the morning after the last day — a one-day event ends at midnight starting the next day.</p>
         ${ev && eventZone !== TZ ? `<p class="settings-hint">This event keeps its own timezone (${escapeHtml(eventZone)}). ${ev.all_day ? 'The dates above are in that timezone.' : 'Times above are in your local time; repeats follow that timezone.'}</p>` : ''}
         <div class="calendar-io">
           <label>Location <input name="location" maxlength="200"
@@ -529,6 +530,11 @@ export async function renderCalendarPage(bodyEl) {
         <p class="settings-hint" data-cal-form-status role="status"></p>
       </form>`;
     editorOpenedSnapshot = editorSnapshot();
+    editorEl.querySelector('[name="all_day"]')
+      ?.addEventListener('change', (e) => {
+        const hint = editorEl.querySelector('[data-cal-allday-hint]');
+        if (hint) hint.hidden = !e.target.checked;
+      });
     editorEl.querySelector('[name="title"]').focus();
 
     editorEl.querySelector('[data-cal-form]').addEventListener('submit', async (e) => {

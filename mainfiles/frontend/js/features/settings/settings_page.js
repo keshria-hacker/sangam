@@ -369,8 +369,8 @@ const CUSTOM_CONTROLS = {
   // there read as a second generic result beside Export settings,
   // and location/css/variables only found the whole section.
   personalization: [
-    ['Export your data', 'Download my data: your settings and your chats in one file. Importing restores settings and personalization only.', '[data-p-export]', 'export your data download my data', true],
-    ['Import your data', 'Import a my-data file to restore settings and personalization.', '[data-p-import]', 'import your data restore my data', true],
+    ['Export your data', 'Download my data: your settings and your chats in one file. Importing restores settings and personalization only.', '[data-p-export]', 'export your data download my data export chats export conversations download chats backup chats', true],
+    ['Import your data', 'Import a my-data file to restore settings and personalization.', '[data-p-import]', 'import your data restore my data import chats import conversations restore chats bring back chats', true],
     ['Your variables', 'Reusable values for your prompts, like city and role.', '[data-p-vars]', 'variables reusable prompts uservariables'],
     ['Your words for buttons', 'Rename core buttons.', '[data-p-label]', 'words buttons rename labels labeloverrides'],
     ['Folder defaults', 'Default model and wording per chat folder.', '[data-p-folders]', 'folder defaults folders folderdefaults'],
@@ -582,6 +582,9 @@ function buildControl(def, onChange) {
     const input = document.createElement('input');
     input.type = 'checkbox';
     input.checked = !!val;
+    // RP-B: a schema-disabled switch (auto-send dictation) must not
+    // toggle a value nothing reads — honest off, like wake word.
+    input.disabled = !!def.disabled;
     input.setAttribute('aria-label', def.label);
     input.addEventListener('change', () => {
       if (!setSetting(def.key, input.checked)) { input.checked = !!getSetting(def.key); }
@@ -1076,17 +1079,20 @@ export function renderSettingsPage(bodyEl) {
     // if the user hasn't moved on (focus still on the target).
     const revision = listRevision;
     const hosts = [...listEl.querySelectorAll('[data-settings-section]')];
+    // RP-A: focus may already sit on the landed field (below), not
+    // only on the section host — either means the user hasn't moved on.
+    const stillLanding = () => revision === listRevision && target?.isConnected
+      && !target.hidden
+      && (document.activeElement === target || target.contains(document.activeElement));
     Promise.all(hosts.map((host) => sectionReady.get(host) || Promise.resolve())).then(() => {
-      if (revision !== listRevision || !target?.isConnected || target.hidden
-        || document.activeElement !== target) return;
+      if (!stillLanding() || document.activeElement !== target) return;
       target.scrollIntoView({ block: 'start' });
     });
     if (!selector || !target) return;
-    Promise.resolve(sectionReady.get(target)).then(() => {
-      // A slow section can finish after the user moves on. Leave their focus alone.
-      if (revision !== listRevision || !target.isConnected || target.hidden || document.activeElement !== target) return;
+    const focusField = () => {
+      if (!stillLanding()) return false;
       const field = target.querySelector(selector);
-      if (!field?.getClientRects().length || field.matches(':disabled, [aria-disabled="true"]')) return;
+      if (!field?.getClientRects().length || field.matches(':disabled, [aria-disabled="true"]')) return false;
       const details = field.closest('details');
       if (details && field.tagName === 'SUMMARY') details.open = true;
       field.focus({ preventScroll: true });
@@ -1095,7 +1101,24 @@ export function renderSettingsPage(bodyEl) {
       // labels scrolled away, and Colour vision at the bottom edge
       // with its options below the fold (measured desktop + 390px).
       field.scrollIntoView({ block: 'center' });
-    });
+      return true;
+    };
+    // RP-A: a field already on the page (the public-links summary is
+    // rendered at once, while its section keeps loading ledgers and
+    // counts for seconds) opens and takes focus now, not only after
+    // the whole section settles — measured 3.8s desktop, 1.7s phone.
+    // A field that only appears after loading still waits for ready,
+    // and a landed field is re-centred once settling pushes it, as
+    // long as focus stayed on it.
+    if (focusField()) {
+      Promise.resolve(sectionReady.get(target)).then(() => {
+        if (stillLanding() && document.activeElement !== target) {
+          document.activeElement.scrollIntoView({ block: 'center' });
+        }
+      });
+    } else {
+      Promise.resolve(sectionReady.get(target)).then(focusField);
+    }
   }
 
   function sectionResult(section, control) {

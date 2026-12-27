@@ -202,7 +202,7 @@ def test_gallery_job_code_translates_to_result_file(tmp_path, monkeypatch):
 def test_run_buttons_disabled_when_off_and_canvas_unsaved():
     auto = _read("features/automations/ui.js")
     assert 'data-stay-disabled="1" title="Switch it on first, then run it."' in auto
-    assert "scheduleLabel(a.trigger)" in auto
+    assert "scheduleLabel(a.trigger, a.config?.timezone)" in auto
     assert "plural(a.model_runs || 0, 'model run')" in auto
     assert 'id="autoForm" novalidate' in auto
     assert "deletedToast('Trigger deleted'" in auto
