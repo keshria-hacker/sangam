@@ -258,9 +258,16 @@ class ScheduledRunsIn(BaseModel):
 
 
 @router.get("/scheduled-runs")
-async def get_scheduled_runs(db: AsyncSession = Depends(get_db),
+async def get_scheduled_runs(request: Request,
+                             db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
     """Round L: plain scheduler state + how to turn it on."""
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read/delete silently widened, cut or ran anyway.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page and try again.")
+
     from ..scheduled_runs import state
 
     return await state(db, user.id)
@@ -330,8 +337,15 @@ def _json_field(column, path):
 
 
 @router.get("/automations")
-async def list_automations(db: AsyncSession = Depends(get_db),
+async def list_automations(request: Request,
+                           db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read/delete silently widened, cut or ran anyway.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page and try again.")
+
     # FIX35-D: light list — the screen shows name/trigger/action,
     # a check-kind badge and an 80-char last-check excerpt, and
     # edit/toggle load the chosen automation whole from the
@@ -396,8 +410,15 @@ async def list_automations(db: AsyncSession = Depends(get_db),
 
 
 @router.get("/automations/{automation_id}")
-async def get_automation(automation_id: str, db: AsyncSession = Depends(get_db),
+async def get_automation(automation_id: str, request: Request,
+                         db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read/delete silently widened, cut or ran anyway.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page and try again.")
+
     auto = await db.get(Automation, automation_id)
     if not auto or auto.user_id != user.id:
         raise HTTPException(status_code=404, detail="That automation could not be found. "
@@ -493,8 +514,15 @@ async def update_automation(automation_id: str, payload: AutomationIn,
 
 
 @router.delete("/automations/{automation_id}")
-async def delete_automation(automation_id: str, db: AsyncSession = Depends(get_db),
+async def delete_automation(automation_id: str, request: Request,
+                            db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read/delete silently widened, cut or ran anyway.
+    refuse_unknown_query(
+        request, set(),
+        "That delete detail is not understood — nothing was deleted.")
+
     auto = await db.get(Automation, automation_id)
     if not auto or auto.user_id != user.id:
         raise HTTPException(status_code=404, detail="That automation could not be found. "
@@ -518,10 +546,16 @@ async def delete_automation(automation_id: str, db: AsyncSession = Depends(get_d
 
 
 @router.get("/automations/{automation_id}/briefings")
-async def list_briefings(automation_id: str, limit: int = 50,
+async def list_briefings(automation_id: str, request: Request,
+                         limit: int = 50,
                          db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     """List the delivered briefings for the caller's automation (SG-0724)."""
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read silently returned the default page.
+    refuse_unknown_query(
+        request, {"limit"},
+        "That detail is not understood — reload the page and try again.")
     # FIX38-D: light list — the deliveries screen shows
     # content[:200] and links the chat, but every row shipped
     # the whole digest (50 x 20 KB in the bench: 1.0 MB) and the
@@ -539,6 +573,11 @@ async def list_briefings(automation_id: str, limit: int = 50,
         raise HTTPException(status_code=404, detail="That automation could not be found. "
                             "It may have been deleted — reload "
                             "the automations list.")
+    # RAJ-E: the page cap cut older deliveries silently;
+    # state the exact total beside the page.
+    total = await db.scalar(select(func.count(BriefingDelivery.id)).where(
+        BriefingDelivery.automation_id == automation_id,
+        BriefingDelivery.user_id == user.id)) or 0
     rows = (await db.execute(
         select(BriefingDelivery.id, BriefingDelivery.automation_id,
                BriefingDelivery.title,
@@ -556,7 +595,7 @@ async def list_briefings(automation_id: str, limit: int = 50,
          "content": b.content, "chat_id": b.chat_id,
          "created_at": b.created_at.isoformat() if b.created_at else None}
         for b in rows
-    ]}
+    ], "total": total, "has_more": total > len(rows)}
 
 
 class RunNowIn(BaseModel):
@@ -704,7 +743,7 @@ async def run_automation_now(automation_id: str,
 
 
 @router.get("/automations/{automation_id}/runs")
-async def list_automation_runs(automation_id: str,
+async def list_automation_runs(automation_id: str, request: Request,
                                db: AsyncSession = Depends(get_db),
                                user=Depends(get_current_user)):
     """Run history with state diffs (P7-10), newest first, capped.
@@ -719,6 +758,11 @@ async def list_automation_runs(automation_id: str,
     substr-capped in SQL at their 2000/1000 write caps, so
     ordinary rows render byte-identically.
     """
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read silently returned the default page.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page and try again.")
     auto = await db.get(Automation, automation_id)
     if not auto or auto.user_id != user.id:
         raise HTTPException(status_code=404, detail="That automation could not be found. "
@@ -772,6 +816,11 @@ async def list_automation_runs(automation_id: str,
                 state[key] = bool(value) if key == "condition" else value
         return state
 
+    # RAJ-E: the 50-row cap cut older runs silently; state
+    # the exact total beside the page.
+    total = await db.scalar(select(func.count(AutomationRun.id)).where(
+        AutomationRun.automation_id == automation_id,
+        AutomationRun.user_id == user.id)) or 0
     return {"runs": [
         {"id": r.id, "status": r.status, "changed": r.changed,
          "model_invoked": r.model_invoked,
@@ -780,7 +829,7 @@ async def list_automation_runs(automation_id: str,
          "diff": r.diff, "detail": r.detail,
          "created_at": r.created_at.isoformat() if r.created_at else None}
         for r in rows
-    ]}
+    ], "total": total, "has_more": total > len(rows)}
 
 
 @router.get("/briefing/today")

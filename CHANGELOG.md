@@ -15,6 +15,23 @@
   first-load pin (428,312 vs seam 426,082; changed files are
   lazy, first-load unchanged). Windows/live media/phone/
   owner retest owed; gate not passed, not perfect.
+- Round AJ lane E (2026-12-28, local `raj/e` only; no
+  file/push/merge): life/email/calendar/automations —
+  misspelt query keys refuse plainly on the lane's remaining
+  reads (lists, exports, single items, run/briefing/attempt
+  history, scheduled-runs, undo history) instead of silently
+  widening or returning the default page; a DELETE with an
+  unknown query key deletes nothing; undo actions refuse
+  unknown body keys without consuming the one undo (plain
+  undo still restores switched off); run/attempt/briefing
+  history states its exact total + has_more beside the capped
+  page. Born-off, IST 9am = 03:30 UTC, off-means-off and
+  email never-auto-send pinned. Evidence: tests/test_raj_e.py
+  4 failed-first then lane+RAI/RAH/RAG-E 19 passed isolated
+  (/dev/shm/raj-e), neighbours 54 passed; no frontend change,
+  first-load unchanged 426,082/455,000 B gz. Windows/live
+  mailbox/provider/phone/owner retest owed; gate not passed,
+  not perfect.
 - Round AI seam (2026-12-28, local `rai/seam` only; no
   file/push/merge): lanes A/B/C/E/F + independent judge
   merged serially (lane D create journeys blocked by system

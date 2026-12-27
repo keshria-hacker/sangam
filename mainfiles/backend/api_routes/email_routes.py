@@ -134,8 +134,15 @@ async def _own_draft(db, user, draft_id: str) -> EmailDraft:
 
 
 @router.get("/email/accounts")
-async def list_email_accounts(db: AsyncSession = Depends(get_db),
+async def list_email_accounts(request: Request,
+                              db: AsyncSession = Depends(get_db),
                               user=Depends(get_current_user)):
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read/delete silently widened, cut or ran anyway.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page and try again.")
+
     # FIX49-D: light list — the full entity hauled every row's
     # password ciphertext into memory just to answer password_set
     # (100 rows x 20 KB legacy ciphertext in the bench: ~2.5 MB
@@ -232,9 +239,15 @@ async def update_email_account(account_id: str, request: Request,
 
 
 @router.delete("/email/accounts/{account_id}")
-async def delete_email_account(account_id: str,
+async def delete_email_account(account_id: str, request: Request,
                                db: AsyncSession = Depends(get_db),
                                user=Depends(get_current_user)):
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read/delete silently widened, cut or ran anyway.
+    refuse_unknown_query(
+        request, set(),
+        "That delete detail is not understood — nothing was deleted.")
+
     acct = await _own_account(db, user, account_id)
     await db.delete(acct)
     await db.commit()
@@ -507,9 +520,15 @@ async def list_email_messages(  # noqa: PLR0913, PLR0917 — query filters
 
 
 @router.get("/email/messages/{message_id}")
-async def get_email_message(message_id: str,
+async def get_email_message(message_id: str, request: Request,
                             db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read/delete silently widened, cut or ran anyway.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page and try again.")
+
     msg = await _own_message(db, user, message_id)
     atts = (await db.execute(select(EmailAttachment).where(
         EmailAttachment.message_id == msg.id))).scalars().all()
@@ -546,8 +565,15 @@ async def set_email_message_flags(message_id: str, request: Request,
 
 @router.get("/email/messages/{message_id}/attachments/{attachment_id}")
 async def download_email_attachment(message_id: str, attachment_id: str,
+                                    request: Request,
                                     db: AsyncSession = Depends(get_db),
                                     user=Depends(get_current_user)):
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read/delete silently widened, cut or ran anyway.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page and try again.")
+
     await _own_message(db, user, message_id)
     att = await db.get(EmailAttachment, attachment_id)
     if att is None or att.user_id != user.id \
@@ -786,9 +812,15 @@ async def create_email_draft(request: Request,
 
 
 @router.get("/email/drafts/{draft_id}")
-async def get_email_draft(draft_id: str,
+async def get_email_draft(draft_id: str, request: Request,
                           db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read/delete silently widened, cut or ran anyway.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page and try again.")
+
     """FIX42-E: the whole draft for Edit (the list is light).
     Another account's draft is the same 404 as a missing one."""
     return draft_out(await _own_draft(db, user, draft_id))
@@ -873,9 +905,15 @@ async def update_email_draft(draft_id: str, request: Request,
 
 
 @router.delete("/email/drafts/{draft_id}")
-async def delete_email_draft(draft_id: str,
+async def delete_email_draft(draft_id: str, request: Request,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read/delete silently widened, cut or ran anyway.
+    refuse_unknown_query(
+        request, set(),
+        "That delete detail is not understood — nothing was deleted.")
+
     draft = await _own_draft(db, user, draft_id)
     if draft.status == "sending":
         raise HTTPException(

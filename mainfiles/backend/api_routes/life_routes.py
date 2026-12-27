@@ -246,8 +246,14 @@ async def patch_life_entry(entry_id: str, payload: LifePatchIn,
 
 
 @router.delete("/life/entries/{entry_id}")
-async def delete_life_entry(entry_id: str, db: AsyncSession = Depends(get_db),
+async def delete_life_entry(entry_id: str, request: Request,
+                            db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read/delete silently widened, cut or ran anyway.
+    refuse_unknown_query(
+        request, set(),
+        "That delete detail is not understood — nothing was deleted.")
     entry = await _owned(db, entry_id, user.id)
     from ..undo_journal import journal_add, life_snapshot
     journal_entry = await journal_add(
@@ -318,8 +324,15 @@ async def life_summary(request: Request, tz_offset_minutes: int = 0,
 
 
 @router.get("/life/export")
-async def life_export(db: AsyncSession = Depends(get_db),
+async def life_export(request: Request,
+                      db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read/delete silently widened, cut or ran anyway.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page and try again.")
+
     # P19-EVERYDAY: the export is the recovery copy, so it is
     # complete (no silent 5,000-row truncation) and states its total.
     rows = (await db.execute(select(LifeEntry).where(LifeEntry.user_id == user.id)
