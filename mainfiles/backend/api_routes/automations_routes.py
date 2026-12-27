@@ -36,7 +36,7 @@ from ..automations import (
 )
 from ..database import get_db
 from ..models import Automation, AutomationRun, BriefingDelivery
-from .common import router
+from .common import refuse_unknown_query, router
 
 
 class AutomationIn(KeyedIn):
@@ -109,6 +109,62 @@ def _validate(payload: AutomationIn) -> datetime | None:
     err = validate_automation(payload.trigger, payload.action)
     if err:
         raise HTTPException(status_code=422, detail=err)
+    # RAI-E: config keys belonging to another action were kept
+    # but never read — a backup destination on a chat
+    # automation, a model/budget cap on a deterministic action
+    # (no model runs, so the cap capped nothing). Refuse
+    # plainly so nothing is believed saved.
+    if isinstance(payload.config, dict):
+        _common = {"timezone", "check", "max_runs"}
+        _by_action = {
+            "agent": _common | {
+                "task", "model", "budget_usd_per_run",
+                "max_model_runs", "max_model_runs_per_day"},
+            "chat": _common | {"message", "task"},
+            "briefing": _common | {"include"},
+            "backup": _common | {
+                "destination", "retention", "verify"},
+            "dependency-brief": _common | {
+                "manifest", "kind", "releases"},
+        }
+        if set(payload.config) - _by_action.get(
+                payload.action, set()):
+            raise HTTPException(
+                status_code=422,
+                detail="One of these automation settings does "
+                       "not belong to what this automation "
+                       "does, so it would never be used. "
+                       "Remove it and save again — nothing "
+                       "was saved.")
+        if payload.action == "dependency-brief":
+            # RAI-E: a list manifest was stringified and a
+            # text "releases" was read letter by letter.
+            manifest = payload.config.get("manifest")
+            kind = payload.config.get("kind")
+            releases = payload.config.get("releases")
+            if manifest is not None and (
+                    not isinstance(manifest, str)
+                    or len(manifest) > 100_000):
+                raise HTTPException(
+                    status_code=422,
+                    detail="Paste the dependency list as plain "
+                           "text — nothing was saved.")
+            if kind is not None and (
+                    not isinstance(kind, str)
+                    or len(kind.strip()) > 40):
+                raise HTTPException(
+                    status_code=422,
+                    detail="Choose the dependency list kind as "
+                           "plain text — nothing was saved.")
+            if releases is not None and (
+                    not isinstance(releases, list)
+                    or len(releases) > 200
+                    or any(not isinstance(r, dict)
+                           for r in releases)):
+                raise HTTPException(
+                    status_code=422,
+                    detail="List the releases as a list of "
+                           "entries — nothing was saved.")
     err = validate_check_config(payload.config)
     if err:
         raise HTTPException(status_code=422, detail=err)
@@ -728,10 +784,17 @@ async def list_automation_runs(automation_id: str,
 
 
 @router.get("/briefing/today")
-async def daily_brief_today(timezone: str | None = None,
+async def daily_brief_today(request: Request,
+                            timezone: str | None = None,
                             db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
     """P8-CHAT-2 daily brief on demand (deterministic, no model call)."""
+    # RAI-E: "?timezome=Asia/Kolkata" silently gave the UTC
+    # day, wrong for the first 5.5 hours of the IST day.
+    refuse_unknown_query(
+        request, {"timezone"},
+        "That briefing detail is not understood — reload the "
+        "page and try again.")
     from ..automations import automation_zone, compose_daily_brief
 
     if timezone is not None and automation_zone(timezone) is None:

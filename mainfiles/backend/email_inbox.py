@@ -961,6 +961,11 @@ async def search_account(db: Any, acct: EmailAccount, query: str,
 
 async def test_account(acct: EmailAccount) -> dict:
     """Login + folder list only (limit=0 fetch shape via sync seam)."""
+    # RAI-E: off means off — never log in with its password.
+    if not acct.enabled:
+        raise EmailError(
+            "This account is switched off, so it was not "
+            "tested. Switch it on first.")
     validate_mail_host(acct.imap_host, acct.imap_port, IMAP_PORTS, "IMAP")
     try:
         password = acct.get_password()
@@ -1569,6 +1574,12 @@ async def send_draft(db: Any, acct: EmailAccount,  # noqa: PLR0915 — claim + s
     from sqlalchemy import update as _update  # noqa: PLC0415
 
     draft_id = draft.id  # captured: rollback expires the row
+    # RAI-E: off means off — a switched-off account never sends.
+    if not acct.enabled:
+        raise EmailError(
+            "This account is switched off, so nothing was "
+            "sent. Switch it on first, then confirm sending "
+            "again.")
     if draft.status == "sent":
         raise EmailError("This draft was already sent")
     if draft.status == "sending":

@@ -86,6 +86,25 @@ async def json_body(request) -> dict:
             detail="Request body must be a JSON object")
     return payload
 
+def refuse_unknown_query(request, allowed: set, plain: str) -> None:
+    """RAI-E: a misspelt query key was ignored, so the list
+    silently widened (``?accountt=`` = every account) or fell
+    back to UTC (``?timezome=Asia/Kolkata``). Refuse plainly."""
+    if set(request.query_params) - allowed:
+        raise HTTPException(status_code=422, detail=plain)
+
+
+async def refuse_unknown_body(request, allowed: set,
+                              plain: str) -> dict:
+    """RAI-E: a no-body action ignored any keys sent, including
+    a refusal-shaped one, and ran anyway. Refuse plainly
+    before any effect; an empty body stays welcome."""
+    payload = await json_body(request)
+    if set(payload) - allowed:
+        raise HTTPException(status_code=422, detail=plain)
+    return payload
+
+
 logger = logging.getLogger(__name__)
 
 # Phase 5: strong references to fire-and-forget tasks so the event loop
