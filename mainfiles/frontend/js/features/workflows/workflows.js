@@ -16,6 +16,73 @@ import { showConfirmDialog } from '../../shared/confirm.js';
 import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops, plural } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 import { rememberedCount, rememberCount, skeletonCards, skeletonRows } from '../../shared/surface.js';
+import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
+
+// RX-C: phone Back is the canvas/app-form's Cancel — it closes
+// only that editor, asking about unsaved changes exactly as the
+// Close button does and staying armed while a save/run is in
+// flight or the person keeps editing, instead of switching tab
+// underneath and leaving it open unseen (measured 390px: Back
+// from a dirty canvas landed on Chat). Navigated away from by
+// tap, Back first lands back on this tab/section still armed
+// ('suspend'); manual closes disarm, so no dead Back remains.
+function armCanvasBack(box, handler) {
+  let armed = false;
+  let suspended = false;
+  let dead = false;
+  const rearm = () => {
+    if (!dead && !armed && box.isConnected) {
+      armed = true;
+      pushOverlayHistory(closer);
+    }
+  };
+  const closer = () => {
+    armed = false;
+    if (!box.isConnected) { history.back(); return undefined; }
+    if (!box.offsetParent) {
+      if (!suspended) { suspended = true; armed = true; return 'suspend'; }
+      return 'pass';
+    }
+    suspended = false;
+    return handler(rearm);
+  };
+  const onVisible = () => {
+    if (!box.isConnected) { disarm(); return; }
+    if (box.offsetParent) rearm();
+  };
+  const onTap = () => setTimeout(onVisible, 0);
+  document.addEventListener('sangam:tab-changed', onVisible);
+  document.addEventListener('sangam:section-selected', onVisible);
+  document.addEventListener('click', onTap, true);
+  rearm();
+  const disarm = () => {
+    dead = true;
+    document.removeEventListener('sangam:tab-changed', onVisible);
+    document.removeEventListener('sangam:section-selected', onVisible);
+    document.removeEventListener('click', onTap, true);
+    if (armed) { armed = false; popOverlayHistory(closer); }
+  };
+  return disarm;
+}
+const canvasDisarms = new WeakMap();
+function disarmCanvasBack(box) {
+  canvasDisarms.get(box)?.();
+  canvasDisarms.delete(box);
+}
+const CANVAS_PLACEHOLDER = '<p class="settings-hint">Open a workflow\'s canvas from its row above. Add steps from the palette (Start, Do, Think (AI), Decide, Data, Send), drag them, and connect wires from a step\'s right port. Click a step to set it up in plain fields — expressions and JSON are one click deeper. Test one step, pin sample data, or run the whole flow and watch each step\'s result. Every edit keeps the previous version — History restores it. A bundle shares a workflow as a file with no keys inside.</p>';
+function closeCanvasBox(bodyEl, box, opener, focusLabel) {
+  disarmCanvasBack(box);
+  canvasLoads.set(box, {});
+  delete box.dataset.workflowId;
+  setWorkspaceDraftStatus(box, false);
+  const state = workflowViews.get(bodyEl);
+  if (state?.canvasTitle) state.canvasTitle.textContent = 'How workflows work';
+  box.innerHTML = CANVAS_PLACEHOLDER;
+  const target = [...bodyEl.querySelectorAll('button')]
+      .find((b) => b.getAttribute('aria-label') === focusLabel)
+    || (opener?.isConnected ? opener : null);
+  target?.focus();
+}
 
 
 const canvasLoads = new WeakMap();
@@ -71,6 +138,22 @@ async function openAppForm(bodyEl, workflow) {
   const state = workflowViews.get(bodyEl);
   const canvas = state?.canvas;
   if (!canvas) return;
+  // RX-C: opening the app form used to silently destroy a dirty
+  // canvas (or a half-filled app form) in the same box; ask first,
+  // and never while a save/run is in flight.
+  if (canvas.hasAttribute('data-workspace-pending-action')) return;
+  if (canvas.dataset.workspaceDraft === 'true') {
+    const approvedDiscard = await showConfirmDialog({
+      title: 'Discard unsaved changes?',
+      message: 'Your unsaved changes in this section will be permanently removed.',
+      confirmLabel: 'Discard changes',
+    });
+    if (!approvedDiscard) return;
+  }
+  const opener = document.activeElement;
+  disarmCanvasBack(canvas);
+  delete canvas.dataset.workflowId;
+  setWorkspaceDraftStatus(canvas, false);
   const seq = ++appFormSeq;
   canvas.innerHTML = '<p class="settings-hint" role="status">Loading app form…</p>';
   try {
@@ -100,10 +183,44 @@ async function openAppForm(bodyEl, workflow) {
       ${schema.description ? `<p class="settings-hint">${escapeHtml(schema.description)}</p>` : ''}
       <form data-wf-app-form class="field-stack">${fields || '<p class="settings-hint">This workflow takes no inputs.</p>'}
         <button class="btn-primary" type="submit"${workflow.enabled ? '' : ' disabled title="Switch this workflow on first, then run it."'}>Run app</button>
+        <button class="btn-secondary" type="button" data-wf-app-close>Close</button>
         ${workflow.enabled ? '' : '<p class="settings-hint">This workflow is switched off. Switch it on in the list above first — you will be shown any send steps to confirm.</p>'}
       </form>
       <p role="status" data-wf-app-status></p>`;
     let appRunPending = false;
+    const appForm = canvas.querySelector('[data-wf-app-form]');
+    const appWords = () => JSON.stringify(
+      [...appForm.querySelectorAll('input, select, textarea')]
+        .map((el) => (el.type === 'checkbox' ? el.checked : el.value)));
+    const appBaseline = appWords();
+    const syncAppDraft = () => setWorkspaceDraftStatus(
+      canvas, appWords() !== appBaseline);
+    appForm.addEventListener('input', syncAppDraft);
+    appForm.addEventListener('change', syncAppDraft);
+    const cancelAppForm = async (rearm) => {
+      if (appRunPending) { rearm?.(); return; }
+      if (appWords() !== appBaseline) {
+        const judged = appWords();
+        const ok = await showConfirmDialog({
+          title: 'Discard your unsaved app form changes?',
+          message: 'What you typed has not been run. '
+            + 'Discarding loses those changes.',
+          confirmLabel: 'Discard my changes',
+        });
+        if (!ok) { if (canvas.isConnected) rearm?.(); return; }
+        if (appForm.isConnected && appWords() !== judged) {
+          showToast({ type: 'info', title: 'Your newer words were kept',
+            message: 'The form changed while you were deciding, so nothing was discarded.' });
+          if (canvas.isConnected) rearm?.();
+          return;
+        }
+      }
+      closeCanvasBox(bodyEl, canvas, opener,
+        `App form for ${workflow.name}`);
+    };
+    canvasDisarms.set(canvas, armCanvasBack(canvas, cancelAppForm));
+    canvas.querySelector('[data-wf-app-close]')
+      .addEventListener('click', () => void cancelAppForm(null));
     canvas.querySelector('[data-wf-app-form]').addEventListener('submit', async (event) => {
       event.preventDefault();
       if (appRunPending) return;
@@ -188,7 +305,7 @@ export async function renderWorkflowsTab(bodyEl) {
              workflow's Canvas button opens a real canvas — it is labelled
              as one, and its text is visible, not a collapsed disclosure. -->
         <h3 id="wfCanvasTitle">How workflows work</h3>
-        <div id="wfCanvas"><p class="settings-hint">Open a workflow's canvas from its row above. Add steps from the palette (Start, Do, Think (AI), Decide, Data, Send), drag them, and connect wires from a step's right port. Click a step to set it up in plain fields — expressions and JSON are one click deeper. Test one step, pin sample data, or run the whole flow and watch each step's result. Every edit keeps the previous version — History restores it. A bundle shares a workflow as a file with no keys inside.</p></div>
+        <div id="wfCanvas">${CANVAS_PLACEHOLDER}</div>
       </section>
       <section aria-labelledby="wfTemplatesTitle">
         <h3 id="wfTemplatesTitle">Start from a template</h3>
@@ -1499,6 +1616,8 @@ async function openCanvas(bodyEl, workflowId) {
     if (!approvedDiscard) return;
   }
   const state = workflowViews.get(bodyEl);
+  const opener = document.activeElement;
+  disarmCanvasBack(box);
   box.dataset.workflowId = workflowId;
   setWorkspaceDraftStatus(box, false);
   const load = {};
@@ -1541,13 +1660,50 @@ async function openCanvas(bodyEl, workflowId) {
   let paletteFocusType = null; // restore focus after add-triggered render
   const playground = { outputs: {}, results: {}, next: null, done: false };
   const invalidConfigs = new Map();
-  const syncDraft = () => setWorkspaceDraftStatus(box, invalidConfigs.size > 0 || JSON.stringify(def) !== saved);
+  // RX-C: a trigger-only change and typed AI/group/playground
+  // words are unsaved changes too — they used to leave the draft
+  // flag clean, so Back/close/opening another canvas discarded
+  // them with no question.
+  let savedTrigger = wf.trigger || 'manual';
+  const canvasWords = () => JSON.stringify(
+    ['wfAiAsk', 'wfGroupName', 'wfPlayInput'].map(
+      (id) => box.querySelector(`#${id}`)?.value
+        ?? (id === 'wfPlayInput' ? '{}' : '')));
+  let savedWords = JSON.stringify(['', '', '{}']);
+  const canvasSnapshot = () => JSON.stringify(
+    [def, wf.trigger || 'manual', canvasWords(), invalidConfigs.size]);
+  const canvasDirty = () => invalidConfigs.size > 0
+    || JSON.stringify(def) !== saved
+    || (wf.trigger || 'manual') !== savedTrigger
+    || canvasWords() !== savedWords;
+  const syncDraft = () => setWorkspaceDraftStatus(box, canvasDirty());
+  const cancelCanvas = async (rearm) => {
+    if (busy) { rearm?.(); return; }
+    if (canvasDirty()) {
+      const judged = canvasSnapshot();
+      const ok = await showConfirmDialog({
+        title: 'Discard unsaved workflow canvas changes?',
+        message: 'Your unsaved workflow canvas changes will be permanently removed.',
+        confirmLabel: 'Discard changes',
+      });
+      if (!ok) { if (box.isConnected) rearm?.(); return; }
+      if (box.isConnected && canvasSnapshot() !== judged) {
+        showToast({ type: 'info', title: 'Your newer words were kept',
+          message: 'The canvas changed while you were deciding, so nothing was discarded.' });
+        rearm?.();
+        return;
+      }
+    }
+    closeCanvasBox(bodyEl, box, opener, `Open canvas for ${wf.name}`);
+  };
 
   function setBusy(value) {
     busy = value;
     box.toggleAttribute('data-workspace-pending-action', busy);
     const save = box.querySelector('#wfCanvasSaveBtn');
     const run = box.querySelector('#wfCanvasRunBtn');
+    const close = box.querySelector('#wfCanvasCloseBtn');
+    if (close) close.disabled = busy;
     if (save) save.disabled = busy;
     if (run) run.disabled = busy || state.pending.has(workflowId)
       || run.dataset.stayDisabled === '1';
@@ -1722,6 +1878,7 @@ async function openCanvas(bodyEl, workflowId) {
           <span class="wf-toolbar-spacer"></span>
           <button class="btn-secondary" id="wfCanvasRunBtn"${busy || state.pending.has(workflowId) || !wf.enabled ? ' disabled' : ''}${wf.enabled ? '' : ' data-stay-disabled="1" title="This workflow is switched off. Switch it on in the list above first — you will be shown any send steps to confirm — then run it."'}>Run</button>
           <button class="btn-primary" id="wfCanvasSaveBtn"${busy ? ' disabled' : ''}>Save canvas</button>
+          <button class="btn-secondary" id="wfCanvasCloseBtn" type="button"${busy ? ' disabled' : ''}>Close canvas</button>
         </div>
         <p class="settings-hint wf-canvas-status" id="wfCanvasStatus" role="status">${wf.enabled ? '' : 'This workflow is switched off, so Run is unavailable. Switch it on in the list above first.'}</p>
         <div id="wfPlanOut"></div>
@@ -1801,6 +1958,7 @@ async function openCanvas(bodyEl, workflowId) {
       const el = box.querySelector(`#${id}`);
       if (el && el.value !== value) el.value = value;
     }
+    syncDraft();
     if (keptFocus && document.activeElement === document.body) {
       const target = (keptFocus.id && box.querySelector(`#${CSS.escape(keptFocus.id)}`))
         || (keptFocus.port && box.querySelector(`[data-port-out="${CSS.escape(keptFocus.port)}"]`))
@@ -2401,6 +2559,11 @@ async function openCanvas(bodyEl, workflowId) {
     box.querySelector('#wfAiEditBtn')?.addEventListener('click', () => aiAsk('edit'));
     box.querySelector('#wfAiExplainBtn')?.addEventListener('click', () => aiAsk('explain'));
     box.querySelector('#wfAiDebugBtn')?.addEventListener('click', () => aiAsk('debug'));
+    box.querySelector('#wfCanvasCloseBtn')?.addEventListener(
+      'click', () => void cancelCanvas(null));
+    for (const id of ['wfAiAsk', 'wfGroupName', 'wfPlayInput']) {
+      box.querySelector(`#${id}`)?.addEventListener('input', syncDraft);
+    }
     box.querySelector('#wfCanvasTrigger')?.addEventListener('change', (e) => {
       const [trigger, timezone] = e.target.value.split(/@(?=[A-Za-z]+\/)/);
       wf.trigger = trigger;
@@ -2449,6 +2612,8 @@ async function openCanvas(bodyEl, workflowId) {
         wf.version = data.version;
         box.querySelector('[data-wf-version]').textContent = `Version ${wf.version}`;
         saved = submitted;
+        savedTrigger = wf.trigger || 'manual';
+        savedWords = canvasWords();
         syncDraft();
         showStatus(`Saved (v${data.version}).${data.enabled && data.scheduler_enabled === false && data.trigger !== 'manual' ? ' Switched on, but scheduled runs are off, so it will not run by itself. Turn scheduled runs on at the top of the Automations page.' : ''}`);
         showToast({ type: 'success', title: 'Workflow saved' });
@@ -2617,4 +2782,5 @@ async function openCanvas(bodyEl, workflowId) {
   }
 
   render();
+  canvasDisarms.set(box, armCanvasBack(box, cancelCanvas));
 }

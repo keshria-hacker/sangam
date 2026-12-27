@@ -68,7 +68,19 @@ export function overlayHistoryBack() {
   const close = overlays.pop();
   if (!close) { entryLive = false; return false; }
   entryLive = false;
-  close();
+  const result = close();
+  // RX-C: 'suspend'/'pass' (editor navigated away from): let the
+  // tab switch land, then re-push the entry for what remains
+  // armed — no swallowed or dead Back, no skipped tab.
+  if (result === 'suspend' || result === 'pass') {
+    if (result === 'suspend') overlays.unshift(close);
+    setTimeout(() => {
+      if (overlays.length && !history.state?.sangamOverlay) {
+        pushOverlayEntry();
+      }
+    }, 0);
+    return false;
+  }
   // Nested overlays remain (or the close reopened one, or a busy
   // dialog refused): they still need their Back entry.
   if (overlays.length && !entryLive) {
