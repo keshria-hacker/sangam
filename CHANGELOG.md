@@ -1,5 +1,42 @@
 # Sangam changelog
 
+- Round T lane E phone/accessibility/plain errors
+  (2026-12-27, local lane branch `rt-e-phone-a11y` only; no
+  merge/push/ZIP/file): real Chromium phone 390/320 + desktop
+  1280 journeys (welcome/login/chat/drawer/notifications/
+  settings categories/automations/create/design/knowledge/
+  library/work subsections, colour-vision deuteranopia, dark/
+  OLED, wrong password, menu Back with drafts). Fixed:
+  (1) Knowledge node/edge detail + phone Back switched tab
+  underneath and left the panel open unseen — Back now closes
+  the panel only through its Close button, focus back on the
+  node; manual close then Back is not dead. (2) Calendar
+  New/Edit event editor + Back left Calendar with the editor
+  and typed draft hidden underneath — Back is now Cancel:
+  clean closes only the editor (focus on New event), dirty
+  asks discard (decline keeps editor + title, discard stays
+  on Calendar), a save in flight refuses Back. (3) Knowledge
+  graph node hit circle 26px -> 44px phone touch target
+  (drawn node unchanged). (4) Last three JS smooth-scroll
+  sites (surface highlight, Devices certificate jump, profile
+  jumps) now honour reduced motion. (5) Design empty state
+  no longer says the preview "appears beside this form" on a
+  phone, where it appears below. (6) Toasts no longer show
+  raw runtime wording handed over as err.message ("Cannot
+  read properties…", "Failed to load", traceback/errno) —
+  plain "Something went wrong in Sangam. Try again." Proof:
+  tests/test_round_t_e_phone_a11y.py 7 tests; related
+  calendar/error-wording/accessibility/Back suites 40 passed
+  isolated, knowledge/design/keyboard-contrast 30 passed;
+  frontend 199 modules parse+link; Chromium re-verified all
+  Back journeys above at 390px, desktop/320px close paths,
+  no overflow/unnamed controls/sub-44px phone targets in the
+  audited sections. First-load 453,692/455,000 B gz (+100,
+  eager toast matcher; budget unchanged, seam re-pins the
+  exact figure). Residuals: live provider/mailbox/media/mic,
+  Windows/real-phone/screen-reader/owner retest owed; not
+  perfect, gate not passed.
+
 - Round S merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially `--no-ff`
   into development-one (CHANGELOG keep-both), route pin

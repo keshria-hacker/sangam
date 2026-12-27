@@ -4,14 +4,15 @@ import { TOAST_TYPES, TOAST_ICONS } from './constants.js';
 const TOAST_CONTAINER_ID = 'toastContainer';
 const VISIBLE_TOASTS = new Map(); // dedupKey -> toast element
 
-// FIX19-CONTENT: an Error object (or raw "HTTP 500") handed over
-// made reading time NaN — instant dismissal, class name shown.
+// FIX19/RT-E: raw Error/HTTP/runtime wording never reaches the person.
 function plainToastText(value) {
   let text = value instanceof Error ? value.message : String(value ?? '');
   text = text.replace(/^(?:ApiError|Error|TypeError|RangeError):\s*/, '');
   if (/^HTTP \d{3}$/.test(text.trim())
       || ['Internal Server Error', 'Internal server error',
-        'Request validation failed', 'Failed to fetch'].includes(text.trim())) {
+        'Request validation failed', 'Failed to fetch'].includes(text.trim())
+      || /^(?:Cannot (?:read|set|access)|\w+ is not (?:a function|defined)|Unexpected (?:token|end)|Failed to (?:fetch|load)|Load failed|\[object |\{)/.test(text.trim())
+      || /traceback|errno|SQLITE|ECONNREFUSED|\.py:\d+/i.test(text)) {
     return 'Something went wrong in Sangam. Try again.';
   }
   return text;
