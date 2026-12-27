@@ -537,6 +537,9 @@ export async function renderEmailPage(bodyEl) {
               : 'written by you')}${(Array.isArray(d.attachment_names)
               && d.attachment_names.length)
               ? ` · attached: ${escapeHtml(d.attachment_names.join(', '))}`
+              : ''}${(Array.isArray(d.attachment_missing_names)
+              && d.attachment_missing_names.length)
+              ? ` · attachment missing its file: ${escapeHtml(d.attachment_missing_names.join(', '))} — edit to remove it or attach the file again`
               : ''}</span></span>
         <span class="email-nav">
           ${d.status !== 'sent' && d.status !== 'sending' ? `<button type="button" class="btn-secondary btn-sm" data-draft-action
@@ -687,6 +690,31 @@ export async function renderEmailPage(bodyEl) {
       $('[data-email-editor] [name="body"]')?.focus();
       return;
     }
+    // Round U-C: approval must judge the saved draft as it is
+    // now, not a possibly stale row — and a stored attachment
+    // whose file content is missing refuses plainly BEFORE the
+    // confirmation, never approved as if the file were there.
+    let fresh = draft;
+    try {
+      fresh = await json(`/email/drafts/${encodeURIComponent(draft.id)}`);
+    } catch (err) {
+      showToast({ type: 'error', title: 'Could not check this draft',
+        message: `${err?.message || String(err)} Nothing was sent.` });
+      return;
+    }
+    const missingFiles = (Array.isArray(fresh.attachments)
+      ? fresh.attachments : [])
+      .filter((a) => a?.missing_content)
+      .map((a) => a.filename || 'attachment');
+    if (missingFiles.length) {
+      showToast({ type: 'error',
+        title: `Attachment missing its file: ${missingFiles.join(', ')}`,
+        message: 'That file content is not in Sangam, so this draft cannot be sent with it. Edit the draft to remove it or attach the file again. Nothing was sent and your draft is unchanged.' });
+      return;
+    }
+    draft = { ...draft, ...fresh,
+      attachment_names: (Array.isArray(fresh.attachments)
+        ? fresh.attachments : []).map((a) => a.filename).filter(Boolean) };
     // G3 approval clarity: never ask "Send now?" for a draft
     // that cannot send yet (no account / no sending account
     // chosen) and only fail after the user approved.
@@ -836,7 +864,8 @@ export async function renderEmailPage(bodyEl) {
       wrap.innerHTML = kept.length
         ? `<p class="settings-hint">Already attached (kept when you save):</p>`
           + kept.map(({ a, i }) => `<p class="settings-hint">`
-            + `${escapeHtml(a.filename || 'attachment')} `
+            + `${escapeHtml(a.filename || 'attachment')}${a.missing_content
+              ? ' — missing its file in Sangam; remove it or attach the file again before sending' : ''} `
             + `<button type="button" class="btn-secondary btn-sm" `
             + `data-remove-attachment="${i}" `
             + `aria-label="Remove attachment ${escapeHtml(a.filename || 'attachment')}">Remove</button></p>`).join('')
@@ -873,6 +902,12 @@ export async function renderEmailPage(bodyEl) {
         try {
         const form = new FormData(event.target);
         const files = [...event.target.querySelector('[name="files"]').files];
+        const emptyFile = files.find((f) => !f.size);
+        if (emptyFile) {
+          editor.querySelector('[data-email-editor-status]').textContent =
+            `The attachment “${emptyFile.name}” is empty, so there is no file content to save or send. Remove it or pick the file again. Your draft words are still here and nothing was sent.`;
+          return;
+        }
         const attachments = [];
         for (const file of files) {
           const buf = new Uint8Array(await file.arrayBuffer());
