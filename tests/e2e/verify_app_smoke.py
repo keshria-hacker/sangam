@@ -1572,10 +1572,15 @@ def verify_design_previews(page, browser, frontend_url, backend_url, db_path=Non
         if broken_id == 'proj-browser-empty':
             expect(broken.frame_locator('iframe').locator('body')).to_contain_text(
                 'nothing to preview')
-            # Phone width without reload: reloading here would
-            # reopen the remembered saved chat and hide the
-            # caller's unsent new-chat draft behind it.
+            # RW-B: phone width WITH reload — the newest draft
+            # (the caller's unsent new-chat draft) must come back
+            # visible, never hidden behind the remembered chat;
+            # the caller asserts the draft right after this.
             page.set_viewport_size({'width': 390, 'height': 844})
+            page.reload()
+            expect(page.locator('#authOverlay')).to_be_hidden(timeout=30000)
+            if not page.locator('[data-tab-id="tool-create"]').count():
+                page.evaluate("async () => { const {openToolTab} = await import('/js/features/tabs/tabs.js'); openToolTab('create.design'); }")
             expect(broken.locator('#dsPreviewStatus')).to_contain_text(words, timeout=20000)
             page.set_viewport_size({'width': 1280, 'height': 900})
         if page.locator('[data-tab-id="tool-create"]').count():

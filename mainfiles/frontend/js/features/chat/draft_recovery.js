@@ -213,12 +213,13 @@ export function readRecoverableDrafts() {
   return readSnapshot()?.drafts || [];
 }
 
-// FIX50-E: a draft typed in a saved chat was stored on reload but
-// never shown — boot landed on a new chat and the words only
-// reappeared if the customer happened to reopen that chat by hand,
-// breaking the "Recover Chat drafts on reload" promise. Boot uses
-// this to reopen the chat holding the newest recoverable draft.
-export function readRecoverableDraftChatId() {
+// FIX50-E/RW-B: a stored draft was never shown after reload when
+// boot landed elsewhere (new chat, or the remembered chat) — the
+// words only returned on manual reopen, breaking the "Recover
+// Chat drafts on reload" promise. Boot reopens wherever the
+// newest draft lives, new chat (chatId null) included; deciding
+// from storage, not composer timing, closes the restore race.
+function newestDraft(savedOnly) {
   if (!enabled || !storageKey) return null;
   const saved = readSnapshot();
   if (!saved) return null;
@@ -226,11 +227,20 @@ export function readRecoverableDraftChatId() {
   let best = null;
   let bestT = -1;
   for (const [id] of saved.drafts) {
-    if (typeof id !== 'string' || !CHAT_ID.test(id)) continue;
-    const t = versions.get(id)?.t || 0;
-    if (t >= bestT) { best = id; bestT = t; }
+    if (id !== null && !CHAT_ID.test(id)) continue;
+    if (savedOnly && id === null) continue;
+    const t = versions.get(idKey(id))?.t || 0;
+    if (t >= bestT) { best = { chatId: id }; bestT = t; }
   }
   return best;
+}
+
+export function readNewestRecoverableDraft() {
+  return newestDraft(false);
+}
+
+export function readRecoverableDraftChatId() {
+  return newestDraft(true)?.chatId ?? null;
 }
 
 export function getDraftRecoveryPreference() {
