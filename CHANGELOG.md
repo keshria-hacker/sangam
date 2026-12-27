@@ -1,5 +1,35 @@
 # Sangam changelog
 
+- Round P lane A shell residuals + welcome/chat/code/analyze
+  (2026-12-27, local lane branch `roundp-a` only; no
+  merge/push/ZIP/file): real Chromium desktop + 390px journeys
+  (isolated backend, mock provider). Three Round O residuals
+  fixed: (1) a pinned-chat reply finishing while Settings was
+  open renamed the browser tab to the chat title — chat titles
+  now go through tabs.setChatTitle, shown only while Chat is
+  active and otherwise remembered for the return (no stale
+  "Generating…" either); (2) the public-links settings-search
+  landing opened/focused only after the whole Data overview
+  section settled (3.8s desktop, 1.7s phone) though its summary
+  renders at once — a field already on the page now lands
+  immediately (0.14s/0.17s) and re-centres after settling if
+  focus stayed, fields that appear after loading still wait;
+  (3) overflow:hidden shell containers (.app-shell, .tab-strip,
+  .tool-view) are still scroll containers, so scrolling one slid
+  Settings header buttons under the tab bar with no way back —
+  overflow:clip now, and the real scrollers (.tool-view-body,
+  .sp-list) gain scroll-padding-top. Fresh journeys verified
+  working as-is: welcome, wrong-password plain error with
+  username kept, draft across reload, send/stream, Stop ->
+  Continue joins the same reply, edit, regenerate, Thinking
+  shows the real connecting step, code Copy/Run/Download,
+  attachment chip + named source, Analyze plain answer.
+  Proof: tests/test_roundp_a_shell_chat.py + RO-D suite
+  5 passed isolated, fix3/fix5/RN-E 28 passed isolated,
+  frontend 199 modules parse+link. First-load 452,807/455,000
+  B gz measured (2,193 B headroom, budget unchanged; exact
+  pins re-measured at the seam). Windows/phone/owner retest
+  remain the real proof; not perfect, gate not passed.
 - Round O lane E cold-start import slice + first-load trim +
   plain errors (2026-12-27, local lane branch `roundo-e` only;
   no merge/push/ZIP/file): fresh `import backend.main` was

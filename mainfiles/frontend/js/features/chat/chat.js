@@ -30,7 +30,7 @@ import { readModelToolSelection, wireModelToolSelection } from '../composer/mode
 import { getProviderInfo as getProviderDisplayInfo, getModelReasoningEfforts,
   getProviderReachabilityState,
   closeModelDropdown, getModelCatalogState, modelSupportsChatTools, selectModel as chooseChatModel, warmLocalModel, wireWorkspaceModelPicker } from '../models/models.js';
-import { getActiveTabId, openToolTab, switchTab } from '../tabs/tabs.js';
+import { getActiveTabId, openToolTab, setChatTitle, switchTab } from '../tabs/tabs.js';
 import {
   createMessageRenderer,
   loadChatImage,
@@ -1259,7 +1259,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       if (refocus && sendBtn.classList.contains('hidden')) {
         elements.messageInput?.focus({ preventScroll: true });
       }
-      if (isPinned) document.title = 'Generating… — Sangam';
+      if (isPinned) setChatTitle('Generating… — Sangam');
     } else {
       const refocus = document.activeElement === stopBtn;
       stopBtn.classList.add('hidden');
@@ -1269,8 +1269,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       if (getActiveChatId()) void loadFollowupChips(getActiveChatId());
       if (isPinned) {
         const chat = getChats?.().find((c) => c.id === getActiveChatId());
-        document.title = getSetting('displayChatTitleInTab') !== false && chat?.title
-          ? `${chat.title} — Sangam` : 'Sangam — your all-in-one AI workspace';
+        setChatTitle(getSetting('displayChatTitleInTab') !== false && chat?.title
+          ? `${chat.title} — Sangam` : 'Sangam — your all-in-one AI workspace');
         onReplyFinished();
       }
     }
@@ -3105,7 +3105,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         { model: getWorkspaceModel()?.id || null }).then(async (res) => {
         const data = await res.json();
         if (data.title && getSetting('displayChatTitleInTab') !== false && isPinned) {
-          document.title = `${data.title} — Sangam`;
+          setChatTitle(`${data.title} — Sangam`);
         }
         if (isPinned) {
           const sidebar = await import('../sidebar/sidebar.js');

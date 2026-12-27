@@ -727,7 +727,7 @@ button:active, .model-option:active, .suggestion-card:active,
 .app-logo{display:block; width:100%; height:100%; object-fit:contain; object-position:center; filter:var(--logo-filter);}
 
 /* ---------- App shell ---------- */
-.app-shell{display:flex; height:100vh; height:100dvh; overflow:hidden; position:relative;}
+.app-shell{display:flex; height:100vh; height:100dvh; overflow:hidden; overflow:clip; position:relative;}
 
 /* ---------- Sidebar ---------- */
 .sidebar{
@@ -978,7 +978,7 @@ button[data-notifications-bell]{position:relative;}
   display:flex; align-items:flex-end; gap:var(--space-2);
   padding:var(--space-2) var(--space-6) 0; background:transparent;
   border-bottom:1px solid var(--border-soft);
-  overflow:hidden; position:relative;
+  overflow:hidden; overflow:clip; position:relative;
   transition:background var(--dur-med) var(--ease);
 }
 body[data-pref-tab-bar-style="solid"] .tab-strip,
@@ -1072,7 +1072,7 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
 /* Tool tab view */
 .tool-view{
   flex:1; display:flex; flex-direction:column; min-height:0; position:relative;
-  background:var(--surface-raised); overflow:hidden;
+  background:var(--surface-raised); overflow:hidden; overflow:clip;
 }
 .tool-view.hidden{display:none;}
 .chat-view{display:flex; flex-direction:column; flex:1; min-height:0;}
@@ -1209,7 +1209,7 @@ server auto-selected for the Code path or the artifact workspace. */
 }
 .chat-view.hidden{display:none;}
 .tool-split-close{position:absolute; top:var(--space-4); right:var(--space-4); z-index:var(--z-raised-2); box-shadow:var(--shadow-2);}
-.tool-view-body{flex:1; overflow-y:auto; padding:var(--space-10); min-height:0;}
+.tool-view-body{flex:1; overflow-y:auto; padding:var(--space-10); min-height:0; scroll-padding-top:var(--space-6);}
 .tool-view-body[data-documents-drag]{position:relative;}
 .documents-split-drop{position:absolute; z-index:var(--z-raised-2); inset-block:8px; inset-inline-end:8px; width:min(25%,180px);
   display:grid; place-items:center; padding:var(--space-6); text-align:center; background:var(--surface-raised);
