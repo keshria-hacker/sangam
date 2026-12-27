@@ -14,6 +14,7 @@
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, replaceTextareaRange, syncScrollFade } from '../../shared/utils.js';
 import { modeUnavailableReason } from './popovers.js';
+import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
 
 
 const MODE_COMMANDS = [
@@ -98,6 +99,7 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
   menu.setAttribute('aria-label', 'Slash commands');
   composer.appendChild(menu);
   signal?.addEventListener('abort', () => {
+    close();
     menu.remove();
     delete textarea.dataset.slashInit;
   }, { once: true });
@@ -108,6 +110,7 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
   let tokenEnd = -1; // caret index the token ends at; any other caret is stale
 
   function close() {
+    popOverlayHistory(close); // RP-E: Back closes the menu only
     menu.classList.add('hidden');
     menu.innerHTML = '';
     items = [];
@@ -150,6 +153,7 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
       </button>`).join('') +
       `<div class="slash-hint">↑↓ navigate · Enter or Tab select · Esc close</div>`;
     menu.classList.remove('hidden');
+    pushOverlayHistory(close);
     menu.style.maxHeight = `${Math.max(120, Math.min(320,
       composer.getBoundingClientRect().top - 16))}px`;
     menu.querySelector('.slash-item.active')?.scrollIntoView({ block: 'nearest' });
@@ -230,8 +234,8 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
     textarea.focus();
     try {
       await command.run();
-    } catch (err) {
-      showToast({ type: 'error', title: `/${command.cmd} failed`, message: err?.message || String(err) });
+    } catch {
+      showToast({ type: 'error', title: `/${command.cmd} could not finish`, message: 'Try again in a moment. Your message is kept.' });
     }
   }
 

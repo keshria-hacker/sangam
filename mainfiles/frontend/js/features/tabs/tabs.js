@@ -690,6 +690,7 @@ function openTabActions(tab, anchor, x, y) {
   anchor.setAttribute('aria-expanded', 'true');
   const lifetime = new AbortController();
   const close = (focus = false) => {
+    popOverlayHistory(closeForBack); // RP-E: Back closes the menu
     lifetime.abort();
     menu.remove();
     closeTabActions = null;
@@ -697,6 +698,7 @@ function openTabActions(tab, anchor, x, y) {
     anchor.removeAttribute('aria-expanded');
     if (focus) anchor.focus();
   };
+  const closeForBack = () => close(true);
   closeTabActions = close;
   const addAction = (label, action) => {
     const button = document.createElement('button');
@@ -748,6 +750,7 @@ function openTabActions(tab, anchor, x, y) {
     return;
   }
   document.body.appendChild(menu);
+  pushOverlayHistory(closeForBack);
   const rect = anchor.getBoundingClientRect();
   // FIX13-UITABS: one 6px gap under the tab (keyboard-opened) and an
   // 8px viewport margin, like the tab picker — the menu used to sit

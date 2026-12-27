@@ -1,5 +1,34 @@
 # Sangam changelog
 
+- Round P lane E phone Back / accessibility / speed / plain
+  errors (2026-12-27, local lane branch `roundp-e` only; no
+  merge/push/ZIP/file): reproduced in real Chromium desktop +
+  390px + 320px (isolated backend, mock provider). Phone Back
+  left Sangam entirely from the Chat tools menu, Format bar,
+  slash menu, @/#/$ trigger menu and tab actions menu (never
+  registered with the overlay-history stack; typed draft lost
+  with the page), and closed two layers at once from the
+  More > Mode/Tools/Tune drill-in (Escape already closed only
+  the sub-popover). All six now register on open / unregister
+  on every close path, Back mirrors Escape, focus returns to
+  the owning button or message box, draft kept; closing More
+  no longer strands an open drill-in inside it. Slash-command
+  and workspace-open failures showed raw error text; now plain
+  words with a next step ("Your message is kept"). Checked
+  clean, no change needed: 44px touch targets on chat/Settings
+  at 390/320, accessible names, drawer/model/tab-picker Back +
+  focus restore, keyboard focus visible, contrast >=4.5:1 in
+  light/dark and all three colour-vision modes on chat,
+  reduced-motion (no running animations). Speed measured
+  honestly on the loaded shared VM (no claim): backend import
+  cumulative ~6.2 s under importtime, warm /api/health median
+  ~16 ms; first load 452,694 -> 453,115/455,000 B gz (1,885 B
+  headroom, budget unchanged; +421 for eager Back wiring).
+  Proof: Chromium journeys above at 390/320 + desktop tab
+  actions; new tests/test_roundp_e_phone_back.py. Windows/
+  real phone/owner retest remain the real proof; not perfect,
+  gate not passed.
+
 - Round O lane E cold-start import slice + first-load trim +
   plain errors (2026-12-27, local lane branch `roundo-e` only;
   no merge/push/ZIP/file): fresh `import backend.main` was

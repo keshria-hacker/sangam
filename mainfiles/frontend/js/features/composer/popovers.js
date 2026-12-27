@@ -22,6 +22,7 @@ import {
 } from '../../core/state.js';
 import { getModelReasoningEfforts, modelReasoningIsOff, modelSupportsChatTools, REASONING_EFFORT_LABELS } from '../models/models.js';
 import { wireModelToolSelection } from './model_tool_selection.js';
+import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
 
 
 export const MODES = [
@@ -760,11 +761,23 @@ const popoverBackRow = (btnId, label) => `
 const syncFade = (pop) => syncScrollFade(pop);
 
 function closeAllPopovers() {
+  popOverlayHistory(closeSubPopoverForBack);
   document.querySelectorAll('#modePopover, #toolsPopover, #tunePopover').forEach((p) => p.classList.add('hidden'));
   document.getElementById('modeBtn')?.setAttribute('aria-expanded', 'false');
   document.getElementById('tuneBtn')?.setAttribute('aria-expanded', 'false');
   document.getElementById('toolsBtn')?.setAttribute('aria-expanded', 'false');
 }
+// RP-E: Mode/Tools/Tune are the top overlay inside More, so phone
+// Back closes only the sub-popover (like Escape) and keeps More
+// open; before, Back closed both layers at once.
+function closeSubPopoverForBack() {
+  const open = document.querySelector('.composer-popover:not(.hidden)');
+  const btnId = { modePopover: 'modeBtn', toolsPopover: 'toolsBtn',
+    tunePopover: 'tuneBtn' }[open?.id];
+  closeAllPopovers();
+  if (btnId) document.getElementById(btnId)?.focus({ preventScroll: true });
+}
+export function closeComposerPopovers() { closeAllPopovers(); }
 
 export function initPopovers() {
   renderModeButton();
@@ -840,6 +853,7 @@ export function initPopovers() {
         setAgentPlanFirst(event.target.checked);
       });
       modePop.classList.remove('hidden');
+      pushOverlayHistory(closeSubPopoverForBack);
       syncFade(modePop);
       modeBtn.setAttribute('aria-expanded', 'true');
       if (e.detail === 0) {
@@ -854,7 +868,7 @@ export function initPopovers() {
           closeAllPopovers();
           if (ownedFocus) modeBtn.focus();
           try { await setMode(b.dataset.mode); }
-          catch (error) { showToast({ type: 'error', title: 'Could not open the selected workspace', message: error.message }); }
+          catch { showToast({ type: 'error', title: 'Could not open the selected workspace', message: 'Try again in a moment. Your message is kept.' }); }
         });
       });
     }
@@ -910,6 +924,7 @@ export function initPopovers() {
         <div data-model-tool-selection hidden></div>
         <p class="settings-hint" data-thinking-tool-hint hidden>Set Thinking depth to Off in Tune to use model tools.</p>`;
       toolsPop.classList.remove('hidden');
+      pushOverlayHistory(closeSubPopoverForBack);
       syncFade(toolsPop);
       toolsBtn.setAttribute('aria-expanded', 'true');
       const skip = toolsPop.querySelector('[data-skip-model-tools]');
@@ -1007,6 +1022,7 @@ export function initPopovers() {
         ${!runsOutsideChat ? `<p class="settings-hint" data-tune-divergence role="status" hidden></p>` + tuneResetButton + tunePresetsMarkup(true) : ''}`;
       attachTuneHelp(tunePop);
       tunePop.classList.remove('hidden');
+      pushOverlayHistory(closeSubPopoverForBack);
       syncFade(tunePop);
       tuneBtn.setAttribute('aria-expanded', 'true');
       const tokenSelect = tunePop.querySelector('#tuneTokens');
