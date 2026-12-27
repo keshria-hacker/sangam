@@ -101,7 +101,7 @@ mainfiles/
     middleware/           body limit, gzip, request id
   frontend/               vanilla-JS app (§4)
     index.html            single page shell
-    js/                   203 JS files (2026-12-27, see §4.1)
+    js/                   204 JS files (2026-12-27, see §4.1)
     css/  assets/         styles, fonts, artwork
     sw.js  manifest.json  service worker + PWA manifest
   cli.py                  command-line client
@@ -439,9 +439,9 @@ or failing silently.
 
 The frontend is **vanilla JavaScript with no build step**: ES
 modules served exactly as written, so what is in the repository
-is what runs. On 2026-12-27 there are **203 JS files under
+is what runs. On 2026-12-27 there are **204 JS files under
 `mainfiles/frontend/js/`** — 1 entry (`app.js`), 3 core, 123
-feature, 69 shared, 7 vendored — plus `sw.js` at the frontend
+feature, 70 shared, 7 vendored — plus `sw.js` at the frontend
 root. Third-party libraries are pinned, vendored copies under
 `js/vendor/`; the app loads nothing from a CDN at runtime.
 

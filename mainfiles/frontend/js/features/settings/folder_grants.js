@@ -76,6 +76,12 @@ export function cleanFolderPathInput(raw) {
   // they are part of real emoji/script folder names.
   let path = String(raw || '')
     .replace(/[\ufeff\u200b\u2060\u00ad]/g, '').trim();
+  // RAI-B: markdown link paste ([Docs](/path)) mirrors server.
+  const mdLink = path.match(/^\[[^\]]*\]\((.+)\)$/s);
+  if (mdLink && (looksLikeFullPath(mdLink[1].trim())
+      || mdLink[1].trim().startsWith('$'))) {
+    path = mdLink[1].trim();
+  }
   // RAH judge: wrapping can nest (**<(/path)>**) — loop the
   // quote + wrapper cleaning like the server, bounded. Only
   // when the inside already looks like a full path (after
@@ -179,7 +185,9 @@ export function validateFolderPathInput(raw) {
     // known Windows folders (%LOCALAPPDATA%…) and refuses an
     // unknown shortcut by name — never the wrong "short name".
     || /^%[A-Za-z][A-Za-z0-9_]*%([\\/]|$)/.test(path)
-    || /^\$\{HOME\}([\\/]|$)/.test(path) || /^\$HOME([\\/]|$)/.test(path);
+    || /^\$\{HOME\}([\\/]|$)/.test(path) || /^\$HOME([\\/]|$)/.test(path)
+    // RAI-B: PowerShell $env:NAME\… goes to the server too.
+    || /^\$env:[A-Za-z][A-Za-z0-9_]*([\\/]|$)/i.test(path);
   const isPosix = path.startsWith('/');
   if (!isWindows && !isPosix && !isHomeShortcut) {
     return { ok: false, message: 'That is a short name, not the full path. Sangam needs the full path from the start — for example D:\\projects\\my-project, not just projects\\my-project. In Windows File Explorer, Shift + right-click the folder, choose “Copy as path”, and paste it here (the quotes Windows adds are fine).' };

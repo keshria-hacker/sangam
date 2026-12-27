@@ -1,6 +1,37 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-28 (Round AH seam complete, local only, no
+Updated 2026-12-28 (Round AI seam complete, local only, no
+file/push/merge: lanes A/B/C/E/F + independent judge merged
+serially; lane D create journeys BLOCKED by system folder
+notice on sangam-rai-d, needs owner plain yes, unblocked
+work continued -- A joined-name/stranger consequential
+verbs, shell/code spellings, browser/computer label
+alignment, MCP junk bounds, paired wider doors, restore
+waiting-run quarantine, secret-file twins; B password/
+username paste traps, key/gateway/folder paste shapes,
+device-permission guide; C approval destinations counted
+honestly, credential-field hiding, robots/batch canonical
+dedupe, fix-verify honesty, paired doors; E off means off
+(email test/send, calendar sync, watched born-off),
+misspelt body/query/config keys refuse plainly, IST/
+born-off/never-auto-send pinned; F coarse 44px rows,
+settings search time/camera/permissions, telling timezone
+spellings, CSS deferral; judge fresh consequential/shell/
+code/MCP/paired/restore/paste/preview/timezone/search
+breaks fixed failing-first, reads kept ordinary. Seam
+evidence final tree: RAI A/B/C/E/F+judge+docs-drift 59
+passed isolated, browser release EXIT 0 562 PASS (first
+run analytics timeout flake at 517, rerun green; fixtures
+copied from RAG seam after CDN 403), PoC changed-files
+PASS no new HIGH (59 files, 2 baseline), secret grep 0,
+first-load 426,082/455,000 B gz (28,918 headroom, budget
+unchanged), IA JS count drift re-pinned 204 (pre-existing
+on RAH seam). Residuals: lane D blocked pending owner yes;
+dynamic-name judging name-based with per-call approval,
+shell/code unconfined under Always stated in UI, Windows
+GUI/controller, live provider/mailbox/media/mic, real
+phone/screen-reader, owner laptop, CI green post-push;
+gate not passed, not perfect. Previously 2026-12-28 (Round AH seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially -- A stranger consequential verbs/shell/code
 spellings, browser review consumed once, MCP junk bounds,

@@ -29,7 +29,7 @@ from typing import Literal
 
 from fastapi import Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import Field
+from pydantic import ConfigDict, Field
 from sqlalchemy import case, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -96,6 +96,7 @@ from .common import (
     file_text_matches,
     first_matching_messages,
     match_snippet,
+    refuse_unknown_body,
     router,
     search_terms,
     visible_chat_scope,
@@ -119,6 +120,16 @@ def _bool_or_422(payload: dict, key: str, plain: str) -> bool:
     if not isinstance(value, bool):
         raise HTTPException(status_code=422, detail=plain)
     return value
+
+
+def _refuse_unknown_keys(payload: dict, allowed: set,
+                         plain: str) -> None:
+    """RAI-E: an unknown/misspelt key was silently dropped —
+    "save: false" still saved the page, "savee: true" fetched
+    and saved nothing, "enabeld: false" left a watched folder
+    on. Refuse plainly before any fetch or save."""
+    if set(payload or {}) - allowed:
+        raise HTTPException(status_code=422, detail=plain)
 
 
 def _watched_name_or_422(payload: dict, *, required: bool) -> str:
@@ -496,6 +507,10 @@ async def enrich_graph_node(
     user=Depends(get_current_user),
 ):
     """Run one enricher on one graph node; return the delta to append."""
+    _refuse_unknown_keys(
+        payload, {"node_id", "enricher"},
+        "That detail is not accepted here — nothing was "
+        "loaded.")
     node_id = payload.get("node_id")
     node_id = node_id.strip() if isinstance(node_id, str) else ""
     enricher_id = payload.get("enricher")
@@ -723,6 +738,10 @@ async def ingest_url(
     (same normalized URL -> same slug) returns the existing
     document with ``deduped: true`` instead of a second copy.
     """
+    _refuse_unknown_keys(
+        payload, {"url"},
+        "That detail is not accepted here — the page was not "
+        "fetched or saved.")
     import httpx
     from fastapi import HTTPException
 
@@ -839,7 +858,17 @@ async def extract_web_page(
     read."""
     from ..web_extract import ExtractError, extract_url
 
-    url = str((payload or {}).get("url") or "").strip()
+    _refuse_unknown_keys(
+        payload, {"url", "save", "idempotency_key"},
+        "That detail is not accepted here — nothing was "
+        "fetched or saved.")
+    url_raw = (payload or {}).get("url")
+    if url_raw is not None and not isinstance(url_raw, str):
+        raise HTTPException(
+            status_code=422,
+            detail="Paste the page address as plain text — "
+                   "nothing was fetched or saved.")
+    url = (url_raw or "").strip()
     save = _bool_or_422(
         payload, "save",
         "Choose whether to save this page — that choice was not "
@@ -952,6 +981,23 @@ async def create_watched_folder(
     workspace root (422 otherwise); a second source for the same
     resolved path is a 409. Returns the source + its sync-status row
     and the initial sync summary."""
+    _refuse_unknown_keys(
+        payload,
+        {"kind", "path", "url", "name", "token",
+         "poll_interval_minutes", "branch", "remote_path",
+         "folder", "enabled"},
+        "That watched-folder detail is not accepted here — "
+        "nothing was saved or synced.")
+    # RAI-E: "enabled: false" was ignored — the source was
+    # born on and synced at once. Honour it like a calendar
+    # link: saved off, first sync only after switching on.
+    enabled = True
+    if (payload or {}).get("enabled") is not None:
+        enabled = _bool_or_422(
+            payload, "enabled",
+            "Choose whether this watched folder is on or off "
+            "— that choice was not understood, so nothing "
+            "was saved.")
     kind_raw = (payload or {}).get("kind")
     if kind_raw is not None and not isinstance(kind_raw, str):
         raise HTTPException(
@@ -1010,7 +1056,7 @@ async def create_watched_folder(
         user_id=user.id,
         name=name or default_name[:200],
         path=stored_path,
-        enabled=True,
+        enabled=enabled,
         kind=kind,
         poll_interval_minutes=poll_minutes,
         remote_branch=remote_branch,
@@ -1021,6 +1067,14 @@ async def create_watched_folder(
     db.add(source)
     await db.commit()
     await db.refresh(source)
+    if not enabled:
+        return {"source": watched_folder_out(
+            source, await _watched_files_count(db, source.id)),
+            "sync": {"source_id": source.id, "added": 0,
+                     "changed": 0, "removed": 0, "unchanged": 0,
+                     "skipped": 0, "errors": [],
+                     "added_paths": [], "changed_paths": [],
+                     "removed_paths": [], "disabled": True}}
     summary = await sync_watched_folder(db, source)
     await db.commit()
     await db.refresh(source)
@@ -1103,6 +1157,7 @@ async def get_watched_folder(
 @router.post("/knowledge/watched-folders/{source_id}/sync")
 async def sync_watched_folder_now(
     source_id: str,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -1112,6 +1167,10 @@ async def sync_watched_folder_now(
     source = await _own_watched_folder(db, user.id, source_id)
     if source is None:
         raise HTTPException(status_code=404, detail="Watched folder not found")
+    await refuse_unknown_body(
+        request, set(),
+        "That sync detail is not accepted here — nothing was "
+        "synced.")
     if not source.enabled:
         raise HTTPException(
             status_code=409, detail="Watched folder is disabled; enable it to sync")
@@ -1126,6 +1185,7 @@ async def sync_watched_folder_now(
 @router.post("/knowledge/watched-folders/{source_id}/check")
 async def check_watched_folder_stale(
     source_id: str,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -1135,6 +1195,10 @@ async def check_watched_folder_stale(
     source = await _own_watched_folder(db, user.id, source_id)
     if source is None:
         raise HTTPException(status_code=404, detail="Watched folder not found")
+    await refuse_unknown_body(
+        request, set(),
+        "That check detail is not accepted here — nothing was "
+        "checked.")
     result = await check_stale(db, source)
     await db.commit()
     await db.refresh(source)
@@ -1156,6 +1220,12 @@ async def update_watched_folder(
     source = await _own_watched_folder(db, user.id, source_id)
     if source is None:
         raise HTTPException(status_code=404, detail="Watched folder not found")
+    _refuse_unknown_keys(
+        payload,
+        {"name", "enabled", "token", "branch", "remote_path",
+         "poll_interval_minutes"},
+        "That watched-folder detail is not accepted here — "
+        "nothing changed.")
     # Validate before changing anything (no partial update).
     enabled = None
     if (payload or {}).get("enabled") is not None:
@@ -1246,10 +1316,23 @@ async def start_crawl(
 
     from ..ingest_url import IngestUrlError, validate_url_async
 
+    _refuse_unknown_keys(
+        payload,
+        {"seed_url", "resume_job_id", "approved", "allow_local",
+         "include_external", "use_browser", "max_depth",
+         "max_pages", "keywords", "extract_schema"},
+        "That crawl detail is not accepted here — nothing was "
+        "crawled.")
+
     seed_url = (payload or {}).get("seed_url")
     seed_url = seed_url.strip() if isinstance(seed_url, str) else ""
-    resume_job_id = (payload or {}).get("resume_job_id") or ""
-    resume_job_id = str(resume_job_id).strip() or None
+    resume_raw = (payload or {}).get("resume_job_id")
+    if resume_raw is not None and not isinstance(resume_raw, str):
+        raise HTTPException(
+            status_code=422,
+            detail="That crawl to resume was not understood — "
+                   "nothing was crawled.")
+    resume_job_id = (resume_raw or "").strip() or None
     # P39-STRESS bounded inputs: this route takes a raw dict, so
     # every field is bounded here (a 10k-keyword list was scored
     # against every discovered URL; garbage caps 500'd).
@@ -1284,18 +1367,16 @@ async def start_crawl(
         raise HTTPException(
             status_code=422, detail="Crawling requires explicit approval: pass approved: true"
         )
-    if not allow_local and seed_url:
-        try:
-            await validate_url_async(seed_url)
-        except IngestUrlError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-    try:
-        max_depth = int(payload.get("max_depth", DEFAULT_MAX_DEPTH))
-        max_pages = int(payload.get("max_pages", DEFAULT_MAX_PAGES))
-    except (TypeError, ValueError, OverflowError):
+    # RAI-E: int() coerced true->1 and 1.9->1 — a cap the
+    # person never chose. Whole numbers only, plainly.
+    max_depth = payload.get("max_depth", DEFAULT_MAX_DEPTH)
+    max_pages = payload.get("max_pages", DEFAULT_MAX_PAGES)
+    if any(isinstance(v, bool) or not isinstance(v, int)
+           for v in (max_depth, max_pages)):
         raise HTTPException(
             status_code=422,
-            detail="max_depth and max_pages must be whole numbers") from None
+            detail="Choose the crawl depth and page limit as "
+                   "whole numbers — nothing was crawled.")
     if not (0 <= max_depth <= 5):
         raise HTTPException(status_code=422, detail="max_depth must be 0..5")
     if not (1 <= max_pages <= 200):
@@ -1305,7 +1386,17 @@ async def start_crawl(
         raise HTTPException(
             status_code=422,
             detail="keywords must be a list of at most 20 words")
-    keywords = [str(k)[:100] for k in raw_keywords if str(k).strip()]
+    # RAI-E: a non-text keyword was stringified and a long one
+    # silently cut to 100, scoring pages against words nobody
+    # chose.
+    if any(not isinstance(k, str) or len(k.strip()) > 100
+           for k in raw_keywords):
+        raise HTTPException(
+            status_code=422,
+            detail="Write each crawl keyword as plain text, "
+                   "100 characters or fewer — nothing was "
+                   "crawled.")
+    keywords = [k.strip() for k in raw_keywords if k.strip()]
     # P3-8: schema extraction (a schema dict -> typed JSON per page,
     # alongside the text/Markdown output) and deep-crawl resume.
     extract_schema = payload.get("extract_schema")
@@ -1321,6 +1412,11 @@ async def start_crawl(
                 status_code=422,
                 detail="extract_schema must be an object with at most "
                        "50 fields and 10000 characters")
+    if not allow_local and seed_url:
+        try:
+            await validate_url_async(seed_url)
+        except IngestUrlError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     resume_state = None
     resumed_urls: set[str] = set()
     if resume_job_id:
@@ -2028,6 +2124,9 @@ async def reindex_knowledge(  # noqa: PLR0913, PLR0917 — FastAPI query params,
 
 # ------------------------------------------- P8-MISC-1 source-grounded only
 class GroundedAnswerIn(KeyedIn):
+    # RAI-E: unknown details were silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     question: str = Field(min_length=1, max_length=4000)
     file_ids: list[str] = Field(default_factory=list, max_length=50)
     top_k: int = Field(default=5, ge=1, le=20)

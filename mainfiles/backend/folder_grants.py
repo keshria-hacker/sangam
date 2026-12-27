@@ -118,6 +118,26 @@ def clean_folder_path_input(raw: Any) -> str:
     # existing folder "not found". ZWJ/ZWNJ stay: they are
     # part of real emoji/script folder names.
     text = re.sub("[\ufeff\u200b\u2060\u00ad]", "", raw).strip()
+    # RAI judge: a label copied with the path from a chat/note
+    # (path: /… / folder: C:\…) — only when a full path
+    # follows, so a relative name is never widened.
+    label = re.match(
+        r"^(?:path|folder|directory|dir)\s*[:=]\s*(.+)$",
+        text, re.IGNORECASE | re.DOTALL)
+    if label:
+        inner = label.group(1).strip()
+        if inner[:1] in ("/", "\\", "~", "%", "$", '"', "'") \
+                or _WINDOWS_DRIVE.match(inner):
+            text = inner
+    # RAI-B: a markdown link from a chat/note ([Docs](/path),
+    # [Docs](C:\\path)) — the destination is the path, only
+    # when it already looks like a full path.
+    link = re.fullmatch(r"\[[^\]]*\]\((.+)\)", text, re.DOTALL)
+    if link:
+        inner = link.group(1).strip()
+        if inner[:1] in ("/", "\\", "~", "%", "$") \
+                or _WINDOWS_DRIVE.match(inner):
+            text = inner
     # RAH judge: wrapping can nest (**<(/path)>**, "**/path**"
     # in quotes) — loop quote + wrapper cleaning, bounded,
     # until nothing changes. RAG-B rule stands: a wrapper only
@@ -218,6 +238,22 @@ def _expand_known_home_prefix(text: str) -> str:
             rest = text[len(prefix):]
             if rest == "" or rest[0] in "/\\":
                 return value + rest.replace("\\", os.sep)
+    # RAI-B: PowerShell shape $env:USERPROFILE\Documents —
+    # same known list as %VAR%, same refusals afterwards.
+    env_match = re.match(r"^\$env:([A-Za-z][A-Za-z0-9_]*)", text,
+                         re.IGNORECASE)
+    if env_match:
+        name = env_match.group(1).upper()
+        rest = text[env_match.end():]
+        if rest == "" or rest[0] in "/\\":
+            if name in ("USERPROFILE", "HOME"):
+                return home + rest.replace("\\", os.sep)
+            value = os.environ.get(name) or (
+                os.environ.get("OneDrive") if name == "ONEDRIVE"
+                else None)
+            if name in ("LOCALAPPDATA", "APPDATA", "TEMP", "TMP",
+                        "PUBLIC", "ONEDRIVE") and value:
+                return value + rest.replace("\\", os.sep)
     for prefix in ("${HOME}", "$HOME"):
         if text.startswith(prefix):
             rest = text[len(prefix):]
@@ -278,6 +314,39 @@ def validate_grant_path(raw: Any) -> Path:
             "That path is missing a backslash after the "
             "percent part. Add the backslash, then the folder "
             "name, or paste the full path with Copy as path.")
+    # RAI-B: unknown $env: shortcut refused by name, like %VAR%.
+    env_name = re.match(r"^\$env:([A-Za-z][A-Za-z0-9_]*)", text,
+                        re.IGNORECASE)
+    if env_name and env_name.group(1).upper() not in (
+            "USERPROFILE", "HOME", "ONEDRIVE", "LOCALAPPDATA",
+            "APPDATA", "TEMP", "TMP", "PUBLIC"):
+        raise FolderGrantError(
+            f"Sangam does not know the $env:{env_name.group(1)} "
+            "shortcut, so it cannot tell which folder that is. "
+            "Paste the full path of the folder instead, with "
+            "Copy as path.")
+    if env_name and env_name.group(1).upper() not in (
+            "USERPROFILE", "HOME") and not (
+            os.environ.get(env_name.group(1).upper())
+            or (env_name.group(1).upper() == "ONEDRIVE"
+                and os.environ.get("OneDrive"))):
+        raise FolderGrantError(
+            f"This computer does not set $env:{env_name.group(1)}, "
+            "so Sangam cannot tell which folder that is. Paste "
+            "the full path of the folder instead, with Copy "
+            "as path.")
+    # RAI-B: a sentence full stop/comma glued to the copied
+    # path (…/Documents.) — only when the dotted name does not
+    # exist and the undotted folder does, so a folder really
+    # named with a trailing dot keeps it. All refusals below
+    # still run on the chosen path.
+    if text[-1:] in ".,;:":
+        probe = Path(_expand_known_home_prefix(text)).expanduser()
+        undotted = text.rstrip(".,;:")
+        probe2 = Path(_expand_known_home_prefix(undotted)) \
+            .expanduser()
+        if not probe.exists() and probe2.exists():
+            text = undotted
     percent = re.match(r"^%([A-Za-z][A-Za-z0-9_]*)%", text)
     if percent:
         known = {"USERPROFILE", "HOME", "ONEDRIVE", "LOCALAPPDATA",

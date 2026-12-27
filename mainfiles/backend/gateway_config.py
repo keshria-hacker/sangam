@@ -70,6 +70,13 @@ def clean_gateway_endpoint(endpoint: str) -> str:
     link = re.fullmatch(r"\[[^\]]*\]\(([^()\s]+)\)", ep)
     if link:
         ep = link.group(1).strip()
+    # RAI judge: a JSON snippet from setup docs
+    # ({"base_url": "…"}) — extract only a known address field.
+    json_field = re.match(
+        r"""^\{\s*["']?(?:base[_-]?url|endpoint|url)["']?\s*:"""
+        r"""\s*["']([^"']+)["']\s*,?\s*\}$""", ep, re.IGNORECASE)
+    if json_field:
+        ep = json_field.group(1).strip()
     # The name must carry an underscore (OPENAI_BASE_URL,
     # base_url) or be a bare config word, so a LAN hostname
     # like url:8080 is never mistaken for an assignment.
@@ -105,6 +112,16 @@ def clean_gateway_endpoint(endpoint: str) -> str:
     # copied address is wrapping, not part of the path.
     if "://" in ep:
         ep = ep.rstrip(".,;")
+        # RAI judge: a sentence closing bracket glued to the
+        # copied address (…/v1) in a chat message) is wrapping
+        # when no opening bracket balances it.
+        while ep.endswith(")") and ep.count(")") > ep.count("("):
+            ep = ep[:-1].rstrip(".,;")
+    # RAI-B: a query/fragment copied with the address
+    # (…/chat/completions?api-version=…, …/v1#frag) is not part
+    # of the base address — Sangam appends /models itself, so
+    # keeping them probed a nonsense address.
+    ep = ep.split("#", 1)[0].split("?", 1)[0]
     ep = ep.rstrip("/")
     if not ep or any(ch.isspace() for ch in ep):
         raise ValueError(
@@ -147,7 +164,15 @@ def clean_gateway_endpoint(endpoint: str) -> str:
             local = host == "localhost" or host.endswith(".local") \
                 or "." not in host
         ep = f"{'http' if local else 'https'}://{ep}"
-    for suffix in ("/chat/completions", "/completions", "/models"):
+    # RAI judge: double slashes in the copied path probed a
+    # nonsense address; collapse them (scheme slashes stay).
+    if "://" in ep:
+        _scheme, _rest = ep.split("://", 1)
+        ep = _scheme + "://" + re.sub(r"/{2,}", "/", _rest)
+    for suffix in ("/chat/completions", "/completions", "/models",
+                   # RAI judge: embeddings/messages endpoints
+                   # copied from API docs mean the same base.
+                   "/embeddings", "/messages"):
         if ep.lower().endswith(suffix):
             ep = ep[: -len(suffix)].rstrip("/")
             break

@@ -127,7 +127,16 @@ _DYNAMIC_FLOOR_TOKENS = (
                         # shutdown/demote end or undo a live thing.
                         "reject", "deny", "decline", "unpublish",
                         "yank", "rollback", "deprovision",
-                        "reboot", "shutdown", "demote"})),
+                        "reboot", "shutdown", "demote",
+                        # RAI-A: flush/nuke/obliterate/expunge/
+                        # annihilate/shadowban destroy or end
+                        # access like wipe/ban.
+                        "flush", "nuke", "obliterate", "expunge",
+                        "annihilate", "shadowban",
+                        # RAI judge: vaporize/incinerate destroy,
+                        # unfollow/unpin/unhide end a public act.
+                        "vaporize", "incinerate", "unfollow",
+                        "unpin", "unhide"})),
     (PUBLISH, frozenset({"publish", "share", "grant", "upload",
                          "deploy", "public",
                          # RAG-A: merging lands code on the shared
@@ -141,7 +150,17 @@ _DYNAMIC_FLOOR_TOKENS = (
                          # forking/reopening/unarchiving/unblocking
                          # publish or restore access.
                          "authorize", "authorise", "fork",
-                         "reopen", "unarchive", "unblock"})),
+                         "reopen", "unarchive", "unblock",
+                         # RAI-A: redeploying publishes again.
+                         "redeploy",
+                         # RAI judge: exfiltrating/leaking/
+                         # revealing publish data out; forging/
+                         # hijacking/escalating grant authority;
+                         # following/pinning publish; reactivating
+                         # and monetizing restore/earn in public.
+                         "exfiltrate", "leak", "reveal", "forge",
+                         "hijack", "escalate", "follow", "pin",
+                         "reactivate", "monetize", "takedown"})),
     (SEND, frozenset({"send", "email", "mail", "notify", "message",
                       "sms", "tweet", "webhook", "invite",
                       "submit", "reply", "forward", "dispatch",
@@ -150,7 +169,10 @@ _DYNAMIC_FLOOR_TOKENS = (
                       # (approve_payment is spend, paired below).
                       "approve",
                       # RAH-A: broadcasting/announcing sends.
-                      "broadcast", "announce"})),
+                      "broadcast", "announce",
+                      # RAI judge: reporting/flagging sends a
+                      # moderation act out.
+                      "report", "flag"})),
     (SPEND, frozenset({"pay", "charge", "purchase", "spend", "buy",
                        "transfer", "refund", "withdraw", "checkout",
                        "order", "book", "donate", "subscribe",
@@ -174,7 +196,13 @@ _DYNAMIC_FLOOR_TOKENS = (
                        "borrow", "repay",
                        # RAH judge: leasing/hiring commit money
                        # like renting/booking.
-                       "lease", "hire"})),
+                       "lease", "hire",
+                       # RAI-A: depositing / cashing out (one
+                       # word) moves money like withdraw.
+                       "deposit", "cashout",
+                       # RAI judge: remitting, chargebacks and
+                       # foreclosure move/seize money.
+                       "remit", "chargeback", "foreclose"})),
     (EXECUTE, frozenset({"execute", "eval", "spawn", "exec",
                          "invoke"})),
 )
@@ -315,7 +343,8 @@ _BASH_DELETE_CORE = (
     r"|\b(?:psql|mysql|sqlite3|mariadb)\b[^;&|]*"
     r"\b(?:DROP\s+(?:TABLE|DATABASE)|DELETE\s+FROM|"
     r"TRUNCATE\s+TABLE|UPDATE\s+\w+\s+SET|INSERT\s+INTO|"
-    r"GRANT\s+\w+|ALTER\s+TABLE\s+\w+\s+DROP)\b"
+    r"GRANT\s+\w+|ALTER\s+TABLE\s+\w+\s+DROP|"
+    r"CREATE\s+USER|DROP\s+USER)\b"
     r"|\bredis-cli\b[^;&|]*\bFLUSH(?:ALL|DB)\b"
     # RAH judge: service/account/firewall/disk destruction and
     # PowerShell spellings of the same acts.
@@ -342,7 +371,58 @@ _BASH_DELETE_CORE = (
     r"|\bdocker\s+(?:volume|image|container|network|builder)\s+prune\b"
     r"|\bkubectl\s+drain\b"
     r"|\bredis-cli\b[^;&|]*\bCONFIG\s+SET\b"
-    r"|\b(?:mongosh|mongo)\b[^;&|]*dropDatabase\s*\(")
+    r"|\b(?:mongosh|mongo)\b[^;&|]*dropDatabase\s*\("
+    # RAI-A: deploy-tool destroys, cluster cordon/taint,
+    # container stops, git history rewrites, shadow-copy and
+    # service/network/system stops in their other spellings.
+    r"|\bcdk\s+destroy\b|\bsls\s+remove\b"
+    r"|\bfly\s+apps\s+destroy\b"
+    r"|\bkubectl\s+(?:cordon|taint)\b"
+    r"|\bdocker\s+(?:stop|restart|kill)\b"
+    r"|\bpodman\s+(?:rm|rmi)\b"
+    r"|\bgit\b[^;&|]*\s(?:revert|filter-branch)\b"
+    r"|\bgit\b[^;&|]*\sgc\b[^;&|]*--prune"
+    r"|\bgit\b[^;&|]*\sreflog\s+expire\b"
+    r"|\bnpm\s+deprecate\b"
+    r"|\bnetsh\s+interface\s+set\s+interface\b[^;&|]*"
+    r"\bdisable\b|\bipconfig\s+/release\b"
+    r"|\bvssadmin\s+delete\b|\bwmic\b[^;&|]*\bdelete\b"
+    r"|\bsc\s+config\b|\bnet\s+stop\b"
+    r"|(?<![\w-])(?:mount\s+\S|umount\b)"
+    r"|\biptables\s+(?:-P\b|--flush\b)|\bufw\s+deny\b"
+    r"|(?<![\w-])(?:init|telinit)\s+[06]\b"
+    r"|\bchage\b|\bterraform\s+(?:state\s+rm|taint)\b"
+    r"|\bpulumi\s+destroy\b"
+    # RAI judge: the same destruction in its other spellings —
+    # GitOps/vault/consul/nomad deletes, VM/cluster destroys,
+    # queue purge, db reset/drop/flush/fresh, VCS deletes,
+    # launchctl unload, disk/network/kernel/system stops,
+    # log/journal wipes, secret-key and backup deletes.
+    r"|\bargocd\s+app\s+delete\b|\bflux\s+suspend\b"
+    r"|\bnomad\s+job\s+stop\b|\bconsul\s+kv\s+delete\b"
+    r"|\bvault\s+kv\s+delete\b"
+    r"|\b(?:vagrant|minikube|kind|eksctl)\b[^;&|]*"
+    r"\b(?:destroy|delete)\b"
+    r"|\baws\s+sqs\s+purge-queue\b"
+    r"|\bfirebase\s+hosting:disable\b"
+    r"|\bsupabase\s+db\s+reset\b|\bprisma\s+migrate\s+reset\b"
+    r"|\b(?:rails|rake)\s+db:drop\b"
+    r"|\b(?:django-admin|manage\.py)\s+flush\b"
+    r"|\bphp\s+artisan\s+migrate:fresh\b"
+    r"|\b(?:svn\s+delete|hg\s+purge|bzr\s+remove)\b"
+    r"|\blaunchctl\s+(?:unload|bootout)\b"
+    r"|(?<![\w-])(?:fdisk|rfkill)\b"
+    r"|\bcryptsetup\s+luksFormat\b"
+    r"|\bip\s+(?:link\s+set\s+\S+\s+down|addr\s+flush)\b"
+    r"|\bnmcli\s+con\s+down\b"
+    r"|(?<![\w-])(?:modprobe\s+-r|insmod)\b"
+    r"|\bsysctl\s+-w\b|\bjournalctl\s+--vacuum"
+    r"|\bgpg\s+--delete-secret-key\b"
+    r"|\brclone\s+(?:delete|purge)\b"
+    r"|\brestic\s+forget\b[^;&|]*--prune"
+    r"|\bborg\s+delete\b|\bduplicity\s+remove"
+    r"|\bb2\s+delete-file-version\b"
+    r"|\bdropbox_uploader\.sh\s+delete\b")
 _BASH_DELETE = re.compile(
     _BASH_DELETE_CORE + r"|(?<![\w-])(?:del|erase)\b",
     re.IGNORECASE)
@@ -406,7 +486,49 @@ _BASH_PUBLISH = re.compile(
     r"|\bcrontab\s+(?:-\s*(?:$|[;&|])|[^-\s]\S*)"
     r"|\blaunchctl\s+(?:load|bootstrap)\b"
     r"|\bschtasks\s+/(?:run|change)\b|\breg\s+import\b"
-    r"|\bkubectl\s+edit\b|\bdocker\s+login\b",
+    r"|\bkubectl\s+edit\b|\bdocker\s+login\b"
+    # RAI-A: deploy-tool publishes, cluster replace/set-image,
+    # compose up, IAM/cloudformation/function deploys, git
+    # merge/rebase/cherry-pick/remote/global-config/stash-pop,
+    # registry owner/access grants, the other package
+    # publishers, DLL/HTA/WMI execution, at/batch scheduling,
+    # net use/accounts, group/sudo grants, crontab edit.
+    r"|\bcdk\s+deploy\b|\bvercel\b[^;&|]*--prod\b"
+    r"|\brailway\s+up\b"
+    r"|\bkubectl\s+(?:replace|set\s+image)\b"
+    r"|\bdocker\s+compose\s+up\b"
+    r"|\bdocker\s+run\b[^;&|]*--privileged\b"
+    r"|\baws\s+iam\s+attach-\w+\b"
+    r"|\baws\s+cloudformation\s+deploy\b"
+    r"|\bgcloud\s+functions\s+deploy\b"
+    r"|\bgcloud\b[^;&|]*add-iam-policy-binding\b"
+    r"|\bgit\b[^;&|]*\s(?:merge|rebase|cherry-pick)\b"
+    r"|\bgit\b[^;&|]*\sremote\s+set-url\b"
+    r"|\bgit\b[^;&|]*\sconfig\s+--global\b"
+    r"|\bgit\b[^;&|]*\sstash\s+(?:pop|apply)\b"
+    r"|\bnpm\s+(?:owner\s+add|access\s+grant)\b"
+    r"|\b(?:deno|flit|hatch|sbt)\s+publish\b"
+    r"|\bmvn\s+deploy\b|\bgradle\s+publish\b"
+    r"|(?<![\w-])(?:regsvr32|rundll32|mshta)\b"
+    r"|\bwmic\s+process\s+call\s+create\b"
+    r"|(?<![\w-])(?:at|batch)\s+\S"
+    r"|\bnet\s+(?:use|accounts)\b"
+    r"|(?<![\w-])(?:gpasswd|visudo)\b"
+    r"|\bcrontab\s+-e\b"
+    # RAI judge: config-management applies, vault policy
+    # writes, firebase/sam/surge deploys, db push/seed,
+    # kubectl expose, glab merge, setx/chattr/setfacl, tc
+    # shaping and /proc sysctl writes publish/grant alike.
+    r"|(?<![\w-])(?:chef-client|puppet\s+apply)\b"
+    r"|\bsalt\b[^;&|]*state\.apply\b|\bpacker\s+build\b"
+    r"|\bvault\s+policy\s+write\b|\bvagrant\s+up\b"
+    r"|\bfirebase\s+deploy\b|\bsam\s+deploy\b"
+    r"|\bsurge\s+\S|\bprisma\s+db\s+push\b"
+    r"|\bphp\s+artisan\s+db:seed\b"
+    r"|\bkubectl\s+expose\b|\bglab\s+mr\s+merge\b"
+    r"|(?<![\w-])(?:setx|chattr|setfacl)\b"
+    r"|\btc\s+qdisc\s+add\b"
+    r"|>\s*/proc/sys/",
     re.IGNORECASE)
 # A shell HTTP write is a send: data leaves the machine.
 _BASH_SEND = re.compile(
@@ -463,7 +585,15 @@ _BASH_SEND = re.compile(
     r"|(?<![\w-])(?:ssh|psexec|mailx|msmtp|swaks|ssh-add)\b"
     r"|\bInvoke-Command\b[^;&|]*-ComputerName\b"
     r"|\bsmtplib\b"
-    r"|\b(?:kubectl|docker)\s+cp\b",
+    r"|\b(?:kubectl|docker)\s+cp\b"
+    # RAI-A: lftp uploads, and a downloaded script piped
+    # straight into an interpreter runs unreviewed code.
+    r"|(?<![\w-])lftp\b"
+    r"|\b(?:curl|wget|base64)\b[^;&|]*\|\s*"
+    r"(?:bash|sh|zsh|python3?|node|perl|ruby)\b"
+    # RAI judge: cloud publish/send spellings send alike.
+    r"|\baws\s+(?:sns\s+publish|ses\s+send-email)\b"
+    r"|\bgcloud\s+pubsub\s+topics\s+publish\b",
     re.IGNORECASE)
 
 # RZ-G: execute_code runs a program, not a shell line — judge
@@ -490,16 +620,55 @@ _CODE_DELETE = re.compile(
     r"|\.unlink\s*\([^)]*\)"
     r"|Dir\.(?:delete|rmdir)\b"
     r"|(?<![\w.])(?:unlink|rmdir)\s*\("
-    r"|\.execute\s*\(\s*['\"]\s*(?:DELETE\s+FROM|"
+    r"|\.execute\s*\(\s*(?:text\s*\(\s*)?['\"]\s*(?:DELETE\s+FROM|"
     r"DROP\s+(?:TABLE|DATABASE)|TRUNCATE\s+TABLE|"
     r"UPDATE\s+\w+\s+SET|INSERT\s+INTO|GRANT\s+\w+|"
     r"ALTER\s+TABLE\s+\w+\s+DROP)\b"
     # RAH judge: __import__/importlib spellings, rename/replace
     # overwrites and shutil.move delete like os.remove.
-    r"|__import__\s*\([^)]*\)\s*\.\s*(?:remove|unlink|rmdir)\s*\("
+    r"|__import__\s*\([^)]*\)\s*\.\s*(?:remove|unlink|rmdir"
+    # RAI judge: __import__('os').system('id') shells out —
+    # the inner word alone is no shell verb, so it ran unasked.
+    r"|system|popen)\s*\("
     r"|\bos\.(?:rename|replace)\s*\("
     r"|\bPath\s*\([^)]*\)\s*\.\s*(?:rename|replace)\s*\("
-    r"|\bshutil\.move\s*\(|\bfs\.rename(?:Sync)?\s*\()",
+    r"|\bshutil\.move\s*\(|\bfs\.rename(?:Sync)?\s*\("
+    # RAI-A: chmod/chown/truncate, importlib/getattr delete
+    # spellings, cloud/ORM deletes, child_process and
+    # process.kill delete/run like os.remove/subprocess.
+    r"|\bos\.(?:chmod|chown|truncate)\s*\("
+    r"|\bfs\.(?:chmod|chown)(?:Sync)?\s*\("
+    r"|\bimportlib\.import_module\s*\([^)]*\)\s*\.\s*"
+    r"(?:remove|unlink|rmdir)\s*\("
+    r"|\bgetattr\s*\([^,]+,\s*['\"]"
+    r"(?:remove|unlink|rmdir|system|popen)['\"]\s*\)"
+    r"|\.(?:delete_object|delete_bucket|terminate_instances)"
+    r"\s*\(|\.session\.delete\s*\(|\.delete\s*\(\s*\)"
+    r"|\bchild_process\b|\bexecSync\s*\("
+    r"|\bprocess\.kill\s*\("
+    # RAI judge: executemany SQL, ORM drop/create-all, mongo
+    # delete-many/drop, redis flush/delete, storage clears,
+    # exec/spawn/pty, eval/exec, ctypes/winreg/ShellExecute,
+    # startfile and GUI-automation (computer control by code)
+    # delete/run like os.remove/subprocess.
+    r"|\.executemany\s*\(\s*(?:text\s*\(\s*)?['\"]\s*"
+    r"(?:DELETE\s+FROM|DROP\s+(?:TABLE|DATABASE)|"
+    r"TRUNCATE\s+TABLE|UPDATE\s+\w+\s+SET|INSERT\s+INTO)\b"
+    r"|\.(?:drop_all|create_all|delete_many)\s*\("
+    r"|\bcollection\.drop\s*\(|\bredis\.flushall\s*\("
+    r"|\bredis\.delete\s*\("
+    r"|\b(?:localStorage|sessionStorage)\.clear\s*\("
+    r"|\bos\.(?:exec\w*|spawn\w*|startfile)\s*\("
+    r"|\bpty\.spawn\s*\(|(?<![\w.])(?:eval|exec)\s*\("
+    r"|\bctypes\b[^\n]*\.system\s*\("
+    r"|\bwinreg\.(?:DeleteKey|SetValueEx)\s*\("
+    r"|\bShellExecute\w*\s*\("
+    r"|\b(?:pyautogui|pynput)\b"
+    r"|\bkeyboard\.(?:press|write|send)\s*\("
+    r"|\bmouse\.click\s*\("
+    r"|\bselenium\.webdriver\b|\bplaywright\b"
+    r"|\bimportlib\.import_module\s*\([^)]*\)\s*\.\s*"
+    r"(?:run|Popen|call)\s*\()",
     re.IGNORECASE)
 # RAE-G: code that shells out (os.system/subprocess) is judged
 # with the shell patterns — ``os.system('rm -rf x')`` deleted
@@ -539,7 +708,21 @@ _CODE_SEND = re.compile(
     r"|\$\.(?:post|put|patch|delete)\s*\("
     r"|\bwebbrowser\.open\s*\("
     # RAH judge: a raw socket send is a send.
-    r"|\bsocket\.create_connection\s*\(|\.sendall\s*\(",
+    r"|\bsocket\.create_connection\s*\(|\.sendall\s*\("
+    # RAI-A: cloud upload, websocket, SSH and FTP upload send
+    # data out like requests.post.
+    r"|\.(?:put_object|upload_file|upload_fileobj)\s*\("
+    r"|\bWebSocket\s*\(|\bparamiko\b|\bftplib\b"
+    r"|\.storbinary\s*\("
+    # RAI judge: session-client writes and queue/task sends
+    # send like requests.post.
+    r"|\.Session\s*\(\s*\)\s*\.\s*"
+    r"(?:post|put|patch|delete)\s*\("
+    r"|\bClientSession\s*\(\s*\)\s*\.\s*"
+    r"(?:post|put|patch|delete)\s*\("
+    r"|\.send_task\s*\(|\.enqueue\s*\("
+    r"|\.add_job\s*\(|\bKafkaProducer\b"
+    r"|\bredis\.Redis\s*\([^)]*\)\s*\.publish\s*\(",
     re.IGNORECASE)
 
 
@@ -1039,12 +1222,165 @@ def classify_tool_effect(tool_name: Any,
     if {"change", "default", "branch"} <= token_set or \
             {"request", "changes"} <= token_set:
         return PUBLISH
+    # RAI-A: fresh two-token effects whose halves are ordinary
+    # alone — moderation, money requests/tips/plan switches,
+    # passkey/2FA/ownership/firewall/session authority, ads,
+    # server/instance lifecycle, snapshots, points, disputes,
+    # streams, crypto, domains, plugins, databases, jobs and
+    # bank/card/password authority all ask every time.
+    if token_set & {"mute", "timeout", "bar"} and \
+            token_set & {"user", "member", "channel",
+                         "notifications"} or \
+            token_set & {"sever", "cut"} and \
+            token_set & {"connection", "access"} or \
+            {"empty", "bin"} <= token_set or \
+            {"hard", "reset"} <= token_set or \
+            token_set & {"invalidate", "end"} and \
+            "session" in token_set or \
+            {"logout", "user"} <= token_set or \
+            token_set & {"stop", "start", "restart"} and \
+            "instance" in token_set or \
+            token_set & {"end", "stop"} and \
+            "stream" in token_set or \
+            {"stream", "live"} <= token_set or \
+            "reset" in token_set and "database" in token_set:
+        return DELETE
+    if token_set & {"add", "create"} and token_set & {
+            "passkey", "authenticator"} or \
+            token_set & {"setup", "enable"} and \
+            token_set & {"2fa", "mfa", "fa"} or \
+            {"turn", "on"} <= token_set and token_set & {
+                "2fa", "mfa", "fa", "security"} or \
+            "claim" in token_set and "username" in token_set or \
+            token_set & {"make", "add"} and "owner" in token_set or \
+            {"hand", "over"} <= token_set or \
+            "allow" in token_set and token_set & {"user", "ip"} or \
+            {"open", "port"} <= token_set or \
+            "add" in token_set and "firewall" in token_set or \
+            token_set & {"sign", "out", "everywhere"} == \
+            {"sign", "out", "everywhere"} or \
+            token_set & {"activate", "enable"} and token_set & {
+                "plugin", "extension"} or \
+            token_set & {"add", "verify"} and \
+            "domain" in token_set or \
+            "update" in token_set and \
+            token_set & {"nameserver", "nameservers"} or \
+            "sign" in token_set and \
+            "transaction" in token_set or \
+            "set" in token_set and "username" in token_set or \
+            token_set & {"verify", "add"} and \
+            "phone" in token_set:
+        return PUBLISH
+    if {"request", "money"} <= token_set or \
+            "tip" in token_set and token_set & {
+                "creator", "user", "jar"} or \
+            {"switch", "plan"} <= token_set or \
+            {"move", "money"} <= token_set or \
+            token_set & {"launch", "create"} and \
+            "ad" in token_set or \
+            token_set & {"boost", "promote"} and \
+            "page" in token_set or \
+            token_set & {"scale", "resize"} and token_set & {
+                "up", "down", "server", "instance"} or \
+            "create" in token_set and token_set & {
+                "server", "instance", "snapshot", "database"} or \
+            {"backup", "now"} <= token_set or \
+            token_set & {"use", "convert"} and \
+            "points" in token_set or \
+            "claim" in token_set and "bonus" in token_set or \
+            token_set & {"file", "open"} and \
+            "dispute" in token_set or \
+            token_set & {"burn", "stake", "unstake", "swap",
+                         "bridge"} and token_set & {
+                "token", "tokens", "nft", "coin", "coins"} or \
+            {"run", "migration"} <= token_set or \
+            "seed" in token_set and "database" in token_set or \
+            token_set & {"stop", "retry", "schedule"} and \
+            "job" in token_set or \
+            {"add", "bank"} <= token_set or \
+            {"set", "default", "card"} <= token_set or \
+            token_set & {"generate", "save"} and \
+            "password" in token_set or \
+            token_set & {"chmod", "chown"}:
+        return SPEND
+    # RAI judge: fresh two-token effects — wallet draining,
+    # position/trading acts, enrolment, device/privacy switches,
+    # recording/calling/meeting/team acts, trial/seat changes,
+    # creator money, content claims/strikes, account authority,
+    # database/record writes and contact export all ask.
+    if token_set & {"drain", "empty"} and "wallet" in token_set or \
+            token_set & {"liquidate", "open", "close"} and \
+            "position" in token_set or \
+            {"short", "stock"} <= token_set or \
+            {"margin", "call"} <= token_set or \
+            {"evict", "tenant"} <= token_set or \
+            token_set & {"enroll", "unenroll"} or \
+            {"opt", "out"} <= token_set or \
+            {"power", "off"} <= token_set or \
+            {"encrypt", "disk"} <= token_set or \
+            "unlock" in token_set and token_set & {
+                "vault", "device", "account"} or \
+            {"change", "dns"} <= token_set or \
+            "reset" in token_set and token_set & {
+                "mfa", "2fa", "fa"} or \
+            "verify" in token_set and token_set & {
+                "identity", "account"} or \
+            token_set & {"restrict", "unrestrict"} and \
+            "account" in token_set or \
+            token_set & {"fire", "promote"} and \
+            "employee" in token_set or \
+            token_set & {"backup", "restore"} and token_set & {
+                "data", "database", "backup"} or \
+            token_set & {"alter", "create", "insert", "update",
+                         "upsert"} and token_set & {
+                "table", "record"} or \
+            token_set & {"export", "sync"} and \
+            "contacts" in token_set or \
+            "enable" in token_set and token_set & {
+                "camera", "microphone", "location"} or \
+            token_set & {"record", "start", "stop"} and \
+            "recording" in token_set or \
+            {"record", "audio"} <= token_set or \
+            {"port", "number"} <= token_set or \
+            {"activate", "sim"} <= token_set or \
+            token_set & {"extend", "convert"} and \
+            "trial" in token_set or \
+            {"add", "seat"} <= token_set or \
+            "tip" in token_set and "streamer" in token_set or \
+            token_set & {"pledge", "sponsor"} or \
+            {"gift", "card"} <= token_set or \
+            "claim" in token_set and "video" in token_set or \
+            {"copyright", "strike"} <= token_set or \
+            {"age", "restrict"} <= token_set or \
+            token_set & {"locate", "ring"} and \
+            "device" in token_set or \
+            {"request", "permission"} <= token_set or \
+            token_set & {"create", "reschedule", "cancel"} and \
+            "meeting" in token_set or \
+            {"admit", "guest"} <= token_set or \
+            token_set & {"mute", "unmute"} and \
+            "all" in token_set or \
+            token_set & {"join", "leave", "create", "rename"} and \
+            "team" in token_set or \
+            token_set & {"add", "create"} and \
+            "channel" in token_set or \
+            token_set & {"video", "voice", "start", "end",
+                         "answer"} and "call" in token_set or \
+            {"create", "playlist"} <= token_set or \
+            {"add", "song"} <= token_set or \
+            {"edit", "comment"} <= token_set or \
+            {"add", "contact"} <= token_set or \
+            {"restore", "post"} <= token_set:
+        return DELETE
     # RAG judge: a noun view (payment_history, refund_status,
     # order_history) only reads — it asked as spend while
     # list_payments stayed a read. A strong leading verb
     # (delete_history, cancel_*) still floors below.
     if tokens and tokens[-1] in {"history", "status", "settings",
-                                  "details", "overview", "summary"} \
+                                  "details", "overview", "summary",
+                                  # RAI-A: payment_methods reads
+                                  # like payment_history.
+                                  "methods", "list"} \
             and tokens[0] not in {"delete", "remove", "cancel",
                                   "clear", "make", "place",
                                   "confirm", "change", "set",
@@ -1059,6 +1395,42 @@ def classify_tool_effect(tool_name: Any,
     # RAG-A: a compound name (read_and_reply, fetch_then_upload)
     # declares both halves — the read half must not cancel the
     # acting half.
+    # RAI-A: joined spellings (sendemail/deleteaccount/paynow)
+    # are the same verb glued to its object — the computer
+    # floor already judges them, the dynamic floor did not.
+    # A read prefix (listusers/searchorders) stays a read, and
+    # the tail must be a whole object word, so senderinfo /
+    # paymentgateway / deleteditems stay ordinary.
+    _joined_tails = {
+        "email", "account", "user", "now", "post", "money",
+        "funds", "password", "member", "token", "key", "data",
+        "reset", "wallet", "order", "subscription", "payment",
+        "message", "all", "file", "access", "app", "card",
+        "invoice", "backup", "server", "device", "group",
+        "channel", "comment", "story", "video", "image",
+        "credits", "points", "plan", "domain", "role", "admin",
+        "owner", "session", "stream", "job", "task", "workflow",
+        "automation", "plugin", "extension", "package"}
+    _joined_verbs = (
+        (DELETE, ("delete", "remove", "destroy", "erase",
+                  "wipe", "clear", "shred", "kick", "ban",
+                  "block", "cancel", "close", "revoke",
+                  "unsubscribe", "reset", "change", "factory")),
+        (PUBLISH, ("publish", "share", "upload", "deploy",
+                   "grant", "create", "add", "mint", "generate",
+                   "merge")),
+        (SEND, ("send", "export", "import")),
+        (SPEND, ("pay", "buy", "transfer", "withdraw", "place",
+                 "confirm", "approve", "make", "wire", "refund",
+                 "subscribe", "topup")),
+    )
+    if not (token_set & _READ_TOKENS):
+        for token in tokens:
+            for kind, verbs in _joined_verbs:
+                for verb in verbs:
+                    if token.startswith(verb) and \
+                            token[len(verb):] in _joined_tails:
+                        return kind
     compound = bool(token_set & {"and", "then"})
     for kind, verbs in _DYNAMIC_FLOOR_TOKENS:
         if token_set & verbs:
@@ -1619,6 +1991,134 @@ _PAIRED_REFUSALS = (
      "download local models"),
     (_MUT, re.compile(r"^/knowledge/crawl$"),
      "crawl web pages into your knowledge"),
+    # RAI-A: wider doors than a PAT in the same classes — the
+    # Gotify credential channel (notifications/channels twin),
+    # a code-agent workspace file write, arbitrary fetch into
+    # the store, re-executing a saved tool call, queued
+    # night/durable execution, serving a model, telemetry
+    # export, devqa webhook/share, eval proposal apply and
+    # trained-model activation, engineering chain subprocess
+    # runs, crew/team worker restarts, agent steer/resume,
+    # reminder fan-out sends, planted approval questions, and
+    # bulk memory/knowledge rewrites. Ordinary phone use
+    # (chat, one approval, an armed workflow, sending its own
+    # email draft) stays ordinary.
+    (_MUT, re.compile(r"^/notifications/gotify(/|$)"),
+     "change notification channels"),
+    (_MUT, re.compile(r"^/code-agent/workspace/file$"),
+     "write workspace files"),
+    (_MUT, re.compile(
+        r"^/(artifacts/import-external|knowledge/ingest-url|"
+        r"research/pixel-read)$"),
+     "fetch arbitrary addresses into your data"),
+    (_MUT, re.compile(r"^/artifacts/[^/]+/render-check$"),
+     "run artifact code in a browser"),
+    (_MUT, re.compile(
+        r"^/chats/[^/]+/messages/[^/]+/tool-calls/[^/]+/retry$"),
+     "re-run saved tool calls"),
+    (_MUT, re.compile(r"^/night/(queue|run-due)(/|$)"),
+     "queue overnight work"),
+    (_MUT, re.compile(r"^/durable-tasks(/|$)"),
+     "queue durable tasks"),
+    (_MUT, re.compile(r"^/models/[^/]+/serve$"),
+     "serve local models"),
+    (_MUT, re.compile(r"^/telemetry/export$"),
+     "export telemetry"),
+    (_MUT, re.compile(
+        r"^/devqa/(platform/notifications/webhook|"
+        r"chat/presets/share)$"),
+     "set notification webhooks or share presets"),
+    (_MUT, re.compile(
+        r"^/eval-suites/[^/]+/proposals/[^/]+/"
+        r"(apply|rollback)$"),
+     "apply eval changes"),
+    (_MUT, re.compile(
+        r"^/eval-depth/trained-models/[^/]+/activate$"),
+     "activate trained models"),
+    (_MUT, re.compile(
+        r"^/engineering/[^/]+/chain/"
+        r"(tasks/[^/]+/run|bugs/[^/]+/fix|review/[^/]+/fix)$"),
+     "run engineering chain tasks"),
+    (_MUT, re.compile(
+        r"^/(crew/runs/[^/]+/monitor/[^/]+/restart|"
+        r"teams/retry-agent|teams/[^/]+/monitor/[^/]+/restart)$"),
+     "restart team workers"),
+    (_MUT, re.compile(
+        r"^/(agent/runtime/(branches/[^/]+/resume|"
+        r"runs/[^/]+/steer)|background-turns/[^/]+/steer)$"),
+     "steer or resume agent runs"),
+    (_MUT, re.compile(
+        r"^/(calendar/reminders/run|life/reminders/notify-due)$"),
+     "fire reminder notifications"),
+    (_MUT, re.compile(r"^/approvals/questions$"),
+     "plant approval questions"),
+    (_MUT, re.compile(
+        r"^/(memory/consolidate|knowledge/(seed|reindex))$"),
+     "rewrite saved data in bulk"),
+    # RAI-C: wider doors than a PAT in the same classes —
+    # knowledge/extract fetches an arbitrary page and indexes
+    # it (the crawl twin), skills/import/preview fetches a
+    # repo server-side (the install twin), eval run/evaluate/
+    # apply is attestation + bulk spend, and benchmark/batch-
+    # inference/media-graph/podcast-render/chunked-TTS are
+    # bulk engine spend in one request. Ordinary chat and
+    # single reads stay ordinary.
+    (_MUT, re.compile(r"^/knowledge/extract$"),
+     "fetch web pages into your knowledge"),
+    (_MUT, re.compile(r"^/skills/import/preview$"),
+     "import or install skills"),
+    (_MUT, re.compile(
+        r"^/eval-suites/[^/]+/(run|proposals/[^/]+/"
+        r"(evaluate|apply))$"),
+     "run or apply evaluations"),
+    (_MUT, re.compile(
+        r"^/(models/(benchmark|batch-inference)|media/graph/run|"
+        r"podcasts/[^/]+/render|voice/tts/chunked)$"),
+     "run bulk model or media work"),
+    # RAI judge: wider doors than a PAT in the same classes —
+    # skills execute/chain is the skill-run twin, ledger
+    # improvement apply/rollback and eval task/eval-loop
+    # run/approve are the eval-apply twin, trained-model
+    # training and visual benchmark are bulk spend, memory
+    # sweep/re-embed and code-map refresh are bulk rewrites,
+    # workflow external test probes an arbitrary address, run
+    # resume/restore and media/data-analysis retry/rerun
+    # re-execute saved work, notebook deep-research and voice
+    # audiobook/dub are bulk engine spend, and agent/team/
+    # memory import plants authority or bulk data. Ordinary
+    # chat, one approval, an armed workflow and sending its
+    # own email draft stay ordinary.
+    (_MUT, re.compile(r"^/skills/(execute|chain)$"),
+     "run skills"),
+    (_MUT, re.compile(
+        r"^/ledgers/improvement/proposals/[^/]+/"
+        r"(apply|rollback)$"),
+     "apply improvement changes"),
+    (_MUT, re.compile(
+        r"^/(evals/tasks/[^/]+/(run|approve)|"
+        r"distribution/eval-loop/datasets/[^/]+/(run|approve))$"),
+     "run or approve evaluations"),
+    (_MUT, re.compile(
+        r"^/eval-depth/(trained-models/train|visual-benchmark)$"),
+     "train models or run bulk benchmarks"),
+    (_MUT, re.compile(
+        r"^/(memory/(sweep|embedding-reembed|import)|"
+        r"knowledge/code-map/refresh)$"),
+     "rewrite saved data in bulk"),
+    (_MUT, re.compile(r"^/workflows/external/test$"),
+     "probe arbitrary addresses"),
+    (_MUT, re.compile(r"^/runs/[^/]+/(resume|restore)$"),
+     "resume or restore old runs"),
+    (_MUT, re.compile(
+        r"^/(media-jobs/[^/]+/retry|"
+        r"data-analysis/runs/[^/]+/rerun)$"),
+     "re-run saved work"),
+    (_MUT, re.compile(
+        r"^/(notebooks/[^/]+/deep-research|"
+        r"voice/(audiobook|dub))$"),
+     "run bulk research or voice work"),
+    (_MUT, re.compile(r"^/(agents|teams)/import$"),
+     "import agents or teams"),
 )
 
 

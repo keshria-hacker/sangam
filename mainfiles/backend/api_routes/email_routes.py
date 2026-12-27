@@ -44,7 +44,14 @@ from ..email_inbox import (
     test_account,
     triage_message,
 )
-from .common import content_disposition, email_text_matches, json_body, router
+from .common import (
+    content_disposition,
+    email_text_matches,
+    json_body,
+    refuse_unknown_body,
+    refuse_unknown_query,
+    router,
+)
 
 
 def _bad(exc: EmailError):
@@ -235,10 +242,21 @@ async def delete_email_account(account_id: str,
 
 
 @router.post("/email/accounts/{account_id}/test")
-async def test_email_account(account_id: str,
+async def test_email_account(account_id: str, request: Request,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
     acct = await _own_account(db, user, account_id)
+    # RAI-E: unknown keys were ignored and the login ran; a
+    # switched-off account was still tested with its password.
+    await refuse_unknown_body(
+        request, set(),
+        "That test detail is not accepted here — the account "
+        "was not tested.")
+    if not acct.enabled:
+        raise HTTPException(
+            status_code=422,
+            detail="This account is switched off, so it was not "
+                   "tested. Switch it on first.")
     try:
         return await test_account(acct)
     except EmailError as exc:
@@ -250,8 +268,6 @@ async def sync_email_account(account_id: str, request: Request,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
     acct = await _own_account(db, user, account_id)
-    if not acct.enabled:
-        raise HTTPException(status_code=422, detail="Account is disabled")
     payload = {}
     try:
         payload = await json_body(request)
@@ -259,6 +275,13 @@ async def sync_email_account(account_id: str, request: Request,
         raise  # FIX18: json_body's plain 422 was swallowed; action ran with defaults
     except Exception:  # noqa: BLE001 — empty body is fine
         payload = {}
+    # RAI-E: a misspelt "limt" silently fetched the default page.
+    _refuse_unknown_keys(
+        payload, {"limit"},
+        "That sync detail is not accepted here — nothing was "
+        "fetched.")
+    if not acct.enabled:
+        raise HTTPException(status_code=422, detail="Account is disabled")
     try:
         result = await sync_account(
             db, acct, limit=_limit_or_422(payload))
@@ -296,14 +319,19 @@ async def search_email_account(account_id: str, request: Request,
     (from:/subject:/text:/unseen/flagged/since:/before: + bare words),
     upserts matches locally, returns them newest-first."""
     acct = await _own_account(db, user, account_id)
-    if not acct.enabled:
-        raise HTTPException(status_code=422, detail="Account is disabled")
     try:
         payload = await json_body(request)
     except HTTPException:
         raise  # FIX18: json_body's plain 422 was swallowed; action ran with defaults
     except Exception:  # noqa: BLE001
         payload = {}
+    # RAI-E: a misspelt "queryy" silently searched all mail.
+    _refuse_unknown_keys(
+        payload, {"query", "folder", "limit"},
+        "That search detail is not accepted here — nothing was "
+        "searched.")
+    if not acct.enabled:
+        raise HTTPException(status_code=422, detail="Account is disabled")
     # RAC-E: query/folder were stringified ("['rent']" was
     # searched) and a long folder silently cut in search.
     query_raw, folder_raw = payload.get("query"), payload.get("folder")
@@ -337,9 +365,14 @@ async def search_email_account(account_id: str, request: Request,
 
 
 @router.get("/email/folders")
-async def list_email_folders(account_id: str | None = None,
+async def list_email_folders(request: Request,
+                             account_id: str | None = None,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
+    refuse_unknown_query(
+        request, {"account_id"},
+        "That folder detail is not understood — reload the "
+        "inbox and try again.")
     # P15-PERF: count + unread per folder in SQL over the covering
     # index ix_email_messages_user_folder_seen, instead of loading
     # every (folder, seen) row into Python (seeded 20,000 emails:
@@ -364,6 +397,7 @@ async def list_email_folders(account_id: str | None = None,
 
 @router.get("/email/messages")
 async def list_email_messages(  # noqa: PLR0913, PLR0917 — query filters
+        request: Request,
         account_id: str | None = None,
                               folder: str | None = None,
                               q: str | None = None,
@@ -372,6 +406,13 @@ async def list_email_messages(  # noqa: PLR0913, PLR0917 — query filters
                               limit: int = 50, offset: int = 0,
                               db: AsyncSession = Depends(get_db),
                               user=Depends(get_current_user)):
+    # RAI-E: "?accountt=" widened the list to every account.
+    refuse_unknown_query(
+        request,
+        {"account_id", "folder", "q", "category", "unread",
+         "limit", "offset"},
+        "That mail detail is not understood — reload the inbox "
+        "and try again, so nothing extra was shown.")
     # RAD-E: limit 0 / a negative offset silently became 1 / 0
     # (the RAC-E search-limit lesson). Over the cap still clamps:
     # Load more grows past it and must keep working.
@@ -633,7 +674,8 @@ async def _make_draft(  # noqa: PLR0913 — draft fields
 
 
 @router.get("/email/drafts")
-async def list_email_drafts(q: str = "", limit: int = 50, offset: int = 0,
+async def list_email_drafts(request: Request, q: str = "",
+                            limit: int = 50, offset: int = 0,
                             db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
     """P14-CAPABILITY: ``q`` searches subject, body and recipients
@@ -642,6 +684,10 @@ async def list_email_drafts(q: str = "", limit: int = 50, offset: int = 0,
     never sends anything.
     P19-EVERYDAY: limit/offset paging with an exact total (the list
     was unbounded); id breaks updated-at ties so pages are stable."""
+    refuse_unknown_query(
+        request, {"q", "limit", "offset"},
+        "That draft detail is not understood — reload the "
+        "drafts and try again.")
     needle = q.strip()
     if len(needle) > 200:
         raise HTTPException(status_code=422,
@@ -983,6 +1029,14 @@ async def send_email_draft(draft_id: str, request: Request,
             status_code=422,
             detail="Choose a sending account for this draft first")
     acct = await _own_account(db, user, draft.account_id)
+    # RAI-E: a switched-off account still sent a confirmed
+    # draft, while sync/search already refused it. Off is off.
+    if not acct.enabled:
+        raise HTTPException(
+            status_code=422,
+            detail="This account is switched off, so nothing "
+                   "was sent. Switch it on first, then confirm "
+                   "sending again.")
     try:
         return await send_draft(db, acct, draft)
     except EmailError as exc:

@@ -98,13 +98,32 @@ _URI_CREDENTIAL_PARAM_RE = re.compile(
     r"authorization|credential|session|signature|sig|"
     # RAH-A: private_key/client_secret/aws keys rode unscrubbed.
     r"private[_-]?key|client[_-]?secret|secret[_-]?key|"
+    # RAI-A: x-api-key/auth_token/bearer/otp/pin/cvv and the
+    # aws/session/cookie spellings rode unscrubbed beside them.
+    r"x-api-key|x-auth-token|auth[_-]?token|bearer|otp|pin|"
+    r"cvv|aws[_-]?secret[_-]?access[_-]?key|session[_-]?id|"
+    r"cookie|"
     r"x-amz-signature|x-goog-signature)=)[^&\s\"'<>]+",
+    re.IGNORECASE)
+
+
+# RAI judge: labelled secrets in plain text (passwd: x,
+# token: x, cookie: session=x, private_key=x) rode through
+# beside the URI-param spellings. The label must be a whole
+# word and the value a single token, so "the token count is
+# 42" stays readable.
+_LABELLED_SECRET_RE = re.compile(
+    r"\b(passwd|pwd|password|token|apikey|api[_-]?key|secret|"
+    r"client[_-]?secret|access[_-]?token|refresh[_-]?token|"
+    r"private[_-]?key|cookie|set-cookie|authorization)"
+    r"(\s*[:=]\s*)(?:Bearer\s+)?[^\s\"'<>]+",
     re.IGNORECASE)
 
 
 def _scrub_uri_credentials(text: str) -> str:
     text = _URI_USERINFO_RE.sub(r"\1[REDACTED]@", text)
-    return _URI_CREDENTIAL_PARAM_RE.sub(r"\1[REDACTED]", text)
+    text = _URI_CREDENTIAL_PARAM_RE.sub(r"\1[REDACTED]", text)
+    return _LABELLED_SECRET_RE.sub(r"\1\2[REDACTED]", text)
 
 
 @dataclass
@@ -226,13 +245,18 @@ class MCPClient:
         # at construction, where the caller can fix the config.
         if command is not None and (
                 not isinstance(command, (list, tuple)) or not command
-                or not all(isinstance(part, str) and part
+                or not all(isinstance(part, str) and part.strip()
+                           and not any(ord(ch) < 32 or ord(ch) == 127
+                                       for ch in part)
                            for part in command)):
             raise ValueError(
                 "MCP command must be a non-empty list of words")
         if args is not None and (
                 not isinstance(args, (list, tuple))
-                or not all(isinstance(part, str) for part in args)):
+                or not all(isinstance(part, str)
+                           and not any(ord(ch) < 32 or ord(ch) == 127
+                                       for ch in part)
+                           for part in args)):
             raise ValueError("MCP args must be a list of words")
         if url is not None and (not isinstance(url, str)
                                 or not url.strip()):
@@ -260,7 +284,9 @@ class MCPClient:
         if env is not None and (
                 not isinstance(env, dict)
                 or not all(isinstance(k, str) and k
-                           and "=" not in k and "\x00" not in k
+                           and "=" not in k
+                           and not any(ord(ch) < 32 or ord(ch) == 127
+                                       for ch in k)
                            and isinstance(v, str)
                            and "\x00" not in v
                            for k, v in env.items())):
@@ -285,6 +311,67 @@ class MCPClient:
                 and not isinstance(timeout, bool) \
                 and timeout > 3600:
             raise ValueError("MCP timeout must be a positive number")
+        # RAI-A: junk bounds in the same class — NUL in args
+        # crashes exec like NUL in command, huge command/args/
+        # header/env shapes are not a server config, and a URL
+        # carrying user:pass@ credentials would leak them into
+        # logs/errors (headers are the credential channel).
+        if args is not None and isinstance(args, (list, tuple)) \
+                and any("\x00" in part for part in args
+                        if isinstance(part, str)):
+            raise ValueError("MCP args must be a list of words")
+        if (isinstance(command, (list, tuple))
+                and (len(command) > 64 or any(
+                    len(part) > 4096 for part in command
+                    if isinstance(part, str)))) or (
+                isinstance(args, (list, tuple))
+                and (len(args) > 64 or any(
+                    len(part) > 4096 for part in args
+                    if isinstance(part, str)))):
+            raise ValueError(
+                "MCP command must be a non-empty list of words")
+        if isinstance(headers, dict) and (
+                len(headers) > 64 or any(
+                    len(k) > 256 or len(v) > 8192
+                    for k, v in headers.items()
+                    if isinstance(k, str)
+                    and isinstance(v, str))):
+            raise ValueError(
+                "MCP headers must be plain name/value text")
+        if isinstance(env, dict) and (
+                len(env) > 128 or any(
+                    len(k) > 256 or len(v) > 8192
+                    for k, v in env.items()
+                    if isinstance(k, str)
+                    and isinstance(v, str))):
+            raise ValueError(
+                "MCP environment must be plain name/value text")
+        if url is not None and isinstance(url, str):
+            from urllib.parse import urlparse as _urlparse  # noqa: PLC0415
+
+            _parsed = _urlparse(url.strip())
+            # RAI judge: a credential in the query (?api_key=)
+            # leaks like user:pass@, and an invalid port or a
+            # space in the host is not an address — both were
+            # accepted beside the userinfo refusal. Headers are
+            # the credential channel.
+            try:
+                _port = _parsed.port
+            except ValueError:
+                _port = -1
+            _query_keys = {
+                part.split("=", 1)[0].lower()
+                for part in _parsed.query.split("&") if part}
+            if _parsed.username or _parsed.password \
+                    or _port == -1 \
+                    or any(ch.isspace() for ch in url) \
+                    or _query_keys & {
+                        "api_key", "apikey", "api-key", "token",
+                        "access_token", "auth_token", "secret",
+                        "password", "auth", "authorization",
+                        "x-api-key", "key"}:
+                raise ValueError(
+                    "MCP url must be an http or https address")
         if forward_identity is not None and (
                 not isinstance(forward_identity, str)
                 or any(ord(ch) < 32 or ord(ch) == 127
@@ -652,6 +739,12 @@ class MCPClient:
         content = result.get("content") or []
         if not isinstance(content, list):
             raise MCPError("MCP server returned a malformed tools/call result")
+        # RAI-A: a 200k-block result was kept whole beside the
+        # display cap — an honest error, never a silently huge
+        # result (the too-many-tools precedent).
+        if len(content) > 1000:
+            raise MCPError(
+                "MCP server returned too many result blocks")
         return MCPToolResult(
             content=content,
             # RAH-A: isError:"false" read as an error — only a

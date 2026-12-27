@@ -260,7 +260,12 @@ def _normalise_robots_path(value: str) -> str:
     collapse; reserved escapes (``%2F``) stay encoded, and the
     query string rides along for ``/*?sort=`` style rules."""
     import posixpath
+    import unicodedata
 
+    # RAI-C: composed and decomposed unicode are one path
+    # (café vs cafe + combining accent) — raw matching read
+    # them as different pages and spelled around a Disallow.
+    value = unicodedata.normalize("NFC", value or "/")
     # RAH-C: a backslash in an http(s) path is the slash a
     # browser/URL parser resolves it to (/\\private is
     # /private), so it must not spell around a Disallow.
@@ -299,7 +304,7 @@ def _normalise_robots_path(value: str) -> str:
         out.append("%20" if raw[i] == " " else raw[i])
         i += 1
     flush()
-    decoded = "".join(out)
+    decoded = unicodedata.normalize("NFC", "".join(out))
     path, sep, query = decoded.partition("?")
     if not path.startswith("/"):
         path = "/" + path
@@ -347,7 +352,9 @@ def _parse_robots_groups(
         if not line or ":" not in line:
             continue
         key, _, value = line.partition(":")
-        key = key.strip().lower()
+        # RAI-C: User_agent / "User agent" key spellings
+        # dropped the whole group.
+        key = re.sub(r"[\s_]+", "-", key.strip().lower())
         value = value.strip()
         if key == "user-agent":
             # A User-agent line after rules starts a new group;
@@ -405,7 +412,10 @@ def robots_allowed(robots_txt: str | None, path: str, agent: str = "Sangam") -> 
     if not robots_txt:
         return True
     groups = _parse_robots_groups(robots_txt)
-    agent_key = agent.strip().lower()
+    # RAI-C: judge the product token on this side too —
+    # agent="Sangam/1.0" missed the Sangam group.
+    agent_key = re.split(r"[/\s(]", agent.strip().lower(),
+                         maxsplit=1)[0]
     specific = [rules for agents, rules, _d in groups if agent_key in agents]
     applicable = specific or [rules for agents, rules, _d in groups
                               if "*" in agents]
@@ -442,7 +452,10 @@ def robots_crawl_delay(robots_txt: str | None,
     if not robots_txt:
         return None
     groups = _parse_robots_groups(robots_txt)
-    agent_key = agent.strip().lower()
+    # RAI-C: judge the product token on this side too —
+    # agent="Sangam/1.0" missed the Sangam group.
+    agent_key = re.split(r"[/\s(]", agent.strip().lower(),
+                         maxsplit=1)[0]
     specific = [d for agents, _r, d in groups if agent_key in agents]
     applicable = specific or [d for agents, _r, d in groups if "*" in agents]
     stated = [d for d in applicable if d is not None]

@@ -118,12 +118,46 @@ def _new_password_error(password: str) -> str | None:
     # RAH judge: an invisible edge character (zero-width/BOM/
     # word-joiner/soft-hyphen from a web copy) traps the
     # account exactly like the edge space.
-    invisible = "\u200b\ufeff\u2060\u00ad\u200c\u200d"
+    invisible = ("\u200b\ufeff\u2060\u00ad\u200c\u200d"
+                 "\u200e\u200f\u202a\u202b\u202c\u202d\u202e"
+                 "\u2066\u2067\u2068\u2069\u00a0"
+                 # RAI judge: thin/hair/narrow/ideographic
+                 # spaces and control characters inside a
+                 # pasted password trap the account the same
+                 # way — typing it later cannot reproduce them.
+                 "\u2009\u200a\u202f\u205f\u3000\t\n\r"
+                 "\x00\x07\x1b\x7f")
     if password != password.strip() or \
             password[:1] in invisible or password[-1:] in invisible:
         return ("Your password starts or ends with a space or "
                 "invisible character. That is easy to miss when "
                 "you sign in later — remove it and try again.")
+    # RAI-B: the same trap one step further in — an invisible
+    # character INSIDE a pasted password, or quotes/backticks/
+    # bold wrapped around the whole paste from a chat message,
+    # registered fine and then typing it failed "not right".
+    if any(c in invisible for c in password):
+        return ("Your password has an invisible character in it, "
+                "probably from copying it. That is easy to miss "
+                "when you sign in later — type it by hand and "
+                "try again.")
+    pairs = {'"': '"', "'": "'", "`": "`",
+             "\u201c": "\u201d", "\u2018": "\u2019",
+             # RAI judge: bracket/markdown wrapping from a
+             # chat message traps like quote wrapping.
+             "(": ")", "[": "]", "{": "}", "<": ">",
+             "*": "*", "_": "_"}
+    if (len(password) >= 4 and password.startswith("**")
+            and password.endswith("**")) or (
+            len(password) >= 4 and password.startswith("__")
+            and password.endswith("__")) or (
+            len(password) >= 4 and password.startswith("~~")
+            and password.endswith("~~")) or (
+            len(password) >= 2
+            and pairs.get(password[0]) == password[-1]):
+        return ("Your password looks wrapped in quotes or marks "
+                "from copying it. Remove the wrapping at both "
+                "ends and try again.")
     if len(password) < 10:
         return "Password must be at least 10 characters long."
     if not any(c.isupper() for c in password):
@@ -148,8 +182,30 @@ async def _verify_password(user, candidate: str) -> bool:
             user.password_hash,
             await _hash_password_async(candidate, user.password_salt)):
         return True
-    trimmed = candidate.strip().strip(
-        "\u200b\ufeff\u2060\u00ad\u200c\u200d").strip()
+    # RAI-B: the same paste shapes a new password now refuses
+    # (invisible character inside, quote/bold wrapping) must not
+    # lock a normal account out at sign-in either.
+    trimmed = re.sub(
+        "[\u200b-\u200d\ufeff\u2060\u00ad\u200e\u200f"
+        "\u202a-\u202e\u2066-\u2069]", "",
+        candidate.strip().replace("\u00a0", " ")).strip()
+    pairs = {'"': '"', "'": "'", "`": "`",
+             "\u201c": "\u201d", "\u2018": "\u2019",
+             "(": ")", "[": "]", "{": "}", "<": ">",
+             "*": "*", "_": "_"}
+    changed = True
+    while changed and len(trimmed) >= 2:
+        changed = False
+        if len(trimmed) >= 4 and (
+                (trimmed.startswith("**")
+                 and trimmed.endswith("**"))
+                or (trimmed.startswith("__")
+                    and trimmed.endswith("__"))
+                or (trimmed.startswith("~~")
+                    and trimmed.endswith("~~"))):
+            trimmed = trimmed[2:-2].strip(); changed = True
+        elif pairs.get(trimmed[0]) == trimmed[-1]:
+            trimmed = trimmed[1:-1].strip(); changed = True
     if trimmed and trimmed != candidate:
         return hmac.compare_digest(
             user.password_hash,
@@ -655,7 +711,9 @@ async def _user_by_username(db: AsyncSession, username: str):
     Exact match first; a case-insensitive match only when unique,
     so a legacy database holding two case-variants never signs
     anyone into the wrong account."""
-    name = username.strip()
+    from .schemas import clean_username_paste
+
+    name = clean_username_paste(username)
     user = await db.scalar(select(User).where(User.username == name))
     if user is not None:
         return user

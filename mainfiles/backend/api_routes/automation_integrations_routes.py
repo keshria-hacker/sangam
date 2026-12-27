@@ -295,9 +295,15 @@ async def list_attempts(integration_id: str,
             "attempts": [_attempt_out(r) for r in rows]}
 
 
+class IntegrationTestIn(KeyedIn):
+    # RAI-E: unknown details were silently dropped, so a
+    # refusal-shaped key still posted the test event.
+    model_config = ConfigDict(extra="forbid")
+
+
 @router.post("/automation-integrations/{integration_id}/test")
 async def test_integration(integration_id: str,
-                           payload: KeyedIn | None = None,
+                           payload: IntegrationTestIn | None = None,
                            db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
     """Post a ``test`` event through the integration's own sender.

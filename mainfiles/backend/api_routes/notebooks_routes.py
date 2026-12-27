@@ -53,7 +53,7 @@ from datetime import UTC, datetime
 
 from fastapi import Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import case, delete as sa_delete, desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -773,12 +773,18 @@ MAX_NOTEBOOK_DESCRIPTION = 2_000
 
 
 class NotebookIn(KeyedIn):
+    # RAI-E: unknown/misspelt details refuse plainly.
+    model_config = ConfigDict(extra="forbid")
+
     name: str = Field(min_length=1, max_length=200)
     description: str = Field(default="",
                              max_length=MAX_NOTEBOOK_DESCRIPTION)
 
 
 class NotebookUpdateIn(BaseModel):
+    # RAI-E: unknown/misspelt details refuse plainly.
+    model_config = ConfigDict(extra="forbid")
+
     name: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = Field(
         default=None, max_length=MAX_NOTEBOOK_DESCRIPTION)
@@ -954,6 +960,9 @@ async def delete_notebook(
 # ------------------------------------------------------------------ sources
 
 class SourceIn(KeyedIn):
+    # RAI-E: unknown/misspelt details refuse plainly.
+    model_config = ConfigDict(extra="forbid")
+
     # P51B114-F: plain-word choices checked in the route so a
     # refusal names the choices in words, with no echo.
     kind: str = ""
@@ -1160,6 +1169,9 @@ async def list_notebook_sources(
 
 
 class SourceContextIn(BaseModel):
+    # RAI-E: unknown/misspelt details refuse plainly.
+    model_config = ConfigDict(extra="forbid")
+
     # P51B114-F: plain words checked in the route.
     context_mode: str = ""
     # P50-AUTO CAS: only land if the mode is still this value.
@@ -1397,6 +1409,9 @@ async def _structural_entries(
 # ------------------------------------------------- saved transforms + insights
 
 class SavedTransformIn(KeyedIn):
+    # RAI-E: unknown/misspelt details refuse plainly.
+    model_config = ConfigDict(extra="forbid")
+
     name: str = Field(min_length=1, max_length=200)
     # FIX37-D: the prompt was unbounded on write (the saved-prompt
     # body cap is 100,000; a transform prompt is the same kind of
@@ -1548,6 +1563,9 @@ async def save_insight_as_note(
 # -------------------------------------------------------------------- notes
 
 class NoteIn(KeyedIn):
+    # RAI-E: unknown/misspelt details refuse plainly.
+    model_config = ConfigDict(extra="forbid")
+
     title: str = Field(min_length=1, max_length=200)
     content: str = ""
 
@@ -1750,6 +1768,9 @@ NOTE_REWRITE_STYLES = {
 
 
 class NoteRewriteIn(KeyedIn):
+    # RAI-E: unknown/misspelt details refuse plainly.
+    model_config = ConfigDict(extra="forbid")
+
     style: str = Field(default="clearer", max_length=32)
     instruction: str = Field(default="", max_length=500)
     # Exact substring of the note to rewrite; empty = whole note.
@@ -1891,6 +1912,9 @@ async def rewrite_notebook_note(  # noqa: PLR0915 — claim + apply + preview in
 
 
 class FromChatIn(KeyedIn):
+    # RAI-E: unknown/misspelt details refuse plainly.
+    model_config = ConfigDict(extra="forbid")
+
     chat_id: str = Field(min_length=1, max_length=64)
     message_id: str | None = None
 
@@ -2050,6 +2074,9 @@ def _enforce_guarded_write(payload: NoteUpdateIn, target_id: str,
 
 
 class NoteUpdateIn(BaseModel):
+    # RAI-E: unknown/misspelt details refuse plainly.
+    model_config = ConfigDict(extra="forbid")
+
     title: str | None = Field(default=None, min_length=1, max_length=200)
     content: str | None = None
     # P3-18 guarded write (D-P318-7): all three required together.
@@ -2163,11 +2190,14 @@ def _already_extracted(result: dict, new_title: str) -> bool:
 
 
 class ExtractSectionIn(KeyedIn):
+    # RAI-E: unknown/misspelt details refuse plainly.
+    model_config = ConfigDict(extra="forbid")
+
     header_title: str = Field(min_length=1)
     new_title: str = Field(min_length=1, max_length=200)
     # P3-18 (D-P318-5): preview returns the computed result without
     # writing anything.
-    preview: bool = False
+    preview: StrictBool = False
 
 
 @router.post("/notebooks/{nb_id}/notes/{note_id}/extract-section",
@@ -2307,6 +2337,9 @@ async def expand_note_graph(
 # --------------------------------------------------------------- transforms
 
 class TransformIn(KeyedIn):
+    # RAI-E: unknown/misspelt details refuse plainly.
+    model_config = ConfigDict(extra="forbid")
+
     name: str = Field(min_length=1, max_length=200)
     prompt: str = Field(min_length=1)
     source_ids: list[str] | None = None
@@ -2602,6 +2635,9 @@ async def seed_transform_library(
 
 
 class RunSavedTransformIn(KeyedIn):
+    # RAI-E: unknown/misspelt details refuse plainly.
+    model_config = ConfigDict(extra="forbid")
+
     source_ids: list[str] | None = None
 
 

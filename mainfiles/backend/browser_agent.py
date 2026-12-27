@@ -541,6 +541,12 @@ _CREDENTIAL_SEGMENTS = frozenset({
     # field is identity material wherever it is named.
     "seed", "passport", "verification", "swift", "routing",
     "maiden",
+    # RAI judge: card/expiry/tax/licence/authenticator/birth
+    # fields showed their values (#credit-card, #exp-date,
+    # #tax-id, #drivers-license, #2fa-code, #birth-date).
+    # Segment matching keeps #card-title readable: "card" only
+    # floors beside credit/debit (pair check below).
+    "authenticator", "birth",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -561,10 +567,39 @@ def _is_credential_field(*labels: str) -> bool:
     for label in labels:
         if not label:
             continue
-        segments = [s.lower() for s in re.split(
-            r"[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])", label) if s]
+        # RAI-C: digit-suffixed siblings (#password1, #otp1,
+        # #cvv2) and acronym joins (#OTPCode) showed their
+        # values — the approval secret-key judge already strips
+        # trailing digits and splits acronyms; this one did not.
+        segments = [s.lower().rstrip("0123456789") for s in re.split(
+            r"[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])"
+            r"|(?<=[A-Z])(?=[A-Z][a-z])", label) if s]
         if any(segment in _CREDENTIAL_SEGMENTS
                for segment in segments):
+            return True
+        # RAI-C: bare field names that are the credential
+        # itself (#code, #key, #card, #answer) and bank
+        # identifiers (#wallet, #pan, #bic, #sort-code).
+        # Segment/bare matching keeps #keyboard, #card-title,
+        # #monkey and #keynote readable.
+        if any(segment in ("wallet", "pan", "bic")
+               for segment in segments):
+            return True
+        if len(segments) == 1 and segments[0] in (
+                "code", "key", "card", "answer"):
+            return True
+        if {"sort", "code"} <= set(segments):
+            return True
+        # RAI judge: pair-shaped credential fields whose halves
+        # are ordinary alone.
+        if ({"credit", "card"} <= set(segments)
+                or {"debit", "card"} <= set(segments)
+                or {"exp", "date"} <= set(segments)
+                or {"tax", "id"} <= set(segments)
+                or {"drivers", "license"} <= set(segments)
+                or {"driver", "license"} <= set(segments)
+                or {"2fa", "code"} <= set(segments)
+                or {"birth", "date"} <= set(segments)):
             return True
         joined = "".join(segments)
         if any(part in joined for part in _CREDENTIAL_JOINED):
@@ -623,9 +658,16 @@ def consequential_action(action: dict) -> dict | None:
         # so it clicked with no review. Judge whole word tokens
         # (camelCase split too), so #deleted-items and
         # #payment-methods — views, not effects — stay ordinary.
-        spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ",
-                        selector + " " + str(
-                            (a11y or {}).get("name") or ""))
+        # RAI-C: invisible characters in an accessible name
+        # (Del<ZWSP>ete) split the verb token and clicked
+        # unreviewed; fullwidth spellings read the same way.
+        import unicodedata
+
+        label = unicodedata.normalize(
+            "NFKC", selector + " " + str(
+                (a11y or {}).get("name") or ""))
+        label = re.sub(r"[\u200b-\u200d\ufeff\u00ad]", "", label)
+        spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", label)
         raw_tokens = [t for t in re.split(
             r"[^a-z0-9]+", spaced.lower()) if t]
         # RAF-A: plural/-ing spellings (Deletes, Subscribing) are
@@ -640,12 +682,21 @@ def consequential_action(action: dict) -> dict | None:
                        # RAH-C: terminating/wiping/disconnecting/
                        # installing are the same effects in -ing.
                        "terminate", "wipe", "disconnect",
-                       "unlink", "install"}
+                       "unlink", "install",
+                       # RAI-C: dropping/resetting/restarting/
+                       # overwriting/unfollowing likewise.
+                       "drop", "reset", "restart", "overwrite",
+                       "unfollow", "shutdown", "logoff"}
         for token in raw_tokens:
             for cand in (token[:-2] if token.endswith("es") else "",
                          token[:-1] if token.endswith("s") else "",
                          token[:-3] if token.endswith("ing") else "",
-                         token[:-3] + "e" if token.endswith("ing") else ""):
+                         token[:-3] + "e" if token.endswith("ing") else "",
+                         # RAI-C: doubled-consonant -ing
+                         # (dropping -> drop).
+                         token[:-4] if token.endswith("ing")
+                         and len(token) > 5
+                         and token[-4] == token[-5] else ""):
                 # -ing always stems (Subscribing); plural -s only
                 # for verbs whose plural is not a noun view
                 # (#transfers/#subscriptions stay ordinary).
@@ -704,7 +755,10 @@ def consequential_action(action: dict) -> dict | None:
                        "budget", "credit", "repost"}
         cancel_things = {"subscription", "membership", "booking",
                          "reservation", "order", "payment", "plan",
-                         "account"}
+                         "account",
+                         # RAI judge: cancelling a meeting/line
+                         # ends a booked thing like a booking.
+                         "meeting", "line"}
         # RAG-A: Make/Confirm payment, Deactivate/Disable/Block,
         # Deploy/Merge, Upgrade/Renew/Make offer spend or end
         # access exactly like Pay/Delete/Publish — they clicked
@@ -730,7 +784,18 @@ def consequential_action(action: dict) -> dict | None:
                   # reboot/demote/deprovision end or withdraw a
                   # live thing like reject/terminate.
                   "decline", "unpublish", "yank", "rollback",
-                  "reboot", "demote", "deprovision"}, "form"),
+                  "reboot", "demote", "deprovision",
+                  # RAI-A: flush/nuke/shadowban/mute/timeout/
+                  # expunge/sever end access like wipe/ban.
+                  "flush", "nuke", "shadowban", "mute",
+                  "timeout", "expunge", "sever",
+                  # RAI-C: Drop/Shutdown/Logoff/Reset/Restart/
+                  # Overwrite/Unfollow destroy, end sessions or
+                  # replace state like Delete/Logout.
+                  "drop", "shutdown", "logoff", "reset",
+                  "restart", "overwrite", "unfollow",
+                  # RAI judge: hiding ends a public act.
+                  "hide"}, "form"),
                 ({"pay", "buy", "subscribe", "order", "book",
                   "donate", "transfer", "withdraw", "checkout",
                   "bid", "rent", "payment", "upgrade", "renew",
@@ -745,7 +810,9 @@ def consequential_action(action: dict) -> dict | None:
                   "trade", "sell", "lend", "borrow", "repay",
                   "charge", "wire", "invoice",
                   # RAH judge: lease/hire commit money.
-                  "lease", "hire"},
+                  "lease", "hire",
+                  # RAI-A: burn/stake/swap move crypto money.
+                  "burn", "stake", "swap"},
                  "purchase"),
                 ({"publish", "share", "upload", "grant", "deploy",
                   "merge",
@@ -755,11 +822,19 @@ def consequential_action(action: dict) -> dict | None:
                   "install",
                   # RAH judge: fork/reopen/unarchive/unblock
                   # publish or restore access.
-                  "fork", "reopen", "unarchive", "unblock"},
+                  "fork", "reopen", "unarchive", "unblock",
+                  # RAI-A: redeploying publishes again.
+                  "redeploy",
+                  # RAI judge: exfiltrating/following/pinning
+                  # publish or grant in public.
+                  "exfiltrate", "follow", "pin"},
                  "form"),
                 ({"reply", "forward", "invite",
                   # RAH-A: broadcast/announce send.
-                  "broadcast", "announce"}, "message")):
+                  "broadcast", "announce",
+                  # RAI judge: reporting/flagging sends a
+                  # moderation act out.
+                  "report", "flag"}, "message")):
             # "Post" the button publishes; "Blog post" the link
             # only reads — exact accessible name, or a bare
             # #post selector with no name to judge.
@@ -923,7 +998,128 @@ def consequential_action(action: dict) -> dict | None:
                 ({"unprotect", "branch"}, "form"),
                 ({"protect", "branch"}, "form"),
                 ({"request", "changes"}, "form"),
-                ({"turn", "off"}, "form")):
+                ({"turn", "off"}, "form"),
+                # RAI-A: fresh authority/money/legal pairs in
+                # button spelling (the dynamic/computer floor).
+                ({"request", "money"}, "purchase"),
+                ({"tip", "creator"}, "purchase"),
+                ({"switch", "plan"}, "purchase"),
+                ({"move", "money"}, "purchase"),
+                ({"turn", "on"}, "form"),
+                ({"set", "fa"}, "form"),
+                ({"add", "passkey"}, "form"),
+                ({"create", "passkey"}, "form"),
+                ({"add", "authenticator"}, "form"),
+                ({"claim", "username"}, "form"),
+                ({"make", "owner"}, "form"),
+                ({"add", "owner"}, "form"),
+                ({"allow", "user"}, "form"),
+                ({"allow", "ip"}, "form"),
+                ({"open", "port"}, "form"),
+                ({"add", "firewall"}, "form"),
+                ({"invalidate", "session"}, "form"),
+                ({"end", "session"}, "form"),
+                ({"launch", "ad"}, "purchase"),
+                ({"create", "ad"}, "purchase"),
+                ({"boost", "page"}, "purchase"),
+                ({"promote", "page"}, "purchase"),
+                ({"scale", "up"}, "purchase"),
+                ({"resize", "server"}, "purchase"),
+                ({"create", "server"}, "purchase"),
+                ({"stop", "instance"}, "form"),
+                ({"back", "up"}, "form"),
+                ({"create", "snapshot"}, "purchase"),
+                ({"empty", "bin"}, "form"),
+                ({"empty", "recycle"}, "form"),
+                ({"hard", "reset"}, "form"),
+                ({"use", "points"}, "purchase"),
+                ({"convert", "points"}, "purchase"),
+                ({"claim", "bonus"}, "purchase"),
+                ({"file", "dispute"}, "purchase"),
+                ({"open", "dispute"}, "purchase"),
+                ({"end", "stream"}, "form"),
+                ({"sign", "transaction"}, "form"),
+                ({"add", "domain"}, "form"),
+                ({"verify", "domain"}, "form"),
+                ({"update", "nameservers"}, "form"),
+                ({"activate", "plugin"}, "form"),
+                ({"enable", "extension"}, "form"),
+                ({"run", "migration"}, "form"),
+                ({"seed", "database"}, "form"),
+                ({"reset", "database"}, "form"),
+                ({"create", "database"}, "purchase"),
+                ({"stop", "job"}, "form"),
+                ({"retry", "job"}, "purchase"),
+                ({"schedule", "job"}, "purchase"),
+                ({"add", "bank"}, "purchase"),
+                ({"set", "default"}, "purchase"),
+                ({"generate", "password"}, "form"),
+                ({"close", "port"}, "form"),
+                ({"kill", "session"}, "form"),
+                ({"close", "pull"}, "form"),
+                ({"post", "story"}, "form"),
+                ({"bookmark", "post"}, "form"),
+                ({"flag", "post"}, "form"),
+                ({"mark", "paid"}, "purchase"),
+                ({"enable", "fa"}, "form"),
+                ({"change", "email"}, "form"),
+                ({"update", "email"}, "form"),
+                ({"verify", "phone"}, "form"),
+                ({"add", "phone"}, "form"),
+                ({"set", "username"}, "form"),
+                ({"change", "owner"}, "form"),
+                ({"run", "script"}, "form"),
+                ({"execute", "code"}, "form"),
+                ({"hand", "over"}, "form"),
+                ({"cut", "access"}, "form"),
+                ({"bar", "user"}, "form"),
+                ({"escalate", "case"}, "form"),
+                ({"resolve", "ticket"}, "form"),
+                ({"assign", "ticket"}, "form"),
+                ({"move", "file"}, "form"),
+                ({"rename", "file"}, "form"),
+                ({"save", "password"}, "form"),
+                ({"create", "webhook"}, "form"),
+                ({"test", "webhook"}, "form"),
+                ({"add", "dns"}, "form"),
+                ({"activate", "extension"}, "form"),
+                ({"run", "query"}, "form"),
+                ({"execute", "query"}, "form"),
+                ({"drop", "table"}, "form"),
+                ({"truncate", "table"}, "form"),
+                ({"set", "permissions"}, "form"),
+                ({"go", "public"}, "form"),
+                ({"enable", "notifications"}, "form"),
+                # RAI judge: fresh authority/money/privacy
+                # pairs in button spelling.
+                ({"rotate", "key"}, "form"),
+                ({"verify", "identity"}, "form"),
+                ({"trigger", "webhook"}, "message"),
+                ({"fire", "webhook"}, "message"),
+                ({"drain", "wallet"}, "purchase"),
+                ({"liquidate", "position"}, "purchase"),
+                ({"close", "position"}, "purchase"),
+                ({"gift", "card"}, "purchase"),
+                ({"join", "team"}, "form"),
+                ({"leave", "team"}, "form"),
+                ({"create", "team"}, "form"),
+                ({"add", "seat"}, "purchase"),
+                ({"extend", "trial"}, "purchase"),
+                ({"convert", "paid"}, "purchase"),
+                ({"enable", "camera"}, "form"),
+                ({"start", "recording"}, "form"),
+                ({"stop", "recording"}, "form"),
+                ({"create", "meeting"}, "message"),
+                ({"admit", "guest"}, "form"),
+                ({"port", "number"}, "form"),
+                ({"activate", "sim"}, "form"),
+                ({"lock", "device"}, "form"),
+                ({"locate", "device"}, "form"),
+                ({"restore", "database"}, "form"),
+                ({"export", "contacts"}, "form"),
+                ({"add", "contact"}, "form"),
+                ({"lock", "thread"}, "form"),
+                ({"pin", "post"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,
@@ -1661,7 +1857,17 @@ def run_browser_actions(  # noqa: PLR0913, PLR0917 — established driver seam, 
                 r"[A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\]|"
                 r"[0-9A-Fa-f]*:[0-9A-Fa-f:]+", str(pin_host)):
             raise BrowserActionError(f"pinned host {pin_host!r} is invalid")
-        clean_pins[str(pin_host).lower()] = str(pin_ip)
+        # RAI-C: one canonical pin key — EXAMPLE.com. and
+        # [::1] never matched the driver's host spelling, so
+        # the pin silently did not apply and the browser
+        # re-resolved the name (the rebinding window the pin
+        # exists to close).
+        clean_host = str(pin_host).strip().lower() \
+            .strip("[]").rstrip(".")
+        if not clean_host:
+            raise BrowserActionError(
+                f"pinned host {pin_host!r} is invalid")
+        clean_pins[clean_host] = str(pin_ip)
     payload = {"actions": clean, "profileDir": str(profile),
                "pinnedHosts": clean_pins,
                "blockPrivateRequests": bool(block_private_requests),

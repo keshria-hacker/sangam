@@ -108,7 +108,7 @@ const CUSTOM_SECTIONS = [
     terms: 'models catalog browse capabilities search available' },
   { id: 'default-models', category: 'models', label: 'Default & pinned models', render: renderDefaultModelsSection,
     description: 'The model new chats start with, and models pinned to the top of the picker.',
-    terms: 'default model pinned models new chats picker favourite favorite' },
+    terms: 'default model pinned models new chats picker favourite favorite favourites favorites bookmarks bookmark' },
   { id: 'provider-keys', category: 'models', label: 'Provider API keys', render: renderProviderKeysSection,
     description: 'Connect a model provider, test its key or remove it.',
     terms: 'Anthropic OpenAI Gemini NVIDIA Together Groq OpenRouter DeepSeek Mistral credentials api key apikey' },
@@ -357,8 +357,8 @@ const CUSTOM_CONTROLS = {
     ['Usage date range', 'Choose how many days of requests, tokens and cost to show.', '#analyticsDays', 'period history'],
   ],
   budgets: [
-    ['Daily budget limit', 'Daily stopping limit: refuse or ask before a call that would cross this daily USD limit.', '#budgetDailyHard', 'budget cap spend spending cost limit hard stopping daily'],
-    ['Monthly budget limit', 'Monthly stopping limit: refuse or ask before a call that would cross this monthly USD limit.', '#budgetMonthlyHard', 'budget cap spend spending cost limit hard stopping monthly'],
+    ['Daily budget limit', 'Daily stopping limit: refuse or ask before a call that would cross this daily USD limit.', '#budgetDailyHard', 'budget cap spend spending cost limit hard stopping daily currency rupees rupee inr dollar dollars money'],
+    ['Monthly budget limit', 'Monthly stopping limit: refuse or ask before a call that would cross this monthly USD limit.', '#budgetMonthlyHard', 'budget cap spend spending cost limit hard stopping monthly currency rupees rupee inr dollar dollars money'],
     ['Save budgets', 'Save the budget limits and policies.', '#budgetSave', 'budget save'],
   ],
   // P51B85-C: a preset is a bundle, not the setting itself — its
@@ -380,7 +380,7 @@ const CUSTOM_CONTROLS = {
     // reach their Design controls directly — "code theme",
     // "syntax highlighting", "animation", "larger text" and
     // "word wrap" were measured dead ends.
-    ['Text size', 'How large text is across Sangam — in Design your Sangam.', '[data-design-font-size]', 'font size text size larger increase decrease bigger smaller zoom fontsize small easy read reading low vision'],
+    ['Text size', 'How large text is across Sangam — in Design your Sangam.', '[data-design-font-size]', 'font size text size larger increase decrease bigger smaller zoom magnifier magnification fontsize small easy read reading low vision'],
     ['Reduce motion', 'Calm the interface: fewer and gentler animations — in Design your Sangam.', '[data-design-key="reduceMotion"]', 'animation animations motion reduce calm accessibility off stop disable'],
     ['Screen reader & accessibility', 'Sangam works with your device\u2019s screen reader — there is no switch to turn on. The honest guidance and the comfort controls are in Design your Sangam.', '[data-screen-reader-guide]', 'screen reader screenreader nvda jaws voiceover talkback blind accessibility'],
     ['Larger touch areas', 'Bigger hit areas and stronger switch contrast — in Design your Sangam.', '[data-design-key="accessibilityMode"]', 'larger touch areas accessibility mode hit areas'],
@@ -393,7 +393,7 @@ const CUSTOM_CONTROLS = {
     // open', 'recent chats' and 'home' were measured dead ends, and
     // background/sidebar/panel/tab bar/message box only found the
     // generic Design section beside the one specific place.
-    ['Interface size', 'Make everything on screen bigger or smaller — in Design your Sangam.', '[data-design-ui-scale]', 'interface size zoom bigger smaller scale uiscale buttons button touch target'],
+    ['Interface size', 'Make everything on screen bigger or smaller — in Design your Sangam.', '[data-design-ui-scale]', 'interface size zoom magnifier bigger smaller scale uiscale buttons button touch target'],
     ['Font family', 'Interface font: Sangam, System or Serif, with letter and line spacing beside it — in Design your Sangam.', '[data-design-key="fontFamily"]', 'font family serif system fontfamily dyslexia dyslexic'],
     ['Line spacing', 'Space between lines of text — in Design your Sangam.', '[data-design-key="lineHeight"]', 'line spacing height lineheight'],
     ['Letter spacing', 'Space between letters — in Design your Sangam.', '[data-design-key="letterSpacing"]', 'letter spacing letterspacing'],
@@ -424,6 +424,10 @@ const CUSTOM_CONTROLS = {
     ['Your + menu', 'Start here list and hidden features in the + menu.', '[data-p-picker-add]', 'plus menu start here hide features picker'],
     ['Your own styling (CSS)', 'Optional styling for your screen only.', '[data-p-css]', 'css styling custom style customcss'],
     ['My location', 'Place text used for your location in prompts.', '[data-p-location]', 'location place city geolocation homelocation'],
+    // RAI-F: "location permission" dead-ended beside the real
+    // location control.
+    ['Location permission', 'Sangam only uses your location when you press the button here, and stores it coarse — or type your place instead. The permission itself is your browser or device setting.',
+      '[data-p-location]', 'location permission gps allow location'],
     ['Follow-up suggestions wording', 'Wording for follow-up chips.', '[data-p-followup]', 'follow-up suggestions wording followupprompt'],
     ['Autocomplete wording', 'Wording for ghost-text completion.', '[data-p-autocomplete]', 'autocomplete wording ghost autocompleteprompt'],
   ],
@@ -436,13 +440,29 @@ const CUSTOM_CONTROLS = {
     // RAH-B: "camera" dead-ended; there is no camera switch —
     // the honest guide (captions/spellcheck pattern).
     ['Camera', 'There is no camera switch in Sangam — attach a photo with the attach button beside the message box (on a phone it can open your camera), and camera permission itself is your browser or device setting, in Data overview.',
-      '[data-camera-guide]', 'camera photo picture permission webcam'],
+      '[data-camera-guide]', 'camera photo picture permission webcam qr scanner take photo selfie scan code'],
+    // RAI-F: "microphone permission" / "notification
+    // permission" dead-ended; honest guides like camera.
+    ['Microphone permission', 'There is no microphone permission switch in Sangam — your browser or device asks when you first dictate, and you can change it in its site settings. Dictation itself is in Voice; the guidance is in Data overview.',
+      '[data-camera-guide]', 'microphone permission mic permission allow microphone'],
+    ['Notification permission', 'There is no notification permission switch in Sangam — your browser or device controls whether Sangam may notify you, in its site settings. What Sangam tells you is in Telling you things; the guidance is in Data overview.',
+      '[data-camera-guide]', 'notification permission notifications permission allow notifications'],
     // RAH judge: bluetooth / video call dead-ended; honest
     // guides like camera (no such switch in Sangam).
     ['Bluetooth', 'There is no Bluetooth switch in Sangam — pairing a phone uses your Wi-Fi network (Devices & LAN access), and Bluetooth itself is your device setting, in Data overview.',
       '[data-camera-guide]', 'bluetooth pair wireless headset earbuds'],
     ['Video call', 'Sangam has no video-call switch — voice recording and playback are in Voice, and camera permission is your browser or device setting, in Data overview.',
       '[data-camera-guide]', 'video call calling camera meeting zoom'],
+    // RAI-B: "microphone/location/notification permission"
+    // dead-ended; device permissions are not Sangam switches.
+    ['Device permissions', 'Microphone, camera, location and notification permission are your browser or device settings — there is no permission switch in Sangam. Voice recording is in Voice, and the honest guide is in Data overview.',
+      '[data-device-permission-guide]', 'device permission permissions microphone mic camera location notification notifications allow access browser'],
+    // RAI judge: printer/autofill/password manager dead-ended;
+    // honest guides like camera (device/browser settings).
+    ['Printer', 'There is no printer switch in Sangam — printing uses your browser or device print dialog, and your printer itself is a device setting, in Data overview.',
+      '[data-camera-guide]', 'printer print printing'],
+    ['Autofill & password manager', 'There is no autofill or password manager switch in Sangam — your browser or device fills saved passwords, and your Sangam password itself is in Profile & password.',
+      '[data-camera-guide]', 'autofill auto fill password manager saved passwords'],
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],
@@ -451,13 +471,21 @@ const CUSTOM_CONTROLS = {
   ],
   'default-models': [
     ['Default model', 'The model new chats start with.', '[data-default-model]', 'default model new chats defaultmodel'],
-    ['Pinned models', 'Models pinned to the top of the picker.', '[data-pinned-models]', 'pinned favourite favorite models picker'],
+    ['Pinned models', 'Models pinned to the top of the picker.', '[data-pinned-models]', 'pinned favourite favorite favourites favorites bookmarks bookmark models picker'],
   ],
   // RAH-F: "timezone"/"time zone" dead-ended although the
   // Timezone field sits in Telling; land on the field itself.
   telling: [
-    ['Timezone', 'Quiet hours use this timezone — in Telling you things.', '[data-telling-timezone]', 'timezone time zone quiet hours clock'],
-    ['Quiet hours', 'Hold non-urgent tellings between these times — in Telling you things.', '[data-telling-quiet-start]', 'quiet hours do not disturb dnd night silence'],
+    // RAI-F: "ist" / "india time" / "local time" dead-ended
+    // beside the Timezone field; "date format" / "24 hour"
+    // get the honest no-switch guide landing on the same field.
+    ['Timezone', 'Quiet hours use this timezone — in Telling you things. IST, India and Asia/Kolkata are all read as India time.', '[data-telling-timezone]', 'timezone time zone quiet hours clock ist india time local time'],
+    ['Date & time format', 'There is no date format or 24 hour switch in Sangam — dates and times follow your device, and quiet hours use the Timezone here, in Telling you things.', '[data-telling-timezone]', 'date format 24 hour 12 hour clock format'],
+    // RAI judge: bedtime/alarm/timer/celsius dead-ended beside
+    // quiet hours and reminders; honest guides, no fake switch.
+    ['Bedtime, alarm & timer', 'There is no alarm or timer switch in Sangam — quiet hours hold tellings overnight here, and reminders are set by asking Sangam. Your device clock app owns alarms and timers.', '[data-telling-quiet-start]', 'bedtime alarm timer wake up clock reminder reminders'],
+    ['Temperature units (Celsius / Fahrenheit)', 'There is no temperature unit switch in Sangam — weather answers follow the words you ask with; ask for Celsius or Fahrenheit in the message itself.', '[data-telling-timezone]', 'celsius fahrenheit temperature weather units degrees'],
+    ['Quiet hours', 'Hold non-urgent tellings between these times — in Telling you things.', '[data-telling-quiet-start]', 'quiet hours do not disturb dnd night silence bedtime sleep'],
   ],
   profile: [
     ['Change password', 'Change your password in Profile & password.', '[data-pw-current]', 'password change forgot password reset password'],

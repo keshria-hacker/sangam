@@ -31,6 +31,7 @@ from __future__ import annotations
 import hashlib
 import json
 import posixpath
+import re
 from datetime import UTC, datetime
 
 # The only checks a plan may name. Each maps to an existing Sangam
@@ -305,8 +306,23 @@ def fix_verification_record(*, before_validated: int,
         # one; a same-named file in another folder still is.
         # RAD-C: dot segments resolve too (src/../app.py is
         # app.py), via normpath rather than prefix stripping.
-        cleaned = posixpath.normpath(
-            path.strip().replace("\\", "/"))
+        # RAI-C: a quoted/backticked paste ("src/app.py") and a
+        # decomposed-unicode name are the same file too.
+        import unicodedata
+
+        text = path.strip().strip("\"'`").strip()
+        # RAI judge: file:///src/app.py and the editor spelling
+        # src/app.py:42[:7] are the same file, not a different
+        # one — the line suffix is where, not which.
+        if text.lower().startswith("file://"):
+            text = text[len("file://"):]
+            if text.lower().startswith("localhost/"):
+                text = text[len("localhost"):]
+            # file:///src/app.py names src/app.py here.
+            text = text.lstrip("/")
+        text = re.sub(r":\d+(?::\d+)?$", "", text)
+        cleaned = posixpath.normpath(unicodedata.normalize(
+            "NFC", text).replace("\\", "/"))
         # RAH-C: the owner's Windows spelling src/App.py is the
         # same file as src/app.py — case alone read as a
         # different file and refused an honest re-check.
@@ -373,11 +389,11 @@ def fix_verification_record(*, before_validated: int,
     if unchecked and verdict in ("partly-fixed", "still-present"):
         summary += (f" {', '.join(unchecked)} was not "
                     "re-checked either.")
-    if after_unvalidated and verdict in (
-            "verified-fixed", "partly-fixed", "not-fully-checked"):
+    if after_unvalidated:
         # RAH-C: unconfirmed candidates still showing were
         # silently dropped from the summary — "none confirmed"
-        # read as "all clear".
+        # read as "all clear". RAI-C: every verdict names
+        # them, not only the fixed/partly ones.
         summary += (f" {after_unvalidated} unconfirmed "
                     "candidate(s) still show: not proven "
                     "problems, but not cleared either.")
