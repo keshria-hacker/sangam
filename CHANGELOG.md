@@ -85,6 +85,32 @@
   errors; new
   tests/test_roundo_b_research_retry_label.py plus
   the P18 plan-surface test passed isolated.
+- Round O lane C automation/calendar/life/email
+  (2026-12-27, local lane branch `roundo-c` only; no
+  file/push/merge): real-browser journeys desktop + 390px.
+  Email draft attachments were invisible — row, editor and
+  send confirmation never named them, and adding a file
+  while editing silently replaced every stored attachment.
+  Rows and the send confirmation now name attached files
+  (names extracted in SQL; contents stay out of the light
+  list), the editor lists stored attachments with Remove
+  each, and editing appends/removes by index (caps re-checked
+  across old + new; bad index refused, draft untouched).
+  A webhook trigger's shown-once secret lived only in an
+  auto-dismissing toast with no Copy button: it now stays
+  60s with Copy code, and a failed copy re-shows it.
+  Calculator/converter printed raw floats
+  (0.30000000000000004); answers now use ten significant
+  figures. Bill split with every line unreadable named the
+  lines instead of "Add at least one expense". Safety
+  floors unchanged: email never auto-sends, automations/
+  triggers/connections start switched off. Proof: browser
+  re-verified desktop + 390px (append/remove, copy to
+  clipboard, 0.3, 0.6213711922 mi); new
+  tests/test_roundo_c_auto_calendar_life_email.py 8 passed
+  isolated; affected g3/p7_9/p7_10/lane_c/p8/fix42/roundn_d
+  46 passed + 1 stale fix42 cc pin to current truth, then
+  green; first-load pin green (lazy modules only).
 - Round N merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially into
   development-one, comment trim, first-load re-pinned

@@ -319,15 +319,29 @@ def attachment_out(att: EmailAttachment) -> dict:
 
 
 def draft_list_out(row) -> dict:
-    """FIX42-E light list row: no body/attachments (omitted,
-    not emptied); the detail route returns draft_out whole.
-    G3: cc rides along — the send confirmation must name every
-    recipient the user is approving, copies included."""
+    """FIX42-E light list row: no body/attachment contents
+    (omitted, not emptied); the detail route returns
+    draft_out whole. G3: cc rides along — the send
+    confirmation must name every recipient the user is
+    approving, copies included. RO-C: attachment names ride
+    along too — the row and the send confirmation must name
+    every file that would leave the device; contents stay
+    out of the light row."""
     return {
         "id": row.id, "account_id": row.account_id,
         "reply_to_message_id": row.reply_to_message_id,
         "to": _safe_json_list(row.to_json),
         "cc": _safe_json_list(row.cc_json),
+        # The list route extracts names in SQL (contents never
+        # leave the database); a whole row falls back to its
+        # stored JSON.
+        "attachment_names": [
+            str(name or "attachment") for name in _safe_json_list(
+                getattr(row, "attachment_names_json", None)
+                or json.dumps([
+                    a.get("filename")
+                    for a in _safe_json_list(row.attachments_json)
+                    if isinstance(a, dict)]))],
         "subject": row.subject, "source": row.source,
         "status": row.status, "sent_at": _iso(row.sent_at),
         "send_error": row.send_error,
@@ -1102,6 +1116,38 @@ def _check_draft_attachments(values: Any) -> list[dict]:
             "size": len(content),
             "content_b64": base64.b64encode(content).decode()})
     return out
+
+
+def merge_draft_attachments(existing_json: str, new_checked: list,
+                            payload: dict) -> list[dict]:
+    """RO-C: editing a draft used to replace every stored
+    attachment with just the newly picked files — adding one
+    file silently dropped the ones already attached, and the
+    editor never showed them. The editor now sends
+    ``attachments_mode: "append"`` plus
+    ``remove_attachment_indexes`` for the files the person
+    removed by name; anything else keeps the old replace
+    meaning for other callers."""
+    existing = [a for a in _safe_json_list(existing_json)
+                if isinstance(a, dict)]
+    remove = payload.get("remove_attachment_indexes")
+    if remove is not None:
+        if not isinstance(remove, list) or any(
+                isinstance(i, bool) or not isinstance(i, int)
+                or i < 0 or i >= len(existing) for i in remove):
+            raise EmailError(
+                "Those attachments could not be matched to this "
+                "draft. Reopen the draft and try again.")
+        drop = set(remove)
+        existing = [a for i, a in enumerate(existing)
+                    if i not in drop]
+    if "attachments" not in payload:
+        return existing
+    if payload.get("attachments_mode") == "append":
+        # Re-check the combined set so count/size caps hold
+        # across old + new, not just the new files.
+        return _check_draft_attachments(existing + new_checked)
+    return new_checked
 
 
 def normalise_draft_payload(payload: dict) -> dict:
