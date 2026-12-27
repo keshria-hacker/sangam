@@ -580,6 +580,7 @@ if (location.protocol === 'file:') {
           </label>
           <button type="button" class="pill-control chat-project-source" id="chatProjectSource" aria-haspopup="dialog" hidden>Project source</button>
           </div>
+          <span class="settings-hint" id="modeStatus" role="status" hidden></span>
         </div>
       </div>
     </div>
@@ -661,7 +662,6 @@ if (location.protocol === 'file:') {
                   <option value="research">Research</option>
                 </select>
               </label>
-              <span class="settings-hint" data-chat-field="chatWorkspaceModeStatus" role="status" hidden></span>
               <div data-chat-field="chatWorkspaceTune"></div>
               <label class="settings-hint">
                 <input type="checkbox" data-chat-field="chatWorkspaceWebSearch"> Search web for next reply
@@ -686,6 +686,7 @@ if (location.protocol === 'file:') {
                 <i class="fa-solid fa-ghost" aria-hidden="true"></i><span data-i18n="temporary">Temporary</span>
               </button>
               </div>
+              <span class="settings-hint" data-chat-field="chatWorkspaceModeStatus" role="status" hidden></span>
               <div class="composer-meta">
                 <span class="composer-provider" data-chat-field="chatProviderNotice" hidden></span>
                 <button type="button" class="token-counter" data-chat-field="tokenCounter" aria-haspopup="dialog" hidden>~0 tokens</button>

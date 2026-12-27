@@ -82,8 +82,8 @@ def test_search_finds_one_place_for_model_terms():
     # 'api key' names the Provider API keys section itself.
     assert "namedSection(section) ? 1 : 0" in PAGE
     # Export/import your data no longer duplicate Export/Import settings.
-    assert "'export your data download my data', true" in PAGE
-    assert "'import your data restore my data', true" in PAGE
+    assert "'export your data download my data export chats export conversations download chats backup chats', true" in PAGE
+    assert "'import your data restore my data import chats import conversations restore chats bring back chats', true" in PAGE
     # Security no longer floods gateway/openai searches.
     assert "your sangam key gateway base url openai" not in PAGE
 

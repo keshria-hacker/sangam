@@ -7379,3 +7379,7 @@ body .composer-controls>[data-format-toggle].pill-control{min-height:36px}}
 /* P51B120-I: model reserve capped to its slot in split view. */
 @media (min-width:641px){
 .composer-controls .model-selector-btn{min-width:min(9.5rem,100%)}}
+
+/* RQ-B: visible mode guidance wraps to its own full row. */
+.composer-controls:has(>#modeStatus:not([hidden]),>[data-chat-field="chatWorkspaceModeStatus"]:not([hidden])){flex-wrap:wrap}
+.composer-controls>#modeStatus,.composer-controls>[data-chat-field="chatWorkspaceModeStatus"]{flex:1 1 100%;order:99;margin:0}
