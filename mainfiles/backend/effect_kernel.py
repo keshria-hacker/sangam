@@ -475,7 +475,7 @@ _BASH_SEND = re.compile(
 _CODE_DELETE = re.compile(
     # RAH-A: the \b before the group could never match the
     # dot alternatives (").unlink" has no word boundary), so
-    # Path('x').unlink() deleted unasked beside os.remove.
+    # a path object's unlink deleted unasked beside os.remove.
     r"(?:\b(?:os\.(?:remove|unlink|rmdir|removedirs)"
     r"|shutil\.rmtree)|\.unlink\s*\(\s*\)"
     r"|fs\.(?:rm|rmdir|unlink)(?:Sync)?\s*\("
@@ -484,7 +484,7 @@ _CODE_DELETE = re.compile(
     # RAG-A: fs.promises.rm / Deno.remove delete like fs.rm.
     r"|fs\.promises\.(?:rm|rmdir|unlink)\s*\("
     r"|Deno\.(?:remove|removeSync)\s*\("
-    # RAH-A: Path(...).unlink(missing_ok=True) (the empty-args
+    # RAH-A: path unlink with missing_ok (the empty-args
     # pattern missed it), Ruby Dir.delete, PHP bare
     # unlink()/rmdir(), and SQL deletes through a db handle.
     r"|\.unlink\s*\([^)]*\)"
