@@ -691,6 +691,9 @@ export async function renderResearchWorkspace(body) {
           `/research/jobs/${encodeURIComponent(job.id)}/plan/decide`,
           { decision, annotations })).json();
         if (!body.isConnected || revision !== request) return;
+        // Keep the retry handle truthful: Run after a rejection
+        // must show the plan again, not try to run it.
+        if (retryJob?.job.id === job.id) retryJob = { ...retryJob, job: decided };
         if (decided.plan_status === 'rejected') {
           cardStatus.textContent = 'Plan rejected. Nothing was searched. You can review it again or change the question.';
           status.textContent = 'Research plan rejected — nothing was searched.';
@@ -763,7 +766,11 @@ export async function renderResearchWorkspace(body) {
       retryJob = { job, signature: submitted };
       lastSaved = submitted;
       syncDraft();
-      status.textContent = 'Review the plan — nothing has been searched yet.';
+      // Round R-B: planning is idempotent — say so plainly instead
+      // of pretending a fresh copy was made.
+      status.textContent = job.reused_existing
+        ? 'You already had this plan waiting — showing that one. No duplicate was made, and nothing has been searched yet.'
+        : 'Review the plan — nothing has been searched yet.';
       const title = document.createElement('h3');
       title.textContent = job.question;
       results.append(title);
@@ -803,7 +810,18 @@ export async function renderResearchWorkspace(body) {
       retryJob = { job, signature: submitted };
       lastSaved = submitted;
       syncDraft();
+      if (job.plan_status === 'rejected') {
+        // A waiting plan the user rejected must not run (or fail
+        // with a bare error) — show it for review again.
+        display(job);
+        status.textContent = 'You already had this plan waiting, and you rejected it earlier — review it again below. Nothing was searched.';
+        await loadJobs(job.id, request);
+        return;
+      }
       await runCreatedJob(job, { expectedProvider, pixelRead, request });
+      if (job.reused_existing && body.isConnected && revision === request) {
+        status.textContent += ' (Ran the plan you already had waiting — no duplicate was made.)';
+      }
     } catch (error) {
       if (body.isConnected && revision === request) {
         status.textContent = `Research could not complete: ${error.message || String(error)}`;

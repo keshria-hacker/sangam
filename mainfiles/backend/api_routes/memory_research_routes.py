@@ -419,6 +419,67 @@ async def research_search_provider(
     }
 
 
+# Round R-B: planning is idempotent. Re-creating the same
+# not-started plan (review after a reload, a double submit the
+# in-page guard cannot see) used to pile identical "planned" rows
+# into Recent research. The lock serialises check+insert in this
+# process (Sangam is one local backend), so two racing creates
+# cannot both mint a copy.
+_PLAN_CREATE_LOCK = asyncio.Lock()
+
+
+def _plan_question_key(question: str) -> str:
+    return " ".join((question or "").casefold().split())
+
+
+async def _create_or_reuse_planned_job(
+        db: AsyncSession, *, user_id: str, notebook_id: str | None,
+        question: str, breadth: int, depth: int, word_budget: int,
+        depth_mode: str, domains: list[str]) -> tuple[ResearchJob, bool]:
+    """Return (job, reused). An identical still-planned job for the
+    same owner/notebook/shape is returned as-is — its plan review
+    state (edits, skips, a rejection) is kept, never reset. A job
+    that already ran does not block a fresh plan."""
+    async with _PLAN_CREATE_LOCK:
+        query = select(ResearchJob).where(
+            ResearchJob.user_id == user_id,
+            ResearchJob.status == "planned",
+            ResearchJob.breadth == breadth,
+            ResearchJob.depth == depth,
+            ResearchJob.word_budget == word_budget,
+            ResearchJob.depth_mode == depth_mode,
+            ResearchJob.notebook_id.is_(None) if notebook_id is None
+            else ResearchJob.notebook_id == notebook_id,
+        ).order_by(ResearchJob.created_at, ResearchJob.id)
+        key = _plan_question_key(question)
+        matches = [
+            row for row in (await db.scalars(query)).all()
+            if _plan_question_key(row.question) == key
+            and sorted(loads_or(row.domains_json, [])) == sorted(domains)
+        ]
+        if matches:
+            # Pre-fix duplicates may exist: prefer one the user
+            # already reviewed (their edits live there), else the
+            # earliest. The rest stay listed for the user to delete
+            # — never silently deleted here.
+            matches.sort(key=lambda row: plan_status(row) == "unreviewed")
+            return matches[0], True
+        job = ResearchJob(
+            id=f"rj-{uuid.uuid4().hex[:12]}", user_id=user_id,
+            notebook_id=notebook_id, question=question,
+            breadth=breadth, depth=depth, word_budget=word_budget,
+            depth_mode=depth_mode, domains_json=json.dumps(domains),
+            # P18-PLAN: the search plan is visible (and annotatable)
+            # before anything runs — the same deterministic template
+            # plan the run would use unreviewed.
+            plan_json=json.dumps(plan_queries(question, breadth)),
+        )
+        db.add(job)
+        await db.commit()
+        await db.refresh(job)
+        return job, False
+
+
 @router.post("/research/jobs", status_code=201)
 async def create_research_job(payload: ResearchJobIn,
                               db: AsyncSession = Depends(get_db),
@@ -433,24 +494,13 @@ async def create_research_job(payload: ResearchJobIn,
         breadth, depth, word_budget, depth_mode, domains = _depth_settings(payload)
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    job = ResearchJob(
-        id=f"rj-{uuid.uuid4().hex[:12]}", user_id=_uid(user),
-        notebook_id=payload.notebook_id, question=payload.question.strip(),
-        breadth=breadth,
-        depth=depth,
-        word_budget=word_budget,
-        depth_mode=depth_mode,
-        domains_json=json.dumps(domains),
-        # P18-PLAN: the search plan is visible (and annotatable)
-        # before anything runs — the same deterministic template
-        # plan the run would use unreviewed.
-        plan_json=json.dumps(plan_queries(
-            payload.question.strip(), breadth)),
-    )
-    db.add(job)
-    await db.commit()
-    await db.refresh(job)
-    return research_job_out(job)
+    job, reused = await _create_or_reuse_planned_job(
+        db, user_id=_uid(user), notebook_id=payload.notebook_id,
+        question=payload.question.strip(), breadth=breadth, depth=depth,
+        word_budget=word_budget, depth_mode=depth_mode, domains=domains)
+    out = research_job_out(job)
+    out["reused_existing"] = reused
+    return out
 
 
 @router.get("/research/jobs")
@@ -915,24 +965,13 @@ async def notebook_deep_research(notebook_id: str, payload: ResearchJobIn,
         breadth, depth, word_budget, depth_mode, domains = _depth_settings(payload)
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    job = ResearchJob(
-        id=f"rj-{uuid.uuid4().hex[:12]}", user_id=_uid(user),
-        notebook_id=notebook_id, question=payload.question.strip(),
-        breadth=breadth,
-        depth=depth,
-        word_budget=word_budget,
-        depth_mode=depth_mode,
-        domains_json=json.dumps(domains),
-        # P18-PLAN: the search plan is visible (and annotatable)
-        # before anything runs — the same deterministic template
-        # plan the run would use unreviewed.
-        plan_json=json.dumps(plan_queries(
-            payload.question.strip(), breadth)),
-    )
-    db.add(job)
-    await db.commit()
-    await db.refresh(job)
-    return research_job_out(job)
+    job, reused = await _create_or_reuse_planned_job(
+        db, user_id=_uid(user), notebook_id=notebook_id,
+        question=payload.question.strip(), breadth=breadth, depth=depth,
+        word_budget=word_budget, depth_mode=depth_mode, domains=domains)
+    out = research_job_out(job)
+    out["reused_existing"] = reused
+    return out
 
 
 @router.get("/notebooks/{notebook_id}/timeline")
