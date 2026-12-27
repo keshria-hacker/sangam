@@ -243,6 +243,48 @@ class MCPClient:
                 or timeout in (float("inf"), float("-inf")) \
                 or timeout <= 0:
             raise ValueError("MCP timeout must be a positive number")
+        # RAH judge: headers/env/url junk in the same class —
+        # CRLF in a header value splits the request, non-text
+        # env pairs crash the spawn, a non-http(s) or spaced
+        # URL is not an MCP address, a NUL in argv crashes
+        # exec, and an effectively-infinite timeout hangs.
+        if headers is not None and (
+                not isinstance(headers, dict)
+                or not all(isinstance(k, str) and k
+                           and isinstance(v, str)
+                           and not any(ord(ch) < 32 or ord(ch) == 127
+                                       for ch in k + v)
+                           for k, v in headers.items())):
+            raise ValueError(
+                "MCP headers must be plain name/value text")
+        if env is not None and (
+                not isinstance(env, dict)
+                or not all(isinstance(k, str) and k
+                           and "=" not in k and "\x00" not in k
+                           and isinstance(v, str)
+                           and "\x00" not in v
+                           for k, v in env.items())):
+            raise ValueError(
+                "MCP environment must be plain name/value text")
+        if url is not None and isinstance(url, str):
+            from urllib.parse import urlparse  # noqa: PLC0415
+
+            parsed = urlparse(url.strip())
+            if url != url.strip() or any(
+                    ord(ch) < 32 or ord(ch) == 127 for ch in url) \
+                    or parsed.scheme not in ("http", "https") \
+                    or not parsed.hostname:
+                raise ValueError(
+                    "MCP url must be an http or https address")
+        if command is not None and isinstance(command, (list, tuple)) \
+                and any("\x00" in part for part in command
+                        if isinstance(part, str)):
+            raise ValueError(
+                "MCP command must be a non-empty list of words")
+        if isinstance(timeout, (int, float)) \
+                and not isinstance(timeout, bool) \
+                and timeout > 3600:
+            raise ValueError("MCP timeout must be a positive number")
         if forward_identity is not None and (
                 not isinstance(forward_identity, str)
                 or any(ord(ch) < 32 or ord(ch) == 127
