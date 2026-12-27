@@ -1,5 +1,15 @@
 # Sangam changelog
 
+- Round AD lane F first-load reclaim (2026-12-27, local
+  `rad/f` only; no file/push/merge): 454,374 -> 447,060/
+  455,000 B gz (7,940 headroom, budget unchanged).
+  appearance.js lazy-loads in parallel at boot (pre-paint
+  cache paints the saved look; server appearance still
+  awaited+applied), Poster CSS deferred to surfaces.css
+  with cascade + coarse 44px rules preserved. Lane +
+  neighbours 44 passed isolated; Chromium 390px sign-in/
+  colour-vision/theme/mic/poster verified. Windows/live/
+  phone/owner retest owed; gate not passed, not perfect.
 - Round AC seam (2026-12-27, local only; no file/push/merge):
   lanes A-F + judge merged serially, evidence on final tree:
   RAC tests 59 passed isolated, browser release EXIT 0

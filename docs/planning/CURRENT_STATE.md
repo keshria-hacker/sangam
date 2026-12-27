@@ -1,6 +1,27 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round AC seam complete, local only, no
+Updated 2026-12-27 (Round AD lane F on `rad/f`, unmerged,
+local only, no file/push/merge; blocked sangam-raa-c
+untouched): first-load reclaim 454,374 -> 447,060/455,000 B
+gz (7,940 headroom, budget unchanged) -- appearance.js
+(6,450 B gz) left the eager graph (parallel single-flight
+load at boot; pre-paint cache already paints the saved look
+incl. colour-vision; startApplication still awaits it before
+applying server-loaded appearance; theme toggle + global
+applySettings share the loader) and the Create > Poster CSS
+block moved style.css -> deferred surfaces.css before the
+existing poster overrides, coarse 44px rules relocated with
+it. Evidence: lane test failing-first (3) then lane +
+neighbours 44 passed isolated; Chromium 390px coarse --
+welcome/sign-in clean, colour-vision palette at reload,
+theme toggle cycles, mic 44x44 visible, poster fixture
+flex/column with check/summary/input/swatch/layer-btn 44px,
+no overflow/errors; 203 frontend modules parse+link.
+Pre-existing base failures (not this lane): round_t_d routes
+hash, 2 design-token literals. Residuals: appearance still
+fetches in parallel at boot (parse off critical path, not
+zero bytes); Windows/live provider/mic/phone/owner retest
+owed; gate not passed, not perfect. Previously Updated 2026-12-27 (Round AC seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially -- A controller/agent/MCP/browser floors, B beginner
 Back/password/draft UX, C defensive/browser/PAT floors, D
