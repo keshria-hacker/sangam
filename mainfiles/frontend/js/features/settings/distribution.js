@@ -112,7 +112,7 @@ export async function renderDistributionSection(container, notice = '', focusSel
         <span class="provider-label">${escapeHtml(p.title)}</span>
         <span class="provider-state">${p.revoked ? 'revoked' : (p.expired ? 'expired' : `live · ${p.view_count} views · expires ${escapeHtml(fmtDate(p.expires_at))}`)}</span>
         ${p.revoked ? '' : `<button class="btn-secondary btn-sm" data-dist-action data-pub-diff="${escapeHtml(p.id)}" aria-label="What changed in published page ${escapeHtml(p.title)}">What changed?</button>
-        <button class="btn-secondary btn-sm" data-dist-action data-pub-republish="${escapeHtml(p.id)}" aria-label="Republish ${escapeHtml(p.title)}">Republish</button>
+        <button class="btn-secondary btn-sm" data-dist-action data-pub-republish="${escapeHtml(p.id)}" data-pub-title="${escapeHtml(p.title)}" data-pub-expires="${escapeHtml(p.expires_at || '')}" aria-label="Republish ${escapeHtml(p.title)}">Republish</button>
         <button class="btn-secondary btn-sm" data-dist-action data-pub-revoke="${escapeHtml(p.id)}" aria-label="Revoke published page ${escapeHtml(p.title)}">Revoke</button>`}
       </div>`;
   const widgetRow = (w) => `
@@ -290,12 +290,29 @@ export async function renderDistributionSection(container, notice = '', focusSel
       })));
     body.querySelectorAll('[data-pub-republish]').forEach((btn) =>
       btn.addEventListener('click', () => once(btn, async () => {
+      // RX-D: republish kills the old link at once, so it confirms
+      // like Revoke does — and it keeps the page's own expiry
+      // deadline. It used to silently reset every page (even
+      // "Never expires") to 7 days with no warning.
+      const expiresAt = btn.dataset.pubExpires || '';
+      const remainingMs = expiresAt ? Date.parse(expiresAt) - Date.now() : 0;
+      const keepHours = !expiresAt ? 0
+        : remainingMs > 0 ? Math.max(1, Math.ceil(remainingMs / 3600000))
+        : Number(body.querySelector('[data-pub-expiry]')?.value ?? 168);
+      const expiryWords = !expiresAt ? 'The new link also never expires.'
+        : remainingMs > 0 ? `The new link keeps about the same expiry (${fmtDate(expiresAt)}).`
+        : 'The new link uses the Link expiry choice above.';
+      if (!await showConfirmDialog({
+        title: `Republish "${btn.dataset.pubTitle || 'this page'}"?`,
+        message: `Anyone with the old link will immediately lose access; only the new link works. ${expiryWords}`,
+        confirmLabel: 'Republish', danger: false,
+      })) return;
       try {
         const slot = `pub-republish-${btn.dataset.pubRepublish}`;
         const data = await jsonOrThrow(await apiPost(
           `/distribution/pages/${btn.dataset.pubRepublish}/republish`,
-          { expires_in_hours: 168,
-            idempotency_key: intentKey(slot, btn.dataset.pubRepublish) }));
+          { expires_in_hours: keepHours,
+            idempotency_key: intentKey(slot, `${btn.dataset.pubRepublish}:${keepHours}`) }));
         intentSettled(slot);
         if (data.deduplicated) {
           say(data.detail || 'Already republished — the link from the first answer is still live.');
@@ -363,14 +380,38 @@ export async function renderDistributionSection(container, notice = '', focusSel
       markInvalid(originsInput);
       return;
     }
+    const originList = originsInput.value.split(',').map((s) => s.trim()).filter(Boolean);
+    if (originList.length > 10
+        || originList.some((o) => !/^https?:\/\/(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(?::[0-9]{1,5})?\/?$/.test(o))) {
+      fail(new Error('Websites allowed must be up to 10 addresses like https://example.com, with no page path. Nothing was created.'));
+      markInvalid(originsInput);
+      return;
+    }
+    // RX-D: a daily limit of 0 silently became 100 and a cleared
+    // spend cap silently became $0 — the widget then ran with
+    // limits the owner never chose. Refuse plainly, field named.
+    const limitInput = body.querySelector('[data-emb-limit]');
+    const limit = Number(limitInput.value);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100000) {
+      fail(new Error('Daily message limit must be a whole number from 1 to 100,000. Nothing was created.'));
+      markInvalid(limitInput);
+      return;
+    }
+    const capInput = body.querySelector('[data-emb-cap]');
+    const cap = capInput.value.trim() === '' ? NaN : Number(capInput.value);
+    if (!Number.isFinite(cap) || cap < 0 || cap > 10000) {
+      fail(new Error('Daily spend cap must be from 0 to 10,000 dollars (0 means no paid models). Nothing was created.'));
+      markInvalid(capInput);
+      return;
+    }
     try {
       const embBody = {
         name: body.querySelector('[data-emb-name]').value.trim() || 'Website chat',
         pat_id: body.querySelector('[data-emb-token]').value,
         agent_id: body.querySelector('[data-emb-agent]').value || null,
-        origins: body.querySelector('[data-emb-origins]').value.split(',').map((s) => s.trim()).filter(Boolean),
-        daily_message_limit: Number(body.querySelector('[data-emb-limit]').value) || 100,
-        daily_usd_cap: Number(body.querySelector('[data-emb-cap]').value) || 0,
+        origins: originList,
+        daily_message_limit: limit,
+        daily_usd_cap: cap,
       };
       const data = await jsonOrThrow(await apiPost('/distribution/embeds', {
         ...embBody,

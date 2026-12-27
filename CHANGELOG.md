@@ -98,6 +98,38 @@
   seam re-pins exact pins). Residuals: live provider/mailbox
   legs unexercised, Windows/phone/owner retest owed, gate
   not passed, not perfect.
+- Round X lane D settings/design/backup/share honesty
+  (2026-12-27, local lane branch `lane/rx-d` only; no
+  file/push/merge): reproduced in real Chromium desktop 1280 +
+  phone 390 (isolated DB), brief/invariants + judge pass.
+  Republish killed the old published link with no confirmation
+  and silently reset "Never expires" to 7 days (hardcoded
+  168h) — it now confirms like Revoke and keeps about the same
+  expiry (never stays never; expired pages use the Link expiry
+  choice, said plainly). Embed widget daily limit 0 silently
+  became 100 and a cleared spend cap silently became $0 — both
+  now refuse plainly with the field marked/focused, as does a
+  malformed allowed website. Background artwork blur 99
+  silently snapped back and an unusable own-image address was
+  saved with "Your own image" shown chosen over a blank
+  background — both now refuse in plain words, previous value
+  kept, and choosing Your own image with no usable address
+  asks for the address first. Backup "Keep newest" refusal now
+  sets aria-invalid. Reset all settings now names saved
+  themes/own styling/rebound shortcuts and suggests exporting
+  first. Restore quarantine unchanged; one-click restore
+  still not built, not faked. Proof:
+  tests/test_roundx_d_settings_share_design.py 6 passed
+  isolated; neighbours (Round U-D, distribution, Round R-D,
+  saved themes) 63 passed isolated; Chromium desktop+390
+  journeys re-verified (confirm cancel/keep-never, widget
+  refusals + good create 25/$0, artwork refusals, reset
+  words), no overflow/page errors; first-load unchanged
+  452,668/455,000 B gz (settings modules lazy). Residuals:
+  publish picker still first-100 artifacts/notes (said
+  plainly, no search), live provider/mailbox/media/mic,
+  Windows/phone/owner retest owed; gate not passed, not
+  perfect.
 
 - Round W merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially `--no-ff`

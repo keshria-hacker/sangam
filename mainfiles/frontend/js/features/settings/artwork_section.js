@@ -62,7 +62,8 @@ export function renderArtworkSection(host) {
           min="0" max="24" step="1" value="${Number(getSetting('chatBackgroundBlur')) || 0}">
       </label>
     </div>
-    <p class="settings-hint">The address is used when “Your own image” is chosen. Blur softens any background artwork.</p>`;
+    <p class="settings-hint">The address is used when “Your own image” is chosen. Blur softens any background artwork.</p>
+    <p class="settings-hint" data-artwork-status role="status"></p>`;
   // P51B4-D: the pressed state must follow the setting, not only
   // clicks here — a ready look, saved theme, design reset or the
   // chat background bar can all change it, and
@@ -88,19 +89,51 @@ export function renderArtworkSection(host) {
   // belong to — they were schema rows far below (past fonts and
   // panel sizes), so "Your own image (address below)" sent the
   // user hunting. Same keys, same persistence.
+  // RX-D: an unusable image address / out-of-range blur used to
+  // fail silently — the address was saved, "Your own image"
+  // showed as chosen over a blank background, and blur quietly
+  // snapped back. Refuse plainly and keep the previous value.
+  const status = host.querySelector('[data-artwork-status]');
+  const usableImage = (v) => /^(https?:\/\/|data:image\/|\/)/.test(v);
+  const markBad = (field, message) => {
+    field.setAttribute('aria-invalid', 'true');
+    field.addEventListener('input', () => {
+      field.removeAttribute('aria-invalid');
+      if (status) status.textContent = '';
+    }, { once: true });
+    if (status) status.textContent = message;
+  };
   host.querySelector('[data-artwork-image-url]')?.addEventListener('change', (e) => {
-    setSetting('chatBackgroundImage', e.target.value.trim());
+    const value = e.target.value.trim();
+    if (value && !usableImage(value)) {
+      markBad(e.target, 'That image address cannot be used. Paste a full web address starting with https:// — your previous address is kept.');
+      e.target.value = String(getSetting('chatBackgroundImage') || '');
+      return;
+    }
+    if (status) status.textContent = value
+      ? 'Image address saved. Choose “Your own image” to use it.' : '';
+    setSetting('chatBackgroundImage', value);
   });
   host.querySelector('[data-artwork-blur]')?.addEventListener('change', (e) => {
     const n = Number(e.target.value);
-    if (!Number.isFinite(n) || n < 0 || n > 24) {
+    if (e.target.value.trim() === '' || !Number.isFinite(n) || n < 0 || n > 24) {
+      markBad(e.target, 'Background blur must be a number from 0 to 24. Your previous blur is kept.');
       e.target.value = Number(getSetting('chatBackgroundBlur')) || 0;
       return;
     }
+    if (status) status.textContent = '';
     setSetting('chatBackgroundBlur', n);
   });
   host.querySelectorAll('[data-artwork]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      if (btn.dataset.artwork === 'image'
+          && !usableImage(String(getSetting('chatBackgroundImage') || '').trim())) {
+        const field = host.querySelector('[data-artwork-image-url]');
+        if (status) status.textContent = 'Add your image address below first, then choose “Your own image”. Nothing was changed.';
+        field?.focus();
+        return;
+      }
+      if (status) status.textContent = '';
       setSetting('chatBackground', btn.dataset.artwork);
       syncPressed();
     });

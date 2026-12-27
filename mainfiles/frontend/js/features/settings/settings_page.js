@@ -1729,7 +1729,7 @@ export function renderSettingsPage(bodyEl) {
   async function showResetAllConfirm() {
     const approved = await showConfirmDialog({
       title: 'Reset all settings?',
-      message: 'All settings return to their defaults. This cannot be undone.',
+      message: 'All settings return to their defaults — including saved themes, your own styling and rebound shortcuts. This cannot be undone. Export settings first if you may want them back.',
       confirmLabel: 'Reset all settings',
     });
     if (!approved) return;
