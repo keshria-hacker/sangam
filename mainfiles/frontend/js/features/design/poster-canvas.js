@@ -1673,17 +1673,50 @@ export async function renderPosterSection(bodyEl) {
     if (!artifactId || opBusy) return;
     const approved = await showConfirmDialog({
       title: `Delete "${title}" and all its versions?`,
-      message: 'This saved poster and all its versions will be permanently removed. The page on screen stays until you leave.',
+      message: 'You can undo this straight after deleting — the saved poster and its versions come back. The page on screen stays until you leave.',
       confirmLabel: 'Delete',
     });
     if (!approved) return;
     setOpBusy(true);
+    const deletedId = artifactId;
+    const deletedVersion = version;
     try {
-      await apiDelete(`/artifacts/${artifactId}`);
+      const deleted = await (await apiDelete(
+        `/artifacts/${deletedId}`)).json().catch(() => ({}));
       artifactId = null;
       version = null;
       savedJson = null;
-      showToast({ type: 'success', title: 'Saved poster deleted' });
+      showToast({ type: 'success', title: 'Saved poster deleted',
+        message: deleted.undo_journal_id
+          ? 'Undo brings it back with its versions.'
+          : 'It was too large to keep an undo copy.',
+        ...(deleted.undo_journal_id ? { action: {
+          label: 'Undo', run: async () => {
+            try {
+              const result = await (await apiFetch(
+                `/undo/${encodeURIComponent(deleted.undo_journal_id)}`,
+                { method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: '{}' })).json();
+              showToast({ type: 'success', title: 'Undone',
+                message: result.message || '' });
+              if (!bodyEl.isConnected) return;
+              // Re-link the page on screen to the restored poster
+              // when nothing else was opened meanwhile, so the
+              // next Save updates it instead of making a copy.
+              if (!artifactId) {
+                artifactId = deletedId;
+                version = deletedVersion;
+                savedJson = designJson();
+                savedTitle = title;
+              }
+              await refreshSavedList();
+              renderAll();
+            } catch (err) {
+              showToast({ type: 'error', title: 'Could not undo',
+                message: err?.message || String(err) });
+            }
+          } } } : {}) });
       await refreshSavedList();
       renderAll();
     } catch (err) {

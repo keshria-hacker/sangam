@@ -1089,12 +1089,19 @@ def _deck_has_content(deck: dict) -> bool:
 def _rows(content: str, artifact_type: str) -> list[list[str]]:
     wb = _sheet_workbook(content, artifact_type)
     if wb is not None:
-        # Computed, formatted values of the first sheet — never raw JSON.
+        # Computed, formatted values of the sheet the person was
+        # viewing (the active sheet, as PDF/charts already used) —
+        # never raw JSON, and never a different sheet than the one
+        # on screen (Round W-C: CSV/text/Markdown/HTML/Word took
+        # sheet 1 while PDF took the active sheet, so viewing
+        # sheet 2 exported sheet 1 — a 0-byte file when sheet 1
+        # was empty).
         from .spreadsheet import evaluate_workbook, format_value, parse_ref  # noqa: PLC0415 — lazy, same reason
-        sheet = wb["sheets"][0]
+        active = wb.get("active", 0)
+        sheet = wb["sheets"][active]
         if not sheet["cells"]:
             return [[""]]
-        values = evaluate_workbook(wb)[0]
+        values = evaluate_workbook(wb)[active]
         # Spilled values past the last filled cell are data
         # too (P32-OFFICE); the rectangle covers them.
         max_row = max(parse_ref(r)[0] for r in values)
@@ -4052,6 +4059,20 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
             raise DocumentExportError(
                 "There is nothing to export yet — type something in "
                 "a cell first.")
+        if wb is not None and fmt not in ("xlsx", "ods"):
+            # Round W-C: viewing an empty sheet while another sheet
+            # holds the data exported a blank/0-byte file with a
+            # success message. Refuse plainly and name the way out.
+            active = wb.get("active", 0)
+            sheets = wb.get("sheets") or []
+            if len(sheets) > 1 and not _sheet_has_content(
+                    {"sheets": [sheets[active]]}):
+                kept = sheets[active].get("name") or "Sheet1"
+                raise DocumentExportError(
+                    f"The sheet you are viewing ('{kept}') is empty, "
+                    "so this file would be blank. Switch to the "
+                    "sheet with your data and export again, or "
+                    "export as Excel or ODS to keep every sheet.")
     if deck is None and artifact_type != "sheet" \
             and not re.sub(r"[\s#>*\-_|`~=+\x00-\x1f\x7f]+", "", content):
         # Separators/headings alone ("---", "# ") exported a blank
@@ -4119,7 +4140,8 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
     if fmt == "pdf":
         wb = _sheet_workbook(content, artifact_type)
         if wb is not None:
-            data, note = _sheet_pdf(title, wb)
+            data, pdf_note = _sheet_pdf(title, wb)
+            note = f"{note} {pdf_note}".strip()
         else:
             data, pdf_note = _to_pdf(title, content,
                                      artifact_type, notes)
@@ -4135,7 +4157,7 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
             from .spreadsheet import export_notes  # noqa: PLC0415
             left = export_notes(wb, "xlsx")
             if left:
-                note = "; ".join(left) + "."
+                note = f"{note} {'; '.join(left)}.".strip()
     elif fmt == "pptx":
         data, pptx_note = _to_pptx(title, content, artifact_type,
                                    notes)
@@ -4161,7 +4183,8 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
             wb = {"sangam_sheet": 1, "active": 0, "sheets": [
                 {"name": "Sheet1", "cells": cells}]}
         from .spreadsheet import export_ods  # noqa: PLC0415 — lazy
-        data, note = export_ods(wb, title)
+        data, ods_note = export_ods(wb, title)
+        note = f"{note} {ods_note}".strip()
     elif fmt == "html":
         data = _to_html(title, content, artifact_type, notes)
     elif fmt == "csv":
@@ -4169,7 +4192,7 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
         if wb is not None:
             from .spreadsheet import SpreadsheetError, export_csv  # noqa: PLC0415 — lazy, same reason
             try:
-                data = export_csv(wb)
+                data = export_csv(wb, wb.get("active", 0))
             except SpreadsheetError as exc:
                 raise DocumentExportError(str(exc)) from exc
             # CSV is one plain grid: say what it cannot carry
@@ -4177,9 +4200,8 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
             from .spreadsheet import export_notes  # noqa: PLC0415
             left = export_notes(wb, "csv")
             if left:
-                note = ("; ".join(left)
-                        + " — export as Excel or ODS to keep "
-                        "everything.")
+                note = f"{note} {'; '.join(left)}".strip() + (
+                    " — export as Excel or ODS to keep everything.")
         else:
             from .spreadsheet import _csv_safe  # noqa: PLC0415 — lazy, same reason
             buf = io.StringIO()
@@ -4220,15 +4242,28 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
             data = ("\n".join([head, sep] + body) + "\n").encode()
         else:
             data = content.encode()
-    if fmt in ("html", "txt", "md") and not note:
+    if fmt in ("html", "txt", "md"):
         wb = _sheet_workbook(content, artifact_type)
         if wb is not None:
             from .spreadsheet import export_notes  # noqa: PLC0415
             left = export_notes(wb, fmt)
             if left:
-                note = ("; ".join(left)
-                        + " — export as Excel or ODS to keep "
-                        "everything.")
+                note = f"{note} {'; '.join(left)}".strip() + (
+                    " — export as Excel or ODS to keep everything.")
+    # Round W-C: Word/PowerPoint/OpenDocument/PDF carry one sheet
+    # too, but said nothing — the other sheets vanished silently
+    # (only CSV/HTML/text/Markdown named it). Name the sheet kept.
+    if artifact_type == "sheet" and fmt in (
+            "pdf", "docx", "pptx", "odt", "odp"):
+        wb = _sheet_workbook(content, artifact_type)
+        if wb is not None and len(wb.get("sheets") or []) > 1:
+            active = wb.get("active", 0)
+            kept = wb["sheets"][active].get("name") or "Sheet1"
+            which = ("only the first sheet" if active == 0 else
+                     "only the sheet you were viewing")
+            note = (f"{note} {which} ('{kept}') is in this file "
+                    "— export as Excel or ODS to keep every "
+                    "sheet.").strip()
     image_note = _image_export_note(content, artifact_type, fmt)
     if image_note:
         note = f"{note} {image_note}".strip()

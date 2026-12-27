@@ -30,11 +30,10 @@ DRAFT_JS = (ROOT / "mainfiles/frontend/js/features/chat"
 
 def test_draft_chat_id_picks_newest_saved_chat_draft():
     assert "export function readRecoverableDraftChatId" in DRAFT_JS
-    branch = DRAFT_JS[DRAFT_JS.index(
-        "readRecoverableDraftChatId"):]
+    branch = DRAFT_JS[DRAFT_JS.index("function newestDraft"):]
     branch = branch[:branch.index("\n}\n")]
-    # Only saved-chat drafts (null new-chat drafts restore in
-    # place), newest by stored version stamp.
+    # Saved-chat drafts validated, newest by stored version stamp
+    # (RW-B: the shared picker also sees new-chat drafts).
     assert "CHAT_ID.test(id)" in branch
     assert "metaFor(saved.draftVersions, 'main')" in branch
     assert "t >= bestT" in branch
@@ -43,13 +42,13 @@ def test_draft_chat_id_picks_newest_saved_chat_draft():
 
 
 def test_boot_reopens_draft_chat():
-    assert "readRecoverableDraftChatId" in APP_JS
-    branch = APP_JS[APP_JS.index("const draftChat"):]
+    assert "readNewestRecoverableDraft" in APP_JS
+    branch = APP_JS[APP_JS.index("const newestDraft"):]
     branch = branch[:branch.index("preserveDraft: true")]
-    # Remembered workspace chat still wins; a deleted/archived
-    # draft chat (not in the list) falls back to a new chat
-    # instead of opening an error screen.
-    assert "rememberedChat ? null" in branch
+    # RW-B: the newest draft wins over the remembered chat; a
+    # deleted/archived draft chat (not in the list) falls back
+    # to a new chat instead of opening an error screen.
+    assert "(newestDraft ? null : rememberedChat)" in branch
     assert "getChats().some((c) => c.id === draftChat)" in branch
     assert "openDefaultChatConversation(reopenChat)" in branch
 

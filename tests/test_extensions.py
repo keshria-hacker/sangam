@@ -33,6 +33,9 @@ from backend.tools.schemas import ToolDefinition  # noqa: E402
 def _manifest(name: str = "demo", **kwargs) -> ExtensionManifest:
     kwargs.setdefault("version", "1.0.0")
     kwargs.setdefault("kind", ExtensionKind.TOOL)
+    # Round W: bare manifests are born off; these roundtrip tests
+    # exercise the shipped/opted-in shape explicitly.
+    kwargs.setdefault("enabled_by_default", True)
     return ExtensionManifest(name=name, **kwargs)
 
 

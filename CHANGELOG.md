@@ -1,5 +1,167 @@
 # Sangam changelog
 
+- Round W merge seam (2026-12-27, local only; no
+  file/push/merge): lanes A-E merged serially `--no-ff`
+  (CHANGELOG keep-both); seam draft-map fixes + fixture
+  opt-out truth; first-load pin 452,668/455,000 B gz
+  (2,332 B headroom, budget unchanged). Proof: RW +
+  docs-drift + pin tests 43 passed isolated; browser
+  release exact CI command EXIT 0, 562 PASS; PoC
+  changed-files PASS no new HIGH (37 files, 3 known
+  baseline); secret grep 0 in 1,224 non-test/docs files.
+  Residuals in CURRENT_STATE; gate not passed, not
+  perfect, owner retest owed.
+
+- Round W seam browser fix (2026-12-27, local
+  `development-one` only; no merge/push/ZIP/file): the exact
+  CI browser command failed after the design-preview reload
+  because the full smoke sequence's Privacy block leaves Chat
+  draft recovery opted out — the product correctly persisted
+  nothing, so the caller's draft assertion saw an empty
+  composer. The fixture now enables recovery for that reload
+  proof and restores the prior state after. Two real draft
+  bugs the reload then exposed are fixed: a preserved visible
+  new-chat draft is no longer also remembered into the draft
+  map (the stale copy resurfaced after the words were
+  replaced and sent, blocking the default composer mode),
+  and an empty composer no longer deletes a held restored
+  draft (the older new-chat draft was lost when boot opened
+  the newer saved-chat draft). Fixture truths updated to
+  newest-draft-wins boot and to the reload dropping the
+  leftover Documents tab. Proof: exact command
+  `scripts/verify_browser_release.py --download-fixtures`
+  passed (562 PASS, exit 0);
+  tests/test_roundw_b_draft_reload.py 7 passed. First-load
+  452,668/455,000 B gz (seam re-pin owed; budget unchanged).
+  Windows/owner retest still owed; not perfect.
+- Round W lane A extensions born off (2026-12-27, local lane
+  branch `lane/rw-a` only; no merge/push/ZIP/file): the Round V
+  residual "extensions route still defaults enabled" was real
+  and wider — a bare new extension manifest, the extensions
+  route's output row and the capability contract all defaulted
+  ON; a new declarative reply-button action was born shown and
+  the string "false" flipped both its show and
+  send-straight-away switches ON; an MCP server config omitting
+  `enabled` connected/spawned at startup. Now new
+  extensions/actions/MCP configs are born off (strict real-True
+  only), an actions/filters update omitting a switch keeps its
+  current state (ids now survive UI saves), and the screen says
+  plainly a new button starts off. Shipped tools/skills
+  projected into the catalogue stay on (already live by being
+  shipped or explicitly installed); a new privacy filter stays
+  born ON on purpose, so text it hides is hidden from the first
+  send. Sweep: skill packs/drafts, MCP catalogue, OpenAPI tool
+  servers and connector install were already born off /
+  not-connected. Proof:
+  tests/test_rw_a_extensions_born_off.py (failed before, passes
+  after); 124 passed isolated across it + extensions/contract/
+  MCP/declarative/contracts/skill-pack suites (2 route-count
+  pins in test_p41_perf_stress fail identically at the base);
+  real Chromium desktop 1280 + phone 390: Add action starts
+  unchecked with the plain words, saves off, catalogue still
+  lists shipped extensions on, no overflow. Live provider/
+  mailbox/mic legs unexercised; Windows/owner retest owed;
+  not perfect.
+
+- Round W lane B new-chat draft visible after reload
+  (2026-12-27, local lane branch `lane/rw-b` only; no
+  merge/push/ZIP/file): the newest stored draft now wins over
+  the remembered chat at boot, decided from storage instead of
+  composer-restore timing — a new-chat draft no longer stays
+  hidden behind the remembered chat (recoverable only via New
+  chat), and a saved-chat draft newer than an older new-chat
+  draft is no longer hidden behind that older draft pre-filled
+  in the composer (reproduced in real Chromium desktop + 390px
+  with workspace memory on; direct reload, draft-then-saved-chat,
+  saved-chat draft, tool-tab and phone journeys all show the
+  newest words after the fix). A draft chat gone from the list
+  falls back to the new-chat draft visibly; words typed during
+  boot are still never yanked away. The smoke design-preview
+  phone check now reloads at 390px instead of avoiding reload.
+  First-load 454,634/455,000 B gz (budget unchanged).
+- Round W lane C research/documents/design/media fresh sweep
+  (2026-12-27, local lane branch `lane/rw-c` only; no
+  merge/push/ZIP/file): sheet exports now keep the sheet being
+  viewed in every single-sheet format (CSV/text/Markdown/HTML/
+  Word/PowerPoint/OpenDocument/PDF previously split between
+  sheet 1 and the viewed sheet, giving a 0-byte CSV when sheet 1
+  was empty; an empty viewed sheet now refuses plainly naming
+  the way out, and the other sheets are named in the note
+  instead of vanishing). The poster Export menu no longer
+  offers eleven formats that always refuse; poster Delete now
+  offers the Undo its journal already recorded instead of
+  claiming permanent removal; a binary design-guide file and an
+  over-long guide paste refuse in plain words. Media gallery:
+  Done-with-no-result and picture-with-no-file are named,
+  download/player labels say which result, long errors name
+  their cut, full-text keeps keyboard focus, cancelled no
+  longer claims completed work was kept, and local-edit number
+  bounds match the backend (volume -24..24 dB; out-of-range
+  numbers refuse naming the field instead of silently using a
+  default). Studio: diagram/subtitle JSON errors are plain,
+  missing subtitle formats no longer print "undefined" or
+  promise a download, a finished generation with no file stops
+  instead of polling forever, and finished creations show
+  their result with named buttons. Research: plan searches/
+  notes over 500 characters refuse naming the search, source
+  excerpts name their cut, and claim/cost/passage/mode/
+  screenshot lines use plain words instead of scores and
+  machine wording. Proof: tests/
+  test_round_w_c_research_documents_design_media.py (13 tests,
+  incl. real Chromium desktop 1280 + phone 390 media/studio/
+  research journeys, no overflow), neighbouring document/
+  research/media regression 181 passed isolated, design/poster/
+  media/office regression 132 passed with 1 pre-existing stale
+  failure (test_roundp_c statusLabel(i.status) assertion,
+  absent at base too), first-load pin unchanged 454,394/
+  455,000 B gz. Live provider/media-engine legs, Windows/
+  phone/owner retest still owed; gate not passed, not perfect.
+- Round W lane D update keeps the switch (2026-12-27, local lane
+  branch `lane/rw-d` only; no merge/push/ZIP/file): renaming a
+  switched-on automation, trigger or workflow through the
+  API/agent path without repeating `enabled` silently switched
+  it off (a workflow also lost its send acknowledgement) — the
+  connection sibling was fixed in Round V, these three were not.
+  Create omitting the switch stays born off; update omitting it
+  keeps the current state; an explicit on/off still wins; the
+  API-token guard now sees the effective switch, so a token
+  still cannot arm or edit an armed schedule. Proof:
+  tests/test_rw_d_update_keeps_switch.py (3 tests, reproduced
+  failing first), connection/automation-safety neighbours
+  13 passed isolated, real Chromium desktop 1280 + phone 390
+  (Asia/Kolkata) journey: automation born off, switched on,
+  renamed without the switch and stayed on, email draft saved
+  unsent, backups listed, no page errors or overflow.
+  First-load unchanged (backend only) at 454,394/455,000 B gz.
+  Live provider/mailbox legs, Windows/phone/owner retest still
+  owed; gate not passed, not perfect.
+- Round W lane E phone Back for agent/prompt editors + first-load
+  trim (2026-12-27, local lane branch `lane/rw-e` only; no
+  merge/push/ZIP/file): Back from New/Edit agent, Build in 4
+  steps, and New/Edit prompt switched tab underneath and left
+  the form open unseen (measured 390px, clean and dirty); the
+  builder's Cancel discarded typed words silently, reopening it
+  reset a half-built agent, closes dropped focus to <body>, and
+  an unchanged prompt Edit asked "discard?" on Cancel. Back is
+  now each editor's Cancel — clean closes only the form with
+  focus back on its opener, dirty asks the same discard question
+  (keep-editing keeps words and re-arms Back, newer words typed
+  while deciding are never discarded, save/create in flight
+  refuses, a form already navigated away from does not swallow
+  Back) — and prompt dirty means changed-from-open. Dead eager
+  CSS removed (.agent-result, .skill-result, .typing-indicator,
+  standalone .settings-body; classes never emitted) plus concise
+  trims of the longest style.css history comments: first load
+  454,394 -> 453,201 B gz measured with the pin script (1,799 B
+  headroom, budget 455,000 unchanged; editors are lazy modules).
+  Audited clean: all destinations/sections 390+320px overflow/
+  44px targets, More-menu Back, contrast >= 5.57:1 across
+  Paper/Ink/OLED/high-contrast x all colour-vision modes,
+  reduced motion. Proof: tests/
+  test_round_w_e_phone_back_editors.py, real Chromium 390/320/
+  1280 journeys. Windows/phone/owner retest still owed; gate
+  not passed, not perfect.
+
 - Round V lane A slide pictures shown, not named (2026-12-27,
   local lane branch `rv-a` only; no merge/push/ZIP/file):
   Markdown slides/documents exported to PowerPoint, OpenDocument

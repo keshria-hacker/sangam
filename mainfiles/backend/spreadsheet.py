@@ -17773,9 +17773,15 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912,PLR0915 — 
         label = {"csv": "this CSV", "html": "this HTML file",
                  "txt": "this text file",
                  "md": "this Markdown file"}[fmt]
-        sheet = sheets[0]
+        # Round W-C: the kept sheet is the one being viewed
+        # (active), matching the rows actually exported.
+        active = wb.get("active", 0)
+        sheet = sheets[active]
         if len(sheets) > 1:
-            notes.append(f"only the first sheet is in {label}")
+            which = ("only the first sheet" if active == 0 else
+                     "only the sheet you were viewing")
+            notes.append(f"{which} ('{sheet.get('name') or 'Sheet1'}') "
+                         f"is in {label}")
         cells = sheet["cells"].values()
         if any(c.get("link") for c in cells):
             notes.append(f"cell links are not in {label}")

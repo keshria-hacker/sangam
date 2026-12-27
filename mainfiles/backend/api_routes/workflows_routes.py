@@ -466,8 +466,9 @@ class WorkflowIn(BaseModel):
     trigger: str = "manual"
     # SB-01 default-off: a workflow is never born switched on;
     # arming send steps also needs effect_ack_hash (see
-    # _require_send_ack).
-    enabled: StrictBool = False
+    # _require_send_ack). RW-D: omitted on create means off;
+    # omitted on update keeps the current switch (and its ack).
+    enabled: StrictBool | None = None
     effect_ack_hash: str | None = Field(default=None, max_length=64)
 
 
@@ -960,7 +961,8 @@ async def create_workflow(payload: WorkflowCreateIn, request: Request,
     if err:
         raise HTTPException(status_code=422, detail=err)
     via_pat = _pat_workflow_guard(
-        request, payload.definition, payload.trigger, payload.enabled)
+        request, payload.definition, payload.trigger,
+        bool(payload.enabled))
     stored_ack = _require_send_ack(
         payload.definition, payload.effect_ack_hash) \
         if payload.enabled else None
@@ -982,7 +984,7 @@ async def create_workflow(payload: WorkflowCreateIn, request: Request,
             trigger=payload.trigger,
             webhook_token=token_hash,
             webhook_secret=stored_secret,
-            enabled=payload.enabled,
+            enabled=bool(payload.enabled),
             effect_ack_hash=stored_ack,
             # RK-A: honour definition.settings.timezone (e.g.
             # Asia/Kolkata); absent means world time (UTC).
@@ -1130,15 +1132,18 @@ async def update_workflow(workflow_id: str, payload: WorkflowIn, request: Reques
     if not name:
         raise HTTPException(status_code=422,
                             detail="Enter a workflow name.")
+    effective_enabled = bool(wf.enabled) \
+        if payload.enabled is None else payload.enabled
     _pat_workflow_guard(
-        request, payload.definition, payload.trigger, payload.enabled)
+        request, payload.definition, payload.trigger,
+        effective_enabled)
     changed = loads_or(seen[1], {}) != payload.definition
     # SB-01/SB-02: arming, or editing the definition of an armed
     # workflow, re-acknowledges the exact send effects; staying
     # armed unchanged keeps the stored ack only if it still
     # matches (a legacy armed row must re-acknowledge here too).
     # Switching off clears the ack: re-enabling confirms afresh.
-    if payload.enabled:
+    if effective_enabled:
         stored_ack = _require_send_ack(
             payload.definition,
             payload.effect_ack_hash
@@ -1159,7 +1164,7 @@ async def update_workflow(workflow_id: str, payload: WorkflowIn, request: Reques
             name=name,
             definition_json=json.dumps(payload.definition),
             version=(seen[2] or 1) + 1 if changed else seen[2],
-            trigger=payload.trigger, enabled=payload.enabled,
+            trigger=payload.trigger, enabled=effective_enabled,
             effect_ack_hash=stored_ack,
             next_run=workflow_next_run(
                 payload.trigger, payload.definition),

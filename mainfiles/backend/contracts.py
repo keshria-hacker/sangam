@@ -2543,7 +2543,7 @@ class CapabilityManifest(BaseModel):
     side_effects: list[str] = Field(default_factory=list)
     resource_limits: dict[str, Any] = Field(default_factory=dict)
     approval_required: bool = False
-    enabled_by_default: bool = True
+    enabled_by_default: bool = False
 
 
 def capability_manifest_from_extension(manifest: Any) -> CapabilityManifest:

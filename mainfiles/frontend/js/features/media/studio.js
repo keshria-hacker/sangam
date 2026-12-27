@@ -270,7 +270,14 @@ export async function renderStudioSection(container) {
     read: () => diagramInput.value,
     onError: (message) => { validation.textContent = `Could not validate: ${message}`; },
     async run(source) {
-      const res = await apiPost('/diagrams/validate', { diagram: JSON.parse(source) });
+      let diagram;
+      try { diagram = JSON.parse(source); } catch {
+        // Round W-C: the raw browser wording ("Unexpected token
+        // ... is not valid JSON") reached the person verbatim.
+        markInvalid(diagramInput);
+        throw new Error('That is not readable as JSON yet. Check the brackets and quotes — the example in the box shows the shape — then validate again. Your words are unchanged.');
+      }
+      const res = await apiPost('/diagrams/validate', { diagram });
       const result = await res.json();
       builtDiagramSource = source;
       builtDiagramOutput = JSON.stringify(result, null, 2);
@@ -315,7 +322,12 @@ export async function renderStudioSection(container) {
     read: () => dubInput.value,
     onError: (message) => { subtitles.textContent = `Could not build subtitles: ${message}`; },
     async run(source) {
-      const res = await apiPost('/voice/dub', JSON.parse(source));
+      let payload;
+      try { payload = JSON.parse(source); } catch {
+        markInvalid(dubInput);
+        throw new Error('That is not readable as JSON yet. Check the brackets and quotes — the example in the box shows the shape — then build again. Your words are unchanged.');
+      }
+      const res = await apiPost('/voice/dub', payload);
       const data = await res.json();
       subtitleFiles = { srt: data.srt || '', vtt: data.vtt || '', ass: data.ass || '' };
       for (const btn of container.querySelectorAll('[data-subtitle-download]')) {
@@ -323,10 +335,19 @@ export async function renderStudioSection(container) {
         btn.title = btn.disabled ? 'This subtitle format was not produced' : '';
       }
       builtSubtitleSource = source;
-      builtSubtitleOutput = `SRT:\n${data.srt}\nVTT:\n${data.vtt}\nASS:\n${data.ass || ''}`;
+      // Round W-C: a format the builder did not produce printed
+      // as the word "undefined", and the hint still promised a
+      // download. Name only what exists.
+      builtSubtitleOutput = [['SRT', data.srt], ['VTT', data.vtt],
+        ['ASS', data.ass]].filter(([, text]) => text)
+        .map(([name, text]) => `${name}:\n${text}`).join('\n')
+        || 'No subtitle file was produced for those words.';
       subtitles.textContent = builtSubtitleOutput;
       const hint = select('#studioDubHint');
-      if (hint) hint.textContent = 'Subtitles are built — pick a format to download.';
+      const ready = Object.values(subtitleFiles).filter(Boolean).length;
+      if (hint) hint.textContent = ready
+        ? 'Subtitles are built — pick a format to download.'
+        : 'No subtitle format was produced, so there is nothing to download. Check the segments and script, then build again.';
     },
   });
 
@@ -387,31 +408,64 @@ export async function renderStudioSection(container) {
         });
         return;
       }
-      const cardsHtml = staged.map((j) => `
+      const cardsHtml = staged.map((j) => {
+        // Round W-C: a finished creation showed only raw stage
+        // JSON — no picture, player, words or download — and
+        // every card's buttons read identically to a screen
+        // reader. Show the result like the main gallery does.
+        const r = j.result || {};
+        const name = escapeHtml(j.title || kindLabel(j.kind));
+        let resultHtml = '';
+        if (j.status === 'succeeded' && r.text) {
+          resultHtml += `<p>${escapeHtml(String(r.text).slice(0, 300))}</p>`
+            + (String(r.text).length > 300
+              ? '<p class="settings-hint">Showing the first part of the text.</p>' : '');
+        }
+        if (j.status === 'succeeded' && r.url) {
+          const mime = r.mime_type || '';
+          resultHtml += mime.startsWith('video/')
+            ? `<video class="media-result-video" controls src="${escapeHtml(r.url)}" aria-label="Video result: ${name}"></video>`
+            : mime.startsWith('image/')
+              ? `<img src="${escapeHtml(r.url)}" alt="Picture result: ${name}" class="media-result-img">`
+              : `<audio class="media-result-audio" controls src="${escapeHtml(r.url)}" aria-label="Sound result: ${name}"></audio>`;
+          resultHtml += `<br><a href="${escapeHtml(r.url)}" download aria-label="Download result: ${name}">Download result</a>`;
+        }
+        if (j.status === 'succeeded' && !r.url && Array.isArray(r.images)) {
+          resultHtml += r.images.map((im, index) => im?.url
+            ? `<img src="${escapeHtml(im.url)}" alt="Generated picture ${index + 1}: ${name}" class="media-result-img">`
+              + `<br><a href="${escapeHtml(im.url)}" download aria-label="Download picture ${index + 1}: ${name}">Download picture</a>`
+            : '<p class="settings-hint">One picture could not be shown — it has no file here. Try again.</p>').join('');
+        }
+        if (j.status === 'succeeded' && !resultHtml) {
+          resultHtml = '<p class="settings-hint">This finished, but Sangam has no result to show for it. Try again, or delete this card.</p>';
+        }
+        const errorText = String(j.error || '');
+        return `
       <article class="sg-card">
         <div class="sg-card-head"><strong>${escapeHtml(kindLabel(j.kind))}</strong>
           <span class="kn-chip">${escapeHtml(statusLabel(j.status))}</span></div>
-        <div class="sg-card-body">${j.title ? `<p class="settings-hint">${escapeHtml(j.title)}</p>` : ''}<span class="settings-hint">Code: <code>${escapeHtml(j.id)}</code></span>
+        <div class="sg-card-body">${j.title ? `<p class="settings-hint">${escapeHtml(j.title)}</p>` : ''}${resultHtml}<span class="settings-hint">Code: <code>${escapeHtml(j.id)}</code></span>
         ${j.status === 'failed' && j.error
-          ? `<p class="settings-hint">Error: ${escapeHtml(String(j.error).slice(0, 600))}</p>` : ''}
+          ? `<p class="settings-hint">Error: ${escapeHtml(errorText.slice(0, 600))}${errorText.length > 600 ? ' (the rest of this message was cut short here)' : ''}</p>` : ''}
         ${j.status === 'cancelled'
-          ? '<p class="settings-hint">Cancelled — completed work was kept.</p>' : ''}
-        <details><summary>Stage detail</summary><pre class="settings-hint">${escapeHtml(JSON.stringify(j.result?.pipeline_state || {}, null, 2))}</pre></details></div>
+          ? '<p class="settings-hint">Cancelled. Anything already finished stays in the gallery.</p>' : ''}
+        <details><summary>Stage detail</summary><pre class="settings-hint" tabindex="0" role="region" aria-label="Stage detail for ${name}">${escapeHtml(JSON.stringify(j.result?.pipeline_state || {}, null, 2))}</pre></details></div>
         <div class="sg-card-foot">
         ${j.status === 'awaiting_approval'
-          ? `<button class="btn-primary btn-sm" data-approve="${escapeHtml(j.id)}">Approve &amp; continue</button>`
+          ? `<button class="btn-primary btn-sm" data-approve="${escapeHtml(j.id)}" aria-label="Approve ${name} and continue">Approve &amp; continue</button>`
           : ''}
         ${['pending', 'running', 'awaiting_approval'].includes(j.status)
-          ? `<button class="btn-secondary btn-sm" data-cancel-job="${escapeHtml(j.id)}">Cancel</button>`
+          ? `<button class="btn-secondary btn-sm" data-cancel-job="${escapeHtml(j.id)}" aria-label="Cancel ${name}">Cancel</button>`
           : ''}
         ${['failed', 'cancelled'].includes(j.status)
-          ? `<button class="btn-secondary btn-sm" data-retry-job="${escapeHtml(j.id)}">Retry job</button>`
+          ? `<button class="btn-secondary btn-sm" data-retry-job="${escapeHtml(j.id)}" aria-label="Retry ${name}">Retry job</button>`
           : ''}
         ${['succeeded', 'failed', 'cancelled'].includes(j.status)
-          ? `<button class="btn-secondary btn-sm" data-delete-job="${escapeHtml(j.id)}">Delete</button>`
+          ? `<button class="btn-secondary btn-sm" data-delete-job="${escapeHtml(j.id)}" aria-label="Delete ${name} from the gallery">Delete</button>`
           : ''}
         </div>
-      </article>`).join('');
+      </article>`;
+      }).join('');
       if (append) jobs.insertAdjacentHTML('beforeend', cardsHtml);
       else jobs.innerHTML = cardsHtml;
       jobs.querySelectorAll('[data-retry-job]:not([data-wired])').forEach((b) => {
@@ -608,12 +662,21 @@ export async function renderStudioSection(container) {
           genEtag = res.headers.get('etag') || genEtag;
           const data = await res.json();
           const r = data.result || {};
+          if (data.status === 'succeeded' && !r.media_id) {
+            // Round W-C: finished with nothing to play polled
+            // forever saying "Generating … done".
+            genResult.innerHTML = '<p class="settings-hint">That finished, but Sangam has no file to show for it. Nothing more is coming — try generating again.</p>';
+            btn.disabled = false;
+            container.removeAttribute('data-workspace-pending-action');
+            return;
+          }
           if (data.status === 'succeeded' && r.media_id) {
             const blob = await (await apiFetch(`/media/${encodeURIComponent(r.media_id)}`)).blob();
             const url = URL.createObjectURL(blob);
-            genResult.innerHTML = kind === 'video'
-              ? `<video class="media-result-video" controls src="${url}"></video>`
-              : `<audio class="media-result-audio" controls src="${url}"></audio>`;
+            genResult.innerHTML = (kind === 'video'
+              ? `<video class="media-result-video" controls src="${url}" aria-label="Your generated video"></video>`
+              : `<audio class="media-result-audio" controls src="${url}" aria-label="Your generated music"></audio>`)
+              + `<br><a href="${url}" download="generated-${kind === 'video' ? 'video.mp4' : 'music.mp3'}">Download ${kind === 'video' ? 'video' : 'music'}</a>`;
             btn.disabled = false;
             container.removeAttribute('data-workspace-pending-action');
             return;

@@ -201,10 +201,12 @@ class Settings(BaseSettings):
     QUALITY_NO_SLOP: bool = False        # response cleanup
     QUALITY_ADHD_FRIENDLY: bool = False  # scannable formatting
 
-    # --- MCP servers (JSON list, e.g. '[{"name":"example","command":["example-mcp-server"]}]') ---
+    # --- MCP servers (JSON list; born off — "enabled": true is the
+    # explicit switch-on, e.g.
+    # '[{"name":"example","command":["example-mcp-server"],"enabled":true}]') ---
     MCP_SERVERS_JSON: str | None = Field(
         default=None,
-        description="JSON list of MCP server configs: {name, command|url, args, env}",
+        description="JSON list of MCP server configs: {name, command|url, args, env, enabled}",
     )
 
     # --- Voice (TTS/STT) ---

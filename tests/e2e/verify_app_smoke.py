@@ -1572,12 +1572,29 @@ def verify_design_previews(page, browser, frontend_url, backend_url, db_path=Non
         if broken_id == 'proj-browser-empty':
             expect(broken.frame_locator('iframe').locator('body')).to_contain_text(
                 'nothing to preview')
-            # Phone width without reload: reloading here would
-            # reopen the remembered saved chat and hide the
-            # caller's unsent new-chat draft behind it.
+            # RW-B: phone width WITH reload — the newest draft
+            # (the caller's unsent new-chat draft) must come back
+            # visible, never hidden behind the remembered chat;
+            # the caller asserts the draft right after this.
+            # Precondition: draft recovery must be ON for that
+            # proof. The full sequence's Privacy block leaves it
+            # opted out for the rest of the run, and with the
+            # opt-out honoured nothing is persisted across the
+            # reload (composer correctly empty). Enable it for
+            # this reload only, then restore the prior state so
+            # the rest of the run keeps its documented setting;
+            # restoring deletes the snapshot, not the words in
+            # the composer.
+            recovery_was_enabled = _chat_draft_recovery_enabled(page)
+            _set_chat_draft_recovery(page, True)
             page.set_viewport_size({'width': 390, 'height': 844})
+            page.reload()
+            expect(page.locator('#authOverlay')).to_be_hidden(timeout=30000)
+            if not page.locator('[data-tab-id="tool-create"]').count():
+                page.evaluate("async () => { const {openToolTab} = await import('/js/features/tabs/tabs.js'); openToolTab('create.design'); }")
             expect(broken.locator('#dsPreviewStatus')).to_contain_text(words, timeout=20000)
             page.set_viewport_size({'width': 1280, 'height': 900})
+            _set_chat_draft_recovery(page, recovery_was_enabled)
         if page.locator('[data-tab-id="tool-create"]').count():
             page.locator('[data-tab-id="tool-create"]').press('Delete')
         page.locator('#mainTab').click()
@@ -5732,13 +5749,17 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             # D-P4-A2-2: the mode loop no longer closes the per-document
             # tab (Write mode opens the Create tab now), so the
             # saved-document tab from the earlier 'Save as document' flow
-            # is still open — close it so the editor opened below takes
-            # instance 0, as the numbering in this block (and the later
-            # pin/restore flow) assumes. It holds a just-saved document
-            # with no edits, so Delete closes it without a confirm.
+            # may still be open — close it so the editor opened below
+            # takes instance 0, as the numbering in this block (and the
+            # later pin/restore flow) assumes. It holds a just-saved
+            # document with no edits, so Delete closes it without a
+            # confirm. RW-B seam: the design-preview reload (workspace
+            # memory off) already dropped that tab, so it may be absent;
+            # either way instance 0 must be free below.
             leftover_doc = page.locator('[data-tab-id="feat-create.documents"]')
-            leftover_doc.click()
-            leftover_doc.press('Delete')
+            if leftover_doc.count():
+                leftover_doc.click()
+                leftover_doc.press('Delete')
             expect(leftover_doc).to_have_count(0)
             # D-SB-12: the rail is gone — Create opens from the palette.
             page.keyboard.press('Control+p')
@@ -6109,6 +6130,14 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             with page.expect_request(features_route):
                 page.reload()
             expect(page.locator('#authOverlay')).to_be_hidden(timeout=30000)
+            # RW-B: the conversation draft was typed after the
+            # blank-conversation one, so the newest draft wins at
+            # boot and its saved chat reopens with the words
+            # visible; the older blank draft still returns via
+            # New chat, and the conversation draft via its chat.
+            expect(composer).to_have_value('Recover this conversation draft')
+            expect(page.locator('#messages')).to_contain_text('Smoke test reply. You said:')
+            page.locator('#newChatBtn').click()
             expect(composer).to_have_value('Recover this blank-conversation draft')
             saved_chat.click()
             expect(page.locator('#messages')).to_contain_text('Smoke test reply. You said:')
