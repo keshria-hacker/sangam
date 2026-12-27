@@ -1,6 +1,7 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round S merge seam; previously Round R; previously Round Q; previously Round P; previously Round O; previously Round N; previously Round M; previously Round L; previously Round K; previously Round J; previously Round I;
+Updated 2026-12-27 (Round T merge seam; previously Round S;
+previously Round R; previously Round Q; previously Round P; previously Round O; previously Round N; previously Round M; previously Round L; previously Round K; previously Round J; previously Round I;
 previously 2026-12-24 for a model switch (owner order 00:35 IST:
 maintain every document perfectly so another model can
 understand and continue; no unnecessary things). If any other
@@ -27,15 +28,55 @@ below still stand.
   gained Copilot commit `1c8d91587` on PR #25, reconciled
   locally best-of-both (see Exact next step 4). Local
   `development` is synced tree-equal to the
-  Round S merge seam below (tree-equal at the seam;
-  previous tip `c0bf88722`). Owner order 2026-12-26
+  Round T merge seam below (tree-equal at the seam;
+  previous tip `695b5de6e`). Owner order 2026-12-26
   night: no file, no push, no merge — just fix
   everything; that order stands until he changes it. No push/merge without
   his fresh word; he said he is not merging PR #25.
 - **`development-one` — the internal working branch.** All new
   work starts and lands here (via short-lived lane branches
-  merged `--no-ff`); 4,495 commits at the Round S merge
-  seam (this commit). Round S lanes A-E, each one commit
+  merged `--no-ff`); 4,506 commits at the Round T merge
+  seam (this commit). Round T lanes A-E, each one commit
+  off `6464caee6`, merged serially `--no-ff` (CHANGELOG
+  conflicts resolved keep-both): RT-A test_clarification
+  4 failures were stale contracts (exact search snippet,
+  delete 200 + Undo id; tests assert the exact contract,
+  whole file 95 passed at seam) and the continue-retry
+  smoke hid a real defect — failed tool step Retry was
+  inside collapsed details with raw tool name; now
+  visible 44px with plain reason/label, smoke 5 PASS;
+  RT-B research-job delete has real Undo (whole job +
+  ledger journaled, restore never re-runs/re-spends,
+  mid-run returns stopped plainly, oversize honestly no
+  Undo copy), nested-quote export depth kept;
+  RT-C media gallery beyond 100 (paged limit/offset +
+  exact total, server search over every job, honest
+  Showing X of Y + Load more, studio same; 530 seeded
+  past both old caps); RT-D cold-start llm/httpx slice
+  (951 -> 772 import modules, llm/providers/websearch/
+  httpx deferred to first use/warm-up, routes/tables
+  unchanged, wall saving inside VM noise not claimed);
+  RT-E phone Back closes Knowledge panel + Calendar
+  editor only (dirty asks discard, draft/title kept),
+  graph node 44px, reduced-motion scrolls, plain toast
+  errors (no raw runtime wording).
+  Seam: RT + docs-drift + first-load pin tests 36
+  passed isolated, test_clarification whole file 95
+  passed, browser release exact CI command EXIT 0
+  (561 PASS on rerun; first run failed one media
+  refresh-focus fixture whose route pattern predated
+  RT-C paged list query — fixture updated, no check
+  weakened), PoC changed-files PASS no new HIGH
+  (35 files, 4 known baseline), secret grep 0 hits in
+  1,224 non-test/docs files, first-load pin
+  453,863/455,000 B gz (1,137 B headroom, budget
+  unchanged). Residuals: live provider/mailbox/media/
+  mic legs unexercised (no approval-needing tests),
+  email draft API accepts attachment missing content
+  as 0-byte (UI sends correctly; flagged by RT-C),
+  one-click restore still not built, Windows/phone/
+  owner retest owed, gate not passed, not perfect.
+  Before that, Round S lanes A-E, each one commit
   off `bfd5614a4`, merged serially `--no-ff` (CHANGELOG
   conflicts resolved keep-both): RS-A Auto/routing notes
   one plain sentence (no raw model id/jargon), user

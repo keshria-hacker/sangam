@@ -1,5 +1,20 @@
 # Sangam changelog
 
+- Round T merge seam (2026-12-27, local only; no
+  file/push/merge): lanes A-E merged serially `--no-ff`
+  into development-one (CHANGELOG keep-both), first-load
+  pin 453,592 -> 453,863/455,000 B gz (RT-A Retry note
+  + RT-E plain toast matcher; budget unchanged).
+  Seam evidence: RT + docs-drift + pin tests 36 passed
+  isolated, test_clarification whole file 95 passed,
+  browser release exact CI command EXIT 0 (561 PASS on
+  rerun; first run one stale media route fixture
+  predating RT-C paged list, updated, no check
+  weakened), PoC changed-files PASS no new HIGH
+  (35 files, 4 known baseline), secret grep 0 hits in
+  1,224 non-test/docs files. Residuals in
+  CURRENT_STATE; gate not passed, not perfect.
+
 - Round T lane A chat retry + stale contracts
   (2026-12-27, local lane branch `rt-a-chat` only; no
   merge/push/ZIP/file): investigated the two residuals

@@ -4500,7 +4500,7 @@ def verify_media_job_draft(page, url):
     goto_fixture(page, url)
     page.set_content('<main id="mediaTest" class="tool-tab-body"></main>')
     requests = []
-    route_pattern = '**/api/media-jobs'
+    route_pattern = '**/api/media-jobs**'  # RT-C: list is paged (?limit/offset)
 
     def route_media(route):
         if route.request.method == 'POST':
@@ -9180,7 +9180,7 @@ def verify_media_job_refresh_keeps_focus(page, url):
     def route_media(route):
         route.fulfill(json={'jobs': list(jobs)})
 
-    route_pattern = '**/api/media-jobs'
+    route_pattern = '**/api/media-jobs**'  # RT-C: list is paged (?limit/offset)
     page.route(route_pattern, route_media)
     try:
         page.evaluate('''async () => {
@@ -16920,7 +16920,7 @@ def main():
             expect(overlay).to_be_visible()
             overlay.get_by_role('button', name='Close').click()
             pipeline_requests = []
-            media_route = '**/api/media-jobs'
+            media_route = '**/api/media-jobs**'  # RT-C: list is paged (?limit/offset)
 
             def route_media_studio(route):
                 if route.request.method == 'POST':

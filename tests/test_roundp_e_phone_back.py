@@ -108,5 +108,5 @@ def test_first_load_within_budget():
                 for p in files)
     # 452,694 + 421 Back registration (RP-E) + 113 shell title/clip
     # (RP-A) in eager chat/tabs/popovers; budget never raised.
-    assert total == 453_592, total  # RS-A plain routing note, comment trim
+    assert total == 453_863, total  # RT seam: RT-A Retry note + RT-E toast matcher
     assert total <= 455_000

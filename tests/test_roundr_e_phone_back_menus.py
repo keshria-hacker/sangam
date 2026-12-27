@@ -94,5 +94,5 @@ def test_first_load_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in files)
-    assert total == 453_592, total  # RS-A plain routing note, comment trim
+    assert total == 453_863, total  # RT seam: RT-A Retry note + RT-E toast matcher
     assert total <= 455_000
