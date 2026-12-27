@@ -342,14 +342,22 @@ def validate_prefs(payload: Any) -> dict[str, Any]:
             raise ValueError(
                 "Choose a timezone like Asia/Kolkata, "
                 "then save again.")
+        # RAI-F: plain spellings the calendar and automations
+        # already read ("IST", "India", "India Standard Time",
+        # "asia/kolkata", "Asia / Kolkata") were refused here,
+        # the one place a beginner types a zone by hand. Store
+        # the canonical name so the reading is never hidden.
+        from .calendar_events import canonical_zone_name
+
+        canonical = canonical_zone_name(value.strip())
         try:
-            ZoneInfo(value.strip())
+            ZoneInfo(canonical)
         except (ZoneInfoNotFoundError, ValueError):
             raise ValueError(
                 "That timezone could not be recognised. "
                 "Choose one like Asia/Kolkata, then "
                 "save again.") from None
-        prefs["timezone"] = value.strip()
+        prefs["timezone"] = canonical
     if "sources" in payload:
         sources = payload["sources"]
         if not isinstance(sources, dict):

@@ -424,6 +424,10 @@ const CUSTOM_CONTROLS = {
     ['Your + menu', 'Start here list and hidden features in the + menu.', '[data-p-picker-add]', 'plus menu start here hide features picker'],
     ['Your own styling (CSS)', 'Optional styling for your screen only.', '[data-p-css]', 'css styling custom style customcss'],
     ['My location', 'Place text used for your location in prompts.', '[data-p-location]', 'location place city geolocation homelocation'],
+    // RAI-F: "location permission" dead-ended beside the real
+    // location control.
+    ['Location permission', 'Sangam only uses your location when you press the button here, and stores it coarse — or type your place instead. The permission itself is your browser or device setting.',
+      '[data-p-location]', 'location permission gps allow location'],
     ['Follow-up suggestions wording', 'Wording for follow-up chips.', '[data-p-followup]', 'follow-up suggestions wording followupprompt'],
     ['Autocomplete wording', 'Wording for ghost-text completion.', '[data-p-autocomplete]', 'autocomplete wording ghost autocompleteprompt'],
   ],
@@ -436,7 +440,13 @@ const CUSTOM_CONTROLS = {
     // RAH-B: "camera" dead-ended; there is no camera switch —
     // the honest guide (captions/spellcheck pattern).
     ['Camera', 'There is no camera switch in Sangam — attach a photo with the attach button beside the message box (on a phone it can open your camera), and camera permission itself is your browser or device setting, in Data overview.',
-      '[data-camera-guide]', 'camera photo picture permission webcam'],
+      '[data-camera-guide]', 'camera photo picture permission webcam qr scanner take photo selfie scan code'],
+    // RAI-F: "microphone permission" / "notification
+    // permission" dead-ended; honest guides like camera.
+    ['Microphone permission', 'There is no microphone permission switch in Sangam — your browser or device asks when you first dictate, and you can change it in its site settings. Dictation itself is in Voice; the guidance is in Data overview.',
+      '[data-camera-guide]', 'microphone permission mic permission allow microphone'],
+    ['Notification permission', 'There is no notification permission switch in Sangam — your browser or device controls whether Sangam may notify you, in its site settings. What Sangam tells you is in Telling you things; the guidance is in Data overview.',
+      '[data-camera-guide]', 'notification permission notifications permission allow notifications'],
     // RAH judge: bluetooth / video call dead-ended; honest
     // guides like camera (no such switch in Sangam).
     ['Bluetooth', 'There is no Bluetooth switch in Sangam — pairing a phone uses your Wi-Fi network (Devices & LAN access), and Bluetooth itself is your device setting, in Data overview.',
@@ -460,7 +470,11 @@ const CUSTOM_CONTROLS = {
   // RAH-F: "timezone"/"time zone" dead-ended although the
   // Timezone field sits in Telling; land on the field itself.
   telling: [
-    ['Timezone', 'Quiet hours use this timezone — in Telling you things.', '[data-telling-timezone]', 'timezone time zone quiet hours clock'],
+    // RAI-F: "ist" / "india time" / "local time" dead-ended
+    // beside the Timezone field; "date format" / "24 hour"
+    // get the honest no-switch guide landing on the same field.
+    ['Timezone', 'Quiet hours use this timezone — in Telling you things. IST, India and Asia/Kolkata are all read as India time.', '[data-telling-timezone]', 'timezone time zone quiet hours clock ist india time local time'],
+    ['Date & time format', 'There is no date format or 24 hour switch in Sangam — dates and times follow your device, and quiet hours use the Timezone here, in Telling you things.', '[data-telling-timezone]', 'date format 24 hour 12 hour clock format'],
     ['Quiet hours', 'Hold non-urgent tellings between these times — in Telling you things.', '[data-telling-quiet-start]', 'quiet hours do not disturb dnd night silence'],
   ],
   profile: [
