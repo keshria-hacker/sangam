@@ -1,5 +1,35 @@
 # Sangam changelog
 
+- Round AA seam judge fix (2026-12-27, local
+  `development-one` only; no file/push/merge): judge REJECT F1
+  fixed — RAA-B pre-approval validation checked raw model
+  arguments, breaking executor repair-then-validate, so
+  repairable weak-model shapes (`{"count": "5"}`,
+  `flag: "false"`, enum spelling, single value for a list,
+  invented extra key, null optional) were refused and counted
+  toward the error storm instead of executing. Repair now runs
+  first (executor order, bounds already checked); validation,
+  loop detection, intercepted tools, shell/policy, approval
+  card + diff preview, journal and executor all judge the
+  repaired shape; a disabled non-intercepted tool refuses
+  before approval instead of stalling on it. Enum error echo
+  bounded + secret-scrubbed (value and option list). Judge
+  defers same commit: knowledge wrong-shape booleans refuse
+  plainly before any effect (`approved`/`allow_local`/
+  `include_external`/`use_browser` — `"false"` approved a
+  crawl and bypassed the local-address guard — watched-folder
+  `enabled`, extract `save`); MCP `display_text` total cap
+  20,000 chars with URI credentials (userinfo + credential
+  query params) scrubbed before the cut. `ask_user`
+  `options: "Yes"` now repairs to `["Yes"]` (never
+  per-character; P18 expectation updated). Evidence: new
+  `tests/test_raa_seam_judge.py` 5 failed/1 passed before,
+  6 passed after; 100 affected tests passed (RAA-B/E, MCP,
+  extract, watched folders, P10/P18/agent cluster, crawl
+  endpoint), isolated scratch `/dev/shm/raa-fix`. Residuals:
+  artifact MCP endpoint still returns raw `result.text`
+  (capped 65,536, no display_text scrub); Windows/live
+  provider/owner retest owed; gate not passed, not perfect.
 - Round AA lane A (2026-12-27, local lane branch
   `raa/a-folder-ux` only; no file/push/merge): chosen-folder
   flow beginner-simple. The exact Windows "Copy as path"

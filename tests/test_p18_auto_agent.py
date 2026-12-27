@@ -487,7 +487,10 @@ def test_wait_bool_seconds_and_ask_string_options():
                 max_tools_per_turn=0, approval_timeout=5):
             steps.append(step)
             if step.kind == "approval_needed":
-                assert step.tool_args["options"] == [], step.tool_args
+                # RAA seam: repair-then-validate wraps a single
+                # value into the list (executor P10 semantics) —
+                # ["Yes"], never one option per character.
+                assert step.tool_args["options"] == ["Yes"], step.tool_args
                 assert resolve_approval(step.approval_id, True,
                                         owner_id="user-p18",
                                         edited_instruction="Yes")

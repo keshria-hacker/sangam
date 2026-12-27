@@ -12,6 +12,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 from asyncio.subprocess import Process
 from dataclasses import dataclass, field
 from typing import Any
@@ -82,6 +83,28 @@ class MCPTool:
     destructive_hint: bool = False
 
 
+# RAA seam (judge defer): display_text is what reaches the model
+# and the run record, so the TOTAL is capped (text + resource +
+# structured together — structured alone was capped, the rest was
+# not) and URI credentials are scrubbed wherever they appear: a
+# resource/link URI like https://user:pass@host/?token=… used to
+# ride through verbatim.
+MAX_DISPLAY_TEXT_CHARS = 20000
+_URI_USERINFO_RE = re.compile(
+    r"([A-Za-z][A-Za-z0-9+.-]*://|//)[^/\s@\"'<>]+@")
+_URI_CREDENTIAL_PARAM_RE = re.compile(
+    r"([?&](?:access[_-]?token|refresh[_-]?token|id[_-]?token|"
+    r"api[_-]?key|apikey|token|secret|password|passwd|auth|"
+    r"authorization|credential|session|signature|sig|"
+    r"x-amz-signature|x-goog-signature)=)[^&\s\"'<>]+",
+    re.IGNORECASE)
+
+
+def _scrub_uri_credentials(text: str) -> str:
+    text = _URI_USERINFO_RE.sub(r"\1[REDACTED]@", text)
+    return _URI_CREDENTIAL_PARAM_RE.sub(r"\1[REDACTED]", text)
+
+
 @dataclass
 class MCPToolResult:
     """Result of an MCP tools/call."""
@@ -110,7 +133,10 @@ class MCPToolResult:
         image/audio/resource blocks described honestly (type, size,
         name) without dumping base64 into the conversation. A
         result with nothing usable says so instead of looking like
-        an empty success.
+        an empty success. The total is capped at
+        MAX_DISPLAY_TEXT_CHARS and URI credentials are scrubbed
+        before the cap, so a credential crossing the cut cannot
+        leak its prefix.
         """
         parts = []
         if self.text:
@@ -155,12 +181,24 @@ class MCPToolResult:
                                       ensure_ascii=False, default=str)
             except (TypeError, ValueError):
                 rendered = str(self.structured_content)
-            if len(rendered) > 20000:
-                rendered = rendered[:20000] + "… (truncated)"
+            if len(rendered) > MAX_DISPLAY_TEXT_CHARS:
+                rendered = rendered[:MAX_DISPLAY_TEXT_CHARS] \
+                    + "… (truncated)"
             # Skip a structured copy that merely repeats the text.
             if rendered.strip(' "') not in parts:
                 parts.append(rendered)
-        return "\n".join(parts)
+        assembled = "\n".join(parts)
+        # Scrub a bounded window past the cap first: a credential
+        # starting before the cut is caught whole, and the regex
+        # never runs over a multi-megabyte result.
+        scrubbed = _scrub_uri_credentials(
+            assembled[:MAX_DISPLAY_TEXT_CHARS + 8192])
+        if len(assembled) > MAX_DISPLAY_TEXT_CHARS \
+                or len(scrubbed) > MAX_DISPLAY_TEXT_CHARS:
+            marker = "\n… (truncated)"
+            return scrubbed[:MAX_DISPLAY_TEXT_CHARS - len(marker)] \
+                + marker
+        return scrubbed
 
 
 class MCPClient:

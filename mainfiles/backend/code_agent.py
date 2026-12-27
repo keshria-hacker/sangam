@@ -1648,6 +1648,29 @@ async def run_agent(task: str, model_id: str, db: Any,
                     yield AgentStep(kind="error", content=trip)
                     return
                 continue
+            # RAA seam (judge F1): repair FIRST, like the executor's
+            # P10 weak-model repair — the RAA-B pre-approval check
+            # validated the raw shape, so repairable calls
+            # ({"count": "5"}, flag: "false", enum spelling, a
+            # single value for a list, an invented extra key, a
+            # null optional) that previously executed were refused
+            # and counted toward the error storm. From here on
+            # fargs IS the repaired shape: loop detection, the
+            # intercepted tools, shell/policy evaluation, the
+            # approval card + diff preview, the journal and the
+            # executor all judge what will actually run. Bounds
+            # were already checked in parse_tool_arguments, so
+            # repair never sees oversized/deep arguments. A
+            # disabled tool is not repaired (executor order); a
+            # non-intercepted one is refused plainly below,
+            # before any approval.
+            _definition = core.registry.definition(fname)
+            if _definition is not None \
+                    and core.registry.is_enabled(fname):
+                from .tools.schemas import repair_tool_arguments
+
+                fargs, _repair_notes = repair_tool_arguments(
+                    _definition.parameters, dict(fargs))
             # Loop detection (P3-3 circuit breaker): 5 identical
             # consecutive calls stop the run and ask the user — never
             # auto-retry with a new strategy. P17-AUTO-AGENT: checked
@@ -1931,13 +1954,20 @@ async def run_agent(task: str, model_id: str, db: Any,
             # approval-timeout stall for a call that could never
             # execute, and the model could not self-correct until
             # then. Refuse at once, in plain words, with the exact
-            # problem handed back to the model.
-            _definition = core.registry.definition(fname)
+            # problem handed back to the model. RAA seam: fargs is
+            # already the REPAIRED shape (repair ran above, executor
+            # order), so only a call still invalid after repair is
+            # refused here; a disabled tool likewise refuses now
+            # instead of stalling on an approval it can never use.
             if _definition is not None:
                 from .tools.schemas import validate_tool_arguments
 
-                _valid, _validation_error = validate_tool_arguments(
-                    _definition, fargs)
+                if not core.registry.is_enabled(fname):
+                    _valid, _validation_error = False, (
+                        f"Tool '{fname}' is disabled")
+                else:
+                    _valid, _validation_error = validate_tool_arguments(
+                        _definition, fargs)
                 if not _valid:
                     detail = {"error": "Validation error: "
                               f"{_validation_error}"}

@@ -109,6 +109,18 @@ from ..single_call_once import (
 from .memory_access import require_visible_memory, visible_memory_filters
 
 
+def _bool_or_422(payload: dict, key: str, plain: str) -> bool:
+    """RAA seam (judge defer, RAA-E pattern): only a real
+    true/false counts — bool("false") is True, so a wrong shape
+    approved a crawl, bypassed the local-address guard, saved a
+    page, or switched a watched folder back on. Omitted means
+    no; anything else refuses plainly before any effect."""
+    value = (payload or {}).get(key, False)
+    if not isinstance(value, bool):
+        raise HTTPException(status_code=422, detail=plain)
+    return value
+
+
 async def _visible_memories(db: AsyncSession, user_id: str, limit: int, query: str = ""):
     scope = await visible_memory_filters(db, user_id)
     return await list_memories(limit=limit, text_query=query, **scope)
@@ -789,7 +801,10 @@ async def extract_web_page(
     from ..web_extract import ExtractError, extract_url
 
     url = str((payload or {}).get("url") or "").strip()
-    save = bool((payload or {}).get("save"))
+    save = _bool_or_422(
+        payload, "save",
+        "Choose whether to save this page — that choice was not "
+        "understood, so nothing was fetched or saved.")
     try:
         key = clean_client_idempotency_key(
             (payload or {}).get("idempotency_key"))
@@ -1095,10 +1110,17 @@ async def update_watched_folder(
     source = await _own_watched_folder(db, user.id, source_id)
     if source is None:
         raise HTTPException(status_code=404, detail="Watched folder not found")
+    # Validate before changing anything (no partial update).
+    enabled = None
+    if (payload or {}).get("enabled") is not None:
+        enabled = _bool_or_422(
+            payload, "enabled",
+            "Choose whether this watched folder is on or off — "
+            "that choice was not understood, so nothing changed.")
     if (payload or {}).get("name") is not None:
         source.name = str(payload["name"]).strip()[:200] or source.name
-    if (payload or {}).get("enabled") is not None:
-        source.enabled = bool(payload["enabled"])
+    if enabled is not None:
+        source.enabled = enabled
     if source.kind == "github":
         try:
             if (payload or {}).get("branch") is not None:
@@ -1184,11 +1206,29 @@ async def start_crawl(
                             detail="resume_job_id is too long")
     if not seed_url and not resume_job_id:
         raise HTTPException(status_code=422, detail="Paste a starting web address first.")
-    if not payload.get("approved"):
+    # RAA seam: every crawl switch is a real true/false or a
+    # plain refusal, checked before any fetch — "false" is
+    # truthy, so approved:"false" approved the crawl and
+    # allow_local:"false" bypassed the local-address guard.
+    approved = _bool_or_422(
+        payload, "approved",
+        "Crawling requires explicit approval: pass approved: true")
+    allow_local = _bool_or_422(
+        payload, "allow_local",
+        "Choose whether local addresses may be crawled — that "
+        "choice was not understood, so nothing was crawled.")
+    include_external = _bool_or_422(
+        payload, "include_external",
+        "Choose whether to follow links to other sites — that "
+        "choice was not understood, so nothing was crawled.")
+    use_browser = _bool_or_422(
+        payload, "use_browser",
+        "Choose whether to render pages in a browser — that "
+        "choice was not understood, so nothing was crawled.")
+    if not approved:
         raise HTTPException(
             status_code=422, detail="Crawling requires explicit approval: pass approved: true"
         )
-    allow_local = bool(payload.get("allow_local", False))
     if not allow_local and seed_url:
         try:
             await validate_url_async(seed_url)
@@ -1211,8 +1251,6 @@ async def start_crawl(
             status_code=422,
             detail="keywords must be a list of at most 20 words")
     keywords = [str(k)[:100] for k in raw_keywords if str(k).strip()]
-    include_external = bool(payload.get("include_external", False))
-    use_browser = bool(payload.get("use_browser", False))
     # P3-8: schema extraction (a schema dict -> typed JSON per page,
     # alongside the text/Markdown output) and deep-crawl resume.
     extract_schema = payload.get("extract_schema")

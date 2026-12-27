@@ -119,6 +119,34 @@ def validate_tool_arguments(definition: ToolDefinition, arguments: dict[str, Any
         return False, str(e)
 
 
+def _bounded_scrubbed_echo(value: Any, limit: int = 80) -> str:
+    """RAA seam: a caller-supplied value echoed in a validation
+    error is bounded and secret-scrubbed — an enum mismatch used
+    to echo the whole value (up to the 1 MiB argument bound) and
+    the whole option list into the step, the run record and the
+    model message. Scrub a bounded prefix first so a secret
+    crossing the final cut is still caught whole."""
+    text = value if isinstance(value, str) else repr(value)
+    from ..contracts import redact_error_message
+
+    cleaned = " ".join(redact_error_message(text[:512]).split())
+    if len(cleaned) > limit:
+        cleaned = cleaned[:limit].rstrip() + "…"
+    return cleaned
+
+
+def _enum_error(instance: Any, options: Any) -> ValueError:
+    shown = ", ".join(
+        repr(_bounded_scrubbed_echo(option, 40))
+        for option in list(options or [])[:12])
+    extra = len(options or []) - 12
+    if extra > 0:
+        shown += f", … and {extra} more"
+    return ValueError(
+        f"Value {_bounded_scrubbed_echo(instance)!r} "
+        f"not in enum: [{shown}]")
+
+
 def _validate_numeric_bounds(instance: float, schema: dict[str, Any]) -> None:
     """P10-STRESS: minimum/maximum/finiteness were declared in tool
     schemas but never enforced — limit=10**9 and NaN sailed through."""
@@ -135,7 +163,7 @@ def _validate_json_schema(instance: dict[str, Any], schema: dict[str, Any]) -> N
     # truthy additionalProperties SCHEMA ({"type": "boolean"})
     # never validated nested values — {"budget": "false"} passed.
     if "enum" in schema and instance not in schema["enum"]:
-        raise ValueError(f"Value {instance!r} not in enum: {schema['enum']}")
+        raise _enum_error(instance, schema["enum"])
     schema_type = schema.get("type")
     if isinstance(schema_type, list):
         errors = []
@@ -169,7 +197,7 @@ def _validate_json_schema(instance: dict[str, Any], schema: dict[str, Any]) -> N
         if not isinstance(instance, str):
             raise ValueError(f"Expected string, got {type(instance).__name__}")
         if "enum" in schema and instance not in schema["enum"]:
-            raise ValueError(f"Value '{instance}' not in enum: {schema['enum']}")
+            raise _enum_error(instance, schema["enum"])
         if "maxLength" in schema and len(instance) > schema["maxLength"]:
             raise ValueError(
                 f"String longer than maxLength {schema['maxLength']}")
