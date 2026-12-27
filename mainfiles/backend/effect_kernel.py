@@ -1082,6 +1082,16 @@ _PAIRED_REFUSALS = (
     (_ANY, re.compile(r"^/(memory|life|teams|security-review)/"
                       r"export$"),
      "export all saved data"),
+    # RAG-C: the whole-store exports RAF-C closed for a PAT were
+    # still open to a paired phone — same class, same floor.
+    (_ANY, re.compile(r"^/calendar/export\.ics$"),
+     "export all saved data"),
+    (_ANY, re.compile(r"^/quick-notes/export$"),
+     "export all saved data"),
+    (_ANY, re.compile(r"^/chat/export-folder$"),
+     "export all saved data"),
+    (_ANY, re.compile(r"^/memory/summary\.md$"),
+     "export all saved data"),
     (_ANY, re.compile(r"^/agents/[^/]+/export$"),
      "export agents"),
     # RAG-A: bulk deletion behind a self-supplied confirm, an

@@ -1528,7 +1528,9 @@ _PII_PATTERNS = [
     # FIX26-SEC: GSTIN (state + PAN + entity + Z + check) rode
     # through — the PAN pattern needs a word boundary the GSTIN
     # prefix/suffix deny it.
-    re.compile(r"\b[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b"),
+    # RAG-C: typed lowercase, a GSTIN rode through (the PAN
+    # pattern needs a boundary the GSTIN prefix denies it).
+    re.compile(r"(?i)\b[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b"),
     # FIX21-SEC: IPv6 (full and ::-compressed forms). The :: or
     # 7-colon shape is required, so times (12:34:56) and MAC
     # addresses (5 colons) survive.
@@ -1544,15 +1546,17 @@ _PII_PATTERNS = [
 ]
 
 
+# RAG-C: a lowercase-typed IBAN is the same account number; the
+# mod-97 check below still keeps mere look-alikes readable.
 _IBAN_CANDIDATE = re.compile(
-    r"\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}(?:[ ]?[A-Z0-9]{1,3})?\b")
+    r"(?i)\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}(?:[ ]?[A-Z0-9]{1,3})?\b")
 
 
 def _iban_valid(candidate: str) -> bool:
     """ISO 13616 mod-97 check — only a real IBAN is redacted, so
     grouped order/reference codes that merely look IBAN-shaped
     survive (FIX13-SEC)."""
-    compact = candidate.replace(" ", "")
+    compact = candidate.replace(" ", "").upper()
     if not 15 <= len(compact) <= 34:
         return False
     rearranged = compact[4:] + compact[:4]

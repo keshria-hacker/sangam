@@ -94,32 +94,66 @@ function isUrlInScope(url, patterns) {
   } catch {
     return false;
   }
-  const host = parsed.hostname.toLowerCase();
-  if (!host) return false;
+  // RAG-C: mirror Python check_scope — http(s) only (a pinned
+  // port admitted ftp/file/gopher), IPv6 patterns judged as
+  // hosts (the last-colon split made "::1" unmatchable),
+  // trailing-dot spellings one host, IPv4-mapped IPv6 the IPv4
+  // it embeds. One canonical spelling per host, both sides.
   const scheme = parsed.protocol.toLowerCase();
-  const defaultPort = scheme === 'https:' ? 443 : scheme === 'http:' ? 80 : null;
+  if (scheme !== 'https:' && scheme !== 'http:') return false;
+  const canon = (raw) => {
+    let h = String(raw || '').trim().toLowerCase()
+      .replace(/^\[|\]$/g, '').replace(/\.$/, '');
+    if (!h.includes(':')) return h;
+    const mapped = h.match(/::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+    if (mapped) return mapped[1];
+    const halves = h.split('::');
+    let groups;
+    if (halves.length === 2) {
+      const left = halves[0] ? halves[0].split(':') : [];
+      const right = halves[1] ? halves[1].split(':') : [];
+      groups = [...left,
+        ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'),
+        ...right];
+    } else {
+      groups = h.split(':');
+    }
+    const nums = groups.map((g) => parseInt(g || '0', 16));
+    if (nums.length !== 8 || nums.some((n) => Number.isNaN(n))) return h;
+    if (nums.slice(0, 5).every((n) => n === 0) && nums[5] === 0xffff) {
+      return `${nums[6] >> 8}.${nums[6] & 255}.${nums[7] >> 8}.${nums[7] & 255}`;
+    }
+    return nums.map((n) => n.toString(16)).join(':');
+  };
+  const host = canon(parsed.hostname);
+  if (!host) return false;
+  const defaultPort = scheme === 'https:' ? 443 : 80;
   const port = parsed.port ? Number(parsed.port) : defaultPort;
   for (const raw of patterns) {
     const pat = String(raw || '').trim().toLowerCase();
     if (!pat) continue;
-    // Split an optional :port pin off the pattern (a non-numeric tail
-    // is not a pin — the whole pattern then matches nothing).
     let hostPat = pat;
     let portPin = null;
-    const colon = pat.lastIndexOf(':');
-    if (colon !== -1 && /^\d+$/.test(pat.slice(colon + 1))) {
-      hostPat = pat.slice(0, colon);
-      portPin = Number(pat.slice(colon + 1));
+    if (pat.startsWith('[') && pat.includes(']')) {
+      const close = pat.indexOf(']');
+      hostPat = pat.slice(1, close);
+      const rest = pat.slice(close + 1);
+      if (/^:\d+$/.test(rest)) portPin = Number(rest.slice(1));
+      else if (rest) continue;
+    } else if ((pat.match(/:/g) || []).length === 1
+        && /^\d+$/.test(pat.slice(pat.lastIndexOf(':') + 1))) {
+      hostPat = pat.slice(0, pat.lastIndexOf(':'));
+      portPin = Number(pat.slice(pat.lastIndexOf(':') + 1));
     }
     if (portPin === null) {
-      if (port === null || port !== defaultPort) continue;
+      if (port !== defaultPort) continue;
     } else if (port !== portPin) {
       continue;
     }
     if (hostPat.startsWith('*.')) {
-      const suffix = hostPat.slice(1); // ".example.com"
-      if (host.endsWith(suffix) && host !== hostPat.slice(2)) return true;
-    } else if (host === hostPat) {
+      const base = canon(hostPat.slice(2));
+      if (base && host.endsWith(`.${base}`) && host !== base) return true;
+    } else if (host === canon(hostPat)) {
       return true;
     }
   }
@@ -244,12 +278,32 @@ function isPublicIp(ip) {
     // IPv4-mapped / compatible: judge the embedded IPv4.
     const mapped = lower.match(/::ffff:(\d+\.\d+\.\d+\.\d+)$/);
     if (mapped) return isPublicIp(mapped[1]);
-    const head = lower.split(':')[0];
-    const first = parseInt(head || '0', 16);
+    const halves = lower.split('::');
+    let groups;
+    if (halves.length === 2) {
+      const left = halves[0] ? halves[0].split(':') : [];
+      const right = halves[1] ? halves[1].split(':') : [];
+      groups = [...left,
+        ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'),
+        ...right];
+    } else {
+      groups = lower.split(':');
+    }
+    const nums = groups.map((g) => parseInt(g || '0', 16));
+    const first = nums[0] || 0;
+    const second = nums[1] || 0;
     if ((first & 0xfe00) === 0xfc00) return false; // ULA fc00::/7
     if ((first & 0xffc0) === 0xfe80) return false; // link-local fe80::/10
     if ((first & 0xff00) === 0xff00) return false; // multicast
-    if (lower.startsWith('2001:db8:') || lower === '2001:db8::') return false;
+    if (first === 0x2001 && second === 0x0db8) return false; // documentation
+    // RAG-C: transition/reserved ranges Python's guard refuses
+    // read as public here — 6to4 (2002::/16, embeds an IPv4),
+    // Teredo (2001::/32), benchmarking (2001:2::/48), ORCHID
+    // (2001:10::/28 + 2001:20::/28), documentation (3fff::/20).
+    if (first === 0x2002) return false;
+    if (first === 0x2001 && (second === 0 || second === 2
+        || (second >= 0x10 && second <= 0x2f))) return false;
+    if (first === 0x3fff && second <= 0x0fff) return false;
     if ((first & 0xe000) !== 0x2000) return false; // only global unicast 2000::/3
     return true;
   }
@@ -271,6 +325,12 @@ const TRACKER_HOST_SUFFIXES = [
   'scorecardresearch.com', 'quantserve.com', 'criteo.com',
   'taboola.com', 'outbrain.com', 'mouseflow.com', 'logrocket.com',
   'bugsnag.com', 'sentry.io',
+  // RAG-C: well-known tracker/analytics subresource hosts that
+  // still loaded (privacy/speed only, main frame never blocked).
+  'analytics.tiktok.com', 'ads.tiktok.com', 'tr.snapchat.com',
+  'ct.pinterest.com', 'pixel.reddit.com', 'ads.reddit.com',
+  'js.hs-scripts.com', 'js.hs-analytics.net', 'track.hubspot.com',
+  'cdn.mxpnl.com', 'widget.intercom.io',
 ];
 function isTrackerHost(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');
