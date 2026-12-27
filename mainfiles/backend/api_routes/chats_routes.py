@@ -21,7 +21,6 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from .. import llm
 from ..auth import get_current_user
 from ..conditional_json import conditional_body, conditional_json  # noqa: TID252
 from ..pagination import PaginationParams  # light: contracts stays off cold start
@@ -34,7 +33,6 @@ from ..models import (
     ChatTurnFailure, Message, Project, UploadedFile,
     SavedChatArtifact, SavedChatCode, User,
 )
-from ..providers import get_catalog_model
 from ..schemas import (
     ChatDetailOut,
     ChatOut,
@@ -62,6 +60,25 @@ from .common import (
     search_terms,
     visible_chat_scope,
 )
+
+# RT-D cold start: llm/providers (httpx stack) load on first chat
+# create/edit, not at startup; backend.main's warm-up loads them
+# during welcome/sign-in. The proxy forwards to the real module, so
+# patching backend.llm.<name> is seen exactly as before.
+class _LazyLlm:
+    def __getattr__(self, name):
+        from .. import llm as _real  # noqa: PLC0415
+
+        return getattr(_real, name)
+
+
+llm = _LazyLlm()
+
+
+def get_catalog_model(*args, **kwargs):  # RT-D: lazy, patch point as before
+    from ..providers import get_catalog_model as _fn  # noqa: PLC0415
+
+    return _fn(*args, **kwargs)
 from backend.file_preview import read_file_preview  # P33-PERF: light helper, files routes are lazy
 from ..media_store import media_attachment_url, media_file_response, read_media_items
 from ..project_access import MAX_PROJECT_SNAPSHOT_BYTES, _owned_project, lock_owned_project, project_context_revision

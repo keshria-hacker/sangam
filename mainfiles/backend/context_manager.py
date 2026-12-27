@@ -23,7 +23,10 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:  # P6-D: tiktoken loads on first token count, not at startup
     import tiktoken
 
-from .providers.base import ModelInfo
+    # RT-D cold start: ModelInfo is an annotation here only, but
+    # importing backend.providers.base runs providers/__init__ (every
+    # provider implementation + httpx) at startup.
+    from .providers.base import ModelInfo
 
 logger = logging.getLogger(__name__)
 DEFAULT_CONTEXT_SAFETY_MARGIN = 256
@@ -209,7 +212,7 @@ class ContextManager:
 
     def __init__(
         self,
-        model_info: ModelInfo,
+        model_info: "ModelInfo",
         reserved_output_tokens: int = 1024,
         safety_margin: int = DEFAULT_CONTEXT_SAFETY_MARGIN,
     ):
@@ -572,7 +575,7 @@ class ContextManager:
 
 
 def create_context_manager(
-    model_info: ModelInfo,
+    model_info: "ModelInfo",
     reserved_output_tokens: int = 1024,
     safety_margin: int = DEFAULT_CONTEXT_SAFETY_MARGIN,
 ) -> ContextManager:

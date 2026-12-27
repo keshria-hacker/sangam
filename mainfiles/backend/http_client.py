@@ -41,9 +41,18 @@ from __future__ import annotations
 import os
 import ssl
 import threading
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
+if TYPE_CHECKING:  # annotations only; RT-D keeps httpx off startup
+    import httpx
+
+# RT-D cold start: httpx (24 modules, plus httpcore/h11) is a
+# first-request path, not a first-paint path. It is imported inside
+# the constructors below, so importing this module — which provider,
+# notify, webhook and tool modules do at their top — no longer pulls
+# the HTTP stack into Sangam's startup import. The background warm-up
+# in backend.main loads it during welcome/sign-in; a request sent
+# before that finishes loads it inline on that one call.
 
 _context: ssl.SSLContext | None = None
 _context_lock = threading.Lock()
@@ -101,6 +110,8 @@ def shared_ssl_context() -> ssl.SSLContext:
     if _context is None:
         with _context_lock:
             if _context is None:
+                import httpx  # noqa: PLC0415 — RT-D: off startup path
+
                 _context = httpx.create_ssl_context()
     return _context
 
@@ -109,6 +120,8 @@ def async_client(**kwargs: Any) -> httpx.AsyncClient:
     """``httpx.AsyncClient`` without the per-client CA-bundle reload."""
     ensure_loopback_proxy_bypass()
     kwargs.setdefault("verify", shared_ssl_context())
+    import httpx  # noqa: PLC0415 — RT-D: off startup path
+
     return httpx.AsyncClient(**kwargs)
 
 
@@ -121,6 +134,8 @@ def sync_client(**kwargs: Any) -> httpx.Client:
     """
     ensure_loopback_proxy_bypass()
     kwargs.setdefault("verify", shared_ssl_context())
+    import httpx  # noqa: PLC0415 — RT-D: off startup path
+
     return httpx.Client(**kwargs)
 
 

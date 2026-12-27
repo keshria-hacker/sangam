@@ -8,15 +8,34 @@ from __future__ import annotations
 
 import logging
 import re
+import sys as _sys
 import uuid
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from enum import StrEnum
 from math import ceil
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
 from pydantic import BaseModel, ConfigDict, Field
+
+if TYPE_CHECKING:  # annotation only; RT-D keeps httpx off startup
+    import httpx
+
+# RT-D cold start: httpx is only needed here to recognise httpx's own
+# exception types while classifying a provider error — and by then
+# httpx is already loaded by whoever raised. Importing it at the top
+# pulled the whole HTTP stack into startup for three isinstance
+# checks, so look the classes up in sys.modules instead (absent
+# httpx simply means the exception cannot be an httpx one).
+
+
+def _httpx_excs(*names: str) -> tuple:
+    httpx = _sys.modules.get("httpx")
+    if httpx is None:
+        return ()
+    return tuple(getattr(httpx, name) for name in names
+                 if isinstance(getattr(httpx, name, None), type))
+
 
 logger = logging.getLogger(__name__)
 
@@ -2029,7 +2048,7 @@ def normalize_error(  # noqa: PLR0912
             body = response.json()
             if isinstance(body, dict) and isinstance(body.get("error"), dict):
                 provider_error = body["error"]
-        except (ValueError, TypeError, AttributeError, httpx.ResponseNotRead):
+        except (ValueError, TypeError, AttributeError) + _httpx_excs("ResponseNotRead"):
             pass
     hints = [
         value.lower() for field in ("code", "type", "status")
@@ -2113,13 +2132,13 @@ def normalize_error(  # noqa: PLR0912
         category = Errteamstegory.TIMEOUT
         retryable = True
         msg = "The provider request timed out."
-    elif isinstance(exc, (TimeoutError, httpx.TimeoutException)) or "timeout" in lower or "timed out" in lower:
+    elif isinstance(exc, (TimeoutError,) + _httpx_excs("TimeoutException")) or "timeout" in lower or "timed out" in lower:
         category = Errteamstegory.TIMEOUT
         retryable = True
         msg = ("The provider took too long to answer and the request "
                "timed out. Your message is kept — try again, or pick "
                "a faster or local model.")
-    elif isinstance(exc, httpx.NetworkError) or any(
+    elif isinstance(exc, _httpx_excs("NetworkError")) or any(
             phrase in lower for phrase in (
                 "connection error", "connection refused",
                 "connection reset", "connection closed",

@@ -159,10 +159,13 @@ from .memory import standing_models as _memory_standing_tables  # noqa: F401
 from .memory import transcript_models as _memory_transcripts_tables  # noqa: F401
 from .research import deep_research_models as _deep_research_tables  # noqa: F401
 
-from . import (
-    llm,  # noqa: F401 — re-exported for backward-compatible patching
-    websearch,  # noqa: F401
-)
+# RT-D cold start: llm/websearch (providers + httpx stack) are
+# re-exported for backward-compatible patching
+# (patch("backend.api.llm...")), but importing them here pulled the
+# whole provider/HTTP stack into startup. They now resolve through
+# module __getattr__ below (_LAZY_MODULES) on first access and cache
+# the real module object, so a patch on either path still affects
+# both, exactly as the docstring above promises.
 from .api_routes.chat_stream_routes import (  # noqa: F401, I001 — registration order is load-bearing
     SSE_HEARTBEAT_INTERVAL,
     chat_stream,
@@ -1071,6 +1074,11 @@ _LAZY_REEXPORTS: dict[str, tuple[str, str]] = {
 # Round O lane E adds backend.rag's two re-exports the same way.
 # The names resolve through __getattr__ on first access, exactly
 # like the lazy route re-exports above.
+_LAZY_MODULES: dict[str, str] = {
+    "llm": "backend.llm",
+    "websearch": "backend.websearch",
+}
+
 _LAZY_MODULE_REEXPORTS: dict[str, tuple[str, str]] = {
     "extract_text": ("backend.document", "extract_text"),
     "truncate_preview": ("backend.document", "truncate_preview"),
@@ -1080,6 +1088,11 @@ _LAZY_MODULE_REEXPORTS: dict[str, tuple[str, str]] = {
 
 
 def __getattr__(name: str):
+    lazy_module = _LAZY_MODULES.get(name)
+    if lazy_module is not None:
+        value = importlib.import_module(lazy_module)
+        globals()[name] = value
+        return value
     module_target = _LAZY_MODULE_REEXPORTS.get(name)
     if module_target is not None:
         module_name, attr = module_target
@@ -1101,4 +1114,4 @@ def __getattr__(name: str):
 
 def __dir__() -> list[str]:
     return sorted(set(globals()) | set(_LAZY_REEXPORTS)
-                  | set(_LAZY_MODULE_REEXPORTS))
+                  | set(_LAZY_MODULE_REEXPORTS) | set(_LAZY_MODULES))

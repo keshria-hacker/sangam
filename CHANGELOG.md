@@ -1,5 +1,36 @@
 # Sangam changelog
 
+- Round T lane D cold start (2026-12-27, local lane branch
+  `rt-d-coldstart` only; no merge/push/ZIP/file): llm/httpx eager
+  import slice deferred off the startup path. Reproduced on base
+  6464caee6: `import backend.main` loaded 951 modules including
+  backend.llm, the whole providers package, websearch and
+  httpx/httpcore before welcome/health could answer. Entry points
+  deferred to first use with historical names/patch points kept:
+  api.py llm/websearch re-exports (module __getattr__), chat-stream
+  provider helpers/constants/routable set (wrappers + handler
+  locals, no proxy leaks into image/sampling checks), chats_routes
+  and gateway llm proxies, context_manager annotation-only
+  ModelInfo (was running providers/__init__), http_client lazy
+  httpx constructors, response_events isinstance-only httpx via
+  sys.modules. Background warm-up loads llm/websearch/httpx during
+  welcome/sign-in; a message sent earlier loads them inline once,
+  never a false ready. Measured here (shared VM): 951 -> 772
+  modules; interleaved CPU median ~1.88 s -> ~1.74 s; wall saving
+  inside VM noise, not claimed as seconds. Routes (24 at import)
+  and tables (188) hashes unchanged; first-load unchanged
+  453,592/455,000 B gz. Real Chromium desktop 1280 + 390px: fresh
+  login, first mock chat reply, settings search landings (screen
+  reader/backup/restore/import/sharing/revoke/erase everything),
+  sharing revoke reachable, backup honesty, restore-by-hand guide
+  with switched-off/revoked words (one-click restore still not
+  built, not faked), plain import refusal, no page errors.
+  Isolated: RT-D + RS-E + response_events 31 passed; llm/p5/p9/
+  roundn/roundo 102 passed; api+gateway 58 passed; clarification
+  91 passed + 4 pre-existing project-search failures identical at
+  base. Live provider/mailbox/media/mic and Windows legs
+  unexercised; gate not passed, not perfect.
+
 - Round S merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially `--no-ff`
   into development-one (CHANGELOG keep-both), route pin
