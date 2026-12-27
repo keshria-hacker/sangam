@@ -1,5 +1,34 @@
 # Sangam changelog
 
+- Round T lane B research/documents (2026-12-27, local lane
+  branch `rt-b-research` only; no merge/push/ZIP/file):
+  research-job delete now has a real Undo. It was the
+  permanent delete ("This cannot be undone") while calendar/
+  life/habit/email-draft/media deletes all restore; now the
+  whole job + run ledger journal in the delete transaction
+  and Undo restores the same id whole (question, reviewed
+  plan, queries, sources, learnings, report, citations,
+  evidence, cost/sections ledger). Restoring never re-runs
+  or re-spends: finished returns finished, planned returns
+  planned with its plan review, deleted-mid-run returns
+  stopped in plain words, a notebook deleted since drops
+  the link said plainly, oversize reports honestly get no
+  Undo copy. The Research screen confirm/toast say so, and
+  Undo reopens the restored research. Also: a nested quote
+  (`> > inner`) exported with its second `>` as literal
+  text in HTML/Word/ODT and flattened — quote level now
+  rides the export parser like list level, so HTML nests
+  blockquotes, Word/ODT/PDF indent, txt/slides keep depth.
+  Proof: tests/test_round_t_b_research_undo.py 7 tests
+  (5 failed pre-fix) + affected undo/research/documents/
+  slides suites 174 passed isolated; real Chromium desktop
+  1280 + phone 390 (fresh account, seeded finished job):
+  delete -> toast Undo -> report back whole, no overflow,
+  no page errors; first-load unchanged 453,592/455,000 B
+  gz (research surface is lazy). Residuals: live
+  provider/mailbox/media/mic legs unexercised, Windows/
+  owner retest owed; not perfect, gate not passed.
+
 - Round S merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially `--no-ff`
   into development-one (CHANGELOG keep-both), route pin

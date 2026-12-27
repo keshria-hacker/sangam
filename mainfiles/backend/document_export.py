@@ -466,6 +466,16 @@ def _bullet_parts(payload: object) -> tuple[int, str]:
     return 0, str(payload)
 
 
+def _quote_parts(payload: object) -> tuple[int, str]:
+    """(nesting level 0-2, text) for a quote block. Round T-B:
+    ``> > inner`` exported with the second ``>`` as literal text
+    in rich formats — the preview renders a quote inside a
+    quote, the export leaked its marker and flattened it."""
+    if isinstance(payload, tuple) and len(payload) == 2:
+        return int(payload[0]), str(payload[1])
+    return 0, str(payload)
+
+
 def _number_parts(payload: object) -> tuple[int | None, str, int]:
     """(typed number, text, nesting level) for a number block.
     Round R-B: the number used to be stripped at parse time, so
@@ -505,7 +515,7 @@ def _table_separator(line: str, columns: int) -> bool:
 def _parse_blocks(content: str, rich: bool) -> list[tuple[str, object]]:
     """Markdown blocks shared by the plain and rich writers.
 
-    Kinds: h1-h3, para, quote, bullet (level, text), number
+    Kinds: h1-h3, para, quote (level, text), bullet (level, text), number
     (typed number, text, level), code, table, rule. Rich
     payloads keep inline Markdown for _inline_runs; plain
     payloads are cleaned by _clean_inline. One parser for both
@@ -579,8 +589,17 @@ def _parse_blocks(content: str, rich: bool) -> list[tuple[str, object]]:
             continue
         quote = re.match(r"^\s{0,3}>[ \t]?(.*)$", line)
         if quote:
-            if quote.group(1).strip():
-                blocks.append(("quote", payload(quote.group(1))))
+            # Round T-B: count nested markers (``> >``, ``>>``)
+            # as the quote level instead of leaking them as text.
+            level, rest = 0, quote.group(1)
+            while level < 2:
+                nested = re.match(r"^\s{0,3}>[ \t]?(.*)$", rest)
+                if not nested:
+                    break
+                level += 1
+                rest = nested.group(1)
+            if rest.strip():
+                blocks.append(("quote", (level, payload(rest))))
             i += 1
             continue
         if stripped and i + 1 < len(lines):
@@ -896,6 +915,9 @@ def _rows(content: str, artifact_type: str) -> list[list[str]]:
         elif kind == "bullet":
             level, text = _bullet_parts(payload)
             rows.append(["  " * level + text])
+        elif kind == "quote":
+            level, text = _quote_parts(payload)
+            rows.append(["  " * level + text])
         elif kind != "rule" and str(payload).strip():
             rows.append([str(payload)])
     return rows or [[""]]
@@ -941,7 +963,10 @@ def _slides(content: str,
                 num, text, level = _number_parts(payload)
                 bullets.append((level, f"{num}. {text}"
                                 if num is not None else text))
-            elif kind in ("para", "quote") or kind.startswith("h"):
+            elif kind == "quote":
+                level, text = _quote_parts(payload)
+                bullets.append((level, text))
+            elif kind == "para" or kind.startswith("h"):
                 # RQ-D: a second heading on the slide was silently
                 # dropped from PowerPoint/OpenDocument/handout.
                 bullets.append((0, str(payload)))
@@ -982,7 +1007,8 @@ def _to_pdf(title: str, content: str, artifact_type: str,
             elif kind == "number":
                 lines.append((12, _number_label(payload)))
             elif kind == "quote":
-                lines.append((12, f"    {payload}"))
+                level, text = _quote_parts(payload)
+                lines.append((12, "    " + "  " * level + text))
             elif kind == "rule":
                 lines.append((12, ""))
             else:
@@ -1094,6 +1120,17 @@ def _docx_fill(paragraph, text: str, notes: list[str]) -> None:
             run.font.name = "Consolas"
 
 
+def _docx_quote(doc, payload: object, notes: list[str]) -> None:
+    """Quote paragraph; a nested quote indents further instead
+    of leaking its ``>`` marker (Round T-B)."""
+    level, text = _quote_parts(payload)
+    paragraph = doc.add_paragraph(style="Quote")
+    if level:
+        # 360000 EMU = 1 cm per nesting level.
+        paragraph.paragraph_format.left_indent = level * 360000
+    _docx_fill(paragraph, text, notes)
+
+
 def _docx_list_style(kind: str, level: int) -> str:
     base = "List Bullet" if kind == "bullet" else "List Number"
     return base if level == 0 else f"{base} {level + 1}"
@@ -1128,7 +1165,13 @@ def _tracked_line(line: str) -> tuple[str | None, str]:
                 _clean_inline(number.group(2)))
     quote = re.match(r"^\s{0,3}>[ \t]?(.*)$", line)
     if quote:
-        return "Quote", _clean_inline(quote.group(1))
+        rest = quote.group(1)
+        while True:  # nested markers are structure, not text
+            nested = re.match(r"^\s{0,3}>[ \t]?(.*)$", rest)
+            if not nested:
+                break
+            rest = nested.group(1)
+        return "Quote", _clean_inline(rest)
     return None, _clean_inline(stripped)
 
 
@@ -1323,8 +1366,7 @@ def _to_docx(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0
                         _footnote_brackets(str(payload)),
                         style="Intense Quote")
                 elif kind == "quote":
-                    _docx_fill(doc.add_paragraph(style="Quote"),
-                               str(payload), notes)
+                    _docx_quote(doc, payload, notes)
                 elif kind == "rule":
                     _docx_rule(doc)
                 elif kind == "para":
@@ -1376,8 +1418,7 @@ def _to_docx(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0
                 doc.add_paragraph(_footnote_brackets(str(payload)),
                                   style="Intense Quote")
             elif kind == "quote":
-                _docx_fill(doc.add_paragraph(style="Quote"),
-                           str(payload), notes)
+                _docx_quote(doc, payload, notes)
             elif kind == "rule":
                 _docx_rule(doc)
             elif kind == "para":
@@ -1574,9 +1615,10 @@ def _to_html(title: str, content: str, artifact_type: str,
             elif kind == "code":
                 parts.append(f"<pre>{html_lib.escape(str(payload))}</pre>")
             elif kind == "quote":
-                parts.append("<blockquote><p>"
-                             f"{_inline_html(str(payload))}"
-                             "</p></blockquote>")
+                level, text = _quote_parts(payload)
+                parts.append("<blockquote>" * (level + 1) + "<p>"
+                             f"{_inline_html(text)}"
+                             "</p>" + "</blockquote>" * (level + 1))
             elif kind == "rule":
                 parts.append("<hr>")
             elif kind == "para":
@@ -2958,8 +3000,10 @@ def _odt_blocks_xml(blocks: list, notes: list[str]) -> str:
         elif kind == "rule":
             out.append('<text:p text:style-name="P-rule"/>')
         elif kind == "quote":
-            out.append('<text:p text:style-name="P-quote">'
-                       + _odf_inline(str(payload), notes) + "</text:p>")
+            level, text = _quote_parts(payload)
+            style = "P-quote" if level == 0 else f"P-quote{level + 1}"
+            out.append(f'<text:p text:style-name="{style}">'
+                       + _odf_inline(text, notes) + "</text:p>")
         elif kind == "para":
             out.append('<text:p text:style-name="Text_20_Body">'
                        + _odf_inline(str(payload), notes) + "</text:p>")
@@ -2988,6 +3032,12 @@ _ODT_AUTOMATIC_STYLES = """
 <style:text-properties style:font-name="Liberation Mono" fo:font-size="10.5pt" style:text-line-through-style="solid" style:text-line-through-type="single"/></style:style>
 <style:style style:name="P-quote" style:family="paragraph">
 <style:paragraph-properties fo:margin-left="0.8cm" fo:margin-bottom="0.2cm" fo:border-left="0.05cm solid #C9B99B" fo:padding-left="0.3cm"/>
+<style:text-properties fo:font-style="italic"/></style:style>
+<style:style style:name="P-quote2" style:family="paragraph">
+<style:paragraph-properties fo:margin-left="1.6cm" fo:margin-bottom="0.2cm" fo:border-left="0.05cm solid #C9B99B" fo:padding-left="0.3cm"/>
+<style:text-properties fo:font-style="italic"/></style:style>
+<style:style style:name="P-quote3" style:family="paragraph">
+<style:paragraph-properties fo:margin-left="2.4cm" fo:margin-bottom="0.2cm" fo:border-left="0.05cm solid #C9B99B" fo:padding-left="0.3cm"/>
 <style:text-properties fo:font-style="italic"/></style:style>
 <style:style style:name="P-rule" style:family="paragraph">
 <style:paragraph-properties fo:border-bottom="0.5pt solid #C9B99B" fo:margin-top="0.3cm" fo:margin-bottom="0.3cm"/></style:style>
@@ -3489,7 +3539,8 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
                 if kind == "number":
                     return _number_label(payload)
                 if kind == "quote":
-                    return f"> {payload}"
+                    level, text = _quote_parts(payload)
+                    return "> " * (level + 1) + text
                 return str(payload)
 
             text = "\n".join(
