@@ -55,15 +55,19 @@ import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .browser_agent import consequential_action, redact_actions
+from .browser_agent import (
+    _is_credential_field,
+    consequential_action,
+    redact_actions,
+)
 from .json_store import atomic_write_text
 from .python_child import no_window_kwargs
 
 RECORDING_VERSION = 1
 RECORDING_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 RECORDING_FILENAME_SUFFIX = ".json"
-# Same password-field tokens as browser_agent.build_fill_plan.
-_PASSWORD_SELECTOR_TOKENS = ("password", "pass", "pwd")
+# Credential fields are judged exactly as browser_agent's fill
+# plan judges them (selector or accessible name, RAE-C).
 # Audit-row poc_reference cap discipline (same as the judge): the
 # compact report must stay small.
 _COMPACT_REPORT_MAX_CHARS = 1900
@@ -131,8 +135,11 @@ def app_fingerprint(actions: list[dict]) -> dict:
 
 
 def _is_password_like(action: dict) -> bool:
-    selector = str(action.get("selector") or "").lower()
-    return any(tok in selector for tok in _PASSWORD_SELECTOR_TOKENS)
+    a11y = action.get("a11y") if isinstance(
+        action.get("a11y"), dict) else {}
+    return _is_credential_field(
+        str(action.get("selector") or ""),
+        str(a11y.get("name") or ""))
 
 
 def _validate_fallback(fallback: object, index: int) -> dict:
@@ -258,6 +265,26 @@ def _check_recordable_step(action: dict, index: int) -> None:
             "replay must not bypass the review gate")
 
 
+def _check_fallback_target(action: dict, fallback: dict,
+                           index: int) -> None:
+    """RAE-C: a fallback re-addresses the step when it heals, so
+    the fallback target is judged like the step itself — an
+    ordinary #menu click with a #buy-now fallback, or a #name
+    type with a #password fallback, must not record/replay."""
+    applied = {k: v for k, v in action.items()
+               if k not in ("selector", "a11y")}
+    applied.update(fallback)
+    if applied.get("action") == "type" and _is_password_like(applied):
+        raise RecordingError(
+            f"step {index}: a fallback into a credential field is "
+            "never recorded")
+    if consequential_action(applied) is not None:
+        raise RecordingError(
+            f"step {index}: a fallback to a consequential control "
+            "is never recorded — replay must not bypass the "
+            "review gate")
+
+
 def build_recording(  # noqa: PLR0913 — one builder call, all inputs
         # named at the call site; a params object would hide them
         *, name: str, actions: list[dict],
@@ -331,6 +358,7 @@ def build_recording(  # noqa: PLR0913 — one builder call, all inputs
             raise RecordingError(
                 f"fallback for step {index} is an a11y ref, which "
                 "needs execution_mode \"ultrafast\"")
+        _check_fallback_target(actions[index], clean, index)
         clean_fallbacks[index] = clean
     steps: list[dict] = []
     for i, action in enumerate(actions):
@@ -371,8 +399,14 @@ def validate_recording(recording: object) -> dict:
         if not isinstance(step, dict) \
                 or not isinstance(step.get("action"), dict):
             raise RecordingError(f"recording step {i} is malformed")
+        # RAE-C: a stored recording is re-judged on load — the
+        # replay gate trusts recorded steps to be non-consequential
+        # and secret-free, so a crafted/restored file must prove
+        # it again here, fallback targets included.
+        _check_recordable_step(step["action"], i)
         if "fallback" in step:
-            _validate_fallback(step["fallback"], i)
+            clean = _validate_fallback(step["fallback"], i)
+            _check_fallback_target(step["action"], clean, i)
     if recording.get("mode") not in ("automation", "security-test"):
         raise RecordingError(
             f"recording mode {recording.get('mode')!r} is unknown")

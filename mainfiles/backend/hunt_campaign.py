@@ -210,8 +210,22 @@ def scope_allows_endpoint(scope: dict, kind: str, identifier: str) -> bool:
         return check_scope(ident, list(scope.get("allowlist") or []))
     if scope_kind == "own-code":
         target = str(scope.get("target") or "").strip()
-        if "/" in target:
-            return ident == target or ident.startswith(target.rstrip("/") + "/")
+        if "/" in target or "\\" in target:
+            # RAE-C: judge the resolved path, not the spelling —
+            # src/app/../secret.py starts with src/app/ but sits
+            # outside the scope the owner named.
+            import posixpath
+
+            def _norm(path: str) -> str:
+                cleaned = posixpath.normpath(
+                    path.strip().replace("\\", "/"))
+                return "" if cleaned == "." else cleaned
+
+            base, resolved = _norm(target), _norm(ident)
+            if not base or not resolved:
+                return False
+            return resolved == base or resolved.startswith(
+                base.rstrip("/") + "/")
         return kind in ("file", "route", "function", "endpoint")
     return False
 

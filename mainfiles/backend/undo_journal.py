@@ -2477,10 +2477,19 @@ async def _restore_agent(db: AsyncSession, user_id: str,
         model_id=snap.get("model_id"),
         tool_names=snap.get("tool_names"),
         max_steps=max(1, min(25, int(snap.get("max_steps") or 8))),
-        # SAFE-0: restored agent never revives automatic approval.
-        approval_policy=("default" if str(
-            snap.get("approval_policy") or "default") == "automatic"
-            else str(snap.get("approval_policy") or "default")[:20]),
+        # SAFE-0/RAE-C: restored agent never revives automatic
+        # approval in any spelling the gate reads as automatic
+        # (auto/never/" Automatic "/never-ask forms — only exact
+        # "automatic" reset before). Known safe policies keep
+        # their meaning; anything else comes back default.
+        approval_policy=(
+            "always_ask" if str(
+                snap.get("approval_policy") or "").strip().lower()
+            in ("always_ask", "ask_all", "always")
+            else "read_only" if str(
+                snap.get("approval_policy") or "").strip().lower()
+            in ("read_only", "readonly", "read only")
+            else "default"),
         cost_budget=float(snap.get("cost_budget") or 0.0),
         mcp_enabled=False,
         skill_names=snap.get("skill_names"),
