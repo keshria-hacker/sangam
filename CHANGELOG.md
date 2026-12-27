@@ -1,5 +1,11 @@
 # Sangam changelog
 
+- Round AG seam (2026-12-28, local only; no file/push/merge):
+  lanes A-F + independent judge merged serially; seam evidence
+  RAG lane+judge 51 passed isolated, browser release EXIT 0
+  562 PASS, PoC PASS no new HIGH (59 files, 3 baseline),
+  secret grep 0, first-load 427,997/455,000 B gz.
+
 - Round AG independent judge (2026-12-28, local
   `rag/judge` only; no file/push/merge): stranger
   spellings of the merged seams — dynamic

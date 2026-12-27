@@ -1,6 +1,30 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-28 (Round AG independent judge on
+Updated 2026-12-28 (Round AG seam complete, local only, no
+file/push/merge: lanes A-F + independent judge merged
+serially -- A compound/money/account dynamic floor verbs,
+shell/code send spellings, browser/computer consequential
+family, MCP pagination+junk bounds, paired bulk doors;
+B invisible-char/header/markdown/Windows paste cleaning
+for keys/gateway/folders; C RoE http-only+mapped IPv6,
+SSRF transition ranges, robots %20, preview destinations,
+paired exports, restore queued-work quarantine; D
+empty/error downloads refused, picks kept, poster fields
+truthful, plan restore whole; E misspelt keys refuse
+plainly everywhere, lowercase/Windows zones, IST pinned,
+born-off/never-auto-send; F coarse 44px floors, calendar/
+email CSS deferred, first-load reclaim; judge 8 break
+groups fixed failing-first. Seam evidence final tree: RAG
+lane+judge 51 passed isolated, browser release exact CI
+EXIT 0 562 PASS, PoC changed-files PASS no new HIGH (59
+files, 3 baseline), secret grep 0, first-load
+427,997/455,000 B gz (27,003 headroom, budget unchanged).
+Residuals: dynamic-name judging name-based with per-call
+approval backstop, shell/code unconfined under Always
+(stated in UI), Bcc unsupported plainly, Windows
+GUI/controller, live provider/mailbox/media/mic, real
+phone/screen-reader, owner laptop, CI green post-push;
+gate not passed, not perfect. Previously 2026-12-28 (Round AG independent judge on
 `rag/judge`, local only, no file/push/merge: stranger
 spellings of the merged seams fixed failing-test-first —
 add_member/topup/change-plan/credential/reserve/lock/
