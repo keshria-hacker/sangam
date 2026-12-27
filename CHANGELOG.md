@@ -1,5 +1,19 @@
 # Sangam changelog
 
+- Round AG lane B beginner UX (2026-12-28, local `rag/b`
+  only; no file/push/merge): invisible PDF/web-copy
+  characters no longer break pasted keys, gateway addresses
+  or folder paths; key header lines, markdown bold,
+  <placeholder> brackets and Windows setx/set/$env: shapes
+  clean before save; gateway markdown-link and
+  OPENAI_BASE_URL=/base_url: pastes clean to the base
+  address with non-http(s) links still refused; folder
+  bold/angle wrapping cleans only around a full path and
+  refusals still run. Evidence: tests/test_rag_b.py 4
+  failing-first then passed, neighbours 24 + 20 passed
+  isolated; first-load unchanged 428,650/455,000 B gz.
+  Gate not passed.
+
 - Round AF seam (2026-12-28, local only; no file/push/merge):
   lanes A-F + independent judge merged serially (controller/
   agent/browser/MCP/model/file floors, beginner paste

@@ -78,6 +78,20 @@ _KEY_ASSIGNMENT = re.compile(
     re.IGNORECASE | re.DOTALL)
 _KEY_BEARER = re.compile(
     r"^(?:authorization\s*:\s*)?bearer(?:\s+|$)", re.IGNORECASE)
+# RAG-B: a header line copied from API docs (x-api-key: … /
+# api-key: …), and the Windows setup shapes beginners are told
+# to run (setx NAME "…", set NAME=…, $env:NAME="…").
+_KEY_HEADER = re.compile(
+    r"^(?:x-api-key|api-key|apikey)\s*:\s*", re.IGNORECASE)
+_KEY_WINDOWS_SET = re.compile(
+    r"^(?:setx\s+[A-Za-z_][A-Za-z0-9_]*\s+"
+    r"|set\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*"
+    r"|\$env:[A-Za-z_][A-Za-z0-9_]*\s*=\s*)(.*)$",
+    re.IGNORECASE | re.DOTALL)
+# Invisible characters a PDF/web copy glues into a key: BOM,
+# zero-width space/joiners, word joiner, soft hyphen. A real
+# provider key never contains them.
+_KEY_INVISIBLE = re.compile("[\ufeff\u200b\u200c\u200d\u2060\u00ad]")
 
 
 def clean_pasted_api_key(raw: Any) -> str:
@@ -90,7 +104,11 @@ def clean_pasted_api_key(raw: Any) -> str:
     the connection check fail and told the beginner their key was
     wrong. Wrapping alone cleans to "" (refused as blank upstream).
     """
-    text = str(raw or "").strip()
+    text = _KEY_INVISIBLE.sub("", str(raw or "")).strip()
+    windows = _KEY_WINDOWS_SET.match(text)
+    if windows:
+        text = windows.group(1).strip()
+    text = _KEY_HEADER.sub("", text)
     match = _KEY_ASSIGNMENT.match(text)
     # Only an assignment when the name looks like one: an env
     # name (any case, RAF judge: openai_api_key=… from a .env
@@ -109,8 +127,16 @@ def clean_pasted_api_key(raw: Any) -> str:
     for _ in range(4):
         before = text
         text = _KEY_BEARER.sub("", text.strip())
+        text = _KEY_HEADER.sub("", text)
         text = text.rstrip(",;").strip()
-        if len(text) >= 2 and _KEY_QUOTE_PAIRS.get(text[0]) == text[-1]:
+        # RAG-B: markdown bold from a chat message, and the
+        # angle brackets of a filled-in <your-key> placeholder.
+        if len(text) >= 4 and text.startswith("**") \
+                and text.endswith("**"):
+            text = text[2:-2].strip()
+        elif len(text) >= 2 and text[0] == "<" and text[-1] == ">":
+            text = text[1:-1].strip()
+        elif len(text) >= 2 and _KEY_QUOTE_PAIRS.get(text[0]) == text[-1]:
             text = text[1:-1].strip()
         if text == before:
             break
