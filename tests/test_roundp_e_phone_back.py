@@ -108,5 +108,5 @@ def test_first_load_within_budget():
                 for p in files)
     # 452,694 + 421 Back registration (RP-E) + 113 shell title/clip
     # (RP-A) in eager chat/tabs/popovers; budget never raised.
-    assert total == 425_025, total  # RAJ-F re-pin (budget 455,000, headroom 29,975 B)
+    assert total == 425_103, total  # RAJ seam re-pin (budget 455,000, headroom 29,897 B)
     assert total <= 455_000
