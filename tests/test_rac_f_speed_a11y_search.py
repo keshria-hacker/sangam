@@ -67,7 +67,7 @@ def _first_load_gz() -> int:
 
 def test_first_load_under_pin_and_budget():
     total = _first_load_gz()
-    assert total == 454_374, total
+    assert total == 454_303, total
     # RAC judge: merged B+F spends F's reclaim; budget unchanged.
     assert 455_000 - total >= 600  # 626 B headroom, budget unchanged
 

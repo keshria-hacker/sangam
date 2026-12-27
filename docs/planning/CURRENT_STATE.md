@@ -1,6 +1,19 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round AC seam complete, local only, no
+Updated 2026-12-27 (Round AD lane B on `rad/b`, unmerged,
+local only, no file/push/merge; blocked sangam-raa-c
+untouched: beginner deep journeys — opening a saved chat /
+New chat now arms phone Back to the previous place instead
+of leaving Sangam (draft returns, refused move stays armed,
+signed-out Back never reopens), setup busy Back says why and
+skipping mid key-test no longer saves the key, setup name
+saves as typed, Settings password boxes get Show/Hide with
+rules up front; 4 new tests passed, neighbours 100 passed +
+1 pre-existing backend import-count failure, first-load
+454,303/455,000 B gz (697 headroom), Chromium 390px +
+desktop before/after. Windows/owner retest owed; gate not
+passed, not perfect. Previously Round AC seam complete,
+local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially -- A controller/agent/MCP/browser floors, B beginner
 Back/password/draft UX, C defensive/browser/PAT floors, D
