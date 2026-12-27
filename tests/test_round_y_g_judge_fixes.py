@@ -62,7 +62,8 @@ def test_d1_combo_alias_delete_asks_first_naming_item():
     assert "title: `Delete alias “${name}”?`" in src
     assert "confirmLabel: 'Delete alias'" in src
     # Changed-while-deciding deletes nothing and says so plainly.
-    assert src.count("Nothing was deleted. Review the refreshed list.") == 2
+    # RZ-C: routing-rule delete joined combo/alias (3 sites).
+    assert src.count("Nothing was deleted. Review the refreshed list.") == 3
     # No instant-delete handler remains for combo/alias.
     assert "list.querySelectorAll('[data-del]').forEach((b) => " \
         "b.addEventListener('click', async () => {" in src

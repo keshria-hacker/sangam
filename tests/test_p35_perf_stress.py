@@ -164,7 +164,7 @@ def test_openapi_and_tables_unchanged():
                  "/api/settings/providers", "/api/health",
                  "/api/version", "/api/about"):
         assert path in spec["paths"], path
-    assert len(Base.metadata.tables) == 188
+    assert len(Base.metadata.tables) == 189
 
 
 def test_project_helpers_are_light_and_identical():
@@ -202,7 +202,7 @@ from backend.database import Base
 from backend.main import app
 assert len(router.routes) == 34  # SWARM-B: notifications lazy (-22), len(router.routes)  # P36-PERF
 assert len(public_router.routes) == 0, len(public_router.routes)
-assert len(Base.metadata.tables) == 188, len(Base.metadata.tables)
+assert len(Base.metadata.tables) == 189, len(Base.metadata.tables)
 NEW = ("projects_routes", "providers_routes")
 for mod in NEW:
     assert f"backend.api_routes.{mod}" not in sys.modules, mod
@@ -245,7 +245,7 @@ from backend.database import Base
 from backend.main import app  # noqa: F401
 assert len(router.routes) == 1287  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18), len(router.routes)
 assert len(public_router.routes) == 20  # FIX5-SEC shared-agent card, len(public_router.routes)
-assert len(Base.metadata.tables) == 188
+assert len(Base.metadata.tables) == 189
 assert "health" in vars(api)
 assert "get_providers" in vars(api)
 print("kill-switch-ok")

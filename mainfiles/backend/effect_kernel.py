@@ -23,6 +23,7 @@ remaining items are listed in docs/planning/CURRENT_STATE.md.
 """
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import re
@@ -38,8 +39,12 @@ DELETE = "delete"
 PUBLISH = "publish"
 SPEND = "spend"
 SEND = "send"
+# RZ-A: writing a file outside Sangam's workspace (a folder the
+# owner shared) overwrites the owner's own files, so it asks for
+# every call like a delete. Workspace writes keep their policy.
+WRITE = "write"
 
-NEVER_ALWAYS_KINDS = frozenset({DELETE, PUBLISH, SPEND, SEND})
+NEVER_ALWAYS_KINDS = frozenset({DELETE, PUBLISH, SPEND, SEND, WRITE})
 
 # Built-in tools whose effect is on the floor whatever the args say.
 _FLOOR_TOOLS: dict[str, str] = {
@@ -124,27 +129,264 @@ _BASH_DELETE = re.compile(
     # SAFE-0 14a: `find ./build -delete` deleted with no floor
     # while `rm -rf ./build` asked — same effect, same floor.
     r"|\bfind\b[^;&|]*\s-delete\b"
-    r"|\bfind\b[^;&|]*-exec(?:dir)?\s+(?:\S*/)?(?:rm|rmdir|unlink)\b",
+    r"|\bfind\b[^;&|]*-ex(?:ec)(?:dir)?\s+(?:\S*/)?(?:rm|rmdir|unlink)\b"
+    # RZ-G: ``python3 -c "os.remove(…)"`` deletes exactly like
+    # rm — the interpreter one-liner forms of the common delete
+    # APIs ask too. (A script file's insides stay unjudged; the
+    # UI words say a program under "Always" can still delete.)
+    r"|\b(?:os\.(?:remove|unlink|rmdir|removedirs)"
+    r"|shutil\.rmtree|pathlib\.Path\b[^\n]*\.unlink\s*\("
+    r"|\.unlink\s*\(\s*\)"
+    r"|fs\.(?:rm|rmdir|unlink)(?:Sync)?\s*\("
+    r"|fs['\"]\s*\)\s*\.\s*(?:rm|rmdir|unlink)(?:Sync)?\s*\("
+    r"|File\.(?:delete|unlink)\b|FileUtils\.rm(?:_rf)?\b"
+    r"|fs/promises['\"]\s*\)\s*\.\s*(?:rm|unlink)\b)",
     re.IGNORECASE)
 # ``git -C repo push`` publishes exactly like ``git push``.
+# RZ-G: the common package/image/release publish forms publish
+# exactly like it too — npm/docker/gh/cargo/twine/gem were
+# running unasked under automatic + allow_always while the UI
+# claimed publishing always asks.
 _BASH_PUBLISH = re.compile(
     r"\bgit\b(?:\s+(?:-C\s+\S+|--git-dir(?:=|\s+)\S+|"
-    r"--work-tree(?:=|\s+)\S+|-c\s+\S+))*\s+push\b")
+    r"--work-tree(?:=|\s+)\S+|-c\s+\S+))*\s+push\b"
+    r"|\b(?:npm|pnpm|bun)\s+publish\b"
+    r"|\byarn\s+(?:npm\s+)?publish\b"
+    r"|\bdocker\s+(?:image\s+)?push\b"
+    r"|\bgh\s+release\s+(?:create|upload|edit)\b"
+    r"|\bcargo\s+publish\b|\bgem\s+push\b"
+    r"|\btwine\s+upload\b|\bpoetry\s+publish\b"
+    r"|\bhelm\s+(?:chart\s+)?push\b"
+    r"|\b(?:dotnet\s+)?nuget\s+push\b"
+    r"|\bpod\s+trunk\s+push\b",
+    re.IGNORECASE)
 # A shell HTTP write is a send: data leaves the machine.
 _BASH_SEND = re.compile(
     r"\b(?:curl|wget)\b[^;&|]*(?:-X\s*(?:POST|PUT|PATCH|DELETE)|"
-    r"--request\s+(?:POST|PUT|PATCH|DELETE)|--data(?:-binary|-raw|"
-    r"-urlencode)?\b|\s-d\s|\s-F\s|--form\b|\s-T\s|"
-    r"--upload-file\b|--post-data\b|--post-file\b)",
+    r"--request(?:\s+|=)(?:POST|PUT|PATCH|DELETE)|"
+    r"--data(?:-binary|-raw|-urlencode)?\b|"
+    r"\s-d(?:\s|=|@)|\s-F(?:\s|=|\")|--form\b|\s-T(?:\s|=)|"
+    r"--upload-file\b|--post-data\b|--post-file\b)"
+    # RZ-G: raw socket tools send whatever is piped into them,
+    # and an interpreter one-liner calling an HTTP write API
+    # sends exactly like curl -d. Both ran unasked under
+    # automatic + allow_always.
+    r"|(?<![\w-])(?:nc|ncat|netcat|socat)\b"
+    r"|\b(?:requests|httpx|aiohttp)\s*\.\s*"
+    r"(?:post|put|patch|delete)\s*\("
+    r"|\burllib\.request\.urlopen\s*\([^)]*\bdata\s*="
+    r"|\bfetch\s*\([^)]*method\s*:\s*['\"]"
+    r"(?:POST|PUT|PATCH|DELETE)['\"]",
+    re.IGNORECASE)
+
+# RZ-G: execute_code runs a program, not a shell line — judge
+# the recognised delete/send APIs in the code itself (the shell
+# patterns would floor a plain Python ``del`` statement). Code
+# with no recognised form stays under its approval setting;
+# the UI words say a program under "Always" can still
+# delete/send, because Sangam cannot see inside every program.
+_CODE_DELETE = re.compile(
+    r"\b(?:os\.(?:remove|unlink|rmdir|removedirs)"
+    r"|shutil\.rmtree|\.unlink\s*\(\s*\)"
+    r"|fs\.(?:rm|rmdir|unlink)(?:Sync)?\s*\("
+    r"|fs['\"]\s*\)\s*\.\s*(?:rm|rmdir|unlink)(?:Sync)?\s*\("
+    r"|File\.(?:delete|unlink)\b|FileUtils\.rm(?:_rf)?\b)",
+    re.IGNORECASE)
+_CODE_SEND = re.compile(
+    r"\b(?:requests|httpx|aiohttp)\s*\.\s*"
+    r"(?:post|put|patch|delete)\s*\("
+    r"|\burllib\.request\.urlopen\s*\([^)]*\bdata\s*="
+    r"|\bsmtplib\b|\bsocket\.socket\b",
     re.IGNORECASE)
 
 
+# RZ-E (judge A1): the executor repairs argument spellings AFTER
+# the gate — ``Path``/``path_`` rename to ``path``, a lone
+# ``{"arguments": {...}}`` wrapper unwraps (tools/schemas.py
+# repair_tool_arguments). Judging only ``args["path"]`` let a
+# shared-folder write spelled ``Path`` slip past the never-Always
+# floor and run under allow_always/automatic. The floor therefore
+# judges every spelling the repair could produce, wrapper
+# included, and a missing/unreadable target fails closed.
+_WRAPPER_KEYS = ("arguments", "input", "params", "parameters")
+
+
+def _norm_arg_key(key: Any) -> str:
+    return "".join(ch for ch in str(key).lower() if ch.isalnum())
+
+
+def _is_wrapper_key(key: Any) -> bool:
+    # RZ-G: ``{"Arguments": {...}}`` (capital) hid the call
+    # from floor/redaction judging exactly like the lowercase
+    # wrapper reveals it — judge every spelling.
+    return _norm_arg_key(key) in _WRAPPER_KEYS
+
+
+def _parse_jsonish_dict(text: str) -> dict | None:
+    """Wrapper string the executor repair would parse, or None.
+
+    RZ-F (re-judge 4): repair (tools/schemas.py _parse_jsonish)
+    accepts trailing commas and Python-literal spellings
+    (``{'path': 'x',}``); judging/previewing with strict JSON
+    only left the approval preview blind for a call the
+    executor would happily run. Same ladder here: strict JSON,
+    trailing-comma repair, then literal_eval (literals only).
+    """
+    stripped = text.strip()
+    if not stripped.startswith("{") or len(stripped) > 100_000:
+        return None
+    try:
+        parsed = json.loads(stripped)
+    except (ValueError, RecursionError):
+        parsed = None
+    if isinstance(parsed, dict):
+        return parsed
+    try:
+        parsed = json.loads(re.sub(r",(\s*[}\]])", r"\1", stripped))
+    except (ValueError, RecursionError):
+        parsed = None
+    if isinstance(parsed, dict):
+        return parsed
+    try:
+        parsed = ast.literal_eval(stripped)
+    except (ValueError, SyntaxError, MemoryError, RecursionError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _unwrap_args(args: Any) -> dict | None:
+    """Args dict with a lone repair wrapper unwrapped, else None."""
+    if not isinstance(args, dict):
+        return None
+    if len(args) == 1:
+        (only_key, only_value), = args.items()
+        if isinstance(only_value, str):
+            parsed = _parse_jsonish_dict(only_value)
+            if parsed is not None:
+                only_value = parsed
+        if _is_wrapper_key(only_key) and isinstance(only_value, dict):
+            return only_value
+    return args
+
+
+def _arg_values(args: Any, canonical: str) -> list[Any]:
+    """Every value the executor repair could read as ``canonical``.
+
+    All spellings (case/hyphen/underscore variants) at the top
+    level and inside a wrapper dict count: if any of them names
+    a floor effect, the call asks. A duplicate spelling the
+    repair would drop can only cause an extra ask, never a pass.
+    """
+    wanted = _norm_arg_key(canonical)
+    values: list[Any] = []
+    seen: set[int] = set()
+
+    def collect(mapping: Any) -> None:
+        if not isinstance(mapping, dict) or id(mapping) in seen:
+            return
+        seen.add(id(mapping))
+        for key, value in mapping.items():
+            if _norm_arg_key(key) == wanted:
+                values.append(value)
+            elif _is_wrapper_key(key):
+                inner = value
+                if isinstance(inner, str):
+                    inner = _parse_jsonish_dict(inner)
+                collect(inner)
+
+    collect(args)
+    return values
+
+
+def extract_tool_arg(args: Any, canonical: str) -> Any:
+    """The value repair would use for ``canonical`` (or None).
+
+    Repair precedence: an exact key wins; otherwise the first
+    spelling that normalises to it. Used to build the approval
+    preview for the same call the executor will run.
+    """
+    mapping = _unwrap_args(args)
+    if mapping is None:
+        return None
+    if canonical in mapping:
+        return mapping[canonical]
+    wanted = _norm_arg_key(canonical)
+    for key, value in mapping.items():
+        if _norm_arg_key(key) == wanted:
+            return value
+    return None
+
+
+def _path_outside_workspace(path: str, workspace_root: Any) -> bool:
+    import os
+    from pathlib import Path
+
+    # Windows drive (absolute or drive-relative), UNC,
+    # backslash-absolute and home-relative shapes are never
+    # provably inside the workspace.
+    windows = bool(re.match(r"^[A-Za-z]:", path)) or \
+        path.startswith("\\\\") or path.startswith("\\")
+    if path == "~" or path.startswith(("~/", "~\\")):
+        return True
+    if not windows and not os.path.isabs(path):
+        # Workspace-relative by handler law — but a ``..`` escape
+        # or a symlinked folder inside the workspace can still
+        # land in a shared folder, so judge the resolved target
+        # when the root is known.
+        if workspace_root is None:
+            return ".." in Path(path.replace("\\", "/")).parts
+        root = Path(str(workspace_root))
+        try:
+            (root / path).resolve().relative_to(root.resolve())
+            return False
+        except (ValueError, OSError, RuntimeError):
+            return True
+    if workspace_root is None:
+        return True
+    root = Path(str(workspace_root))
+    if windows != bool(re.match(r"^[A-Za-z]:",
+                                 str(workspace_root))):
+        return True
+    try:
+        Path(path).resolve().relative_to(root.resolve())
+        return False
+    except (ValueError, OSError, RuntimeError):
+        return True
+
+
+def _outside_workspace_write(args: Any,
+                             workspace_root: Any) -> bool:
+    """RZ-A/RZ-E: a write/edit whose path lands outside the workspace.
+
+    Every path spelling/wrapper the executor repair accepts is
+    judged; a missing or unreadable path on a real call fails
+    closed (asks) instead of assuming the handler will refuse.
+    """
+    values = _arg_values(args, "path")
+    if not values:
+        return True  # unreadable write target: ask
+    for path in values:
+        if not isinstance(path, str) or not path.strip() \
+                or "\x00" in path:
+            return True
+        if _path_outside_workspace(path.strip(), workspace_root):
+            return True
+    return False
+
+
 def classify_tool_effect(tool_name: Any,
-                         args: Any = None) -> str | None:
+                         args: Any = None,
+                         workspace_root: Any = None) -> str | None:
     """Floor kind for one tool call, or None when not on the floor.
 
     Fail closed on junk: a non-text tool name or non-dict args for
     an arming tool still classify (the caller then asks).
+    ``workspace_root`` only matters for write_file/edit_file: a
+    write outside it (RZ-A shared folder) is on the floor, a
+    workspace write is not. With no args at all (the permissions
+    screen asking about the tool in general) write_file stays
+    off the floor — its stored choice simply never covers a
+    shared-folder write, which is judged per call here.
     """
     if not isinstance(tool_name, str) or not tool_name:
         return SEND  # unknown effect: ask, never blanket-allow
@@ -160,18 +402,58 @@ def classify_tool_effect(tool_name: Any,
     kind = _FLOOR_TOOLS.get(tool_name)
     if kind is not None:
         return kind
+    if tool_name in ("write_file", "edit_file") and args is not None:
+        if _outside_workspace_write(args, workspace_root):
+            return WRITE
+        return None
     if tool_name in ("email_create_draft", "email_list_messages",
                      "email_read_message"):
         return None  # draft/read only — there is no send tool
-    if tool_name == "run_bash" and isinstance(args, dict):
-        command = args.get("command")
-        if isinstance(command, str):
-            if _BASH_DELETE.search(command):
-                return DELETE
-            if _BASH_PUBLISH.search(command):
-                return PUBLISH
-            if _BASH_SEND.search(command):
-                return SEND
+    if tool_name == "run_bash" and args is not None:
+        # RZ-E: judge every command spelling/wrapper the repair
+        # accepts (``Command`` deleted unasked under automatic).
+        commands = [value for value in _arg_values(args, "command")
+                    if isinstance(value, str)]
+        if not commands:
+            return DELETE  # unreadable shell call: fail closed
+        # RZ-F (re-judge 1): judge the word the shell actually
+        # forms, not only the spelling typed — ``r''m``,
+        # ``r"m"``, ``r\m``, ``$'\x72m'``, spliced ``g''it
+        # pu''sh`` / ``cu''rl -d …`` classified as nothing, so
+        # allow_always/automatic ran them unasked and the strip
+        # offered Always. The existing normaliser (the same one
+        # the blacklist gate uses) decodes those forms; raw text
+        # is judged too (Windows spellings).
+        try:
+            from .permission_policy import normalize_shell_command  # noqa: PLC0415
+        except Exception:  # noqa: BLE001 — raw form still judged
+            normalize_shell_command = None  # type: ignore[assignment]
+        forms: list[str] = []
+        for command in commands:
+            forms.append(command)
+            if normalize_shell_command is not None:
+                try:
+                    normalised = normalize_shell_command(command)
+                except Exception:  # noqa: BLE001
+                    normalised = command
+                if normalised != command:
+                    forms.append(normalised)
+        for pattern, kind in ((_BASH_DELETE, DELETE),
+                              (_BASH_PUBLISH, PUBLISH),
+                              (_BASH_SEND, SEND)):
+            if any(pattern.search(form) for form in forms):
+                return kind
+        return None
+    if tool_name == "execute_code" and args is not None:
+        # RZ-G: recognised delete/send code asks every time;
+        # other code is a program under its approval setting.
+        codes = [value for value in _arg_values(args, "code")
+                 if isinstance(value, str)]
+        for pattern, kind in ((_CODE_DELETE, DELETE),
+                              (_BASH_PUBLISH, PUBLISH),
+                              (_CODE_SEND, SEND)):
+            if any(pattern.search(code) for code in codes):
+                return kind
         return None
     tokens = _name_tokens(tool_name)
     token_set = set(tokens)
@@ -188,9 +470,11 @@ def classify_tool_effect(tool_name: Any,
     return None
 
 
-def is_never_always(tool_name: Any, args: Any = None) -> bool:
+def is_never_always(tool_name: Any, args: Any = None,
+                    workspace_root: Any = None) -> bool:
     """True when blanket policies must not cover this call."""
-    return classify_tool_effect(tool_name, args) in NEVER_ALWAYS_KINDS
+    return classify_tool_effect(
+        tool_name, args, workspace_root) in NEVER_ALWAYS_KINDS
 
 
 # ---------------------------------------------------------------------------
@@ -486,6 +770,11 @@ _PAIRED_REFUSALS = (
     (_MUT, re.compile(r"^/auth/(change-password|forgot-password|"
                       r"reset-password|register|delete-account)(/|$)"),
      "change the account password or delete the account"),
+    # RZ-A: shared-folder grants are owner-session authority —
+    # listing reveals folder paths, creating/widening hands over
+    # the computer's files. Reads refused too.
+    (_ANY, re.compile(r"^/folder-grants(/|$)"),
+     "manage shared folders"),
     # Blanket approvals: never-Always floor stays owner-only.
     (_MUT, re.compile(r"^/permissions/tools(/|$)"),
      "set always-allow approval rules"),

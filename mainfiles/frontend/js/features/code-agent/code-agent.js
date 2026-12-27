@@ -140,6 +140,11 @@ async function renderCodeAgentView(bodyEl) {
         <h3>Terminal</h3>
         <div class="ca-terminal-view" id="caTerminal"></div>
       </section>
+      <section class="ca-folders" aria-label="Folders on this computer">
+        <h3>Folders on this computer</h3>
+        <p class="settings-hint">Folders you allowed the file tools to use. A file-tool write in an added folder shows the folder, the file and a preview of the change, and always asks you first. Command and code tools are not confined to these folders — their approval settings are the control.</p>
+        <div data-ca-folder-grants><p class="settings-hint">Loading folders…</p></div>
+      </section>
       <section class="ca-workspace" aria-label="Workspace explorer">
         <h3>Workspace</h3>
         <p class="settings-hint">Browse the code workspace, preview a file, and see its git diff. Secret-like files are never previewed.</p>
@@ -202,6 +207,18 @@ async function renderCodeAgentView(bodyEl) {
       </details>
     </div>`;
 
+  // Round Z Lane B: read-only folder summary (lazy; widening
+  // access lives in Settings, never on this page or a phone).
+  import('../settings/folder_grants.js')
+    .then(({ renderFolderGrantsSummary }) => {
+      const host = bodyEl.querySelector('[data-ca-folder-grants]');
+      if (host) return renderFolderGrantsSummary(host);
+      return null;
+    })
+    .catch(() => {
+      const host = bodyEl.querySelector('[data-ca-folder-grants]');
+      if (host) host.innerHTML = '<p class="settings-hint">Folders could not be loaded. Nothing was changed.</p>';
+    });
   const taskEl = bodyEl.querySelector('#caTask');
   const runBtn = bodyEl.querySelector('#caRun');
   const stopBtn = bodyEl.querySelector('#caStop');

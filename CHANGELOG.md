@@ -1,5 +1,196 @@
 # Sangam changelog
 
+- Round Z seam (2026-12-27, local only, no file/push/merge):
+  lanes A-G merged serially --no-ff. Chosen-folder workspace:
+  owner grants a computer folder read or read+write in
+  Settings, file tools confined to workspace + grants,
+  grant writes ask every time with server diff preview,
+  never Always, paired phone/PAT cannot manage grants,
+  restore quarantine revokes, undo journal. Three judge
+  rounds fixed approval bypasses (spelling/wrapper/shell
+  formation/Windows-UNC), diff/secret/run-log honesty,
+  symlink glob, install grant, nested undo, legacy inbox.
+  Residuals + routing/import/Ollama/hub fixes, deep
+  journeys. Evidence: RZ tests 46 passed isolated,
+  browser release EXIT 0 562 PASS, PoC changed-files PASS
+  no new HIGH, secret 0, first-load 453,179/455,000 B gz.
+  Shell/code unconfined under Always stated in UI;
+  hardlink/TOCTOU/live legs/Windows/phone/owner retest
+  owed; gate not passed, not perfect.
+- Round Z lane G (2026-12-27, local lane branch `roundz-g`
+  only; no file/push/merge): final-judge fixes. (1) Secret
+  write content no longer rides in the step `content` text:
+  redacted at step creation (`code_agent`), in
+  `step_to_dict`/`append_step`, and in replay scrubbing
+  (legacy steps with no args judged by the path named in the
+  text); capital `Arguments` wrappers are judged like the
+  lowercase form; the frontend secret-name list now mirrors
+  the backend (`secrets.yaml`, `auth.json`,
+  `terraform.tfstate`, `service-account.json`,
+  `.docker/config.json`, `.git/hooks/*`, …). (2) The folder
+  UI no longer claims deleting/publishing/sending "still ask
+  every time": common forms now hit the never-Always floor
+  (`python3 -c os.remove`, `npm publish`, `docker push`,
+  `gh release create/upload`, `requests.post`, `nc`/`socat`,
+  recognised `execute_code` delete/send), and the words say
+  recognised commands ask while a program/script under
+  "Always" can itself delete/send — approval settings are
+  the only control for command/code tools. Regression tests
+  `tests/test_rzg_judge_fixes.py` (3, fail-before verified).
+  Residual: unrecognised program forms under Always remain
+  possible by design, now stated plainly; Windows/phone/
+  owner proof still owed.
+
+- Round Z lane F (2026-12-27, local lane branch `roundz-f`
+  only; no file/push/merge): re-judge fixes. (1) The shell
+  never-Always floor judges the word the shell forms —
+  `r''m`, `r"m"`, `r\m`, `$'\x72m'`, spliced `g''it pu''sh`
+  and `cu''rl -d …` now classify delete/publish/send, so
+  allow_always/automatic ask and the strip offers no Always.
+  (2) Recorded run-log steps carry `file_change`; secret
+  write content is redacted from stored step args (incl.
+  wrapper-string shapes) and replay scrubbing, and the
+  preview never rebuilds a diff from raw args over a server
+  preview or for a secret-shaped path. (3) Nested grants:
+  the longest matching folder governs file tools and undo —
+  a revoked/read-only inner folder inside a writable outer
+  one refuses. (4) Preview/floor read wrapper spellings the
+  executor accepts (trailing commas, Python-literal dicts);
+  missing/unreadable content previews honestly with no
+  fake delete-everything diff, numbers coerce as repair
+  does. (5) Folder UI words scoped honestly: file tools
+  are confined to workspace + added folders, command/code
+  tools are not confined — approval settings are the
+  control, and under Always/automatic an ordinary shell
+  write can run without asking (delete/publish/send still
+  ask). (7) Legacy pending inbox rows with no
+  `floor_kind`/`file_change` fail closed for
+  write/edit/`run_bash` (no Always, tap-only); fresh rows
+  store `floor_kind` explicitly (`"none"` = judged
+  off-floor). Regression tests
+  `tests/test_rzf_judge_fixes.py` (8, fail-before verified).
+  Residuals: Windows/phone/owner proof still owed; shell
+  writes under Always remain possible by design, now
+  stated plainly instead of overclaimed away.
+- Round Z lane E (2026-12-27, local lane branch `roundz-e`
+  only; no file/push/merge): independent-judge fixes A1–A8.
+  The never-Always floor judges every argument spelling and
+  wrapper the executor repair accepts (`Path`/`path_`/
+  `{"arguments": …}`, `Command` deletes), missing/unreadable
+  write paths fail closed, relative symlinked-folder escapes
+  count as outside; accept-edits/auto reuse the kernel and
+  never downgrade a floor ask (Windows-drive/UNC/backslash
+  grant writes and `find -delete` ask). Approvals now carry
+  the promised server-built `file_change` preview (bounded
+  diff, before-content read at the gate, secret excluded)
+  on the chat tray and the code-agent inbox/run log;
+  content-only run-log fallbacks are labelled new-text-only.
+  `list_files` glob cannot escape a symlinked folder;
+  secret-file write/edit leak no diff and say undo is
+  unavailable; folders inside the install cannot be granted;
+  Always/voice judge the actual call and grant writes are
+  tap-only; `grant_out` carries live `exists`, re-add
+  updates (words/docs match, dead revoke fallback removed,
+  ROUNDZ_FOLDER_UI.md describes the real API). Undo refuses
+  plainly after a grant is revoked/made read-only; hard-link
+  reads remain a documented limit. First load unchanged
+  (453,179 B gz). Residuals: preview/write check-then-use
+  race, Windows/phone proof still owed.
+- Round Z lane A (2026-12-27, local lane branch `roundz-a`
+  only; no file/push/merge): owner-chosen shared folders,
+  backend only (Settings UI is Lane B). `folder_grants`
+  table (189 tables), owner-session-only CRUD at
+  `/api/folder-grants` (shape in
+  `api_routes/folder_grants_routes.py` docstring), plain
+  refusals for root/system/data-home/install/home paths,
+  one shared resolver for read/list/write/edit file tools
+  (workspace as before; absolute paths inside an active
+  grant; traversal/symlink escape refused; read grant never
+  writes), shared-folder writes on the never-Always floor
+  (`write` kind in effect_kernel; workspace writes keep
+  their policy), grant changes + granted writes in the undo
+  journal, paired phone/PAT cannot list/create/widen/
+  revoke, restore quarantine revokes grants and expires
+  their undo entries. Residuals: no UI yet, shell/code-exec
+  tools not confined by grants (approval + truthful label
+  remain the control), code-map/git tools workspace-only,
+  check-then-use symlink race not defended, route/path
+  count pins in perf-stress tests already stale at base
+  (1295 routes/2392 paths vs 1287/2382 pinned; this lane
+  adds exactly 4/4).
+- Round Z lane B (2026-12-27, local lane branch `roundz-b`
+  only, no file/push/merge): chosen-folder UI + diff preview.
+  Settings → Agents & Safety → Folders on this computer:
+  plain full-path entry (browser cannot reliably pick a
+  native folder) with Check-folder validation feedback,
+  read-only (default) or read + write, grant list, Remove
+  with plain confirm, safety words (write/delete always
+  ask with preview, never Always, paired phone cannot
+  widen). Code page shows which folders the agent may use
+  (read-only). Approval strip + inline run log name the
+  folder and file and show a plain unified diff before
+  Allow/Deny; no preview says so plainly; Always never
+  offered for file write/delete. Built against the assumed
+  Lane A API in docs/planning/ROUNDZ_FOLDER_UI.md (align at
+  seam; UI reads shapes defensively, explains plainly until
+  the backend lands). Lazy modules + deferred CSS:
+  first-load unchanged 452,972/455,000 B gz. Verified:
+  isolated tests (new 5 + neighbours, 25 passed) and real
+  Chromium 1280px + 390px with a mock folder-grants API
+  (add/check/revoke/diff, 0 overflow, 0 page errors).
+
+- Round Z lane C residuals (2026-12-27, local lane branch
+  `roundz-c` only; no file/package/link/push/merge):
+  routing-rule delete was the last instant delete in
+  Automatic model choice — it now asks first naming the rule
+  and model (Cancel keeps it, a change while deciding
+  deletes nothing, focus/status as before; smoke confirms).
+  Duplicate package import guard was session-only, so a
+  reload duplicated everything again — it is now a bounded
+  (50) per-account device record of content hashes (never
+  contents), own exported files are recognised and ask with
+  own-file words, checksum-less packages are hashed from
+  their items, and blocked storage still guards the session.
+  Absent/hung Ollama waited the 90 s generation timeout
+  (measured against a server that accepts but never
+  answers; list waited 10 s, auto-start backoff ~11 s) — a
+  bounded 1.5 s probe now refuses fast in plain
+  could-not-connect words (one bounded auto-start attempt
+  for a local base, success cached 30 s, failure never
+  cached), list/fetch/details probes are bounded, and
+  auto-start polls readiness with a 2.5 s deadline instead
+  of fixed sleep + retries; the 90 s read timeout stays
+  for a model really generating. Three stale hub.js test
+  pins fixed at root cause (Approve/Deny labels name the
+  plain tool words, export-menu keyboard covers the source
+  item, third newer-words guard) — behaviour had improved,
+  pins had not. Proof: new tests 4 failed at base
+  800c33d1b, pass after; real Chromium desktop 1280 +
+  phone 390, 12/12 (routing delete Cancel/confirm both
+  sizes, own-file ask, import anyway, duplicate ask after
+  reload, no overflow/page errors); first-load unchanged
+  452,972/455,000 B gz (lazy modules only). Residuals:
+  live Ollama/provider, Windows and owner retest owed;
+  other pre-existing base assertion failures outside
+  hub.js remain (listed in the lane report); not perfect.
+- Round Z lane D (2026-12-27, local only, no push): fresh
+  deep journeys in untouched areas (diagrams, data, learn,
+  compare, prompt studio, templates, night work) in real
+  Chromium desktop + 390px. Fixed: diagram Add box/arrow
+  with quotes or angle brackets broke the preview and
+  leaked raw renderer parse errors, and the renderer's
+  giant "Syntax error in text" bomb stuck in the page
+  across every tab — labels are quoted now, error words
+  are plain, the bomb is suppressed and cleaned up, and
+  names folding to one box id no longer merge silently.
+  Prompt studio Save created a duplicate Library prompt
+  on every press — it updates in place now (category/tags
+  kept), and run words no longer leak a raw id. Night
+  limit errors name the limit in plain words, not raw
+  field names (caps/safety floors unchanged). Compare
+  cost line names the real model count, not always 4.
+  First-load pin 453,179/455,000 B gz.
+
 - Round Y lane H (2026-12-27, local only, no push): CI
   browser-release failed late at the workspace-memory
   restart journey (New Chat, reload, old conversation

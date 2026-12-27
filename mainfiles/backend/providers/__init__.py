@@ -834,7 +834,17 @@ async def _chat_approval(tool_call, *, db, user_id) -> bool:
     # this exact call even with a stored allow_always.
     from backend.effect_kernel import is_never_always
 
-    floor = is_never_always(tool_call.name, tool_call.arguments)
+    # RZ-A: shared-folder writes ask every time in chat too.
+    _workspace_root = None
+    if tool_call.name in ("write_file", "edit_file"):
+        try:
+            from backend.tools.builtin import _get_workspace_root
+
+            _workspace_root = str(_get_workspace_root())
+        except Exception:  # noqa: BLE001 — kernel asks instead
+            _workspace_root = None
+    floor = is_never_always(tool_call.name, tool_call.arguments,
+                            _workspace_root)
     if choice == "allow_always" and not sensitive_setting and not floor:
         return True
     if not gated and not floor and choice != "ask":
@@ -843,8 +853,22 @@ async def _chat_approval(tool_call, *, db, user_id) -> bool:
 
     from backend.agent_runtime.approval import CHANNEL
 
+    # RZ-E (judge A3): server-built diff preview at the gate —
+    # the tray card shows the real before/after (bounded,
+    # secret excluded) before Allow/Deny.
+    file_change = None
+    if tool_call.name in ("write_file", "edit_file"):
+        try:
+            from backend.tools.builtin import file_change_preview
+
+            file_change = await file_change_preview(
+                tool_call.name, tool_call.arguments,
+                owner_id=user_id)
+        except Exception:  # noqa: BLE001 — preview never blocks the gate
+            file_change = None
     item = CHANNEL.defer("", tool_call.name, args=tool_call.arguments,
-                         call_id=tool_call.id, owner_id=user_id)
+                         call_id=tool_call.id, owner_id=user_id,
+                         file_change=file_change)
     try:
         from backend.run_events import publish_run_event
 

@@ -57,7 +57,8 @@ def test_create_menus_keyboard_and_honest_expanded():
     # and returns focus, leaving the wrap closes.
     assert "wireMenuKeyboard" in hub
     assert "wireMenuKeyboard(btn, menu, '[data-newtype]')" in hub
-    assert "wireMenuKeyboard(exportBtn, exportMenu, '[data-export]')" in hub
+    # RZ-C: export keyboard also covers the source item.
+    assert "wireMenuKeyboard(exportBtn, exportMenu, '[data-export], [data-export-source]')" in hub
     # Closing every menu resets every opener, not only History.
     assert "menu.parentElement?.querySelector('[aria-expanded]')" in hub
 

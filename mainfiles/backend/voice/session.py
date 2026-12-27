@@ -629,20 +629,67 @@ def is_sensitive_approval(tool: str | None,
     that raised it) needs the tap: a misheard yes must not
     overwrite a credential file or plant a hook. ``args_text``
     is the tray preview or the durable row's args_json; the
-    path value is read from either spelling."""
+    path value is read from either spelling.
+
+    RZ-E (judge A7): a write in a folder the owner shared
+    (outside the workspace) is likewise tap-only — judged from
+    the actual path in any spelling/wrapper, or from the
+    server-built preview stored on the row."""
     if is_sensitive_tool(tool):
         return True
     name = (tool or "").strip().lower().rsplit(".", 1)[-1]
     if name not in ("write_file", "edit_file"):
         return False
+    text = args_text or ""
+    if re.search(r'"outside_workspace"\s*:\s*true', text) or \
+            re.search(r'"floor_kind"\s*:\s*"write"', text):
+        return True
     from backend.permission_policy import is_secret_file_path  # noqa: PLC0415
 
-    for match in re.finditer(
-            r"[\"']path[\"']\s*[:=]\s*[\"']([^\"']+)[\"']",
-            args_text or ""):
-        if is_secret_file_path(match.group(1)):
+    paths = [match.group(1) for match in re.finditer(
+        r"[\"']?[Pp]ath_?[\"']?\s*[:=]\s*[\"']([^\"']+)[\"']", text)]
+    # JSON args (wrapper included) judge exactly, not by regex.
+    try:
+        import json as _json
+
+        parsed = _json.loads(text)
+    except (ValueError, TypeError, RecursionError):
+        parsed = None
+    if isinstance(parsed, dict):
+        from backend.effect_kernel import _arg_values
+
+        paths += [value for value in _arg_values(parsed, "path")
+                  if isinstance(value, str)]
+    workspace_root = None
+    try:
+        from backend.tools.builtin import _get_workspace_root
+
+        workspace_root = str(_get_workspace_root())
+    except Exception:  # noqa: BLE001 — kernel asks instead
+        workspace_root = None
+    from backend.effect_kernel import classify_tool_effect
+
+    for path in paths:
+        if is_secret_file_path(path):
             return True
-    return False
+        if classify_tool_effect(
+                name, {"path": path}, workspace_root) == "write":
+            return True
+    if paths:
+        return False
+    # RZ-F (re-judge 7): no path and no stored evidence — a
+    # legacy pending row (recorded before floor_kind/file_change
+    # were stored) fails closed tap-only. Fresh evidence that
+    # the gate judged this call off-floor / inside the workspace
+    # keeps it voice-approvable.
+    if isinstance(parsed, dict) and (
+            parsed.get("floor_kind") == "none"
+            or isinstance(parsed.get("file_change"), dict)):
+        return False
+    if re.search(r'"floor_kind"\s*:\s*"none"', text) or \
+            '"file_change"' in text:
+        return False
+    return True
 
 
 def voice_tool_manifest(enabled_tool_names) -> dict:

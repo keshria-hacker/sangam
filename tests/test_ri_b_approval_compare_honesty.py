@@ -79,7 +79,11 @@ async def _seed(username):
             ("appr-web", "web_search", {"query": "train to Durgapur"}),
             ("appr-pub", "publish_artifact", {"title": "Portfolio"}),
             ("appr-note", "create_note", {"title": "Ideas"}),
-            ("appr-bash", "run_bash", {"command": "ls"}),
+            # Fresh row shape: judged off-floor at the gate.
+            ("appr-bash", "run_bash",
+             {"command": "ls", "floor_kind": "none"}),
+            # Legacy row shape (RZ-F): no floor evidence stored.
+            ("appr-bash-legacy", "run_bash", {"command": "ls"}),
         ):
             db.add(AgentApproval(id=aid, run_id="run-rib", tool=tool,
                                  args_json=json.dumps(args),
@@ -100,6 +104,10 @@ def test_strip_never_offers_always_on_the_floor_and_names_subject(client):
     # Ordinary tools keep Always.
     assert items["appr-note"]["can_always"] is True
     assert items["appr-bash"]["can_always"] is True
+    # RZ-F: a legacy shell row with no stored floor evidence
+    # fails closed — no Always, tap-only.
+    assert items["appr-bash-legacy"]["can_always"] is False
+    assert items["appr-bash-legacy"]["voice_sensitive"] is True
     # The card names what will be deleted/searched/published.
     assert items["appr-del"]["subject"] == "Shopping list"
     assert items["appr-web"]["subject"] == "train to Durgapur"
@@ -148,7 +156,7 @@ def test_plain_words_and_cost_honesty_in_frontend():
     strip = (_FRONT / "features/approvals/strip.js").read_text()
     assert "item.subject || plainToolSubject(item.args_preview)" in strip
     assert "Allow covers this one call only" in strip
-    assert "except delete, publish, spend or send calls, which always ask" in strip
+    assert "except recognised delete, publish, spend or send calls, which always ask" in strip
 
     hub = (_FRONT / "features/agents/hub.js").read_text()
     assert "waiting in the strip at the top of Sangam" in hub

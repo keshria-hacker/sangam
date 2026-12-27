@@ -63,23 +63,107 @@ from sqlalchemy import case, desc, func, literal_column, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
-def _voice_sensitive(tool: str) -> bool:
+def _workspace_root() -> str | None:
+    try:
+        from backend.tools.builtin import _get_workspace_root
+
+        return str(_get_workspace_root())
+    except Exception:  # noqa: BLE001 — kernel asks instead
+        return None
+
+
+# RZ-F (re-judge 7): a pending inbox row recorded before
+# floor_kind/file_change were stored carries no evidence about
+# the actual call. For write/edit/shell that must fail closed
+# (no Always, tap-only), never default to the tool-name answer.
+# Fresh rows store floor_kind explicitly ("none" = judged
+# off-floor at the gate), so they are not mistaken for legacy.
+_LEGACY_FAIL_CLOSED_TOOLS = frozenset(
+    {"write_file", "edit_file", "run_bash"})
+
+
+def _voice_sensitive(tool: str, args=None, file_change=None,
+                     floor_kind=None) -> bool:
+    """RZ-E (judge A7): a shared-folder write is tap-only.
+
+    Judged from the actual call (args / server-built preview),
+    not the tool name — an ordinary workspace write stays
+    voice-approvable, a grant write never is. RZ-F: with no
+    evidence at all (legacy row) a write/edit/shell card is
+    tap-only.
+    """
     from backend.voice.session import is_sensitive_tool
 
-    return is_sensitive_tool(tool)
+    if is_sensitive_tool(tool):
+        return True
+    if isinstance(file_change, dict):
+        if file_change.get("outside_workspace"):
+            return True
+        path = file_change.get("path")
+        if isinstance(path, str) and path:
+            from backend.permission_policy import is_secret_file_path
+
+            if is_secret_file_path(path):
+                return True
+        if args is None:
+            return False  # server preview: workspace write
+    if args is not None:
+        from ..effect_kernel import _arg_values, classify_tool_effect
+        from backend.permission_policy import is_secret_file_path
+
+        if classify_tool_effect(
+                tool, args, _workspace_root()) == "write":
+            return True
+        return any(
+            isinstance(path, str) and is_secret_file_path(path)
+            for path in _arg_values(args, "path"))
+    if isinstance(floor_kind, str) and floor_kind:
+        return floor_kind != "none"
+    return tool in _LEGACY_FAIL_CLOSED_TOOLS
 
 
-def _can_always(tool: str) -> bool:
+def _floor_kind(tool: str, args=None, floor_kind=None,
+                file_change=None) -> str | None:
+    """Never-Always floor kind for THIS call, from actual args."""
+    if isinstance(file_change, dict) and \
+            file_change.get("outside_workspace"):
+        return "write"
+    from ..effect_kernel import classify_tool_effect
+
+    if args is not None:
+        judged = classify_tool_effect(tool, args, _workspace_root())
+        if judged is not None:
+            return judged
+        # Args judged off-floor; a stored floor kind still wins
+        # over that (the gate saw the same call).
+        if isinstance(floor_kind, str) and floor_kind \
+                and floor_kind != "none":
+            return floor_kind
+        return None
+    if isinstance(floor_kind, str) and floor_kind:
+        return None if floor_kind == "none" else floor_kind
+    if isinstance(file_change, dict):
+        return None  # server preview: workspace write
+    if tool in _LEGACY_FAIL_CLOSED_TOOLS:
+        return "delete" if tool == "run_bash" else "write"
+    return classify_tool_effect(tool, None, _workspace_root())
+
+
+def _can_always(tool: str, args=None, floor_kind=None,
+                file_change=None) -> bool:
     """RI-B: the strip must never offer an Always the endpoint
     will refuse. Mirror approve_always exactly: a matrix tool AND
     not on the never-Always floor (delete/publish/spend/send —
     web_search, delete_note, publish_artifact … showed Always,
-    then failed 422 on click)."""
+    then failed 422 on click).
+
+    RZ-E (judge A7): judged on the actual call — a grant write
+    or a ``Command`` delete showed Always because only the tool
+    name was classified.
+    """
     if tool not in PERMISSION_MATRIX:
         return False
-    from ..effect_kernel import classify_tool_effect
-
-    return classify_tool_effect(tool) is None
+    return _floor_kind(tool, args, floor_kind, file_change) is None
 
 
 def _approval_out(row, run_title: str = "") -> dict:
@@ -113,18 +197,35 @@ def _approval_out(row, run_title: str = "") -> dict:
         subject = _scrub_preview_text(subject.strip())[:80]
     else:
         subject = ""
-    return {
+    # RZ-E: server-built file-change preview + floor kind stored
+    # on the row at the gate (bounded, secret excluded).
+    file_change = getattr(row, "file_change", None)
+    if isinstance(file_change, str):
+        try:
+            file_change = json.loads(file_change)
+        except ValueError:
+            file_change = None
+    if not isinstance(file_change, dict):
+        file_change = None
+    floor_kind = getattr(row, "floor_kind", None)
+    out = {
         "id": row.id, "run_id": row.run_id, "run_title": run_title,
         "tool": row.tool, "status": row.status, "source": "inbox",
         "summary": summary,
         "subject": subject,
         "questions": questions,
-        "can_always": _can_always(row.tool),
+        "can_always": _can_always(
+            row.tool, floor_kind=floor_kind, file_change=file_change),
         # P47-VOICE: sensitive approvals need an on-screen tap;
         # voice alone cannot decide them (single source of truth).
-        "voice_sensitive": _voice_sensitive(row.tool),
+        "voice_sensitive": _voice_sensitive(
+            row.tool, file_change=file_change,
+            floor_kind=floor_kind),
         "created_at": row.created_at.isoformat() if row.created_at else None,
     }
+    if file_change is not None:
+        out["file_change"] = file_change
+    return out
 
 
 async def _owned_pending(db: AsyncSession, user_id: str):
@@ -169,6 +270,10 @@ async def _owned_pending(db: AsyncSession, user_id: str):
                       func.json_extract(args, f"$.{key}")), else_=None)
                 for key in ("title", "name", "path", "query", "task",
                             "subject")]), 1, 80)).label("subject"),
+            # RZ-E: the bounded preview + floor kind stored at
+            # the gate; only write/edit rows carry them.
+            _field("$.file_change").label("file_change"),
+            _field("$.floor_kind").label("floor_kind"),
             AgentRun.title.label("run_title"),
         )
         .join(AgentRun, AgentRun.id == AgentApproval.run_id)
@@ -223,8 +328,16 @@ async def approval_strip(db: AsyncSession = Depends(get_db),
         entry = tray_item.to_dict()
         entry.update({"source": "tray", "run_title": "", "summary": {},
                       "questions": None,
-                      "can_always": _can_always(tray_item.tool),
-                      "voice_sensitive": _voice_sensitive(tray_item.tool)})
+                      "can_always": _can_always(
+                          tray_item.tool,
+                          getattr(tray_item, "args", None),
+                          file_change=getattr(
+                              tray_item, "file_change", None)),
+                      "voice_sensitive": _voice_sensitive(
+                          tray_item.tool,
+                          getattr(tray_item, "args", None),
+                          file_change=getattr(
+                              tray_item, "file_change", None))})
         items.append(entry)
     return conditional_json(
         request, {"pending": items, "count": len(items)}, etag=etag)
@@ -258,7 +371,8 @@ async def approve_always(approval_id: str,
     """
     from backend.code_agent import resolve_approval  # noqa: PLC0415 — lazy: avoids import cycle via code_agent
 
-    def _refuse(tool: str) -> None:
+    def _refuse(tool: str, args=None, floor_kind=None,
+                file_change=None) -> None:
         if tool not in PERMISSION_MATRIX:
             raise HTTPException(
                 status_code=422,
@@ -266,14 +380,16 @@ async def approve_always(approval_id: str,
                        "decide this one on its own.")
         # SB-01 never-Always floor: a delete/publish/spend/send
         # call can be approved once, never blanket-approved.
-        from ..effect_kernel import classify_tool_effect
-
-        if classify_tool_effect(tool) is not None:
+        # RZ-E (judge A7): judge the actual call — a grant write
+        # or Command-spelled delete was blanket-allowed here
+        # because only the tool name was classified.
+        if _floor_kind(tool, args, floor_kind, file_change) is not None:
             raise HTTPException(
                 status_code=422,
-                detail="This tool can delete, publish, spend or send, "
-                       "so it always asks. Approve this one call "
-                       "instead of always allowing it.")
+                detail="This can delete, publish, spend, send or "
+                       "write in a folder you shared, so it always "
+                       "asks. Approve this one call instead of "
+                       "always allowing it.")
 
     async def _store(tool: str) -> None:
         # FIX5-REL: reserve + collapse duplicates (permissions_routes
@@ -310,7 +426,8 @@ async def approve_always(approval_id: str,
         tray_item = CHANNEL.get(approval_id)
         if tray_item is None or tray_item.owner_id != user.id:
             raise
-        _refuse(tray_item.tool)
+        _refuse(tray_item.tool, getattr(tray_item, "args", None),
+                file_change=getattr(tray_item, "file_change", None))
         result = CHANNEL.decide(approval_id, True, source="chat",
                                 owner_id=user.id, filter_owner=True)
         if not result.get("ok"):
@@ -323,7 +440,17 @@ async def approve_always(approval_id: str,
         return {"ok": True, "id": approval_id, "status": "approved",
                 "tool": tray_item.tool, "choice": "allow_always",
                 "live_run_woken": True}
-    _refuse(row.tool)
+    # RZ-E: the row's stored floor kind / preview judge this
+    # call (argument values are never stored on the row).
+    _row_summary = {}
+    try:
+        _parsed = json.loads(row.args_json or "{}")
+        if isinstance(_parsed, dict):
+            _row_summary = _parsed
+    except (ValueError, TypeError, RecursionError):
+        _row_summary = {}
+    _refuse(row.tool, floor_kind=_row_summary.get("floor_kind"),
+            file_change=_row_summary.get("file_change"))
     # P21-AUTO-AGENT: claim the durable row before waking the run
     # (exactly-once); a lost race is a 409, not a silent overwrite.
     if not await transition_approval_row(

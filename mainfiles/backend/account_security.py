@@ -95,6 +95,9 @@ _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _PAT_ALWAYS_BLOCKED_PREFIXES = (
     "/security/api-tokens",
     "/security/totp",
+    # RZ-A: shared-folder grants are owner-session only for every
+    # scope — a token must not list, create, widen or revoke them.
+    "/folder-grants",
 )
 # FIX11-SEC: "safe method" is not "safe". These GETs disclose or
 # mint credential material, so they are session-only for every

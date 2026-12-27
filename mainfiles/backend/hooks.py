@@ -397,12 +397,41 @@ _APPROVAL_ARGUMENT_FIELDS = frozenset({
 
 async def record_approval_row(db: Any, approval_id: str, tool: str,
                               args: dict[str, Any] | None,
-                              run_id: str | None = None) -> bool:
-    """Store approval metadata without argument values or arbitrary field names."""
+                              run_id: str | None = None,
+                              file_change: dict | None = None) -> bool:
+    """Store approval metadata without argument values or arbitrary field names.
+
+    RZ-E (judge A3/A7): the server-built file-change preview
+    (bounded diff, secret excluded) and the never-Always floor
+    kind judged from the actual arguments ride the row, so the
+    inbox card shows the change and Always/voice judge this
+    call — argument values themselves are still never stored.
+    """
     if db is None:
         return False
     arguments = args or {}
     summary = {"argument_count": len(arguments), "fields": sorted(_APPROVAL_ARGUMENT_FIELDS.intersection(arguments))}
+    try:
+        from .effect_kernel import classify_tool_effect
+
+        workspace_root = None
+        if tool in ("write_file", "edit_file"):
+            try:
+                from .tools.builtin import _get_workspace_root
+
+                workspace_root = str(_get_workspace_root())
+            except Exception:  # noqa: BLE001 — kernel asks instead
+                workspace_root = None
+        floor_kind = classify_tool_effect(
+            tool, arguments, workspace_root)
+        # RZ-F: store the judgement explicitly — "none" means
+        # judged off-floor at the gate. A row with no floor_kind
+        # at all is a legacy row and fails closed in the inbox.
+        summary["floor_kind"] = floor_kind or "none"
+    except Exception:  # noqa: BLE001 — metadata never blocks the gate
+        pass
+    if isinstance(file_change, dict):
+        summary["file_change"] = file_change
     try:
         db.add(AgentApproval(
             id=approval_id, run_id=run_id, tool=tool,

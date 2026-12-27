@@ -1419,8 +1419,20 @@ export async function renderMermaidSvg(source, { flowchart = null } = {}) {
   // caller passes are set — an absent key keeps Mermaid's own default,
   // so a call without overrides renders exactly as before.
   const flowchartOverrides = flowchart && typeof flowchart === 'object' ? flowchart : {};
-  window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', flowchart: { htmlLabels: false, ...flowchartOverrides } });
-  const { svg } = await window.mermaid.render(`sangam-diagram-${++diagramId}`, rendered);
+  // RZ-D: suppressErrorRendering stops Mermaid painting its own
+  // giant "Syntax error in text" bomb into <body>, where it stuck
+  // across every tab (seen at 390px). The caller shows plain words.
+  window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true, flowchart: { htmlLabels: false, ...flowchartOverrides } });
+  const renderId = `sangam-diagram-${++diagramId}`;
+  let svg;
+  try {
+    ({ svg } = await window.mermaid.render(renderId, rendered));
+  } finally {
+    // Belt and braces for older bundles: Mermaid appends its work
+    // node to <body>; never leave one behind after a failure.
+    document.getElementById(renderId)?.remove();
+    document.getElementById(`d${renderId}`)?.remove();
+  }
   return DOMPurify.sanitize(svg, {
     USE_PROFILES: { svg: true, svgFilters: true },
     FORBID_TAGS: ['a', 'image', 'foreignObject', 'style'],

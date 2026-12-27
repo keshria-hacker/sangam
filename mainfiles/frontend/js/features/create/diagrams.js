@@ -123,7 +123,9 @@ async function renderPreview(root) {
     previewSources.set(root, code);
   } catch (err) {
     if (!root.isConnected || previewIds.get(root) !== seq || editor.value !== code) return;
-    preview.innerHTML = `<p class="team-error">This diagram could not be drawn yet (Mermaid): ${escapeHtml(err?.message || String(err))}</p>`;
+    // RZ-D: never leak the renderer's raw parse error (token names
+    // like 'SQE') to a beginner; the text view above still reads.
+    preview.innerHTML = '<p class="team-error">This diagram could not be drawn yet. Check the diagram text — a missing bracket or arrow is the usual cause. Your text is kept, and the reading view above still works.</p>';
   }
 }
 
@@ -340,6 +342,24 @@ export async function renderDiagramsSection(bodyEl) {
     const base = label.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'Box';
     return /^[A-Za-z_]/.test(base) ? base : `N_${base}`;
   };
+  // RZ-D: a beginner's box name may hold quotes or angle brackets
+  // (Pay "now" <urgent>). Unquoted, that broke the whole preview.
+  // Mermaid quoted labels carry them safely; a quote itself rides
+  // as the #quot; entity Mermaid decodes back for display.
+  const quotedLabel = (label) => `"${label.replaceAll('"', '#quot;')}"`;
+  const nodeRef = (label) => `${nodeId(label)}[${quotedLabel(label)}]`;
+  // Two different names can fold to one id (Pay now! / Pay now?):
+  // the second box silently merged into the first. Give it its
+  // own id instead, unless the exact box is already there.
+  const uniqueNodeRef = (label) => {
+    const id = nodeId(label);
+    const taken = new Set([...editor.value.matchAll(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*[\[{(]/gm)].map((m) => m[1]));
+    if (!taken.has(id) || editor.value.includes(nodeRef(label))
+        || editor.value.includes(`${id}[${label}]`)) return nodeRef(label);
+    let n = 2;
+    while (taken.has(`${id}_${n}`)) n += 1;
+    return `${id}_${n}[${quotedLabel(label)}]`;
+  };
   const ensureFlowchart = () => {
     if (!/^\s*(%%|flowchart|graph)/m.test(editor.value) || !/flowchart|graph/.test(editor.value)) {
       editor.value = `flowchart TD\n${editor.value}`.trimEnd();
@@ -354,8 +374,8 @@ export async function renderDiagramsSection(bodyEl) {
     const input = bodyEl.querySelector('[data-diag-box]');
     const label = input.value.trim().replace(/[\[\]{}()]/g, '');
     if (!label) { showToast({ type: 'info', title: 'Type a box name first' }); markInvalid(input); return; }
-    const line = `${nodeId(label)}[${label}]`;
-    if (editor.value.split('\n').some((l) => l.trim() === line)) {
+    const line = uniqueNodeRef(label);
+    if (editor.value.split('\n').some((l) => l.trim() === line || l.trim() === `${nodeId(label)}[${label}]`)) {
       showToast({ type: 'info', title: 'That box is already in the diagram' });
       markInvalid(input);
       return;
@@ -373,7 +393,7 @@ export async function renderDiagramsSection(bodyEl) {
       markInvalid(from ? toEl : fromEl);
       return;
     }
-    const line = `${nodeId(from)}[${from}] --> ${nodeId(to)}[${to}]`;
+    const line = `${uniqueNodeRef(from)} --> ${uniqueNodeRef(to)}`;
     if (editor.value.split('\n').some((l) => l.trim() === line)) {
       showToast({ type: 'info', title: 'That arrow is already in the diagram' });
       markInvalid(toEl);

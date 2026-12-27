@@ -65,7 +65,8 @@ def test_agent_form_and_builder_back_is_cancel():
     # newer-words guard; busy save/create refuses and re-arms.
     assert "async function confirmDiscardAgentForm()" in src
     assert "async function confirmDiscardBuilder()" in src
-    assert src.count("Your newer words were kept") == 2
+    # RZ-C: builder + agent form + shared inline-form guard.
+    assert src.count("Your newer words were kept") == 3
     assert "if (saving) { if (closer) pushOverlayHistory(closer); return; }" in src
     assert "if (creating) { if (closer) pushOverlayHistory(closer); return; }" in src
     # Reopening the builder asks before resetting typed words.
@@ -135,5 +136,5 @@ def test_first_load_trim_measured_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in files)
-    assert total == 452972, total  # RY-H pin, budget 455000
+    assert total == 453179, total  # RZ-D pin, budget 455000
     assert 455_000 - total >= 1_700  # budget unchanged, never raised

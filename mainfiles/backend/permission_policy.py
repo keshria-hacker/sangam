@@ -2405,12 +2405,34 @@ class RiskPolicy:
         # narrowed require_approval list must never cover them.
         from .effect_kernel import classify_tool_effect
 
-        floor_kind = classify_tool_effect(tool_name, args)
+        # RZ-A: a write into a shared folder (outside the
+        # workspace) is on the floor; judge it against the real
+        # workspace root (per-run override included). If the root
+        # cannot be read, the kernel fails closed and asks.
+        workspace_root = None
+        if tool_name in ("write_file", "edit_file"):
+            try:
+                from .tools.builtin import _get_workspace_root
+
+                workspace_root = str(_get_workspace_root())
+            except Exception:  # noqa: BLE001 — kernel asks instead
+                workspace_root = None
+        floor_kind = classify_tool_effect(
+            tool_name, args, workspace_root)
         if floor_kind is not None:
+            if floor_kind == "write":
+                reason = (
+                    f"Tool {tool_name!r} writes a file outside "
+                    "Sangam's workspace, in a folder you shared, "
+                    "so it always needs your approval for this "
+                    "exact call.")
+            else:
+                reason = (
+                    f"Tool {tool_name!r} would {floor_kind}, so it "
+                    "always needs your approval for this exact call.")
             return PolicyDecision(
                 decision="ask", rule_id=f"never-always/{floor_kind}",
-                reason=f"Tool {tool_name!r} would {floor_kind}, so it "
-                       "always needs your approval for this exact call.")
+                reason=reason)
         # SB-07 effect tier for untrusted dynamic tools (imported
         # OpenAPI ``api_*`` / external MCP ``mcp_*``): the definition
         # is untrusted input, so its declared tier can only raise the
