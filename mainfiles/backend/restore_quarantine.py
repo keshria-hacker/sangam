@@ -328,8 +328,20 @@ def _quarantine_engagement_approvals(conn, tables, counts):
         if not isinstance(scope, dict):
             continue
         engagement = scope.get("engagement")
-        if isinstance(engagement, dict) and \
-                engagement.get("status") == "approved":
+        # RAB-C: any status that is not plainly "planned" drops
+        # back to planned (not only the exact "approved"
+        # spelling), and a malformed engagement record is
+        # removed whole — restored data keeps no authority in
+        # any spelling.
+        if engagement is not None and not isinstance(engagement, dict):
+            scope.pop("engagement", None)
+            conn.execute(
+                "UPDATE hunt_campaigns SET scope_json=? "
+                "WHERE rowid=?", (json.dumps(scope), rowid))
+            counts["engagement_approvals_dropped"] = \
+                counts.get("engagement_approvals_dropped", 0) + 1
+        elif isinstance(engagement, dict) and \
+                engagement.get("status") != "planned":
             engagement["status"] = "planned"
             engagement["approved_at"] = ""
             conn.execute(

@@ -26,6 +26,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import posixpath
 import re
 import threading
 from dataclasses import dataclass
@@ -782,15 +783,23 @@ _PAIRED_REFUSALS = (
     (_ANY, re.compile(r"^/computer-control(?!/stop$)(/|$)"),
      "use computer control"),
     # RAA-G judge fix: standalone scan/poc-run must not bypass
-    # the engagement gate from a paired phone.
+    # the engagement gate from a paired phone. RAB-C judge: the
+    # routing benchmark and red-team corpus are the same compute
+    # doors (a PAT was already refused both).
     (_MUT, re.compile(r"^/security-review/(scan|poc-run)$"),
      "run security checks"),
-    # RAA-G: authorising a security self-test (rules confirmation,
-    # plan approval, fix verification) is owner-session authority;
-    # the routes check auth_kind too (second lock).
-    (_MUT, re.compile(r"^/hunt-campaigns/[^/]+/(engagement-plan"
-                      r"(/approve)?|fix-verify)$"),
-     "approve security checks"),
+    (_ANY, re.compile(r"^/security-review/routing-benchmark$"),
+     "run security checks"),
+    (_MUT, re.compile(r"^/redteam/run$"),
+     "run security checks"),
+    # RAA-G/RAB-C: the whole security self-test is owner-session
+    # authority — not only plan approval. A paired phone could
+    # otherwise create campaigns, plant "validated" findings,
+    # advance/submit/learn stages and execute a dry-run plan
+    # (delete_campaign included) with a self-supplied confirm.
+    # Reads stay ordinary; the routes check auth_kind too.
+    (_MUT, re.compile(r"^/hunt-campaigns(/|$)"),
+     "change security checks"),
     # Blanket approvals: never-Always floor stays owner-only.
     (_MUT, re.compile(r"^/permissions/tools(/|$)"),
      "set always-allow approval rules"),
@@ -893,8 +902,19 @@ _PAIRED_REFUSALS = (
 
 
 def _normalise_api_path(path: str) -> str:
-    """Strip the /api or /api/v1 mount prefix; keep the route path."""
-    clean = path.split("?", 1)[0].rstrip("/") or "/"
+    """Strip the /api or /api/v1 mount prefix; keep the route path.
+
+    RAB-C judge: decide on the canonical spelling, like the PAT
+    floor (FIX11-SEC). ``/api/./hunt-campaigns/...`` and
+    ``/api//devices/...`` read as different paths here than at
+    a resolving router/proxy, so every paired refusal could be
+    spelled around. Dot segments resolved, duplicate slashes
+    collapsed (posixpath, stdlib only — no backend import)."""
+    clean = posixpath.normpath(path.split("?", 1)[0] or "/")
+    while clean.startswith("//"):
+        clean = clean[1:]
+    if not clean.startswith("/"):
+        clean = "/" + clean
     for prefix in ("/api/v1", "/api"):
         if clean == prefix:
             return "/"

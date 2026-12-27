@@ -458,7 +458,11 @@ plain words (my own Sangam/code or a system I am allowed to test;
 nobody else's; only to find and fix problems), sees the plan,
 and approves that exact plan. A plan starts unapproved, changing
 it voids the approval, and a paired phone or an API key can
-never give that approval. Checks run only over code the owner
+never give that approval — nor create or change a campaign,
+plant findings, run a stage, execute a cleanup plan, or run
+the guardrail probes; the whole self-test is owner-session
+only, reads aside. A restored plan returns unapproved in any
+spelling. Checks run only over code the owner
 pastes in, and fixing is verified with an honest before/after
 record. Given reference #124 was adapted on exactly this
 defensive basis (credit A139).

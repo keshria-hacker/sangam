@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from backend.auth import get_current_user
 from backend.redteam import list_probes, run_corpus
-from fastapi import Depends
+from fastapi import Depends, HTTPException, Request
 
 from .common import router
 
@@ -31,7 +31,16 @@ async def list_redteam_probes(user=Depends(get_current_user)):
 
 
 @router.post("/redteam/run")
-async def run_redteam_corpus(user=Depends(get_current_user)):
+async def run_redteam_corpus(request: Request,
+                             user=Depends(get_current_user)):
     """Run the probe corpus against Sangam's guardrail + mock provider
-    and return the report."""
+    and return the report. RAB-C: owner-session only, like the
+    scan/poc checks — a paired phone or access key cannot run
+    the defensive probe corpus (paired/PAT floors agree)."""
+    if getattr(request.state, "auth_kind", None) != "session":
+        raise HTTPException(
+            status_code=403,
+            detail="Security checks can only be run from your "
+                   "signed-in session on this computer — not from "
+                   "a paired phone or an access key.")
     return await run_corpus()
