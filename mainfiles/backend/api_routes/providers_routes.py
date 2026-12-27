@@ -141,19 +141,24 @@ async def set_provider_key(
     place — re-entry creates an owned row, it does not silently
     re-assign the legacy one. Writes a ``provider_key.set`` audit row.
     """
-    from ..provider_keys import audit_provider_key, get_owned_provider_key_row, mask_key
+    from ..provider_keys import (
+        audit_provider_key,
+        clean_pasted_api_key,
+        get_owned_provider_key_row,
+        mask_key,
+    )
     from ..providers.config_validation import validate_provider_configuration
 
     # SG-0541: the shared per-provider validation is the live check for
     # a registered id and for local runtimes (same 404/400 as before,
     # in the same order — the blank-key 422 still comes after them).
-    report = validate_provider_configuration(provider_id, api_key=payload.api_key.strip())
+    report = validate_provider_configuration(provider_id, api_key=clean_pasted_api_key(payload.api_key))
     if not report.checks.get("registered"):
         raise HTTPException(status_code=404, detail=f"Unknown provider: {provider_id}")
     if report.checks.get("local"):
         raise HTTPException(status_code=400, detail="Local runtimes don't use an API key")
 
-    api_key = payload.api_key.strip()
+    api_key = clean_pasted_api_key(payload.api_key)
     if not api_key:
         raise HTTPException(status_code=422, detail="API key cannot be blank")
 
@@ -199,11 +204,12 @@ async def test_provider_key(
     followed by a key probe so a rejected key is distinguishable from an
     empty catalogue or an unreachable provider.
     """
+    from ..provider_keys import clean_pasted_api_key
     from ..providers.config_validation import validate_provider_configuration
 
     # Same validation order as the PUT (SG-0541): unknown provider 404,
     # local runtimes 400, blank key 422.
-    api_key = (payload.api_key or "").strip()
+    api_key = clean_pasted_api_key(payload.api_key)
     report = validate_provider_configuration(provider_id, api_key=api_key)
     if not report.checks.get("registered"):
         raise HTTPException(status_code=404, detail=f"Unknown provider: {provider_id}")
@@ -430,9 +436,13 @@ async def add_provider_pool_key(
     the provider. Label + priority are the operator's; selection is
     priority, then least-recently-used.
     """
-    from ..provider_keys import audit_provider_key, key_entry_out
+    from ..provider_keys import (
+        audit_provider_key,
+        clean_pasted_api_key,
+        key_entry_out,
+    )
 
-    api_key = payload.api_key.strip()
+    api_key = clean_pasted_api_key(payload.api_key)
     _validate_pool_provider(provider_id, api_key)
     row = ProviderKey(
         provider_id=provider_id, user_id=user.id, api_key=api_key,
@@ -457,6 +467,7 @@ async def patch_provider_pool_key(
     cooldown / model lockouts). Another account's key is a 404."""
     from ..provider_keys import (
         audit_provider_key,
+        clean_pasted_api_key,
         clear_key_health,
         clear_model_lockouts,
         get_pool_key_by_id,
@@ -474,7 +485,13 @@ async def patch_provider_pool_key(
     if payload.enabled is not None:
         row.enabled = payload.enabled
     if payload.api_key is not None:
-        row.api_key = payload.api_key.strip()
+        cleaned_key = clean_pasted_api_key(payload.api_key)
+        if not cleaned_key:
+            raise HTTPException(
+                status_code=422,
+                detail="Paste the replacement key first — the saved "
+                       "key was not changed.")
+        row.api_key = cleaned_key
         clear_key_health(row)
         row.enabled = True
         await clear_model_lockouts(db, user_id=user.id, provider_key_id=row.id)

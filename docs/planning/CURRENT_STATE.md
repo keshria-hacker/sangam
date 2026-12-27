@@ -1,6 +1,25 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-28 (Round AE seam complete, local only, no
+Updated 2026-12-28 (Round AF lane B on `raf/b`, unmerged,
+local only, no file/push/merge: beginner paste shapes —
+provider/gateway keys pasted quoted, with Bearer, as a
+NAME= line, or line-wrapped are cleaned before test/save
+(wrapping alone refused blank, stored key never destroyed
+by a wrapping-only replace); gateway address pasted
+without scheme or ending /chat/completions|/models cleans
+to the base address, non-addresses refused plainly;
+folder path in backticks cleans like quotes, known
+%LOCALAPPDATA%/%APPDATA%/%TEMP%/%TMP%/%PUBLIC% expand
+only when set with all refusals still running, unknown
+%VAR% refused by name; Caps Lock note while typing in
+every password box. Evidence: 4 new tests failing-first
+then passed, neighbours 143 passed + ENOSPC-errored files
+rerun green in smaller batches (23+15+12; shared /dev/shm
+filled by parallel lanes), JS parse OK, first-load
+428,971/455,000 B gz (26,029 headroom, budget unchanged).
+Windows/live
+provider/real phone/owner retest owed; gate not passed,
+not perfect. Previously Round AE seam complete, local only, no
 file/push/merge: lanes A-I + independent judge + browserfix
 merged serially; owner approved formerly blocked
 sangam-raa-c/rad-a/rad-d 2026-12-27 23:46 IST and their work

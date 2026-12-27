@@ -862,6 +862,24 @@ export function initAuth() {
       input.focus({ preventScroll: true });
     });
     wrap.append(btn);
+    // RAF-B: Caps Lock on meant the password silently differed
+    // and sign-in only said "not right". Say so while typing, in
+    // every password box; the note clears itself and never
+    // touches the typed words.
+    const capsNote = document.createElement('p');
+    capsNote.className = 'auth-note hidden';
+    capsNote.id = `authCapsLock-${id}`;
+    capsNote.setAttribute('role', 'status');
+    capsNote.textContent = 'Caps Lock is on — letters you type '
+      + 'will be capitals, so the password may not match.';
+    wrap.after(capsNote);
+    const paintCaps = (event) => {
+      const on = Boolean(event.getModifierState?.('CapsLock'));
+      capsNote.classList.toggle('hidden', !on);
+    };
+    input.addEventListener('keydown', paintCaps);
+    input.addEventListener('keyup', paintCaps);
+    input.addEventListener('blur', () => capsNote.classList.add('hidden'));
   }
 
   // The overlay claims aria-modal="true" and the shell behind it is

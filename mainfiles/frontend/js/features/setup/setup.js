@@ -514,7 +514,7 @@ async function showFirstRunSetup() {
         + (FREE_STARTER_PROVIDERS.includes(k.provider_id)
           ? ' — free starter key' : '');
       body.innerHTML = `
-        <p class="settings-hint">Paste one API key for the provider you choose — only this online path needs one; go Back for the free model on this computer. Sangam tests the key before saving it — a key the provider rejects is never stored.</p>
+        <p class="settings-hint">Paste one API key for the provider you choose — only this online path needs one; go Back for the free model on this computer. Sangam tests the key before saving it — a key the provider rejects is never stored. Paste it as you copied it: quotes, a “Bearer” word, or a NAME= line around it are cleaned off.</p>
         <p class="settings-hint">An API key is the provider's password for your account: it is stored encrypted on this server, never sent anywhere except to that provider, and using it may incur charges on the provider's side. Gemini and Groq (listed first) offer a free starter key; others may charge from the first use — check the price on the provider's page before adding a card.</p>
         <label>Provider <select id="setupProvider" class="provider-key-input" aria-label="Provider">
           ${providerOptions.map((k) => `<option value="${escapeHtml(k.provider_id)}"${k.provider_id === defaultProvider?.provider_id ? ' selected' : ''}>${escapeHtml(optionLabel(k))}</option>`).join('')}

@@ -125,7 +125,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-key" aria-hidden="true"></i> Provider API keys</h3>
-    <p class="settings-hint">Add a key only for a cloud provider you want to use — one provider is enough to start, and the rest can stay empty. Gemini and Groq are listed first: both offer a free starter key. Ollama needs no key (free, on this computer, in Local models). Saving a key does not test it; Connection check proves it works. Azure OpenAI also needs its endpoint set on the server, so a key alone cannot connect it.</p>
+    <p class="settings-hint">Add a key only for a cloud provider you want to use — one provider is enough to start, and the rest can stay empty. Gemini and Groq are listed first: both offer a free starter key. Ollama needs no key (free, on this computer, in Local models). Saving a key does not test it; Connection check proves it works. Paste a key as you copied it — quotes, a “Bearer” word, or a NAME= line around it are cleaned off. Azure OpenAI also needs its endpoint set on the server, so a key alone cannot connect it.</p>
     <div class="sp-section-body" data-pk-list><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
   if (drafts.size) setWorkspaceDraftStatus(wrap, true);

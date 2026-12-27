@@ -61,7 +61,7 @@ export const FOLDER_SAFETY_WORDS = [
  * before anything is shared, so cleaning never bypasses a
  * refusal (root/home/system/data/install stay refused).
  */
-const QUOTE_PAIRS = { '"': '"', "'": "'", '“': '”', '‘': '’' };
+const QUOTE_PAIRS = { '"': '"', "'": "'", '“': '”', '‘': '’', '`': '`' };
 
 export function cleanFolderPathInput(raw) {
   let path = String(raw || '').trim();
@@ -126,15 +126,20 @@ export function validateFolderPathInput(raw) {
     return { ok: false, message: 'That path is missing a backslash after the %…% part — write it like %USERPROFILE%\\Documents\\my-project, or paste the full path from File Explorer with “Copy as path”.' };
   }
   const isHomeShortcut = path === '~' || path.startsWith('~/') || path.startsWith('~\\')
-    || /^%(USERPROFILE|HOME|ONEDRIVE)%([\\/]|$)/i.test(path)
+    // Any %NAME% shape goes to the server, which expands the
+    // known Windows folders (%LOCALAPPDATA%…) and refuses an
+    // unknown shortcut by name — never the wrong "short name".
+    || /^%[A-Za-z][A-Za-z0-9_]*%([\\/]|$)/.test(path)
     || /^\$\{HOME\}([\\/]|$)/.test(path) || /^\$HOME([\\/]|$)/.test(path);
   const isPosix = path.startsWith('/');
   if (!isWindows && !isPosix && !isHomeShortcut) {
     return { ok: false, message: 'That is a short name, not the full path. Sangam needs the full path from the start — for example D:\\projects\\my-project, not just projects\\my-project. In Windows File Explorer, Shift + right-click the folder, choose “Copy as path”, and paste it here (the quotes Windows adds are fine).' };
   }
   const trimmed = path.replace(/[\\/]+$/, '');
+  if (/^%[A-Za-z][A-Za-z0-9_]*%$/.test(trimmed)) {
+    return { ok: false, message: 'That shortcut on its own is a whole folder of folders — too much to share. Add the one project folder inside it, like %USERPROFILE%\\Documents\\my-project.' };
+  }
   if (!trimmed || trimmed === '~' || /^[A-Za-z]:$/.test(trimmed)
-      || /^%(USERPROFILE|HOME|ONEDRIVE)%$/i.test(trimmed)
       || /^\$\{?HOME\}?$/.test(trimmed)) {
     return { ok: false, message: 'That is the whole drive or your whole home folder — too much to share. Choose one specific folder inside it, like D:\\projects\\my-project.' };
   }
@@ -359,8 +364,8 @@ export async function renderFolderGrantsSection(container) {
             and choose <strong>“Copy as path”</strong>. On Mac: right-click,
             hold Option, choose “Copy … as Pathname”.</li>
           <li>Paste it in the box below exactly as copied — quotes like
-            <code>"D:\\projects\\my-project"</code>, curly quotes from a
-            document, a <code>file:///</code> address from a browser, and
+            <code>"D:\\projects\\my-project"</code>, curly quotes or backticks from a
+            document or chat, a <code>file:///</code> address, and
             a slash at the end are all fine, Sangam cleans them. Then tap
             <strong>Check folder</strong>.</li>
         </ol>
