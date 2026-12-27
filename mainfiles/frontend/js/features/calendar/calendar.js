@@ -1102,9 +1102,15 @@ export async function renderCalendarPage(bodyEl) {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ics_text: text }),
       })).json();
+      // RAF-E: parts Sangam could not use are named in plain
+      // words, never dropped silently.
+      const unsupported = Array.isArray(data.unsupported)
+        ? data.unsupported.filter(Boolean) : [];
       showToast({
         type: 'success', title: 'Import complete',
-        message: `${Number(data.imported) || 0} new, ${Number(data.updated) || 0} updated, ${Number(data.skipped) || 0} skipped`,
+        message: `${Number(data.imported) || 0} new, ${Number(data.updated) || 0} updated, ${Number(data.skipped) || 0} skipped`
+          + (unsupported.length
+            ? `. Not used: ${unsupported.join(', ')}.` : ''),
       });
       await load();
     } catch (err) {
@@ -1137,9 +1143,11 @@ export async function renderCalendarPage(bodyEl) {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: form.get('url'), name: form.get('name') || '' }),
       })).json();
-      showToast(data.sync?.ok
-        ? { type: 'success', title: 'Subscribed and synced' }
-        : { type: 'error', title: 'Subscribed, sync failed', message: data.sync?.error || '' });
+      showToast(data.sync?.disabled
+        ? { type: 'success', title: 'Subscribed, switched off' }
+        : data.sync?.ok
+          ? { type: 'success', title: 'Subscribed and synced' }
+          : { type: 'error', title: 'Subscribed, sync failed', message: data.sync?.error || '' });
       // P39-UI32: reset wiped a next link typed while subscribing.
       if (JSON.stringify([...e.target.querySelectorAll('input')]
           .map((el) => el.value)) === submitted) {

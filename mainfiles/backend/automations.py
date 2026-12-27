@@ -439,6 +439,13 @@ def validate_check_config(config: Any) -> str | None:
     if not isinstance(check, dict):
         return ("This check could not be read. Open the "
                 "automation and save the check again.")
+    # RAF-E: a misspelt check key ("compar") was silently
+    # dropped and the check became a plain changed-check.
+    if set(check) - {"kind", "url", "path", "source", "compare",
+                     "threshold", "extract_regex",
+                     "fire_on_first", "notify_on_change"}:
+        return ("This check could not be read. Open the "
+                "automation and save the check again.")
     kind = check.get("kind")
     if kind not in CHECK_KINDS:
         return ("Choose what to watch: a web page, a file, "
@@ -664,6 +671,29 @@ def _cron_next(fields: list[set[int]], expr: str, now: datetime) -> datetime | N
     return None
 
 
+# RAF-E: plain zone words the calendar already reads ("IST",
+# "India", "Kolkata") were refused for automations/triggers,
+# so a 9am India schedule could not be written the plain way.
+# IST is India time in this India-first Sangam; the stored
+# name says Asia/Kolkata plainly, never hidden.
+_PLAIN_ZONES = {
+    "ist": "Asia/Kolkata", "india": "Asia/Kolkata",
+    "kolkata": "Asia/Kolkata", "calcutta": "Asia/Kolkata",
+    "delhi": "Asia/Kolkata", "new delhi": "Asia/Kolkata",
+    "bharat": "Asia/Kolkata", "gmt": "UTC", "utc": "UTC",
+}
+
+
+def canonical_automation_timezone(name: Any) -> str | None:
+    """The stored timezone name for a given name, or None."""
+    if not isinstance(name, str) or not name.strip():
+        return None
+    text = name.strip()
+    canonical = _PLAIN_ZONES.get(text.lower(), text)
+    return canonical if automation_zone(canonical) is not None \
+        else None
+
+
 def automation_zone(name: Any):
     """IANA zone for a config timezone, or None when invalid/empty.
 
@@ -675,8 +705,9 @@ def automation_zone(name: Any):
         return None
     from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+    text = name.strip()
     try:
-        return ZoneInfo(name.strip())
+        return ZoneInfo(_PLAIN_ZONES.get(text.lower(), text))
     except (ZoneInfoNotFoundError, ValueError):
         return None
 
@@ -684,9 +715,8 @@ def automation_zone(name: Any):
 def config_timezone(config: Any) -> str | None:
     """The validated timezone name from an automation config, or None."""
     if isinstance(config, dict):
-        name = config.get("timezone")
-        if automation_zone(name) is not None:
-            return str(name).strip()
+        return canonical_automation_timezone(
+            config.get("timezone"))
     return None
 
 

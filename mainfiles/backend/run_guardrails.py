@@ -4623,19 +4623,24 @@ def validate_trigger(  # noqa: PLR0911, PLR0913, PLR0917 — one arg per trigger
         concurrency_policy: str, catchup_policy: str,
         timezone: str | None = None) -> str | None:
     """Return an error message or None when the trigger definition is valid."""
+    # RAF-E: plain words, never raw field names or an echo of
+    # what was typed.
     if kind not in TRIGGER_KINDS:
-        return f"Invalid trigger kind: {kind}. Use: {', '.join(TRIGGER_KINDS)}."
+        return ("Choose how this trigger starts: on a schedule, "
+                "from its web address, or when you press fire.")
     if target_kind not in ("automation", "agent_task"):
-        return f"Invalid target kind: {target_kind}. Use automation or agent_task."
+        return ("Choose what this trigger starts: one of your "
+                "automations, or an agent task.")
     if concurrency_policy not in CONCURRENCY_POLICIES:
-        return (f"Invalid concurrency policy: {concurrency_policy}. Use: "
-                f"{', '.join(CONCURRENCY_POLICIES)}.")
+        return ("Choose what happens if it is already running: "
+                "skip the new run, queue it, or run both.")
     if catchup_policy not in CATCHUP_POLICIES:
-        return (f"Invalid catch-up policy: {catchup_policy}. Use: "
-                f"{', '.join(CATCHUP_POLICIES)}.")
+        return ("Choose what happens after missed runs: skip "
+                "them, run once, or run each missed one.")
     if kind == "cron":
         if not cron_expr or len(cron_expr.strip().split()) != 5:
-            return "Cron triggers need a 5-field cron expression."
+            return ("Write the schedule code in five parts, "
+                    "like 0 9 * * * for 9am every day.")
         if timezone:
             from .automations import automation_zone  # noqa: PLC0415
 

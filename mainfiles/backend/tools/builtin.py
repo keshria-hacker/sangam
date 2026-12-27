@@ -1425,10 +1425,30 @@ async def calendar_create_event_handler(
     if not owner_id:
         return {"error": "Sign in first, then ask for your calendar again."}
     from ..calendar_events import CalendarError, CalendarEvent, event_out, normalise_event_payload
+    # RAF-E: wrong-shape end/repeat/reminder values were
+    # silently dropped (ends_at:false saved a one-hour event,
+    # reminder_minutes:false saved no reminder). Anything
+    # given must be real; omitted/null keeps the default.
+    for value, plain in (
+            (ends_at, "Choose when the event ends — that date "
+                      "and time was not understood, so nothing "
+                      "was saved."),
+            (recurrence_freq, "That repeat was not understood "
+                              "— try daily, weekly, monthly or "
+                              "yearly, so nothing was saved.")):
+        if value is not None and (not isinstance(value, str)
+                                  or not value.strip()):
+            return {"error": plain}
+    if reminder_minutes is not None and not isinstance(
+            reminder_minutes, list):
+        return {"error": "Reminders are set as minutes before "
+                         "the event, like 15 or 60, so nothing "
+                         "was saved."}
     payload: dict[str, Any] = {
         "title": title, "starts_at": starts_at, "timezone": timezone,
         "description": description, "location": location, "all_day": all_day,
-        "reminder_minutes": reminder_minutes or [],
+        "reminder_minutes": (reminder_minutes
+                             if reminder_minutes is not None else []),
     }
     if ends_at:
         payload["ends_at"] = ends_at
@@ -1736,6 +1756,14 @@ async def email_create_draft_handler(to: list[str], subject: str,
         draft_out,
         normalise_draft_payload,
     )
+    # RAF-E: a wrong-shape reply link was silently dropped,
+    # so the draft lost its threading with nothing said.
+    if reply_to_message_id is not None and (
+            not isinstance(reply_to_message_id, str)
+            or not reply_to_message_id.strip()):
+        return {"error": "That reply link was not understood, "
+                         "so no draft was made and nothing "
+                         "was sent."}
     try:
         values = normalise_draft_payload(
             {"to": to, "subject": subject, "body": body})

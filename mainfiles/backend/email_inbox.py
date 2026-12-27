@@ -1243,7 +1243,11 @@ def _check_draft_attachments(values: Any) -> list[dict]:
         # stored legacy rows keep the send-time cleaning.
         filename = item.get("filename")
         if filename is not None and (
-                not isinstance(filename, str) or len(filename) > 300):
+                not isinstance(filename, str) or len(filename) > 300
+                # RAF-E: a blank name silently became
+                # "attachment" — the sent file then had a name
+                # the person never gave.
+                or not _clean_header_text(filename, 300)):
             raise EmailError(
                 "That attachment name could not be read — rename "
                 "the file to 300 characters or fewer and attach "
@@ -1251,7 +1255,11 @@ def _check_draft_attachments(values: Any) -> list[dict]:
         content_type = item.get("content_type")
         if content_type is not None and (
                 not isinstance(content_type, str)
-                or len(content_type) > 100):
+                or len(content_type) > 100
+                # RAF-E: a bogus/empty type silently became
+                # application/octet-stream.
+                or not _CONTENT_TYPE_RE.match(
+                    content_type.strip().lower())):
             raise EmailError(
                 "That attachment type could not be read — attach "
                 "the file again. Nothing was saved or sent.")
@@ -1362,16 +1370,25 @@ def reply_draft_values(msg: EmailMessageRow, *,
     if not subject.lower().startswith("re:") \
             and len(subject) + 4 <= 500:
         subject = f"Re: {subject}".strip()
+    note = None
     if body is None:
-        quoted = "\n".join(f"> {line}" for line in
-                           (msg.body_text or "").splitlines()[:60])
+        lines = (msg.body_text or "").splitlines()
+        quoted = "\n".join(f"> {line}" for line in lines[:60])
         body = f"\n\nOn {msg.date_at or ''}, {msg.sender} wrote:\n{quoted}"
+        if len(lines) > 60:
+            # RAF-E: the quoted tail was silently dropped.
+            note = ("Only the first part of the original mail "
+                    "was quoted in this draft; the rest was "
+                    "left out. Nothing was sent.")
     references = " ".join(str(x) for x in
                           [_safe_json_dict(msg.headers_json)
                            .get("references", ""), msg.message_id] if x)
+    if len(body) > MAX_BODY_CHARS and note is None:
+        note = ("This reply draft was shortened to fit; the "
+                "rest was left out. Nothing was sent.")
     return {"to": [msg.sender] if msg.sender else [], "cc": [],
             "subject": _clean_header_text(subject, 500),
-            "body": body[:MAX_BODY_CHARS],
+            "body": body[:MAX_BODY_CHARS], "note": note,
             "in_reply_to": _clean_header_text(msg.message_id, 500) or None,
             "references": _clean_header_text(references, 2000) or None}
 

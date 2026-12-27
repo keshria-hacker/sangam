@@ -254,11 +254,12 @@ def test_validate_trigger():
     assert validate_trigger("cron", "0 9 * * *", "automation", "skip", "skip") is None
     assert validate_trigger("webhook", None, "automation", "skip", "skip") is None
     assert validate_trigger("api", None, "agent_task", "parallel", "once") is None
-    assert "Invalid trigger kind" in (validate_trigger("nope", None, "automation", "skip", "skip") or "")
-    assert "5-field" in (validate_trigger("cron", "0 9 * *", "automation", "skip", "skip") or "")
-    assert "Invalid concurrency" in (validate_trigger("cron", "0 9 * * *", "automation", "nope", "skip") or "")
-    assert "Invalid catch-up" in (validate_trigger("cron", "0 9 * * *", "automation", "skip", "nope") or "")
-    assert "Invalid target kind" in (validate_trigger("cron", "0 9 * * *", "nope", "skip", "skip") or "")
+    # RAF-E: plain words, no raw field names or typed echo.
+    assert "how this trigger starts" in (validate_trigger("nope", None, "automation", "skip", "skip") or "")
+    assert "five parts" in (validate_trigger("cron", "0 9 * *", "automation", "skip", "skip") or "")
+    assert "already running" in (validate_trigger("cron", "0 9 * * *", "automation", "nope", "skip") or "")
+    assert "missed runs" in (validate_trigger("cron", "0 9 * * *", "automation", "skip", "nope") or "")
+    assert "what this trigger starts" in (validate_trigger("cron", "0 9 * * *", "nope", "skip", "skip") or "")
 
 # ---------------------------------------------------------------------------
 # Test-app helpers (same shape as tests/test_phase1_runs_artifacts.py)

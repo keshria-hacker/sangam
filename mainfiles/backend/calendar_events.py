@@ -294,7 +294,11 @@ def _natural_recurrence(raw: str) -> dict | None:
     if match:
         interval = int(match.group(1))
         if not 1 <= interval <= 366:
-            return None
+            # RAF-E: "every 0 days" / "every 999 days" silently
+            # saved as a one-off event. Refuse plainly.
+            raise CalendarError(
+                "That repeat was not understood — it can repeat "
+                "every 1 to 366 days, weeks, months or years.")
         freq = {"day": "daily", "days": "daily",
                 "week": "weekly", "weeks": "weekly",
                 "month": "monthly", "months": "monthly",
@@ -313,12 +317,19 @@ def _natural_recurrence(raw: str) -> dict | None:
         "every Monday, monthly or every 2 weeks.")
 
 
-def validate_recurrence(raw: Any) -> dict | None:  # noqa: PLR0912 — one branch per rule field
+def validate_recurrence(raw: Any, tz_name: str = "UTC") -> dict | None:  # noqa: PLR0912 — one branch per rule field
     if raw is None:
         return None
     if isinstance(raw, str):
         return _natural_recurrence(raw)
     if not isinstance(raw, dict):
+        raise CalendarError(
+            "That repeat was not understood — try daily, weekly, "
+            "every Monday, monthly or every 2 weeks.")
+    # RAF-E: a misspelt repeat key ("weekdays", "untill") was
+    # silently dropped and a different repeat saved.
+    if set(raw) - {"freq", "interval", "by_weekday", "count",
+                   "until", "exdates"}:
         raise CalendarError(
             "That repeat was not understood — try daily, weekly, "
             "every Monday, monthly or every 2 weeks.")
@@ -395,8 +406,12 @@ def validate_recurrence(raw: Any) -> dict | None:  # noqa: PLR0912 — one branc
             raise CalendarError(
                 f"At most {MAX_EXDATES:,} single dates can be skipped.")
         if exdates:
+            # RAF-E: a naive skipped date is wall time in the
+            # event's own timezone, like the skip route — read
+            # as UTC it skipped a moment that never occurs.
             rule["exdates"] = sorted(
-                {iso_utc(parse_instant(e)) for e in exdates})
+                {iso_utc(parse_instant(e, tz_name))
+                 for e in exdates})
     return rule
 
 
@@ -429,8 +444,20 @@ def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = N
     def pick(key, current):
         return payload[key] if key in payload and payload[key] is not None else current
 
-    tz_name = canonical_zone_name(
-        str(pick("timezone", existing.timezone if existing else "UTC") or "UTC"))
+    # RAF-E: an explicit empty/wrong-shape timezone silently
+    # became UTC, moving a 9am India event to 2:30pm India.
+    # Absent/null keeps the current zone (or UTC on create);
+    # anything given must be a real timezone.
+    if "timezone" in payload and payload["timezone"] is not None:
+        tz_raw = payload["timezone"]
+        if not isinstance(tz_raw, str) or not tz_raw.strip():
+            raise CalendarError(
+                "That timezone was not understood — try "
+                "Asia/Kolkata, IST or UTC, so nothing was saved.")
+        tz_name = canonical_zone_name(tz_raw)
+    else:
+        tz_name = canonical_zone_name(
+            existing.timezone if existing else "UTC")
     zone(tz_name)  # validate
     # RAA-E: bool("false") is True — a wrong-shape all_day turned a
     # timed event all-day and shifted its dates. Only a real
@@ -533,7 +560,8 @@ def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = N
         raise CalendarError("The event must end after it starts.")
 
     if "recurrence" in payload:
-        recurrence = validate_recurrence(payload["recurrence"])
+        recurrence = validate_recurrence(payload["recurrence"],
+                                         tz_name)
         # FIX16: an until date before the first occurrence saved
         # happily and the event simply never repeated. Only an
         # explicitly supplied rule is checked, so editing an old
@@ -1128,22 +1156,43 @@ def _parse_ics_property(current: dict, line: str, in_alarm: bool,
             k, v = bit.split("=", 1)
             params[k.strip().upper()] = v.strip().strip('"')
     if in_alarm:
-        if name == "TRIGGER" and value.strip().startswith("-"):
+        if name == "TRIGGER":
+            # RAF-E: a 90-second reminder silently became one
+            # minute and an after-start reminder vanished.
+            # Only whole minutes before the event are kept;
+            # anything else is reported, never changed.
             try:
-                minutes = int(-_parse_duration(value).total_seconds() // 60)
-                if 0 <= minutes <= MAX_REMINDER_MINUTES:
-                    current["reminder_minutes"].append(minutes)
+                seconds = -_parse_duration(value).total_seconds()
             except CalendarError:
                 unsupported.append("TRIGGER")
+                return
+            if seconds < 0 or seconds % 60                     or seconds // 60 > MAX_REMINDER_MINUTES:
+                unsupported.append("TRIGGER")
+            else:
+                current["reminder_minutes"].append(int(seconds // 60))
         return
     if name == "UID":
-        current["external_uid"] = value.strip()[:200]
+        # RAF-E: over-cap fields were silently cut — a cut UID
+        # could even collide with another event and overwrite
+        # it on re-import. The event is skipped and counted.
+        if len(value.strip()) > 200:
+            raise CalendarError("That event identity is too long.")
+        current["external_uid"] = value.strip()
     elif name == "SUMMARY":
-        current["title"] = _unescape_ics(value)[:200]
+        title = _unescape_ics(value)
+        if len(title) > 200:
+            raise CalendarError("That event title is too long.")
+        current["title"] = title
     elif name == "DESCRIPTION":
-        current["description"] = _unescape_ics(value)[:10000]
+        description = _unescape_ics(value)
+        if len(description) > 10000:
+            raise CalendarError("That event description is too long.")
+        current["description"] = description
     elif name == "LOCATION":
-        current["location"] = _unescape_ics(value)[:200]
+        location = _unescape_ics(value)
+        if len(location) > 200:
+            raise CalendarError("That event place is too long.")
+        current["location"] = location
     elif name in ("DTSTART", "DTEND"):
         dt, tz_name, all_day = _parse_ics_datetime(value, params)
         current[name.lower()] = dt
@@ -1182,6 +1231,7 @@ def _plain_unsupported(codes: list[str]) -> list[str]:
         "COUNT": "a repeat count Sangam cannot use",
         "UNTIL": "a repeat end date Sangam cannot use",
         "TRIGGER": "a reminder Sangam cannot use",
+        "REMINDERS": "extra reminders past the five Sangam keeps",
         "RDATE": "extra dates for a repeating event",
         "RECURRENCE-ID": "a change to one date of a repeating event",
         "STATUS:CANCELLED": "a cancelled event",
@@ -1237,6 +1287,11 @@ def parse_ics(text: str) -> dict:  # noqa: PLR0912, PLR0915 — one branch per i
                     unsupported.append("STATUS:CANCELLED")
                     current = None
                     continue
+                if len(set(current.get("reminder_minutes") or [])) \
+                        > MAX_REMINDERS:
+                    # RAF-E: reminders past the cap vanished
+                    # unreported; say so in plain words.
+                    unsupported.append("REMINDERS")
                 try:
                     events.append(_finish_ics_event(current))
                 except (CalendarError, ValueError, KeyError, OverflowError):

@@ -391,6 +391,11 @@ async def life_import(request: Request, db: AsyncSession = Depends(get_db),
                 raise ValueError("note/category too long")
             # RAE-E: due_at:false/0 silently imported with the
             # date dropped; a wrong shape is an unreadable row.
+            # RAF-E: due_at:"" silently imported with the date
+            # dropped, beside the RAE-E false/0 fix.
+            if raw.get("due_at") == "" \
+                    or raw.get("created_at") == "":
+                raise ValueError("empty date")
             due_at = _parse_due(raw.get("due_at")) \
                 if raw.get("due_at") is not None else None
             created_at = _parse_due(raw.get("created_at")) \
