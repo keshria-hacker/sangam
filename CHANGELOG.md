@@ -40,6 +40,43 @@
   GUI / owner laptop still owed; gate not passed, not
   perfect.
 
+- Round AC lane C (2026-12-27, local `rac/c` only, no
+  file/push/merge; given #124 defensive self-test + #125
+  legitimate browser mechanisms, no anti-detect/stealth;
+  blocked sangam-raa-c untouched): reproduced first, then
+  fixed — fix-verify counts alone claimed "verified-fixed"
+  for unrelated clean code under a different filename (now a
+  plain different-file verdict naming both files; same-file
+  and no-filename paste-in flows unchanged); a crafted/
+  restored dry-run plan crashed execution 500 after the claim
+  (stored operations now re-validated exactly as creation,
+  cap included, before anything is claimed or deleted);
+  batch page reads keyed the per-host gate and robots cache
+  on the raw netloc, so case/default-port/trailing-dot
+  spellings of one site read in parallel past its Crawl-delay
+  and fetched robots.txt per spelling, and parallel same-host
+  pages each fetched robots (canonical host key + single-
+  flight robots; junk url/max_parallel shapes refuse plainly
+  instead of crashing); an 8-page batch approval preview hid
+  most destinations behind the 500-char cap and bounded
+  approval args dropped lists whole (preview now names the
+  count and every host, lists kept bounded for the Always/
+  voice judges); a secret value in an ordinary config file
+  rode diff context lines into approval cards/run logs
+  verbatim (diffs scrub secret shapes, change stays
+  readable); an admin-lite PAT could plant a security
+  finding, validate it PASS itself, advance the phase and
+  build the report (attestation doors session-only; creating
+  a pending run, browser cancel/pause and reads stay
+  ordinary). Evidence: new
+  `tests/test_rac_c_defensive_browser_floors.py` 9 passed
+  isolated (/dev/shm/rac-c scratch); neighbours RAB-C +
+  RAA-G + RAB-F + hunt-campaign + account-security 106
+  passed, approval neighbours 18 passed. Residuals: tracker
+  service-worker fetches in non-guarded browser mode (stated
+  A140 residual), fix-verify with no filename named still
+  counts-only by design, Windows/live provider/phone/owner
+  laptop unproven; gate not passed, not perfect.
 - Round AB seam (2026-12-27, local only, no file/push/merge):
   lanes A-F merged serially into development-one; RAB +
   docs-drift 44 passed isolated, browser release EXIT 0,

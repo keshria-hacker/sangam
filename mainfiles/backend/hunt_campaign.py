@@ -542,6 +542,11 @@ def validate_plan_operations(operations: list | None) -> list[dict]:
     """
     if not isinstance(operations, list) or not operations:
         raise ValueError("a dry-run plan needs at least one operation")
+    if len(operations) > 10:
+        # RAC-C: the create route caps a plan at 10 operations; a
+        # crafted/restored stored plan must meet the same cap when
+        # execution re-validates it.
+        raise ValueError("a dry-run plan holds at most 10 operations")
     normalised: list[dict] = []
     for operation in operations:
         op_item = {"op": operation} if isinstance(operation, str) else operation

@@ -21,6 +21,19 @@ warns about the unsent draft; 5 new tests passed, neighbours
 454,423/455,000 B gz, Chromium desktop + 390px before/after.
 Windows/owner retest owed; gate not passed, not perfect.
 Previously Round AB seam complete, local only, no
+Updated 2026-12-27 (Round AC lane C on `rac/c`, unmerged,
+local only, no file/push/merge; blocked sangam-raa-c
+untouched): #124 fix-verify different-file honesty +
+stored dry-run plan re-validation, #125 batch reads
+canonical-host gate + single-flight robots + junk-shape
+refusals (no anti-detect/stealth), floors: batch approval
+preview names every destination + bounded list args, diff
+secret scrub, PAT security-run attestation doors closed.
+Evidence: new RAC-C tests 9 passed isolated, neighbours
+106 + 18 passed. Residuals: tracker service-worker fetches
+in non-guarded mode, no-filename fix-verify counts-only,
+Windows/live/phone/owner laptop owed; gate not passed,
+not perfect. Previously Round AB seam complete, local only, no
 file/push/merge: lanes A-F merged serially -- A controller/
 agent/MCP/model/file floors, B beginner folder UX, C
 defensive self-test owner-session floors, D create drafts +

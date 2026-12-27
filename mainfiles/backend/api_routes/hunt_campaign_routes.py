@@ -784,21 +784,26 @@ async def fix_verify(campaign_id: str, payload: FixVerifyIn,
             status_code=422,
             detail="That language is not supported. Use Python, "
                    "JavaScript, TypeScript, or auto.")
-    before = await db.scalar(
-        select(func.count()).select_from(HuntCampaignFinding).where(
+    baseline_files = (await db.execute(
+        select(HuntCampaignFinding.file).where(
             HuntCampaignFinding.campaign_id == campaign.id,
             HuntCampaignFinding.validation_status == "validated",
             # RAB-C: a duplicate is the same problem counted
             # twice — it must not inflate the fix baseline.
-            HuntCampaignFinding.status != "duplicate"))
+            HuntCampaignFinding.status != "duplicate"))).scalars().all()
+    before = len(baseline_files)
     review = await asyncio.to_thread(
         run_poc_review, payload.code, language=language,
         filename=payload.filename)
     record = fix_verification_record(
-        before_validated=int(before or 0),
+        before_validated=before,
         after_validated=len(review["validated"]),
         after_unvalidated=len(review["unvalidated"]),
-        note=payload.note)
+        note=payload.note,
+        # RAC-C: a named file that is none of the baseline files
+        # cannot prove the fix (unrelated clean code did).
+        baseline_files=baseline_files,
+        checked_file=payload.filename)
     engagement = record_fix_verification(scope["engagement"], record)
     await _save_engagement(db, campaign, engagement)
     return {"fix_verification": record, "engagement": engagement}
@@ -1448,7 +1453,13 @@ async def execute_dry_run_plan(  # noqa: PLR0913, PLR0917 — route params + own
         raise HTTPException(status_code=422,
                             detail="This plan has already run — a plan runs only once")
     try:
-        operations = json.loads(plan.operations_json or "[]")
+        # RAC-C: re-validate the stored plan exactly as creation
+        # did. A crafted/restored operations list (non-object
+        # entries, unknown ops, over the cap) crashed execution
+        # with a 500 after the claim; it now refuses plainly
+        # before anything is claimed or deleted.
+        operations = validate_plan_operations(
+            json.loads(plan.operations_json or "[]"))
     except (ValueError, RecursionError):
         raise HTTPException(status_code=422,
                             detail="The saved plan could not be read — make a new preview") from None
