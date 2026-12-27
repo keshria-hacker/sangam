@@ -32,6 +32,15 @@ writing tone/language picks and data cleaning switches
 start at defaults; live provider/media/mic, Windows and
 owner retest owed; gate not passed, not perfect.
 Previously Round AA seam complete, local only, no
+Updated 2026-12-27 (Round AB lane E on `rab/e-phone-life`,
+unmerged, local only: share publish needs a real yes, DST-gap
+calendar times refuse plainly in API + editor, calendar/email
+text never silently cut or stringified, automation task/message
+caps, calendar/guide 44px coarse floor restored; 7 new tests
+passed, neighbours 42 passed direct, isolated run timed out
+under parallel load with no failures in log; real phone/owner
+laptop unproven, gate not passed. Previously Round AA seam
+complete, local only, no
 file/push/merge: lanes A/B/D/E/F/G merged serially, Lane C
 confinement BLOCKED on flagged worktree sangam-raa-c needing
 owner yes — hardlink/TOCTOU/shell-confinement residuals stand,

@@ -535,7 +535,7 @@ export async function renderCalendarPage(bodyEl) {
               ${reminderLabel(m)}</label>`).join('')}
           <span class="settings-hint">Tick none for no reminder. You can tick more than one.</span>
         </fieldset>
-        <label>Description <textarea name="description" rows="2">${escapeHtml(ev?.description || '')}</textarea></label>
+        <label>Description <textarea name="description" rows="2" maxlength="10000">${escapeHtml(ev?.description || '')}</textarea></label>
         <div class="calendar-io">
           <button type="submit" class="btn-primary btn-sm">${ev ? 'Save' : 'Create'}</button>
           <button type="button" class="btn-secondary btn-sm" data-cal="cancel">Cancel</button>
@@ -566,6 +566,25 @@ export async function renderCalendarPage(bodyEl) {
       }
       const startsInput = e.target.querySelector('[name="starts_at"]');
       const endsInput = e.target.querySelector('[name="ends_at"]');
+      // RAB-E: a typed time inside the spring-forward gap does
+      // not happen that day; the browser silently shifted it an
+      // hour and the event saved at a time never typed. The
+      // round-trip through localInputValue exposes the shift.
+      if (e.target.querySelector('[name="all_day"]')?.checked !== true) {
+        for (const [input, label] of [[startsInput, 'start'],
+                                      [endsInput, 'end']]) {
+          const typed = String(input.value || '').slice(0, 16);
+          const parsed = new Date(input.value);
+          if (typed && !Number.isNaN(parsed.getTime())
+              && localInputValue(parsed.toISOString()) !== typed) {
+            status.textContent = `That ${label} time does not happen `
+              + 'on that day — the clocks jump forward over it. '
+              + 'Pick a time before or after the jump.';
+            markInvalid(input);
+            return;
+          }
+        }
+      }
       const endMs = new Date(endsInput.value).getTime();
       const startMs = new Date(startsInput.value).getTime();
       if (endMs < startMs || (endMs === startMs
