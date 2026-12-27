@@ -1934,10 +1934,24 @@ _SECRET_FILE_BASENAMES = frozenset({
     ".envrc", ".npmrc", ".netrc", ".pypirc", ".git-credentials",
     ".vault-token", "auth.json", "credentials.json",
     "service-account.json", "service_account.json",
+    # RAI-A: database/FTP/terraform/kube credential files,
+    # git/shell persistence hooks, wallet/keystore material
+    # and password files read whole beside .env.
+    ".pgpass", ".my.cnf", ".curlrc", ".wgetrc", ".terraformrc",
+    "kubeconfig", ".talosconfig", ".gitconfig", ".bashrc",
+    ".zshrc", ".profile", ".bash_profile", ".zprofile",
+    "authorized_keys", ".htpasswd", ".dockercfg",
+    ".sentryclirc", "wallet.dat", "keystore.json",
 })
 _SECRET_FILE_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".kdbx",
-                         ".keystore", ".jks")
-_SECRET_DIR_PARTS = frozenset({".gnupg"})
+                         ".keystore", ".jks",
+                         # RAI-A: PuTTY/OpenVPN key material.
+                         ".ppk", ".ovpn")
+_SECRET_DIR_PARTS = frozenset({
+    ".gnupg",
+    # RAI-A: autostart/LaunchAgents entries run at login —
+    # persistence hooks like .git/hooks.
+    "autostart", "launchagents", "launchdaemons"})
 
 
 def is_secret_file_path(path: str) -> bool:
@@ -1953,6 +1967,17 @@ def is_secret_file_path(path: str) -> bool:
         return False
     lowered = [p.lower() for p in parts]
     name = lowered[-1]
+    # RAI-A: the NTFS stream spelling (.env::$DATA) and backup
+    # copies (.npmrc.bak, private.pem.bak) are the same secret
+    # file — judge the name they copy.
+    name = name.split(":", 1)[0]
+    lowered[-1] = name
+    for _backup_suffix in (".bak", ".old", ".orig", ".save"):
+        if name.endswith(_backup_suffix) and \
+                len(name) > len(_backup_suffix):
+            name = name[:-len(_backup_suffix)]
+            lowered[-1] = name
+            break
     if name.endswith((".example", ".sample", ".template", ".pub")):
         return False
     if ".git" in lowered[:-1] and "hooks" in lowered:
@@ -1967,11 +1992,17 @@ def is_secret_file_path(path: str) -> bool:
     if any(part in _SECRET_DIR_PARTS for part in lowered[:-1]):
         return True
     if len(lowered) >= 2 and (
-            (lowered[-2] == ".aws" and name.startswith("credentials"))
+            # RAI-A: .aws/config, .azure/*, gh hosts.yml,
+            # .ssh/config, Maven/Gradle credential settings are
+            # secrets by location like .aws/credentials. A
+            # public key under .ssh already returned False.
+            lowered[-2] in (".aws", ".azure", ".ssh")
+            or (lowered[-2] == "gh" and name == "hosts.yml")
+            or (lowered[-2] == ".m2" and name == "settings.xml")
+            or (lowered[-2] == ".gradle"
+                and name == "gradle.properties")
             or (lowered[-2] == ".kube" and name == "config")
-            or (lowered[-2] == ".docker" and name == "config.json")
-            or (lowered[-2] == ".ssh" and name in (
-                "authorized_keys", "known_hosts"))):
+            or (lowered[-2] == ".docker" and name == "config.json")):
         return True
     if name in _SECRET_FILE_BASENAMES:
         return True
@@ -1988,7 +2019,9 @@ def is_secret_file_path(path: str) -> bool:
     if name == "terraform.tfstate" or name.startswith(
             "terraform.tfstate.") or name.endswith(".tfvars"):
         return True
-    return "secret" in name or "credential" in name
+    # RAI-A: passwords.txt is a password file by name.
+    return "secret" in name or "credential" in name or \
+        name.startswith("password")
 
 
 def is_git_config_path(path: str) -> bool:

@@ -249,6 +249,66 @@ _STATEMENTS: tuple[tuple[str, str], ...] = (
     ("trained_models_deactivated",
      "UPDATE trained_models SET status='registered' "
      "WHERE status='active'"),
+    # RAI-A: waiting runs in every other run table, a pending/
+    # executing security run itself, its allowlist scope
+    # targets, active budget holds, and pending undo entries
+    # that restore armed things revived beside the work above.
+    ("agent_runs_cancelled",
+     "UPDATE agent_runs SET status='cancelled' WHERE status IN "
+     "('pending', 'running', 'queued', 'planned', 'paused', "
+     "'awaiting_input', 'awaiting_approval', 'executing', "
+     "'claimed')"),
+    ("research_jobs_cancelled",
+     "UPDATE research_jobs SET status='cancelled' WHERE status "
+     "IN ('pending', 'running', 'queued', 'planned', 'paused', "
+     "'awaiting_input', 'awaiting_approval', 'executing', "
+     "'claimed')"),
+    ("automation_runs_cancelled",
+     "UPDATE automation_runs SET status='cancelled' WHERE "
+     "status IN ('pending', 'running', 'queued', 'planned', "
+     "'paused', 'awaiting_input', 'awaiting_approval', "
+     "'executing', 'claimed')"),
+    ("eval_suite_runs_cancelled",
+     "UPDATE eval_suite_runs SET status='cancelled' WHERE "
+     "status IN ('pending', 'running', 'queued', 'planned', "
+     "'paused', 'awaiting_input', 'awaiting_approval', "
+     "'executing', 'claimed')"),
+    ("team_pipeline_runs_cancelled",
+     "UPDATE team_pipeline_runs SET status='cancelled' WHERE "
+     "status IN ('pending', 'running', 'queued', 'planned', "
+     "'paused', 'awaiting_input', 'awaiting_approval', "
+     "'executing', 'claimed')"),
+    ("data_analysis_runs_cancelled",
+     "UPDATE data_analysis_runs SET status='cancelled' WHERE "
+     "status IN ('pending', 'running', 'queued', 'planned', "
+     "'paused', 'awaiting_input', 'awaiting_approval', "
+     "'executing', 'claimed')"),
+    ("workbench_runs_cancelled",
+     "UPDATE workbench_runs SET status='cancelled' WHERE "
+     "status IN ('pending', 'running', 'queued', 'planned', "
+     "'paused', 'awaiting_input', 'awaiting_approval', "
+     "'executing', 'claimed')"),
+    ("backup_runs_cancelled",
+     "UPDATE backup_runs SET status='cancelled' WHERE status "
+     "IN ('pending', 'running', 'queued', 'planned', 'paused', "
+     "'awaiting_input', 'awaiting_approval', 'executing', "
+     "'claimed')"),
+    ("security_runs_cancelled",
+     "UPDATE security_runs SET status='cancelled' "
+     "WHERE status IN ('pending', 'executing', 'running', "
+     "'queued', 'approved')"),
+    ("security_allowlist_removed",
+     "DELETE FROM security_allowlist_targets"),
+    ("budget_reservations_settled",
+     "UPDATE budget_reservations SET status='settled', "
+     "settled_at=:now WHERE status='active'"),
+    ("authority_undo_expired",
+     "UPDATE undo_journal SET status='undone' "
+     "WHERE inverse_kind IN ('workflow_restore', "
+     "'automation_restore', 'run_trigger_restore', "
+     "'agent_restore', 'automation_integration_restore', "
+     "'media_job_restore', 'research_job_restore') "
+     "AND status='pending'"),
     ("security_browser_approvals_dropped",
      "UPDATE security_runs SET browser_automation_approved=0, "
      "browser_security_approved=0 "
@@ -482,7 +542,8 @@ def quarantine_authority_db(db_path: str | Path) -> dict[str, int]:
                           "session_granted_at",
                           "steps_since_approval", "error", "key",
                           "browser_automation_approved",
-                          "browser_security_approved", "approved"}
+                          "browser_security_approved", "approved",
+                          "settled_at"}
                 referenced = needed & set(
                     sql.replace("=", " ").replace(",", " ").split())
                 if referenced - _columns(conn, table):
@@ -582,6 +643,28 @@ def plain_quarantine_summary(counts: dict[str, int]) -> str:
             "eval approval(s) dropped (approve again to run)",
         "trained_models_deactivated":
             "trained model(s) no longer serving",
+        "agent_runs_cancelled": "waiting agent run(s) cancelled",
+        "research_jobs_cancelled":
+            "waiting research job(s) cancelled",
+        "automation_runs_cancelled":
+            "waiting automation run(s) cancelled",
+        "eval_suite_runs_cancelled":
+            "waiting eval run(s) cancelled",
+        "team_pipeline_runs_cancelled":
+            "waiting team run(s) cancelled",
+        "data_analysis_runs_cancelled":
+            "waiting analysis run(s) cancelled",
+        "workbench_runs_cancelled":
+            "waiting workbench run(s) cancelled",
+        "backup_runs_cancelled": "waiting backup run(s) cancelled",
+        "security_runs_cancelled":
+            "waiting security run(s) cancelled",
+        "security_allowlist_removed":
+            "security-check scope target(s) removed",
+        "budget_reservations_settled":
+            "budget hold(s) settled",
+        "authority_undo_expired":
+            "armed-work undo entr(ies) expired",
         "security_browser_approvals_dropped":
             "security-run browser approval(s) dropped "
             "(approve the run again to browse)",
