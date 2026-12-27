@@ -20,6 +20,19 @@ filled by parallel lanes), JS parse OK, first-load
 Windows/live
 provider/real phone/owner retest owed; gate not passed,
 not perfect. Previously Round AE seam complete, local only, no
+Updated 2026-12-28 (Round AF lane C on `raf/c`, unmerged,
+local only, no file/push/merge): PAT whole-store exports
+session-only, approval preview single-url/scheme/real-IP/
+recipient-first, browser review binds named secret +
+spend/authority clicks + financial/identity redaction, RoE
+IPv6/numeric-IP scope + own-code dot refusal, robots
+full-name group applies. Evidence: lane tests 10
+failed-first then passed isolated, neighbours rerun green
+after shm disk-full (1 pre-existing sb03 settings-audit
+failure, untouched files); no frontend change, first-load
+428,701/455,000 B gz. Residuals: Windows/live/phone/owner
+laptop owed; gate not passed, not perfect. Previously
+Updated 2026-12-28 (Round AE seam complete, local only, no
 file/push/merge: lanes A-I + independent judge + browserfix
 merged serially; owner approved formerly blocked
 sangam-raa-c/rad-a/rad-d 2026-12-27 23:46 IST and their work

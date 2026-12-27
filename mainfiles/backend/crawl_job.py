@@ -349,7 +349,15 @@ def _parse_robots_groups(
                 current_agents, current_rules, current_delay = [], [], None
                 seen_rule = False
             if value:
-                current_agents.append(value.lower())
+                # RAF-C: judge the product token — a group naming
+                # this crawler in full ("Sangam/1.0", "Sangam
+                # (+local-first)") is our group, but the whole
+                # string never equalled "sangam", so its Disallow
+                # and Crawl-delay were silently ignored. A
+                # different token (SangamBot) stays different.
+                token = re.split(r"[/\s(]", value.lower(), maxsplit=1)[0]
+                if token:
+                    current_agents.append(token)
         elif key in ("allow", "disallow"):
             seen_rule = True
             if value:  # empty Disallow/Allow restricts nothing

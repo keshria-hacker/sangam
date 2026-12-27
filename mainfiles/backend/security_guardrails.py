@@ -66,7 +66,36 @@ def _canonical_host(host: str) -> str:
     matched. Both sides canonicalise here (IDNA2008, like the
     batch-read gate; deviation characters never merge)."""
     host = (host or "").strip().lower().rstrip(".")
-    if host and ":" not in host and not host.isascii():
+    if host.startswith("[") and host.endswith("]"):
+        host = host[1:-1]
+    if "%" in host:
+        # RAF-C: a browser percent-decodes the host before it
+        # resolves (%65vil.example is evil.example); judge the
+        # decoded spelling, like the approval preview shows.
+        from urllib.parse import unquote
+
+        host = unquote(host).rstrip(".")
+    if ":" in host:
+        # RAF-C: IPv6 spellings are one host (::1 ==
+        # 0:0:0:0:0:0:0:1); compress to the canonical form so an
+        # allowlisted own system can actually match.
+        import ipaddress
+
+        try:
+            return ipaddress.IPv6Address(host).compressed
+        except ValueError:
+            return host
+    if host and re.fullmatch(
+            r"(0[xX][0-9a-fA-F]+|\d+)"
+            r"(\.(0[xX][0-9a-fA-F]+|\d+)){0,3}", host):
+        # RAF-C: numeric IPv4 spellings (2130706433, 0x7f000001,
+        # 0177.0.0.1) are the dotted quad they encode — the same
+        # host the owner allowlisted, never a different one.
+        try:
+            return socket.inet_ntoa(socket.inet_aton(host))
+        except OSError:
+            pass
+    if host and not host.isascii():
         try:
             import idna as _idna
 
@@ -134,13 +163,27 @@ def check_scope(target: str, allowlist: list[str]) -> bool:
         pat = (pattern or "").strip().lower()
         if not pat:
             continue
-        if ":" in pat and pat.rpartition(":")[2].isdigit():
+        # RAF-C: an IPv6 pattern carries colons of its own —
+        # "::1", "[::1]" and "[::1]:8443" were split at the last
+        # colon into a nonsense host/port pair and could never
+        # match the owner's own system. Brackets pin the port;
+        # a bare multi-colon pattern is the host alone.
+        host_pat, port_pat = pat, None
+        if pat.startswith("[") and "]" in pat:
+            host_pat, _, rest = pat[1:].partition("]")
+            if rest.startswith(":") and rest[1:].isdigit():
+                port_pat = int(rest[1:])
+            elif rest:
+                continue
+        elif pat.count(":") == 1 \
+                and pat.rpartition(":")[2].isdigit():
             host_pat, _, port_s = pat.rpartition(":")
-            if port != int(port_s):
+            port_pat = int(port_s)
+        if port_pat is not None:
+            if port != port_pat:
                 continue
         else:
             # Bare pattern: only the scheme's default port is in scope.
-            host_pat = pat
             if port is None or port == -1 or default_port is None \
                     or port != default_port:
                 continue
