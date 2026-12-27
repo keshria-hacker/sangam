@@ -8,6 +8,7 @@
  * - 'workspace' → feature toggles
  */
 import { apiFetch, apiPost, plainApiMessage } from '../../shared/http.js';
+import { addPasswordShowHide } from '../../shared/password_toggle.js';
 import { getFeatures, updateFeaturesCache } from '../../shared/features.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, webLink } from '../../shared/utils.js';
@@ -451,6 +452,7 @@ export async function renderConnectorsSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-plug" aria-hidden="true"></i> Connected services</h3>
+    <p class="settings-hint" data-email-account-guide tabindex="-1">Email account &amp; app password: connect a mailbox in the Email tool (Connect an email account) with the app password your mail provider gives you — there is no email password box in Settings. Gmail and Drive connections are below.</p>
     <p class="settings-hint" data-conn-status role="status" tabindex="-1"></p>
     <button class="btn-secondary btn-sm" type="button" data-conn-retry hidden>Retry loading services</button>
     <div class="sp-section-body" data-conn-list><p class="settings-hint">Loading…</p></div>`;
@@ -1383,6 +1385,7 @@ export async function renderGotifySection(container) {
     <div data-gotify-deliveries><p class="settings-hint">Loading…</p></div>`;
   const serverInput = body.querySelector('[data-gotify-server]');
   const tokenInput = body.querySelector('[data-gotify-token]');
+  addPasswordShowHide(tokenInput, 'token');
 
   const loadDeliveries = async () => {
     const list = body.querySelector('[data-gotify-deliveries]');
@@ -1567,6 +1570,8 @@ export async function renderNotifyChannelsSection(container) {
       <div data-channel-deliveries><p class="settings-hint">Loading deliveries…</p></div>
     </section>`).join('');
 
+  body.querySelectorAll('input[type="password"]')
+    .forEach((input) => addPasswordShowHide(input, 'secret'));
   for (const section of body.querySelectorAll('[data-channel]')) {
     const channel = section.dataset.channel;
     const loadDeliveries = async () => {

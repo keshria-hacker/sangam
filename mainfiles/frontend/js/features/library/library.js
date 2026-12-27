@@ -15,6 +15,7 @@
  * user's own material, so Library is its home now.
  */
 import { apiFetch, apiGet, apiPost, apiPut, apiDelete } from '../../shared/http.js';
+import { addPasswordShowHide } from '../../shared/password_toggle.js';
 import { showToast } from '../../shared/toast.js';
 import { getFeatures } from '../../shared/features.js';
 import { copyTextToClipboard, escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops, plural } from '../../shared/utils.js';
@@ -1312,6 +1313,8 @@ function renderMcp(wrap, state) {
           <span class="settings-hint" role="status"></span>
         </form>`).join('')}</div>`;
       syncRovingTabStops(catalogueEl, '[data-mcp-action]');
+      catalogueEl.querySelectorAll('input[type="password"]')
+        .forEach((input) => addPasswordShowHide(input, 'secret'));
       catalogueEl.querySelectorAll('[data-mcp-add]').forEach((b) => b.addEventListener('click', () => {
         const form = catalogueEl.querySelector(`[data-mcp-add-form="${CSS.escape(b.dataset.mcpAdd)}"]`);
         if (form) form.hidden = !form.hidden;

@@ -124,7 +124,7 @@ const CUSTOM_SECTIONS = [
     description: 'Approve checks that score models on the same prompt, and see the scores.',
     terms: 'eval evaluation approve approval score benchmark test models' },
   { id: 'doctor', category: 'models', label: 'Connection check', render: renderDoctorSection,
-    description: 'Check which model providers can connect, with a fix for each failure.', terms: 'doctor diagnostics health troubleshoot connection check' },
+    description: 'Check which model providers can connect, with a fix for each failure.', terms: 'doctor diagnostics health troubleshoot connection check slow lag lagging timeout not responding' },
   { id: 'model-fit', category: 'models', label: 'Models for this computer', render: renderModelFitSection,
     description: 'Find local models that fit this computer and manage downloads.', terms: 'hardware GPU VRAM benchmark Ollama pull delete' },
   { id: 'memory', category: 'knowledge', label: 'Memories', render: renderMemorySection,
@@ -304,6 +304,12 @@ const CUSTOM_CONTROLS = {
       `input[data-provider="${id}"]`, 'credential',
     ]),
   ],
+  connectors: [
+    // RAH-B: "email password" / "app password" dead-ended; the
+    // mailbox lives in the Email tool, not in Settings.
+    ['Email account & app password', 'Connect a mailbox with its app password in the Email tool (Connect an email account) — there is no email password box in Settings. Gmail and Drive connections are in Connected services.',
+      '[data-email-account-guide]', 'email app password mailbox imap smtp gmail connect account'],
+  ],
   gateway: [
     ['Smart gateway server address', 'Set the server address Sangam uses to reach the gateway.', '[data-or-endpoint]', 'base URL server address endpoint'],
     ['Gateway access key', 'Set the key Sangam sends to the configured gateway.', '[data-or-key]', 'smart gateway API key credential'],
@@ -427,6 +433,10 @@ const CUSTOM_CONTROLS = {
     ['Import package', 'Import a shared package.', '[data-pkg-import]', 'import package'],
   ],
   'privacy-overview': [
+    // RAH-B: "camera" dead-ended; there is no camera switch —
+    // the honest guide (captions/spellcheck pattern).
+    ['Camera', 'There is no camera switch in Sangam — attach a photo with the attach button beside the message box (on a phone it can open your camera), and camera permission itself is your browser or device setting, in Data overview.',
+      '[data-camera-guide]', 'camera photo picture permission webcam'],
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],

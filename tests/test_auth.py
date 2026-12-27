@@ -909,7 +909,11 @@ class PasswordSecurityTests(unittest.TestCase):
         import inspect
 
         from backend import auth
-        source = inspect.getsource(auth.login)
+        # RAH-B: verification moved into _verify_password (exact
+        # password, or the same paste without its edge space);
+        # login must use it and it must compare constant-time.
+        self.assertIn("_verify_password", inspect.getsource(auth.login))
+        source = inspect.getsource(auth._verify_password)
         self.assertIn("hmac.compare_digest", source)
 
     def test_token_hash_uses_sha256(self):

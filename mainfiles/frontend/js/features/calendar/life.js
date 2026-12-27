@@ -5,6 +5,7 @@
  * Nothing here connects to a bank, shop or health service.
  */
 import { apiDelete, apiGet, apiPatch, apiPost, apiPostForm, plainApiMessage } from '../../shared/http.js';
+import { addPasswordShowHide } from '../../shared/password_toggle.js';
 import { showToast } from '../../shared/toast.js';
 import { copyTextToClipboard, escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
@@ -1219,6 +1220,7 @@ export function renderEverydaySection(container) {
         + `password (about ${bits} bits of strength).`;
     } catch (err) { fail(err); } finally { release(); }
   });
+  addPasswordShowHide($('[name="qr_password"]'), 'Wi-Fi password');
   $('[data-ev-password-show]').addEventListener('click', (event) => {
     const out = $('[data-ev-password-out]');
     const show = out.type === 'password';

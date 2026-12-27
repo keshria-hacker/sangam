@@ -8,6 +8,7 @@ sessions.
 import asyncio
 import hashlib
 import hmac
+import re
 import secrets
 from collections.abc import AsyncIterator
 from contextvars import ContextVar
@@ -103,6 +104,73 @@ async def _hash_password_async(password: str, salt: str) -> str:
 # Fixed salt for the unknown-user timing burn in login() — the
 # result is discarded; only the scrypt cost matters.
 _DUMMY_SALT = "00" * 16
+
+
+def _new_password_error(password: str) -> str | None:
+    """Plain words for a new password Sangam cannot accept.
+
+    RAH-B: a pasted password carrying a leading/trailing space
+    created an account whose password had an invisible space in
+    it; typing the same password later failed with "not right".
+    Refuse the edge space up front (spaces inside a passphrase
+    stay fine) instead of trapping the account.
+    """
+    if password != password.strip():
+        return ("Your password starts or ends with a space. That "
+                "space is easy to miss when you sign in later — "
+                "remove it and try again.")
+    if len(password) < 10:
+        return "Password must be at least 10 characters long."
+    if not any(c.isupper() for c in password):
+        return "Password must contain at least one uppercase letter."
+    if not any(c.islower() for c in password):
+        return "Password must contain at least one lowercase letter."
+    if not any(c.isdigit() for c in password):
+        return "Password must contain at least one digit."
+    return None
+
+
+async def _verify_password(user, candidate: str) -> bool:
+    """Exact password, or the same paste without its edge space.
+
+    RAH-B: signing in with a pasted trailing space failed for a
+    normal account. The exact stored password always works
+    (including a legacy one with an edge space); when the typed
+    candidate carries edge whitespace, the trimmed form is tried
+    once too. A wrong password still refuses either way.
+    """
+    if hmac.compare_digest(
+            user.password_hash,
+            await _hash_password_async(candidate, user.password_salt)):
+        return True
+    trimmed = candidate.strip()
+    if trimmed and trimmed != candidate:
+        return hmac.compare_digest(
+            user.password_hash,
+            await _hash_password_async(trimmed, user.password_salt))
+    return False
+
+
+def _clean_reset_code(raw: str) -> str:
+    """Clean paste wrapping off a reset code (RAH-B).
+
+    The code itself never contains spaces, quotes or backticks,
+    so removing wrapped-copy whitespace and surrounding quotes /
+    backticks / bold markers only undoes the paste — a wrong
+    code still refuses with the same plain words.
+    """
+    text = re.sub(r"\s+", "", raw or "")
+    changed = True
+    while changed and len(text) >= 2:
+        changed = False
+        for opener, closer in (("**", "**"), ('"', '"'), ("'", "'"),
+                               ("`", "`"), ("“", "”"), ("<", ">")):
+            if text.startswith(opener) and text.endswith(closer) \
+                    and len(text) > len(opener) + len(closer):
+                text = text[len(opener):-len(closer)]
+                changed = True
+                break
+    return text
 
 
 # SG-0592 (D-CQ-8): alias for the shared helper in token_hash.py.
@@ -554,16 +622,10 @@ async def _register_first_account(credentials, response, db, request):
     if user_count:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="An account already exists. Please sign in.")
 
-    # Enforce minimum password strength
+    # Enforce minimum password strength (and no edge space).
     password = credentials.password
-    if len(password) < 10:
-        raise HTTPException(status_code=422, detail="Password must be at least 10 characters long.")
-    if not any(c.isupper() for c in password):
-        raise HTTPException(status_code=422, detail="Password must contain at least one uppercase letter.")
-    if not any(c.islower() for c in password):
-        raise HTTPException(status_code=422, detail="Password must contain at least one lowercase letter.")
-    if not any(c.isdigit() for c in password):
-        raise HTTPException(status_code=422, detail="Password must contain at least one digit.")
+    if (error := _new_password_error(password)):
+        raise HTTPException(status_code=422, detail=error)
 
     await _clean_expired_sessions(db)
 
@@ -624,7 +686,7 @@ async def login(credentials: AuthCredentialsIn, response: Response, db: AsyncSes
         # the deliberately vague message.
         await _hash_password_async(credentials.password, _DUMMY_SALT)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
-    if not hmac.compare_digest(user.password_hash, await _hash_password_async(credentials.password, user.password_salt)):
+    if not await _verify_password(user, credentials.password):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
 
     # P7-2 two-factor gate: only revealed after a correct password, so
@@ -669,20 +731,11 @@ async def change_password(payload: ChangePasswordIn, request: Request,
     the salt, signs out every OTHER session (this one stays), and
     revokes paired devices + personal API tokens minted under the
     old password (FIX7-SEC)."""
-    if not hmac.compare_digest(
-            user.password_hash,
-            await _hash_password_async(payload.current_password,
-                                       user.password_salt)):
+    if not await _verify_password(user, payload.current_password):
         raise HTTPException(401, "Current password is incorrect.")
     pw = payload.new_password
-    if len(pw) < 10:
-        raise HTTPException(422, "Password must be at least 10 characters long.")
-    if not any(c.isupper() for c in pw):
-        raise HTTPException(422, "Password must contain at least one uppercase letter.")
-    if not any(c.islower() for c in pw):
-        raise HTTPException(422, "Password must contain at least one lowercase letter.")
-    if not any(c.isdigit() for c in pw):
-        raise HTTPException(422, "Password must contain at least one digit.")
+    if (error := _new_password_error(pw)):
+        raise HTTPException(422, error)
     if hmac.compare_digest(
             user.password_hash,
             await _hash_password_async(pw, user.password_salt)):
@@ -758,10 +811,7 @@ async def delete_account(payload: DeleteAccountIn, request: Request,
                                user.username):
         raise HTTPException(
             422, "Type your username exactly to confirm deletion.")
-    if not hmac.compare_digest(
-            user.password_hash,
-            await _hash_password_async(payload.password,
-                                       user.password_salt)):
+    if not await _verify_password(user, payload.password):
         raise HTTPException(401, "Password is incorrect.")
 
     from .account_deletion import delete_account_data
@@ -896,18 +946,12 @@ async def forgot_password(payload: ForgotPasswordIn, db: AsyncSession = Depends(
 @router.post("/reset-password")
 async def reset_password(payload: ResetPasswordIn, db: AsyncSession = Depends(get_db)):
     """Reset the password using a token obtained from /forgot-password."""
-    # Same password-strength checks used at registration
+    # Same password checks used at registration (incl. edge space)
     pw = payload.new_password
-    if len(pw) < 10:
-        raise HTTPException(422, "Password must be at least 10 characters long.")
-    if not any(c.isupper() for c in pw):
-        raise HTTPException(422, "Password must contain at least one uppercase letter.")
-    if not any(c.islower() for c in pw):
-        raise HTTPException(422, "Password must contain at least one lowercase letter.")
-    if not any(c.isdigit() for c in pw):
-        raise HTTPException(422, "Password must contain at least one digit.")
+    if (error := _new_password_error(pw)):
+        raise HTTPException(422, error)
 
-    token_hash = _hash_token(payload.reset_token)
+    token_hash = _hash_token(_clean_reset_code(payload.reset_token))
     now = datetime.now(UTC)
 
     result = await db.execute(

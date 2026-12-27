@@ -11,6 +11,7 @@
  * backend adapters — never faked, honestly unavailable unconfigured.
  */
 import { apiFetch, apiPost } from '../../shared/http.js';
+import { addPasswordShowHide } from '../../shared/password_toggle.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { escapeHtml, plural, setWorkspaceDraftStatus } from '../../shared/utils.js';
@@ -148,6 +149,7 @@ export async function renderStudioSection(container) {
     },
   });
   const select = (id) => container.querySelector(id);
+  addPasswordShowHide(select('#genKey'), 'key');
   const kindInput = select('#studioKind');
   const script = select('#studioText');
   const checkpoint = select('#studioCheckpoint');

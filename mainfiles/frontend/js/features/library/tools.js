@@ -11,6 +11,7 @@
  * call). Auth secrets are write-only — the API never echoes them.
  */
 import { apiGet, apiPost, apiPatch, apiDelete } from '../../shared/http.js';
+import { addPasswordShowHide } from '../../shared/password_toggle.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
@@ -165,6 +166,7 @@ result = {"product": a["exact_result"], "quotient": b["exact_result"]}</textarea
       </label>
       <button type="submit" class="btn-primary btn-sm">Import tool server</button>
     </form>`;
+  addPasswordShowHide(body.querySelector('[name="auth_secret"]'), 'secret');
   syncRovingTabStops(body.querySelector('[data-servers]'), '[data-server-action]');
   body.querySelectorAll('[data-tools-retry]').forEach((btn) => btn.addEventListener('click', () => {
     btn.disabled = true;
