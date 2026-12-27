@@ -1,6 +1,7 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round W merge seam; previously Round V;
+Updated 2026-12-27 (Round X merge seam; previously Round W;
+previously Round V;
 previously Round U;
 previously Round T;
 previously Round S;
@@ -31,15 +32,49 @@ below still stand.
   gained Copilot commit `1c8d91587` on PR #25, reconciled
   locally best-of-both (see Exact next step 4). Local
   `development` is synced tree-equal to the
-  Round W merge seam below (tree-equal at the seam;
-  previous tip `c1018b859`). Owner order 2026-12-26
+  Round X merge seam below (tree-equal at the seam;
+  previous tip `f05a185a0`). Owner order 2026-12-26
   night: no file, no push, no merge — just fix
   everything; that order stands until he changes it. No push/merge without
   his fresh word; he said he is not merging PR #25.
 - **`development-one` — the internal working branch.** All new
   work starts and lands here (via short-lived lane branches
-  merged `--no-ff`); 4,540 commits at the Round W merge
-  seam (this commit). Round W lanes A-E, each one commit
+  merged `--no-ff`); 4,551 commits at the Round X merge
+  seam (this commit). Round X lanes A-E, each one commit
+  off `5728df047`, merged serially `--no-ff` (CHANGELOG
+  conflicts resolved keep-both), applying the owner's new
+  reference skill's method as mechanism only (testable
+  invariants, independent judge/break-it pass, evidence
+  receipt, honest unchecked list; installer/scripts not
+  run, no branding, credit owed later): RX-A chat tools
+  menu layer, model-pick focus returns to draft, code Open
+  reads before discard-ask; RX-B inline-editor Back for
+  documents/research-plan/studio/design/poster/slide/sheet
+  (dirty asks, busy refuses, focus restored) + storyboard/
+  media/research-report silent-drop fixes; RX-C phone Back
+  closes workflow-canvas/app/life/habit/goal editors as
+  Cancel (navigated-away suspend/pass, canvas Close);
+  RX-D republish confirms + keeps expiry, widget/artwork/
+  backup limits refuse plainly with aria-invalid, reset
+  names what it wipes; RX-E phone Back closes project-plan/
+  notebook-note/learnings editors as Cancel. Seam judge:
+  browser release first failed — RX-A bar layer let Chat
+  tools intercept the split-panel Close click; Close now
+  paints above the bar (regression asserted), rerun green.
+  Seam: RX tests 27 passed isolated, docs-drift + pin
+  tests 6 passed (frontend JS 199 -> 200 for the new lazy
+  inline-editor helper, ARCHITECTURE updated), browser
+  release exact CI command EXIT 0, 562 PASS, PoC
+  changed-files PASS no new HIGH (32 files, 0 known
+  baseline), secret grep 0 hits in 1,225 non-test/docs
+  files, first-load pin 453,003/455,000 B gz (1,997 B
+  headroom, budget unchanged). Residuals: live provider/
+  mailbox/media/mic legs unexercised, publish picker
+  first-100, rename/rewrite-apply not Back-guarded,
+  always-visible forms keep words on Back, one-click
+  restore still not built, reference credit owed later,
+  Windows/phone/owner retest owed, gate not passed, not
+  perfect. Before that, Round W lanes A-E, each one commit
   off `4060b67ab`, merged serially `--no-ff` (CHANGELOG
   conflicts resolved keep-both): RW-A extensions/actions/
   MCP configs born off (manifest/route defaults fail-closed,

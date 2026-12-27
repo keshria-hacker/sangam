@@ -57,6 +57,11 @@ def test_chat_tools_bar_has_its_own_layer_above_messages():
     assert "transform:translateX(-5px)" in _CSS
     assert "position:relative" in body
     assert "z-index:var(--z-menu)" in body
+    # Seam judge: the floating split-panel Close overlaps the bar
+    # when a side panel is open, so it must paint above the bar or
+    # Chat tools intercepts its click (browser-release failure).
+    assert ".tool-split-close{top:var(--space-5)" in _CSS
+    assert "inset-inline-end:var(--space-5);z-index:var(--z-sticky)" in _CSS
 
 
 def test_choosing_a_model_with_a_draft_returns_to_the_message_box():

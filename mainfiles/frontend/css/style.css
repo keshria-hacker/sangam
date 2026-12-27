@@ -6041,7 +6041,7 @@ input[type="range"]{accent-color:var(--accent);}
    36px rhythm above otherwise wins over the earlier coarse rule). */
 @media (pointer:coarse){.chat-context-menu button,.tab-context-menu button{min-height:44px;}}
 /* Artifact panel close: quiet chip on the panel's inset axis. */
-.tool-split-close{top:var(--space-5);right:auto;inset-inline-end:var(--space-5);
+.tool-split-close{top:var(--space-5);right:auto;inset-inline-end:var(--space-5);z-index:var(--z-sticky);
   min-height:36px;border-radius:var(--radius-10);box-shadow:var(--shadow-1);}
 /* P51B114-C: Close split floats over the panel — reserve its row so
    it never covers the panel's own top-right controls (Delete). */

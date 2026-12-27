@@ -124,5 +124,5 @@ def test_first_load_unchanged_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in files)
-    assert total == 452668, total  # Round W seam pin, unchanged
+    assert total == 453003, total  # Round X seam pin, budget 455000
     assert 455_000 - total >= 1_700  # budget unchanged, never raised

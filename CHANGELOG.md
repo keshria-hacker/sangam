@@ -1,5 +1,27 @@
 # Sangam changelog
 
+- Round X merge seam (2026-12-27, local only; no
+  file/push/merge): lanes A-E merged serially `--no-ff`
+  (CHANGELOG keep-both), owner's reference-skill method
+  applied as mechanism only (invariants, judge pass,
+  evidence receipt, unchecked list; no installer/scripts,
+  no branding, credit owed later). Inline-editor phone
+  Back residual closed across documents/research/studio/
+  design/poster, workflow canvas/app/life/habit/goal, and
+  project-plan/notebook/learnings editors; chat/model/code
+  and settings/share/design honesty fixes in lane entries
+  below. Seam judge caught Chat tools intercepting the
+  split-panel Close click (RX-A layer) — Close paints
+  above the bar now, regression asserted. Proof: RX tests
+  27 passed isolated; docs-drift + pin tests 6 passed
+  (frontend JS 200); browser release exact CI command
+  EXIT 0, 562 PASS on rerun; PoC changed-files PASS no
+  new HIGH (32 files, 0 known baseline); secret grep 0
+  in 1,225 non-test/docs files; first-load pin
+  453,003/455,000 B gz (1,997 B headroom, budget
+  unchanged). Residuals in CURRENT_STATE; gate not
+  passed, not perfect, owner retest owed.
+
 - Round X lane A chat/code/model/voice (2026-12-27, local
   lane branch `lane/rx-a` only; no merge/push/ZIP/file):
   deep Chromium journeys (desktop 1280 + phone 390, mock
