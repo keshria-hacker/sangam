@@ -110,6 +110,24 @@
   assert; import path checks shape before checksum use),
   untouched by this lane. Real phone / owner laptop unproven;
   gate not passed, not perfect.
+- Round AB Lane F given #125 (2026-12-27, local
+  `rab/f-browser` only; no file/push/merge): legitimate
+  headless-browser mechanisms only (credit A140). Bounded
+  parallel text-first batch reads (`extract_urls`, ≤8 pages,
+  ≤4 in flight, one per host spaced by robots Crawl-delay —
+  new `robots_crawl_delay` — duplicates once, per-page honest
+  errors; `extract_web_page` tool gains `urls`, same ask-tier
+  approval and born-off approval-gated MCP exposure),
+  Retry-After surfaced on 429/503, tracker/analytics
+  subresource blocking in the browser driver (main-frame
+  never blocked, counted, opt-out), and a `pdf` browser
+  action beside screenshot. Anti-detect/fingerprint
+  spoofing/stealth evasion/proxy abuse explicitly not built
+  (SECURITY.md §11). Evidence: 11 new lane tests passed
+  isolated; neighbouring extract/robots/browser/schema
+  suites 90 passed + 1 stale-at-base schema-count pin
+  (94→105, RAA-F computer x11) fixed and re-run with docs
+  drift pins (124→125 given, A139→A140).
 
 - Round AA F+G judge REJECT fix lane (2026-12-27, local
   `development-one` only; no file/push/merge): F1 automation

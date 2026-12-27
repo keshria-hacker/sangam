@@ -20,7 +20,11 @@ and never launch a real browser.
 
 P3-17: a `type` action may carry a ``secret`` name — the value is
 typed by the driver but recorded only as ``<secret:name>`` (traces,
-checkpoints, audit rows, UI); paused sessions store redacted actions
+checkpoints, audit rows, UI); paused sessions store redacted actions. RAB-F (given #125): a
+``pdf`` action saves the current page as a PDF beside screenshots,
+and known tracker/analytics subresources are blocked by default in
+the driver (``block_trackers``, main-frame navigation never blocked;
+no fingerprint/anti-detect behaviour of any kind). Paused sessions store redacted actions
 and the real values live in an in-process vault for resume. An
 ``execution_mode="ultrafast"`` run addresses elements by
 accessibility-tree role+name (``a11y`` refs) instead of selectors,
@@ -49,7 +53,7 @@ MODES = ("automation", "security-test")
 # sends a message ({selector, purpose}); it is a consequential action
 # that needs a matching review (see D-BR-1/D-BR-2) and the driver
 # executes it as a click on the selector plus the scope re-check.
-ACTIONS = ("navigate", "click", "type", "extract", "screenshot", "download", "submit",
+ACTIONS = ("navigate", "click", "type", "extract", "screenshot", "pdf", "download", "submit",
             # P3-17: accessibility-tree snapshot for ultrafast mode.
             "a11y_snapshot")
 SUBMIT_PURPOSES = ("form", "purchase", "message")
@@ -939,6 +943,10 @@ class BrowserResult:
     # P3-17: the execution mode the run used ("selector" or
     # "ultrafast"); echoed in the route response.
     execution_mode: str = "selector"
+    # RAB-F (given #125): PDFs saved by `pdf` actions, and how many
+    # tracker/analytics subresource requests the driver blocked.
+    pdf_paths: list[str] = field(default_factory=list)
+    trackers_blocked: int = 0
 
 
 # ------------------------------------------------------------ SG-0653 profile cleanup
@@ -946,7 +954,7 @@ class BrowserResult:
 #: Profile entries that survive cleanup: the user's artefacts. Everything
 #: else in the run profile is browser state (cookies, storage, caches,
 #: service workers) and is removed at run end (decision D-S8).
-_PROFILE_KEEP_DIRS = ("screenshots", "downloads")
+_PROFILE_KEEP_DIRS = ("screenshots", "downloads", "pdfs")
 
 
 def cleanup_browser_profile(profile_dir: str | Path,
@@ -1129,13 +1137,15 @@ def _default_runner(payload: dict, driver: Path, timeout: float) -> dict:
     return parsed
 
 
-def run_browser_actions(mode: str, actions: list[dict], profile_dir: str | Path,
+def run_browser_actions(  # noqa: PLR0913, PLR0917 — established driver seam, keyword-only options
+        mode: str, actions: list[dict], profile_dir: str | Path,
                         driver_runner: Callable[[dict, Path, float], dict] | None = None,
                         driver: Path | None = None,
                         timeout: float = DRIVER_TIMEOUT_SECONDS,
                         patterns: list[str] | None = None,
                         pinned_hosts: dict[str, str] | None = None,
                         block_private_requests: bool = False,
+                        block_trackers: bool = True,
                         execution_mode: str = "selector",
                         cancel_file: str | Path | None = None,
                         pause_file: str | Path | None = None) -> BrowserResult:
@@ -1197,6 +1207,7 @@ def run_browser_actions(mode: str, actions: list[dict], profile_dir: str | Path,
     payload = {"actions": clean, "profileDir": str(profile),
                "pinnedHosts": clean_pins,
                "blockPrivateRequests": bool(block_private_requests),
+               "blockTrackers": bool(block_trackers),
                "cancelFile": str(cancel_file or cancel_marker_path(profile)),
                "pauseFile": str(pause_file or pause_marker_path(profile)),
                "allowedPatterns": list(patterns or []),
@@ -1212,6 +1223,11 @@ def run_browser_actions(mode: str, actions: list[dict], profile_dir: str | Path,
     results = redact_secrets_from_results(results, secrets)
     screenshots = [r["screenshot"] for r in results
                    if isinstance(r, dict) and r.get("screenshot")]
+    pdfs = [r["pdf"] for r in results
+            if isinstance(r, dict) and r.get("pdf")]
+    trackers_blocked = parsed.get("trackers_blocked")
+    if not isinstance(trackers_blocked, int) or isinstance(trackers_blocked, bool):
+        trackers_blocked = 0
     # SG-0651: defence in depth on the driver's per-field cap — a
     # fake / older driver that returns over-long field values still
     # yields capped records here. Non-string values pass through
@@ -1277,4 +1293,6 @@ def run_browser_actions(mode: str, actions: list[dict], profile_dir: str | Path,
                          paused=paused, paused_index=paused_index,
                          out_of_scope=out_of_scope or bool(bad_urls),
                          out_of_scope_urls=bad_urls,
-                         execution_mode=execution_mode)
+                         execution_mode=execution_mode,
+                         pdf_paths=pdfs,
+                         trackers_blocked=max(0, trackers_blocked))

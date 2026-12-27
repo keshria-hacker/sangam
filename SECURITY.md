@@ -370,7 +370,14 @@ about everything beyond it.
 - **Browser tasks** (headless Chromium) treat pages as
   untrusted: page content cannot grant authority, downloads and
   navigation stay inside the task's approved scope, and egress
-  to model-chosen URLs is confirmed (§6.1).
+  to model-chosen URLs is confirmed (§6.1). Known
+  tracker/analytics subresources are blocked by default (the
+  page asked for is never blocked; count reported). Batch page
+  reads are bounded (≤8, ≤4 in flight, one per host) and honour
+  robots Crawl-delay and Retry-After. Sangam does **not** do
+  anti-detect/fingerprint spoofing, stealth evasion or proxy
+  abuse (given #125 boundary, credit A140): it identifies
+  itself honestly and respects site terms.
 - **Markdown and rendered content** cannot smuggle authority:
   phishing forms and hidden links in model/markdown output are
   neutralised, raw HTML is sanitised before render, and share

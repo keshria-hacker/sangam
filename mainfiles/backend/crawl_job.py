@@ -262,13 +262,14 @@ def _robots_pattern_matches(pattern: str, path: str) -> bool:
 
 def _parse_robots_groups(
     robots_txt: str,
-) -> list[tuple[list[str], list[tuple[str, bool]]]]:
-    """Split robots.txt into (agents, rules) groups: consecutive
+) -> list[tuple[list[str], list[tuple[str, bool]], float | None]]:
+    """Split robots.txt into (agents, rules, crawl_delay) groups: consecutive
     User-agent lines share a group; a User-agent line after rules
     starts a new one (P51B95-A)."""
-    groups: list[tuple[list[str], list[tuple[str, bool]]]] = []
+    groups: list[tuple[list[str], list[tuple[str, bool]], float | None]] = []
     current_agents: list[str] = []
     current_rules: list[tuple[str, bool]] = []
+    current_delay: float | None = None
     seen_rule = False
     for raw_line in robots_txt.splitlines():
         line = raw_line.split("#", 1)[0].strip()
@@ -283,8 +284,8 @@ def _parse_robots_groups(
             # flushing on every line dropped the rules for all but
             # the last named agent).
             if seen_rule:
-                groups.append((current_agents, current_rules))
-                current_agents, current_rules = [], []
+                groups.append((current_agents, current_rules, current_delay))
+                current_agents, current_rules, current_delay = [], [], None
                 seen_rule = False
             if value:
                 current_agents.append(value.lower())
@@ -292,8 +293,23 @@ def _parse_robots_groups(
             seen_rule = True
             if value:  # empty Disallow/Allow restricts nothing
                 current_rules.append((value, key == "allow"))
-    if current_agents or current_rules:
-        groups.append((current_agents, current_rules))
+        elif key == "crawl-delay":
+            # RAB-F (given #125): a stated pause between reads is part
+            # of the site's terms, not decoration. It also ends the
+            # User-agent run, like any other rule line. A malformed or
+            # negative value is ignored; the value is clamped so a
+            # hostile file cannot park a fetch for a day.
+            seen_rule = True
+            try:
+                delay = float(value)
+            except ValueError:
+                delay = -1.0
+            if delay >= 0:
+                clamped = min(delay, 3600.0)
+                current_delay = (clamped if current_delay is None
+                                 else max(current_delay, clamped))
+    if current_agents or current_rules or current_delay is not None:
+        groups.append((current_agents, current_rules, current_delay))
     return groups
 
 
@@ -311,8 +327,9 @@ def robots_allowed(robots_txt: str | None, path: str, agent: str = "Sangam") -> 
         return True
     groups = _parse_robots_groups(robots_txt)
     agent_key = agent.strip().lower()
-    specific = [rules for agents, rules in groups if agent_key in agents]
-    applicable = specific or [rules for agents, rules in groups if "*" in agents]
+    specific = [rules for agents, rules, _d in groups if agent_key in agents]
+    applicable = specific or [rules for agents, rules, _d in groups
+                              if "*" in agents]
     if not applicable:
         return True
     best_len, best_allow = -1, True
@@ -325,6 +342,26 @@ def robots_allowed(robots_txt: str | None, path: str, agent: str = "Sangam") -> 
             elif len(pattern) == best_len and allow:
                 best_allow = True
     return best_allow
+
+
+def robots_crawl_delay(robots_txt: str | None,
+                       agent: str = "Sangam") -> float | None:
+    """The Crawl-delay (seconds between reads) the applicable group
+    asks for, or None when the site states none (RAB-F, given #125).
+
+    Same group selection as ``robots_allowed``: a group naming this
+    agent wins over ``*`` groups; duplicate applicable groups take
+    the largest stated delay (the more polite reading). Values are
+    clamped to at most one hour at parse time.
+    """
+    if not robots_txt:
+        return None
+    groups = _parse_robots_groups(robots_txt)
+    agent_key = agent.strip().lower()
+    specific = [d for agents, _r, d in groups if agent_key in agents]
+    applicable = specific or [d for agents, _r, d in groups if "*" in agents]
+    stated = [d for d in applicable if d is not None]
+    return max(stated) if stated else None
 
 
 # ---------------------------------------------------------------- links

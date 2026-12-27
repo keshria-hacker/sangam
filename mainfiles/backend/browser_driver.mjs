@@ -13,7 +13,13 @@
 //     (P3-27: fullPage renders the whole scrollable page for the
 //     pixel-RAG tile reader; default false keeps containment runs
 //     viewport-only.)
+//   pdf       { name? }                  -> PDF under profileDir/pdfs/
 //   a11y_snapshot {}                     -> accessibility tree (capped)
+// RAB-F (given #125): known tracker/analytics subresources are
+// blocked by default (payload.blockTrackers, default true; a
+// main-frame navigation is never blocked) and counted in the final
+// JSON as trackers_blocked. Privacy/speed only — no fingerprint
+// spoofing, anti-detect, or evasion behaviour.
 //
 // P3-17 (ultrafast mode): when the payload carries
 // executionMode "ultrafast", click/type/submit address elements by
@@ -250,6 +256,28 @@ function isPublicIp(ip) {
   return false;
 }
 
+// RAB-F (given #125): well-known tracker/analytics/ad hosts whose
+// SUBRESOURCE requests are aborted (privacy + speed). Suffix match
+// on the registrable host; the page the user asked for is never
+// blocked, even if it is one of these. Pure top-level function so
+// it can be exercised without a browser (isPublicIp pattern).
+const TRACKER_HOST_SUFFIXES = [
+  'doubleclick.net', 'googlesyndication.com', 'google-analytics.com',
+  'googletagmanager.com', 'googleadservices.com', 'facebook.net',
+  'hotjar.com', 'hotjar.io', 'mixpanel.com', 'segment.io',
+  'segment.com', 'amplitude.com', 'fullstory.com', 'clarity.ms',
+  'bat.bing.com', 'ads-twitter.com', 'analytics.twitter.com',
+  'snap.licdn.com', 'px.ads.linkedin.com', 'mc.yandex.ru',
+  'scorecardresearch.com', 'quantserve.com', 'criteo.com',
+  'taboola.com', 'outbrain.com', 'mouseflow.com', 'logrocket.com',
+  'bugsnag.com', 'sentry.io',
+];
+function isTrackerHost(host) {
+  const h = String(host || '').toLowerCase().replace(/\.$/, '');
+  return TRACKER_HOST_SUFFIXES.some(
+    (suffix) => h === suffix || h.endsWith(`.${suffix}`));
+}
+
 function findChromiumExecutable() {
   if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH) {
     return process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
@@ -300,6 +328,8 @@ const main = async () => {
   const pinnedHosts = (payload.pinnedHosts && typeof payload.pinnedHosts === 'object')
     ? payload.pinnedHosts : {};
   const blockPrivateRequests = payload.blockPrivateRequests === true;
+  const blockTrackers = payload.blockTrackers !== false;
+  let trackersBlocked = 0;
   // SG-0655: on-disk cancel marker, polled at the top of each action
   // iteration. The route creates it under the run's profile dir;
   // payload.cancelFile carries the exact path, defaulting to
@@ -321,6 +351,8 @@ const main = async () => {
   fs.mkdirSync(profileDir, { recursive: true });
   const shotDir = path.join(profileDir, 'screenshots');
   fs.mkdirSync(shotDir, { recursive: true });
+  const pdfDir = path.join(profileDir, 'pdfs');
+  fs.mkdirSync(pdfDir, { recursive: true });
 
   let chromium;
   try {
@@ -362,7 +394,7 @@ const main = async () => {
       // A service worker could fetch outside route interception.
       ...(blockPrivateRequests ? { serviceWorkers: 'block' } : {}),
     });
-    if (blockPrivateRequests) {
+    if (blockPrivateRequests || blockTrackers) {
       const dnsCache = new Map();
       const resolvesPublic = (host) => {
         if (!dnsCache.has(host)) {
@@ -383,6 +415,18 @@ const main = async () => {
             return route.abort('blockedbyclient');
           }
           const host = reqUrl.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+          // RAB-F: tracker/analytics subresources never load. A
+          // main-frame navigation (the page asked for) is exempt.
+          const req = route.request();
+          const isMainFrameNav = req.isNavigationRequest()
+            && req.frame() === req.frame().page().mainFrame();
+          if (blockTrackers && !isMainFrameNav && isTrackerHost(host)) {
+            trackersBlocked += 1;
+            return route.abort('blockedbyclient');
+          }
+          if (!blockPrivateRequests) {
+            return route.continue();
+          }
           if (Object.prototype.hasOwnProperty.call(pinnedHosts, host)) {
             return route.continue(); // pinned to a validated address
           }
@@ -595,6 +639,11 @@ const main = async () => {
           // other caller keeps the viewport-only screenshot.
           await page.screenshot({ path: file, fullPage: a.fullPage === true });
           results.push({ action: 'screenshot', ok: true, screenshot: file });
+        } else if (a.action === 'pdf') {
+          const name = `${(a.name || 'page').replace(/[^A-Za-z0-9._-]/g, '_')}.pdf`;
+          const file = path.join(pdfDir, name);
+          await page.pdf({ path: file, printBackground: true, format: 'A4' });
+          results.push({ action: 'pdf', ok: true, pdf: file });
         } else {
           results.push({ action: a.action || '?', ok: false, error: 'unknown action' });
         }
@@ -608,6 +657,7 @@ const main = async () => {
   }
   console.log(JSON.stringify({
     results,
+    trackers_blocked: trackersBlocked,
     out_of_scope: outOfScopeUrls.length > 0,
     out_of_scope_urls: outOfScopeUrls,
     // SG-0655: top-level flag so the Python wrapper need not infer

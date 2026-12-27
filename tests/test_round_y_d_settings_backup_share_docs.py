@@ -106,10 +106,10 @@ def test_my_data_empty_settings_names_chats_and_importer():
 def test_given_entry_123_docs_and_credit():
     links = (_ROOT / "docs/planning/ALL_GIVEN_LINKS.md").read_text(
         encoding="utf-8")
-    assert "# Sangam — all given links/projects (124)" in links
+    assert "# Sangam — all given links/projects (125)" in links
     assert "| 123 | 100x-engineer-skill |" in links
     assert "https://github.com/DeadInternetStudios/100x-engineer-skill" in links
-    assert "Grand total given: 124" in links
+    assert "Grand total given: 125" in links
     assert "post-recount" in links
     register = (_ROOT / "docs/planning/ADAPTED_CODE_REGISTER.md").read_text(
         encoding="utf-8")
@@ -119,14 +119,17 @@ def test_given_entry_123_docs_and_credit():
     assert register.count("| A138 |") == 1
     assert register.count("| A139 |") == 1
     assert "credit A139" in links
+    # RAB-F given #125 legitimate browser mechanisms is A140, once.
+    assert register.count("| A140 |") == 1
+    assert "credit A140" in links
     assert "pstack (Lauren Tan)" in register
     assert "verified_engineering_receipts" in register
     notices = (_ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
-    assert "rows A1–A139" in notices
-    assert "full 124 given" in notices
+    assert "rows A1–A140" in notices
+    assert "full 125 given" in notices
     readme = (_ROOT / "README.md").read_text(encoding="utf-8")
-    assert "The 124 given entries" in readme
-    assert "entries #123 and #124 (given 2026-12-27) are post-recount" in readme
+    assert "The 125 given entries" in readme
+    assert "entries #123, #124 and #125 (given 2026-12-27) are" in readme
     # No branding inside the product UI code.
     for path in _FE.glob("*.js"):
         assert "100x-engineer" not in path.read_text(encoding="utf-8"), path

@@ -697,7 +697,7 @@ def test_current_shape_pointers_match_measured_tree():
     assert "History belongs in `CHANGELOG.md`" in design
     assert "Plain language first, developer depth one click" in design
     notices = _doc("THIRD_PARTY_NOTICES.md")
-    assert "rows A1–A139" in notices
+    assert "rows A1–A140" in notices
     # P33-DOCS: the pointers the Phase 32 consolidation missed must
     # not lag again (ARCH schema section + runbook Alembic/tables sat
     # at Phase 30, audit/design/credits pointers at Phase 31).
