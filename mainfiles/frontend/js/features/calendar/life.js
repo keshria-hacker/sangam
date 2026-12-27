@@ -19,6 +19,16 @@ function plainNumber(value) {
   return String(Number(n.toPrecision(10)));
 }
 
+// Round P-D: money printed raw (INR 1234.5, net -1234.5) —
+// no grouping, no paise. Money reads grouped with two
+// decimals in the person's own locale (1,234.50).
+function plainMoney(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return String(value);
+  return n.toLocaleString(undefined, {
+    minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
 const KINDS = [
   ['reminder', 'Reminder'], ['expense', 'Money out'], ['income', 'Money in'],
   ['shopping', 'Shopping'], ['place', 'Place'], ['health', 'Health note'],
@@ -103,7 +113,7 @@ function entryLine(entry) {
   // typo or amount meant delete + recreate.
   const bits = [`<strong>${escapeHtml(KIND_LABEL[entry.kind] || entry.kind)}</strong>`,
     escapeHtml(entry.title)];
-  if (entry.amount != null) bits.push(`${escapeHtml(entry.currency)} ${entry.amount}`);
+  if (entry.amount != null) bits.push(`${escapeHtml(entry.currency)} ${plainMoney(entry.amount)}`);
   if (entry.category) bits.push(escapeHtml(entry.category));
   if (entry.note) bits.push(escapeHtml(entry.note));
   // H3: the due label was hardcoded to one locale; use the
@@ -265,7 +275,7 @@ export async function renderLifeSection(container) {
       ]);
       if (!wrap.isConnected || seq !== lifeLoadSeq) return;
       const money = summary.month_money.map((b) =>
-        `${escapeHtml(b.currency)} in ${b.income} · out ${b.expense} · net ${b.net}`).join('<br>');
+        `${escapeHtml(b.currency)} in ${plainMoney(b.income)} · out ${plainMoney(b.expense)} · net ${plainMoney(b.net)}`).join('<br>');
       summaryEl.innerHTML = `<p class="settings-hint">
         ${summary.overdue_total ?? summary.overdue_reminders.length} overdue · ${summary.due_soon_total ?? summary.due_soon_reminders.length} due this week ·
         ${summary.open_shopping_total ?? summary.open_shopping.length} shopping items open${money ? `<br>This month: ${money}` : ''}</p>`;
@@ -1211,7 +1221,7 @@ export function renderEverydaySection(container) {
       }
       const data = await apiPost('/everyday/split',
         { people, expenses }).then(jsonOrThrow);
-      out.textContent = `Total ${data.currency} ${data.total}.`
+      out.textContent = `Total ${data.currency} ${plainMoney(data.total)}.`
         + (skipped.length
           ? ` ${skipped.length} ${skipped.length === 1 ? 'line' : 'lines'} could not be read and ${skipped.length === 1 ? 'was' : 'were'} left out: `
             + skipped.map((s) => `"${s}"`).join(', ')
@@ -1219,7 +1229,7 @@ export function renderEverydaySection(container) {
       $('[data-ev-split-result]').innerHTML = data.transfers.length
         ? `<ul>${data.transfers.map((t) =>
           `<li>${escapeHtml(t.from)} pays ${escapeHtml(t.to)} `
-          + `${escapeHtml(data.currency)} ${t.amount}</li>`).join('')}</ul>`
+          + `${escapeHtml(data.currency)} ${plainMoney(t.amount)}</li>`).join('')}</ul>`
         : '<p class="settings-hint">All even — nobody owes anything.</p>';
     } catch (err) { out.textContent = err.message; } finally { release(); }
   });
@@ -1429,11 +1439,11 @@ export function renderEverydaySection(container) {
         rate: Number(form.get('rate') || 0),
       }).then(jsonOrThrow);
       out.textContent = data.monthly_payment != null
-        ? `Pay ${data.monthly_payment} a month for ${data.months} months `
-          + `(total ${data.total_paid}, interest ${data.total_interest}).`
-        : `Result: ${data.total}`
-          + (data.tax != null ? ` (tax ${data.tax})` : '')
-          + (data.saved != null ? ` (you save ${data.saved})` : '')
+        ? `Pay ${plainMoney(data.monthly_payment)} a month for ${data.months} months `
+          + `(total ${plainMoney(data.total_paid)}, interest ${plainMoney(data.total_interest)}).`
+        : `Result: ${plainMoney(data.total)}`
+          + (data.tax != null ? ` (tax ${plainMoney(data.tax)})` : '')
+          + (data.saved != null ? ` (you save ${plainMoney(data.saved)})` : '')
           + (data.note ? ` ${data.note}` : '');
     } catch (err) { out.textContent = err.message; } finally { release(); }
   });

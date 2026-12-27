@@ -1,5 +1,36 @@
 # Sangam changelog
 
+- Round P lane D calendar/life/email/settings/backup
+  (2026-12-27, local lane branch `roundp-d` only; no
+  merge/push/ZIP/file): reproduced in real Chromium desktop
+  1280 + phone 390 (Asia/Kolkata, isolated backend, mock
+  provider). Email: deleting a draft was permanent with no
+  Undo, unlike calendar/life/habit deletes — it now journals
+  the whole draft (attachments included, bytes under the
+  content key so the journal scrubber cannot redact the file)
+  in the same transaction; Undo restores it exactly and never
+  sends (oversize drafts honestly say no undo copy). Life:
+  money printed raw (INR 1234.5, net -1234.5) — rows, month
+  summary, bill split and money maths now read grouped with
+  two decimals (123,456.50). Settings search: "import chats"
+  landed on a memory toggle — Export/Import your data now
+  answer to chat/conversation phrases, honest scope words
+  unchanged. Backup: restore guidance now names that public
+  links are revoked, embed widgets return switched off, and
+  paired phones / personal API tokens are revoked (one-click
+  restore still not built, not faked). Calendar: all-day
+  editor explains Ends is the morning after the last day.
+  Verified journeys: event create/edit/delete+Undo with IST
+  reminders, all-day/weekly agenda truth, life money
+  add/edit+Undo, habit tick, draft compose/attach/copy/
+  delete+Undo, settings phrase search, delete-account and
+  colour-blind findable, backup run + restore guidance.
+  Proof: tests/test_roundp_d_calendar_life_email_settings_backup.py
+  + Round O lane C suite 14 passed isolated; affected
+  undo/email/settings-search/first-load suites in lane
+  report. Windows/owner retest remain the real proof; not
+  perfect, gate not passed.
+
 - Round O lane E cold-start import slice + first-load trim +
   plain errors (2026-12-27, local lane branch `roundo-e` only;
   no merge/push/ZIP/file): fresh `import backend.main` was
