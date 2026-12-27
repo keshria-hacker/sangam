@@ -96,8 +96,18 @@ export function wireSettingsPortability(body, refresh) {
       if (file.size > MAX_IMPORT_BYTES) throw new Error('Choose a settings JSON file under 256 KB.');
       let values;
       try { values = JSON.parse(await file.text()); }
-      catch { throw new Error('Choose a valid settings JSON file.'); }
-      if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error('The settings file must contain a JSON object.');
+      catch { throw new Error('That file could not be read. Choose the sangam-settings.json file you exported from here. Nothing was changed.'); }
+      if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error('That file is not a settings file. Choose the sangam-settings.json file you exported from here. Nothing was changed.');
+      // RQ-E: the other Sangam files people pick here by mistake
+      // used to read as "No settings to change. Skipped 4 unknown
+      // values." Name the file and the one place it belongs.
+      if (values.format === 'sangam-my-data'
+        || (values.settings && typeof values.settings === 'object' && 'chats' in values)) {
+        throw new Error('That is your my-data file, not a settings file. Import it in Settings, under Make Sangam yours, with “Import your data”. Nothing was changed.');
+      }
+      if (values.kind === 'sangam-theme') {
+        throw new Error('That is a theme file, not a settings file. Import it in Settings, under Design your Sangam, with “Import theme”. Nothing was changed.');
+      }
       if (!current()) return;
       let skipped = 0;
       const changes = [];
@@ -110,7 +120,12 @@ export function wireSettingsPortability(body, refresh) {
         if (!equivalent(before, after)) changes.push({ definition, before, after });
       }
       if (changes.length) reviewImport(changes, skipped, importButton, signal, refresh);
-      else showToast({ type: 'info', title: 'No settings to change', message: importSummary(changes, skipped) });
+      else if (skipped && skipped === Object.keys(values).length) {
+        // Nothing in the file is a Sangam setting at all — say so
+        // plainly instead of implying it was read and matched.
+        showToast({ type: 'error', title: 'Could not import settings',
+          message: 'That file has no Sangam settings in it. Choose the sangam-settings.json file you exported from here. Nothing was changed.' });
+      } else showToast({ type: 'info', title: 'No settings to change', message: importSummary(changes, skipped) });
     } catch (error) {
       if (current()) showToast({ type: 'error', title: 'Could not import settings', message: error.message });
     }

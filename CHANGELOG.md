@@ -104,6 +104,41 @@
   re-verified both widths. Windows/phone/owner retest owed;
   not perfect, gate not passed.
 
+- Round Q lane E settings/backup/share/plain-errors sweep
+  (2026-12-27, local lane branch `roundq-e` only; no
+  merge/push/ZIP/file): real Chromium desktop 1280 + phone
+  390 (isolated backend, mock provider). Natural phrase
+  queries dead-ended at 0 matches — "change colour/language",
+  "make it dark", "sign me out", "stop sharing", "unshare",
+  "remove public link", "who can see my chats", "automatic
+  backup", "backup every day", "bigger buttons", "text too
+  small", "easy to read", "notifications off", "stop
+  notifications", "reset everything", "factory reset",
+  "clear all data", "import from chatgpt" — now each lands
+  first on its one clear place (filler words change/it/me/
+  too/from/all/every, place terms, ranking on place words so
+  Accent colour leads "change colour"); the empty state now
+  gives a plain next step. Backup restore guidance was one
+  paragraph collapsed behind generic "Show details" — now a
+  named "How to restore a backup by hand" expander with
+  numbered steps, quarantine words kept verbatim (one-click
+  restore still honestly not built), and the destination/
+  keep-newest fields explain themselves. Import settings
+  picked with the my-data or theme file read as "No settings
+  to change. Skipped 4 unknown values." — now plainly names
+  the file and the one place it belongs, nothing changed.
+  Verified already-good: accent/colour-blind/delete-account
+  landings, backup create + relative-path refusal, public-
+  link revoke landing. Cold start measured honestly on the
+  loaded VM (import backend.main 2.0-5.3s wall, 967 modules;
+  no safe slice taken). First-load unchanged 453,228/455,000
+  B gz (settings files are lazy; budget unchanged; one stale
+  453,115 pin re-based to the Round P seam truth). Proof:
+  tests/test_roundq_e_settings_backup_share.py + affected
+  settings/backup suites 51 + 20 passed isolated, frontend
+  199 modules parse+link, Chromium desktop+390 re-verified
+  (no page errors, no overflow). Windows/phone/owner retest
+  still owed; not perfect, gate not passed.
 - Round P lane A shell residuals + welcome/chat/code/analyze
   (2026-12-27, local lane branch `roundp-a` only; no
   merge/push/ZIP/file): real Chromium desktop + 390px journeys
