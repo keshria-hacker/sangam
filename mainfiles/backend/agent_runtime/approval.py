@@ -401,7 +401,7 @@ _SECRET_IN_TEXT_RES = (
     # whole. Only credential-length values redact, so a short
     # product/country code stays readable.
     re.compile(r"(?i)([?&#](?:code|invite|magic|reset|verify|"
-               r"confirm|share))([=])"
+               r"confirm|share|refresh|awsaccesskeyid))([=])"
                r"([A-Za-z0-9._~+/=-]{8,})"),
     re.compile(r"(?i)(--(?:token|password|passwd|api[-_]?key|secret|"
                r"auth|passphrase|pwd)\s+)(\S+)"),
@@ -561,7 +561,21 @@ _DESTINATION_KEYS = frozenset({
     "upload_url", "post_url", "request_url", "fetch_url",
     "file_url", "image_url", "destination", "address", "link",
     "site", "domain", "origin", "remote", "location",
+    # RAH judge: endpoint/host/remote/link/address URL spellings.
+    "endpoint_url", "host_url", "remote_url", "link_url",
+    "address_url",
 })
+
+
+def _norm_preview_key(key) -> str:
+    """RAH judge: judge the key in snake_case whatever spelling
+    arrived — baseUrl/toEmail/chatId hid behind a long sibling
+    while base_url/to_email/chat_id judged first (blind
+    approval). CamelCase, kebab and capitalised forms all
+    normalise to the one spelling the lists carry."""
+    text = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", str(key))
+    text = re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", "_", text)
+    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
 _DESTINATION_LIST_KEYS = frozenset({
     "urls", "links", "addresses", "endpoints", "hrefs",
 })
@@ -596,6 +610,7 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
     # (address/link/site/...) count only when the value is
     # address-shaped, so a postal address stays ordinary text.
     urls: list = []
+    total_seen = [0]
 
     def _address_shaped(value: str) -> bool:
         text = value.strip()
@@ -609,16 +624,21 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             text))
 
     def _collect(node, depth: int) -> None:
-        if depth > 3 or len(urls) > 200:
+        # RAH judge: depth 6 like the redactor (four objects
+        # down hid), and the true count is tracked past the
+        # stored cap (150 addresses claimed 100, hiding 50).
+        if depth > 6:
             return
         if isinstance(node, dict):
             for key, value in list(node.items())[:50]:
-                name = str(key).lower()
+                name = _norm_preview_key(key)
                 if name in _DESTINATION_LIST_KEYS and isinstance(
                         value, (list, tuple)):
-                    for item in value[:100]:
+                    for item in value:
                         if isinstance(item, str) and item.strip():
-                            urls.append(item)
+                            total_seen[0] += 1
+                            if len(urls) < 200:
+                                urls.append(item)
                         else:
                             _collect(item, depth + 1)
                 elif name in _DESTINATION_KEYS and isinstance(
@@ -626,7 +646,9 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     if name in _AMBIGUOUS_DESTINATION_KEYS \
                             and not _address_shaped(value):
                         continue
-                    urls.append(value)
+                    total_seen[0] += 1
+                    if len(urls) < 200:
+                        urls.append(value)
                 else:
                     _collect(value, depth + 1)
         elif isinstance(node, (list, tuple)):
@@ -734,8 +756,9 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
     # every destination the batch tool can carry.
     shown = ", ".join(dict.fromkeys(hosts))
     suffix = ""
-    if len(urls) > 50:
-        suffix += (f" (and {len(urls) - 50} more address(es) "
+    total_urls = max(total_seen[0], len(urls))
+    if total_urls > 50:
+        suffix += (f" (and {total_urls - 50} more address(es) "
                    "not shown)")
     if carries_data:
         suffix += (" — some addresses carry extra data in "
@@ -746,9 +769,9 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
     # whole preview cut it off behind 50 long hosts.
     # RAF-C: neutral wording — a singular ``url`` may be a send
     # or download destination, not a page read.
-    preview = (f"Read {len(urls)} page(s) from: {shown}"
+    preview = (f"Read {total_urls} page(s) from: {shown}"
                if tool == "extract_web_page"
-               else f"Address(es) in this call ({len(urls)}): {shown}")
+               else f"Address(es) in this call ({total_urls}): {shown}")
     return preview[:2200 - len(suffix)] + suffix
 
 
@@ -815,11 +838,27 @@ class AsyncApprovalChannel:
                      "channel_id", "group_id", "user_id",
                      "contact", "phone_number", "handle",
                      "username", "base_url", "download_url",
-                     "address", "link", "links", "addresses")
+                     "address", "link", "links", "addresses",
+                     # RAH judge: amount/payee spellings and
+                     # recipient ids hid the same way; camelCase
+                     # forms normalise onto these names.
+                     "total", "price", "cost", "value",
+                     "quantity", "beneficiary", "wallet_address",
+                     "recipient_id", "recipient_email", "to_user",
+                     "target_user", "thread_id",
+                     "conversation_id", "target_url",
+                     "webhook_url", "return_url", "redirect_uri",
+                     "api_url", "server_url", "site_url",
+                     "page_url", "destination_url",
+                     "callback_url", "notify_url", "success_url",
+                     "cancel_url", "source_url", "upload_url",
+                     "post_url", "request_url", "fetch_url",
+                     "file_url", "image_url", "endpoint_url",
+                     "host_url", "remote_url", "link_url")
             # RAH-C judge: the same argument under a capitalised
             # spelling (TO/Chat_Id) hid the same way.
             first_keys = [k for k in args
-                          if str(k).lower() in first]
+                          if _norm_preview_key(k) in first]
             preview_args = {
                 **{k: args[k] for k in first_keys},
                 **{k: v for k, v in args.items()
@@ -830,12 +869,16 @@ class AsyncApprovalChannel:
             # RAH-C: the same padding under recipient/chat_id/
             # channel_id/... hid the real last entry.
             for key in list(preview_args):
-                if str(key).lower() not in (
+                if _norm_preview_key(key) not in (
                         "to", "cc", "bcc", "recipients",
                         "recipient", "chat_id", "channel_id",
                         "group_id", "user_id", "email",
                         "to_email", "email_address", "phone",
-                        "phone_number", "contact"):
+                        "phone_number", "contact",
+                        "recipient_id", "recipient_email",
+                        "to_user", "target_user", "thread_id",
+                        "conversation_id", "beneficiary",
+                        "wallet_address"):
                     continue
                 value = preview_args.get(key)
                 if isinstance(value, (list, tuple)) and len(value) > 8:
@@ -856,7 +899,7 @@ class AsyncApprovalChannel:
                 # whole preview, hiding every other argument
                 # (a recipient, a body) from the approver.
                 rest = {k: v for k, v in preview_args.items()
-                        if str(k).lower() not in
+                        if _norm_preview_key(k) not in
                         _DESTINATION_KEYS | _DESTINATION_LIST_KEYS}
                 if rest:
                     preview += (" · Other details: "
