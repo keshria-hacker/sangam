@@ -414,6 +414,17 @@ _FLOOR_PHRASES = (
     ("delete", "restore database"), ("delete", "drop database"),
     ("publish", "export contacts"), ("publish", "add contact"),
     ("delete", "lock thread"), ("publish", "pin post"),
+    # RAJ-A: fresh authority/money/legal phrases in label
+    # spelling (the dynamic/browser floor).
+    ("spend", "run payroll"), ("spend", "train model"),
+    ("publish", "assume role"), ("spend", "file taxes"),
+    ("delete", "dissolve company"), ("delete", "rotate keys"),
+    ("delete", "forget device"),
+    ("spend", "reimburse expense"), ("spend", "replace card"),
+    ("spend", "activate card"), ("delete", "encrypt file"),
+    ("delete", "cancel appointment"),
+    ("spend", "refill prescription"),
+    ("publish", "close ticket"), ("publish", "assign task"),
 )
 # Joined spellings ("sendmessage", "deletenow"): a floor verb
 # glued to one of these tails is still that verb.
@@ -469,7 +480,10 @@ def _label_floor(label: Any) -> str | None:
                             "exchange", "stock", "device",
                             "contact", "meeting", "recording",
                             "coupon", "voucher", "role",
-                            "permission"}:
+                            "permission",
+                            # RAJ-A: Offer/Bid history reads
+                            # like Order history.
+                            "offer", "offers", "bid", "bids"}:
         return None
     stemmed: set[str] = set()
     for token in tokens:
@@ -568,6 +582,10 @@ def detect_floor(action: str, args: dict | None) -> str | None:
         # RAI-A: Ctrl+Alt+T is the Linux terminal shortcut —
         # a terminal by another spelling, like F12.
         if {"ctrl", "alt", "t"} <= key_set:
+            return "unknown"
+        # RAJ-A: Alt+F2 is the Linux run-command dialog — the
+        # refused Run dialog by another spelling.
+        if "alt" in key_set and "f2" in key_set:
             return "unknown"
         if "f12" in key_set or (
                 {"ctrl", "shift"} <= key_set
@@ -709,7 +727,16 @@ _SHELL_APPS = frozenset({
     # RAI judge: SSH clients and security-testing hosts open
     # remote/command access like PuTTY/Wireshark.
     "mobaxterm", "termius", "fiddler", "burpsuite", "nmap",
-    "metasploit"})
+    "metasploit",
+    # RAJ-A: WSL distro terminals, the nmap GUI, database
+    # admin hosts, hypervisor/IIS managers, API clients that
+    # send with stored credentials, and the Resource Monitor
+    # display name opened unrefused beside regedit.
+    "ubuntu", "kali", "kalilinux", "zenmap", "pgadmin",
+    "mysqlworkbench", "mongodbcompass",
+    "sqlservermanagementstudio", "ssms", "hypervmanager",
+    "hyperv", "iismanager", "iis", "postman", "insomnia",
+    "resourcemonitor", "dbeaver", "redisinsight"})
 # RAD-H: ShellExecute by bare name runs these file types as code
 # or system settings (services.msc, appwiz.cpl, evil.bat,
 # setup.msi) — an app name is not a script/installer/settings file.

@@ -146,7 +146,9 @@ def test_paired_device_scope_unit():
     assert not paired_device_allows("POST", "/api/devices/pairing/y/approve")
     assert not paired_device_allows("PUT", "/api/permissions/tools/delete_note")
     assert not paired_device_allows("POST", "/api/approvals/z/always")
-    assert paired_device_allows("GET", "/api/security/api-tokens")
+    # RAJ-A: credential inventory is owner-session only,
+    # like its POST/DELETE doors.
+    assert not paired_device_allows("GET", "/api/security/api-tokens")
     assert paired_device_allows("POST", "/api/chats")
     assert paired_device_allows("POST", "/api/approvals/z/decide")
     assert not paired_device_allows(None, "/api/chats")

@@ -1951,11 +1951,24 @@ _SECRET_FILE_BASENAMES = frozenset({
     "lastpass-export.csv", "wallet.json", "cacerts",
     ".keytab", "krb5.keytab", ".fetchmailrc", ".msmtprc",
     ".muttrc", ".offlineimaprc", "clouds.yaml",
+    # RAJ-A: cloud/FTP/authinfo, browser credential stores,
+    # wallet seed phrases, remote-session files, stream/bot
+    # tokens and framework env files read whole beside .env.
+    ".boto", ".s3cfg", ".authinfo", ".authinfo.gpg",
+    "cookies.sqlite",
+    "login data", "logins.json", "key4.db", "local state",
+    "sitemanager.xml", "winscp.ini", "stream_key.txt",
+    "bot_token.txt", ".flaskenv", "keytab", "seed.txt",
+    "mnemonic.txt", "recovery_phrase.txt", "private_key.txt",
+    "serviceaccountkey.json",
 })
 _SECRET_FILE_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".kdbx",
                          ".keystore", ".jks",
                          # RAI-A: PuTTY/OpenVPN key material.
-                         ".ppk", ".ovpn")
+                         ".ppk", ".ovpn",
+                         # RAJ-A: Apple signing keys and saved
+                         # remote-desktop sessions.
+                         ".p8", ".rdp", ".remmina")
 _SECRET_DIR_PARTS = frozenset({
     ".gnupg",
     # RAI judge: password-store and svn/hg auth stores are
@@ -1991,6 +2004,17 @@ def is_secret_file_path(path: str) -> bool:
             lowered[-1] = name
             break
     if name.endswith((".example", ".sample", ".template", ".pub")):
+        return False
+    # RAJ-A: known_hosts holds public host keys, and a
+    # ca/cert/public .pem is a public certificate — they read
+    # like a public key, not like private key material.
+    if name in ("known_hosts", "known_hosts2", "known_hosts.old"):
+        return False
+    if name.endswith(".pem") and (
+            name[:-4] in ("ca", "cert", "certificate", "public",
+                          "public_key", "cacert", "ca-cert",
+                          "ca_bundle", "ca-bundle")
+            or "public" in name):
         return False
     # RAI judge: credentials.example.json / secrets.example.yml
     # are the example spelling with the format suffix after it —
@@ -2028,7 +2052,18 @@ def is_secret_file_path(path: str) -> bool:
                                 ".netlify", ".fly", ".railway",
                                 ".render", "azure")
                 and name.startswith(("config", "accessTokens"
-                                     .lower())))):
+                                     .lower())))
+            # RAJ-A: password-manager, rclone, Copilot/Gemini,
+            # HuggingFace/Kaggle and fly/render credential
+            # stores by location, like gh hosts.yml.
+            or (lowered[-2] in ("op", "bitwarden", "rclone",
+                                "github-copilot", ".gemini",
+                                "huggingface", ".kaggle", "fly",
+                                "render", "remmina", ".putty",
+                                "sessions")
+                and name.startswith((
+                    "config", "data", "hosts", "oauth", "token",
+                    "kaggle", "work", "cli", "rclone")))):
         return True
     if name in _SECRET_FILE_BASENAMES:
         return True
@@ -2050,8 +2085,15 @@ def is_secret_file_path(path: str) -> bool:
             "terraform.tfstate.") or name.endswith(".tfvars"):
         return True
     # RAI-A: passwords.txt is a password file by name.
+    # RAJ-A: keychain/seed/mnemonic/recovery/private-key and
+    # stream/bot token files likewise.
     return "secret" in name or "credential" in name or \
-        name.startswith("password")
+        name.startswith((
+            "password", "login.keychain", "seed.", "seed_",
+            "seed-", "mnemonic",
+            "recovery_phrase", "recovery-phrase", "private_key",
+            "private-key", "stream_key", "stream-key",
+            "bot_token", "bot-token"))
 
 
 def is_git_config_path(path: str) -> bool:

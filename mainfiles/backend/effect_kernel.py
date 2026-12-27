@@ -136,7 +136,10 @@ _DYNAMIC_FLOOR_TOKENS = (
                         # RAI judge: vaporize/incinerate destroy,
                         # unfollow/unpin/unhide end a public act.
                         "vaporize", "incinerate", "unfollow",
-                        "unpin", "unhide"})),
+                        "unpin", "unhide",
+                        # RAJ-A: deauthorizing ends access like
+                        # revoking.
+                        "deauthorize"})),
     (PUBLISH, frozenset({"publish", "share", "grant", "upload",
                          "deploy", "public",
                          # RAG-A: merging lands code on the shared
@@ -202,7 +205,10 @@ _DYNAMIC_FLOOR_TOKENS = (
                        "deposit", "cashout",
                        # RAI judge: remitting, chargebacks and
                        # foreclosure move/seize money.
-                       "remit", "chargeback", "foreclose"})),
+                       "remit", "chargeback", "foreclose",
+                       # RAJ-A: payroll moves money like pay
+                       # (payroll_history is a noun view below).
+                       "payroll"})),
     (EXECUTE, frozenset({"execute", "eval", "spawn", "exec",
                          "invoke"})),
 )
@@ -422,7 +428,16 @@ _BASH_DELETE_CORE = (
     r"|\brestic\s+forget\b[^;&|]*--prune"
     r"|\bborg\s+delete\b|\bduplicity\s+remove"
     r"|\bb2\s+delete-file-version\b"
-    r"|\bdropbox_uploader\.sh\s+delete\b")
+    r"|\bdropbox_uploader\.sh\s+delete\b"
+    # RAJ-A: rollback/uninstall/driver/key destruction and
+    # anti-forensic/overwrite spellings destroy like rm.
+    r"|\bhelm\s+rollback\b"
+    r"|\b(?:snap|flatpak)\s+(?:remove|uninstall)\b"
+    r"|\bpacman\s+-[a-z]*R\b|\bapk\s+del\b"
+    r"|\bpnputil\b[^;&|]*/delete-driver\b"
+    r"|\baws\s+kms\s+schedule-key-deletion\b"
+    r"|\bgpg\s+--export-secret-keys\b"
+    r"|(?<![\w-])history\s+-c\b|\bunzip\b[^;&|]*\s-o\b")
 _BASH_DELETE = re.compile(
     _BASH_DELETE_CORE + r"|(?<![\w-])(?:del|erase)\b",
     re.IGNORECASE)
@@ -528,7 +543,31 @@ _BASH_PUBLISH = re.compile(
     r"|\bkubectl\s+expose\b|\bglab\s+mr\s+merge\b"
     r"|(?<![\w-])(?:setx|chattr|setfacl)\b"
     r"|\btc\s+qdisc\s+add\b"
-    r"|>\s*/proc/sys/",
+    r"|>\s*/proc/sys/"
+    # RAJ-A: network/container/cloud authority, the remaining
+    # package installers, service kickstart, key generation,
+    # network scanning, ownership grants and persistence
+    # planting publish/grant like the forms above.
+    r"|\bdocker\s+network\s+create\b|\bpodman\s+push\b"
+    r"|\bskopeo\s+copy\b|\baz\s+webapp\s+deploy\b"
+    r"|\baz\s+keyvault\s+secret\s+set\b"
+    r"|\bgcloud\s+iam\s+service-accounts\s+(?:create|"
+    r"keys\s+create)\b"
+    r"|\baws\s+secretsmanager\s+put-secret-value\b"
+    r"|\b(?:snap|flatpak)\s+install\b|\bpacman\s+-[a-z]*S\b"
+    r"|\bapk\s+add\b|\blaunchctl\s+kickstart\b"
+    r"|\bopenssl\s+(?:genrsa|genpkey)\b"
+    r"|\bgpg\s+--(?:quick-)?gen-key\b"
+    r"|(?<![\w-])(?:nmap|sqlmap)\b"
+    r"|(?<![\w-])(?:chown|icacls|takeown)\b"
+    r"|\bssh-copy-id\b"
+    r"|\bssh-keygen\b(?![^;&|]*\s-[lyF]\b)"
+    r"(?![^;&|]*\s-f\s+/(?:tmp|dev/shm)/)"
+    r"|>>\s*['\"]?(?:~|\$\{?HOME\}?|/home/[^/\s'\"]+)?/?"
+    r"\.(?:bashrc|zshrc|profile|bash_profile|zprofile)\b"
+    r"|\btee\b[^;&|]*\s/etc/"
+    r"|\b(?:cp|mv|install)\b[^;&|]*"
+    r"(?:autostart|LaunchAgents|LaunchDaemons)/",
     re.IGNORECASE)
 # A shell HTTP write is a send: data leaves the machine.
 _BASH_SEND = re.compile(
@@ -582,7 +621,10 @@ _BASH_SEND = re.compile(
     r"|(?<![\w-])telnet\b"
     # RAH judge: remote exec and mail in their other spellings
     # send data / run code on another machine like scp/nc.
-    r"|(?<![\w-])(?:ssh|psexec|mailx|msmtp|swaks|ssh-add)\b"
+    # RAJ-A: ssh-keygen -l/-y is a read; the bare \bssh\b
+    # floored it by the hyphen. ssh itself still sends.
+    r"|(?<![\w-])(?:ssh(?![-\w])|psexec|mailx|msmtp|swaks|"
+    r"ssh-add)\b"
     r"|\bInvoke-Command\b[^;&|]*-ComputerName\b"
     r"|\bsmtplib\b"
     r"|\b(?:kubectl|docker)\s+cp\b"
@@ -593,7 +635,12 @@ _BASH_SEND = re.compile(
     r"(?:bash|sh|zsh|python3?|node|perl|ruby)\b"
     # RAI judge: cloud publish/send spellings send alike.
     r"|\baws\s+(?:sns\s+publish|ses\s+send-email)\b"
-    r"|\bgcloud\s+pubsub\s+topics\s+publish\b",
+    r"|\bgcloud\s+pubsub\s+topics\s+publish\b"
+    # RAJ-A: cloud-storage copy, rsync to a bare host: and
+    # publishing a public key send data out like scp.
+    r"|\bgcloud\s+storage\s+(?:cp|mv|rsync)\b"
+    r"|\brsync\b[^;&|]*\s[\w.-]+:(?:/|\S)"
+    r"|\bgpg\s+--send-keys\b",
     re.IGNORECASE)
 
 # RZ-G: execute_code runs a program, not a shell line — judge
@@ -668,7 +715,23 @@ _CODE_DELETE = re.compile(
     r"|\bmouse\.click\s*\("
     r"|\bselenium\.webdriver\b|\bplaywright\b"
     r"|\bimportlib\.import_module\s*\([^)]*\)\s*\.\s*"
-    r"(?:run|Popen|call)\s*\()",
+    r"(?:run|Popen|call)\s*\("
+    # RAJ-A: executescript SQL, truncate, mailbox deletes,
+    # collection drop, unsafe deserialisation and fs
+    # truncate/symlink destroy/run like os.remove/eval.
+    r"|\.executescript\s*\(\s*(?:text\s*\(\s*)?['\"]\s*"
+    r"(?:DELETE\s+FROM|DROP\s+(?:TABLE|DATABASE)|"
+    r"TRUNCATE\s+TABLE|UPDATE\s+\w+\s+SET|INSERT\s+INTO)\b"
+    r"|\.truncate\s*\(|\.to_sql\s*\("
+    # Mailbox folder delete, not axios.delete(url).
+    r"|(?<!axios)(?<!requests)(?<!httpx)"
+    r"\.delete\s*\(\s*['\"](?!https?://)"
+    r"|\.expunge\s*\(|\.dele\s*\("
+    r"|\.drop_collection\s*\("
+    r"|\b(?:pickle|marshal|dill)\.loads\s*\("
+    r"|\byaml\.load\s*\("
+    r"|\bfs\.(?:truncate|symlink|link)(?:Sync)?\s*\("
+    r"|\bBun\.spawn\s*\()",
     re.IGNORECASE)
 # RAE-G: code that shells out (os.system/subprocess) is judged
 # with the shell patterns — ``os.system('rm -rf x')`` deleted
@@ -722,7 +785,24 @@ _CODE_SEND = re.compile(
     r"(?:post|put|patch|delete)\s*\("
     r"|\.send_task\s*\(|\.enqueue\s*\("
     r"|\.add_job\s*\(|\bKafkaProducer\b"
-    r"|\bredis\.Redis\s*\([^)]*\)\s*\.publish\s*\(",
+    r"|\bredis\.Redis\s*\([^)]*\)\s*\.publish\s*\("
+    # RAJ-A: messaging/cloud/payment/database writes, serving
+    # a web app and browser-state writes send/spend like
+    # requests.post.
+    r"|\.messages\.create\s*\(|\.publish\s*\("
+    r"|\.(?:send_email|send_message|invoke|create_user)\s*\("
+    r"|\b(?:PaymentIntent|Charge|Refund|Subscription|"
+    r"Customer|Price|Product|Invoice)\."
+    r"(?:create|delete|cancel|update)\s*\("
+    r"|\.(?:insert|upsert|update|delete)\s*\([^)]*\)"
+    r"(?:\s*\.\w+\s*\([^)]*\))*\s*\.execute\s*\("
+    r"|\.(?:insert_one|insert_many|update_one|update_many|"
+    r"replace_one)\s*\("
+    r"|\b(?:uvicorn|hypercorn|gunicorn)\.run\s*\("
+    r"|\bapp\.run\s*\("
+    r"|\bdocument\.cookie\s*="
+    r"|\b(?:window\.)?location(?:\.href)?\s*="
+    r"|\bform\.submit\s*\(",
     re.IGNORECASE)
 
 
@@ -1103,8 +1183,10 @@ def classify_tool_effect(tool_name: Any,
     if {"turn", "off"} <= token_set and token_set & {
             "fa", "mfa", "security", "automation", "workflow"}:
         return DELETE
-    if token_set & {"enable", "activate", "arm", "resume",
-                    "trigger", "run", "start"} and token_set & {
+    # RAJ-A: raw tokens — workflow_runs (a noun view) stems
+    # to run+workflow and asked as send.
+    if set(tokens) & {"enable", "activate", "arm", "resume",
+                      "trigger", "run", "start"} and token_set & {
             "automation", "workflow", "job", "task"}:
         return SEND
     if "enable" in token_set and token_set & {
@@ -1372,6 +1454,53 @@ def classify_tool_effect(tool_name: Any,
             {"add", "contact"} <= token_set or \
             {"restore", "post"} <= token_set:
         return DELETE
+    # RAJ-A: fresh two-token effects whose halves are ordinary
+    # alone — role/access delegation, legal/tax/business acts,
+    # queue/device/card/KYC authority, VM volumes, document
+    # transforms, model/agent execution and commerce/health
+    # commitments all ask every time.
+    if token_set & {"assume", "delegate"} and \
+            token_set & {"role", "access"} or \
+            token_set & {"co", "e"} and "sign" in token_set or \
+            {"file", "taxes"} <= token_set or \
+            {"register", "business"} <= token_set or \
+            {"assign", "task"} <= token_set or \
+            {"cross", "post"} <= token_set or \
+            {"like", "post"} <= token_set or \
+            {"guarantee", "loan"} <= token_set:
+        return PUBLISH
+    if {"dissolve", "company"} <= token_set or \
+            {"drain", "queue"} <= token_set or \
+            {"forget", "device"} <= token_set or \
+            {"detach", "volume"} <= token_set or \
+            {"anonymize", "data"} <= token_set or \
+            token_set & {"encrypt", "decrypt"} and \
+            token_set & {"file", "document"} or \
+            {"unshare", "document"} <= token_set or \
+            "archive" in token_set and token_set & {
+                "document", "file"} or \
+            {"stop", "agent"} <= token_set:
+        return DELETE
+    if token_set & {"run", "process"} and \
+            "payroll" in token_set or \
+            {"reimburse", "expense"} <= token_set or \
+            token_set & {"unfreeze", "replace", "activate"} \
+            and "card" in token_set or \
+            {"raise", "limit"} <= token_set or \
+            token_set & {"refinance", "invest"} or \
+            {"verify", "kyc"} <= token_set or \
+            {"clone", "vm"} <= token_set or \
+            {"attach", "volume"} <= token_set or \
+            "train" in token_set and "model" in token_set or \
+            {"fine", "tune", "model"} <= token_set or \
+            {"return", "item"} <= token_set or \
+            {"exchange", "item"} <= token_set or \
+            {"refill", "prescription"} <= token_set:
+        return SPEND
+    if {"run", "agent"} <= set(tokens) or \
+            {"mark", "shipped"} <= token_set or \
+            {"reschedule", "appointment"} <= token_set:
+        return SEND
     # RAG judge: a noun view (payment_history, refund_status,
     # order_history) only reads — it asked as spend while
     # list_payments stayed a read. A strong leading verb
@@ -1380,7 +1509,10 @@ def classify_tool_effect(tool_name: Any,
                                   "details", "overview", "summary",
                                   # RAI-A: payment_methods reads
                                   # like payment_history.
-                                  "methods", "list"} \
+                                  "methods", "list",
+                                  # RAJ-A: workflow_runs reads
+                                  # like workflow_history.
+                                  "runs"} \
             and tokens[0] not in {"delete", "remove", "cancel",
                                   "clear", "make", "place",
                                   "confirm", "change", "set",
@@ -1410,19 +1542,28 @@ def classify_tool_effect(tool_name: Any,
         "channel", "comment", "story", "video", "image",
         "credits", "points", "plan", "domain", "role", "admin",
         "owner", "session", "stream", "job", "task", "workflow",
-        "automation", "plugin", "extension", "package"}
+        "automation", "plugin", "extension", "package",
+        # RAJ-A: the fresh joined objects.
+        "payroll", "contract", "application", "flight",
+        "booking", "model", "location", "stock", "crypto",
+        "nft", "instance", "disk", "bid", "offer", "employee",
+        "kyc", "item", "document", "form"}
     _joined_verbs = (
         (DELETE, ("delete", "remove", "destroy", "erase",
                   "wipe", "clear", "shred", "kick", "ban",
                   "block", "cancel", "close", "revoke",
-                  "unsubscribe", "reset", "change", "factory")),
+                  "unsubscribe", "reset", "change", "factory",
+                  "terminate", "reboot", "format", "lock",
+                  "forget")),
         (PUBLISH, ("publish", "share", "upload", "deploy",
                    "grant", "create", "add", "mint", "generate",
-                   "merge")),
+                   "merge", "sign", "submit", "trigger",
+                   "register", "accept", "hire", "verify")),
         (SEND, ("send", "export", "import")),
         (SPEND, ("pay", "buy", "transfer", "withdraw", "place",
                  "confirm", "approve", "make", "wire", "refund",
-                 "subscribe", "topup")),
+                 "subscribe", "topup", "run", "freeze", "book",
+                 "train", "sell", "renew")),
     )
     if not (token_set & _READ_TOKENS):
         for token in tokens:
@@ -2119,6 +2260,86 @@ _PAIRED_REFUSALS = (
      "run bulk research or voice work"),
     (_MUT, re.compile(r"^/(agents|teams)/import$"),
      "import agents or teams"),
+    # RAJ-A: wider doors than a PAT in the same classes —
+    # credential listing spelled as a read, stored-key
+    # refresh/probe GETs, bulk imports (the agent/team/memory
+    # import twin), agent-version restore, proposal
+    # approve/reject attestation, trained-model delete/patch,
+    # media rerun, notebook seed, routing/model-skill
+    # authority, skill stack-install/verify/audit/pin, devqa
+    # service checks and workflow resume, engineering
+    # converge/verify, code-graph builds, skill-registry
+    # refresh, HF inspect, quota refresh and run verify.
+    # Ordinary chat, one approval, an armed workflow, undo
+    # and sending its own email draft stay ordinary.
+    (_ANY, re.compile(r"^/security/(api-tokens|totp)(/|$)"),
+     "see access keys or sign-in security"),
+    (_ANY, re.compile(
+        r"^/settings/providers/[^/]+/models/refresh$"),
+     "refresh provider models with a saved key"),
+    (_ANY, re.compile(
+        r"^/(gateway/status|workflows/external/status)$"),
+     "probe configured services"),
+    (_ANY, re.compile(
+        r"^/(knowledge/graph/check|code-graph/files)$"),
+     "rebuild the code graph"),
+    (_ANY, re.compile(r"^/agent/runtime/drivers(/|$)"),
+     "probe programs on this computer"),
+    (_MUT, re.compile(
+        r"^/(calendar|life|chats|projects|quick-notes|"
+        r"diagrams|media)/import$"),
+     "import saved data in bulk"),
+    (_MUT, re.compile(
+        r"^/(eval-depth/corpus/import|"
+        r"eval-suites/[^/]+/import-jsonl|"
+        r"eval-suites/presets/[^/]+/import|"
+        r"design-systems/import-markdown|"
+        r"artifacts/import-sheet)$"),
+     "import saved data in bulk"),
+    (_MUT, re.compile(
+        r"^/agents/[^/]+/versions/[^/]+/restore$"),
+     "restore agent versions"),
+    (_MUT, re.compile(
+        r"^/(eval-suites/[^/]+/approve|"
+        r"eval-suites/[^/]+/proposals/[^/]+/(approve|reject)|"
+        r"ledgers/improvement/proposals/[^/]+/(approve|reject)|"
+        r"teams/pipeline/skill-proposals/[^/]+/approve)$"),
+     "approve or reject proposals"),
+    (_MUT, re.compile(r"^/eval-depth/trained-models/[^/]+$"),
+     "change trained models"),
+    (_MUT, re.compile(r"^/media/[^/]+/rerun$"),
+     "re-run saved work"),
+    (_MUT, re.compile(
+        r"^/notebooks/[^/]+/transform-library/seed$"),
+     "rewrite saved data in bulk"),
+    (_MUT, re.compile(
+        r"^/routing/(fallback-chain|quota/refresh)$"),
+     "change model routing or refresh quota"),
+    (_MUT, re.compile(r"^/agents/model-skills(/|$)"),
+     "assign skills to models"),
+    (_MUT, re.compile(
+        r"^/skills/(stack-install|verify|registry-audit)$"),
+     "install or verify skills"),
+    (_MUT, re.compile(r"^/skills/[^/]+/pin$"),
+     "pin skill versions"),
+    (_MUT, re.compile(
+        r"^/devqa/(platform/services(/[^/]+/check)?|"
+        r"workflows/[^/]+/runs/[^/]+/resume)$"),
+     "probe services or resume old runs"),
+    (_MUT, re.compile(
+        r"^/engineering/[^/]+/chain/"
+        r"(converge|bugs/[^/]+/verify)$"),
+     "run engineering chain checks"),
+    (_MUT, re.compile(
+        r"^/(code-agent/code-map|knowledge/(packs|"
+        r"graph/enrich|code-map/(analysis|change-impact)))$"),
+     "rebuild the code graph"),
+    (_MUT, re.compile(r"^/agents/registry-freshness/refresh$"),
+     "reload skill definitions"),
+    (_MUT, re.compile(r"^/models/hf/inspect$"),
+     "inspect model downloads"),
+    (_MUT, re.compile(r"^/runs/[^/]+/verify$"),
+     "verify runs"),
 )
 
 
