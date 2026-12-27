@@ -12,7 +12,7 @@
  * Smart gateway, feature toggles, memory browser, voice settings) migrated from
  * the deleted legacy modal. See ./sections.js.
  */
-import { SETTING_CATEGORIES, SETTINGS_SCHEMA, FRIENDLY_EDITOR_ONLY_KEYS, matchesSettingsQuery, searchSettings } from '../../shared/settings_schema.js';
+import { SETTING_CATEGORIES, SETTINGS_SCHEMA, FRIENDLY_EDITOR_ONLY_KEYS, matchesSettingsQuery, searchSettings, settingsSearchWords } from '../../shared/settings_schema.js';
 import {
   getSetting, setSetting, resetSetting, resetAllSettings,
   getSettingsSaveState, retrySettingsSave,
@@ -86,17 +86,17 @@ const CUSTOM_SECTIONS = [
   // P47-TELLING: quiet hours + per-source toggles for proactive telling.
   { id: 'telling', category: 'general', label: 'Telling you things', render: renderTellingSection,
     description: 'What Sangam proactively tells you, quiet hours, and spoken urgent things.',
-    terms: 'telling proactive quiet hours reminders approvals budget urgent speak digest needs you' },
+    terms: 'telling proactive quiet hours reminders approvals budget urgent speak digest needs you stop off disable silence notifications alerts' },
   { id: 'gotify', category: 'general', label: 'Push notifications', render: renderGotifySection,
     description: 'Send run alerts to your phone via your own Gotify server (opt-in).',
-    terms: 'gotify push notifications phone alerts server token run finished failed' },
+    terms: 'gotify push notifications phone alerts server token run finished failed stop off disable' },
   // P3-74 (#55): Telegram/Discord/Slack/email channels + scheduled backups.
   { id: 'notify-channels', category: 'general', label: 'Notification channels', render: renderNotifyChannelsSection,
     description: 'Send alerts to Telegram, Discord, Slack or email, each with its own events.',
-    terms: 'telegram discord slack email ntfy topic push notifications channels alerts webhook bot smtp' },
+    terms: 'telegram discord slack email ntfy topic push notifications channels alerts webhook bot smtp stop off disable silence' },
   { id: 'backups', category: 'general', label: 'Backups', render: renderBackupsSection,
     description: 'Save a copy of your data to a folder and check it can be restored.',
-    terms: 'backup restore snapshot retention schedule database chroma folder' },
+    terms: 'backup restore snapshot retention schedule scheduled automatic automatically auto daily day database chroma folder copy' },
   { id: 'theme-tokens', category: 'appearance', label: 'Design your Sangam', render: renderThemeTokensSection,
     description: 'The one place for how Sangam looks: ready looks, saved themes, colours, text, spacing, message box, bars and panels.',
     terms: 'design appearance theme dark mode light paper ink colors colours accent font text size zoom density spacing corners radius buttons motion reduce accessibility colour blind color blind deuteranopia protanopia tritanopia saved themes presets look preview reset customize customise personalize personalise' },
@@ -154,7 +154,7 @@ const CUSTOM_SECTIONS = [
     description: 'Apply a whole working setup at once — tools, default prompt, agent defaults and settings — with preview and undo.',
     terms: 'setup preset researcher coder writer reversible undo apply' },
   { id: 'devices', category: 'devices', label: 'Devices & LAN access', render: renderDevicesSection,
-    description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code TLS encrypted encryption secure certificate pairing revoke' },
+    description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code TLS encrypted encryption secure certificate pairing revoke connect link pair' },
   { id: 'privacy-overview', category: 'privacy', label: 'Data overview', render: renderPrivacySection,
     description: 'Inspect memories, projects, connected services and draft retention.',
     terms: 'privacy data overview storage browser draft recovery artifact retention delete remove erase account clear history archive chats conversations' },
@@ -335,9 +335,9 @@ const CUSTOM_CONTROLS = {
     // reach their Design controls directly — "code theme",
     // "syntax highlighting", "animation", "larger text" and
     // "word wrap" were measured dead ends.
-    ['Text size', 'How large text is across Sangam — in Design your Sangam.', '[data-design-font-size]', 'font size text size larger increase decrease bigger smaller zoom fontsize'],
+    ['Text size', 'How large text is across Sangam — in Design your Sangam.', '[data-design-font-size]', 'font size text size larger increase decrease bigger smaller zoom fontsize small easy read reading'],
     ['Reduce motion', 'Calm the interface: fewer and gentler animations — in Design your Sangam.', '[data-design-key="reduceMotion"]', 'animation animations motion reduce calm accessibility'],
-    ['Colour vision (colour-blind friendly)', 'Red-green or blue-yellow friendly status colours — in Design your Sangam.', '[data-design-key="colourVision"]', 'colour vision color vision colour blind color blind colourblind colorblind deuteranopia protanopia tritanopia red green accessibility'],
+    ['Colour vision (colour-blind friendly)', 'Red-green or blue-yellow friendly status colours — in Design your Sangam.', '[data-design-key="colourVision"]', 'colour vision color vision colour blind color blind colourblind colorblind deuteranopia protanopia tritanopia red green accessibility easy read reading'],
     ['Code colours', 'Colour scheme for code and syntax highlighting — in Design your Sangam.', '[data-design-key="codeTheme"]', 'code theme syntax highlighting color colour colors colours'],
     ['Wrap long code lines', 'Wrap long code lines instead of scrolling sideways — in Design your Sangam.', '[data-design-key="codeLinesWrap"]', 'word wrap line wrap code lines long lines'],
     ['Reset design to Sangam default', 'Undo your design choices and return to the Sangam look — in Design your Sangam.', '[data-appearance-reset-all]', 'reset default look design undo'],
@@ -346,7 +346,7 @@ const CUSTOM_CONTROLS = {
     // open', 'recent chats' and 'home' were measured dead ends, and
     // background/sidebar/panel/tab bar/message box only found the
     // generic Design section beside the one specific place.
-    ['Interface size', 'Make everything on screen bigger or smaller — in Design your Sangam.', '[data-design-ui-scale]', 'interface size zoom bigger smaller scale uiscale'],
+    ['Interface size', 'Make everything on screen bigger or smaller — in Design your Sangam.', '[data-design-ui-scale]', 'interface size zoom bigger smaller scale uiscale buttons button touch target'],
     ['Font family', 'Interface font: Sangam, System or Serif — in Design your Sangam.', '[data-design-key="fontFamily"]', 'font family serif system fontfamily'],
     ['Line spacing', 'Space between lines of text — in Design your Sangam.', '[data-design-key="lineHeight"]', 'line spacing height lineheight'],
     ['Letter spacing', 'Space between letters — in Design your Sangam.', '[data-design-key="letterSpacing"]', 'letter spacing letterspacing'],
@@ -370,7 +370,7 @@ const CUSTOM_CONTROLS = {
   // and location/css/variables only found the whole section.
   personalization: [
     ['Export your data', 'Download my data: your settings and your chats in one file. Importing restores settings and personalization only.', '[data-p-export]', 'export your data download my data export chats export conversations download chats backup chats', true],
-    ['Import your data', 'Import a my-data file to restore settings and personalization.', '[data-p-import]', 'import your data restore my data import chats import conversations restore chats bring back chats', true],
+    ['Import your data', 'Import a my-data file to restore settings and personalization.', '[data-p-import]', 'import your data restore my data import chats import conversations restore chats bring back chats chatgpt claude gemini migrate transfer another app', true],
     ['Your variables', 'Reusable values for your prompts, like city and role.', '[data-p-vars]', 'variables reusable prompts uservariables'],
     ['Your words for buttons', 'Rename core buttons.', '[data-p-label]', 'words buttons rename labels labeloverrides'],
     ['Folder defaults', 'Default model and wording per chat folder.', '[data-p-folders]', 'folder defaults folders folderdefaults'],
@@ -386,7 +386,7 @@ const CUSTOM_CONTROLS = {
   ],
   'privacy-overview': [
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
-      '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot'],
+      '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats'],
   ],
   'background-artwork': [
     ['Background artwork', 'Chalk scenes, devotional images, gradient, dots, grid, your own image, or none.', '[data-artwork]', 'wallpaper background picture chalk image address url blur'],
@@ -399,13 +399,13 @@ const CUSTOM_CONTROLS = {
     ['Change password', 'Change your password in Profile & password.', '[data-pw-current]', 'password change forgot password reset password'],
     ['Display name & avatar', 'Your name and picture on your messages.', '[data-profile-name]', 'profile display name avatar photo bio username change name'],
     ['Sign out', 'Sign out of Sangam on this device.', '[data-profile-signout]', 'sign out logout log out'],
-    ['Delete account', 'Permanently delete your account and its data, in Profile & password.', '[data-delete-account-password]', 'delete account remove account erase account close account deactivate'],
+    ['Delete account', 'Permanently delete your account and its data, in Profile & password.', '[data-delete-account-password]', 'delete account remove account erase account close account deactivate clear data wipe'],
   ],
   backups: [
-    ['Back up now', 'Save a copy of your data now, or check a copy can be restored.', '[data-backup-run]', 'backup now run snapshot restore'],
+    ['Back up now', 'Save a copy of your data now, or check a copy can be restored.', '[data-backup-run]', 'backup now run snapshot restore automatic scheduled daily day save copy'],
   ],
   devices: [
-    ['Device name for pairing', 'Name another device before starting pairing, in the Link your phone card.', '[data-pair-name]', 'phone laptop'],
+    ['Device name for pairing', 'Name another device before starting pairing, in the Link your phone card.', '[data-pair-name]', 'phone laptop pair pairing connect link'],
     ['Refresh pending device pairings', 'Check for new requests waiting for your approval.', '[data-pairings-refresh]', 'reload requests'],
     ['Revoke all paired devices', 'End access for all devices paired to this Sangam server.', '[data-revoke-all]'],
   ],
@@ -423,7 +423,7 @@ const HEADER_ACTIONS = [
   ['Import settings', 'Bring back settings from a copy you exported.', '#spImportBtn',
     'import settings restore copy json upload load settings'],
   ['Reset all settings', 'Reset all settings to their defaults. Asks first.', '#spResetAll',
-    'reset settings reset all defaults default clear settings'],
+    'reset settings reset all defaults default clear settings factory everything'],
 ];
 
 function isChanged(def) {
@@ -1274,7 +1274,7 @@ export function renderSettingsPage(bodyEl) {
       const connectedResults = document.createElement('div');
       const empty = document.createElement('p');
       empty.className = 'no-results';
-      empty.textContent = `No settings match “${search}”.`;
+      empty.textContent = `No settings match “${search}”. Try fewer words — for example “backup”, “colour” or “password” — or choose a category on the left.`;
       const announce = (count) => {
         searchStatus.textContent = `${count} ${count === 1 ? 'match' : 'matches'} for “${search}”.`;
         empty.hidden = count > 0;
@@ -1293,9 +1293,13 @@ export function renderSettingsPage(bodyEl) {
       // and Landing ahead of the LAN rows, 'research' with the
       // researcher preset, 'web' with webhook/website, 'import'
       // with important. Partial typing ('notif') still matches.
+      // RQ-E: rank on the words that name a place, not filler —
+      // "change colour" scored every result 0 (no label says
+      // "change"), so Theme led Accent colour by list order.
+      const scoreWords = settingsSearchWords(query);
       const hit = (text, exact) => { const ws = (text || '').toLowerCase()
           .split(/[^a-z0-9]+/).filter(Boolean);
-        return qwords.every((w) => ws.some((x) => exact
+        return scoreWords.length > 0 && scoreWords.every((w) => ws.some((x) => exact
           ? (x === w || x === stem(w) || stem(x) === w)
           : (x.startsWith(w) || x.startsWith(stem(w))))); };
       // P51B125-C: an exact word in the terms outranks a mere
@@ -1307,7 +1311,8 @@ export function renderSettingsPage(bodyEl) {
         : hit(terms) ? 3 : hit(desc) ? 1 : 0)
         // The result named with what you typed first: 'chat' led
         // with Recent chats ahead of Chat width.
-        + ((label || '').toLowerCase().startsWith(qwords[0] || '') ? 0.5 : 0)
+        + ((label || '').toLowerCase().startsWith(scoreWords[0] || '')
+          && (label || '').split(/[^a-z0-9]+/).filter(Boolean).length <= 3 ? 0.5 : 0)
         // P51B115-C: the exact name beats a longer name starting
         // with it ('Web search' led with 'Web search test query'),
         // and a category word lands on that category's own places

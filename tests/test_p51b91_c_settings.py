@@ -38,7 +38,7 @@ def test_custom_section_plain_words():
     assert "night night mode" in PAGE
     assert "username change name" in PAGE
     assert "otp one time code" in PAGE
-    assert "'[data-backup-run]', 'backup now run snapshot restore'" in PAGE
+    assert "'[data-backup-run]', 'backup now run snapshot restore automatic" in PAGE
 
 
 def test_header_actions_searchable_but_focus_only():
