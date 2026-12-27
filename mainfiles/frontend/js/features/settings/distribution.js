@@ -145,7 +145,7 @@ export async function renderDistributionSection(container, notice = '', focusSel
     </div>
     <div class="sp-row">
       <select data-pub-source aria-label="Artifact or note to publish" style="min-height:44px">${sourceOptions() || '<option value="">No artifacts or notes yet</option>'}</select>
-      <select data-pub-expiry aria-label="Link expiry">
+      <select data-pub-expiry aria-label="Link expiry" style="min-height:44px">
         <option value="24">Expires in 1 day</option>
         <option value="168" selected>Expires in 7 days</option>
         <option value="720">Expires in 30 days</option>
@@ -156,7 +156,7 @@ export async function renderDistributionSection(container, notice = '', focusSel
     <p class="settings-hint" role="status" data-pub-count></p>
     <p><button class="btn-secondary btn-sm" type="button" style="min-height:44px" data-pub-more hidden>Load more</button></p>
     <div class="sp-row">
-      <input data-pub-desc placeholder="Short description shown on the page (optional)" aria-label="Page description" maxlength="300" style="flex:1">
+      <input data-pub-desc placeholder="Short description shown on the page (optional)" aria-label="Page description" maxlength="300" style="flex:1;min-height:44px">
     </div>
     <div data-pub-result></div>
     <div data-pub-list>${pages.map(pageRow).join('') || '<p class="settings-hint">Nothing published yet.</p>'}</div>
