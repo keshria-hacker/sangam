@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import Response
-from sqlalchemy import case, column, func, or_, select
+from sqlalchemy import and_, case, column, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -34,6 +34,7 @@ from ..email_inbox import (
     draft_out,
     merge_draft_attachments,
     message_out,
+    missing_attachment_names,
     normalise_account_payload,
     normalise_draft_payload,
     reply_draft_values,
@@ -537,10 +538,35 @@ async def list_email_drafts(q: str = "", limit: int = 50, offset: int = 0,
         .select_from(func.json_each(EmailDraft.attachments_json))
         .correlate(EmailDraft).scalar_subquery()
         .label("attachment_names_json"))
+    # Round U-C: names of attachments whose file content is
+    # missing (empty content, or a declared size the stored
+    # content cannot match) ride along too, still extracted in
+    # SQL so contents never leave the database. The row warns
+    # and Send refuses before the confirmation instead of
+    # approving a file that is not really there.
+    _b64 = func.coalesce(func.json_extract(
+        column("value"), "$.content_b64"), "")
+    _b64_len = func.length(_b64)
+    _padding = case(
+        (func.substr(_b64, -2) == "==", 2),
+        (func.substr(_b64, -1) == "=", 1), else_=0)
+    _decoded_len = (_b64_len / 4) * 3 - _padding
+    _declared = func.json_extract(column("value"), "$.size")
+    attachment_missing_names = (
+        select(func.json_group_array(func.json_extract(
+            column("value"), "$.filename")))
+        .select_from(func.json_each(EmailDraft.attachments_json))
+        .where(or_(
+            _b64_len == 0,
+            and_(_declared.is_not(None),
+                 _declared != _decoded_len)))
+        .correlate(EmailDraft).scalar_subquery()
+        .label("attachment_missing_names_json"))
     stmt = select(
         EmailDraft.id, EmailDraft.account_id,
         EmailDraft.reply_to_message_id, EmailDraft.to_json,
         EmailDraft.cc_json, attachment_names,
+        attachment_missing_names,
         EmailDraft.subject, EmailDraft.source, EmailDraft.status,
         EmailDraft.sent_at, EmailDraft.send_error,
         EmailDraft.created_at, EmailDraft.updated_at).where(
@@ -697,6 +723,19 @@ async def duplicate_email_draft(draft_id: str,
     conversation by accident. Copying a sent draft is allowed: that
     is how you send the same letter again, after editing + confirm."""
     draft = await _own_draft(db, user, draft_id)
+    # Round U-C: copying a draft whose attachment content is
+    # missing would silently make a second broken draft that
+    # looks attached. Refuse plainly; the original is kept.
+    missing = missing_attachment_names(draft.attachments_json)
+    if missing:
+        raise HTTPException(
+            status_code=422,
+            detail=f"The attachment \u201c{missing[0]}\u201d is "
+                   "missing its file content in Sangam, so this "
+                   "draft cannot be copied with it. Edit the "
+                   "draft to remove it or attach the file again. "
+                   "Nothing was sent and the original draft is "
+                   "unchanged.")
     # Round R-C: the copy kept the exact subject, so closing the
     # editor left two identical rows and no way to tell which was
     # the copy. Name it, unless it already is a copy.

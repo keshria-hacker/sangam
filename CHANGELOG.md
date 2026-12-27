@@ -43,6 +43,31 @@
   shows all three pictures in the HTML export at both
   widths. Live provider/media/Windows/phone retest
   still owed; gate not passed, not perfect.
+- Round U lane C automation/calendar/life/email
+  (2026-12-27, local lane branch `round-u-c` only; no
+  merge/push/ZIP/file): an email attachment named in a
+  draft but missing its file content no longer saves as
+  a 0-byte file, gets approved in the send confirmation
+  as if attached, or fails only after approval behind an
+  unrelated SMTP error (all reproduced in real Chromium
+  desktop 1280 + phone 390). Missing, empty, unreadable
+  or size-mismatched attachment content now refuses
+  plainly, naming the file, at draft create/edit/copy
+  and at send — before the confirmation dialog (which
+  judges the freshly fetched saved draft), SMTP checks
+  and the send claim. The draft row and editor name the
+  broken attachment; editing the words preserves the
+  draft, removing the broken file by name saves cleanly,
+  and nothing is silently dropped or sent without its
+  file. Email still never auto-sends; automations still
+  born off; IST 09:00 still 03:30 UTC. Proof:
+  tests/test_round_u_c_email_attachment_missing.py 13
+  passed isolated, related email/automation/calendar
+  suites 50 passed isolated, Chromium desktop+390
+  refusal toast with no confirmation dialog, no page
+  errors or horizontal overflow. Live mailbox/provider/
+  Windows/phone retest still owed; gate not passed, not
+  perfect.
 
 - Round T merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially `--no-ff`
