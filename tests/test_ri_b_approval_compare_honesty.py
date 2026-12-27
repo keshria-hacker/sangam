@@ -156,7 +156,7 @@ def test_plain_words_and_cost_honesty_in_frontend():
     strip = (_FRONT / "features/approvals/strip.js").read_text()
     assert "item.subject || plainToolSubject(item.args_preview)" in strip
     assert "Allow covers this one call only" in strip
-    assert "except delete, publish, spend or send calls, which always ask" in strip
+    assert "except recognised delete, publish, spend or send calls, which always ask" in strip
 
     hub = (_FRONT / "features/agents/hub.js").read_text()
     assert "waiting in the strip at the top of Sangam" in hub

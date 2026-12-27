@@ -61,7 +61,7 @@ from .agent_runtime.lifecycle import AUDIT_SYSTEM, REUSE_FIRST, REVIEW_SYSTEM
 from .hooks import transition_approval_row
 from .plan_annotation import apply_annotations, parse_plan_steps
 from .resource_limits import truncate_tool_result
-from .run_history import plain_run_error
+from .run_history import plain_run_error, redact_secret_write_content
 from .run_board import (
     EDITED_PREFIX,
     gate_reason,
@@ -2093,7 +2093,13 @@ async def run_agent(task: str, model_id: str, db: Any,
                             db, approval_id, fname, fargs, run_id=run_id,
                             file_change=file_change)
                     yield AgentStep(kind="approval_needed",
-                                    content=f"Approval needed: {fname}({json.dumps(fargs)[:200]})"
+                                    # RZ-G: step text embeds the
+                                    # args — build it redacted so a
+                                    # secret-file write's content
+                                    # never enters the step/record.
+                                    content=redact_secret_write_content(
+                                        fname, fargs,
+                                        f"Approval needed: {fname}({json.dumps(fargs)[:200]})")
                                             + (f" — {decision_summary_text(decision_record)}"
                                                if decision_record is not None else ""),
                                     tool_name=fname, tool_args=fargs,
@@ -2223,7 +2229,10 @@ async def run_agent(task: str, model_id: str, db: Any,
             if journaled_result is not None:
                 result = journaled_result
             else:
-                yield AgentStep(kind="tool_call", content=f"{fname}({json.dumps(fargs)[:200]})",
+                yield AgentStep(kind="tool_call",
+                                content=redact_secret_write_content(
+                                    fname, fargs,
+                                    f"{fname}({json.dumps(fargs)[:200]})"),
                                 tool_name=fname, tool_args=fargs)
                 # Phase 4 P4-E1 (D-P4-E1-2): snapshot the file BEFORE
                 # its first edit in this run — only for the file-write

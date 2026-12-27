@@ -85,7 +85,7 @@ function itemHtml(item) {
         ${context ? `<span class="settings-hint">${context}</span>` : ''}
       ${isQuestion ? '' : fileChangePreviewHtml(item)}
       ${isQuestion ? '' : `<span class="settings-hint">Nothing runs until you allow it. Deny stops this step. ${mayAlways
-        ? 'Allow is this one time; Always also allows future calls of this tool until you revoke it in Agents, Approvals — except delete, publish, spend or send calls, which always ask.'
+        ? 'Allow is this one time; Always also allows future calls of this tool until you revoke it in Agents, Approvals — except recognised delete, publish, spend or send calls, which always ask.'
         : 'Allow covers this one call only — this kind always asks.'}</span>`}
         ${isQuestion ? questionHtml(item) : ''}
       </div>

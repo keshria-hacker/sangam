@@ -158,7 +158,12 @@ export function diffCounts(diff) {
  * Normalise whatever the approval carries into one preview shape,
  * or null when this is not a file write/edit/delete at all.
  */
-const SECRET_BASENAME = /^(\.env(\..*)?|\.envrc|\.npmrc|\.netrc|\.git-credentials|credentials.*|id_(rsa|ed25519|ecdsa|dsa)(\..*)?|.*\.(pem|key|p12|pfx))$/i;
+// RZ-G: mirror the backend list (permission_policy
+// is_secret_file_path) — secrets.yaml, auth.json,
+// terraform.tfstate, service-account.json, .docker/config.json
+// and .git/hooks/* were previewed here while the backend
+// refused them. Templates and public keys stay ordinary.
+const SECRET_BASENAME = /^(\.env(\..*)?|\.envrc|\.npmrc|\.netrc|\.pypirc|\.git-credentials|\.vault-token|auth\.json|service[-_]account\.json|credentials.*|id_(rsa|ed25519|ecdsa|dsa)(\..*)?|terraform\.tfstate(\..*)?|.*\.tfvars|.*(secret|credential).*|.*\.(pem|key|p12|pfx|kdbx|keystore|jks))$/i;
 
 function isSecretPath(path) {
   const parts = String(path || '').replace(/\\/g, '/').split('/')
@@ -171,6 +176,14 @@ function isSecretPath(path) {
       || lowered.includes('.gnupg') || lowered.includes('.kube')) {
     return true;
   }
+  const parent = lowered[lowered.length - 2] || '';
+  const lowerName = name.toLowerCase();
+  // Secret by location, not basename (backend parity).
+  if (parent === '.docker' && lowerName === 'config.json') return true;
+  if (parent === '.git' && lowerName === 'config') return true;
+  const gitAt = lowered.indexOf('.git');
+  if (gitAt >= 0 && gitAt < lowered.length - 1
+      && lowered.includes('hooks')) return true;
   return SECRET_BASENAME.test(name);
 }
 
@@ -180,8 +193,16 @@ export function extractFileChange(item) {
   const serverChange = asObject(item.file_change)
     || asObject(item.change);
   const change = serverChange || {};
-  const args = asObject(item.tool_args) || asObject(item.args)
+  let args = asObject(item.tool_args) || asObject(item.args)
     || asObject(item.args_preview) || {};
+  // RZ-G: a wrapper (any spelling, e.g. capital Arguments)
+  // hides the real args from the secret-path check below.
+  const wrapperKey = Object.keys(args).find((key) => [
+    'arguments', 'input', 'params', 'parameters',
+  ].includes(key.toLowerCase().replace(/[^a-z0-9]/g, '')));
+  if (wrapperKey && asObject(args[wrapperKey])) {
+    args = asObject(args[wrapperKey]);
+  }
   const summary = asObject(item.summary) || {};
   if (!isFileWriteTool(tool) && !Object.keys(change).length) return null;
 
@@ -203,7 +224,8 @@ export function extractFileChange(item) {
   // raw tool arguments. Legacy steps with no server preview
   // and a secret-shaped path get the same refusal.
   const secretTarget = isSecretPath(path)
-    || isSecretPath(args.path || args.file_path);
+    || isSecretPath(args.path || args.file_path || args.Path
+      || args.FilePath || args.filePath);
   if (secretTarget) diff = '';
   if (!diff && !secretTarget) {
     // With a server preview, only its own fields may build a

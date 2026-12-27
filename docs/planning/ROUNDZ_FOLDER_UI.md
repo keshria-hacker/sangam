@@ -3,7 +3,8 @@
 Local only. Backend: `mainfiles/backend/folder_grants.py` +
 `api_routes/folder_grants_routes.py` (RZ-A), UI:
 `js/features/settings/folder_grants.js` +
-`js/shared/file_diff_preview.js` (RZ-B), judge fixes RZ-E, re-judge fixes RZ-F.
+`js/shared/file_diff_preview.js` (RZ-B), judge fixes RZ-E, re-judge fixes RZ-F, final-judge
+fixes RZ-G.
 This document describes the API as built; there is no assumed
 shape left.
 
@@ -21,9 +22,11 @@ shape left.
   added folder always asks with a preview, never "Always";
   command and code tools are **not confined** to added
   folders — they run with the owner's own permissions and
-  the approval settings are the control (under
+  the approval settings are the only control (under
   Always/automatic an ordinary shell write can run without
-  asking; delete/publish/send still ask every time); a
+  asking; recognised deleting/publishing/sending commands
+  still ask every time, but a program/script under "Always"
+  can itself delete/send — RZ-G, no absolute claim); a
   paired phone cannot add or widen access; removing a
   folder cuts file-tool access at once (undo included) and
   deletes nothing.

@@ -129,19 +129,74 @@ _BASH_DELETE = re.compile(
     # SAFE-0 14a: `find ./build -delete` deleted with no floor
     # while `rm -rf ./build` asked — same effect, same floor.
     r"|\bfind\b[^;&|]*\s-delete\b"
-    r"|\bfind\b[^;&|]*-exec(?:dir)?\s+(?:\S*/)?(?:rm|rmdir|unlink)\b",
+    r"|\bfind\b[^;&|]*-exec(?:dir)?\s+(?:\S*/)?(?:rm|rmdir|unlink)\b"
+    # RZ-G: ``python3 -c "os.remove(…)"`` deletes exactly like
+    # rm — the interpreter one-liner forms of the common delete
+    # APIs ask too. (A script file's insides stay unjudged; the
+    # UI words say a program under "Always" can still delete.)
+    r"|\b(?:os\.(?:remove|unlink|rmdir|removedirs)"
+    r"|shutil\.rmtree|pathlib\.Path\b[^\n]*\.unlink\s*\("
+    r"|\.unlink\s*\(\s*\)"
+    r"|fs\.(?:rm|rmdir|unlink)(?:Sync)?\s*\("
+    r"|fs['\"]\s*\)\s*\.\s*(?:rm|rmdir|unlink)(?:Sync)?\s*\("
+    r"|File\.(?:delete|unlink)\b|FileUtils\.rm(?:_rf)?\b"
+    r"|fs/promises['\"]\s*\)\s*\.\s*(?:rm|unlink)\b)",
     re.IGNORECASE)
 # ``git -C repo push`` publishes exactly like ``git push``.
+# RZ-G: the common package/image/release publish forms publish
+# exactly like it too — npm/docker/gh/cargo/twine/gem were
+# running unasked under automatic + allow_always while the UI
+# claimed publishing always asks.
 _BASH_PUBLISH = re.compile(
     r"\bgit\b(?:\s+(?:-C\s+\S+|--git-dir(?:=|\s+)\S+|"
-    r"--work-tree(?:=|\s+)\S+|-c\s+\S+))*\s+push\b")
+    r"--work-tree(?:=|\s+)\S+|-c\s+\S+))*\s+push\b"
+    r"|\b(?:npm|pnpm|bun)\s+publish\b"
+    r"|\byarn\s+(?:npm\s+)?publish\b"
+    r"|\bdocker\s+(?:image\s+)?push\b"
+    r"|\bgh\s+release\s+(?:create|upload|edit)\b"
+    r"|\bcargo\s+publish\b|\bgem\s+push\b"
+    r"|\btwine\s+upload\b|\bpoetry\s+publish\b"
+    r"|\bhelm\s+(?:chart\s+)?push\b"
+    r"|\b(?:dotnet\s+)?nuget\s+push\b"
+    r"|\bpod\s+trunk\s+push\b",
+    re.IGNORECASE)
 # A shell HTTP write is a send: data leaves the machine.
 _BASH_SEND = re.compile(
     r"\b(?:curl|wget)\b[^;&|]*(?:-X\s*(?:POST|PUT|PATCH|DELETE)|"
     r"--request(?:\s+|=)(?:POST|PUT|PATCH|DELETE)|"
     r"--data(?:-binary|-raw|-urlencode)?\b|"
     r"\s-d(?:\s|=|@)|\s-F(?:\s|=|\")|--form\b|\s-T(?:\s|=)|"
-    r"--upload-file\b|--post-data\b|--post-file\b)",
+    r"--upload-file\b|--post-data\b|--post-file\b)"
+    # RZ-G: raw socket tools send whatever is piped into them,
+    # and an interpreter one-liner calling an HTTP write API
+    # sends exactly like curl -d. Both ran unasked under
+    # automatic + allow_always.
+    r"|(?<![\w-])(?:nc|ncat|netcat|socat)\b"
+    r"|\b(?:requests|httpx|aiohttp)\s*\.\s*"
+    r"(?:post|put|patch|delete)\s*\("
+    r"|\burllib\.request\.urlopen\s*\([^)]*\bdata\s*="
+    r"|\bfetch\s*\([^)]*method\s*:\s*['\"]"
+    r"(?:POST|PUT|PATCH|DELETE)['\"]",
+    re.IGNORECASE)
+
+# RZ-G: execute_code runs a program, not a shell line — judge
+# the recognised delete/send APIs in the code itself (the shell
+# patterns would floor a plain Python ``del`` statement). Code
+# with no recognised form stays under its approval setting;
+# the UI words say a program under "Always" can still
+# delete/send, because Sangam cannot see inside every program.
+_CODE_DELETE = re.compile(
+    r"\b(?:os\.(?:remove|unlink|rmdir|removedirs)"
+    r"|shutil\.rmtree|\.unlink\s*\(\s*\)"
+    r"|fs\.(?:rm|rmdir|unlink)(?:Sync)?\s*\("
+    r"|fs['\"]\s*\)\s*\.\s*(?:rm|rmdir|unlink)(?:Sync)?\s*\("
+    r"|File\.(?:delete|unlink)\b|FileUtils\.rm(?:_rf)?\b)",
+    re.IGNORECASE)
+_CODE_SEND = re.compile(
+    r"\b(?:requests|httpx|aiohttp)\s*\.\s*"
+    r"(?:post|put|patch|delete)\s*\("
+    r"|\burllib\.request\.urlopen\s*\([^)]*\bdata\s*="
+    r"|\bsmtplib\b|\bsocket\.socket\b",
     re.IGNORECASE)
 
 
@@ -158,6 +213,13 @@ _WRAPPER_KEYS = ("arguments", "input", "params", "parameters")
 
 def _norm_arg_key(key: Any) -> str:
     return "".join(ch for ch in str(key).lower() if ch.isalnum())
+
+
+def _is_wrapper_key(key: Any) -> bool:
+    # RZ-G: ``{"Arguments": {...}}`` (capital) hid the call
+    # from floor/redaction judging exactly like the lowercase
+    # wrapper reveals it — judge every spelling.
+    return _norm_arg_key(key) in _WRAPPER_KEYS
 
 
 def _parse_jsonish_dict(text: str) -> dict | None:
@@ -202,7 +264,7 @@ def _unwrap_args(args: Any) -> dict | None:
             parsed = _parse_jsonish_dict(only_value)
             if parsed is not None:
                 only_value = parsed
-        if only_key in _WRAPPER_KEYS and isinstance(only_value, dict):
+        if _is_wrapper_key(only_key) and isinstance(only_value, dict):
             return only_value
     return args
 
@@ -226,7 +288,7 @@ def _arg_values(args: Any, canonical: str) -> list[Any]:
         for key, value in mapping.items():
             if _norm_arg_key(key) == wanted:
                 values.append(value)
-            elif key in _WRAPPER_KEYS:
+            elif _is_wrapper_key(key):
                 inner = value
                 if isinstance(inner, str):
                     inner = _parse_jsonish_dict(inner)
@@ -380,6 +442,17 @@ def classify_tool_effect(tool_name: Any,
                               (_BASH_PUBLISH, PUBLISH),
                               (_BASH_SEND, SEND)):
             if any(pattern.search(form) for form in forms):
+                return kind
+        return None
+    if tool_name == "execute_code" and args is not None:
+        # RZ-G: recognised delete/send code asks every time;
+        # other code is a program under its approval setting.
+        codes = [value for value in _arg_values(args, "code")
+                 if isinstance(value, str)]
+        for pattern, kind in ((_CODE_DELETE, DELETE),
+                              (_BASH_PUBLISH, PUBLISH),
+                              (_CODE_SEND, SEND)):
+            if any(pattern.search(code) for code in codes):
                 return kind
         return None
     tokens = _name_tokens(tool_name)

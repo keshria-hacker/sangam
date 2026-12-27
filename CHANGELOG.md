@@ -1,5 +1,29 @@
 # Sangam changelog
 
+- Round Z lane G (2026-12-27, local lane branch `roundz-g`
+  only; no file/push/merge): final-judge fixes. (1) Secret
+  write content no longer rides in the step `content` text:
+  redacted at step creation (`code_agent`), in
+  `step_to_dict`/`append_step`, and in replay scrubbing
+  (legacy steps with no args judged by the path named in the
+  text); capital `Arguments` wrappers are judged like the
+  lowercase form; the frontend secret-name list now mirrors
+  the backend (`secrets.yaml`, `auth.json`,
+  `terraform.tfstate`, `service-account.json`,
+  `.docker/config.json`, `.git/hooks/*`, …). (2) The folder
+  UI no longer claims deleting/publishing/sending "still ask
+  every time": common forms now hit the never-Always floor
+  (`python3 -c os.remove`, `npm publish`, `docker push`,
+  `gh release create/upload`, `requests.post`, `nc`/`socat`,
+  recognised `execute_code` delete/send), and the words say
+  recognised commands ask while a program/script under
+  "Always" can itself delete/send — approval settings are
+  the only control for command/code tools. Regression tests
+  `tests/test_rzg_judge_fixes.py` (3, fail-before verified).
+  Residual: unrecognised program forms under Always remain
+  possible by design, now stated plainly; Windows/phone/
+  owner proof still owed.
+
 - Round Z lane F (2026-12-27, local lane branch `roundz-f`
   only; no file/push/merge): re-judge fixes. (1) The shell
   never-Always floor judges the word the shell forms —

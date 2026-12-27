@@ -45,7 +45,7 @@ export const FOLDER_SAFETY_WORDS = [
   'The file tools can only use Sangam’s own workspace and folders you add here.',
   'Read only means the file tools can look in that folder, but cannot change files there.',
   'Read + write still asks you before every file-tool write in that folder, and shows you the change first. There is no “Always” for writing in a folder you added.',
-  'Command and code tools are not confined to added folders: they run on this computer with your own permissions, so your approval settings are the control. If you set them to “Always” or automatic, an ordinary command that writes a file can run without asking; deleting, publishing and sending still ask every time.',
+  'Command and code tools are not confined to added folders: they run on this computer with your own permissions, so your approval settings are the only control. If you set them to “Always” or automatic, an ordinary command that writes a file can run without asking. Sangam recognises common deleting, publishing and sending commands (for example rm, git push and npm publish) and still asks for those every time — but a program or script set to “Always” can itself delete files or send data without a separate ask, because Sangam cannot see inside every program.',
   'A paired phone cannot add folders or widen this access. Only this computer can.',
   'Remove a folder here and the file tools lose access to it straight away. That does not confine command or code tools — use their approval settings for those.',
 ];
