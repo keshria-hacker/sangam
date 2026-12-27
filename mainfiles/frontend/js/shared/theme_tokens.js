@@ -537,8 +537,15 @@ function _paletteCss(mode) {
   const scope = `:root[data-colour-vision="${mode}"]`;
   rules.push(
     `${scope} .toast.success{border-left:4px solid var(--success);}`,
+    // RU-E: warning had no edge cue at all (measured 1px default
+    // border under deuteranopia) — dashed completes the set.
+    `${scope} .toast.warning{border-left:4px dashed var(--warning);}`,
     `${scope} .toast.error{border-left:6px double var(--danger);}`,
     `${scope} .toast.info{border-left:4px dotted var(--info);}`,
+    // RU-E: info icon/progress used the accent, so the palette's
+    // info colour never reached them under a colour-vision mode.
+    `${scope} .toast.info .toast-icon{color:var(--info);background:var(--info-soft);}`,
+    `${scope} .toast.info .toast-progress{background:var(--info);}`,
     `${scope} [aria-invalid="true"]{outline:2px dashed var(--danger);`
       + 'outline-offset:1px;}',
   );
