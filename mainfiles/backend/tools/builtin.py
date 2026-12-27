@@ -146,6 +146,10 @@ async def file_change_preview(tool: str, args: Any,
     from backend.permission_policy import is_secret_file_path
 
     raw_path = extract_tool_arg(args, "path")
+    # Repair coerces a number to text for a string argument.
+    if isinstance(raw_path, (int, float)) and \
+            not isinstance(raw_path, bool):
+        raw_path = str(raw_path)
     if not isinstance(raw_path, str) or not raw_path.strip():
         return {"path": "", "folder": "", "mode": "", "diff": "",
                 "is_new": False, "truncated": False,
@@ -186,6 +190,42 @@ async def file_change_preview(tool: str, args: Any,
         change["note"] = "That path is a folder, not a file."
         return change
 
+    def _preview_text(value: Any) -> str | None:
+        """Text as the executor repair would read it, or None.
+
+        RZ-F (re-judge 4): missing/non-string content previewed
+        as an empty file — a fake delete-everything diff for a
+        call that would actually fail validation. A number is
+        coerced to text by repair, so preview it as that text;
+        anything else unreadable says so, with no diff.
+        """
+        if isinstance(value, str):
+            return value
+        if isinstance(value, (int, float)) and \
+                not isinstance(value, bool):
+            return str(value)
+        return None
+
+    if tool == "write_file":
+        after = _preview_text(extract_tool_arg(args, "content"))
+        if after is None:
+            change["note"] = (
+                "Sangam could not read the new text for this "
+                "write, so it cannot show a preview. If you are "
+                "not sure, tap Deny — nothing changes until you "
+                "allow it.")
+            return change
+    else:
+        old_text = _preview_text(extract_tool_arg(args, "old_text"))
+        new_text = _preview_text(extract_tool_arg(args, "new_text"))
+        if old_text is None or new_text is None:
+            change["note"] = (
+                "Sangam could not read the text this edit would "
+                "replace or insert, so it cannot show a preview. "
+                "If you are not sure, tap Deny — nothing changes "
+                "until you allow it.")
+            return change
+
     def _read_before() -> str | None:
         if not target.is_file():
             return ""
@@ -205,14 +245,7 @@ async def file_change_preview(tool: str, args: Any,
             "allow it.")
         change["truncated"] = True
         return change
-    if tool == "write_file":
-        content = extract_tool_arg(args, "content")
-        after = content if isinstance(content, str) else ""
-    else:
-        old_text = extract_tool_arg(args, "old_text")
-        new_text = extract_tool_arg(args, "new_text")
-        old_text = old_text if isinstance(old_text, str) else ""
-        new_text = new_text if isinstance(new_text, str) else ""
+    if tool == "edit_file":
         if old_text and old_text in before:
             after = before.replace(old_text, new_text, 1)
         else:

@@ -1,5 +1,36 @@
 # Sangam changelog
 
+- Round Z lane F (2026-12-27, local lane branch `roundz-f`
+  only; no file/push/merge): re-judge fixes. (1) The shell
+  never-Always floor judges the word the shell forms —
+  `r''m`, `r"m"`, `r\m`, `$'\x72m'`, spliced `g''it pu''sh`
+  and `cu''rl -d …` now classify delete/publish/send, so
+  allow_always/automatic ask and the strip offers no Always.
+  (2) Recorded run-log steps carry `file_change`; secret
+  write content is redacted from stored step args (incl.
+  wrapper-string shapes) and replay scrubbing, and the
+  preview never rebuilds a diff from raw args over a server
+  preview or for a secret-shaped path. (3) Nested grants:
+  the longest matching folder governs file tools and undo —
+  a revoked/read-only inner folder inside a writable outer
+  one refuses. (4) Preview/floor read wrapper spellings the
+  executor accepts (trailing commas, Python-literal dicts);
+  missing/unreadable content previews honestly with no
+  fake delete-everything diff, numbers coerce as repair
+  does. (5) Folder UI words scoped honestly: file tools
+  are confined to workspace + added folders, command/code
+  tools are not confined — approval settings are the
+  control, and under Always/automatic an ordinary shell
+  write can run without asking (delete/publish/send still
+  ask). (7) Legacy pending inbox rows with no
+  `floor_kind`/`file_change` fail closed for
+  write/edit/`run_bash` (no Always, tap-only); fresh rows
+  store `floor_kind` explicitly (`"none"` = judged
+  off-floor). Regression tests
+  `tests/test_rzf_judge_fixes.py` (8, fail-before verified).
+  Residuals: Windows/phone/owner proof still owed; shell
+  writes under Always remain possible by design, now
+  stated plainly instead of overclaimed away.
 - Round Z lane E (2026-12-27, local lane branch `roundz-e`
   only; no file/push/merge): independent-judge fixes A1–A8.
   The never-Always floor judges every argument spelling and

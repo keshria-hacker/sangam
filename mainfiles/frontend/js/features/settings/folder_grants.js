@@ -23,9 +23,12 @@
  *   PATCH  /folder-grants/{id} { permission?, label? }
  *   DELETE /folder-grants/{id}  (revoke; idempotent)
  *
- * Safety words shown in the UI, and enforced by Lane A: writing
- * and deleting always ask first, there is never an "Always" for
- * them, and a paired phone cannot widen folder access.
+ * Safety words shown in the UI, and enforced by Lane A: the
+ * file tools are confined to the workspace + added folders and
+ * a write in an added folder always asks (never "Always");
+ * command/code tools are NOT confined to added folders — the
+ * approval policy is their control, and the words say so
+ * plainly (RZ-F). A paired phone cannot widen folder access.
  * Lazy module: loaded only when Settings or Code opens.
  */
 import { apiFetch } from '../../shared/http.js';
@@ -39,11 +42,12 @@ const BASES = [
 let workingBase = null;
 
 export const FOLDER_SAFETY_WORDS = [
-  'Sangam can only use folders you add here. Every other folder stays closed.',
-  'Read only means Sangam can look, but cannot change anything.',
-  'Read + write still asks you before every write or delete, and shows you the change first. There is no “Always” for writing or deleting.',
+  'The file tools can only use Sangam’s own workspace and folders you add here.',
+  'Read only means the file tools can look in that folder, but cannot change files there.',
+  'Read + write still asks you before every file-tool write in that folder, and shows you the change first. There is no “Always” for writing in a folder you added.',
+  'Command and code tools are not confined to added folders: they run on this computer with your own permissions, so your approval settings are the control. If you set them to “Always” or automatic, an ordinary command that writes a file can run without asking; deleting, publishing and sending still ask every time.',
   'A paired phone cannot add folders or widen this access. Only this computer can.',
-  'Remove a folder here and Sangam loses access to it straight away.',
+  'Remove a folder here and the file tools lose access to it straight away. That does not confine command or code tools — use their approval settings for those.',
 ];
 
 /** Client-side path check: instant plain feedback, server decides. */
@@ -350,8 +354,8 @@ export async function renderFolderGrantsSection(container) {
       pathInput.value = '';
       setStatus(`Added: ${path} (${modeLabel(chosenMode())}). `
         + (chosenMode() === 'read_write'
-          ? 'Sangam will still ask you before every write or delete.'
-          : 'Sangam can read there, and cannot change anything.'));
+          ? 'The file tools will still ask you before every write there.'
+          : 'The file tools can read there, and cannot change files there.'));
       showToast({ type: 'success', title: 'Folder added.' });
       await loadGrants();
     } catch (error) {
@@ -376,9 +380,9 @@ export async function renderFolderGrantsSummary(container) {
               grant.exists ? '' : ' · not found just now'}</span>
           </div></li>`).join('')}</ul>
          <p class="settings-hint">Change these in Settings → Agents &amp; Safety →
-           Folders on this computer. Writing and deleting always ask you first.</p>`
+           Folders on this computer. A file-tool write in an added folder always asks you first; command and code tools are not confined to these folders — their approval settings are the control.</p>`
       : `<p class="settings-hint">No computer folders added yet — the agent
-         can only use Sangam's own workspace. Add a folder in Settings →
+         file tools can only use Sangam's own workspace. Command and code tools are not confined to added folders — their approval settings are the control. Add a folder in Settings →
          Agents &amp; Safety → Folders on this computer.</p>`;
   } catch (error) {
     if (!container.isConnected) return;

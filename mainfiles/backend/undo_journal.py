@@ -2276,17 +2276,16 @@ async def _restore_file(db: AsyncSession, user_id: str,
         resolved_target = target
     grants = (await db.execute(select(FolderGrant).where(
         FolderGrant.user_id == user_id))).scalars().all()
-    covering = []
-    for grant in grants:
-        try:
-            resolved_target.relative_to(Path(grant.path).resolve())
-            covering.append(grant)
-        except (ValueError, OSError, RuntimeError):
-            continue
-    if covering and not any(
-            grant.revoked_at is None and grant.permission == "write"
-            for grant in covering):
-        name = covering[0].label or Path(covering[0].path).name
+    # RZ-F (re-judge 3): the longest matching grant governs —
+    # a revoked/read-only inner folder inside a writable outer
+    # one refuses undo, even though the outer grant would allow.
+    from .folder_grants import governing_grant
+
+    governing = governing_grant(grants, resolved_target)
+    if governing is not None and not (
+            governing.revoked_at is None
+            and governing.permission == "write"):
+        name = governing.label or Path(governing.path).name
         raise UndoError(
             f"{name} is no longer shared with Sangam for writing, "
             "so undo will not write there. Share it again as "

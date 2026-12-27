@@ -23,6 +23,7 @@ remaining items are listed in docs/planning/CURRENT_STATE.md.
 """
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import re
@@ -137,8 +138,9 @@ _BASH_PUBLISH = re.compile(
 # A shell HTTP write is a send: data leaves the machine.
 _BASH_SEND = re.compile(
     r"\b(?:curl|wget)\b[^;&|]*(?:-X\s*(?:POST|PUT|PATCH|DELETE)|"
-    r"--request\s+(?:POST|PUT|PATCH|DELETE)|--data(?:-binary|-raw|"
-    r"-urlencode)?\b|\s-d\s|\s-F\s|--form\b|\s-T\s|"
+    r"--request(?:\s+|=)(?:POST|PUT|PATCH|DELETE)|"
+    r"--data(?:-binary|-raw|-urlencode)?\b|"
+    r"\s-d(?:\s|=|@)|\s-F(?:\s|=|\")|--form\b|\s-T(?:\s|=)|"
     r"--upload-file\b|--post-data\b|--post-file\b)",
     re.IGNORECASE)
 
@@ -158,19 +160,47 @@ def _norm_arg_key(key: Any) -> str:
     return "".join(ch for ch in str(key).lower() if ch.isalnum())
 
 
+def _parse_jsonish_dict(text: str) -> dict | None:
+    """Wrapper string the executor repair would parse, or None.
+
+    RZ-F (re-judge 4): repair (tools/schemas.py _parse_jsonish)
+    accepts trailing commas and Python-literal spellings
+    (``{'path': 'x',}``); judging/previewing with strict JSON
+    only left the approval preview blind for a call the
+    executor would happily run. Same ladder here: strict JSON,
+    trailing-comma repair, then literal_eval (literals only).
+    """
+    stripped = text.strip()
+    if not stripped.startswith("{") or len(stripped) > 100_000:
+        return None
+    try:
+        parsed = json.loads(stripped)
+    except (ValueError, RecursionError):
+        parsed = None
+    if isinstance(parsed, dict):
+        return parsed
+    try:
+        parsed = json.loads(re.sub(r",(\s*[}\]])", r"\1", stripped))
+    except (ValueError, RecursionError):
+        parsed = None
+    if isinstance(parsed, dict):
+        return parsed
+    try:
+        parsed = ast.literal_eval(stripped)
+    except (ValueError, SyntaxError, MemoryError, RecursionError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
 def _unwrap_args(args: Any) -> dict | None:
     """Args dict with a lone repair wrapper unwrapped, else None."""
     if not isinstance(args, dict):
         return None
     if len(args) == 1:
         (only_key, only_value), = args.items()
-        if isinstance(only_value, str) and \
-                only_value.strip().startswith("{"):
-            try:
-                parsed = json.loads(only_value.strip())
-            except (ValueError, RecursionError):
-                parsed = None
-            if isinstance(parsed, dict):
+        if isinstance(only_value, str):
+            parsed = _parse_jsonish_dict(only_value)
+            if parsed is not None:
                 only_value = parsed
         if only_key in _WRAPPER_KEYS and isinstance(only_value, dict):
             return only_value
@@ -198,12 +228,8 @@ def _arg_values(args: Any, canonical: str) -> list[Any]:
                 values.append(value)
             elif key in _WRAPPER_KEYS:
                 inner = value
-                if isinstance(inner, str) and \
-                        inner.strip().startswith("{"):
-                    try:
-                        inner = json.loads(inner.strip())
-                    except (ValueError, RecursionError):
-                        inner = None
+                if isinstance(inner, str):
+                    inner = _parse_jsonish_dict(inner)
                 collect(inner)
 
     collect(args)
@@ -328,13 +354,33 @@ def classify_tool_effect(tool_name: Any,
                     if isinstance(value, str)]
         if not commands:
             return DELETE  # unreadable shell call: fail closed
+        # RZ-F (re-judge 1): judge the word the shell actually
+        # forms, not only the spelling typed — ``r''m``,
+        # ``r"m"``, ``r\m``, ``$'\x72m'``, spliced ``g''it
+        # pu''sh`` / ``cu''rl -d …`` classified as nothing, so
+        # allow_always/automatic ran them unasked and the strip
+        # offered Always. The existing normaliser (the same one
+        # the blacklist gate uses) decodes those forms; raw text
+        # is judged too (Windows spellings).
+        try:
+            from .permission_policy import normalize_shell_command  # noqa: PLC0415
+        except Exception:  # noqa: BLE001 — raw form still judged
+            normalize_shell_command = None  # type: ignore[assignment]
+        forms: list[str] = []
         for command in commands:
-            if _BASH_DELETE.search(command):
-                return DELETE
-            if _BASH_PUBLISH.search(command):
-                return PUBLISH
-            if _BASH_SEND.search(command):
-                return SEND
+            forms.append(command)
+            if normalize_shell_command is not None:
+                try:
+                    normalised = normalize_shell_command(command)
+                except Exception:  # noqa: BLE001
+                    normalised = command
+                if normalised != command:
+                    forms.append(normalised)
+        for pattern, kind in ((_BASH_DELETE, DELETE),
+                              (_BASH_PUBLISH, PUBLISH),
+                              (_BASH_SEND, SEND)):
+            if any(pattern.search(form) for form in forms):
+                return kind
         return None
     tokens = _name_tokens(tool_name)
     token_set = set(tokens)

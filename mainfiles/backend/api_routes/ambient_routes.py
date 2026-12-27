@@ -72,39 +72,81 @@ def _workspace_root() -> str | None:
         return None
 
 
-def _voice_sensitive(tool: str, args=None, file_change=None) -> bool:
+# RZ-F (re-judge 7): a pending inbox row recorded before
+# floor_kind/file_change were stored carries no evidence about
+# the actual call. For write/edit/shell that must fail closed
+# (no Always, tap-only), never default to the tool-name answer.
+# Fresh rows store floor_kind explicitly ("none" = judged
+# off-floor at the gate), so they are not mistaken for legacy.
+_LEGACY_FAIL_CLOSED_TOOLS = frozenset(
+    {"write_file", "edit_file", "run_bash"})
+
+
+def _voice_sensitive(tool: str, args=None, file_change=None,
+                     floor_kind=None) -> bool:
     """RZ-E (judge A7): a shared-folder write is tap-only.
 
     Judged from the actual call (args / server-built preview),
     not the tool name — an ordinary workspace write stays
-    voice-approvable, a grant write never is.
+    voice-approvable, a grant write never is. RZ-F: with no
+    evidence at all (legacy row) a write/edit/shell card is
+    tap-only.
     """
     from backend.voice.session import is_sensitive_tool
 
     if is_sensitive_tool(tool):
         return True
-    if isinstance(file_change, dict) and \
-            file_change.get("outside_workspace"):
-        return True
-    if args is not None:
-        from ..effect_kernel import classify_tool_effect
+    if isinstance(file_change, dict):
+        if file_change.get("outside_workspace"):
+            return True
+        path = file_change.get("path")
+        if isinstance(path, str) and path:
+            from backend.permission_policy import is_secret_file_path
 
-        return classify_tool_effect(
-            tool, args, _workspace_root()) == "write"
-    return False
+            if is_secret_file_path(path):
+                return True
+        if args is None:
+            return False  # server preview: workspace write
+    if args is not None:
+        from ..effect_kernel import _arg_values, classify_tool_effect
+        from backend.permission_policy import is_secret_file_path
+
+        if classify_tool_effect(
+                tool, args, _workspace_root()) == "write":
+            return True
+        return any(
+            isinstance(path, str) and is_secret_file_path(path)
+            for path in _arg_values(args, "path"))
+    if isinstance(floor_kind, str) and floor_kind:
+        return floor_kind != "none"
+    return tool in _LEGACY_FAIL_CLOSED_TOOLS
 
 
 def _floor_kind(tool: str, args=None, floor_kind=None,
                 file_change=None) -> str | None:
     """Never-Always floor kind for THIS call, from actual args."""
-    if isinstance(floor_kind, str) and floor_kind:
-        return floor_kind
     if isinstance(file_change, dict) and \
             file_change.get("outside_workspace"):
         return "write"
     from ..effect_kernel import classify_tool_effect
 
-    return classify_tool_effect(tool, args, _workspace_root())
+    if args is not None:
+        judged = classify_tool_effect(tool, args, _workspace_root())
+        if judged is not None:
+            return judged
+        # Args judged off-floor; a stored floor kind still wins
+        # over that (the gate saw the same call).
+        if isinstance(floor_kind, str) and floor_kind \
+                and floor_kind != "none":
+            return floor_kind
+        return None
+    if isinstance(floor_kind, str) and floor_kind:
+        return None if floor_kind == "none" else floor_kind
+    if isinstance(file_change, dict):
+        return None  # server preview: workspace write
+    if tool in _LEGACY_FAIL_CLOSED_TOOLS:
+        return "delete" if tool == "run_bash" else "write"
+    return classify_tool_effect(tool, None, _workspace_root())
 
 
 def _can_always(tool: str, args=None, floor_kind=None,
@@ -177,7 +219,8 @@ def _approval_out(row, run_title: str = "") -> dict:
         # P47-VOICE: sensitive approvals need an on-screen tap;
         # voice alone cannot decide them (single source of truth).
         "voice_sensitive": _voice_sensitive(
-            row.tool, file_change=file_change),
+            row.tool, file_change=file_change,
+            floor_kind=floor_kind),
         "created_at": row.created_at.isoformat() if row.created_at else None,
     }
     if file_change is not None:
