@@ -1,5 +1,33 @@
 # Sangam changelog
 
+- Round AC lane D create journeys (2026-12-27, local `rac/d`
+  only, no file/push/merge): reproduced in real Chromium
+  desktop 1280 + phone 390 — an unsaved poster reopened as
+  the starter layout after reload and renaming one was not
+  even dirty; the RAB-D residuals reset beside kept words
+  (writing tone, motion quality + storyboard steps, data
+  cleaning switches). The unsaved poster page now keeps on
+  this device, account-scoped like chat drafts (extra-draft
+  helper beside form drafts; confirmed-discard tab close
+  forgets it; too large to keep says so and the leave
+  warning stays; saved/opened/new forgets it, no
+  resurrect), writing tone/citation/language/style, motion
+  quality + steps and data cleaning/fill/claim picks keep
+  too, and a select's untouched default no longer stores
+  as a draft forever. Research report downloads now carry
+  the shown depth/scope/mode/passages/evidence/cost lines
+  and screenshot-read notes whole; design guide/HTML
+  download failures say plainly nothing was downloaded
+  (empty file refused). Evidence:
+  `tests/test_rac_d_create_journeys.py` inside isolated runs
+  — 42 passed with RAB-D + research/design neighbours, 79
+  poster/design/data/writing, docs-drift 3, first-load
+  budget 1; frontend 203 modules parse+link; Chromium
+  desktop + 390px reload/restore/save/no-resurrect, no page
+  errors, no overflow. Residuals: data column picks and
+  media-studio kind/model picks start at defaults; one
+  kept poster slot per account; live provider/media/mic,
+  Windows/owner retest owed; gate not passed, not perfect.
 - Round AB seam (2026-12-27, local only, no file/push/merge):
   lanes A-F merged serially into development-one; RAB +
   docs-drift 44 passed isolated, browser release EXIT 0,

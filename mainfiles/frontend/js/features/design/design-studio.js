@@ -611,11 +611,20 @@ export function renderDesignTab(bodyEl) {
       try {
         const format = btn.dataset.dsExport;
         const res = await apiFetch(`/design-systems/${savedGuideId}/export?format=${format}`, { signal: lifetime.signal });
-        downloadBlob(await res.blob(), format === 'markdown' ? 'DESIGN.md' : `tokens.${format}`);
+        const blob = await res.blob();
+        if (!blob.size) throw new Error('The download came back empty.');
+        downloadBlob(blob, format === 'markdown' ? 'DESIGN.md' : `tokens.${format}`);
         showGuideStatus(format === 'markdown' ? 'Design guide downloaded.'
           : format === 'css' ? 'CSS downloaded.' : 'Colours downloaded.');
       } catch (err) {
-        if (!lifetime.signal.aborted) showGuideStatus(String(err?.message || err));
+        // RAC-D: a bare reason left it unclear whether a file
+        // had landed; say plainly that nothing was downloaded.
+        if (!lifetime.signal.aborted) {
+          const reason = String(err?.message || err);
+          showGuideStatus(`Could not download. ${reason}`
+            + (reason.includes('Nothing was downloaded')
+              ? '' : ' Nothing was downloaded.'));
+        }
       } finally { guideBusy = false; syncGuideBusy(); }
     });
   });
@@ -984,12 +993,13 @@ export function renderDesignTab(bodyEl) {
       const response = await apiFetch(`${designPath(requested)}?preview=1&inline_assets=1`, { signal, cache: 'no-store', redirect: 'error' });
       const html = await response.blob();
       if (signal.aborted || !frame.isConnected || requested !== projectId) return;
+      if (!html.size) throw new Error('empty download');
       downloadBlob(html, 'index.html');
       downloadStatus.textContent = 'HTML downloaded.';
     } catch (error) {
       if (!signal.aborted && requested === projectId) downloadStatus.textContent = error?.status === 404
-        ? 'Design not found. It may belong to another account.'
-        : 'Could not download HTML. Try again.';
+        ? 'Design not found. It may belong to another account. Nothing was downloaded.'
+        : 'Could not download HTML. Nothing was downloaded. Try again.';
     } finally {
       if (downloadRequest === controller) {
         downloadRequest = null;

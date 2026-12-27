@@ -217,16 +217,25 @@ export async function renderWritingStudio(bodyEl) {
   // chat drafts, and mark the tab dirty so close asks first.
   // The polish draft is deliberately NOT kept: that panel
   // promises nothing is stored, so its words stay in memory
-  // only. Tone/language/style picks start at their defaults.
+  // only. RAC-D: tone/citation/language/style picks were the
+  // RAB-D residual — they reset on reload beside kept words
+  // (measured: friendly tone came back concise). Keep them too.
   const draftFields = '[data-ws-purge-input], [data-ws-rewrite-input], '
-    + '[data-ws-cite-title], [data-ws-cite-authors], [data-ws-cite-year], '
-    + '[data-ws-cite-venue], [data-ws-comments-input], '
+    + '[data-ws-rewrite-tone], [data-ws-cite-title], '
+    + '[data-ws-cite-authors], [data-ws-cite-year], '
+    + '[data-ws-cite-venue], [data-ws-cite-type], '
+    + '[data-ws-comments-input], [data-ws-comments-language], '
+    + '[data-ws-comments-persona], '
     + '[data-ws-reader-audience], [data-ws-reader-input]';
   const syncDraft = () => setWorkspaceDraftStatus(bodyEl,
     [...bodyEl.querySelectorAll(draftFields)]
-      .some((el) => el.value.trim() !== ''),
+      .some((el) => (el.tagName === 'SELECT'
+        ? el.value !== (el.querySelector('option[selected]')?.value
+          ?? el.options[0]?.value ?? '')
+        : el.value.trim() !== '')),
     { warnOnUnload: false });
   bodyEl.addEventListener('input', syncDraft);
+  bodyEl.addEventListener('change', syncDraft);
   wireFormDraft(bodyEl, 'writing', {
     only: draftFields, max: 200000, onRestore: syncDraft,
   });
