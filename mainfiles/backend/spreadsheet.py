@@ -17799,6 +17799,11 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912,PLR0915 — 
         if sheet.get("conditional"):
             notes.append("highlight rules (conditional formatting) "
                          f"are not in {label}")
+        # RAE-I: a chart vanished silently in the plain-grid
+        # formats (HTML draws it, so it is not named there).
+        if sheet.get("charts") and fmt != "html":
+            notes.append(f"the chart is not in {label} "
+                         "(the numbers behind it are)")
         return notes
     if fmt == "xlsx":
         covered_values = 0

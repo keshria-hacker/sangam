@@ -36,6 +36,7 @@ only from a signed-in account's own job.
 from __future__ import annotations
 
 import ast
+import math
 import asyncio
 import copy
 import time
@@ -199,8 +200,16 @@ def validate_steps(steps) -> list[dict]:
         if len(title.strip()) > MAX_STEP_TITLE:
             raise SceneValidationError(
                 f"Step {i + 1} title is over {MAX_STEP_TITLE} characters.")
+        raw_t = step.get("t", 0)
         try:
-            t = float(step.get("t", 0))
+            # RAE-I: NaN slipped past the range check below (every
+            # comparison is false) and True read as 1 s; neither is
+            # a time the user typed.
+            if isinstance(raw_t, bool):
+                raise ValueError("boolean time")
+            t = float(raw_t)
+            if not math.isfinite(t):
+                raise ValueError("non-finite time")
         except (TypeError, ValueError):
             raise SceneValidationError(
                 f"Step {i + 1} ('{title.strip()}') needs a numeric time.") from None

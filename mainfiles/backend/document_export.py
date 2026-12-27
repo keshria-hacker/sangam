@@ -4041,6 +4041,20 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
     if not (content or "").strip():
         raise DocumentExportError("There is nothing to export yet — write something first.")
     deck = _deck_or_none(content, artifact_type)
+    # RAE-I: slides PDF/HTML are the audience copy — speaker
+    # notes dropped with no word, while PowerPoint, the handout,
+    # Word, text and Markdown all carry them. Name it.
+    speaker_note = ""
+    if artifact_type == "slides" and fmt in ("pdf", "html"):
+        has_notes = (
+            any(str(slide.get("notes") or "").strip()
+                for slide in deck.get("slides") or [])
+            if deck is not None else "> Speaker notes:" in content)
+        if has_notes:
+            kind = "PDF" if fmt == "pdf" else "web page"
+            speaker_note = (
+                f"Speaker notes are not in this {kind} — export "
+                "PowerPoint or the handout to keep them.")
     # P51B106-F: structured content is non-empty JSON even when the
     # sheet/deck itself is blank, so it used to export a blank file
     # (a 0-byte CSV) with a success message. Same plain refusal an
@@ -4117,6 +4131,7 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
         data, note = (_deck_to_pptx(title, deck) if fmt == "pptx"
                       else _deck_to_odp(title, deck) if fmt == "odp"
                       else _deck_to_pdf(title, deck))
+        note = f"{note} {speaker_note}".strip()
         return ExportResult(data=data, filename=_safe_name(title, fmt),
                             media_type=_MEDIA[fmt], note=note)
     if deck is not None:
@@ -4264,6 +4279,17 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
             note = (f"{note} {which} ('{kept}') is in this file "
                     "— export as Excel or ODS to keep every "
                     "sheet.").strip()
+    # RAE-I: Word/OpenDocument-text carry the grid, not the
+    # sheet's chart (PowerPoint/ODP/HTML/Excel/ODS draw it).
+    if artifact_type == "sheet" and fmt in ("docx", "odt"):
+        wb = _sheet_workbook(content, artifact_type)
+        if wb is not None and any(sheet.get("charts")
+                                  for sheet in wb.get("sheets") or []):
+            note = (f"{note} The chart is not in this file "
+                    "(the numbers behind it are) — export Excel "
+                    "or PowerPoint to keep it.").strip()
+    if speaker_note:
+        note = f"{note} {speaker_note}".strip()
     image_note = _image_export_note(content, artifact_type, fmt)
     if image_note:
         note = f"{note} {image_note}".strip()

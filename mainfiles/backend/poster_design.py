@@ -679,9 +679,19 @@ def _svg_layer(layer: dict, resolve_image) -> str:
         # unreadable; they are invisible in the editor too.
         f"{_html.escape(_XML_SAFE_RE.sub('', line)) if line else ' '}</tspan>"
         for i, line in enumerate(lines))
+    # RAE-I: the editor and PNG clip text to the layer box
+    # (overflow hidden / overlay height); SVG showed the lines
+    # below the box the user thought were hidden. Clip the same
+    # way — sideways only when wrapping, since a no-wrap line
+    # runs wide in the editor and PNG too.
+    clip_id = f"clip-text-{layer['id']}"
+    clip_x, clip_w = (x, w) if layer.get("wrap", True) else (x - w, w * 3)
+    clip = (f'<clipPath id="{clip_id}"><rect x="{clip_x:g}" y="{y:g}" '
+            f'width="{clip_w:g}" height="{h:g}"/></clipPath>')
     return (
-        f"{open_tag}"
+        f"{open_tag}{clip}"
         f'<text x="{tx:g}" y="{y + size:g}" text-anchor="{anchor}" '
+        f'clip-path="url(#{clip_id})" '
         f'font-family="{_html.escape(_FONT_STACKS[layer["font"]], quote=True)}" '
         f'font-size="{size:g}" fill="{layer["color"]}"{weight}{style}>'
         f"{tspans}</text></g>")
