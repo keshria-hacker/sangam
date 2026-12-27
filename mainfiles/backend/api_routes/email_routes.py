@@ -842,7 +842,10 @@ async def duplicate_email_draft(draft_id: str,
     # editor left two identical rows and no way to tell which was
     # the copy. Name it, unless it already is a copy.
     subject = draft.subject or ""
-    if subject and not subject.lower().startswith("copy of "):
+    # RAE-E: prefixing a 500-character subject made a copy
+    # whose subject was too long to save again unchanged.
+    if subject and not subject.lower().startswith("copy of ") \
+            and len(subject) + len("Copy of ") <= 500:
         subject = f"Copy of {subject}"
     copy = EmailDraft(
         user_id=user.id, account_id=draft.account_id,
