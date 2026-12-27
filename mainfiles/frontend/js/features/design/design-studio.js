@@ -702,7 +702,13 @@ export function renderDesignTab(bodyEl) {
         const html = await readInlinePreview(response);
         if (signal.aborted || !frame.isConnected) return;
         inlinePreview = html;
-        frame.srcdoc = html;
+        // Round V seam: refreshing an unchanged design set the
+        // identical srcdoc, so the frame never reloaded and the
+        // health reporter never spoke — the watch then falsely
+        // said the preview could not be checked. A refresh
+        // comment forces a real reload; downloads keep the
+        // untouched html above.
+        frame.srcdoc = `${html}\n<!-- preview refresh ${Date.now()} -->`;
       } else {
         if (signal.aborted || !frame.isConnected) return;
         inlinePreview = null;

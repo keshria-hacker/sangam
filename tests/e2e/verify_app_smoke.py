@@ -1572,14 +1572,12 @@ def verify_design_previews(page, browser, frontend_url, backend_url, db_path=Non
         if broken_id == 'proj-browser-empty':
             expect(broken.frame_locator('iframe').locator('body')).to_contain_text(
                 'nothing to preview')
+            # Phone width without reload: reloading here would
+            # reopen the remembered saved chat and hide the
+            # caller's unsent new-chat draft behind it.
             page.set_viewport_size({'width': 390, 'height': 844})
-            page.reload(wait_until='domcontentloaded')
-            expect(page.locator('#messageInput')).to_be_visible(timeout=30000)
-            page.evaluate("async () => (await import('/js/features/tabs/tabs.js')).openToolTab('create.design')")
             expect(broken.locator('#dsPreviewStatus')).to_contain_text(words, timeout=20000)
             page.set_viewport_size({'width': 1280, 'height': 900})
-            page.reload(wait_until='domcontentloaded')
-            expect(page.locator('#messageInput')).to_be_visible(timeout=30000)
         if page.locator('[data-tab-id="tool-create"]').count():
             page.locator('[data-tab-id="tool-create"]').press('Delete')
         page.locator('#mainTab').click()
