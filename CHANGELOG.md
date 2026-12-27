@@ -1,5 +1,22 @@
 # Sangam changelog
 
+- Round X lane E (2026-12-27, local only; no
+  file/push/merge): phone Back now closes the remaining
+  knowledge inline editors as their Cancel/Close — project
+  plan editor, notebook note detail (new visible Close note,
+  44px on phone) and Learnings supersede form. Dirty asks the
+  same discard question as Cancel (supersede Cancel previously
+  discarded typed words silently; switching note/notebook also
+  replaced unsaved note words silently — both ask now),
+  keep-editing keeps words and re-arms, save in flight
+  refuses, focus returns to the opener, no dead Back, chat
+  draft kept. Reproduced then verified in real Chromium at
+  390px, 320px and desktop 1280 (isolated backend); no
+  overflow, reduced motion collapses. First load unchanged
+  452,668/455,000 B gz (lazy modules). Residuals: rename/
+  rewrite-apply in flight not Back-guarded; live legs,
+  Windows/phone/owner retest owed; not perfect.
+
 - Round W merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially `--no-ff`
   (CHANGELOG keep-both); seam draft-map fixes + fixture

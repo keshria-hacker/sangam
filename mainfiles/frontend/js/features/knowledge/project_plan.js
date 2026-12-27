@@ -1,5 +1,7 @@
 import { apiFetch, apiGet, apiPost, apiPut } from '../../shared/http.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
+import { showToast } from '../../shared/toast.js';
+import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
 
 const STATE_LABELS = { todo: 'To do', in_progress: 'In progress', done: 'Done' };
 
@@ -91,7 +93,43 @@ export function createProjectPlan(section, onDraftChanged) {
   function closeEditor() {
     editing = undefined;
     form.hidden = true;
+    popOverlayHistory(backClose);
     onDraftChanged();
+  }
+
+  // RX-E: phone Back is the editor's Cancel — it closes only this
+  // form (asking about unsaved edits exactly as Cancel does)
+  // instead of switching tab underneath and leaving the form open
+  // unseen (measured 390px). A form already navigated away from
+  // does not swallow Back: the press continues to the previous tab.
+  const backClose = () => {
+    if (form.hidden || !form.offsetParent) { history.back(); return; }
+    void cancelEditor(backClose);
+  };
+
+  async function cancelEditor(closer) {
+    if (busy || loading) { if (closer) pushOverlayHistory(closer); return; }
+    if (hasDraft()) {
+      const snapshot = JSON.stringify(values());
+      const approvedDiscard = await showConfirmDialog({
+        title: 'Discard unsaved plan edits?',
+        message: 'Your unsaved plan edits will be permanently removed.',
+        confirmLabel: 'Discard changes',
+      });
+      if (!approvedDiscard || JSON.stringify(values()) !== snapshot) {
+        if (approvedDiscard) {
+          showToast({ type: 'info', title: 'Your newer words were kept',
+            message: 'The plan changed while you were deciding, so nothing was discarded.' });
+        }
+        if (closer && !form.hidden) pushOverlayHistory(closer);
+        return;
+      }
+    }
+    const kind = editing?.kind;
+    const owned = form.contains(document.activeElement)
+      || document.activeElement === document.body;
+    closeEditor();
+    if (owned) (kind === 'milestone' ? addMilestone : addTask).focus();
   }
 
   function writeValues(item) {
@@ -116,6 +154,7 @@ export function createProjectPlan(section, onDraftChanged) {
     baseline = JSON.stringify(values());
     retry.hidden = true;
     form.hidden = false;
+    pushOverlayHistory(backClose);
     onDraftChanged();
   }
 
@@ -298,18 +337,7 @@ export function createProjectPlan(section, onDraftChanged) {
     event.preventDefault();
     submitChange();
   });
-  part('cancel').addEventListener('click', async () => {
-    if (hasDraft()) {
-      const approvedDiscard = await showConfirmDialog({
-        title: 'Discard unsaved plan edits?',
-        message: 'Your unsaved plan edits will be permanently removed.',
-        confirmLabel: 'Discard changes',
-      });
-      if (!approvedDiscard) return;
-    }
-    closeEditor();
-    addTask.focus();
-  });
+  part('cancel').addEventListener('click', () => void cancelEditor(null));
   part('delete').addEventListener('click', async () => {
     if (!editing?.id) return;
     const approvedDelete = await showConfirmDialog({
