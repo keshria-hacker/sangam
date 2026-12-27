@@ -384,6 +384,20 @@ def _compute_layout(diagram: dict, nodes: list[dict] | None = None, direction: s
 # ---------------------------------------------------------------- export
 
 
+_XML_ILLEGAL_RE = re.compile(
+    "[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff]")
+
+
+def _xml_text(value: object) -> str:
+    """Escaped text that keeps the SVG readable XML (RAE-I).
+
+    A control character in a label/title made the downloaded SVG
+    unopenable, and a lone surrogate crashed the download raw;
+    both are invisible in the editor, so they drop here (the
+    poster export precedent)."""
+    return _html.escape(_XML_ILLEGAL_RE.sub("", str(value)))
+
+
 def _fit_label(label: str, width: int, char_px: float = 7.0) -> str:
     max_chars = max(1, int((width - 16) / char_px))
     return label if len(label) <= max_chars else label[: max_chars - 1] + "…"
@@ -409,7 +423,7 @@ def export_standalone_svg(
     geo = _compute_layout(diagram, nodes)
     width, height = geo["canvas"]
     _check_canvas(width, height)
-    title = _html.escape(str((diagram.get("meta") or {}).get("title", "Diagram")))
+    title = _xml_text((diagram.get("meta") or {}).get("title", "Diagram"))
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" '
         f'height="{height}" viewBox="0 0 {width} {height}" role="img">',
@@ -434,7 +448,7 @@ def export_standalone_svg(
             parts.append(
                 f'<text x="{mx:.1f}" y="{my:.1f}" text-anchor="middle" '
                 f'font-family="sans-serif" font-size="12" fill="{SVG_INK}">'
-                f"{_html.escape(label)}</text>"
+                f"{_xml_text(label)}</text>"
             )
     for node in geo["nodes"]:
         x, y, w, h = node["x"], node["y"], node["w"], node["h"]
@@ -464,18 +478,18 @@ def export_standalone_svg(
             parts.append(
                 f'<text x="{x + w / 2}" y="{y + h / 2 - 2}" text-anchor="middle" '
                 f'font-family="sans-serif" font-size="13" fill="{SVG_INK}">'
-                f"{_html.escape(label)}</text>"
+                f"{_xml_text(label)}</text>"
             )
             parts.append(
                 f'<text x="{x + w / 2}" y="{y + h / 2 + 14}" text-anchor="middle" '
                 f'font-family="sans-serif" font-size="11" fill="{SVG_MUTED}">'
-                f"{_html.escape(_fit_label(sub, w, 6.0))}</text>"
+                f"{_xml_text(_fit_label(sub, w, 6.0))}</text>"
             )
         else:
             parts.append(
                 f'<text x="{x + w / 2}" y="{y + h / 2 + 4}" text-anchor="middle" '
                 f'font-family="sans-serif" font-size="13" fill="{SVG_INK}">'
-                f"{_html.escape(label)}</text>"
+                f"{_xml_text(label)}</text>"
             )
     parts.append("</svg>")
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + "\n".join(parts)
