@@ -135,7 +135,7 @@ def classify_approval(mode: str, tool: str, args: dict | None,
         path = path if isinstance(path, str) else ""
         if not path or path.startswith(("/", "~", "\\")) \
                 or re.match(r"^[A-Za-z]:", path) \
-                or ".." in Path(path.replace("\\", "/")).parts:
+                or ".." in path.replace("\\", "/").split("/"):
             return {"decision": "ask", "reason": "edit path outside workspace shape"}
         if _PROTECTED.search(path.replace("\\", "/")):
             return {"decision": "ask", "reason": "protected path always asks"}
