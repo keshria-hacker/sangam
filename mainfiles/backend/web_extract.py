@@ -8047,7 +8047,9 @@ async def extract_urls(urls: list[str], *,
     try:
         parallel = int(max_parallel) \
             if not isinstance(max_parallel, bool) else 1
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        # RAI-C: max_parallel=inf raised OverflowError out of
+        # the tool instead of this plain refusal.
         raise ExtractError(
             "invalid_url",
             "How many pages at once must be a number.") from None
@@ -8055,7 +8057,27 @@ async def extract_urls(urls: list[str], *,
     semaphore = asyncio.Semaphore(parallel)
     robots_cache: dict = {}
     gate = _HostGate()
-    unique = list(dict.fromkeys(cleaned))
+    # RAI-C: dedupe on the canonical page, not the exact
+    # spelling — the same page with a fragment, host case,
+    # default port or trailing dot was fetched repeatedly,
+    # past the one-read-per-page promise. Entries still name
+    # the spelling the caller gave; userinfo stays in the key
+    # so a credentialed spelling keeps its own refusal.
+    def _page_key(target: str) -> str:
+        parsed = urlparse(target)
+        if parsed.scheme.lower() not in ("http", "https") \
+                or not parsed.hostname:
+            return target
+        userinfo = parsed.netloc.rpartition("@")[0] \
+            if "@" in parsed.netloc else ""
+        return (f"{parsed.scheme.lower()}://{userinfo}@"
+                f"{_canonical_host_key(target)}"
+                f"{parsed.path or '/'}?{parsed.query}")
+
+    first_by_key: dict[str, str] = {}
+    for target in cleaned:
+        first_by_key.setdefault(_page_key(target), target)
+    unique = list(first_by_key.values())
 
     async def _one(target: str) -> dict:
         async with semaphore:
@@ -8072,4 +8094,5 @@ async def extract_urls(urls: list[str], *,
 
     fetched = {entry["url"]: entry
                for entry in await asyncio.gather(*(_one(u) for u in unique))}
-    return [fetched[u] for u in cleaned]
+    return [{**fetched[first_by_key[_page_key(u)]], "url": u}
+            for u in cleaned]

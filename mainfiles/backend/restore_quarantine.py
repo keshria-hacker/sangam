@@ -291,8 +291,21 @@ def _quarantine_notify_channels(conn, tables, counts):
             rows = conn.execute(
                 "SELECT rowid, auto_disabled, events_json "
                 "FROM notify_channels").fetchall()
+
+            def events_live(raw):
+                # RAI-C: the reader judges truthiness
+                # (bool(stored.get(event))), so 1/"yes" events
+                # are live — substring-matching "true" let
+                # those channels come back sending.
+                try:
+                    stored = json.loads(raw) if raw else None
+                except (ValueError, TypeError, RecursionError):
+                    return False
+                return isinstance(stored, dict) and any(
+                    bool(value) for value in stored.values())
+
             live = [r[0] for r in rows
-                    if is_off(r[1]) and "true" in (r[2] or "")]
+                    if is_off(r[1]) and events_live(r[2])]
             for row_id in live:
                 if "disabled_reason" in columns:
                     conn.execute(

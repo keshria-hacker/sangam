@@ -1619,6 +1619,26 @@ _PAIRED_REFUSALS = (
      "download local models"),
     (_MUT, re.compile(r"^/knowledge/crawl$"),
      "crawl web pages into your knowledge"),
+    # RAI-C: wider doors than a PAT in the same classes —
+    # knowledge/extract fetches an arbitrary page and indexes
+    # it (the crawl twin), skills/import/preview fetches a
+    # repo server-side (the install twin), eval run/evaluate/
+    # apply is attestation + bulk spend, and benchmark/batch-
+    # inference/media-graph/podcast-render/chunked-TTS are
+    # bulk engine spend in one request. Ordinary chat and
+    # single reads stay ordinary.
+    (_MUT, re.compile(r"^/knowledge/extract$"),
+     "fetch web pages into your knowledge"),
+    (_MUT, re.compile(r"^/skills/import/preview$"),
+     "import or install skills"),
+    (_MUT, re.compile(
+        r"^/eval-suites/[^/]+/(run|proposals/[^/]+/"
+        r"(evaluate|apply))$"),
+     "run or apply evaluations"),
+    (_MUT, re.compile(
+        r"^/(models/(benchmark|batch-inference)|media/graph/run|"
+        r"podcasts/[^/]+/render|voice/tts/chunked)$"),
+     "run bulk model or media work"),
 )
 
 
