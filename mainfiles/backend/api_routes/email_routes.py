@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import Response
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import case, column, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -32,6 +32,7 @@ from ..email_inbox import (
     attachment_out,
     draft_list_out,
     draft_out,
+    merge_draft_attachments,
     message_out,
     normalise_account_payload,
     normalise_draft_payload,
@@ -528,10 +529,18 @@ async def list_email_drafts(q: str = "", limit: int = 50, offset: int = 0,
     # (50 drafts in the bench: 1.02 MB). Those are omitted, not
     # emptied; search still matches them in SQL. G3: cc (small)
     # rides along so the send confirmation names copy recipients.
+    # RO-C: attachment names ride along too, extracted in SQL
+    # so contents never leave the database.
+    attachment_names = (
+        select(func.json_group_array(func.json_extract(
+            column("value"), "$.filename")))
+        .select_from(func.json_each(EmailDraft.attachments_json))
+        .correlate(EmailDraft).scalar_subquery()
+        .label("attachment_names_json"))
     stmt = select(
         EmailDraft.id, EmailDraft.account_id,
         EmailDraft.reply_to_message_id, EmailDraft.to_json,
-        EmailDraft.cc_json,
+        EmailDraft.cc_json, attachment_names,
         EmailDraft.subject, EmailDraft.source, EmailDraft.status,
         EmailDraft.sent_at, EmailDraft.send_error,
         EmailDraft.created_at, EmailDraft.updated_at).where(
@@ -603,14 +612,23 @@ async def update_email_draft(draft_id: str, request: Request,
         draft.account_id = payload["account_id"]
     try:
         values = normalise_draft_payload(payload)
+        # RO-C: append/remove-aware merge (see email_inbox);
+        # computed before any field changes so a refusal
+        # leaves the stored draft untouched.
+        merged_attachments = None
+        if "attachments" in payload or \
+                "remove_attachment_indexes" in payload:
+            merged_attachments = merge_draft_attachments(
+                draft.attachments_json, values["attachments"],
+                payload)
     except EmailError as exc:
         _bad(exc)
     draft.to_json = json.dumps(values["to"])
     draft.cc_json = json.dumps(values["cc"])
     draft.subject = values["subject"]
     draft.body = values["body"]
-    if "attachments" in payload:
-        draft.attachments_json = json.dumps(values["attachments"])
+    if merged_attachments is not None:
+        draft.attachments_json = json.dumps(merged_attachments)
     if draft.status == "failed":
         draft.status = "draft"
         draft.send_error = None

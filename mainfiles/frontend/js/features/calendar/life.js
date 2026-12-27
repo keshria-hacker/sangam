@@ -9,6 +9,16 @@ import { showToast } from '../../shared/toast.js';
 import { copyTextToClipboard, escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
+// RO-C: calculator/converter answers printed the raw float
+// (0.1+0.2 = 0.30000000000000004, 1 km = 0.621371192237334 mi).
+// Ten significant figures is more than these tools can mean,
+// and it drops the binary-float tail.
+function plainNumber(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return String(value);
+  return String(Number(n.toPrecision(10)));
+}
+
 const KINDS = [
   ['reminder', 'Reminder'], ['expense', 'Money out'], ['income', 'Money in'],
   ['shopping', 'Shopping'], ['place', 'Place'], ['health', 'Health note'],
@@ -398,7 +408,7 @@ export async function renderLifeSection(container) {
       }
       const data = await apiPost('/life/calculate',
         { expression: expressionInput.value.trim() }).then(jsonOrThrow);
-      out.textContent = `= ${data.result}`;
+      out.textContent = `= ${plainNumber(data.result)}`;
     } catch (err) { out.textContent = err.message; } finally { release(); }
   });
   wrap.querySelector('[data-life-calc]').addEventListener('input', () => {
@@ -427,7 +437,7 @@ export async function renderLifeSection(container) {
         from_unit: String(form.get('from_unit')).trim(),
         to_unit: String(form.get('to_unit')).trim(),
       }).then(jsonOrThrow);
-      out.textContent = `= ${data.result} ${data.to_unit}`;
+      out.textContent = `= ${plainNumber(data.result)} ${data.to_unit}`;
     } catch (err) { out.textContent = err.message; } finally { release(); }
   });
   wrap.querySelector('[data-life-convert]').addEventListener('input', () => {
@@ -1189,8 +1199,13 @@ export function renderEverydaySection(container) {
         markInvalid(e.target.elements.people);
         return;
       }
-      if (!expenses.length && !skipped.length) {
-        out.textContent = 'Add at least one expense, like: Asha 900.';
+      if (!expenses.length) {
+        // RO-C: every line unreadable used to fall through to
+        // the server's "Add at least one expense" even though
+        // the person had written expenses — name the lines.
+        out.textContent = skipped.length
+          ? `No expense could be read: ${skipped.map((s) => `"${s}"`).join(', ')}. Write each as: Name amount, like Asha 900.`
+          : 'Add at least one expense, like: Asha 900.';
         markInvalid(e.target.elements.expenses);
         return;
       }

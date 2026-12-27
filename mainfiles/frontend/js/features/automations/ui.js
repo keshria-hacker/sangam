@@ -11,7 +11,7 @@
  */
 import { apiFetch, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, plural, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
+import { copyTextToClipboard, escapeHtml, plural, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { rememberedCount, rememberCount, skeletonCards } from '../../shared/surface.js';
 
@@ -603,10 +603,36 @@ async function openTriggerForm(bodyEl, trigger) {
       if (result.id) editId = result.id;
       savedTriggerConfig = config;
       const changed = form.isConnected && formFingerprint(form) !== submitted;
-      showToast({ type: 'success', title: wasEdit ? 'Trigger saved' : 'Trigger created',
-        message: [result.deduplicated ? 'This trigger already exists — its secret webhook code was shown once and is not shown again.' : '', result.webhook_token ? `Secret webhook code (shown once — copy it now): ${result.webhook_token}` : '',
-          payload.enabled && payload.kind === 'cron' && result.scheduler_enabled === false ? `But ${SCHEDULER_OFF}` : '',
-          changed ? 'Words changed while saving are still unsaved.' : ''].filter(Boolean).join(' ') });
+      const savedTitle = wasEdit ? 'Trigger saved' : 'Trigger created';
+      const savedMessage = [result.deduplicated ? 'This trigger already exists — its secret webhook code was shown once and is not shown again.' : '', result.webhook_token ? `Secret webhook code (shown once — copy it now): ${result.webhook_token}` : '',
+        payload.enabled && payload.kind === 'cron' && result.scheduler_enabled === false ? `But ${SCHEDULER_OFF}` : '',
+        changed ? 'Words changed while saving are still unsaved.' : ''].filter(Boolean).join(' ');
+      if (result.webhook_token) {
+        // RO-C: a shown-once secret in an auto-dismissing toast
+        // with no Copy button was easy to lose forever (other
+        // shown-once secrets get a Copy button). Keep it up
+        // longer, offer Copy, and re-show it if copying fails
+        // instead of letting the toast take the code with it.
+        const showSecretToast = (note) => showToast({
+          type: 'success', title: savedTitle, duration: 60000,
+          message: note ? `${note} ${savedMessage}` : savedMessage,
+          action: {
+            label: 'Copy code',
+            run: async () => {
+              try {
+                await copyTextToClipboard(result.webhook_token);
+                showToast({ type: 'success', title: 'Secret code copied' });
+              } catch {
+                showSecretToast('Copying did not work — select the code and copy it by hand.');
+              }
+            },
+          },
+        });
+        showSecretToast('');
+      } else {
+        showToast({ type: 'success', title: savedTitle,
+          message: savedMessage });
+      }
       await loadTriggers(bodyEl);
       if (!form.isConnected) return;
       if (changed) {
