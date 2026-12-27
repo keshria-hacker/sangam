@@ -722,9 +722,12 @@ async function submitAuthForm(event) {
   }
   const registering = elements.authForm.dataset.mode === 'register';
   // RAI-B: quoted/invisible username paste cleans like the server.
+  // RAJ-B: sentence dots glued to the copied name clean too, so
+  // registering ".beginner." does not trap the plain name later.
   const username = elements.authUsername.value
     .replace(/[\u200b-\u200d\ufeff\u2060\u00ad\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
-    .trim().replace(/^(\*\*|["'`\u201c\u2018(\[{<])+|(\*\*|["'`\u201d\u2019)\]}>])+$/g, '').trim();
+    .trim().replace(/^(\*\*|["'`\u201c\u2018(\[{<])+|(\*\*|["'`\u201d\u2019)\]}>])+$/g, '').trim()
+    .replace(/^[.,;:]+|[.,;:]+$/g, '');
   const password = elements.authPassword.value;
 
   clearAuthError(elements.authError,

@@ -67,6 +67,14 @@ def clean_gateway_endpoint(endpoint: str) -> str:
 
     ep = re.sub("[\ufeff\u200b\u200c\u200d\u2060\u00ad]",
                 "", endpoint or "").strip()
+    # RAJ-B: a whole curl command copied from API docs — the
+    # address in it is the gateway address. Extract only the
+    # first http(s) address; a curl line with none still refuses
+    # below in the same plain words.
+    if re.match(r"curl\b", ep, re.IGNORECASE):
+        found = re.search(r"https?://[^\s\"'<>]+", ep, re.IGNORECASE)
+        if found:
+            ep = found.group(0)
     link = re.fullmatch(r"\[[^\]]*\]\(([^()\s]+)\)", ep)
     if link:
         ep = link.group(1).strip()
@@ -172,10 +180,23 @@ def clean_gateway_endpoint(endpoint: str) -> str:
     for suffix in ("/chat/completions", "/completions", "/models",
                    # RAI judge: embeddings/messages endpoints
                    # copied from API docs mean the same base.
-                   "/embeddings", "/messages"):
+                   "/embeddings", "/messages",
+                   # RAJ-B: the newer responses endpoint copied
+                   # from API docs means the same /v1 base.
+                   "/responses"):
         if ep.lower().endswith(suffix):
             ep = ep[: -len(suffix)].rstrip("/")
             break
+    # RAJ-B: an Ollama endpoint copied from its docs
+    # (…/api/chat, …/api/generate) — its OpenAI-compatible base
+    # is …/v1, which is what Sangam probes for models. Keeping
+    # /api/chat probed a nonsense address and only said "not
+    # reachable".
+    ollama = re.match(r"^(https?://[^/]+)/api/"
+                      r"(?:chat|generate|tags|embed|embeddings)$",
+                      ep, re.IGNORECASE)
+    if ollama:
+        ep = ollama.group(1) + "/v1"
     return ep
 
 

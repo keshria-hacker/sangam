@@ -551,7 +551,13 @@ def clean_username_paste(value: str) -> str:
             text = text[1:-1].strip()
         else:
             break
-    return text
+    # RAJ-B: sentence punctuation glued to a copied username
+    # (".beginner." / "beginner." from a note) registered WITH
+    # the edge dots, so the plain name later failed sign-in.
+    # Edge dots/commas are wrapping; internal dots stay. A
+    # legacy account literally named with edge dots still signs
+    # in via the exact-name fallback in _user_by_username.
+    return text.strip(".,;:")
 
 
 class AuthCredentialsIn(BaseModel):
