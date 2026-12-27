@@ -184,7 +184,11 @@ _PLAIN_ZONES = {
     "hyderabad": "Asia/Kolkata", "pune": "Asia/Kolkata",
     "ahmedabad": "Asia/Kolkata", "jaipur": "Asia/Kolkata",
     "india time": "Asia/Kolkata",
-    "indian time": "Asia/Kolkata", "gmt": "UTC", "utc": "UTC",
+    "indian time": "Asia/Kolkata",
+    "indian standard time": "Asia/Kolkata",
+    # RAJ-F: tzdb links both ways; the canonical names win.
+    "istanbul": "Europe/Istanbul", "nicosia": "Europe/Nicosia",
+    "gmt": "UTC", "utc": "UTC",
     "london": "Europe/London", "dubai": "Asia/Dubai",
     "singapore": "Asia/Singapore", "tokyo": "Asia/Tokyo",
     "sydney": "Australia/Sydney", "new york": "America/New_York",
@@ -195,10 +199,43 @@ _PLAIN_ZONES = {
 _WINDOWS_ZONES_CI = {key.lower(): value
                      for key, value in _WINDOWS_ZONES.items()}
 _ZONE_NAMES_CI: dict[str, str] | None = None
+_ZONE_CITIES: dict[str, str] | None = None
+_OFFSET_RE = re.compile(
+    r"^(?:utc|gmt)?\s*([+-])(\d{1,2})(?::?(\d{2}))?$",
+    re.IGNORECASE)
+_OFFSET_PREFIX_RE = re.compile(
+    r"^\(?(?:utc|gmt)\s*[+-]\d{1,2}(?::?\d{2})?\)?\s+(.+)$",
+    re.IGNORECASE)
 
 
-def canonical_zone_name(name: str | None) -> str:
-    text = (name or "UTC").strip() or "UTC"
+def _zone_indexes() -> tuple[dict[str, str], dict[str, str]]:
+    global _ZONE_NAMES_CI, _ZONE_CITIES
+    if _ZONE_NAMES_CI is None or _ZONE_CITIES is None:
+        from zoneinfo import available_timezones
+
+        zones = available_timezones()
+        _ZONE_NAMES_CI = {zone.lower(): zone for zone in zones}
+        cities: dict[str, str] = {}
+        # RAJ-F: a plain city ("Kathmandu", "Berlin", "Sao
+        # Paulo") was refused while "Asia/Kathmandu" worked.
+        # Index every zone's city; aliases of one city share an
+        # offset, and the fuller canonical name wins over the
+        # legacy US/Canada/Brazil links.
+        for zone in sorted(
+                zones,
+                key=lambda z: (z.split("/")[0] in
+                               ("US", "Canada", "Brazil"),
+                               -z.count("/"), z)):
+            if "/" in zone:
+                city = zone.rsplit("/", 1)[1].replace(
+                    "_", " ").lower()
+                cities.setdefault(city, zone)
+        _ZONE_CITIES = cities
+    return _ZONE_NAMES_CI, _ZONE_CITIES
+
+
+def _resolve_zone(text: str) -> str | None:
+    """Canonical zone for one spelling, or None if unknown."""
     # RAG judge: "Asia / Kolkata", "Asia\\Kolkata" and
     # "america/new york" are the same zone written the way a
     # person types it — spaces around the slash, a backslash,
@@ -218,13 +255,71 @@ def canonical_zone_name(name: str | None) -> str:
     windows = _WINDOWS_ZONES_CI.get(text.lower())
     if windows is not None:
         return windows
-    global _ZONE_NAMES_CI
-    if _ZONE_NAMES_CI is None:
-        from zoneinfo import available_timezones
+    names, cities = _zone_indexes()
+    found = names.get(text.lower())
+    if found is not None:
+        return found
+    return cities.get(text.lower().replace("_", " "))
 
-        _ZONE_NAMES_CI = {zone.lower(): zone
-                          for zone in available_timezones()}
-    return _ZONE_NAMES_CI.get(text.lower(), text)
+
+def canonical_zone_name(name: str | None) -> str:
+    text = (name or "UTC").strip() or "UTC"
+    found = _resolve_zone(text)
+    if found is not None:
+        return found
+    # RAJ-F: spellings a person copies from a clock app or an
+    # Outlook invite — "IST (India)", "Asia/Kolkata (IST)",
+    # "(UTC+05:30) Kolkata", "Kolkata, India", "Asia-Kolkata",
+    # "asia kolkata", a bare "+05:30" — were all refused while
+    # the same zone written the IANA way worked.
+    offset = _OFFSET_RE.match(text)
+    if offset:
+        sign = 1 if offset.group(1) == "+" else -1
+        hours = int(offset.group(2))
+        minutes = int(offset.group(3) or 0)
+        if hours == 0 and minutes == 0:
+            return "UTC"
+        fixed = {(5, 30): "Asia/Kolkata",
+                 (5, 45): "Asia/Kathmandu",
+                 (6, 30): "Asia/Yangon"}
+        if sign > 0 and (hours, minutes) in fixed:
+            # Fixed-offset zones (India since 1942); stored
+            # plainly so the reading is never hidden.
+            return fixed[(hours, minutes)]
+        if minutes == 0 and hours <= 14:
+            # A fixed offset means a fixed offset (no DST):
+            # Etc/GMT signs are inverted by definition.
+            return f"Etc/GMT{-sign * hours:+d}"
+        return text
+    prefix = _OFFSET_PREFIX_RE.match(text)
+    if prefix:
+        found = _resolve_zone(prefix.group(1).strip())
+        if found is not None:
+            return found
+    if "(" in text:
+        outside = re.sub(r"\([^)]*\)", " ", text)
+        outside = " ".join(outside.split()).strip(" ,")
+        for candidate in (outside,
+                          text[text.find("(") + 1:
+                               text.find(")")].strip()):
+            if candidate:
+                found = canonical_zone_name(candidate) \
+                    if candidate != text else None
+                if found is not None and \
+                        _resolve_zone(found) is not None:
+                    return found
+    if "," in text:
+        found = _resolve_zone(text.split(",", 1)[0].strip())
+        if found is not None:
+            return found
+    separator = re.match(r"^([A-Za-z]+)[-_ ](.+)$", text)
+    if separator:
+        candidate = (separator.group(1) + "/"
+                     + separator.group(2).replace(" ", "_"))
+        found = _resolve_zone(candidate)
+        if found is not None:
+            return found
+    return text
 
 
 def zone(name: str | None) -> ZoneInfo:

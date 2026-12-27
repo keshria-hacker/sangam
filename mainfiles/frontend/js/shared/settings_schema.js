@@ -696,6 +696,20 @@ const SEARCH_SYNONYMS = {
   encryption: ['encrypted'], secure: ['encrypted', 'security'],
   // RQ-E: stopping a share is revoking its public link.
   unshare: ['share', 'revoke', 'public'],
+  // RAJ-F: plain words measured dead beside existing rows —
+  // a ringtone is the notification sound, randomness is reply
+  // creativity, personality is formality/style, a secret chat
+  // is Temporary, speaking speed is Speech speed, image
+  // generation is the default image model, start/home page is
+  // Landing page mode, typeface/magnify are font/text size.
+  ringtone: ['notification', 'sound'], beep: ['notification', 'sound'],
+  chime: ['notification', 'sound'], ping: ['notification', 'sound'],
+  randomness: ['creativity', 'temperature'],
+  personality: ['formality', 'style'],
+  secret: ['temporary'], speaking: ['speech'],
+  generation: ['image', 'model'],
+  start: ['landing'], home: ['landing'],
+  typeface: ['font'], magnify: ['font', 'size', 'scale'],
 };
 
 export function searchSettings(query) {

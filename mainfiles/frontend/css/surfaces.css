@@ -2789,3 +2789,125 @@ body[data-reduce-motion] .icon-btn.recording{animation:none;}
     min-height:44px;}
   .toast-close,.wf-zoom-btn{min-width:44px;}
 }
+
+/* RAJ-F: deferred from eager style.css — command palette,
+   shortcuts modal, voice studio and automations cannot paint
+   before sign-in; this sheet flips on first interaction/idle
+   after sign-in. Later overrides re-asserted after the bases. */
+/* ---------- Command palette ---------- */
+.palette-modal{max-width:520px; padding:0; overflow:hidden;}
+.palette-modes{display:flex; gap:var(--space-4); padding:var(--space-5) var(--space-8) 0;}
+.palette-modes button.btn-sm{min-height:40px;} /* P51B112-C: beat .btn-sm 36px */
+.palette-modes button[aria-pressed="true"]{background:var(--accent); border-color:var(--accent); color:var(--on-accent);}
+.palette-input-wrap{display:flex; align-items:center; gap:var(--space-5); padding:var(--space-7) var(--space-8); border-bottom:1px solid var(--border-soft);}
+.palette-input-wrap i{color:var(--text-tertiary);}
+.palette-input-wrap input{
+  flex:1; min-width:0; background:transparent; border:none; outline:none; font-size:var(--text-base); color:var(--text-primary); min-height:40px;
+}
+.palette-list{max-height:320px; overflow-y:auto; padding:var(--space-3); scrollbar-width:thin;
+}
+.palette-item{
+  display:flex; align-items:center; justify-content:space-between; gap:var(--space-5); width:100%;
+  padding:var(--space-5) var(--space-6); border:none; border-radius:var(--radius-sm); background:transparent;
+  font-size:var(--text-body); color:var(--text-secondary); cursor:pointer; text-align:left;
+}
+.palette-item.selected{background:rgba(var(--accent-rgb),.12); color:var(--text-primary);}
+.palette-item:hover{background:rgba(var(--accent-rgb),.12); color:var(--text-primary);}
+.palette-item>span{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;} /* P51B112-C: long titles never push the hint out */
+.palette-item kbd{
+  font-size:var(--text-label); color:var(--text-tertiary); background:var(--bg-hover);
+  padding:var(--space-1) var(--space-4); border-radius:var(--radius-xs); border:1px solid var(--border-soft); flex:none;
+}
+.palette-empty{padding:var(--space-9); text-align:center; font-size:var(--text-sm); color:var(--text-tertiary);}
+.palette-retry{margin:0 var(--space-8) var(--space-6); align-self:flex-start;}
+.palette-hint{
+  padding:var(--space-4) var(--space-8); border-top:1px solid var(--border-soft); font-size:var(--text-xs); color:var(--text-tertiary);
+  display:flex; gap:var(--space-3); align-items:center;
+}
+.palette-hint kbd{
+  font-size:var(--text-label); background:var(--bg-hover); padding:var(--space-px) var(--space-3); border-radius:var(--radius-xs);
+  border:1px solid var(--border-soft);
+}
+@media (max-width:640px){
+  /* P51B112-C: the palette sheet is full-height on phones; the
+     list fills it instead of stopping at 320px over empty space. */
+  .palette-list{flex:1; max-height:none;}
+  .palette-hint{flex-wrap:wrap;}
+  .palette-modes button.btn-sm{min-height:44px;}
+}
+
+/* ---------- Keyboard Shortcuts Modal ---------- */
+.shortcuts-modal{max-width:520px;}
+.shortcuts-grid{display:flex; flex-direction:column; padding:var(--space-4) var(--space-10) var(--space-10);}
+.shortcut-row{
+  display:flex; align-items:center; gap:var(--space-3); padding:var(--space-5) var(--space-2); font-size:var(--text-sm);
+  border-bottom:1px solid var(--border-soft); color:var(--text-primary);
+}
+.shortcut-row:last-child{border-bottom:none;}
+.shortcut-row kbd{margin:0;}
+.shortcut-row span{margin-left:auto; color:var(--text-secondary); font-size:var(--text-meta);}
+
+/* ---------- Voice Studio ---------- */
+/* D-POL-2 (R-33): the Voice panels were ~55% of the tab width,
+   left-aligned — widen and centre them. */
+.voice-studio{padding:var(--space-10); max-width:1100px; margin-inline:auto;}
+.voice-studio h3{margin:0 0 var(--space-8); font-size:var(--text-title);}
+.vs-section{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-8); margin-bottom:var(--space-8);}
+.vs-section h3{margin:0 0 var(--space-6); font-size:var(--text-sm);}
+.vs-section textarea{width:100%; background:var(--input-bg); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6); font-size:var(--text-body); color:var(--text-primary); resize:vertical; box-sizing:border-box;}
+.vs-controls{display:flex; gap:var(--space-4); align-items:center; margin:var(--space-6) 0;}
+.vs-controls select{flex:1;}
+.vs-status{font-size:var(--text-meta); color:var(--text-tertiary);}
+#vsAudio{width:100%; margin-top:var(--space-4);}
+#vsAudio.hidden{display:none;}
+
+/* ---------- Automations ---------- */
+.automations .auto-toggle{margin-left:auto;}
+.automations .auto-disabled{border-style:dashed;} .automations .auto-disabled .hub-card-head strong{color:var(--text-secondary);}
+.auto-badge{display:inline-flex; align-items:center; gap:var(--space-3); font-size:var(--text-xs);
+  background:var(--bg-elevated); color:var(--text-secondary); padding:var(--space-2) var(--space-5);
+  border-radius:var(--radius-pill); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.auto-badge i{color:var(--accent-text); font-size:var(--text-label);}
+.auto-runs{display:flex; gap:var(--space-7); font-size:var(--text-xs); color:var(--text-tertiary);}
+.auto-runs i{margin-right:var(--space-2);}
+#autoForm small.settings-hint{display:block; margin-top:var(--space-2);}
+#autoForm small.settings-hint code{background:var(--bg-elevated); padding:var(--space-px) var(--space-3); border-radius:var(--radius-4);}
+
+/* Phase 8 B7: merged pages */
+.agents-page, .create-page, .code-page{padding:var(--space-10); max-width:1200px;}
+.agents-subbody, .create-subbody, .code-subbody{margin-top:var(--space-8);}
+/* REF-12 (D-REF-11): Goals list inside Agents > Tasks. Goal titles and
+   per-task goal links are text buttons, not new controls. */
+.hub-goals{margin-bottom:var(--space-10);}
+.hub-goals [data-goal-list]{display:flex; flex-direction:column; gap:var(--space-4); list-style:none; margin:var(--space-2) 0 0; padding:0;}
+.hub-goal-item{display:flex; align-items:center; gap:var(--space-6); flex-wrap:wrap;}
+.hub-goal-title, .hub-goal-link{background:none; border:none; padding:0; color:var(--text-primary); font-size:var(--text-sm); font-weight:600; text-align:left; text-decoration:underline; text-underline-offset:var(--space-1);}
+.hub-goal-title[aria-pressed="true"]{text-decoration-thickness:var(--space-1);}
+.run-row{display:flex; align-items:center; gap:var(--space-6); padding:var(--space-5) var(--space-7); background:var(--surface-raised); border:1px solid var(--border-soft); border-radius:var(--radius-sm);}
+.run-row i.fa-solid:first-child{color:var(--text-tertiary);}
+.run-main{flex:1; display:flex; flex-direction:column; gap:var(--space-1);}
+.run-main strong{font-size:var(--text-sm);}
+.the retired spec wizard{max-width:800px;}
+.spec-form{display:flex; flex-direction:column; gap:var(--space-5); margin-top:var(--space-6);}
+.spec-form label{display:flex; flex-direction:column; gap:var(--space-2); font-size:var(--text-meta); font-weight:600; color:var(--text-secondary);}
+.spec-form .provider-key-input{font-weight:400;}
+.spec-actions{display:flex; flex-wrap:wrap; gap:var(--space-4); margin-top:var(--space-6);}
+.spec-task-choice{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-4);}
+.spec-task-choice select{min-width:0; max-width:100%;}
+.spec-output pre{max-height:400px; overflow:auto;}
+
+.shortcut-row{padding-inline:0;}
+.shortcut-row kbd{font-family:var(--font-mono);font-size:var(--text-xs);background:var(--bg-elevated-2);border:1px solid var(--border);border-bottom-width:2px;border-radius:var(--radius-xs);padding:var(--space-px) var(--space-3);color:var(--text-secondary);}
+.vs-section textarea{border-radius:var(--radius-md);line-height:1.55;}
+
+/* RAJ-F: coarse 44px floors measured sub-44 at 390/768/1024px
+   (outline items and sheet tabs 36; summaries, prose toggle
+   and workflow toolbar buttons 40). Last, coarse only. */
+.palette-item{min-height:40px}
+@media (pointer:coarse){
+.palette-item,.create-doc-outline-item,.sheet-tab,
+.advanced-section > summary,
+details.sg-panel-collapse > summary,
+.ds-guide > summary,.sg-prose-toggle,
+.wf-canvas-toolbar .btn-secondary,
+.wf-canvas-toolbar .btn-primary{min-height:44px}}
