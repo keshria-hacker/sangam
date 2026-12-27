@@ -1,5 +1,29 @@
 # Sangam changelog
 
+- Round V lane D connection born off (2026-12-27, local
+  lane branch `rv-d` only; no merge/push/ZIP/file): fresh
+  customer journeys in real Chromium (desktop 1280 +
+  390px, isolated no-model data) — chat analyze/code ask
+  (draft kept, plain connect-a-model), model picker,
+  mic honesty, automation create/delete/Undo, calendar,
+  email draft + send-with-no-account refusal, Code tab.
+  One defect: a new automation connection (Slack/GitHub/
+  webhook result posting) was born switched ON when the
+  create request omitted `enabled`, contradicting the
+  screen's "a new connection starts off" and the born-off
+  floor automations/workflows/triggers already keep — a
+  live external sender with no switch-on step. Create now
+  defaults off (route + model); an update omitting the
+  switch keeps the current state instead of flipping it.
+  Explicit switch-on still works; a born-off connection's
+  test post refuses plainly (409, switched off). Proof:
+  tests/test_rv_d_connection_born_off.py (failed before,
+  passes after); p3-29 posting tests now switch on
+  explicitly; 27 passed isolated across the new test +
+  p3-29 + lane-H4 + p41 suites. Live re-check in the
+  running app: create-omitting-switch now returns
+  enabled:false. Live provider/mailbox/mic legs
+  unexercised; not perfect.
 - Round U lane A model picker stale label (2026-12-27,
   local lane branch `round-u-a` only; no merge/push/ZIP/
   file): reproduced in real Chromium (mock model) — past
