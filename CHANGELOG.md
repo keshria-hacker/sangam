@@ -1,5 +1,9 @@
 # Sangam changelog
 
+- Round Y seam (2026-12-27, local only, no push): lanes
+  A-G merged, independent judge findings fixed, entry
+  #123 credited (A137), capability audit truth recorded
+  in CURRENT_STATE. First-load pin 452,585/455,000 B gz.
 - Round Y lane F capability audit (2026-12-27, local lane
   branch `ry-f` only; no file/package/link/push/merge):
   judge-style audit of file editing, tool calling, MCP and

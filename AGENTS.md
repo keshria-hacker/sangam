@@ -32,7 +32,7 @@ decisions/approvals (plain, one-tap), never technical choices.
   merging PR #25; no push/merge without his fresh word.
 - **`development-one` — the internal working branch.** All
   new work starts and lands here (lane branches merged
-  `--no-ff`); 4,562 commits at the Round Y merge seam,
+  `--no-ff`); 4,567 commits at the Round Y merge seam,
   incl. 2026-12-26 defect lanes A/B/C (14
   owner defects), refine lanes A–H, splash startup, PPT
   re-verification A/B/C, fix-everything lanes A–F,
@@ -138,8 +138,8 @@ instruction; earlier push/delivery orders have expired.
 
    Test the built/frozen app first-open and main journeys
    before any ZIP or ready claim. First-load budget
-   455,000 B gz (452,961 B gz after Round Y
-   seam 2026-12-27, 2,039 B headroom; never
+   455,000 B gz (452,585 B gz after Round Y
+   seam 2026-12-27, 2,415 B headroom; never
    raise it to pass).
 5. Update CURRENT_STATE / NEXT_AGENT / this file / CHANGELOG
    when behaviour or evidence changes; scoped commit after

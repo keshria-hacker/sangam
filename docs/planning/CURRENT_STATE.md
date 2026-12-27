@@ -40,7 +40,7 @@ below still stand.
   his fresh word; he said he is not merging PR #25.
 - **`development-one` — the internal working branch.** All new
   work starts and lands here (via short-lived lane branches
-  merged `--no-ff`); 4,562 commits at the Round Y merge
+  merged `--no-ff`); 4,567 commits at the Round Y merge
   seam (this commit). Round Y lanes A-E, each one commit
   off `bc7eba124`, merged serially `--no-ff` (CHANGELOG
   conflicts resolved keep-both), applying the owner's
@@ -62,9 +62,24 @@ below still stand.
   docs/credit, empty-export plain words, duplicate
   package import asks first, own-file re-import plain;
   RY-E routing editors phone Back dirty-ask, toasts
-  plain (no raw codes). Seam evidence below in
+  plain (no raw codes). RY-F capability audit (owner:
+  why not like Claude Code/ChatGPT): Agent mode now
+  offered file write/edit with approval+undo, enabled
+  MCP/OpenAPI tools offered in Agent+Code (born off,
+  exact-confirm enable, per-call approval), Auto/combo/
+  alias resolve in Agent/Code runs, ollama id normalised
+  + plain unreachable-local-model words, MCP enable
+  failure plain. Truth: files workspace-folder only
+  (traversal refused, no folder picker yet), computer
+  control not built (flagged), live provider/Ollama
+  quality needs owner's key/model. Independent judge
+  (fresh agent, brief only): 3 accept + 2 defer, all
+  fixed in RY-G (failed rename reverts, picker 44px,
+  combo/alias delete asks, plain connector words;
+  routing-rule delete still instant, residual).
+  Seam evidence below in
   CHANGELOG/CURRENT_STATE update; first-load pin
-  452,961/455,000 B gz (2,039 B headroom, budget
+  452,585/455,000 B gz (2,415 B headroom, budget
   unchanged). Residuals: live provider/mailbox/media/
   mic unexercised, duplicate-import guard session-scoped
   (reload re-import duplicates), one-click restore not
