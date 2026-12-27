@@ -1259,7 +1259,25 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-Sangam-Incomplete-Providers", "X-Sangam-Models-Stale", "X-Sangam-History-Cursor", "X-Sangam-Export-Note", "Content-Disposition", "ETag", "Retry-After", "X-RateLimit-Reset"]  # Round U-B: export note readable cross-origin, else every "not in this file" warning silently vanished on desktop  # FIX48-E: rate-limit wait readable cross-origin,  # P40-PERF: polling ETags readable cross-origin (desktop :5500 -> :8001)
+        # RV-B: every response header the frontend reads via
+        # headers.get must be named here or a cross-origin page
+        # (desktop :5500 -> :8001) silently reads null — file-delete
+        # Undo, memory total/Load-more, Ollama-reachable and PDF/
+        # photo size facts all vanished that way. Content-Type is
+        # CORS-safelisted and needs no entry. Nothing sensitive is
+        # exposed (no cookie/CSRF/signature/request-id headers);
+        # tests/test_round_v_b_cors_plain_errors.py audits the
+        # frontend reads against this list.
+        expose_headers=[
+            "X-Sangam-Incomplete-Providers", "X-Sangam-Models-Stale",
+            "X-Sangam-History-Cursor", "X-Sangam-Export-Note",
+            "X-Sangam-Pages", "X-Sangam-Size-Before",
+            "X-Sangam-Size-After", "X-Sangam-Under-Target",
+            "X-Sangam-Total", "X-Sangam-Has-More",
+            "X-Sangam-Ollama-Reachable", "X-Sangam-Undo-Entry",
+            "Content-Disposition", "ETag", "Retry-After",
+            "X-RateLimit-Reset",
+        ],
     )
 
     # P5-B: gzip JSON responses (chat list/history are 22-150 KB

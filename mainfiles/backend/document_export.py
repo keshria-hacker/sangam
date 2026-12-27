@@ -851,6 +851,178 @@ def _inline_html(text: str) -> str:
     return "".join(out)
 
 
+# ------------------------------------------------- Round V-A pictures
+# Round U-B embedded pictures in Word/OpenDocument/HTML, but the
+# PowerPoint/OpenDocument-slides/PDF writers still only named an
+# embedded picture in words ("Pixel (embedded image)") even though
+# every one of those formats can show it. The helpers below prepare
+# a picture for one format (validating it really decodes, converting
+# WebP to PNG where the format cannot carry WebP, decoding GIF/WebP
+# for PDF) and rewrite rich text to plain words with the shown
+# pictures lifted out. A web picture is never fetched: it stays
+# named in words and counted, so the export note can say so plainly.
+# A damaged embedded picture is likewise named, never embedded as
+# garbage and never silently dropped.
+_PICTURE_EXT = {"image/png": "png", "image/jpeg": "jpg",
+                "image/gif": "gif", "image/webp": "webp"}
+_MAX_PICTURE_PIXELS = 40_000_000
+
+
+def _new_picture_sink() -> dict:
+    return {"web": 0, "bad": 0, "animated_still": 0}
+
+
+def _picture_note(sink: dict) -> str:
+    """Plain words for every picture this file could not show."""
+    notes = []
+    if sink.get("web"):
+        notes.append(
+            f"{sink['web']} picture(s) that live on the web were "
+            "not embedded — Sangam does not fetch web pictures, so "
+            "they are named in words in this file. Upload the "
+            "picture to show it, or export HTML to keep it in "
+            "place.")
+    if sink.get("bad"):
+        notes.append(
+            f"{sink['bad']} embedded picture(s) could not be "
+            "shown in this format (the picture data could not be "
+            "read), so they are named in words instead — export "
+            "HTML to keep the original picture.")
+    if sink.get("animated_still"):
+        notes.append(
+            f"{sink['animated_still']} animated picture(s) are "
+            "shown as a still first frame in this file.")
+    return " ".join(notes)
+
+
+def _pil_picture(raw: bytes, convert_png: bool = False):
+    """(bytes, (width, height), animated) via Pillow, or None.
+
+    Pillow is a declared dependency (image handling); it is the
+    honest check that embedded bytes really are the picture they
+    claim to be before they are copied into another file, and the
+    converter for formats that cannot carry WebP. A picture past
+    the pixel cap is refused here and named in words by the
+    caller, never decoded into gigabytes.
+    """
+    try:
+        from PIL import Image  # noqa: PLC0415 — export-local
+    except Exception:  # noqa: BLE001 — no Pillow: caller falls back
+        return "unavailable"
+    if not hasattr(Image, "open") or not hasattr(Image, "new"):
+        return "unavailable"  # stub/broken Pillow, not a bad picture
+    try:
+        with Image.open(io.BytesIO(raw)) as image:
+            width, height = image.size
+            if not width or not height \
+                    or width * height > _MAX_PICTURE_PIXELS:
+                return None
+            animated = getattr(image, "n_frames", 1) > 1
+            image.seek(0)
+            image.load()
+            if not convert_png:
+                return raw, (width, height), animated
+            frame = image.convert("RGBA") \
+                if image.mode in ("RGBA", "LA", "P") else \
+                image.convert("RGB")
+            if frame.mode == "RGBA":
+                background = Image.new("RGB", frame.size,
+                                       (255, 255, 255))
+                background.paste(frame, mask=frame.split()[3])
+                frame = background
+            buf = io.BytesIO()
+            frame.save(buf, format="PNG")
+            return buf.getvalue(), (width, height), animated
+    except Exception:  # noqa: BLE001 — damaged picture: named, not shown
+        return None
+
+
+def _prepare_picture(src: str, alt: str, fmt: str,  # noqa: PLR0911 — one return per refusal reason
+                     sink: dict) -> dict | None:
+    """One picture ready for ``fmt``, or None (counted in sink)."""
+    if not src.startswith("data:image/"):
+        sink["web"] += 1
+        return None
+    raw = _image_bytes(src)
+    mime = src.split(";", 1)[0].removeprefix("data:")
+    if not raw or mime not in _PICTURE_EXT:
+        sink["bad"] += 1
+        return None
+    if fmt == "pdf":
+        embedded = _pdf_image(src)
+        if embedded is None:
+            sink["bad"] += 1
+            return None
+        data, width, height, filt = embedded
+        if mime == "image/gif":
+            checked = _pil_picture(raw)
+            if isinstance(checked, tuple) and checked[2]:
+                sink["animated_still"] += 1
+        return {"raw": raw, "mime": mime, "ext": _PICTURE_EXT[mime],
+                "alt": alt, "pdf": (data, width, height, filt),
+                "natural_cm": (width * 2.54 / 96, height * 2.54 / 96)}
+    convert = fmt in ("pptx", "docx") and mime == "image/webp"
+    checked = _pil_picture(raw, convert_png=convert)
+    if checked is None:
+        sink["bad"] += 1
+        return None
+    if checked == "unavailable":
+        # Pillow missing entirely: a header-readable picture in a
+        # format that carries it natively still embeds (the old
+        # behaviour); anything needing conversion is named.
+        natural = _image_natural_cm(raw)
+        if convert or natural is None:
+            sink["bad"] += 1
+            return None
+        return {"raw": raw, "mime": mime, "ext": _PICTURE_EXT[mime],
+                "alt": alt, "pdf": None, "natural_cm": natural}
+    data, (width, height), _animated = checked
+    if convert:
+        mime = "image/png"
+    natural = _image_natural_cm(raw) \
+        or (width * 2.54 / 96, height * 2.54 / 96)
+    return {"raw": data, "mime": mime, "ext": _PICTURE_EXT[mime],
+            "alt": alt, "pdf": None, "natural_cm": natural}
+
+
+def _plain_with_pictures(text: str, fmt: str, sink: dict,
+                         pictures: list) -> str:
+    """Rich inline Markdown -> plain words, shown pictures lifted
+    into ``pictures``; pictures that cannot show stay named."""
+    out, removed = [], 0
+    for run in _inline_runs(text):
+        if run["image"]:
+            prepared = _prepare_picture(run["image"], run["text"],
+                                        fmt, sink)
+            if prepared is not None:
+                pictures.append(prepared)
+                removed += 1
+                continue
+            if run["image"].startswith("data:image/"):
+                out.append(f"{run['text']} (picture could not "
+                           "be shown)")
+            elif run["text"] != "Image":
+                out.append(f"{run['text']} (image: {run['image']})")
+            else:
+                out.append(f"(image: {run['image']})")
+            continue
+        if run["footnote"]:
+            out.append(f"\ue000FN{run['footnote']}\ue001")
+            continue
+        piece = run["text"].replace("\n", " ")
+        href = run["href"]
+        if href:
+            display = href[7:] if href.lower().startswith(
+                "mailto:") else href
+            if piece.strip() not in (href, display):
+                piece = f"{piece} ({display})"
+        out.append(piece)
+    plain = re.sub(r"[ \t]{2,}", " ", "".join(out)).strip()
+    if removed:
+        plain = re.sub(r" ([.,;:!?])", r"\1", plain)
+    return plain
+
+
 def _sheet_workbook(content: str, artifact_type: str):
     """P10-SHEET: parsed workbook when a sheet artifact holds one."""
     if artifact_type != "sheet":
@@ -987,7 +1159,11 @@ def _split_speaker_notes(part: str) -> tuple[str, str]:
     Notes are written the way deck_to_markdown writes them (P21-OFFICE
     reads them back): a ``> Speaker notes:`` line plus any following
     quoted lines. They are the presenter's words, never a visible
-    bullet on the slide.
+    bullet on the slide. Round V-A: notes are cleaned to plain
+    words here — a link or picture written in the notes leaked as
+    raw Markdown (base64 and all) into PowerPoint/OpenDocument/
+    Word notes before; now the words and addresses stay, the
+    syntax does not.
     """
     kept, notes, in_notes = [], [], False
     for line in part.splitlines():
@@ -1000,39 +1176,59 @@ def _split_speaker_notes(part: str) -> tuple[str, str]:
         else:
             in_notes = False
             kept.append(line)
-    return "\n".join(kept), "\n".join(n for n in notes if n)
+    cleaned = [_clean_inline(note) for note in notes]
+    return "\n".join(kept), "\n".join(n for n in cleaned if n)
 
 
-def _slides(content: str, title: str,
-            rich: bool = False) -> list[tuple[str, list[tuple[int, str]], str]]:
-    """(heading, [(nesting level, point)], speaker notes) per slide.
+def _slides(content: str, title: str, rich: bool = False,
+            picture_fmt: str | None = None) -> list[tuple]:
+    """(heading, [(level, point)], speaker notes, pictures, sink).
 
     Rich points keep inline Markdown (Round U-B: the HTML slide
     export escaped them plain, so a picture/link/emphasis on a
     slide showed as words there while Word showed it properly).
+    With ``picture_fmt`` (Round V-A) points come back as plain
+    words and every picture the format can show is lifted into
+    the slide's picture list instead of being named in words;
+    pictures it cannot show stay named and are counted in the
+    sink for the export note. Code lines stay literal — picture
+    syntax inside code is code, not a picture.
     """
     parts = re.split(r"(?m)^\s*(?:---|\*\*\*)\s*$", content)
     slides = []
     for raw_part in parts:
         part, notes = _split_speaker_notes(raw_part)
-        blocks = _rich_blocks(part) if rich else _blocks(part)
+        blocks = _rich_blocks(part) if (rich or picture_fmt) \
+            else _blocks(part)
         head, bullets = "", []
+        pictures: list = []
+        sink = _new_picture_sink()
+
+        def plain(text: str, sink: dict = sink,
+                  pictures: list = pictures) -> str:
+            if picture_fmt:
+                return _plain_with_pictures(text, picture_fmt,
+                                            sink, pictures)
+            return text
+
         for kind, payload in blocks:
             if kind.startswith("h") and not head:
-                head = str(payload)
+                head = plain(str(payload))
             elif kind == "bullet":
-                bullets.append(_bullet_parts(payload))
+                level, text = _bullet_parts(payload)
+                bullets.append((level, plain(text)))
             elif kind == "number":
                 num, text, level = _number_parts(payload)
+                text = plain(text)
                 bullets.append((level, f"{num}. {text}"
                                 if num is not None else text))
             elif kind == "quote":
                 level, text = _quote_parts(payload)
-                bullets.append((level, text))
+                bullets.append((level, plain(text)))
             elif kind == "para" or kind.startswith("h"):
                 # RQ-D: a second heading on the slide was silently
                 # dropped from PowerPoint/OpenDocument/handout.
-                bullets.append((0, str(payload)))
+                bullets.append((0, plain(str(payload))))
             elif kind == "code":
                 # RQ-D: code blocks vanished from slide exports
                 # with no note; keep every line as slide text.
@@ -1040,44 +1236,96 @@ def _slides(content: str, title: str,
                     (0, line) for line in str(payload).splitlines()
                     if line.strip())
             elif kind == "table":
-                bullets.extend((0, " · ".join(r)) for r in payload)  # type: ignore[union-attr]
-        if head or bullets or notes:
-            slides.append((head or title, bullets, notes))
-    return slides or [(title, [], "")]
+                bullets.extend(
+                    (0, " · ".join(plain(cell) for cell in row))
+                    for row in payload)  # type: ignore[union-attr]
+        if picture_fmt:
+            # A point that was only a shown picture is the picture
+            # now, not an empty bullet beside it.
+            bullets = [(level, text) for level, text in bullets
+                       if text.strip()]
+        if head or bullets or notes or pictures:
+            slides.append((head or title, bullets, notes,
+                           pictures, sink))
+    return slides or [(title, [], "", [], _new_picture_sink())]
 
 
-def _to_pdf(title: str, content: str, artifact_type: str,
+def _pdf_picture_lines(pictures: list) -> list:
+    """Picture items for render_pdf_lines, each with its caption.
+
+    The caption is the picture's description in words under it —
+    this PDF writer has no alt-text structure, so the words the
+    writer gave the picture stay readable (and extractable)
+    instead of vanishing when the picture itself appears.
+    """
+    items = []
+    for picture in pictures:
+        items.append(("image", picture["pdf"]))
+        if picture["alt"] and picture["alt"] != "Image":
+            items.append((10, picture["alt"]))
+    return items
+
+
+def _to_pdf(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0915 — one branch per block kind
             notes: list[str] | None = None) -> tuple[bytes, str]:
-    lines: list[tuple[int, str]] = []  # (font size, text)
+    # (font size, text) lines, plus ("image", pdf-picture) items
+    # (Round V-A: an embedded picture is shown, not just named).
+    lines: list = []
+    sink = _new_picture_sink()
     if artifact_type == "slides":
-        for head, bullets, _notes in _slides(content, title):
+        for head, bullets, _notes, pictures, slide_sink in _slides(
+                content, title, picture_fmt="pdf"):
+            for key in sink:
+                sink[key] += slide_sink[key]
             lines.append((20, head))
             lines += [(12, "  " * level + f"• {text}")
                       for level, text in bullets]
+            lines += _pdf_picture_lines(pictures)
             lines.append((12, ""))
     elif artifact_type == "sheet":
         lines.append((18, title))
         lines += [(11, "   ".join(r)) for r in _rows(content, artifact_type)]
     else:
-        for kind, payload in _blocks(content):
+        for kind, payload in _rich_blocks(content):
+            pictures: list = []
+
+            def plain(text: str, pictures: list = pictures) -> str:
+                return _plain_with_pictures(text, "pdf", sink,
+                                            pictures)
+
             if kind == "table":
-                lines += [(11, "   ".join(r)) for r in payload]  # type: ignore[union-attr]
+                lines += [(11, "   ".join(plain(c) for c in r))
+                          for r in payload]  # type: ignore[union-attr]
             elif kind == "code":
                 lines += [(10, l) for l in str(payload).splitlines()]
             elif kind == "bullet":
                 level, text = _bullet_parts(payload)
-                lines.append((12, "  " * level + f"• {text}"))
+                text = plain(text)
+                if text:
+                    lines.append((12, "  " * level + f"• {text}"))
             elif kind == "number":
-                lines.append((12, _number_label(payload)))
+                num, text, level = _number_parts(payload)
+                text = plain(text)
+                if text:
+                    label = f"{num}. {text}" if num is not None else text
+                    lines.append((12, "  " * level + label))
             elif kind == "quote":
                 level, text = _quote_parts(payload)
-                lines.append((12, "    " + "  " * level + text))
+                text = plain(text)
+                if text:
+                    lines.append((12, "    " + "  " * level + text))
             elif kind == "rule":
                 lines.append((12, ""))
             else:
-                lines.append(({"h1": 20, "h2": 16, "h3": 14, "h4": 13, "h5": 12,
-                     "h6": 12}.get(kind, 12), str(payload)))
-    lines = [(size, _footnote_brackets(text)) for size, text in lines]
+                text = plain(str(payload))
+                if text:
+                    lines.append(({"h1": 20, "h2": 16, "h3": 14,
+                                   "h4": 13, "h5": 12, "h6": 12}.get(
+                                       kind, 12), text))
+            lines += _pdf_picture_lines(pictures)
+    lines = [(size, _footnote_brackets(text))
+             if isinstance(size, int) else (size, text)
+             for size, text in lines]
     if notes:
         lines.append((14, "Notes"))
         lines += [(11, f"{i}. {note}") for i, note in enumerate(notes, 1)]
@@ -1090,9 +1338,10 @@ def _to_pdf(title: str, content: str, artifact_type: str,
     from .skills.docgen import render_pdf_lines  # noqa: PLC0415
 
     try:
-        return render_pdf_lines(lines), ""
+        return render_pdf_lines(lines), _picture_note(sink)
     except ValueError as exc:
         raise DocumentExportError(str(exc)) from exc
+
 
 def _wrap(text: str, width: int) -> list[str]:
     if len(text) <= width:
@@ -1137,7 +1386,8 @@ def _docx_add_footnotes(doc, notes: list[str]) -> None:
     doc.part.relate_to(part, RT.FOOTNOTES)
 
 
-def _docx_fill(paragraph, text: str, notes: list[str]) -> None:
+def _docx_fill(paragraph, text: str, notes: list[str],
+               sink: dict | None = None) -> None:
     """Paragraph text as real Word runs: bold/italic/code, hyperlinks,
     and footnote tokens as footnote references (P21-OFFICE)."""
     from docx.oxml import parse_xml  # noqa: PLC0415
@@ -1159,27 +1409,40 @@ def _docx_fill(paragraph, text: str, notes: list[str]) -> None:
         if run_data["image"] and run_data["image"].startswith(
                 "data:image/"):
             # Round U-B: embed the picture the preview shows.
+            # Round V-A: WebP converts to PNG (Word cannot carry
+            # WebP — it used to fall back to the alt word while
+            # the note called it a web picture); a damaged
+            # picture is named and counted, never embedded raw.
             # A web picture is never fetched (no SSRF surface);
-            # it stays a linked description below, and the
-            # export note says so.
-            raw = _image_bytes(run_data["image"])
+            # it stays a linked description below.
+            prepared = _prepare_picture(
+                run_data["image"], run_data["text"], "docx",
+                sink if sink is not None else _new_picture_sink())
             embedded = False
-            if raw:
+            if prepared is not None:
                 try:
                     from docx.shared import Cm  # noqa: PLC0415
                     run = paragraph.add_run()
-                    natural = _image_natural_cm(raw)
+                    natural = prepared["natural_cm"]
                     width = Cm(min(natural[0], 15.0)) \
                         if natural else Cm(10.0)
-                    run.add_picture(io.BytesIO(raw), width=width)
+                    shape = run.add_picture(
+                        io.BytesIO(prepared["raw"]), width=width)
+                    if run_data["text"]:
+                        shape._inline.docPr.set(
+                            "descr", run_data["text"])
                     embedded = True
                 except Exception:  # noqa: BLE001 — fall back to words
                     embedded = False
+                    if sink is not None:
+                        sink["bad"] += 1
             if embedded:
                 continue
             paragraph.add_run(run_data["text"])
             continue
         if run_data["image"]:
+            if sink is not None:
+                sink["web"] += 1
             run_data = {**run_data, "href": run_data["image"]}
         if run_data["href"]:
             rel_id = paragraph.part.relate_to(
@@ -1209,7 +1472,8 @@ def _docx_fill(paragraph, text: str, notes: list[str]) -> None:
             run.font.name = "Consolas"
 
 
-def _docx_quote(doc, payload: object, notes: list[str]) -> None:
+def _docx_quote(doc, payload: object, notes: list[str],
+                sink: dict | None = None) -> None:
     """Quote paragraph; a nested quote indents further instead
     of leaking its ``>`` marker (Round T-B)."""
     level, text = _quote_parts(payload)
@@ -1217,7 +1481,7 @@ def _docx_quote(doc, payload: object, notes: list[str]) -> None:
     if level:
         # 360000 EMU = 1 cm per nesting level.
         paragraph.paragraph_format.left_indent = level * 360000
-    _docx_fill(paragraph, text, notes)
+    _docx_fill(paragraph, text, notes, sink)
 
 
 def _docx_list_style(kind: str, level: int) -> str:
@@ -1400,13 +1664,14 @@ def _export_tracked_docx(title: str, old: str, new: str) -> ExportResult:  # noq
 
 
 def _to_docx(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0915 — one branch per block kind/format
-             notes: list[str] | None = None) -> bytes:
+             notes: list[str] | None = None) -> tuple[bytes, str]:
     from docx import Document
 
     from .spreadsheet import xml_safe  # noqa: PLC0415 — lazy, same reason
     title, content = xml_safe(title), xml_safe(content)
     doc = Document()
     notes = notes or []
+    sink = _new_picture_sink()
     if notes:
         _docx_add_footnotes(doc, notes)
     if artifact_type == "slides":
@@ -1419,11 +1684,11 @@ def _to_docx(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0
                 continue
             headed = False
             if not any(k.startswith("h") for k, _ in blocks):
-                _docx_fill(doc.add_heading(level=1), title, notes)
+                _docx_fill(doc.add_heading(level=1), title, notes, sink)
                 headed = True
             for kind, payload in blocks:
                 if kind.startswith("h") and not headed:
-                    _docx_fill(doc.add_heading(level=1), str(payload), notes)
+                    _docx_fill(doc.add_heading(level=1), str(payload), notes, sink)
                     headed = True
                 elif kind.startswith("h"):
                     # Round S-B: RQ-D kept a slide's second heading
@@ -1438,12 +1703,12 @@ def _to_docx(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0
                     for r in rows:
                         cells = table.add_row().cells
                         for i, val in enumerate(r):
-                            _docx_fill(cells[i].paragraphs[0], val, notes)
+                            _docx_fill(cells[i].paragraphs[0], val, notes, sink)
                 elif kind == "bullet":
                     level, text = _bullet_parts(payload)
                     _docx_fill(doc.add_paragraph(
                         style=_docx_list_style("bullet", level)),
-                        text, notes)
+                        text, notes, sink)
                 elif kind == "number":
                     num, text, level = _number_parts(payload)
                     _docx_fill(doc.add_paragraph(
@@ -1455,12 +1720,12 @@ def _to_docx(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0
                         _footnote_brackets(str(payload)),
                         style="Intense Quote")
                 elif kind == "quote":
-                    _docx_quote(doc, payload, notes)
+                    _docx_quote(doc, payload, notes, sink)
                 elif kind == "rule":
                     _docx_rule(doc)
                 elif kind == "para":
                     _docx_fill(doc.add_paragraph(style="List Bullet"),
-                               str(payload), notes)
+                               str(payload), notes, sink)
             if speaker_notes:
                 para = doc.add_paragraph()
                 run = para.add_run(f"Speaker notes: {speaker_notes}")
@@ -1491,28 +1756,29 @@ def _to_docx(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0
                 for r in rows:
                     cells = table.add_row().cells
                     for i, val in enumerate(r):
-                        _docx_fill(cells[i].paragraphs[0], val, notes)
+                        _docx_fill(cells[i].paragraphs[0], val, notes, sink)
             elif kind.startswith("h"):
                 _docx_fill(doc.add_heading(level=int(kind[1])),
-                           str(payload), notes)
+                           str(payload), notes, sink)
             elif kind == "bullet":
                 level, text = _bullet_parts(payload)
                 _docx_fill(doc.add_paragraph(
-                    style=_docx_list_style("bullet", level)), text, notes)
+                    style=_docx_list_style("bullet", level)), text, notes, sink)
             elif kind == "number":
                 _num, text, level = _number_parts(payload)
                 _docx_fill(doc.add_paragraph(
-                    style=_docx_list_style("number", level)), text, notes)
+                    style=_docx_list_style("number", level)), text, notes, sink)
             elif kind == "code":
                 doc.add_paragraph(_footnote_brackets(str(payload)),
                                   style="Intense Quote")
             elif kind == "quote":
-                _docx_quote(doc, payload, notes)
+                _docx_quote(doc, payload, notes, sink)
             elif kind == "rule":
                 _docx_rule(doc)
             elif kind == "para":
-                _docx_fill(doc.add_paragraph(), str(payload), notes)
-    buf = io.BytesIO(); doc.save(buf); return buf.getvalue()
+                _docx_fill(doc.add_paragraph(), str(payload), notes, sink)
+    buf = io.BytesIO(); doc.save(buf)
+    return buf.getvalue(), _picture_note(sink)
 
 
 def _to_xlsx(title: str, content: str, artifact_type: str) -> bytes:
@@ -1569,10 +1835,49 @@ def _num(value: str):
     return value
 
 
+def _picture_grid(pictures: list, x: float, y: float,  # noqa: PLR0913,PLR0917 — one band's full identity
+                  w: float, h: float, gap: float) -> list:
+    """(picture, x, y, w, h) cells in a band, aspect kept.
+
+    Markdown slides carry no picture position or size, so shown
+    pictures share a band under the points in reading order,
+    each at its natural size shrunk to its cell and never
+    enlarged past 2.5x (a tiny icon stays an icon, a photo
+    fills its cell). Units are the caller's (inches or cm);
+    natural size is converted from cm by ``unit_cm``.
+    """
+    import math  # noqa: PLC0415 — export-local
+
+    count = len(pictures)
+    cols = min(count, max(1, math.ceil(math.sqrt(count))))
+    rows = math.ceil(count / cols)
+    cell_w = (w - gap * (cols - 1)) / cols
+    cell_h = (h - gap * (rows - 1)) / rows
+    cells = []
+    for index, picture in enumerate(pictures):
+        col, row = index % cols, index // cols
+        nat_w, nat_h = picture["natural_cm"]
+        cells.append((picture, x + col * (cell_w + gap),
+                      y + row * (cell_h + gap), cell_w, cell_h,
+                      nat_w, nat_h))
+    return cells
+
+
+def _fit_picture(nat_w: float, nat_h: float, cell_w: float,
+                 cell_h: float, unit_cm: float):
+    """(w, h) in caller units: natural, shrunk to fit, <=2.5x."""
+    w, h = nat_w / unit_cm, nat_h / unit_cm
+    if not w or not h:
+        return cell_w, cell_h
+    scale = min(cell_w / w, cell_h / h, 2.5)
+    return w * scale, h * scale
+
+
 def _to_pptx(title: str, content: str, artifact_type: str,
-             notes: list[str] | None = None) -> bytes:
+             notes: list[str] | None = None) -> tuple[bytes, str]:
     from .spreadsheet import xml_safe  # noqa: PLC0415 — lazy, same reason
-    slides = _slides(xml_safe(content), xml_safe(title))
+    slides = _slides(xml_safe(content), xml_safe(title),
+                     picture_fmt="pptx")
     if len(slides) > 200:
         # python-pptx slows superlinearly; a 5,000-slide markdown
         # deck must refuse honestly instead of hanging the export.
@@ -1580,13 +1885,18 @@ def _to_pptx(title: str, content: str, artifact_type: str,
             "A presentation export holds at most 200 slides — "
             "split this deck and export again.")
     from pptx import Presentation
+    from pptx.util import Inches
 
     prs = Presentation()
     layout = prs.slide_layouts[1]
-    for head, bullets, speaker_notes in slides:
+    sink = _new_picture_sink()
+    for head, bullets, speaker_notes, pictures, slide_sink in slides:
+        for key in sink:
+            sink[key] += slide_sink[key]
         slide = prs.slides.add_slide(layout)
         slide.shapes.title.text = _footnote_brackets(head)
-        body = slide.placeholders[1].text_frame
+        body_shape = slide.placeholders[1]
+        body = body_shape.text_frame
         body.text = _footnote_brackets(bullets[0][1]) if bullets else ""
         if bullets:
             body.paragraphs[0].level = bullets[0][0]
@@ -1594,6 +1904,33 @@ def _to_pptx(title: str, content: str, artifact_type: str,
             para = body.add_paragraph()
             para.text = _footnote_brackets(text)
             para.level = level
+        if pictures:
+            # Round V-A: show the pictures in a band under the
+            # points (the whole body area when there are none),
+            # shrinking the points box so nothing overlaps.
+            # Set the whole box: the placeholder's size is
+            # inherited from the layout, and setting height alone
+            # wrote a zero width (bullets vanished in LibreOffice).
+            body_shape.left, body_shape.top = Inches(0.5), Inches(1.75)
+            body_shape.width = Inches(9.0)
+            if bullets:
+                body_shape.height = Inches(2.55)
+                band_y, band_h = 4.45, 2.55
+            else:
+                body_shape.height = Inches(0.1)
+                band_y, band_h = 1.75, 5.25
+            for picture, cx, cy, cw, ch, nat_w, nat_h in \
+                    _picture_grid(pictures, 0.5, band_y, 9.0,
+                                  band_h, 0.2):
+                w, h = _fit_picture(nat_w, nat_h, cw, ch, 2.54)
+                shape = slide.shapes.add_picture(
+                    io.BytesIO(picture["raw"]),
+                    Inches(cx + (cw - w) / 2),
+                    Inches(cy + (ch - h) / 2),
+                    Inches(w), Inches(h))
+                if picture["alt"]:
+                    shape._element.nvPicPr.cNvPr.set(
+                        "descr", xml_safe(picture["alt"]))
         if speaker_notes:
             slide.notes_slide.notes_text_frame.text = speaker_notes
     if notes:
@@ -1603,7 +1940,8 @@ def _to_pptx(title: str, content: str, artifact_type: str,
         body.text = f"1. {notes[0]}"
         for i, note in enumerate(notes[1:], 2):
             body.add_paragraph().text = f"{i}. {note}"
-    buf = io.BytesIO(); prs.save(buf); return buf.getvalue()
+    buf = io.BytesIO(); prs.save(buf)
+    return buf.getvalue(), _picture_note(sink)
 
 
 def _html_list(items: list[tuple[str, int, str, int | None]]) -> str:
@@ -1656,7 +1994,8 @@ def _to_html(title: str, content: str, artifact_type: str,
             for chart in wb["sheets"][active].get("charts", []):
                 parts.append(_chart_svg(chart_data(wb, active, chart)))
     elif artifact_type == "slides":
-        for head, bullets, _notes in _slides(content, title, rich=True):
+        for head, bullets, _notes, _pics, _sink in _slides(
+                content, title, rich=True):
             listing = _html_list([
                 ("bullet", level, _inline_html(text), None)
                 for level, text in bullets]) if bullets else ""
@@ -1871,7 +2210,7 @@ def _deck_to_pptx(title: str, deck: dict) -> tuple[bytes, str]:  # noqa: PLR0912
     prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
     blank = prs.slide_layouts[6]
     bg, ink = _DECK_THEMES.get(deck["theme"], _DECK_THEMES["paper"])
-    skipped = 0
+    sink = _new_picture_sink()
     for slide_data in deck["slides"]:
         slide = prs.slides.add_slide(blank)
         slide.background.fill.solid()
@@ -1922,13 +2261,24 @@ def _deck_to_pptx(title: str, deck: dict) -> tuple[bytes, str]:  # noqa: PLR0912
                                 run.font.bold = bool(r == 0 and b["header"])
                                 run.font.color.rgb = RGBColor.from_string(ink)
             else:  # image
-                raw = _image_bytes(b["src"])
-                if raw is None:
-                    skipped += 1
+                # Round V-A: WebP converts to PNG (PowerPoint
+                # cannot carry WebP); a web or damaged picture is
+                # named where it stood, not silently skipped
+                # while the note called it "linked".
+                prepared = _prepare_picture(
+                    b["src"], b.get("alt") or "Picture", "pptx", sink)
+                if prepared is None:
+                    from .spreadsheet import xml_safe  # noqa: PLC0415
+                    frame = slide.shapes.add_textbox(
+                        x, y, w, h).text_frame
+                    frame.word_wrap = True
+                    frame.text = xml_safe(
+                        f"[Picture: {b.get('alt') or 'Picture'} — "
+                        "not shown in this file]")
                     continue
                 try:
                     picture = slide.shapes.add_picture(
-                        io.BytesIO(raw), x, y, w, h)
+                        io.BytesIO(prepared["raw"]), x, y, w, h)
                     if b.get("alt"):
                         # Alt text for screen readers (P22-OFFICE).
                         from .spreadsheet import xml_safe  # noqa: PLC0415
@@ -1941,25 +2291,24 @@ def _deck_to_pptx(title: str, deck: dict) -> tuple[bytes, str]:  # noqa: PLR0912
                         picture.crop_right = crop["r"]
                         picture.crop_bottom = crop["b"]
                 except Exception:
-                    skipped += 1
+                    sink["bad"] += 1
         if slide_data["notes"].strip():
             from .spreadsheet import xml_safe  # noqa: PLC0415 — lazy, same reason
             slide.notes_slide.notes_text_frame.text = \
                 xml_safe(slide_data["notes"])
     buf = io.BytesIO(); prs.save(buf)
-    note = (f"{skipped} linked picture(s) were not embedded - Sangam does not "
-            "fetch remote pictures. Upload the picture to embed it."
-            if skipped else "")
-    return buf.getvalue(), note
+    return buf.getvalue(), _picture_note(sink)
 
 
-def _pdf_image(src: str):
+def _pdf_image_stdlib(src: str):
     """(data, width, height, filter) for a data-URI picture, or None.
 
     JPEG embeds as-is (DCTDecode); 8-bit PNG is unfiltered with zlib
-    and re-encoded RGB (FlateDecode). No Pillow, no fetching. GIF/WebP
-    return None — the editor stores uploads as JPEG, so this only
-    affects hand-written decks, and the export note says so.
+    and re-encoded RGB (FlateDecode). No fetching. Anything else
+    (GIF/WebP, interlaced or 16-bit PNG, grey/CMYK JPEG) returns
+    None here and _pdf_image decodes it with Pillow instead —
+    Round V-A: those pictures used to be skipped while the note
+    falsely called them "linked".
     """
     raw = _image_bytes(src)
     if raw is None:
@@ -1973,6 +2322,10 @@ def _pdf_image(src: str):
             if marker in (0xC0, 0xC1, 0xC2):
                 h = int.from_bytes(raw[i + 5:i + 7], "big")
                 w = int.from_bytes(raw[i + 7:i + 9], "big")
+                # Grey/CMYK JPEG under /DeviceRGB would show wrong
+                # colours; Pillow converts those instead.
+                if raw[i + 9] != 3 or not w or not h:
+                    return None
                 return raw, w, h, b"DCTDecode"
             i += 2 + length
         return None
@@ -2037,17 +2390,63 @@ def _pdf_image(src: str):
             rgb += line
         elif colour == 6:
             for i in range(0, len(line), 4):
-                rgb += line[i:i + 3]
+                a = line[i + 3]
+                rgb += bytes((c * a + 255 * (255 - a)) // 255
+                             for c in line[i:i + 3])
         elif colour == 0:
             for v in line:
                 rgb += bytes((v, v, v))
         elif colour == 4:
             for i in range(0, len(line), 2):
-                rgb += bytes((line[i],) * 3)
+                a = line[i + 1]
+                v = (line[i] * a + 255 * (255 - a)) // 255
+                rgb += bytes((v,) * 3)
         else:  # palette
             for idx in line:
                 rgb += palette[idx * 3:idx * 3 + 3] or b"\x00\x00\x00"
     return zlib.compress(bytes(rgb)), width, height, b"FlateDecode"
+
+
+def _pdf_image(src: str):
+    """_pdf_image_stdlib, with a Pillow decode for the rest.
+
+    GIF/WebP (first frame), interlaced/16-bit PNG and grey/CMYK
+    JPEG become plain RGB (FlateDecode), alpha on white, bounded
+    by the same pixel cap as every other picture path.
+    """
+    embedded = _pdf_image_stdlib(src)
+    if embedded is not None:
+        return embedded
+    raw = _image_bytes(src)
+    if not raw:
+        return None
+    try:
+        from PIL import Image  # noqa: PLC0415 — export-local
+    except Exception:  # noqa: BLE001 — named in words by the caller
+        return None
+    if not hasattr(Image, "open") or not hasattr(Image, "new"):
+        return None
+    try:
+        with Image.open(io.BytesIO(raw)) as image:
+            width, height = image.size
+            if not width or not height \
+                    or width * height > _MAX_PICTURE_PIXELS:
+                return None
+            image.seek(0)
+            image.load()
+            frame = image.convert("RGBA") \
+                if image.mode in ("RGBA", "LA", "P") else \
+                image.convert("RGB")
+            if frame.mode == "RGBA":
+                background = Image.new("RGB", frame.size,
+                                       (255, 255, 255))
+                background.paste(frame, mask=frame.split()[3])
+                frame = background
+            import zlib  # noqa: PLC0415 — export-local
+            return (zlib.compress(frame.tobytes()), width, height,
+                    b"FlateDecode")
+    except Exception:  # noqa: BLE001 — damaged picture: named, not shown
+        return None
 
 
 def _rgb(hex_colour: str) -> tuple[float, float, float]:
@@ -2092,7 +2491,7 @@ def _slide_draw(deck: dict, slide_data: dict, add, stats: dict,  # noqa: PLR0912
             yy = top - size
             for line in b["text"].split("\n"):
                 for chunk in _wrap(line, max(8, int(w / (size * 0.52)))):
-                    enc = chunk.encode("latin-1", "replace")
+                    enc = chunk.encode("cp1252", "replace")
                     stats["replaced"] += enc.count(b"?") - chunk.count("?")
                     esc = enc.replace(b"\\", b"\\\\").replace(
                         b"(", b"\\(").replace(b")", b"\\)")
@@ -2123,7 +2522,7 @@ def _slide_draw(deck: dict, slide_data: dict, add, stats: dict,  # noqa: PLR0912
                     room = max(4, int((cell_w - 8) / (size * 0.52)))
                     if len(text) > room:
                         text = text[:max(1, room - 3)] + "..."
-                    enc = text.encode("latin-1", "replace")
+                    enc = text.encode("cp1252", "replace")
                     stats["replaced"] += enc.count(b"?") - text.count("?")
                     esc = enc.replace(b"\\", b"\\\\").replace(
                         b"(", b"\\(").replace(b")", b"\\)")
@@ -2133,12 +2532,32 @@ def _slide_draw(deck: dict, slide_data: dict, add, stats: dict,  # noqa: PLR0912
                         % (b"F2" if r == 0 and b["header"] else b"F1",
                            size, ir, ig, ib, cx + 4,
                            row_top - cell_h / 2 - size / 3, esc))
-        else:  # image: embed stdlib-only (JPEG direct, PNG decoded)
+        else:  # image: JPEG/PNG direct, GIF/WebP decoded (V-A)
             embedded = _pdf_image(b["src"])
             if embedded is None:
-                stats["skipped"] += 1
+                # Named where it stood; web and damaged counted
+                # apart so the note never calls an embedded
+                # picture "linked".
+                if str(b["src"]).startswith("data:image/"):
+                    stats["bad"] = stats.get("bad", 0) + 1
+                else:
+                    stats["skipped"] += 1
+                label = f"[Picture: {b.get('alt') or 'Picture'}]"
+                enc = label.encode("cp1252", "replace")
+                stats["replaced"] += enc.count(b"?") - label.count("?")
+                esc = enc.replace(b"\\", b"\\\\").replace(
+                    b"(", b"\\(").replace(b")", b"\\)")
+                ir, ig, ib = _rgb(f"#{ink}")
+                stream.append(
+                    b"BT /F1 14 Tf %.3f %.3f %.3f rg %.1f %.1f Td "
+                    b"(%s) Tj ET" % (ir, ig, ib, x, top - 18, esc))
                 continue
             data, iw, ih, filt = embedded
+            if str(b["src"]).startswith("data:image/gif"):
+                checked = _pil_picture(_image_bytes(b["src"]) or b"")
+                if isinstance(checked, tuple) and checked[2]:
+                    stats["animated_still"] = \
+                        stats.get("animated_still", 0) + 1
             name = b"Im%d" % (len(xobjects) + 1)
             img_id = add(b"<< /Type /XObject /Subtype /Image /Width %d /Height %d "
                          b"/ColorSpace /DeviceRGB /BitsPerComponent 8 "
@@ -2170,8 +2589,10 @@ def _deck_to_pdf(title: str, deck: dict) -> tuple[bytes, str]:
     def add(body: bytes) -> int:
         objects.append(body); return len(objects)
 
-    font = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
-    bold_font = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>")
+    font = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica "
+            b"/Encoding /WinAnsiEncoding >>")
+    bold_font = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold "
+            b"/Encoding /WinAnsiEncoding >>")
     page_ids = []
     stats = {"replaced": 0, "skipped": 0}
     for slide_data in deck["slides"]:
@@ -2203,9 +2624,11 @@ def _deck_to_pdf(title: str, deck: dict) -> tuple[bytes, str]:
     if stats["replaced"] > 0:
         notes.append("Some characters are not in the PDF standard font and were "
                      "replaced; export as PowerPoint to keep every script.")
-    if stats["skipped"]:
-        notes.append(f"{stats['skipped']} linked picture(s) were not embedded - Sangam "
-                     "does not fetch remote pictures.")
+    picture_note = _picture_note(
+        {"web": stats["skipped"], "bad": stats.get("bad", 0),
+         "animated_still": stats.get("animated_still", 0)})
+    if picture_note:
+        notes.append(picture_note)
     return bytes(out), " ".join(notes)
 
 
@@ -2222,8 +2645,10 @@ def _pdf_assemble(pages: list[tuple[tuple[int, int], bytes, list]]) -> bytes:
         objects.append(body)
         return len(objects)
 
-    font = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
-    bold = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>")
+    font = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica "
+            b"/Encoding /WinAnsiEncoding >>")
+    bold = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold "
+            b"/Encoding /WinAnsiEncoding >>")
     page_ids = []
     for (width, height), stream, images in pages:
         xobjects = []
@@ -2259,7 +2684,7 @@ def _pdf_assemble(pages: list[tuple[tuple[int, int], bytes, list]]) -> bytes:
 
 def _pdf_text(x, y, size, text, bold=False, colour="262019"):  # noqa: PLR0913 — one text run's full identity
     r, g, bl = _rgb(colour)
-    enc = str(text).encode("latin-1", "replace")
+    enc = str(text).encode("cp1252", "replace")
     esc = enc.replace(b"\\", b"\\\\").replace(
         b"(", b"\\(").replace(b")", b"\\)")
     return (b"BT /%s %.1f Tf %.3f %.3f %.3f rg %.1f %.1f Td (%s) Tj ET"
@@ -2327,9 +2752,11 @@ def _deck_handout_pdf(title: str, deck: dict) -> tuple[bytes, str]:
     if stats["replaced"]:
         notes.append("Some characters are not in the PDF standard font and "
                      "were replaced; export as PowerPoint to keep every script.")
-    if stats["skipped"]:
-        notes.append(f"{stats['skipped']} linked picture(s) were not embedded "
-                     "- Sangam does not fetch remote pictures.")
+    picture_note = _picture_note(
+        {"web": stats["skipped"], "bad": stats.get("bad", 0),
+         "animated_still": stats.get("animated_still", 0)})
+    if picture_note:
+        notes.append(picture_note)
     if stats.get("notes_cut"):
         notes.append("Long speaker notes are shortened to three lines "
                      "in the handout; export as PowerPoint for the "
@@ -2794,8 +3221,8 @@ def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915,PLR0
                 text = "" if hide_value else fit(
                     cell_text(cell_row, cell_col),
                     span_width - icon_w)
-                replaced += len(text.encode("latin-1", "replace")) \
-                    - len(text.encode("latin-1", "ignore"))
+                replaced += len(text.encode("cp1252", "replace")) \
+                    - len(text.encode("cp1252", "ignore"))
                 stream.append(_pdf_text(
                     x + 4 + icon_w, baseline, 10, text,
                     bold=bold or bool(cond.get("bold")),
@@ -2961,7 +3388,8 @@ _ODT_STYLES = """<?xml version="1.0" encoding="UTF-8"?>
 
 
 def _odf_inline(text: str, notes: list[str],
-                pictures: dict | None = None) -> str:
+                pictures: dict | None = None,
+                sink: dict | None = None) -> str:
     """Inline Markdown -> ODF runs (spans, links, footnote notes)."""
     from .odf import esc, esc_attr  # noqa: PLC0415 — lazy, same reason
 
@@ -2971,17 +3399,17 @@ def _odf_inline(text: str, notes: list[str],
                 and pictures is not None:
             # Round U-B: embed the picture, like the deck ODP
             # writer; a web picture below stays a linked
-            # description and is never fetched.
-            raw = _image_bytes(run["image"])
-            if raw:
-                mime = run["image"].split(";", 1)[0].removeprefix(
-                    "data:")
-                ext = {"image/png": "png", "image/jpeg": "jpg",
-                       "image/gif": "gif",
-                       "image/webp": "webp"}.get(mime, "png")
-                name = f"Pictures/pic{len(pictures) + 1}.{ext}"
-                pictures[name] = (raw, mime)
-                natural = _image_natural_cm(raw) or (10.0, 7.5)
+            # description and is never fetched. Round V-A: the
+            # picture is validated first — damaged bytes are
+            # named and counted, not embedded as garbage.
+            prepared = _prepare_picture(
+                run["image"], run["text"], "odt",
+                sink if sink is not None else _new_picture_sink())
+            if prepared is not None:
+                name = (f"Pictures/pic{len(pictures) + 1}."
+                        f"{prepared['ext']}")
+                pictures[name] = (prepared["raw"], prepared["mime"])
+                natural = prepared["natural_cm"] or (10.0, 7.5)
                 width = min(natural[0], 15.0)
                 height = natural[1] * width / natural[0] \
                     if natural[0] else natural[1]
@@ -2999,6 +3427,9 @@ def _odf_inline(text: str, notes: list[str],
                     '</draw:image></draw:frame>')
                 continue
         if run["image"]:
+            if sink is not None and not run["image"].startswith(
+                    "data:image/"):
+                sink["web"] += 1
             run = {**run, "href": run["image"]}
         if run["footnote"]:
             number = run["footnote"]
@@ -3039,7 +3470,8 @@ def _odf_inline(text: str, notes: list[str],
 
 
 def _odt_table_xml(rows: list, notes: list[str], index: int,
-                   pictures: dict | None = None) -> str:
+                   pictures: dict | None = None,
+                  sink: dict | None = None) -> str:
     cols = max(len(r) for r in rows)
     columns = (f'<table:table-column '
                f'table:number-columns-repeated="{cols}"/>')
@@ -3050,7 +3482,7 @@ def _odt_table_xml(rows: list, notes: list[str], index: int,
             cell_style = "TC-head" if row_idx == 0 else "TC"
             cells.append(
                 f'<table:table-cell table:style-name="{cell_style}">'
-                f"<text:p>{_odf_inline(str(value), notes, pictures)}</text:p>"
+                f"<text:p>{_odf_inline(str(value), notes, pictures, sink)}</text:p>"
                 "</table:table-cell>")
         cells += ['<table:table-cell table:style-name="TC"><text:p/>'
                   "</table:table-cell>"] * (cols - len(row))
@@ -3062,7 +3494,8 @@ def _odt_table_xml(rows: list, notes: list[str], index: int,
 
 
 def _odt_list_xml(items: list, notes: list[str],
-                  pictures: dict | None = None) -> str:
+                  pictures: dict | None = None,
+                  sink: dict | None = None) -> str:
     """Nested text:list for (kind, level, text, number) items —
     a child point stays a child in LibreOffice (Round S-B)."""
     def render(pos: int, level: int) -> tuple[str, int]:
@@ -3081,7 +3514,7 @@ def _odt_list_xml(items: list, notes: list[str],
                 piece, pos = render(pos, items[pos][1])
                 nested += piece
             out.append(f"<text:list-item{start}><text:p>"
-                       + _odf_inline(text, notes, pictures)
+                       + _odf_inline(text, notes, pictures, sink)
                        + "</text:p>" + nested + "</text:list-item>")
         out.append("</text:list>")
         return "".join(out), pos
@@ -3094,7 +3527,8 @@ def _odt_list_xml(items: list, notes: list[str],
 
 
 def _odt_blocks_xml(blocks: list, notes: list[str],
-                    pictures: dict | None = None) -> str:
+                    pictures: dict | None = None,
+                  sink: dict | None = None) -> str:
     from .odf import esc  # noqa: PLC0415 — lazy, same reason
 
     out: list[str] = []
@@ -3114,17 +3548,18 @@ def _odt_blocks_xml(blocks: list, notes: list[str],
                     number = None
                 items.append((item_kind, level, text, number))
                 i += 1
-            out.append(_odt_list_xml(items, notes, pictures))
+            out.append(_odt_list_xml(items, notes, pictures, sink))
             continue
         if kind == "table":
             table_index += 1
-            out.append(_odt_table_xml(payload, notes, table_index, pictures))
+            out.append(_odt_table_xml(payload, notes, table_index,
+                               pictures, sink))
         elif kind.startswith("h"):
             level = int(kind[1])
             out.append(
                 f'<text:h text:style-name="Heading_20_{level}" '
                 f'text:outline-level="{level}">'
-                + _odf_inline(str(payload), notes, pictures) + "</text:h>")
+                + _odf_inline(str(payload), notes, pictures, sink) + "</text:h>")
         elif kind == "code":
             for line in str(payload).split("\n"):
                 leading = len(line) - len(line.lstrip(" "))
@@ -3138,10 +3573,11 @@ def _odt_blocks_xml(blocks: list, notes: list[str],
             level, text = _quote_parts(payload)
             style = "P-quote" if level == 0 else f"P-quote{level + 1}"
             out.append(f'<text:p text:style-name="{style}">'
-                       + _odf_inline(text, notes) + "</text:p>")
+                       + _odf_inline(text, notes, pictures, sink)
+                       + "</text:p>")
         elif kind == "para":
             out.append('<text:p text:style-name="Text_20_Body">'
-                       + _odf_inline(str(payload), notes, pictures) + "</text:p>")
+                       + _odf_inline(str(payload), notes, pictures, sink) + "</text:p>")
         i += 1
     return "".join(out)
 
@@ -3192,18 +3628,19 @@ _ODT_AUTOMATIC_STYLES = """
 
 
 def _to_odt(title: str, content: str, artifact_type: str,
-            notes: list[str] | None = None) -> bytes:
+            notes: list[str] | None = None) -> tuple[bytes, str]:
     from .odf import NS, esc, package  # noqa: PLC0415 — lazy
     from .spreadsheet import xml_safe  # noqa: PLC0415 — lazy, same reason
 
     title, content = xml_safe(title), xml_safe(content)
     notes = [xml_safe(n) for n in (notes or [])]
     pictures: dict = {}
+    sink = _new_picture_sink()
     if artifact_type == "sheet":
         body = (f'<text:h text:style-name="Heading_20_1" '
                 f'text:outline-level="1">{esc(title)}</text:h>'
                 + _odt_table_xml(_rows(content, artifact_type), notes,
-                                 1, pictures))
+                                 1, pictures, sink))
     elif artifact_type == "slides":
         parts = []
         for raw_part in re.split(r"(?m)^\s*(?:---|\*\*\*)\s*$", content):
@@ -3213,14 +3650,15 @@ def _to_odt(title: str, content: str, artifact_type: str,
                 continue
             if not any(k.startswith("h") for k, _ in blocks):
                 blocks = [("h1", title)] + blocks
-            parts.append(_odt_blocks_xml(blocks, notes, pictures))
+            parts.append(_odt_blocks_xml(blocks, notes, pictures, sink))
             if speaker_notes:
                 parts.append(
                     '<text:p text:style-name="P-notes">Speaker notes: '
                     + esc(speaker_notes) + "</text:p>")
         body = "".join(parts)
     else:
-        body = _odt_blocks_xml(_rich_blocks(content), notes, pictures)
+        body = _odt_blocks_xml(_rich_blocks(content), notes,
+                                pictures, sink)
     content_xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         f'<office:document-content {NS} office:version="1.2">'
@@ -3228,8 +3666,9 @@ def _to_odt(title: str, content: str, artifact_type: str,
         + "</office:automatic-styles>"
         "<office:body><office:text>" + body
         + "</office:text></office:body></office:document-content>")
-    return package("odt", content_xml, _ODT_STYLES.format(ns=NS), title,
-                   pictures=pictures or None)
+    return (package("odt", content_xml, _ODT_STYLES.format(ns=NS),
+                    title, pictures=pictures or None),
+            _picture_note(sink))
 
 
 # --- ODP: 13.333x7.5in slides, positioned like the PowerPoint export.
@@ -3268,7 +3707,8 @@ class _OdpBuilder:
         self.ink = ink
         self.styles: dict[str, str] = {}
         self.pictures: dict[str, tuple[bytes, str]] = {}
-        self.skipped_pictures = 0
+        self.skipped_pictures = 0  # web pictures, never fetched
+        self.bad_pictures = 0  # embedded but unreadable
         self.uncropped = 0
 
     def _style(self, key: str, xml: str) -> str:
@@ -3375,12 +3815,9 @@ class _OdpBuilder:
 
 
 def _odp_note(builder: _OdpBuilder) -> str:
-    notes = []
-    if builder.skipped_pictures:
-        notes.append(
-            f"{builder.skipped_pictures} linked picture(s) were not "
-            "embedded - Sangam does not fetch remote pictures. Upload "
-            "the picture to embed it.")
+    sink = {"web": builder.skipped_pictures,
+            "bad": builder.bad_pictures, "animated_still": 0}
+    notes = [_picture_note(sink)] if any(sink.values()) else []
     if builder.uncropped:
         notes.append(
             f"Picture cropping could not be carried for "
@@ -3389,12 +3826,42 @@ def _odp_note(builder: _OdpBuilder) -> str:
     return " ".join(notes)
 
 
+def _odp_picture_frame(builder: _OdpBuilder, picture: dict,  # noqa: PLR0913,PLR0917 — one frame's full identity
+                       x: float, y: float, w: float, h: float,
+                       crop: dict | None = None) -> str:
+    """One embedded picture frame; alt rides as title/desc."""
+    from .odf import esc, esc_attr  # noqa: PLC0415 — lazy
+    from .spreadsheet import xml_safe  # noqa: PLC0415 — lazy
+
+    name = f"Pictures/pic{len(builder.pictures) + 1}.{picture['ext']}"
+    builder.pictures[name] = (picture["raw"], picture["mime"])
+    alt_xml = ""
+    if picture["alt"]:
+        alt = esc(xml_safe(picture["alt"]))
+        alt_xml = (f"<svg:title>{alt}</svg:title>"
+                   f"<svg:desc>{alt}</svg:desc>")
+    return ('<draw:frame draw:style-name="'
+            f'{builder.picture_style(crop, picture["raw"])}" '
+            f'svg:x="{x:.2f}cm" svg:y="{y:.2f}cm" '
+            f'svg:width="{w:.2f}cm" svg:height="{h:.2f}cm">'
+            f'<draw:image xlink:href="{esc_attr(name)}" '
+            'xlink:type="simple" xlink:show="embed" '
+            f'xlink:actuate="onLoad"/>{alt_xml}</draw:frame>')
+
+
 def _to_odp(title: str, content: str, artifact_type: str,
             notes: list[str] | None = None) -> tuple[bytes, str]:
-    """Markdown slides (or any document) -> ODP, title + points."""
+    """Markdown slides (or any document) -> ODP, title + points.
+
+    Round V-A: embedded pictures are shown in a band under the
+    points (the whole body area when there are none), like the
+    PowerPoint writer; web/damaged pictures stay named in words
+    and are counted for the note.
+    """
     from .spreadsheet import xml_safe  # noqa: PLC0415 — lazy, same reason
 
-    slides = _slides(xml_safe(content), xml_safe(title))
+    slides = _slides(xml_safe(content), xml_safe(title),
+                     picture_fmt="odp")
     if len(slides) > 200:
         raise DocumentExportError(
             "A presentation export holds at most 200 slides — "
@@ -3402,16 +3869,29 @@ def _to_odp(title: str, content: str, artifact_type: str,
     bg, ink = _DECK_THEMES["paper"]
     builder = _OdpBuilder(ink)
     pages = []
-    for index, (head, bullets, speaker_notes) in enumerate(slides, 1):
+    for index, (head, bullets, speaker_notes, pictures,
+                slide_sink) in enumerate(slides, 1):
+        builder.skipped_pictures += slide_sink["web"]
+        builder.bad_pictures += slide_sink["bad"]
         frames = [builder.text_frame(
             1.5, 1.0, _ODP_W_CM - 3, 2.2,
             [_footnote_brackets(head)], size=32, bold=True)]
         if bullets:
+            bullet_h = 8.2 if pictures else _ODP_H_CM - 4.6
             frames.append(builder.text_frame(
-                1.5, 3.6, _ODP_W_CM - 3, _ODP_H_CM - 4.6,
+                1.5, 3.6, _ODP_W_CM - 3, bullet_h,
                 ["\u00a0\u00a0" * level
                  + f"• {_footnote_brackets(text)}"
                  for level, text in bullets], size=20))
+        if pictures:
+            band_y, band_h = (12.1, 6.2) if bullets else (3.6, 14.8)
+            for picture, cx, cy, cw, ch, nat_w, nat_h in \
+                    _picture_grid(pictures, 1.5, band_y,
+                                  _ODP_W_CM - 3, band_h, 0.5):
+                w, h = _fit_picture(nat_w, nat_h, cw, ch, 1.0)
+                frames.append(_odp_picture_frame(
+                    builder, picture, cx + (cw - w) / 2,
+                    cy + (ch - h) / 2, w, h))
         pages.append(builder.page(f"Slide {index}", frames, speaker_notes))
     if notes:
         frames = [builder.text_frame(1.5, 1.0, _ODP_W_CM - 3, 2.2,
@@ -3427,7 +3907,7 @@ def _to_odp(title: str, content: str, artifact_type: str,
 def _deck_to_odp(title: str, deck: dict) -> tuple[bytes, str]:
     """Drag-editor deck -> ODP with blocks where the user put them,
     uploaded pictures embedded, speaker notes as presentation notes."""
-    from .odf import esc, esc_attr  # noqa: PLC0415 — lazy, same reason
+    from .odf import esc  # noqa: PLC0415 — lazy, same reason
     from .spreadsheet import xml_safe  # noqa: PLC0415 — lazy, same reason
 
     bg, ink = _DECK_THEMES.get(deck["theme"], _DECK_THEMES["paper"])
@@ -3479,30 +3959,25 @@ def _deck_to_odp(title: str, deck: dict) -> tuple[bytes, str]:
                     f"<table:table>{columns}{''.join(cells)}</table:table>"
                     "</draw:frame>")
             else:  # image
-                raw = _image_bytes(block["src"])
-                if raw is None:
-                    builder.skipped_pictures += 1
+                # Round V-A: validated before embedding; a web or
+                # damaged picture is named where it stood and
+                # counted apart, never silently skipped.
+                sink = {"web": 0, "bad": 0, "animated_still": 0}
+                prepared = _prepare_picture(
+                    block["src"], block.get("alt") or "Picture",
+                    "odp", sink)
+                builder.skipped_pictures += sink["web"]
+                builder.bad_pictures += sink["bad"]
+                if prepared is None:
+                    frames.append(builder.text_frame(
+                        x, y, w, h,
+                        [xml_safe(
+                            f"[Picture: {block.get('alt') or 'Picture'}"
+                            " — not shown in this file]")], size=18))
                     continue
-                mime = block["src"].split(";", 1)[0].removeprefix("data:")
-                ext = {"image/png": "png", "image/jpeg": "jpg",
-                       "image/gif": "gif", "image/webp": "webp"}.get(
-                           mime, "png")
-                name = f"Pictures/pic{len(builder.pictures) + 1}.{ext}"
-                builder.pictures[name] = (raw, mime if "/" in mime
-                                          else "image/png")
-                alt_xml = ""
-                if block.get("alt"):
-                    alt = esc(xml_safe(block["alt"]))
-                    alt_xml = (f"<svg:title>{alt}</svg:title>"
-                               f"<svg:desc>{alt}</svg:desc>")
-                frames.append(
-                    '<draw:frame draw:style-name="'
-                    f'{builder.picture_style(block.get("crop"), raw)}" '
-                    f'svg:x="{x:.2f}cm" svg:y="{y:.2f}cm" '
-                    f'svg:width="{w:.2f}cm" svg:height="{h:.2f}cm">'
-                    f'<draw:image xlink:href="{esc_attr(name)}" '
-                    'xlink:type="simple" xlink:show="embed" '
-                    f'xlink:actuate="onLoad"/>{alt_xml}</draw:frame>')
+                frames.append(_odp_picture_frame(
+                    builder, prepared, x, y, w, h,
+                    crop=block.get("crop")))
         pages.append(builder.page(f"Slide {index}", frames,
                                   slide_data["notes"]))
     return builder.finish(xml_safe(title), pages, bg), _odp_note(builder)
@@ -3513,12 +3988,14 @@ def _image_export_note(content: str, artifact_type: str,
     """Plain words when this format cannot show a picture.
 
     Round U-B: a picture the preview shows must never vanish
-    silently. HTML shows it and Markdown keeps its syntax;
-    Word/OpenDocument embed an embedded picture and link a web
-    picture's description (never fetched); the word-only formats
-    name it. Each of those last two says so in the export note.
+    silently. HTML shows it and Markdown keeps its syntax.
+    Round V-A: Word, OpenDocument, PowerPoint, ODP and PDF now
+    show an embedded picture themselves and return their own
+    note for the pictures they could not show, so only the
+    word-only formats (text/CSV/Excel/ODS) are named here.
     """
-    if fmt in ("html", "md") or artifact_type in ("sheet", "html"):
+    if fmt not in ("txt", "csv", "xlsx", "ods") \
+            or artifact_type in ("sheet", "html"):
         return ""
     sources = []
     for kind, payload in _rich_blocks(content):
@@ -3535,19 +4012,8 @@ def _image_export_note(content: str, artifact_type: str,
                            if run["image"])
     if not sources:
         return ""
-    if fmt in ("docx", "odt"):
-        embeddable = ("data:image/png", "data:image/jpeg",
-                      "data:image/gif", "data:image/webp") \
-            if fmt == "odt" else ("data:image/png",
-                                  "data:image/jpeg",
-                                  "data:image/gif")
-        if all(src.startswith(embeddable) for src in sources):
-            return ""
-        return ("A picture that lives on the web is linked by its "
-                "description in this file, not copied into it — "
-                "export HTML to keep the picture in place.")
     return ("Pictures are named in words in this format, not shown "
-            "— export HTML or Word to keep them.")
+            "— export HTML, Word or PDF to keep them.")
 
 
 def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0915 — one branch per format
@@ -3655,9 +4121,13 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
         if wb is not None:
             data, note = _sheet_pdf(title, wb)
         else:
-            data, note = _to_pdf(title, content, artifact_type, notes)
+            data, pdf_note = _to_pdf(title, content,
+                                     artifact_type, notes)
+            note = f"{note} {pdf_note}".strip()
     elif fmt == "docx":
-        data = _to_docx(title, content, artifact_type, notes)
+        data, docx_note = _to_docx(title, content, artifact_type,
+                                   notes)
+        note = f"{note} {docx_note}".strip()
     elif fmt == "xlsx":
         data = _to_xlsx(title, content, artifact_type)
         wb = _sheet_workbook(content, artifact_type)
@@ -3667,11 +4137,17 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
             if left:
                 note = "; ".join(left) + "."
     elif fmt == "pptx":
-        data = _to_pptx(title, content, artifact_type, notes)
+        data, pptx_note = _to_pptx(title, content, artifact_type,
+                                   notes)
+        note = f"{note} {pptx_note}".strip()
     elif fmt == "odt":
-        data = _to_odt(title, content, artifact_type, notes)
+        data, odt_note = _to_odt(title, content, artifact_type,
+                                 notes)
+        note = f"{note} {odt_note}".strip()
     elif fmt == "odp":
-        data, note = _to_odp(title, content, artifact_type, notes)
+        data, odp_note = _to_odp(title, content, artifact_type,
+                                 notes)
+        note = f"{note} {odp_note}".strip()
     elif fmt == "ods":
         wb = _sheet_workbook(content, artifact_type)
         if wb is None:

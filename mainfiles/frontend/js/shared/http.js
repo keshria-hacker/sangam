@@ -99,7 +99,7 @@ function plainFieldMessage(errors) {
   return null;
 }
 
-export function plainApiMessage(status, detail, statusText, errors) {
+export function plainApiMessage(status, detail, statusText, errors, envelopeMessage) {
   const GENERIC = {
     400: 'That request could not be understood. Check it and try again.',
     401: 'Your sign-in has ended. Sign in again, then retry — your message is kept.',
@@ -123,6 +123,18 @@ export function plainApiMessage(status, detail, statusText, errors) {
       && !/[_/\\{}<>=]|:\/\/|traceback|exception|errno|\.py\b|sql/i.test(raw)) {
     return raw;
   }
+  // RV-B: a bare machine code (device_revoked, auth_invalid, …)
+  // is the pinned detail the UI branches on, never words for the
+  // person — the envelope's plain sentence wins when present,
+  // else the plain status sentence below.
+  if (typeof raw === 'string'
+      && /^[A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)+$/.test(raw.trim())) {
+    return (typeof envelopeMessage === 'string'
+      && envelopeMessage.trim() && envelopeMessage.trim() !== raw.trim()
+      && !/^[A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)+$/.test(envelopeMessage.trim()))
+      ? envelopeMessage.trim()
+      : (GENERIC[status] || 'Something went wrong in Sangam. Try again.');
+  }
   const generic = status >= 500
     || typeof raw !== 'string' || !raw.trim()
     || ['Request validation failed', 'Internal Server Error',
@@ -143,10 +155,12 @@ async function handleResponse(response, authorization, signal) {
   if (!response.ok) {
     let detail = response.statusText;
     let fieldErrors = null;
+    let envelopeMessage = null;
     try {
       const body = await response.json();
       detail = body.detail || detail;
       fieldErrors = body.error?.details?.errors || null;
+      envelopeMessage = body.error?.message || null;
     } catch {
       // Non-JSON error body
     }
@@ -155,7 +169,7 @@ async function handleResponse(response, authorization, signal) {
         && authorization === `Bearer ${activeToken}`) {
       localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
     }
-    const message = plainApiMessage(response.status, detail, response.statusText, fieldErrors);
+    const message = plainApiMessage(response.status, detail, response.statusText, fieldErrors, envelopeMessage);
     if (response.status === 401 && ['device_revoked', 'device_expired', 'lan_disabled'].includes(detail)) {
       window.dispatchEvent(new CustomEvent('sangam:device-auth', { detail }));
     }
@@ -269,9 +283,11 @@ export async function streamChatCompletion(body, signal, contentType = 'applicat
 
   if (!response.ok || !response.body) {
     let detail = response.statusText;
+    let envelopeMessage = null;
     try {
       const err = await response.json();
       detail = err.detail || detail;
+      envelopeMessage = err.error?.message || null;
     } catch {
       // ignore
     }
@@ -287,7 +303,7 @@ export async function streamChatCompletion(body, signal, contentType = 'applicat
       }
     }
     throw new ApiError(
-      plainApiMessage(response.status, detail, response.statusText),
+      plainApiMessage(response.status, detail, response.statusText, null, envelopeMessage),
       response.status, detail);
   }
 

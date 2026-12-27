@@ -4,7 +4,7 @@
  * saved places, health notes, plus a small calculator/converter.
  * Nothing here connects to a bank, shop or health service.
  */
-import { apiDelete, apiGet, apiPatch, apiPost, apiPostForm } from '../../shared/http.js';
+import { apiDelete, apiGet, apiPatch, apiPost, apiPostForm, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { copyTextToClipboard, escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
@@ -85,10 +85,10 @@ function undoAction(undoId, reload) {
 
 async function jsonOrThrow(response) {
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(
-    (typeof data.detail === 'string' && data.detail
-      && data.detail !== 'Request validation failed') ? data.detail
-      : 'Something went wrong. Check it and try again.');
+  // RV-B: never show a bare machine code from detail verbatim.
+  if (!response.ok) throw new Error(plainApiMessage(
+    response.status, data.detail, response.statusText, null,
+    data.error?.message));
   return data;
 }
 

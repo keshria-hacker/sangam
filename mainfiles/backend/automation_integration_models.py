@@ -30,8 +30,9 @@ class AutomationIntegration(Base):
     webhook URL / GitHub PAT / optional webhook-out HMAC key),
     encrypted with the ProviderKey Fernet pattern — never plaintext.
     ``trigger_id`` NULL means "every triggered run for this account";
-    set means only runs from that trigger. ``enabled`` defaults True
-    (creation with a secret is explicit consent to post).
+    set means only runs from that trigger. ``enabled`` defaults
+    False (RV-D born-off floor: a new connection starts off and
+    posts nothing until the owner switches it on).
     """
 
     __tablename__ = "automation_integrations"
@@ -44,7 +45,7 @@ class AutomationIntegration(Base):
     secret_encrypted: Mapped[bytes | None] = mapped_column(
         LargeBinary, nullable=True)
     trigger_id: Mapped[str | None] = mapped_column(Text, nullable=True)
-    enabled: Mapped[bool] = mapped_column(default=True)
+    enabled: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(
         default=lambda: datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(

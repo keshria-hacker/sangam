@@ -43,7 +43,11 @@ class IntegrationIn(KeyedIn):
     # Update: omit/empty to keep the stored secret.
     secret: str | None = None
     trigger_id: str | None = None
-    enabled: StrictBool = True
+    # RV-D born-off floor: a new connection starts off (the screen
+    # promises it; automations/workflows/triggers already do).
+    # Omitted on create means off; omitted on update keeps the
+    # current switch — never silently flips it either way.
+    enabled: StrictBool | None = None
 
 
 def _integration_out(row: AutomationIntegration) -> dict:
@@ -215,7 +219,9 @@ async def update_integration(integration_id: str, payload: IntegrationIn,
         "name": (payload.name or "").strip() or row.type,
         "target": (payload.target or "").strip(),
         "trigger_id": payload.trigger_id,
-        "enabled": bool(payload.enabled),
+        # RV-D: omitted switch keeps the current state.
+        "enabled": (bool(row.enabled) if payload.enabled is None
+                    else bool(payload.enabled)),
     }
     if supplied:
         from backend.security import encrypt_field  # noqa: PLC0415

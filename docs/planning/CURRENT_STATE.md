@@ -1,6 +1,7 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round U merge seam; previously Round T;
+Updated 2026-12-27 (Round V merge seam; previously Round U;
+previously Round T;
 previously Round S;
 previously Round R; previously Round Q; previously Round P; previously Round O; previously Round N; previously Round M; previously Round L; previously Round K; previously Round J; previously Round I;
 previously 2026-12-24 for a model switch (owner order 00:35 IST:
@@ -29,46 +30,48 @@ below still stand.
   gained Copilot commit `1c8d91587` on PR #25, reconciled
   locally best-of-both (see Exact next step 4). Local
   `development` is synced tree-equal to the
-  Round U merge seam below (tree-equal at the seam;
-  previous tip `275939964`). Owner order 2026-12-26
+  Round V merge seam below (tree-equal at the seam;
+  previous tip `6342f5a2b`). Owner order 2026-12-26
   night: no file, no push, no merge — just fix
   everything; that order stands until he changes it. No push/merge without
   his fresh word; he said he is not merging PR #25.
 - **`development-one` — the internal working branch.** All new
   work starts and lands here (via short-lived lane branches
-  merged `--no-ff`); 4,517 commits at the Round U merge
-  seam (this commit). Round U lanes A-E, each one commit
-  off `ed96dfc5b`, merged serially `--no-ff` (CHANGELOG
-  conflicts resolved keep-both): RU-A model picker stale
-  label never cleared (HTTP cache retained it through
-  304s; /models now no-store + fetch no-store, ETag
-  conditional kept); RU-B export pictures shown/embedded/
-  named honestly (HTML/slide img, Word/ODT embedded, other
-  formats named + plain note, headings 4-6 keep level,
-  export-note header CORS-readable); RU-C email attachment
-  missing-content refusal closed (create/edit/copy/send
-  refuse plainly naming the file before approval/SMTP,
-  draft preserved, never auto-sends; row/editor warn);
-  RU-D Sharing results/focus survive refresh, package/
-  settings import wrong files named plainly, backups list
-  exact total + Show older + phone path wrap + focus,
-  cold import measured honestly (772 modules, median
-  2.90s shared VM, no deferral claimed); RU-E get-a-key
-  links 44px phone, colour-vision warning toast dashed
-  edge + info colour reaches icon/progress.
-  Seam: RU + docs-drift + first-load pin tests 42
-  passed isolated, browser release exact CI command
-  EXIT 0 (Browser release checks passed), PoC
-  changed-files PASS no new HIGH (20 files, 0 known
-  baseline), secret scan 0 in 2,987 files, first-load
-  pin 453,910/455,000 B gz (1,090 B headroom, budget
-  unchanged). Residuals: live provider/mailbox/media/
-  mic legs unexercised, slide PowerPoint/ODP/PDF pictures
-  named not shown (honest note), other frontend-read
-  headers lack CORS exposure, package >8MB/100-item caps
-  refuse plainly, one-click restore still not built,
-  Windows/phone/owner retest owed, gate not passed,
-  not perfect. Before that, Round T lanes A-E, each one commit
+  merged `--no-ff`); 4,528 commits at the Round V merge
+  seam (this commit). Round V lanes A-E, each one commit
+  off `d58d44b78`, merged serially `--no-ff` (CHANGELOG
+  conflicts resolved keep-both): RV-A slide pictures shown
+  in PowerPoint/ODP/PDF/handout (embedded, aspect/alt kept,
+  GIF/WebP decoded/converted, web/damaged named plainly,
+  editor base64 leak closed); RV-B CORS residual closed
+  (8 frontend-read headers exposed, audit regression test,
+  nothing sensitive) + raw machine error codes plain
+  everywhere in chat/model/provider paths; RV-C design
+  preview iframe errors plain, never blank (health reporter,
+  empty/binary/blank/partial/timeout named with recovery,
+  previous good preview kept labelled); RV-D automation
+  connection born off (was live external sender by default;
+  update omitting switch keeps state); RV-E phone Back
+  closes Work editors as Cancel (dirty asks, draft kept),
+  settings state-word searches land one place, drawer
+  breakpoint focus kept. Seam fixes: unchanged-design
+  refresh forces real preview reload; e2e fixtures report
+  preview health like the backend reporter; broken-preview
+  phone check resizes without reload (reload hid the
+  caller's new-chat draft behind the remembered chat —
+  residual). Seam: RV + docs-drift + first-load pin tests
+  51 passed isolated, browser release exact CI command
+  EXIT 0, 562 PASS (one draft/remembered-chat race flake
+  on rerun path, green on rerun), PoC changed-files PASS
+  no new HIGH (33 files, 4 known baseline), secret grep
+  0 real hits in 1,302 non-test/docs files, first-load
+  pin 454,394/455,000 B gz (606 B headroom, budget
+  unchanged). Residuals: live provider/mailbox/media/mic
+  legs unexercised, extensions route still defaults
+  enabled, new-chat draft hidden behind remembered chat
+  after reload (words recoverable via New chat), one-click
+  restore still not built, Windows/phone/owner retest
+  owed, gate not passed, Before that, Round T lanes A-E, each one commit
   off `6464caee6`, merged serially `--no-ff` (CHANGELOG
   conflicts resolved keep-both): RT-A test_clarification
   4 failures were stale contracts (exact search snippet,

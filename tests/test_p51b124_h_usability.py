@@ -33,7 +33,10 @@ class Usability124H(unittest.TestCase):
     def test_export_keeps_title_filename_and_plain_failure(self):
         s = read("js/shared/downloads.js")
         self.assertIn("if (!response.ok)", s)
-        self.assertIn("plainApiMessage(response.status, detail)", s)
+        # RV-B: envelope plain sentence threaded too, so a raw
+        # machine code in detail never reaches the person.
+        self.assertIn("plainApiMessage(response.status, body.detail,", s)
+        self.assertIn("body.error?.message", s)
         self.assertIn("filename\\*=UTF-8''", s)
         self.assertIn("decodeURIComponent(named)", s)
 

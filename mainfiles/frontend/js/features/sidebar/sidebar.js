@@ -220,14 +220,21 @@ function initSidebarLayout() {
     // the breakpoint it floated over a closed drawer (or hid with
     // aria-expanded=true). Close it first so focus lands truthfully.
     closeProfilePopup();
-    const focusInside = elements.sidebar?.contains(document.activeElement);
+    const before = document.activeElement;
+    const focusInside = elements.sidebar?.contains(before);
     closeMobileSidebar();
     // RJ-E: focus restored to the hidden phone toggle fell to
-    // <body>; land on the toggle this layout shows.
+    // <body>; land on the toggle this layout shows. RV-E: the
+    // same loss the other way — focus on the desktop toggle (or
+    // any control this layout hides/inerts) fell to <body> when
+    // the window shrank to phone width (measured 1280 -> 390).
     const active = document.activeElement;
     const lost = !active || active === document.body
-      || active.offsetParent === null;
-    if (focusInside && (elements.sidebar?.hasAttribute('inert') || lost)) {
+      || active.closest?.('[inert]')
+      || (active.offsetParent === null
+        && getComputedStyle(active).position !== 'fixed');
+    if ((focusInside && elements.sidebar?.hasAttribute('inert'))
+      || (before && before !== document.body && lost)) {
       (mobileSidebarLayout.matches ? elements.mobileSidebarToggle : elements.sidebarToggle)?.focus();
     }
   });

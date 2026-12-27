@@ -3924,7 +3924,14 @@ def verify_design_draft_ownership(page, url):
             if download_attempts == 1:
                 route.fulfill(status=503, json={'detail': 'Temporary file error'}, headers=headers)
                 return
-        route.fulfill(content_type='text/html', body=prototype, headers=headers)
+        # Round V-C: real backend injects a health reporter into
+        # preview documents; fixture bypasses it, so preview loads
+        # report ready the same way. Downloads keep exact bytes.
+        body = prototype
+        if 'preview=1' in route.request.url and route.request.resource_type != 'fetch':
+            body += ("<script>parent.postMessage({__sangam_design_preview:'ready',"
+                     "content:true},'*')</script>")
+        route.fulfill(content_type='text/html', body=body, headers=headers)
 
     page.route(asset_route, design_file)
     try:
@@ -4098,7 +4105,14 @@ def verify_design_log_announces(page, url):
         if route.request.method == 'HEAD':
             route.fulfill(status=200, headers=headers)
             return
-        route.fulfill(content_type='text/html', body=prototype, headers=headers)
+        # Round V-C: real backend injects a health reporter into
+        # preview documents; fixture bypasses it, so preview loads
+        # report ready the same way. Downloads keep exact bytes.
+        body = prototype
+        if 'preview=1' in route.request.url and route.request.resource_type != 'fetch':
+            body += ("<script>parent.postMessage({__sangam_design_preview:'ready',"
+                     "content:true},'*')</script>")
+        route.fulfill(content_type='text/html', body=body, headers=headers)
 
     page.route(asset_route, design_file)
     try:

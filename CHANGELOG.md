@@ -1,5 +1,155 @@
 # Sangam changelog
 
+- Round V lane A slide pictures shown, not named (2026-12-27,
+  local lane branch `rv-a` only; no merge/push/ZIP/file):
+  Markdown slides/documents exported to PowerPoint, OpenDocument
+  slides and PDF named an embedded picture in words instead of
+  showing it. Now those formats embed it (band under the points
+  on slides, captioned in PDF, alt text carried), WebP converts
+  to PNG for PowerPoint/Word, GIF/WebP decode for PDF/handout
+  (animated GIF honestly noted as a still first frame), and a
+  web or damaged picture stays named in words with a plain note
+  that no longer calls an embedded picture "linked". The slide
+  editor's own Markdown conversion left raw `![alt](data:...)`
+  syntax as a text point — the editor showed base64 and exports
+  from it printed it; pictures now become real image blocks
+  there and in the backend conversion, speaker notes are kept
+  as plain words, task done/open state survives, handout
+  bullets are bullets again (WinAnsi, not latin-1 "?"), a
+  quoted picture embeds in ODT, and two test fixtures that were
+  genuinely corrupt PNGs (broken IDAT, header-only readers hid
+  it) are valid now. Proof: tests/
+  test_round_v_a_slide_pictures.py (15 tests), office/slides/
+  research/media regression 193 + 49 passed isolated, outputs
+  unzipped and rendered with LibreOffice/pdftoppm (picture
+  blocks on the pages), real Chromium desktop 1280 + phone
+  390 documents export journey (downloads contain the picture,
+  note toast plain, no page errors/overflow) plus research
+  plan/run (honest failure state, question kept) and media/
+  studio open. Live provider/research/media-engine legs,
+  Windows/phone/owner retest still owed; gate not passed, not
+  perfect.
+- Round V lane B residual CORS + plain errors (2026-12-27,
+  local lane branch `rv-b` only; no merge/push/ZIP/file):
+  every response header the frontend reads is now CORS-exposed
+  where cross-origin (desktop frontend/backend on different
+  origins) needs it. Reproduced in real Chromium (frontend
+  :5500 -> backend :8001, desktop 1280 + phone 390): memory
+  total/has-more and Ollama-reachable answered 200 but read as
+  invisible; the audit also found PDF/photo pages/size facts
+  and the file-delete Undo entry unexposed, so Undo and those
+  facts silently vanished cross-origin. All eight are exposed
+  now; no cookie/CSRF/signature/request-id header is, and a
+  regression audit pins frontend reads against the expose
+  list. Plain errors: a bare machine code in `detail`
+  (device_revoked, auth_invalid, …) no longer reaches the
+  person — the envelope's plain sentence wins in the central
+  paths (including chat stream and downloads), else the plain
+  status sentence; model download/serve/benchmark and the
+  life-tools helper stop preferring raw detail, and a
+  code-only provider stream error is neither chat guidance
+  nor expandable detail. Fresh Chromium journeys desktop +
+  390px: sign-in, mock chat reply, chat 401 and model 503
+  errors plain with no raw code, headers readable, no page
+  errors. First-load pin 454,226/455,000 B gz (budget
+  unchanged). Live provider/mailbox/mic and Windows/phone
+  owner retest still owed; gate not passed, not perfect.
+- Round V lane C design preview errors (2026-12-27,
+  local lane branch `rv-c` only; no merge/push/ZIP/file):
+  a broken design preview no longer fails as a silent
+  blank frame. Reproduced in real Chromium (desktop
+  1280 + phone 390, disposable snapshot): empty design
+  file, script throwing before drawing, self-blanking
+  page and binary file all showed blank with no status
+  and Open/Download enabled as if successful; missing
+  pictures/styles plus a late script error showed with
+  no warning; a preview check that never answered sat
+  on "Checking preview…" with no timeout or recovery.
+  The preview document now reports its own health to
+  Sangam (loaded / anything visible / script, file or
+  safety-block failure — kinds only, never page
+  content; sandbox stays allow-scripts, opaque origin,
+  messages trusted only from the preview frame).
+  Empty/binary files answer with plain words inside
+  the frame and on the status line; blank-after-load,
+  partial failures, blocked internet parts, an
+  unchecked load and both slow paths (20 s check,
+  12 s load) name the problem and the recovery
+  (Refresh, refine/generate again, download the
+  original HTML, which stays reporter-free); a failed
+  new preview restores the previous good one labelled
+  out of date. Design studio and media gallery
+  journeys re-walked desktop + 390px (gallery empty
+  state plain, no page errors from Sangam itself).
+  Proof: tests/test_round_v_c_design_preview.py
+  10 tests; preview-assets + ownership + design
+  regression files and the first-load pin
+  (453,910/455,000 B gz, unchanged — design studio is
+  lazy) pass isolated; Chromium probe matrix and
+  `--design-preview-only` smoke pass (incl. new
+  empty/partial checks at 390px, cross-host inline,
+  oversized, ownership). Residuals: a design that
+  draws only after ~6 s of blank is called blank
+  (Refresh recovers); legacy-encoded pages preview
+  as before; live model generation, Windows and
+  owner retest still owed; gate not passed, not
+  perfect.
+- Round V lane D connection born off (2026-12-27, local
+  lane branch `rv-d` only; no merge/push/ZIP/file): fresh
+  customer journeys in real Chromium (desktop 1280 +
+  390px, isolated no-model data) — chat analyze/code ask
+  (draft kept, plain connect-a-model), model picker,
+  mic honesty, automation create/delete/Undo, calendar,
+  email draft + send-with-no-account refusal, Code tab.
+  One defect: a new automation connection (Slack/GitHub/
+  webhook result posting) was born switched ON when the
+  create request omitted `enabled`, contradicting the
+  screen's "a new connection starts off" and the born-off
+  floor automations/workflows/triggers already keep — a
+  live external sender with no switch-on step. Create now
+  defaults off (route + model); an update omitting the
+  switch keeps the current state instead of flipping it.
+  Explicit switch-on still works; a born-off connection's
+  test post refuses plainly (409, switched off). Proof:
+  tests/test_rv_d_connection_born_off.py (failed before,
+  passes after); p3-29 posting tests now switch on
+  explicitly; 27 passed isolated across the new test +
+  p3-29 + lane-H4 + p41 suites. Live re-check in the
+  running app: create-omitting-switch now returns
+  enabled:false. Live provider/mailbox/mic legs
+  unexercised; not perfect.
+- Round V lane E phone Back/a11y/settings search
+  (2026-12-27, local lane branch `rv-e` only; no
+  merge/push/ZIP/file): phone Back from Work editors no
+  longer leaves the destination — New automation / New
+  trigger / New connection and Email Compose / Connect
+  account switched tab to Chat and left the form open
+  unseen (measured 390px in real Chromium); Back is now
+  each form's Cancel (clean closes only the form with
+  focus back on its button, dirty asks the same discard
+  question, keep-editing keeps typed words and re-arms,
+  save in flight refuses, no dead Back after). Settings
+  search state words fixed: "sound off", "notifications
+  off", "enable dark mode", "disable animations", "stop/
+  allow notifications" dead-ended ("on" was filler, "off"
+  was not); "cookies", "tracking", "permissions",
+  "spellcheck", "autocorrect", "offline" and "do not
+  disturb" now land on their one honest place (spellcheck
+  says there is no Sangam switch), and "feedback" leads
+  with Send feedback, not Haptic feedback. Drawer
+  breakpoint focus: shrinking 1280 -> 390 with focus on
+  the desktop sidebar toggle fell to <body>; it now lands
+  on the toggle the new layout shows, both ways. Audited
+  clean: subsections/Settings/Design at 390/320px (no
+  overflow, no sub-44px targets, no unnamed controls),
+  contrast >= 4.5:1 across Paper/Ink/OLED/high-contrast
+  x colour-vision modes; tool switches ~0.31s, Settings
+  open ~1.5-1.6s on the shared VM (no wider speed claim).
+  Proof: tests/test_round_v_e_phone_a11y.py; Chromium
+  re-check of every Back/search/resize journey above;
+  first-load 454,078/455,000 B gz (922 B headroom).
+  Live provider/mailbox/mic, Windows/phone/owner retest
+  still owed; gate not passed, not perfect.
 - Round U lane A model picker stale label (2026-12-27,
   local lane branch `round-u-a` only; no merge/push/ZIP/
   file): reproduced in real Chromium (mock model) — past
