@@ -218,7 +218,7 @@ export function renderPrivacySection(container) {
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
     <h3 class="sp-section-title">Data overview</h3>
-    <p class="settings-hint" data-camera-guide tabindex="-1">Camera: there is no camera switch in Sangam. Attach a photo with the attach button beside the message box — on a phone it can open your camera — and camera permission itself is your browser or device setting. Sangam never uses the camera on its own.</p>
+    <p class="settings-hint" data-camera-guide tabindex="-1">Camera, microphone and notifications: there is no permission switch in Sangam. Attach a photo with the attach button beside the message box — on a phone it can open your camera — and camera, microphone and notification permission are your browser or device settings. Sangam never uses the camera or microphone on its own.</p>
     <button type="button" class="btn-secondary" data-privacy-refresh>Refresh overview</button>
     <div class="privacy-overview-grid">
       <section aria-label="Stored memories">
