@@ -129,10 +129,10 @@ async function renderCodeAgentView(bodyEl) {
         <div class="no-results"><strong>Nothing here yet — press Run to start.</strong>The agent will inspect your workspace, edit files, and run commands here. When a run starts, this panel shows the files it plans to change, the commands it runs, and the result of each step. Nothing runs until you press Run.</div>
       </div>
       <p class="settings-hint" data-ca-phase role="status"></p>
-      <section class="ca-debt" aria-label="Shortcut debt ledger">
-        <h3>Debt ledger</h3>
-        <p class="settings-hint">Comments marked <code>shortcut:</code> in your code are harvested here, ranked with debt that has no upgrade trigger first. Resolve starts a Code Agent run with the fix.</p>
-        <button class="btn-secondary btn-sm" id="caDebtLoad" type="button">Load debt ledger</button>
+      <section class="ca-debt" aria-label="Shortcut notes">
+        <h3>Shortcut notes in your code</h3>
+        <p class="settings-hint">Places where your code says <code>shortcut:</code> — a quick way taken for now — are listed here, ones with no plan to improve them first. Resolve asks the code agent to fix one properly.</p>
+        <button class="btn-secondary btn-sm" id="caDebtLoad" type="button">Load shortcut notes</button>
         <p class="settings-hint" id="caDebtStatus" role="status"></p>
         <div id="caDebtList" data-debt-list></div>
       </section>
@@ -304,8 +304,9 @@ async function renderCodeAgentView(bodyEl) {
   });
   const humanSave = async () => {
     if (caHumanTruncated()) {
-      throw new Error('this file was opened truncated — saving would '
-        + 'delete the rest. Change the file name to save a copy instead.');
+      throw new Error('only the first part of this large file is '
+        + 'shown, so saving would delete the rest. Change the file '
+        + 'name to save this part as a copy instead.');
     }
     const savePath = humanPath.value.trim();
     const data = await humanJson('/code-agent/workspace/file', {
@@ -352,18 +353,23 @@ async function renderCodeAgentView(bodyEl) {
     }
     setHumanBusy(true);
     try {
+      // RR-A: Run saves first — say so, or the person cannot tell
+      // their unsaved edit just replaced the file on disk.
+      const hadUnsaved = caHumanDirty();
       await humanSave();
-      humanStatus.textContent = 'Running…';
+      humanStatus.textContent = hadUnsaved
+        ? 'Saved your changes. Running…' : 'Running…';
       const run = await humanJson('/code-agent/workspace/run',
         { path: humanPath.value.trim() });
       humanOut.classList.remove('hidden');
       humanOut.textContent = [run.stdout, run.stderr].filter(Boolean).join('\n')
         || '(no output)';
-      humanStatus.textContent = run.timed_out
+      const savedNote = hadUnsaved ? 'Your changes were saved first. ' : '';
+      humanStatus.textContent = savedNote + (run.timed_out
         ? 'Stopped — the program ran too long.'
         : run.returncode === 0
           ? `Finished — no errors${run.truncated ? ' (output shortened)' : ''}.`
-          : `Your code hit an error — the details are below (exit code ${run.returncode})${run.truncated ? ', output shortened' : ''}.`;
+          : `Your code hit an error — the details are below (exit code ${run.returncode})${run.truncated ? ', output shortened' : ''}.`);
     } catch (err) {
       // G4: the previous run's output stayed on screen under a
       // "Could not run" status, reading as this run's result.
@@ -817,21 +823,21 @@ async function renderCodeAgentView(bodyEl) {
   const debtList = bodyEl.querySelector('#caDebtList');
   debtBtn.addEventListener('click', async () => {
     debtBtn.disabled = true;
-    debtStatus.textContent = 'Loading debt ledger…';
+    debtStatus.textContent = 'Loading shortcut notes…';
     // P45-UI38: shown rows stay until the reload succeeds.
     try {
       const data = await (await apiFetch('/code-agent/debt')).json();
-      if (!Array.isArray(data.items)) throw new Error('The debt ledger came back unreadable.');
+      if (!Array.isArray(data.items)) throw new Error('The shortcut notes came back unreadable.');
       const items = data.items.filter((item) => item && typeof item === 'object');
       debtList.replaceChildren();
       debtStatus.textContent = items.length
-        ? `${plural(Number(data.count) || items.length, 'shortcut')}, ${Number(data.rot_count) || 0} with no upgrade trigger.`
-        : 'No shortcut: comments found in the workspace.';
+        ? `${plural(Number(data.count) || items.length, 'shortcut note')}, ${Number(data.rot_count) || 0} with no plan to improve them.`
+        : 'No shortcut notes found in your workspace.';
       for (const item of items) {
         const row = document.createElement('div');
         row.className = 'ca-debt-row';
         const label = document.createElement('span');
-        label.textContent = `${String(item.file || '(unknown file)')}:${Number(item.line) || '?'} — ceiling: ${String(item.ceiling || '(not recorded)')}; upgrade when: ${String(item.trigger || '(none)')}${item.rot ? ' [ROT: no upgrade trigger]' : ''}`;
+        label.textContent = `${String(item.file || '(unknown file)')}:${Number(item.line) || '?'} — limit of this shortcut: ${String(item.ceiling || '(not recorded)')}; improve when: ${String(item.trigger || '(no plan recorded)')}${item.rot ? ' — no plan to improve it yet' : ''}`;
         const resolve = document.createElement('button');
         resolve.type = 'button';
         resolve.className = 'btn-secondary btn-sm';
@@ -853,8 +859,8 @@ async function renderCodeAgentView(bodyEl) {
       }
     } catch (err) {
       debtStatus.textContent = debtList.children.length
-        ? `Could not load the debt ledger: ${err?.message || err} — the rows below are from before and may be out of date.`
-        : `Could not load the debt ledger: ${err?.message || err}`;
+        ? `Could not load the shortcut notes: ${err?.message || err} — the rows below are from before and may be out of date.`
+        : `Could not load the shortcut notes: ${err?.message || err}`;
     } finally {
       debtBtn.disabled = false;
     }
@@ -899,7 +905,7 @@ async function renderCodeAgentView(bodyEl) {
         .map((e) => ({ ...e, name: String(e.name || '(unnamed)'), path: String(e.path || ''),
           depth: Number(e.depth) || 0 }));
       wsTree.replaceChildren();
-      wsStatus.textContent = `${data.entries.length} entries${data.truncated ? ' (truncated)' : ''}${data.is_git ? '' : ' — not a git repository'}.`;
+      wsStatus.textContent = `${data.entries.length} entries${data.truncated ? ' (only the first part is shown)' : ''}${data.is_git ? '' : ' — not a git repository'}.`;
       const list = document.createElement('ul');
       list.className = 'ca-file-tree';
       for (const entry of data.entries) {

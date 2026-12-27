@@ -154,17 +154,32 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
       // A saved key is not a tested key: "healthy" only means
       // Sangam has not benched it, so the honest word is Saved
       // (Connection check / real use proves it works).
-      let entryState = {healthy:'Saved',cooldown:'Resting',terminal:'Stopped'}[entry.state] || entry.state || 'Saved';
+      // RR-A: stored state/reason words are internal shorthand
+      // (disabled, auth_invalid, access_denied, provider::model) —
+      // a beginner met them raw on this row. Say what happened and
+      // what to do, in plain words; unknown words stay generic,
+      // never raw.
+      let entryState = {healthy:'Saved',cooldown:'Resting',terminal:'Stopped',disabled:'Switched off'}[entry.state] || 'Saved';
       // RK-B: compare the raw state — the mapped label never equals
       // 'cooldown'/'terminal', so the minutes and the stopped reason
       // (often "no credits") never reached the person.
       if (entry.state === 'cooldown' && entry.cooldown_seconds_remaining != null) {
         entryState = `Resting — this key hit its limit (${Math.ceil(entry.cooldown_seconds_remaining / 60)} min left)`;
       } else if (entry.state === 'terminal') {
-        entryState = `Stopped: ${entry.terminal_reason || 'this key cannot be used'} — turn it back on or replace it`;
+        const stoppedWhy = {
+          auth_invalid: 'the provider rejected this key',
+          credits_exhausted: 'no credits left on this key',
+        }[entry.terminal_reason] || 'this key cannot be used';
+        entryState = `Stopped — ${stoppedWhy}. Turn it back on, or replace it with a fresh key`;
+      } else if (entry.state === 'disabled') {
+        entryState = 'Switched off — turn it back on to use it again';
       }
+      const lockWhy = (reason) => ({
+        access_denied: 'this key cannot use it',
+        model_not_found: 'the provider no longer offers it',
+      }[reason] || 'paused for now');
       const lockText = locks.length
-        ? ` · paused for: ${locks.map((l) => `${l.model_id} (${l.reason})`).join(', ')}` : '';
+        ? ` · paused for: ${locks.map((l) => `${String(l.model_id || '').split('::').pop()} (${lockWhy(l.reason)})`).join(', ')}` : '';
       const name = entry.label ? `${entry.label} · ${entry.masked_key}` : entry.masked_key;
       return `
       <div class="provider-status-row provider-pool-row" data-pool-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}">
@@ -283,7 +298,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
       showToast({ type: 'success', message: doneMessage });
       await refreshRows();
     } catch (err) {
-      showToast({ type: 'error', title: 'Key pool', message: err?.message || String(err) });
+      showToast({ type: 'error', title: 'Your keys', message: err?.message || String(err) });
     } finally {
       btn.disabled = false;
       setPending(false);
@@ -302,13 +317,13 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
           body: JSON.stringify({ api_key: value }),
         });
         if (input.value.trim() === value) input.value = '';
-      }, `${providerLabel(pid)} key added to the pool — not tested yet. Connection check proves it works.`);
+      }, `${providerLabel(pid)} extra key saved — not tested yet. Connection check proves it works.`);
     });
   });
   list.querySelectorAll('.reenable-key-btn').forEach((btn) => {
     btn.addEventListener('click', () => poolAction(btn, () => apiFetch(
       `/settings/providers/${encodeURIComponent(btn.dataset.provider)}/keys/${encodeURIComponent(btn.dataset.keyId)}/reenable`,
-      { method: 'POST' }), 'Key re-enabled.'));
+      { method: 'POST' }), 'Key turned back on — not tested yet. Connection check proves it works.'));
   });
   list.querySelectorAll('.replace-pool-key-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -322,20 +337,20 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
           { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ api_key: value }) });
         if (input.value.trim() === value) input.value = '';
-      }, 'Key replaced and re-enabled — not tested yet. Connection check proves it works.');
+      }, 'Key replaced and turned back on — not tested yet. Connection check proves it works.');
     });
   });
   list.querySelectorAll('.remove-pool-key-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const approvedRemove = await showConfirmDialog({
         title: `Remove this ${providerLabel(btn.dataset.provider)} key?`,
-        message: 'This pool key will be permanently removed. Other keys keep serving.',
+        message: 'This extra key will be permanently removed. Your other keys keep working.',
         confirmLabel: 'Remove key',
       });
       if (!approvedRemove) return;
       await poolAction(btn, () => apiFetch(
         `/settings/providers/${encodeURIComponent(btn.dataset.provider)}/keys/${encodeURIComponent(btn.dataset.keyId)}`,
-        { method: 'DELETE' }), 'Pool key removed.');
+        { method: 'DELETE' }), 'Extra key removed.');
     });
   });
 
