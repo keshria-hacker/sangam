@@ -244,7 +244,9 @@ class TriggerIn(KeyedIn):
     target_id: str | None = None
     config: dict = {}
     cron_expr: str | None = None
-    enabled: StrictBool = False  # off by default — never fires until turned on
+    # RW-D: omitted on create means off (never fires until turned
+    # on); omitted on update keeps the current switch.
+    enabled: StrictBool | None = None
     concurrency_policy: str = "skip"
     catchup_policy: str = "skip"
 
@@ -283,13 +285,14 @@ def _trigger_out(row: RunTrigger, scheduler: bool = False) -> dict:
     }
 
 
-def _pat_trigger_guard(request: Request, payload: TriggerIn) -> None:
+def _pat_trigger_guard(request: Request, payload: TriggerIn,
+                       enabled: bool) -> None:
     """FIX13-SEC: a PAT may draft a disabled trigger; enabling one
     is scheduled execution outliving the token, and a webhook
     trigger mints a shown-once credential that fires it."""
     from ..account_security import request_is_pat
 
-    if request_is_pat(request) and (payload.enabled
+    if request_is_pat(request) and (enabled
                                     or payload.kind == "webhook"):
         raise HTTPException(
             status_code=403,
@@ -317,7 +320,7 @@ async def create_trigger(payload: TriggerIn, request: Request,
                            _payload_timezone(payload))
     if err:
         raise HTTPException(status_code=422, detail=err)
-    _pat_trigger_guard(request, payload)
+    _pat_trigger_guard(request, payload, bool(payload.enabled))
     shown_once: dict = {}
 
     async def _produce():
@@ -459,7 +462,9 @@ async def update_trigger(trigger_id: str, payload: TriggerIn,
                            _payload_timezone(payload))
     if err:
         raise HTTPException(status_code=422, detail=err)
-    _pat_trigger_guard(request, payload)
+    effective_enabled = bool(row.enabled) \
+        if payload.enabled is None else payload.enabled
+    _pat_trigger_guard(request, payload, effective_enabled)
     next_fire = (next_cron_fire(payload.cron_expr, datetime.now(UTC),
                                 trigger_timezone(payload.config))
                  if payload.kind == "cron" else None)
@@ -473,7 +478,7 @@ async def update_trigger(trigger_id: str, payload: TriggerIn,
                 target_id=payload.target_id,
                 config_json=json.dumps(payload.config or {}),
                 cron_expr=payload.cron_expr,
-                enabled=bool(payload.enabled),
+                enabled=effective_enabled,
                 concurrency_policy=payload.concurrency_policy,
                 catchup_policy=payload.catchup_policy,
                 next_fire_at=next_fire))
