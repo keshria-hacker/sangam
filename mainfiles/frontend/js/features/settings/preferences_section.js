@@ -229,6 +229,20 @@ export async function renderProfileSection(container, preserved = null) {
       markInvalid(currentPw.value ? newPw : currentPw);
       return;
     }
+    // RAI-B: invisible-inside / wrapped paste traps like edge space.
+    if (/[\u200b-\u200d\ufeff\u2060\u00ad\u200e\u200f\u202a-\u202e\u2066-\u2069\u00a0]/.test(newPw.value)
+        || /^\*\*[\s\S]+\*\*$/.test(newPw.value)
+        || (newPw.value.length >= 2
+          && ({ '"': '"', "'": "'", '`': '`', '\u201c': '\u201d',
+                '\u2018': '\u2019' })[newPw.value[0]]
+            === newPw.value[newPw.value.length - 1])) {
+      showToast({ type: 'error', title: 'Password not changed',
+        message: 'Your new password has an invisible character in '
+          + 'it, or looks wrapped in quotes from copying it. '
+          + 'Type it by hand and try again.' });
+      markInvalid(newPw);
+      return;
+    }
     // RAH-B: a pasted edge space would trap the new password.
     if (newPw.value !== newPw.value.trim()) {
       showToast({ type: 'error', title: 'Password not changed',

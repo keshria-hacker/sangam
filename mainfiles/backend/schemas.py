@@ -522,6 +522,28 @@ class RefreshModelsOut(BaseModel):
     reason: str = ""
 
 
+def clean_username_paste(value: str) -> str:
+    """Undo paste wrapping around a username (RAI-B).
+
+    A username copied from a chat/document arrives quoted or
+    with an invisible character glued in; the charset below
+    refused it with a format message that named neither. The
+    username alphabet never contains quotes or invisibles, so
+    removing them only undoes the paste — a real space or @
+    still refuses in the same plain words.
+    """
+    import re
+
+    text = re.sub("[\u200b-\u200d\ufeff\u2060\u00ad"
+                  "\u200e\u200f\u202a-\u202e\u2066-\u2069]",
+                  "", value or "").strip()
+    pairs = {'"': '"', "'": "'", "`": "`",
+             "\u201c": "\u201d", "\u2018": "\u2019"}
+    while len(text) >= 2 and pairs.get(text[0]) == text[-1]:
+        text = text[1:-1].strip()
+    return text
+
+
 class AuthCredentialsIn(BaseModel):
     username: str = Field(min_length=3, max_length=64)
 
@@ -531,8 +553,10 @@ class AuthCredentialsIn(BaseModel):
         # H1: the pattern form answered only "not in the right
         # format" — a customer typing an email or a space was never
         # told the format. Say it in plain words.
-        if not all(c.isascii() and (c.isalnum() or c in "_.-")
-                   for c in value):
+        value = clean_username_paste(value)
+        if not 3 <= len(value) <= 64 or not all(
+                c.isascii() and (c.isalnum() or c in "_.-")
+                for c in value):
             raise ValueError(
                 "Username can use only letters, numbers, dots, "
                 "hyphens and underscores. No spaces or @ signs.")

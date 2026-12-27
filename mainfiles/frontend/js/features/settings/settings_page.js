@@ -443,6 +443,10 @@ const CUSTOM_CONTROLS = {
       '[data-camera-guide]', 'bluetooth pair wireless headset earbuds'],
     ['Video call', 'Sangam has no video-call switch — voice recording and playback are in Voice, and camera permission is your browser or device setting, in Data overview.',
       '[data-camera-guide]', 'video call calling camera meeting zoom'],
+    // RAI-B: "microphone/location/notification permission"
+    // dead-ended; device permissions are not Sangam switches.
+    ['Device permissions', 'Microphone, camera, location and notification permission are your browser or device settings — there is no permission switch in Sangam. Voice recording is in Voice, and the honest guide is in Data overview.',
+      '[data-device-permission-guide]', 'device permission permissions microphone mic camera location notification notifications allow access browser'],
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],

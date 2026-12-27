@@ -85,7 +85,9 @@ _KEY_BEARER = re.compile(
 # api-key: …), and the Windows setup shapes beginners are told
 # to run (setx NAME "…", set NAME=…, $env:NAME="…").
 _KEY_HEADER = re.compile(
-    r"^(?:x-api-key|api-key|apikey|token)(?:\s*:\s*|\s+)",
+    # RAI-B: bare key=/token=/secret: and "API key:" labels too.
+    r"^(?:x-api-key|api-key|apikey|api\s+key|token|secret|key)"
+    r"(?:\s*[:=]\s*|\s+)",
     re.IGNORECASE)
 _KEY_WINDOWS_SET = re.compile(
     r"^(?:setx\s+[A-Za-z_][A-Za-z0-9_]*\s+"
@@ -112,6 +114,22 @@ def clean_pasted_api_key(raw: Any) -> str:
     wrong. Wrapping alone cleans to "" (refused as blank upstream).
     """
     text = _KEY_INVISIBLE.sub("", str(raw or "")).strip()
+    # RAI-B: a JSON snippet from setup docs
+    # ({"api_key": "…"}) — extract only a known secret field,
+    # never mine arbitrary JSON for a value.
+    json_field = re.match(
+        r"""^\{\s*["']?(?:api[_-]?key|access[_-]?token"""
+        r"""|auth[_-]?token|key|token|secret)["']?\s*:\s*"""
+        r"""["']([^"']+)["']\s*,?\s*\}$""",
+        text, re.IGNORECASE)
+    if json_field:
+        text = json_field.group(1).strip()
+    # RAI-B: a curl header fragment copied from API docs
+    # (-H "Authorization: Bearer …" / --header 'x-api-key: …').
+    text = re.sub(r"^(?:-H|--header)\s+", "", text)
+    # RAI-B: a trailing " # comment" from a setup line is not
+    # part of the key (keys never contain a space).
+    text = re.split(r"\s+#", text, maxsplit=1)[0].strip()
     windows = _KEY_WINDOWS_SET.match(text)
     if windows:
         text = windows.group(1).strip()
