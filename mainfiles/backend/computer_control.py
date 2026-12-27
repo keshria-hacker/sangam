@@ -192,13 +192,23 @@ _FLOOR_TOKENS = (
                           "bin", "unsubscribe", "close", "quit",
                           "exit", "kill", "terminate", "uninstall",
                           "disable", "deactivate", "shutdown",
-                          "restart", "reboot", "logoff"})),
+                          "restart", "reboot", "logoff",
+                          # RAG-A: block/ban/suspend end access
+                          # like disable.
+                          "block", "ban", "suspend"})),
     ("send", frozenset({"send", "post", "submit", "reply",
-                        "forward", "message", "dispatch"})),
-    ("publish", frozenset({"publish", "share", "upload"})),
+                        "forward", "message", "dispatch",
+                        # RAG-A: invite/approve are authority
+                        # acts, like submit.
+                        "invite", "approve"})),
+    ("publish", frozenset({"publish", "share", "upload",
+                           # RAG-A: deploy/merge/grant publish.
+                           "deploy", "merge", "grant"})),
     ("spend", frozenset({"buy", "pay", "purchase", "checkout",
                          "transfer", "withdraw", "donate",
-                         "subscribe", "order", "payment", "renew"})),
+                         "subscribe", "order", "payment", "renew",
+                         # RAG-A: upgrade/book/bid/rent spend.
+                         "upgrade", "book", "bid", "rent"})),
 )
 _FLOOR_PHRASES = (
     ("spend", "place order"), ("spend", "pay now"),
@@ -327,7 +337,11 @@ def detect_floor(action: str, args: dict | None) -> str | None:
                 {"ctrl", "shift"} <= key_set
                 and key_set & {"i", "j", "c"}):
             return "unknown"
-        if key_set & {"capslock", "insert"}:
+        if key_set & {"capslock", "insert",
+                      # RAG-A: NumLock/ScrollLock flip machine
+                      # state that outlives the session, like
+                      # CapsLock.
+                      "numlock", "scrolllock"}:
             return "unknown"
         return None
     if action == "type":
@@ -411,7 +425,15 @@ _SHELL_APPS = frozenset({
     "windowsdefender", "remotedesktop", "diskcleanup",
     "eventviewer", "devicemanager", "computermanagement",
     "systemconfiguration", "certificatemanager",
-    "performancemonitor", "grouppolicyeditor"})
+    "performancemonitor", "grouppolicyeditor",
+    # RAG-A: the remaining system hosts by display name and
+    # exe name — Disk Management / Programs and Features /
+    # System Information / Local Security Policy / User
+    # Accounts / Windows Memory Diagnostic opened unrefused.
+    "diskmanagement", "programsandfeatures", "systeminformation",
+    "localsecuritypolicy", "useraccounts",
+    "windowsmemorydiagnostic", "netplwiz", "mdsched", "dfrgui",
+    "odbcad32", "comexp", "dcomcnfg"})
 # RAD-H: ShellExecute by bare name runs these file types as code
 # or system settings (services.msc, appwiz.cpl, evil.bat,
 # setup.msi) — an app name is not a script/installer/settings file.

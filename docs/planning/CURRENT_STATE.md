@@ -1,6 +1,28 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-28 (Round AF seam complete, local only, no
+Updated 2026-12-28 (Round AG lane A on `rag/a`, unmerged,
+local only, no file/push/merge: compound read+act dynamic
+tools and money/account verbs (make/approve payment,
+payout, ban/suspend/block, reset-password, create-post,
+merge, upgrade/renew) ask every time, plural noun views
+stay reads; wget/PowerShell/gh/git-send-email and code
+fetch/request/http.client sends + fs.promises/Deno deletes
+ask; browser payment/deactivate/deploy/merge/upgrade/
+offer/funds/trial/subscription clicks review; computer
+approve/invite/deploy/upgrade/book/block labels +
+NumLock/ScrollLock ask, remaining system apps refused;
+MCP tools/list pagination followed bounded, junk
+name/description/error shapes bounded; empty file-list
+pattern plain error; paired phone refused bulk memory
+forget/prune, project-member grants, direct bound-MCP
+calls. Evidence: tests/test_rag_a.py 12 failed-first then
+passed; lane+neighbours 96 passed isolated
+(/dev/shm/rag-a). No frontend change, first-load
+unchanged 428,650/455,000 B gz. Residuals: dynamic-name
+judging name-based with per-call approval backstop,
+Windows GUI/controller, live provider/mailbox/media/mic,
+real phone/screen-reader, owner laptop, CI green
+post-push; gate not passed, not perfect. Previously Updated 2026-12-28 (Round AF seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially -- A dynamic floor verb family + execute kind,
 browser consequential verbs/bounds, controller devtools/

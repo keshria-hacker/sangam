@@ -1,5 +1,39 @@
 # Sangam changelog
 
+- Round AG lane A controller/agent/browser/MCP/model/file
+  (2026-12-28, local `rag/a` only; no file/push/merge):
+  compound read+act dynamic tools (read_and_reply,
+  fetch_and_upload) and money/account verbs
+  (make/approve/collect payment, payout, release funds,
+  upgrade/renew, ban/suspend/block, reset/change
+  password, create_post, merge, top_up) ask every time
+  under automatic/allow_always; plural noun views
+  (list_uploads/payments) stay reads. Shell sends
+  (wget --method, PowerShell Invoke-RestMethod/-WebRequest
+  irm/iwr, gh pr/issue writes, git send-email) and code
+  sends/deletes (fetch/request/http.client POST,
+  fs.promises.rm, Deno.remove) ask. Browser Make/Confirm
+  payment, Deactivate/Disable/Block, Deploy/Merge,
+  Upgrade/Renew, Make offer, Add funds/Top up, Start
+  trial/subscription, Cash out clicks review (Payment
+  methods view ordinary). Computer Approve/Invite/
+  Deploy/Upgrade/Book/Block labels and NumLock/ScrollLock
+  ask; Disk Management/Programs and Features/System
+  Information/Local Security Policy/User Accounts/
+  Windows Memory Diagnostic/netplwiz/mdsched/dfrgui
+  refused. MCP tools/list nextCursor pagination followed
+  (bounded, looping/junk cursor honest error), junk
+  name/description no longer stringified into tools,
+  error message bounded + bool code dropped. Empty
+  file-list pattern is a plain error, not a crash.
+  Paired phone refused bulk memory forget/ops, artifact
+  retention prune, project-member grants and direct
+  bound-MCP calls (PAT already was); single-item phone
+  use ordinary. Evidence: tests/test_rag_a.py 12
+  failed-first then passed; lane+neighbours 96 passed
+  isolated; no frontend change, first-load unchanged
+  428,650/455,000 B gz. Gate not passed.
+
 - Round AF seam (2026-12-28, local only; no file/push/merge):
   lanes A-F + independent judge merged serially (controller/
   agent/browser/MCP/model/file floors, beginner paste
