@@ -12,6 +12,7 @@ import { showConfirmDialog } from '../../shared/confirm.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { rememberedCount, rememberCount, skeletonCards } from '../../shared/surface.js';
 import { appendStep, clearLog } from '../../shared/runlog.js';
+import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking clears it.
@@ -22,6 +23,40 @@ function markInvalid(field) {
   field.addEventListener('input', clear, { once: true });
   field.addEventListener('change', clear, { once: true });
   field.focus();
+}
+
+// RW-E: phone Back is each editor's Cancel (the RV-E automations
+// pattern) — it closes only the form, asking about unsaved words
+// exactly as Cancel does and staying armed while a save is in
+// flight or the person keeps editing, instead of switching tab
+// underneath and leaving the form open unseen (measured 390px:
+// Back from New agent / Build in 4 steps landed on Chat). A form
+// the person already navigated away from does not swallow Back:
+// the press continues to the previous tab. Manual closes disarm,
+// so no dead Back remains.
+const formBack = new WeakMap();
+function armFormBack(wrap, visible, handler) {
+  let rec = formBack.get(wrap);
+  if (!rec) {
+    rec = {};
+    rec.closer = async () => {
+      if (!rec.visible()) { history.back(); return; }
+      await rec.handler(rec.closer);
+    };
+    formBack.set(wrap, rec);
+  }
+  rec.visible = visible;
+  rec.handler = handler;
+  pushOverlayHistory(rec.closer);
+}
+function disarmFormBack(wrap) {
+  const rec = formBack.get(wrap);
+  if (rec) popOverlayHistory(rec.closer);
+}
+function focusOpener(bodyEl, selector, wrap) {
+  const owned = wrap.contains(document.activeElement)
+    || document.activeElement === document.body;
+  if (owned) bodyEl.querySelector(selector)?.focus();
 }
 
 
@@ -889,11 +924,62 @@ async function loadRoutineTemplates(bodyEl) {
 
 /** P3-72 (C7): make your own agent in 4 steps, over POST /agents.
  * Team import already exists in Teams (roster JSON, preview first). */
-function openBuilder4(bodyEl) {
+const builderGuards = new WeakMap();
+async function openBuilder4(bodyEl) {
   const wrap = bodyEl.querySelector('#hubBuilderWrap');
   if (!wrap) return;
+  // Reopening used to reset a half-built agent silently.
+  const existing = builderGuards.get(wrap);
+  if (existing && wrap.querySelector('[data-builder4]')
+      && !await existing.confirmDiscard()) return;
   const state = { step: 1, name: '', job: '', instructions: '', tools: [], policy: 'default' };
+  let creating = false;
   const stepNames = ['Name & job', 'Instructions', 'Tools & approvals', 'Review & create'];
+  const collect = () => {
+    state.name = wrap.querySelector('[data-b-name]')?.value ?? state.name;
+    state.job = wrap.querySelector('[data-b-job]')?.value ?? state.job;
+    state.instructions = wrap.querySelector('[data-b-instructions]')?.value ?? state.instructions;
+    const checked = [...wrap.querySelectorAll('[data-b-tool]:checked')].map((i) => i.dataset.bTool);
+    if (wrap.querySelector('[data-b-tool]')) state.tools = checked;
+    state.policy = wrap.querySelector('[data-b-policy]')?.value ?? state.policy;
+  };
+  const builderDirty = () => {
+    collect();
+    return Boolean(state.name.trim() || state.job.trim()
+      || state.instructions.trim() || state.tools.length
+      || state.policy !== 'default');
+  };
+  async function confirmDiscardBuilder() {
+    if (!builderDirty()) return true;
+    const snapshot = JSON.stringify(state);
+    const approved = await showConfirmDialog({
+      title: 'Discard the agent you are building?',
+      message: 'Your unsaved builder words will be permanently removed.',
+      confirmLabel: 'Discard changes',
+    });
+    if (!approved) return false;
+    collect();
+    if (JSON.stringify(state) !== snapshot) {
+      showToast({ type: 'info', title: 'Your newer words were kept',
+        message: 'The builder changed while you were deciding, so nothing was discarded.' });
+      return false;
+    }
+    return true;
+  }
+  builderGuards.set(wrap, { confirmDiscard: confirmDiscardBuilder });
+  function closeBuilder() {
+    disarmFormBack(wrap);
+    builderGuards.delete(wrap);
+    wrap.innerHTML = '';
+    focusOpener(bodyEl, '#hubBuild4', wrap);
+  }
+  async function cancelBuilder(closer) {
+    if (creating) { if (closer) pushOverlayHistory(closer); return; }
+    if (await confirmDiscardBuilder()) closeBuilder();
+    else if (closer && wrap.querySelector('[data-builder4]')) {
+      pushOverlayHistory(closer);
+    }
+  }
   function render() {
     const steps = stepNames.map((n, i) =>
       `<span class="builder-step${state.step === i + 1 ? ' active' : ''}">${i + 1}. ${escapeHtml(n)}</span>`).join('');
@@ -925,16 +1011,8 @@ function openBuilder4(bodyEl) {
           : '<button class="btn-primary btn-sm" data-b-create>Create agent</button>'}
         <button class="btn-secondary btn-sm" data-b-cancel>Cancel</button>
       </div></div>`;
-    const collect = () => {
-      state.name = wrap.querySelector('[data-b-name]')?.value ?? state.name;
-      state.job = wrap.querySelector('[data-b-job]')?.value ?? state.job;
-      state.instructions = wrap.querySelector('[data-b-instructions]')?.value ?? state.instructions;
-      const checked = [...wrap.querySelectorAll('[data-b-tool]:checked')].map((i) => i.dataset.bTool);
-      if (wrap.querySelector('[data-b-tool]')) state.tools = checked;
-      state.policy = wrap.querySelector('[data-b-policy]')?.value ?? state.policy;
-    };
     wrap.querySelector('[data-b-back]')?.addEventListener('click', () => { collect(); state.step -= 1; render(); });
-    wrap.querySelector('[data-b-cancel]')?.addEventListener('click', () => { wrap.innerHTML = ''; });
+    wrap.querySelector('[data-b-cancel]')?.addEventListener('click', () => void cancelBuilder(null));
     wrap.querySelector('[data-b-next]')?.addEventListener('click', () => {
       collect();
       if (state.step === 1 && !state.name.trim()) {
@@ -945,6 +1023,8 @@ function openBuilder4(bodyEl) {
       state.step += 1; render();
     });
     wrap.querySelector('[data-b-create]')?.addEventListener('click', async (e) => {
+      if (creating) return;
+      creating = true;
       e.currentTarget.disabled = true;
       const payload = {
         name: state.name.trim(), description: state.job.trim(),
@@ -968,16 +1048,20 @@ function openBuilder4(bodyEl) {
           title: data.deduplicated
             ? `Agent "${state.name.trim()}" already exists — not created twice`
             : `Agent "${state.name.trim()}" created` });
-        wrap.innerHTML = '';
+        closeBuilder();
         if (bodyEl.isConnected) await loadMine(bodyEl);
       } catch (err) {
         settleAgentIntent(scope, err);
         showToast({ type: 'error', title: 'Could not create agent', message: err?.message || String(err) });
         e.currentTarget.disabled = false;
-      }
+      } finally { creating = false; }
     });
   }
+  armFormBack(wrap,
+    () => Boolean(wrap.querySelector('[data-builder4]')?.offsetParent),
+    (closer) => cancelBuilder(closer));
   render();
+  wrap.querySelector('[data-b-name]')?.focus({ preventScroll: true });
 }
 
 
@@ -1219,6 +1303,7 @@ async function openForm(bodyEl, agent) {
     if (!approvedDiscard) return;
     setWorkspaceDraftStatus(previous, false);
   }
+  disarmFormBack(wrap);
   const isEdit = !!agent;
   wrap.innerHTML = `
     <form class="hub-form" id="hubForm">
@@ -1376,18 +1461,35 @@ async function openForm(bodyEl, agent) {
 
   const removeForm = () => {
     if (!form.isConnected) return;
+    disarmFormBack(wrap);
     setWorkspaceDraftStatus(form, false);
     form.remove();
+    focusOpener(bodyEl, '#hubNew', wrap);
   };
-  cancel.addEventListener('click', async () => {
-    if (form.dataset.workspaceDraft !== 'true') { removeForm(); return; }
-    const approvedDiscard = await showConfirmDialog({
+  async function confirmDiscardAgentForm() {
+    if (form.dataset.workspaceDraft !== 'true') return true;
+    const snapshot = fingerprint();
+    const approved = await showConfirmDialog({
       title: 'Discard unsaved agent changes?',
       message: 'Your unsaved agent changes will be permanently removed.',
       confirmLabel: 'Discard changes',
     });
-    if (approvedDiscard) removeForm();
-  });
+    if (!approved) return false;
+    if (form.isConnected && fingerprint() !== snapshot) {
+      showToast({ type: 'info', title: 'Your newer words were kept',
+        message: 'The form changed while you were deciding, so nothing was discarded.' });
+      return false;
+    }
+    return true;
+  }
+  async function cancelAgentForm(closer) {
+    if (saving) { if (closer) pushOverlayHistory(closer); return; }
+    if (await confirmDiscardAgentForm()) removeForm();
+    else if (closer && form.isConnected) pushOverlayHistory(closer);
+  }
+  cancel.addEventListener('click', () => void cancelAgentForm(null));
+  armFormBack(wrap, () => Boolean(form.offsetParent),
+    (closer) => cancelAgentForm(closer));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (saving) return;

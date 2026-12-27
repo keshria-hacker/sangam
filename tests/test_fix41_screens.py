@@ -72,10 +72,15 @@ def test_transparent_output_non_chat():
     css = _read("css/style.css")
     assert ".writing-output{white-space:pre-wrap; word-break:break-word; padding:0; background:transparent; border:none;" in css
     assert ".writing-output.writing-code{font-family:var(--font-mono);}" in css
-    assert ".skill-result pre{white-space:pre-wrap; overflow-wrap:anywhere; background:transparent;" in css
-    assert ".agent-result{border-top:1px solid var(--border-soft); padding:var(--space-3) 0; background:transparent;}" in css
+    # RW-E: .skill-result/.agent-result classes are never emitted
+    # by JS/HTML/backend (corpus scan), so their rules were dead
+    # first-load CSS and are gone; live result rules stay below.
+    assert ".skill-result" not in css
+    assert ".agent-result" not in css
     assert ".rl-result{border-top:1px solid var(--border-soft); padding:var(--space-4) 0; background:transparent;}" in css
-    assert ".ca-result{border-top:1px solid var(--border-soft); padding:var(--space-4) 0; background:transparent;}" in css
+    # RW-E: .ca-result moved to deferred surfaces.css earlier;
+    # the pin followed it instead of failing on style.css.
+    assert ".ca-result{border-top:1px solid var(--border-soft); padding:var(--space-4) 0; background:transparent;}" in _read("css/surfaces.css")
     assert ".insp-msg-preview{font-size:var(--text-meta); color:var(--text-secondary); background:transparent;" in css
     writing = _read("js/features/create/writing_studio.js")
     assert '<pre class="writing-output writing-code">${escapeHtml(data.bibtex)}</pre>' in writing

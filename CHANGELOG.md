@@ -1,5 +1,32 @@
 # Sangam changelog
 
+- Round W lane E phone Back for agent/prompt editors + first-load
+  trim (2026-12-27, local lane branch `lane/rw-e` only; no
+  merge/push/ZIP/file): Back from New/Edit agent, Build in 4
+  steps, and New/Edit prompt switched tab underneath and left
+  the form open unseen (measured 390px, clean and dirty); the
+  builder's Cancel discarded typed words silently, reopening it
+  reset a half-built agent, closes dropped focus to <body>, and
+  an unchanged prompt Edit asked "discard?" on Cancel. Back is
+  now each editor's Cancel — clean closes only the form with
+  focus back on its opener, dirty asks the same discard question
+  (keep-editing keeps words and re-arms Back, newer words typed
+  while deciding are never discarded, save/create in flight
+  refuses, a form already navigated away from does not swallow
+  Back) — and prompt dirty means changed-from-open. Dead eager
+  CSS removed (.agent-result, .skill-result, .typing-indicator,
+  standalone .settings-body; classes never emitted) plus concise
+  trims of the longest style.css history comments: first load
+  454,394 -> 453,201 B gz measured with the pin script (1,799 B
+  headroom, budget 455,000 unchanged; editors are lazy modules).
+  Audited clean: all destinations/sections 390+320px overflow/
+  44px targets, More-menu Back, contrast >= 5.57:1 across
+  Paper/Ink/OLED/high-contrast x all colour-vision modes,
+  reduced motion. Proof: tests/
+  test_round_w_e_phone_back_editors.py, real Chromium 390/320/
+  1280 journeys. Windows/phone/owner retest still owed; gate
+  not passed, not perfect.
+
 - Round V lane A slide pictures shown, not named (2026-12-27,
   local lane branch `rv-a` only; no merge/push/ZIP/file):
   Markdown slides/documents exported to PowerPoint, OpenDocument

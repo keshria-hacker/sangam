@@ -23,6 +23,7 @@ import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { fillPromptVariables, renderPromptVariables } from '../../shared/prompt_variables.js';
 import { rememberedCount, rememberCount, skeletonCards } from '../../shared/surface.js';
 import { searchNoResults } from '../../shared/search.js';
+import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking clears it.
@@ -1672,12 +1673,15 @@ async function loadMyPrompts(container) {
   const categorySel = container.querySelector('[data-prompt-category]');
   const list = container.querySelector('[data-prompt-list]');
   const form = container.querySelector('[data-prompt-form]');
-  const formDirty = () => !form.hidden && [...form.elements]
-    .some((el) => el.value && el.value.trim());
+  // RW-E: dirty means changed from how the form opened — an
+  // unchanged Edit used to ask "discard?" on Cancel because its
+  // fields were non-empty. Baseline is set on every open.
+  const formWords = () => [...form.elements].map((el) => el.value || '').join('\u0000');
+  let formBaseline = formWords();
+  const formDirty = () => !form.hidden && formWords() !== formBaseline;
   // P45-UI38: Cancel discarded typed words with no question, and
   // words typed while the question was open were discarded under
   // the first answer. One helper for New/Edit/Cancel, re-checked.
-  const formWords = () => [...form.elements].map((el) => el.value || '').join('\u0000');
   async function confirmDiscardPromptForm() {
     if (!formDirty()) return true;
     const asked = formWords();
@@ -1692,6 +1696,39 @@ async function loadMyPrompts(container) {
       return false;
     }
     return true;
+  }
+
+  // RW-E: phone Back is the prompt form's Cancel (the RV-E
+  // automations pattern) instead of switching tab underneath and
+  // leaving the form open unseen (measured 390px: Back from a
+  // dirty New prompt landed on Work). A form already navigated
+  // away from does not swallow Back. Manual closes disarm, focus
+  // returns to New prompt, and a save in flight refuses Back.
+  const newPromptBtn = container.querySelector('[data-prompt-new]');
+  function closePromptForm() {
+    popOverlayHistory(closePromptForBack);
+    form.hidden = true;
+    form.reset();
+    state.editing = null;
+    formBaseline = formWords();
+    if (form.contains(document.activeElement)
+        || document.activeElement === document.body) {
+      newPromptBtn?.focus();
+    }
+  }
+  async function closePromptForBack() {
+    if (form.hidden) return;
+    if (!form.offsetParent) { history.back(); return; }
+    const submitBtn = form.querySelector('[type="submit"]');
+    if (submitBtn?.disabled) { pushOverlayHistory(closePromptForBack); return; }
+    if (await confirmDiscardPromptForm()) closePromptForm();
+    else if (!form.hidden) pushOverlayHistory(closePromptForBack);
+  }
+  function openPromptForm() {
+    form.hidden = false;
+    formBaseline = formWords();
+    pushOverlayHistory(closePromptForBack);
+    form.elements.title.focus();
   }
 
   async function refresh() {
@@ -1788,13 +1825,12 @@ async function loadMyPrompts(container) {
             return;
           }
           state.editing = whole;
-          form.hidden = false;
           form.querySelector('[data-prompt-form-title]').textContent = 'Edit prompt';
           form.elements.title.value = whole.title;
           form.elements.category.value = whole.category || '';
           form.elements.tags.value = (whole.tags || []).join(', ');
           form.elements.body.value = whole.body;
-          form.elements.title.focus();
+          openPromptForm();
         });
         card.querySelector('[data-prompt-del]')?.addEventListener('click', async (event) => {
           const btn = event.currentTarget;
@@ -1850,16 +1886,13 @@ async function loadMyPrompts(container) {
   container.querySelector('[data-prompt-new]')?.addEventListener('click', async () => {
     if (!await confirmDiscardPromptForm()) return;
     state.editing = null;
-    form.hidden = false;
     form.querySelector('[data-prompt-form-title]').textContent = 'New prompt';
     form.reset();
-    form.elements.title.focus();
+    openPromptForm();
   });
   container.querySelector('[data-prompt-cancel]')?.addEventListener('click', async () => {
     if (!await confirmDiscardPromptForm()) return;
-    form.hidden = true;
-    form.reset();
-    state.editing = null;
+    closePromptForm();
   });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -1887,9 +1920,7 @@ async function loadMyPrompts(container) {
         await apiPost('/prompts', payload);
         showToast({ type: 'success', title: 'Prompt saved' });
       }
-      form.hidden = true;
-      form.reset();
-      state.editing = null;
+      closePromptForm();
       await refresh();
     } catch (err) {
       showToast({ type: 'error', title: 'Save failed', message: err?.message });
