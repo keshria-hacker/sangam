@@ -26,13 +26,13 @@ decisions/approvals (plain, one-tap), never technical choices.
   name in owner docs). Owner pushed it himself 2026-12-26
   (`769446cbb`, 4,277 commits); Copilot `1c8d91587` (PR #25)
   reconciled locally best-of-both; local `development`
-  synced tree-equal to the Round V merge seam
-  (previous tip `6342f5a2b`). Owner order
+  synced tree-equal to the Round W merge seam
+  (previous tip `c1018b859`). Owner order
   2026-12-26 night: no file/push/merge, just fix. He is not
   merging PR #25; no push/merge without his fresh word.
 - **`development-one` — the internal working branch.** All
   new work starts and lands here (lane branches merged
-  `--no-ff`); 4,528 commits at the Round V merge seam,
+  `--no-ff`); 4,540 commits at the Round W merge seam,
   incl. 2026-12-26 defect lanes A/B/C (14
   owner defects), refine lanes A–H, splash startup, PPT
   re-verification A/B/C, fix-everything lanes A–F,

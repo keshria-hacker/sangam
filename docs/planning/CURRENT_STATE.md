@@ -1,6 +1,7 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round V merge seam; previously Round U;
+Updated 2026-12-27 (Round W merge seam; previously Round V;
+previously Round U;
 previously Round T;
 previously Round S;
 previously Round R; previously Round Q; previously Round P; previously Round O; previously Round N; previously Round M; previously Round L; previously Round K; previously Round J; previously Round I;
@@ -30,15 +31,45 @@ below still stand.
   gained Copilot commit `1c8d91587` on PR #25, reconciled
   locally best-of-both (see Exact next step 4). Local
   `development` is synced tree-equal to the
-  Round V merge seam below (tree-equal at the seam;
-  previous tip `6342f5a2b`). Owner order 2026-12-26
+  Round W merge seam below (tree-equal at the seam;
+  previous tip `c1018b859`). Owner order 2026-12-26
   night: no file, no push, no merge — just fix
   everything; that order stands until he changes it. No push/merge without
   his fresh word; he said he is not merging PR #25.
 - **`development-one` — the internal working branch.** All new
   work starts and lands here (via short-lived lane branches
-  merged `--no-ff`); 4,528 commits at the Round V merge
-  seam (this commit). Round V lanes A-E, each one commit
+  merged `--no-ff`); 4,540 commits at the Round W merge
+  seam (this commit). Round W lanes A-E, each one commit
+  off `4060b67ab`, merged serially `--no-ff` (CHANGELOG
+  conflicts resolved keep-both): RW-A extensions/actions/
+  MCP configs born off (manifest/route defaults fail-closed,
+  strict true only, update omitting switch keeps state;
+  privacy filter deliberately born on, plainly worded);
+  RW-B newest draft visible after reload, never hidden
+  behind remembered chat (new-chat draft included, phone
+  proven, smoke reloads at 390px); RW-C viewed-sheet
+  exports keep the viewed sheet + dropped sheets named,
+  poster Delete Undo, plain media/studio/research states
+  (18 grouped); RW-D automation/trigger/workflow update
+  omitting switch keeps it (born off unchanged, PAT guards
+  see effective switch); RW-E phone Back closes agent/
+  prompt editors as Cancel (dirty asks, focus restored),
+  first-load trim. Seam: RW + docs-drift + first-load pin
+  tests 43 passed isolated, browser release exact CI
+  command EXIT 0, 562 PASS (first seam runs exposed
+  draft opt-out fixture + two draft-map product bugs,
+  fixed in seam), PoC
+  changed-files PASS no new HIGH (37 files, 3 known
+  baseline), secret grep 0 hits in 1,224 non-test/docs
+  files, first-load pin 452,668/455,000 B gz (2,332 B
+  headroom, budget unchanged; seam comment trim).
+  Residuals: live provider/mailbox/media/mic legs
+  unexercised, existing MCP_SERVERS_JSON entries without
+  enabled:true now stay off (intended floor), catalogue
+  tool toggle flips offered-flag only, other inline
+  editors not Back-registered, one-click restore still
+  not built, Windows/phone/owner retest owed, gate not
+  passed, not perfect. Before that, Round V lanes A-E, each one commit
   off `d58d44b78`, merged serially `--no-ff` (CHANGELOG
   conflicts resolved keep-both): RV-A slide pictures shown
   in PowerPoint/ODP/PDF/handout (embedded, aspect/alt kept,
@@ -393,7 +424,7 @@ below still stand.
   spoken values, RJ-F habit delete Undo + search word/
   phrase parity + snippet speed (~3.9s to ~0.3-0.4s seeded).
   Seam: first-load 454,944/455,000 (56 B headroom, budget
-  unchanged), RJ tests 40 passed isolated, browser
+  unchanged), RJ tests 43 passed isolated, browser
   release EXIT 0, PoC changed-files PASS no new HIGH
   (3 seam findings fixed with literal SQL, baseline not
   grown), secret grep 0. Before that, Round I (deep customer journeys,

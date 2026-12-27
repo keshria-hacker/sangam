@@ -1,5 +1,17 @@
 # Sangam changelog
 
+- Round W merge seam (2026-12-27, local only; no
+  file/push/merge): lanes A-E merged serially `--no-ff`
+  (CHANGELOG keep-both); seam draft-map fixes + fixture
+  opt-out truth; first-load pin 452,668/455,000 B gz
+  (2,332 B headroom, budget unchanged). Proof: RW +
+  docs-drift + pin tests 43 passed isolated; browser
+  release exact CI command EXIT 0, 562 PASS; PoC
+  changed-files PASS no new HIGH (37 files, 3 known
+  baseline); secret grep 0 in 1,224 non-test/docs files.
+  Residuals in CURRENT_STATE; gate not passed, not
+  perfect, owner retest owed.
+
 - Round W seam browser fix (2026-12-27, local
   `development-one` only; no merge/push/ZIP/file): the exact
   CI browser command failed after the design-preview reload

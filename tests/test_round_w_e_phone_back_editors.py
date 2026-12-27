@@ -135,5 +135,5 @@ def test_first_load_trim_measured_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in files)
-    assert total == 453201, total  # was 454394 at 4060b67ab
+    assert total == 452668, total  # Round W seam (RW-E trim + RW-B draft)
     assert 455_000 - total >= 1_700  # budget unchanged, never raised

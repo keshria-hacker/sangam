@@ -934,9 +934,7 @@ button[data-notifications-bell]{position:relative;}
 }
 .profile-popup-header{display:flex; align-items:center; gap:var(--space-5); margin-bottom:var(--space-5); padding:var(--space-1) var(--space-1) var(--space-5); border-bottom:1px solid var(--border-soft);}
 .profile-popup-header .profile-avatar{width:32px; height:32px; font-size:var(--text-sm);}
-/* D-POL-2 (R-24b): name-over-plan block — the name and the workspace
-   line stack instead of wrapping mid-phrase ("shotuser Personal" /
-   "workspace"). The text column takes the remaining width and truncates. */
+/* D-POL-2 (R-24b): name/workspace stack, text truncates. */
 .profile-popup-header>div:last-child{min-width:0; flex:1;}
 .profile-popup-name{display:block; font-size:var(--text-sm); font-weight:600; color:var(--text-primary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
 .profile-popup-email{display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
@@ -1761,9 +1759,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .artifact-filters label:has(textarea){flex:1 1 min(100%,20rem); min-width:0;}
 .artifact-filters label:has(textarea) textarea{width:100%; box-sizing:border-box;}
 .artifact-filters label:has(input[type="checkbox"]){display:flex; align-items:center; gap:var(--space-3);}
-/* D-P4-A3-6 (F-P2-03): artifact rows are a plain list, not a bulleted
-   one — the `listHtml` `<ul>` is shared with run lists, so the rule is
-   scoped to the artifact results container, not the helper. */
+/* D-P4-A3-6: artifact rows plain list, scoped to container. */
 [data-artifact-results] ul{list-style:none; margin:0; padding:0;}
 [data-artifact-results] li{padding:var(--space-5) 0; border-bottom:1px solid var(--border-soft);
   content-visibility:auto; contain-intrinsic-size:auto 72px;}
@@ -2836,9 +2832,7 @@ label.settings-hint > select, label.settings-hint > textarea{max-width:100%;}
 .provider-key-input{
   flex:1; min-width:0;
   background:var(--input-bg);
-  /* D-P4-A2-3 (F-P1-05 family): --border-soft is nearly the same colour as
-     --input-bg in the dark theme, so the field floated with no visible
-     edge. --border is the visible field edge, both themes. */
+  /* D-P4-A2-3: --border is the visible field edge, both themes. */
   border:1px solid var(--border);
   border-radius:var(--radius-sm);
   padding:var(--space-3) var(--space-5);
@@ -3230,9 +3224,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   .model-provider{display:none;}
   .model-selector-btn .status-dot{margin-left:auto;}
   .icon-btn.ghost{width:36px; height:36px;}
-  /* Q2: the model name stays readable on phones — truncated with an
-     ellipsis when long, never hidden down to bare dots. The provider
-     sub-label above stays in the dropdown/title on small screens. */
+  /* Q2: model name truncates with ellipsis on phones. */
   .model-name{display:block; max-width:34vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
   .chat-column{padding:var(--space-9) var(--space-7) var(--space-4);}
   .suggestion-grid{grid-template-columns:1fr;}
@@ -3275,10 +3267,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   [aria-selected="true"],[aria-checked="true"],[aria-pressed="true"],[aria-invalid="true"],
   .tab.active,.sp-cat.active,.chat-item.active{outline:2px solid Highlight; outline-offset:-2px;}
   button:disabled,input:disabled,select:disabled,textarea:disabled{color:GrayText;}
-  /* FIX47-C: primary/danger are borderless fills; forced colours
-     strip the fill, leaving white text-area with no boundary
-     (measured white on Canvas).
-     A ButtonText border restores the button edge. */
+  /* FIX47-C: ButtonText border restores edge in forced colours. */
   .btn-primary,.btn-danger{border:1px solid ButtonText;}
   .switch-track,.sp-changed-dot{forced-color-adjust:none;}
 }
@@ -3412,9 +3401,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   max-height:200px; overflow-y:auto;}
 
 /* ---------- Approval gate ---------- */
-/* REQ-LAWS: long argument text (nowrap .rl-args) pushed Approve/Deny
-   off the card — the button was clipped and unclickable in Chromium.
-   Wrap the card, let the text shrink/wrap, keep buttons whole. */
+/* REQ-LAWS: wrap card text, keep Approve/Deny whole. */
 .rl-approval{display:flex; align-items:center; gap:var(--space-5); flex-wrap:wrap; background:var(--bg-elevated);
   border:1px solid var(--warning); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6);}
 .rl-approval i{color:var(--warning); flex:none;}
@@ -3459,9 +3446,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .lib-skill-detail{margin-top:var(--space-6); border-top:1px solid var(--border-soft); padding-top:var(--space-6);}
 .lib-skill-detail.hidden{display:none;}
 .lib-preview h4{font-size:var(--text-xs); text-transform:uppercase; letter-spacing:.05em; color:var(--text-tertiary); margin:var(--space-6) 0 var(--space-3);}
-/* FIX42-D: an empty preview/log was a random 18-24px strip and a dead
-   Tab stop (Terminal output, Handoff preview measured at 390px).
-   Nothing to show = nothing on screen; filling it shows it again. */
+/* FIX42-D: empty preview/log shows nothing, no Tab stop. */
 .lib-skill-md:empty,.term-log:empty{display:none;}
 .lib-skill-md{background:var(--bg-elevated); border-radius:var(--radius-xs); padding:var(--space-6); font-size:var(--text-meta); font-family:var(--font-mono); white-space:pre-wrap; max-height:300px; overflow-y:auto; margin:0;}
 .lib-risks{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--space-3);}
@@ -3662,9 +3647,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .chat-history-label{padding-top:var(--space-5); padding-bottom:var(--space-3);}
 
 /* ---------- Phase 1 remainder: Runs centre responsive ---------- */
-/* Appended last so these win on narrow screens. Runs rows wrap instead
-   of overflowing, action buttons grow to touch targets, and artifact
-   previews scroll horizontally instead of crushing the layout. */
+/* Appended last: narrow-screen wrap/touch/scroll wins. */
 @media (max-width: 900px) {
   .library ul li {
     display: flex;
@@ -4148,9 +4131,7 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
 /* Segmented mode switch (Media lane, quick mix, catalogue kinds). */
 .sg-segmented{display:inline-flex; gap:var(--space-1); padding:var(--space-1);
   background:var(--surface-sunken); border:1px solid var(--border-soft);
-  /* FIX47-A: radius-lg equals the pill curve on one row, but a wrapped
-     group (phone Design: Mode/Line spacing) reads as a deliberate
-     rounded panel instead of a giant oval blob with orphan options. */
+  /* FIX47-A: wrapped group reads as panel, not oval blob. */
   border-radius:var(--radius-lg); flex-wrap:wrap;}
 .sg-segment{border:none; background:none; cursor:pointer; color:var(--text-secondary);
   font-size:var(--text-sm); font-weight:600; padding:var(--space-3) var(--space-6);
@@ -5347,9 +5328,7 @@ li.thinking-step-done .thinking-step-text{color:var(--text-tertiary);}
 @media (max-width:760px){
   #knMcp{min-height:4.5em;}
 }
-/* FIX3: Knowledge lazy mounts (Files/Research/Projects) grew from a
-   one-line loading note and pushed the sections below them through
-   the viewport (Files CLS 0.30-0.37 mobile). Reserve while loading. */
+/* FIX3: reserve Knowledge lazy-mount height (CLS). */
 [data-kn-mount]:has(>p:only-child){min-height:min(42rem,110dvh);}
 @media (min-width:761px){
 
@@ -5948,10 +5927,7 @@ input[type="range"]{accent-color:var(--accent);}
     vertical-align:middle;}
 }
 
-/* 4. Model menu clipped off-screen in short windows (1024x480:
-   y=-25, search cut off). Cap to the viewport and scroll inside;
-   one menu radius (14px) shared with More. Refine E: 500 cap so
-   the Connect footer stays inside the menu. */
+/* 4. Model menu: cap to viewport, scroll inside; 500 cap keeps Connect footer in. */
 .model-dropdown{max-height:min(500px,calc(100dvh - 120px));
   border-radius:var(--radius-md);}
 .model-list{min-height:0;}
@@ -6602,10 +6578,7 @@ input[type="range"]{accent-color:var(--accent);}
     padding:var(--space-px) var(--space-3);
     color:var(--text-secondary);}
 
-  /* 4. Attachment chips one width: "Waiting to upload…" made
-     queued chips 206px beside 169px uploading ones, and every
-     status change rewrapped the row. Uniform cards, name
-     ellipsises inside. */
+  /* 4. Attachment chips one width; name ellipsises. */
   .file-chip{width:212px;}
   /* 5. Toast title one line; the message below carries detail. */
   .toast-text strong{white-space:nowrap;overflow:hidden;
