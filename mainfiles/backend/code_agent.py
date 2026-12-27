@@ -398,6 +398,10 @@ def _normalise_tool_calls(tool_calls: list) -> list[dict]:
         if not isinstance(call_id, str):
             call_id = str(call_id) if isinstance(
                 call_id, (int, float)) else ""
+        if not call_id:
+            # RAB-A: an empty id makes the assistant tool_call and
+            # its tool result unmatchable for strict providers.
+            call_id = f"call-{uuid.uuid4().hex[:12]}"
         normalised.append({
             "id": call_id,
             "type": "function",
@@ -1463,7 +1467,35 @@ async def run_agent(task: str, model_id: str, db: Any,
         if text:
             last_text = text
             yield AgentStep(kind="thought", content=text)
-            messages.append({"role": "assistant", "content": text})
+        if text or tool_calls:
+            # RAB-A: the assistant turn that asked for tools must
+            # carry its tool_calls, or the tool results that
+            # follow are orphans strict providers reject (and the
+            # model never sees its own call). Arguments are a
+            # JSON string on the wire even when a weak provider
+            # handed them over already parsed.
+            assistant_message: dict[str, Any] = {
+                "role": "assistant", "content": text}
+            if tool_calls:
+                assistant_message["tool_calls"] = [{
+                    "id": _field(tc, "id", ""),
+                    "type": "function",
+                    "function": {
+                        "name": _field(
+                            _field(tc, "function", {}), "name", ""),
+                        "arguments": (
+                            _field(_field(tc, "function", {}),
+                                   "arguments")
+                            if isinstance(
+                                _field(_field(tc, "function", {}),
+                                       "arguments"), str)
+                            else json.dumps(
+                                _field(_field(tc, "function", {}),
+                                       "arguments") or {},
+                                default=str)),
+                    },
+                } for tc in tool_calls]
+            messages.append(assistant_message)
             # P3-59: checkpoint after the assistant turn (the model
             # may not call tools on this turn — the answer path
             # returns right after, so checkpoint here).

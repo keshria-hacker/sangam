@@ -242,13 +242,26 @@ def detect_floor(action: str, args: dict | None) -> str | None:
         label = args.get("target_label")
         if not isinstance(label, str) or not label.strip():
             return "unknown"
-        return _label_floor(label)
+        floor = _label_floor(label)
+        if floor:
+            return floor
+        # RAB-A: a double-click opens/runs whatever it lands on
+        # (a program, a file) — an unknown effect that asks every
+        # time, even when the label itself is benign.
+        if action == "click" and args.get("clicks", 1) == 2:
+            return "unknown"
+        return None
     if action == "keys":
         keys = [str(k).strip().lower()
                 for k in (args.get("keys") or [])]
         key_set = set(keys)
         if "enter" in key_set or "return" in key_set:
             return "send"
+        # RAB-A: Space activates the focused button exactly like
+        # Enter — it can send/delete/buy whatever has focus, and
+        # Sangam cannot verify what that is, so it asks every time.
+        if "space" in key_set:
+            return "unknown"
         if key_set & {"delete", "backspace"}:
             return "delete"
         if "ctrl" in key_set and key_set & {"x", "w", "q"}:
@@ -1097,6 +1110,38 @@ async def perform_action(user_id: str | None, action: str,
             floor = "unknown"
             summary += " (button name could not be verified)"
             audit_summary += " (button name could not be verified)"
+        # RAB-A: a drag has two ends. Verifying only the item
+        # being dragged let a session scope drop it onto a
+        # delete/trash target. The drop point is verified the
+        # same way: a floor element there asks every time, and
+        # an unverifiable drop point asks every time too.
+        if action == "drag":
+            drop = None
+            if callable(element_at):
+                try:
+                    drop = await asyncio.to_thread(
+                        element_at, args.get("to_x"),
+                        args.get("to_y"))
+                except Exception:  # noqa: BLE001 — unverifiable
+                    drop = None
+            if isinstance(drop, dict) and drop.get("password"):
+                async with AsyncSessionLocal() as db:
+                    await _audit(db, user_id, action, audit_summary,
+                                 "refused", "refused-context")
+                return {"ok": False, "http_status": 403,
+                        "error": "That is a password box. Sangam "
+                                 "will not drop anything there — "
+                                 "enter passwords yourself."}
+            drop_label = (str(drop.get("label") or "")
+                          if isinstance(drop, dict) else "")
+            if drop_label.strip():
+                drop_floor = _label_floor(drop_label)
+                if drop_floor:
+                    floor = floor or drop_floor
+            elif not floor:
+                floor = "unknown"
+                summary += " (drop place could not be verified)"
+                audit_summary += " (drop place could not be verified)"
 
     async with _lock_for(user_id):
         async with AsyncSessionLocal() as db:
@@ -1140,8 +1185,8 @@ async def perform_action(user_id: str | None, action: str,
                                      "want it to continue."}
             needs_approval = False
             reason = ""
-            if owner_direct or action in _READ_ACTIONS:
-                decision = "owner-direct" if owner_direct else "read"
+            if owner_direct:
+                decision = "owner-direct"
             elif floor:
                 needs_approval = True
                 if floor == "unknown":
@@ -1155,6 +1200,18 @@ async def perform_action(user_id: str | None, action: str,
                         "every time — there is no Always for "
                         "delete, send, post, publish or buy.")
                 decision = "floor-approval"
+            elif row.steps_since_approval >= MAX_STEPS:
+                # RAB-A: reads count as steps, so the cap must
+                # bite on reads too — before, screen/windows
+                # bypassed this branch and could look forever
+                # without ever asking to keep going.
+                needs_approval = True
+                reason = (f"Sangam has done {MAX_STEPS} steps. "
+                          "Approve to keep going for up to "
+                          f"{MAX_STEPS} more.")
+                decision = "keep-going-approval"
+            elif action in _READ_ACTIONS:
+                decision = "read"
             elif row.approval_mode == "per_action":
                 needs_approval = True
                 reason = ("Sangam asks you before every computer "
@@ -1167,12 +1224,6 @@ async def perform_action(user_id: str | None, action: str,
                           "in Settings, or approve this one "
                           "action.")
                 decision = "no-session-approval"
-            elif row.steps_since_approval >= MAX_STEPS:
-                needs_approval = True
-                reason = (f"Sangam has done {MAX_STEPS} steps. "
-                          "Approve to keep going for up to "
-                          f"{MAX_STEPS} more.")
-                decision = "keep-going-approval"
             else:
                 decision = "session-scope"
 

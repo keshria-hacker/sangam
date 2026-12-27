@@ -232,7 +232,9 @@ async def file_change_preview(tool: str, args: Any,
             return ""
         if target.stat().st_size > MAX_PREVIEW_READ_BYTES:
             return None
-        return target.read_text(encoding="utf-8")
+        # RAB-A: exact bytes, so a CRLF file previews (and
+        # matches the model's LF edit) as it really is.
+        return target.read_bytes().decode("utf-8")
 
     try:
         before = await asyncio.to_thread(_read_before)
@@ -247,6 +249,13 @@ async def file_change_preview(tool: str, args: Any,
         change["truncated"] = True
         return change
     if tool == "edit_file":
+        if old_text and old_text not in before and "\r\n" in before:
+            crlf_old = old_text.replace("\r\n", "\n").replace(
+                "\n", "\r\n")
+            if crlf_old in before:
+                old_text = crlf_old
+                new_text = new_text.replace("\r\n", "\n").replace(
+                    "\n", "\r\n")
         if old_text and old_text in before:
             after = before.replace(old_text, new_text, 1)
         else:
@@ -862,8 +871,11 @@ async def write_file_handler(path: str, content: str) -> dict[str, Any]:
         # streaming for every other tab.
         if existed and not secret_target and \
                 target.stat().st_size <= 2 * 1024 * 1024:
-            previous = await asyncio.to_thread(
-                target.read_text, encoding="utf-8")
+            # RAB-A: exact bytes — read_text silently turned a
+            # CRLF file into LF, so undo restored different
+            # line endings than the file originally had.
+            previous = (await asyncio.to_thread(
+                target.read_bytes)).decode("utf-8")
             previous_exact = previous
         else:
             previous = ""
@@ -988,6 +1000,18 @@ async def edit_file_handler(path: str, old_text: str, new_text: str) -> dict[str
     if old_text == new_text:
         return {"ok": True, "path": str(target), "replacements": 0,
                 "changed": False, "diff": ""}
+    if old_text not in content and "\r\n" in content:
+        # RAB-A: a Windows CRLF file (the chosen-folder case on
+        # the owner's laptop) never matched the model's LF
+        # old_text — read_file shows LF — so every multi-line
+        # edit failed "not found". Match the CRLF spelling and
+        # keep the file's line endings in the replacement.
+        crlf_old = old_text.replace("\r\n", "\n").replace(
+            "\n", "\r\n")
+        if crlf_old in content:
+            crlf_new = new_text.replace("\r\n", "\n").replace(
+                "\n", "\r\n")
+            old_text, new_text = crlf_old, crlf_new
     if old_text not in content:
         return {"error": "old_text not found in file (exact match required)"}
     count = content.count(old_text)
