@@ -672,12 +672,30 @@ export function setMode(mode) {
   renderModeButton();
 }
 
+// RQ-B: plain guidance shown outside More while a mode is on —
+// /analyze used to vanish into a dot, with nothing saying what
+// happened or how to turn it off.
+export const MODE_GUIDANCE = {
+  analyze: 'Analyze is on — type what to look closely at, then Send. Type /chat to turn it off.',
+  think: 'Think is on — replies reason more first. Type /chat to turn it off.',
+  research: 'Research is on — replies search the web and cite sources. Type /chat to turn it off.',
+  fast: 'Fast is on — quicker, shorter replies. Type /chat to turn it off.',
+  heavy: 'Heavy is on — the strongest, slowest replies. Type /chat to turn it off.',
+  agent: 'Agent is on — Sangam can use tools for your next message. Type /chat to turn it off.',
+  council: 'Council is on — one model, three views, slower and costlier. Type /chat to turn it off.',
+};
+
 function renderModeButton() {
   const btn = document.getElementById('modeBtn');
   const m = MODES.find((x) => x.id === currentMode);
   if (btn && m) {
     btn.innerHTML = `<i class="fa-solid ${m.icon}" aria-hidden="true"></i><span>${m.label}</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>`;
     btn.dataset.mode = currentMode;
+  }
+  const status = document.getElementById('modeStatus');
+  if (status) {
+    status.textContent = MODE_GUIDANCE[currentMode] || '';
+    status.hidden = !status.textContent;
   }
 }
 

@@ -23,7 +23,7 @@ import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { applyI18n, t } from '../../shared/i18n.js';
 import {
   CHAT_CONTEXT_SAFETY_MARGIN, canAdjustTemperature, getAgentPlanFirst, getMode, getModelToolSelection, getModelToolsSkipped,
-  getPinnedSampling, getSearchDepth, isChatPreset, isToolEnabled, modeUnavailableReason, replyLimitForModel, resetMessageTools,
+  getPinnedSampling, getSearchDepth, isChatPreset, isToolEnabled, MODE_GUIDANCE, modeUnavailableReason, replyLimitForModel, resetMessageTools,
   closeComposerPopovers, samplingForModel, setMode, setModelToolSelection, setToolEnabled, syncPinnedToolControl, wireWorkspaceTune,
 } from '../composer/popovers.js';
 import { readModelToolSelection, wireModelToolSelection } from '../composer/model_tool_selection.js';
@@ -1125,8 +1125,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     effectiveTaskMode = requestedModeUnavailable ? 'chat' : requestedTaskMode;
     select.value = effectiveTaskMode;
     if (elements.taskModeStatus) {
-      elements.taskModeStatus.hidden = !requestedModeUnavailable;
-      elements.taskModeStatus.textContent = requestedModeUnavailable ? `Using Chat. ${requestedModeUnavailable}` : '';
+      // RQ-B: a mode set by /analyze vanished into a dot on More —
+      // say plainly what is on and how to turn it off, outside More.
+      const guidance = MODE_GUIDANCE[effectiveTaskMode] || '';
+      elements.taskModeStatus.hidden = !(requestedModeUnavailable || guidance);
+      elements.taskModeStatus.textContent = requestedModeUnavailable
+        ? `Using Chat. ${requestedModeUnavailable}` : guidance;
     }
     workspaceTune?.applyModePreset?.(select.value);
     if (effectiveTaskMode !== previous) setWebSearchEnabled(effectiveTaskMode === 'research');

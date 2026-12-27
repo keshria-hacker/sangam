@@ -31,6 +31,28 @@
   (lazy surfaces only; budget unchanged). Windows/phone/owner
   retest still owed; not perfect, gate not passed.
 
+- Round Q lane B provider order + mode guidance
+  (2026-12-27, local lane branch `roundq-b` only; no
+  merge/push/ZIP/file): real Chromium desktop + 390px journeys
+  (fresh account, mock provider, fake keys only). Fixed:
+  (1) Settings provider key list followed the backend order —
+  paid providers first, Gemini ninth — while the setup wizard
+  is free-first; now Ollama (Local · free), Gemini, Groq (Free
+  starter key), then the rest (Paid provider), saved-key state
+  untouched, and the get-a-key link stays visible with a saved
+  key (a rejected/empty key is when a fresh one is needed).
+  (2) /analyze and the other modes set silently — the typed
+  command vanished, only a dot on More remained; now plain
+  guidance shows outside More in both composers ("Analyze is
+  on — type what to look closely at, then Send. Type /chat to
+  turn it off."), on its own full row so phone mic/Send are
+  never pushed off. Verified good as-is: long reply, code
+  labels/Run/save actions, Thinking real timed steps, chips
+  hidden for generic replies, model picker plain words, mic
+  visible/editable dictation, provider errors naming bad key /
+  no credits / rate limit. First-load 453,735/455,000 B gz
+  (1,265 B headroom, budget unchanged). Live provider/mic and
+  Windows/owner retest owed; not perfect, gate not passed.
 - Round P lane A shell residuals + welcome/chat/code/analyze
   (2026-12-27, local lane branch `roundp-a` only; no
   merge/push/ZIP/file): real Chromium desktop + 390px journeys
