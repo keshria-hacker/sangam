@@ -1,5 +1,19 @@
 # Sangam changelog
 
+- Round AF lane D create journeys (2026-12-28, local `raf/d`
+  only; no file/push/merge): document/slides draft recovery
+  default-on localStorage like chat (explicit Privacy opt-out,
+  session snapshot migrated, logout clears words not the
+  preference, draft found across workspace tabs, too-large
+  said plainly); motion steps restore beside kept scene and
+  cap at the 12 a render accepts; approval-pause tick, poster
+  download size, writing word target, diagram brand/type/
+  search picks and research plan edits survive reload; empty
+  export/download replies refused plainly (documents/slides,
+  research, data, diagram; stored empty/non-text data report/
+  CSV 422); media revision-limit failure in plain words.
+  Reproduced + re-verified in Chromium desktop 1280 + 390px,
+  overflow 0. First-load 428,693/455,000 B gz.
 - Round AE seam (2026-12-28, local only; no file/push/merge):
   lanes A-I + judge + browserfix merged serially; owner
   approved formerly blocked sangam-raa-c/rad-a/rad-d and

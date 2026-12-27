@@ -885,6 +885,11 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
             throw new Error(plainApiMessage(res.status, err.detail));
           }
           const blob = await res.blob();
+          // RAF-D: an empty reply was saved with an "Exported"
+          // success message (poster downloads already refuse).
+          if (blob.size === 0) {
+            throw new Error('The export came back empty, so nothing was downloaded. Try again.');
+          }
           const disposition = res.headers.get('Content-Disposition') || '';
           const name = decodeURIComponent(
             disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1] || '')

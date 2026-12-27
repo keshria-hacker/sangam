@@ -1,6 +1,13 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-28 (Round AE seam complete, local only, no
+Updated 2026-12-28 (Round AF lane D on `raf/d`, local only,
+no file/push/merge: create journeys -- document/slides
+drafts default-on and found across workspace tabs, motion
+steps restore + 12 cap, checkpoint/poster-size/word-target/
+diagram picks + research plan edits kept, empty downloads
+refused, plain media revision error; Chromium desktop +
+390px re-verified, first-load 428,693/455,000 B gz).
+Previously updated 2026-12-28 (Round AE seam complete, local only, no
 file/push/merge: lanes A-I + independent judge + browserfix
 merged serially; owner approved formerly blocked
 sangam-raa-c/rad-a/rad-d 2026-12-27 23:46 IST and their work

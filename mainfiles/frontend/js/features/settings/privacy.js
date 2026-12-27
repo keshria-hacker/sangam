@@ -267,7 +267,7 @@ export function renderPrivacySection(container) {
       </section>
       <section aria-label="Data retention">
         <h4>Data retention</h4>
-        <p class="settings-hint">Chat draft recovery is on by default and stores text in this browser for the signed-in account, so a failed reply or reload does not lose your prompt. Extra Chat tabs also need workspace memory for their unsent drafts.</p>
+        <p class="settings-hint">Chat draft recovery is on by default. Documents draft recovery is on by default too, and stores text in this browser for the signed-in account, so a failed reply or reload does not lose your prompt or your unsaved document and slides edits. Extra Chat tabs also need workspace memory for their unsent drafts.</p>
         <label><input type="checkbox" data-privacy-draft="chat"> Recover Chat drafts on reload</label>
         <label><input type="checkbox" data-privacy-draft="documents"> Recover Documents drafts on reload</label>
         <label><input type="checkbox" data-privacy-workspace-memory> Remember open workspaces</label>

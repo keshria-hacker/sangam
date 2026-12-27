@@ -341,6 +341,9 @@ export async function renderDataSection(container) {
             .replace(/^.*(\/data-analysis\/)/, '/$1');
           const res = await apiFetch(path);
           const blob = await res.blob();
+          if (blob.size === 0) {
+            throw new Error('The download came back empty, so nothing was downloaded. Run the analysis again.');
+          }
           const disposition = res.headers.get('Content-Disposition') || '';
           const name = disposition.match(/filename="?([^";]+)"?/)?.[1]
             || fallback;

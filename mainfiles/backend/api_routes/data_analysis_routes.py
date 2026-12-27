@@ -511,7 +511,11 @@ async def download_report(run_id: str, db: AsyncSession = Depends(get_db),
         raise HTTPException(status_code=409, detail="This analysis is not finished yet. Wait for it to finish, then try again.")
     # D-STAB6-3: the corrupt blob IS the report — named 422, not a 500.
     result = loads_or(run.result_json, None)
-    if result is None or not isinstance(result, dict) or "report" not in result:
+    # RAF-D: an empty or non-text stored report downloaded as a
+    # 0-byte success (or crashed) instead of the plain refusal.
+    if result is None or not isinstance(result, dict) \
+            or not isinstance(result.get("report"), str) \
+            or not result["report"].strip():
         raise HTTPException(
             status_code=422,
             detail="This analysis report could not be read, so there is nothing to download. Run the analysis again.")
@@ -529,7 +533,9 @@ async def download_dataset(run_id: str, db: AsyncSession = Depends(get_db),
         raise HTTPException(status_code=409, detail="This analysis is not finished yet. Wait for it to finish, then try again.")
     # D-STAB6-3: the corrupt blob IS the dataset — named 422, not a 500.
     result = loads_or(run.result_json, None)
-    if result is None or not isinstance(result, dict) or "transformed_csv" not in result:
+    if result is None or not isinstance(result, dict) \
+            or not isinstance(result.get("transformed_csv"), str) \
+            or not result["transformed_csv"].strip():
         raise HTTPException(
             status_code=422,
             detail="This analysis dataset could not be read, so there is nothing to download. Run the analysis again.")

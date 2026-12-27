@@ -59,7 +59,7 @@ def _first_load_gz() -> int:
 
 def test_first_load_reclaimed_budget_unchanged():
     total = _first_load_gz()
-    assert total == 428_701, total  # RAE-F pin, set from measurement
+    assert total == 428_693, total  # RAF-D pin (auth rename), budget unchanged
     assert 455_000 - total >= 20_000, total
 
 

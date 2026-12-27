@@ -215,6 +215,8 @@ export async function renderWritingStudio(bodyEl) {
   // no warning (measured desktop + 390px), and closing the tab
   // never asked. Keep them on this device, account-scoped like
   // chat drafts, and mark the tab dirty so close asks first.
+  // RAF-D: the word target beside the polish draft reset on
+  // reload; keep the target (a number, not the words).
   // The polish draft is deliberately NOT kept: that panel
   // promises nothing is stored, so its words stay in memory
   // only. RAC-D: tone/citation/language/style picks were the
@@ -226,7 +228,8 @@ export async function renderWritingStudio(bodyEl) {
     + '[data-ws-cite-venue], [data-ws-cite-type], '
     + '[data-ws-comments-input], [data-ws-comments-language], '
     + '[data-ws-comments-persona], '
-    + '[data-ws-reader-audience], [data-ws-reader-input]';
+    + '[data-ws-reader-audience], [data-ws-reader-input], '
+    + '[data-ws-word-target]';
   const syncDraft = () => setWorkspaceDraftStatus(bodyEl,
     [...bodyEl.querySelectorAll(draftFields)]
       .some((el) => (el.tagName === 'SELECT'
