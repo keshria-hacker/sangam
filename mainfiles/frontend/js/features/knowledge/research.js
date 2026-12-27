@@ -2,6 +2,11 @@ import { apiDelete, apiGet, apiPost } from '../../shared/http.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { showToast } from '../../shared/toast.js';
 import { plural, setWorkspaceDraftStatus, webLink } from '../../shared/utils.js';
+import { pushOverlayHistory } from '../../shared/focus_trap.js';
+import {
+  armInlineEditorBack, disarmInlineEditorBack, editorVisible,
+  wireDetailsBack,
+} from '../../shared/inline_editor_back.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking clears it.
@@ -136,6 +141,7 @@ export async function renderResearchWorkspace(body) {
   let revision = 0;
   let displayedJobId = '';
   let planDirty = false;
+  let activePlanCard = null; // RX-B: Back-armed plan editor
   let retryJob;
   let lastSaved = '';
   // P3-40: the depth dial (Speed / Balanced / Deep) + domain scope
@@ -177,6 +183,7 @@ export async function renderResearchWorkspace(body) {
     summary.textContent = title;
     details.append(summary, contents);
     results.append(details);
+    wireDetailsBack(details); // RX-B: Back closes the section
     return details;
   }
 
@@ -193,6 +200,8 @@ export async function renderResearchWorkspace(body) {
   function display(job) {
     displayedJobId = job.id || '';
     planDirty = false;
+    if (activePlanCard) disarmInlineEditorBack(activePlanCard);
+    activePlanCard = null;
     results.replaceChildren();
     status.textContent = job.error || `Research: ${statusLabel(job.status)}`;
     const title = document.createElement('h3');
@@ -210,10 +219,15 @@ export async function renderResearchWorkspace(body) {
       // Round W-C: the raw model id read as a machine code.
       const modelPart = job.cost.model ? `, using ${job.cost.model}` : '';
       const amount = job.cost.cost_usd == null
+        || !Number.isFinite(Number(job.cost.cost_usd))
         ? 'cost not reported by the provider'
         : `$${Number(job.cost.cost_usd).toFixed(4)}`;
-      cost.textContent = `Cost: ${job.cost.total_tokens.toLocaleString()} tokens `
-        + `(${job.cost.prompt_tokens.toLocaleString()} in / ${job.cost.completion_tokens.toLocaleString()} out${modelPart}) — ${amount}. ${job.cost.note || ''}`;
+      // RX-B: a cost line missing its token counts crashed the
+      // whole report render; name what is known, plainly.
+      const tokens = (value) => value != null && Number.isFinite(Number(value))
+        ? Number(value).toLocaleString() : 'not reported';
+      cost.textContent = `Cost: ${tokens(job.cost.total_tokens)} tokens `
+        + `(${tokens(job.cost.prompt_tokens)} in / ${tokens(job.cost.completion_tokens)} out${modelPart}) — ${amount}. ${job.cost.note || ''}`;
       results.append(cost);
     }
     if (job.filter) {
@@ -236,7 +250,8 @@ export async function renderResearchWorkspace(body) {
     // jobs without them degrade to Balanced / All web).
     const depthLine = document.createElement('p');
     depthLine.setAttribute('data-research-depth', '');
-    const depthMode = job.depth_mode || 'balanced';
+    const depthMode = typeof job.depth_mode === 'string' && job.depth_mode
+      ? job.depth_mode : 'balanced';
     const depthCfg = job.depth_config || {};
     const depthLabel = depthMode.charAt(0).toUpperCase() + depthMode.slice(1);
     depthLine.textContent = depthCfg.breadth
@@ -315,8 +330,10 @@ export async function renderResearchWorkspace(body) {
           const verdictWords = { supported: 'Backed by a source',
             unsupported: 'No source backs this', unclear: 'Not clear from the sources',
             contradicted: 'A source disagrees' };
-          const block = section('Double-check', textList(data.claims.map(
-            (c) => `${verdictWords[c.verdict] || String(c.verdict || '').replaceAll('_', ' ')}: ${c.text} — ${c.reason}`)));
+          const claims = Array.isArray(data?.claims) ? data.claims : [];
+          const block = section('Double-check', textList(claims.length
+            ? claims.map((c) => `${verdictWords[c?.verdict] || String(c?.verdict || 'not clear').replaceAll('_', ' ')}: ${c?.text || ''} — ${c?.reason || ''}`)
+            : ['No claims came back to check — the report above is unchanged.']));
           block.dataset.doubleCheck = '';
           block.open = true;
         } catch (error) {
@@ -368,8 +385,9 @@ export async function renderResearchWorkspace(body) {
         const url = webLink(source.url);
         const label = document.createElement(url ? 'a' : 'span');
         // RK-C: the [S#] label the report cites, beside the title.
+        const sourceLabel = source.source_id || 'Source';
         label.textContent = source.title
-          ? `[${source.source_id}] ${source.title}` : `[${source.source_id}]`;
+          ? `[${sourceLabel}] ${source.title}` : `[${sourceLabel}]`;
         if (url) {
           label.href = url;
           label.target = '_blank';
@@ -628,7 +646,7 @@ export async function renderResearchWorkspace(body) {
   // search can be edited, noted (the note joins that search), or
   // skipped before anything runs. One primary action; native
   // labelled controls throughout.
-  function renderPlanCard(job) {
+  function renderPlanCard(job, anchor = null) {
     const steps = Array.isArray(job.plan_steps) ? job.plan_steps : [];
     if (!steps.length || !job.id) return;
     const card = document.createElement('section');
@@ -709,6 +727,7 @@ export async function renderResearchWorkspace(body) {
     card.addEventListener('input', syncLabel);
     card.addEventListener('change', syncLabel);
     syncLabel();
+    let deciding = false;
     const decide = async (decision) => {
       const expectedProvider = recipient.read();
       if (decision === 'approve' && !expectedProvider) {
@@ -733,6 +752,7 @@ export async function renderResearchWorkspace(body) {
         cardStatus.textContent = 'Every search is skipped, so there is nothing to run. Untick at least one.';
         return;
       }
+      deciding = true;
       approveBtn.disabled = true;
       rejectBtn.disabled = true;
       for (const row of rows) row.text.disabled = row.comment.disabled = row.skip.disabled = true;
@@ -753,6 +773,7 @@ export async function renderResearchWorkspace(body) {
         // must show the plan again, not try to run it.
         if (retryJob?.job.id === job.id) retryJob = { ...retryJob, job: decided };
         if (decided.plan_status === 'rejected') {
+          deciding = false;
           cardStatus.textContent = 'Plan rejected. Nothing was searched. You can review it again or change the question.';
           status.textContent = 'Research plan rejected — nothing was searched.';
           approveBtn.disabled = false;
@@ -762,6 +783,8 @@ export async function renderResearchWorkspace(body) {
         }
         cardStatus.textContent = 'Approved — running the plan you reviewed.';
         setBusy(true);
+        disarmInlineEditorBack(card);
+        if (activePlanCard === card) activePlanCard = null;
         results.replaceChildren();
         status.textContent = 'Searching and reading sources…';
         try {
@@ -779,6 +802,7 @@ export async function renderResearchWorkspace(body) {
           setBusy(false);
         }
       } catch (error) {
+        deciding = false;
         if (body.isConnected && revision === request) {
           cardStatus.textContent = `Could not decide: ${error.message || String(error)} You can fix it and try again.`;
           approveBtn.disabled = false;
@@ -790,9 +814,66 @@ export async function renderResearchWorkspace(body) {
     approveBtn.addEventListener('click', () => decide('approve'));
     rejectBtn.addEventListener('click', () => decide('reject'));
     card.append(heading, hint, list, actions, cardStatus);
-    results.append(card);
+    if (anchor?.isConnected) anchor.replaceWith(card);
+    else results.append(card);
     heading.setAttribute('tabindex', '-1');
     heading.focus();
+    // RX-B: phone Back closes only the plan editor — it used
+    // to switch tab underneath and leave the edited plan open
+    // unseen. Back never approves or rejects (no server
+    // decision): dirty edits ask the same discard question as
+    // re-reviewing, newer words typed while deciding are
+    // kept, a decision in flight refuses, and a plain
+    // "Show the plan again" note stays where the card was so
+    // the plan is never stranded.
+    if (activePlanCard && activePlanCard !== card) {
+      disarmInlineEditorBack(activePlanCard);
+    }
+    activePlanCard = card;
+    armInlineEditorBack(card, {
+      visible: () => editorVisible(card),
+      close: async (closer) => {
+        const rearm = () => pushOverlayHistory(closer);
+        if (deciding) {
+          cardStatus.textContent = 'Wait for that decision to finish, then go back.';
+          rearm();
+          return;
+        }
+        if (isChanged()) {
+          const before = JSON.stringify(rows.map(
+            (r) => [r.text.value, r.comment.value, r.skip.checked]));
+          const approved = await showConfirmDialog({
+            title: 'Discard your plan edits?',
+            message: 'The searches, notes and skips you typed in the plan have not been approved yet.',
+            confirmLabel: 'Discard plan edits',
+          });
+          const now = JSON.stringify(rows.map(
+            (r) => [r.text.value, r.comment.value, r.skip.checked]));
+          if (!approved || now !== before) {
+            if (approved) {
+              cardStatus.textContent = 'Your newer plan words were kept.';
+            }
+            rearm();
+            return;
+          }
+        }
+        planDirty = false;
+        if (activePlanCard === card) activePlanCard = null;
+        const note = document.createElement('p');
+        note.className = 'settings-hint';
+        note.dataset.planHidden = '';
+        note.textContent = 'Plan hidden — nothing was searched, '
+          + 'approved or rejected. ';
+        const again = document.createElement('button');
+        again.type = 'button';
+        again.className = 'btn-secondary btn-sm';
+        again.textContent = 'Show the plan again';
+        again.addEventListener('click', () => renderPlanCard(job, note));
+        note.append(again);
+        card.replaceWith(note);
+        again.focus({ preventScroll: true });
+      },
+    });
   }
 
   form.querySelector('[data-review-plan]').addEventListener('click', async () => {

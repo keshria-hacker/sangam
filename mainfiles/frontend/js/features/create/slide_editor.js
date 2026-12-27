@@ -12,6 +12,9 @@ import { escapeHtml } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
+import {
+  armInlineEditorBack, disarmInlineEditorBack, editorVisible,
+} from '../../shared/inline_editor_back.js';
 import { ARTWORK, artworkUrl } from '../../shared/artwork.js';
 
 const THEMES = {
@@ -685,7 +688,19 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
       el.replaceChildren(area);
       area.focus();
       let cancelled = false;
+      // RX-B: phone Back cancels the inline edit like Escape,
+      // instead of leaving the whole editor with the edit open.
+      const armTableBack = () => armInlineEditorBack(area, {
+        visible: () => editorVisible(area),
+        close: () => {
+          cancelled = true;
+          refocusBlock = block.id; area.blur();
+          showToast({ type: 'info', title: 'Table edit cancelled — the table is as it was' });
+        },
+      });
+      armTableBack();
       area.addEventListener('blur', () => {
+        disarmInlineEditorBack(area);
         if (cancelled) { render(); return; }
         const rows = area.value.split('\n').map((line) => line.trim())
           .filter(Boolean)
@@ -698,6 +713,7 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
           showToast({ type: 'info', title: 'That table is too big',
             message: 'A table holds at most 12 rows, 8 cells across, and 200 characters a cell. Shorten it — nothing was cut off or saved yet.' });
           area.focus();
+          armTableBack(); // still editing: Back stays armed
           return;
         }
         if (rows.length) {
@@ -734,7 +750,16 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
     // never wipe the words that were already there.
     area.setSelectionRange(area.value.length, area.value.length);
     area.addEventListener('input', () => { block.text = area.value; emit(); });
+    armInlineEditorBack(area, {
+      visible: () => editorVisible(area),
+      close: () => {
+        cancelled = true;
+        refocusBlock = block.id; area.blur();
+        showToast({ type: 'info', title: 'Edit cancelled — the words are as they were' });
+      },
+    });
     area.addEventListener('blur', () => {
+      disarmInlineEditorBack(area);
       if (cancelled) block.text = originalText;
       render(); emit();
     });

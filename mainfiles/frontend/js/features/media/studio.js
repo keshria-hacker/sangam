@@ -14,6 +14,7 @@ import { apiFetch, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { escapeHtml, plural, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { wireAllDetailsBack } from '../../shared/inline_editor_back.js';
 
 
 // G4: creation cards showed raw kind codes ("tts"); use the
@@ -116,6 +117,7 @@ export async function renderStudioSection(container) {
       </section>
     </div>`;
 
+  wireAllDetailsBack(container); // RX-B: Back closes Diagram/Subtitles
   const select = (id) => container.querySelector(id);
   const kindInput = select('#studioKind');
   const script = select('#studioText');
@@ -234,6 +236,11 @@ export async function renderStudioSection(container) {
     async run({ kind, text, checkpoint: pause }) {
       text = text.trim();
       if (!text) { markInvalid(script); throw new Error('Enter some text or a prompt first'); }
+      const limit = kind === 'image' ? 2000 : 8000;
+      if (text.length > limit) {
+        markInvalid(script);
+        throw new Error(`That is too long — this can be up to ${limit.toLocaleString()} characters, and this is ${text.length.toLocaleString()}. Shorten it, then start again. Nothing was sent.`);
+      }
       const stage = kind === 'image'
         ? { name: 'generate', action: 'image', checkpoint_required: pause, input: { prompt: text } }
         : kind === 'audiobook'
@@ -280,7 +287,17 @@ export async function renderStudioSection(container) {
       const res = await apiPost('/diagrams/validate', { diagram });
       const result = await res.json();
       builtDiagramSource = source;
-      builtDiagramOutput = JSON.stringify(result, null, 2);
+      // RX-B: the answer was raw JSON with machine codes and
+      // paths. Plain words first: valid, or each problem and
+      // how to fix it.
+      const problems = Array.isArray(result?.diagnostics)
+        ? result.diagnostics : [];
+      builtDiagramOutput = result?.valid && !problems.length
+        ? 'This diagram is valid — its shape and parts check out.'
+        : ['This diagram is not valid yet:',
+          ...problems.map((d) => `- ${d?.message || 'A problem with no words given.'}${d?.supportedFixes ? ` ${d.supportedFixes}` : ''}`),
+          ...(problems.length ? [] : ['- Sangam could not say why — check the example shape in the box, then validate again.']),
+        ].join('\n');
       validation.textContent = builtDiagramOutput;
       return result.valid;
     },
@@ -428,12 +445,12 @@ export async function renderStudioSection(container) {
             : mime.startsWith('image/')
               ? `<img src="${escapeHtml(r.url)}" alt="Picture result: ${name}" class="media-result-img">`
               : `<audio class="media-result-audio" controls src="${escapeHtml(r.url)}" aria-label="Sound result: ${name}"></audio>`;
-          resultHtml += `<br><a href="${escapeHtml(r.url)}" download aria-label="Download result: ${name}">Download result</a>`;
+          resultHtml += `<br><a class="media-download-link" href="${escapeHtml(r.url)}" download aria-label="Download result: ${name}">Download result</a>`;
         }
         if (j.status === 'succeeded' && !r.url && Array.isArray(r.images)) {
           resultHtml += r.images.map((im, index) => im?.url
             ? `<img src="${escapeHtml(im.url)}" alt="Generated picture ${index + 1}: ${name}" class="media-result-img">`
-              + `<br><a href="${escapeHtml(im.url)}" download aria-label="Download picture ${index + 1}: ${name}">Download picture</a>`
+              + `<br><a class="media-download-link" href="${escapeHtml(im.url)}" download aria-label="Download picture ${index + 1}: ${name}">Download picture</a>`
             : '<p class="settings-hint">One picture could not be shown — it has no file here. Try again.</p>').join('');
         }
         if (j.status === 'succeeded' && !resultHtml) {
@@ -625,6 +642,20 @@ export async function renderStudioSection(container) {
     const kind = select('#genKind').value;
     const prompt = select('#genPrompt').value.trim();
     if (!prompt) { showToast({ type: 'info', title: 'Describe what to generate first' }); markInvalid(select('#genPrompt')); return; }
+    // RX-B: over-long fields met a generic server refusal.
+    const tooLong = [
+      ['#genPrompt', prompt, 2000, 'The description'],
+      ['#genLyrics', select('#genLyrics').value.trim(), 8000, 'The lyrics'],
+      ['#genModel', select('#genModel').value.trim(), 200, 'The model name'],
+      ['#genBaseUrl', select('#genBaseUrl').value.trim(), 500, 'The service address'],
+    ].find(([, value, limit]) => value.length > limit);
+    if (tooLong) {
+      const [field, value, limit, label] = tooLong;
+      showToast({ type: 'info', title: `${label} is too long`,
+        message: `It can be up to ${limit.toLocaleString()} characters — this is ${value.length.toLocaleString()}. Shorten it, then generate. Nothing was sent.` });
+      markInvalid(select(field));
+      return;
+    }
     const btn = select('#genCreate');
     if (btn.disabled) return;
     btn.disabled = true;
@@ -676,7 +707,7 @@ export async function renderStudioSection(container) {
             genResult.innerHTML = (kind === 'video'
               ? `<video class="media-result-video" controls src="${url}" aria-label="Your generated video"></video>`
               : `<audio class="media-result-audio" controls src="${url}" aria-label="Your generated music"></audio>`)
-              + `<br><a href="${url}" download="generated-${kind === 'video' ? 'video.mp4' : 'music.mp3'}">Download ${kind === 'video' ? 'video' : 'music'}</a>`;
+              + `<br><a class="media-download-link" href="${url}" download="generated-${kind === 'video' ? 'video.mp4' : 'music.mp3'}">Download ${kind === 'video' ? 'video' : 'music'}</a>`;
             btn.disabled = false;
             container.removeAttribute('data-workspace-pending-action');
             return;
