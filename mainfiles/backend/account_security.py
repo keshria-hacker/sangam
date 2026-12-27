@@ -237,6 +237,23 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     # not exfiltrate the whole memory store in one call (the
     # summary .md is the same export under another name).
     re.compile(r"^/memory/(export|summary\.md)$"),
+    # RAF-C: the same whole-store export under its other names.
+    # A read PAT could take every chat + settings, all life
+    # entries, the whole calendar/notes/a chat folder, the backup
+    # list with on-disk paths, and agent/workflow/team/package/
+    # security exports in one call each — the paired-phone floor
+    # already refuses this class, a leaked token must not be the
+    # wider door. Single-item reads/exports stay ordinary.
+    re.compile(r"^/user/data-export$"),
+    re.compile(r"^/(life|quick-notes)/export$"),
+    re.compile(r"^/calendar/export\.ics$"),
+    re.compile(r"^/chat/export-folder$"),
+    re.compile(r"^/backups(/|$)"),
+    re.compile(r"^/teams/export$"),
+    re.compile(r"^/agents/[^/]+/export$"),
+    re.compile(r"^/workflows/[^/]+/bundle$"),
+    re.compile(r"^/distribution/packages/export$"),
+    re.compile(r"^/security-review/export$"),
 )
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (

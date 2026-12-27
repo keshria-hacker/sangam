@@ -1,5 +1,21 @@
 # Sangam changelog
 
+- Round AF lane C defensive/browser/floors (2026-12-28, local
+  `raf/c` only; no file/push/merge): PAT whole-store exports
+  session-only (data/life/calendar/notes/folder/backup/agent/
+  workflow/team/package/security exports), approval preview
+  names single-url + every scheme + real IP/host spelling and
+  hoists recipients over long bodies, browser review hash
+  binds named secret, spend/authority clicks consequential,
+  financial/identity fill fields redacted, RoE IPv6/numeric-IP
+  allowlist matches its host, own-code "."/".." admits
+  nothing, robots group naming Sangam in full applies.
+  Evidence: lane tests 10 failed-first then passed isolated;
+  neighbours 191 passed in first run (disk-full failures
+  rerun green: 45 + hunt/sb03 subset; 1 pre-existing sb03
+  settings-audit failure untouched by this lane). No frontend
+  change, first-load unchanged 428,701/455,000 B gz.
+  Windows/live/phone/owner retest owed; gate not passed.
 - Round AE seam (2026-12-28, local only; no file/push/merge):
   lanes A-I + judge + browserfix merged serially; owner
   approved formerly blocked sangam-raa-c/rad-a/rad-d and

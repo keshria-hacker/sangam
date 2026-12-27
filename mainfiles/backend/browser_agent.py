@@ -528,11 +528,23 @@ _CREDENTIAL_SEGMENTS = frozenset({
     "otp", "totp", "mfa", "pin", "token", "secret", "credential",
     "credentials", "cvv", "cvc", "auth", "cookie", "session",
     "private", "signing", "bearer", "keystore", "mnemonic",
+    # RAF-C: financial/identity fields showed their values in
+    # the fill plan (#cc-number, #iban, #ssn, #seed-phrase).
+    # Segment matching keeps #author/#shipping/#account-name/
+    # #card-title readable.
+    "cc", "iban", "ssn", "aadhaar", "aadhar", "ifsc", "expiry",
+    "dob", "mnemonics",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
                       "verificationcode", "securitycode",
-                      "cardnumber", "recoverycode", "backupcode")
+                      "cardnumber", "recoverycode", "backupcode",
+                      # RAF-C: joined spellings of the same fields.
+                      "ccnumber", "ccnum", "cardnum", "pannumber",
+                      "bankaccount", "accountnumber",
+                      "routingnumber", "seedphrase",
+                      "recoveryphrase", "accesskey", "sshkey",
+                      "dateofbirth", "socialsecurity")
 
 
 def _is_credential_field(*labels: str) -> bool:
@@ -610,8 +622,33 @@ def consequential_action(action: dict) -> dict | None:
                 ({"delete", "remove", "destroy", "erase", "purge",
                   "trash"}, "form"),
                 ({"pay", "buy"}, "purchase"),
-                ({"publish", "share"}, "form")):
+                ({"publish", "share"}, "form"),
+                # RAF-C: spend/authority verbs clicked unreviewed
+                # (subscribe/donate/transfer/withdraw move money;
+                # approve/authorize/revoke/unsubscribe grant or
+                # end authority). Whole tokens only, so views
+                # (#transfers, #subscriptions, #approved-items)
+                # stay ordinary.
+                ({"subscribe", "donate", "transfer", "withdraw"},
+                 "purchase"),
+                ({"approve", "authorize", "authorise", "revoke",
+                  "unsubscribe"}, "form")):
             if tokens & verbs:
+                hit = {"action": "click",
+                       "selector": selector or None,
+                       "purpose": purpose}
+                if a11y is not None:
+                    hit["a11y"] = a11y
+                return hit
+        # RAF-C: two-token effects whose halves are ordinary
+        # alone (#placeOrder camel-splits to place+order, which
+        # the place-order substring pattern never saw).
+        for pair, purpose in (
+                ({"place", "order"}, "purchase"),
+                ({"order", "now"}, "purchase"),
+                ({"close", "account"}, "form"),
+                ({"cancel", "subscription"}, "form")):
+            if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,
                        "purpose": purpose}
@@ -647,6 +684,13 @@ def plan_hash_for_actions(actions: list[dict]) -> str:
                      "text": action.get("text")}
             if isinstance(action.get("a11y"), dict):
                 entry["a11y"] = action["a11y"]
+            # RAF-C: bind WHICH named secret will be typed — the
+            # review shows <secret:name>, but the hash ignored
+            # the name, so a review of one secret confirmed
+            # typing a different one under the same review_id.
+            if isinstance(action.get("secret"), str) \
+                    and action["secret"]:
+                entry["secret"] = action["secret"]
             entries.append(entry)
         elif action.get("action") in ("navigate", "download"):
             entries.append({"action": action["action"],

@@ -175,6 +175,11 @@ def validate_scope(scope: dict | None) -> dict:
     target = str(scope.get("target") or "").strip()
     if not target:
         raise ValueError("scope target must name the code or system in scope")
+    if kind == "own-code" and target.rstrip("/\\") in (".", ".."):
+        # RAF-C: "." / ".." named no project, yet the label
+        # fallback below admitted every file on the computer.
+        raise ValueError(
+            "scope target must name the code in scope, not '.' or '..'")
     allowlist = scope.get("allowlist") or []
     if not isinstance(allowlist, list):
         # ValueError, not TypeError: the route maps ValueError -> 422.
@@ -210,6 +215,10 @@ def scope_allows_endpoint(scope: dict, kind: str, identifier: str) -> bool:
         return check_scope(ident, list(scope.get("allowlist") or []))
     if scope_kind == "own-code":
         target = str(scope.get("target") or "").strip()
+        if target.rstrip("/\\") in (".", ".."):
+            # RAF-C: a stored/restored dot target admits nothing
+            # (validate_scope refuses it at creation too).
+            return False
         if "/" in target or "\\" in target:
             # RAE-C: judge the resolved path, not the spelling —
             # src/app/../secret.py starts with src/app/ but sits
