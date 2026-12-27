@@ -1,5 +1,20 @@
 # Sangam changelog
 
+- Round R merge seam (2026-12-27, local only; no file, no
+  push, no merge): lanes A-E merged serially `--no-ff`
+  into `development-one` (CHANGELOG keep-both), seam
+  4,484 commits, `development` synced tree-equal
+  (4,492 commits). RR + docs-drift 32 passed isolated,
+  first-load pin 6 passed, browser release exact CI
+  command EXIT 0 / 561 PASS on rerun (first run: 553
+  PASS then New-Chat smoke flake; two stale e2e
+  expectations updated to RR-E plain tab-load words,
+  markup-injection assertion kept), PoC changed-files
+  PASS no new HIGH (33 files, 0 baseline), secret grep
+  0 in 1,224 non-test/docs files, first-load
+  453,624/455,000 B gz. Not perfect, gate not passed;
+  Windows/phone/owner retest owed.
+
 - Round R lane A chat/code/model/voice plain honesty
   (2026-12-27, local lane branch `roundr-a` only; no
   merge/push/ZIP/file): real Chromium desktop 1280 + phone 390

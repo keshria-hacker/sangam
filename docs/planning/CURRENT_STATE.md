@@ -1,6 +1,6 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round Q merge seam; previously Round P; previously Round O; previously Round N; previously Round M; previously Round L; previously Round K; previously Round J; previously Round I;
+Updated 2026-12-27 (Round R merge seam; previously Round Q; previously Round P; previously Round O; previously Round N; previously Round M; previously Round L; previously Round K; previously Round J; previously Round I;
 previously 2026-12-24 for a model switch (owner order 00:35 IST:
 maintain every document perfectly so another model can
 understand and continue; no unnecessary things). If any other
@@ -27,15 +27,52 @@ below still stand.
   gained Copilot commit `1c8d91587` on PR #25, reconciled
   locally best-of-both (see Exact next step 4). Local
   `development` is synced tree-equal to the
-  Round Q merge seam below (tree-equal at the seam;
-  previous tip `e4a075598`). Owner order 2026-12-26
+  Round R merge seam below (tree-equal at the seam;
+  previous tip `ce5c8c463`). Owner order 2026-12-26
   night: no file, no push, no merge — just fix
   everything; that order stands until he changes it. No push/merge without
   his fresh word; he said he is not merging PR #25.
 - **`development-one` — the internal working branch.** All new
   work starts and lands here (via short-lived lane branches
-  merged `--no-ff`); 4,473 commits at the Round Q merge
-  seam (this commit). Round Q lanes A-E, each one commit
+  merged `--no-ff`); 4,484 commits at the Round R merge
+  seam (this commit). Round R lanes A-E, each one commit
+  off `36b6b245c`, merged serially `--no-ff` (CHANGELOG
+  conflicts resolved keep-both): RR-A plain extra-key rows
+  (no raw auth_invalid/credits shorthand), Connection check
+  honest (optional extras read Optional, 9 warnings -> 3
+  real), presets never recommend incapable models in plain
+  words, Code Run says it saved first; RR-B duplicate
+  planned research jobs closed (idempotent planning both
+  create paths, plan edits/rejection kept, honest reuse
+  words, pre-existing duplicates not silently deleted),
+  export list numbers kept in txt/PDF/HTML/ODT/sheets/
+  slides; RR-C cron triggers read their timezone (IST
+  wall-clock, unknown zone plain 422, card says India
+  time, existing no-zone triggers stay UTC, born off),
+  email draft Copy named, calendar subscription removal
+  named with no-undo words; RR-D Settings search "screen
+  reader" (and nvda/voiceover/talkback/captions/low
+  vision/dyslexia/erase everything etc.) lands one honest
+  place, no fake switch invented, restore guide landing
+  with quarantine words (one-click restore still not
+  built); RR-E phone Back closes message/code/language
+  menus (was leaving Sangam, draft lost), 44px language
+  options, raw error text plain in message view/tab load.
+  Seam: RR + docs-drift tests 32 passed isolated,
+  first-load pin 6 passed, browser release exact CI
+  command EXIT 0 (561 PASS on rerun; first run 553 PASS
+  then New-Chat smoke flake under parallel load, two
+  stale e2e expectations updated to RR-E plain tab-load
+  words with markup-injection assertion kept), PoC
+  changed-files PASS no new HIGH (33 files, 0 known
+  baseline), secret grep 0 real hits in 1,224 non-test/
+  docs files, first-load 453,624/455,000 B gz (1,376 B
+  headroom, budget unchanged). Residuals: live provider/
+  mailbox/media/mic legs unexercised, Word numbering
+  auto-renumbers, Sharing section cold-load slow,
+  Learn/inspector panels not Back-tested, cold start
+  ~6s on this VM, Windows/phone/owner retest owed, gate
+  not passed. Before that, Round Q lanes A-E, each one commit
   off `bad181e9e`, merged serially `--no-ff` (CHANGELOG
   conflicts resolved keep-both): RQ-A create-hub menus +
   section-strip More Back-registered (Back closes top
