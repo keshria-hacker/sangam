@@ -9027,8 +9027,8 @@ def verify_media_job_completion_announced(page, url):
         # create-status live region by id.
         status = body.locator('#mjCreateStatus')
         expect(status).to_contain_text('mj-one')
-        expect(status).to_contain_text('succeeded')
-        toast = page.locator('#toastContainer [data-test-id="toast"].success', has_text='succeeded')
+        expect(status).to_contain_text('finished')  # RP-C plain status
+        toast = page.locator('#toastContainer [data-test-id="toast"].success', has_text='finished')  # RP-C plain status
         expect(toast).to_have_count(1)
         expect(toast).to_contain_text('mj-one')
         expect(body.locator('#mjList')).to_contain_text('Done')  # H4 plain status
@@ -9145,14 +9145,14 @@ def verify_media_job_awaiting_approval_announced(page, url):
         assert poll_count[0] >= 1
         poll_status[0] = 'awaiting_approval'
         page.wait_for_function(
-            "() => document.querySelector('[data-media-host=\"single\"] #mjCreateStatus')?.textContent.includes('awaiting approval')",
+            "() => document.querySelector('[data-media-host=\"single\"] #mjCreateStatus')?.textContent.includes('waiting for your approval')",
             timeout=15000)
         # P7-UI-2: composer + gallery on one surface; status visible.
         # Media history has its own status region, so scope to the
         # create-status live region by id.
         status = body.locator('#mjCreateStatus')
         expect(status).to_contain_text('mj-one')
-        expect(status).to_contain_text('awaiting approval')
+        expect(status).to_contain_text('waiting for your approval')  # RP-C plain status
         expect(body.locator('#mjList')).to_contain_text('Waiting for your approval')  # H4 plain status
         # Still pending: the paused job needs the user, and polling continues.
         expect(section).to_have_attribute('data-workspace-pending-action', '')
@@ -9160,7 +9160,7 @@ def verify_media_job_awaiting_approval_announced(page, url):
         page.wait_for_timeout(2500)
         assert poll_count[0] > count_before
         # Announced exactly once despite the repeated polls.
-        expect(page.locator('#toastContainer [data-test-id="toast"].info', has_text='awaiting approval')).to_have_count(1)
+        expect(page.locator('#toastContainer [data-test-id="toast"].info', has_text='waiting for your approval')).to_have_count(1)  # RP-C plain status
         print('PASS: a media job paused for approval announces once, re-renders the paused state, stays pending, and keeps polling')
     finally:
         page.unroute(route_pattern, route_media)

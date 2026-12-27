@@ -106,7 +106,7 @@ def test_first_load_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in files)
-    # 452,694 + 421 for the Back registration in eager chat/tabs/
-    # popovers; budget unchanged, never raised to pass.
-    assert total == 453_115, total
+    # 452,694 + 421 Back registration (RP-E) + 113 shell title/clip
+    # (RP-A) in eager chat/tabs/popovers; budget never raised.
+    assert total == 453_228, total
     assert total <= 455_000
