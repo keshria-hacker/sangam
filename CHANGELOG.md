@@ -1,5 +1,25 @@
 # Sangam changelog
 
+- Round AA lane A (2026-12-27, local lane branch
+  `raa/a-folder-ux` only; no file/push/merge): chosen-folder
+  flow beginner-simple. The exact Windows "Copy as path"
+  paste (quoted, trailing slash) is now cleaned and accepted
+  in UI + server (refusals unchanged); plain errors name the
+  fix (missing backslash after drive letter, short name,
+  incomplete network path, Windows path on non-Windows
+  Sangam, file vs folder, missing folder) with no literal
+  example path in API details (raw-echo guard would
+  genericise them); 3-step how-to with D:\\projects example
+  and honest no-Browse words; common-folder suggestions
+  checked on this computer (owner session only, tap fills
+  the box, nothing shared); removed folders listed under
+  "Removed earlier" with Add-again fill at read-only;
+  in-place Allow writing / Make read only; read+write add
+  asks one plain confirm; re-add says "Already added —
+  updated". Paired/PAT floor, restore quarantine, never-
+  Always grant writes unchanged. Tests
+  `tests/test_raa_a_folder_ux.py` (5). Residual: Windows
+  paint/owner retest owed; no native picker (honest).
 - Round Z seam (2026-12-27, local only, no file/push/merge):
   lanes A-G merged serially --no-ff. Chosen-folder workspace:
   owner grants a computer folder read or read+write in
