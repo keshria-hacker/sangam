@@ -950,12 +950,14 @@ def totp_code_at(secret_b32: str, at_seconds: float) -> str:
 
 def clean_pasted_code(code: str) -> str:
     """Remove paste wrapping from a one-time code (RAH-B)."""
-    text = re.sub(r"\s+", "", code or "")
+    # RAH judge: invisible characters and (code)/[code] wrapping.
+    text = re.sub(r"[\s\u200b\ufeff\u2060\u00ad]+", "", code or "")
     changed = True
     while changed and len(text) >= 2:
         changed = False
         for opener, closer in (("**", "**"), ('"', '"'), ("'", "'"),
-                               ("`", "`"), ("\u201c", "\u201d")):
+                               ("`", "`"), ("\u201c", "\u201d"),
+                               ("(", ")"), ("[", "]"), ("{", "}")):
             if text.startswith(opener) and text.endswith(closer) \
                     and len(text) > len(opener) + len(closer):
                 text = text[len(opener):-len(closer)]

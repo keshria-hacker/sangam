@@ -17766,6 +17766,14 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912,PLR0915 — 
     """Plain-language fragments naming what an export format cannot
     carry (P24-OFFICE) — never a silent drop. Excel/ODS carry the
     layout and rules, so only their real limits are named."""
+    # RAH judge: unsafe cell links (javascript:/data:/file:)
+    # were dropped by normalisation with no word in the note.
+    raw_unsafe_link = any(
+        isinstance(cell, dict) and cell.get("link")
+        and not _SAFE_LINK_RE.match(str(cell["link"]).strip())
+        for sheet in (wb.get("sheets") or [])
+        if isinstance(sheet, dict)
+        for cell in (sheet.get("cells") or {}).values())
     wb = normalize_workbook(wb)
     notes: list[str] = []
     sheets = wb["sheets"]
@@ -17787,6 +17795,10 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912,PLR0915 — 
         # now; only the plain grids still lose them.
         if fmt in ("csv", "txt") and any(c.get("link") for c in cells):
             notes.append(f"cell links are not in {label}")
+        if fmt in ("html", "md") and raw_unsafe_link:
+            notes.append(
+                "cell links that are not web or mail links are "
+                f"not included in {label}")
         if any(c.get("note") for c in cells):
             notes.append(f"cell notes are not in {label}")
         if sheet.get("merges"):
@@ -17807,6 +17819,10 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912,PLR0915 — 
             notes.append(f"the chart is not in {label} "
                          "(the numbers behind it are)")
         return notes
+    if fmt in ("xlsx", "ods") and raw_unsafe_link:
+        notes.append(
+            "cell links that are not web or mail links are "
+            "not included in this file")
     if fmt == "xlsx":
         covered_values = 0
         comma_lists = 0

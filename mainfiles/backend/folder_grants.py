@@ -118,23 +118,48 @@ def clean_folder_path_input(raw: Any) -> str:
     # existing folder "not found". ZWJ/ZWNJ stay: they are
     # part of real emoji/script folder names.
     text = re.sub("[\ufeff\u200b\u2060\u00ad]", "", raw).strip()
-    while len(text) >= 2 and _QUOTE_PAIRS.get(text[0]) == text[-1]:
-        text = text[1:-1].strip()
-    # RAG-B: markdown bold / angle brackets from a chat
-    # message, only when what is inside already looks like a
-    # full path — a folder really named **x** is untouched,
-    # and every refusal still runs on the cleaned path.
-    for opener, closer in (("**", "**"), ("<", ">"),
-                           # RAG judge: (path) / [path] wrapping,
-                           # same full-path-only rule.
-                           ("(", ")"), ("[", "]")):
-        if len(text) > len(opener) + len(closer) \
-                and text.startswith(opener) \
-                and text.endswith(closer):
-            inner = text[len(opener):-len(closer)].strip()
-            if inner[:1] in ("/", "\\", "~", "%") \
-                    or _WINDOWS_DRIVE.match(inner):
-                text = inner
+    # RAH judge: wrapping can nest (**<(/path)>**, "**/path**"
+    # in quotes) — loop quote + wrapper cleaning, bounded,
+    # until nothing changes. RAG-B rule stands: a wrapper only
+    # comes off when what is inside already looks like a full
+    # path, so a folder really named **x** is untouched and
+    # every refusal still runs on the cleaned path.
+    for _round in range(6):
+        before = text
+        while len(text) >= 2 and \
+                _QUOTE_PAIRS.get(text[0]) == text[-1]:
+            text = text[1:-1].strip()
+        for opener, closer in (("**", "**"), ("<", ">"),
+                               ("(", ")"), ("[", "]")):
+            if len(text) > len(opener) + len(closer) \
+                    and text.startswith(opener) \
+                    and text.endswith(closer):
+                inner = text[len(opener):-len(closer)].strip()
+                # Nested wrapping: the inside may itself be
+                # wrapped around the full path.
+                probe = inner
+                for _inner in range(6):
+                    stripped = probe
+                    while len(stripped) >= 2 and \
+                            _QUOTE_PAIRS.get(stripped[0]) == \
+                            stripped[-1]:
+                        stripped = stripped[1:-1].strip()
+                    for op2, cl2 in (("**", "**"), ("<", ">"),
+                                     ("(", ")"), ("[", "]")):
+                        if len(stripped) > len(op2) + len(cl2) \
+                                and stripped.startswith(op2) \
+                                and stripped.endswith(cl2):
+                            stripped = stripped[
+                                len(op2):-len(cl2)].strip()
+                            break
+                    if stripped == probe:
+                        break
+                    probe = stripped
+                if probe[:1] in ("/", "\\", "~", "%") \
+                        or _WINDOWS_DRIVE.match(probe):
+                    text = inner
+                break
+        if text == before:
             break
     if text.lower().startswith("file://"):
         from urllib.parse import unquote  # noqa: PLC0415

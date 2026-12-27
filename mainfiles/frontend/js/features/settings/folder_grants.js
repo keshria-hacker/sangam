@@ -76,20 +76,46 @@ export function cleanFolderPathInput(raw) {
   // they are part of real emoji/script folder names.
   let path = String(raw || '')
     .replace(/[\ufeff\u200b\u2060\u00ad]/g, '').trim();
-  while (path.length >= 2 && QUOTE_PAIRS[path[0]] === path[path.length - 1]) {
-    path = path.slice(1, -1).trim();
-  }
-  for (const [opener, closer] of [['**', '**'], ['<', '>'],
-      ['(', ')'], ['[', ']']]) {
-    if (path.length > opener.length + closer.length
-        && path.startsWith(opener) && path.endsWith(closer)) {
-      const inner = path.slice(opener.length, -closer.length).trim();
-      // Only when the inside already looks like a full path —
-      // a folder really named **x** is untouched, and every
-      // refusal still runs on the cleaned path.
-      if (looksLikeFullPath(inner)) path = inner;
-      break;
+  // RAH judge: wrapping can nest (**<(/path)>**) — loop the
+  // quote + wrapper cleaning like the server, bounded. Only
+  // when the inside already looks like a full path (after
+  // unwrapping) — a folder really named **x** is untouched.
+  const unwrapProbe = (text) => {
+    let probe = text;
+    for (let i = 0; i < 6; i += 1) {
+      let stripped = probe;
+      while (stripped.length >= 2
+          && QUOTE_PAIRS[stripped[0]] === stripped[stripped.length - 1]) {
+        stripped = stripped.slice(1, -1).trim();
+      }
+      for (const [op, cl] of [['**', '**'], ['<', '>'],
+          ['(', ')'], ['[', ']']]) {
+        if (stripped.length > op.length + cl.length
+            && stripped.startsWith(op) && stripped.endsWith(cl)) {
+          stripped = stripped.slice(op.length, -cl.length).trim();
+          break;
+        }
+      }
+      if (stripped === probe) break;
+      probe = stripped;
     }
+    return probe;
+  };
+  for (let round = 0; round < 6; round += 1) {
+    const before = path;
+    while (path.length >= 2 && QUOTE_PAIRS[path[0]] === path[path.length - 1]) {
+      path = path.slice(1, -1).trim();
+    }
+    for (const [opener, closer] of [['**', '**'], ['<', '>'],
+        ['(', ')'], ['[', ']']]) {
+      if (path.length > opener.length + closer.length
+          && path.startsWith(opener) && path.endsWith(closer)) {
+        const inner = path.slice(opener.length, -closer.length).trim();
+        if (looksLikeFullPath(unwrapProbe(inner))) path = inner;
+        break;
+      }
+    }
+    if (path === before) break;
   }
   const fileUrl = /^file:\/\//i.test(path);
   if (fileUrl) {

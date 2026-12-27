@@ -115,10 +115,15 @@ def _new_password_error(password: str) -> str | None:
     Refuse the edge space up front (spaces inside a passphrase
     stay fine) instead of trapping the account.
     """
-    if password != password.strip():
-        return ("Your password starts or ends with a space. That "
-                "space is easy to miss when you sign in later — "
-                "remove it and try again.")
+    # RAH judge: an invisible edge character (zero-width/BOM/
+    # word-joiner/soft-hyphen from a web copy) traps the
+    # account exactly like the edge space.
+    invisible = "\u200b\ufeff\u2060\u00ad\u200c\u200d"
+    if password != password.strip() or \
+            password[:1] in invisible or password[-1:] in invisible:
+        return ("Your password starts or ends with a space or "
+                "invisible character. That is easy to miss when "
+                "you sign in later — remove it and try again.")
     if len(password) < 10:
         return "Password must be at least 10 characters long."
     if not any(c.isupper() for c in password):
@@ -143,7 +148,8 @@ async def _verify_password(user, candidate: str) -> bool:
             user.password_hash,
             await _hash_password_async(candidate, user.password_salt)):
         return True
-    trimmed = candidate.strip()
+    trimmed = candidate.strip().strip(
+        "\u200b\ufeff\u2060\u00ad\u200c\u200d").strip()
     if trimmed and trimmed != candidate:
         return hmac.compare_digest(
             user.password_hash,
@@ -159,12 +165,15 @@ def _clean_reset_code(raw: str) -> str:
     backticks / bold markers only undoes the paste — a wrong
     code still refuses with the same plain words.
     """
-    text = re.sub(r"\s+", "", raw or "")
+    # RAH judge: invisible characters and (code)/[code]/{code}
+    # wrapping are paste shapes too.
+    text = re.sub(r"[\s\u200b\ufeff\u2060\u00ad]+", "", raw or "")
     changed = True
     while changed and len(text) >= 2:
         changed = False
         for opener, closer in (("**", "**"), ('"', '"'), ("'", "'"),
-                               ("`", "`"), ("“", "”"), ("<", ">")):
+                               ("`", "`"), ("“", "”"), ("<", ">"),
+                               ("(", ")"), ("[", "]"), ("{", "}")):
             if text.startswith(opener) and text.endswith(closer) \
                     and len(text) > len(opener) + len(closer):
                 text = text[len(opener):-len(closer)]

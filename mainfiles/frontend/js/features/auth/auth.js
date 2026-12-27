@@ -154,12 +154,11 @@ function showAuthError(errorEl, fields, message) {
 
 /* RJ */
 function passwordRuleError(password) {
-  // RAH-B: a pasted edge space created an account whose
-  // password had an invisible space; typing it later failed.
-  if (password !== password.trim()) {
-    return 'Your password starts or ends with a space. That '
-      + 'space is easy to miss when you sign in later — remove '
-      + 'it and try again.';
+  // RAH-B/judge: edge space/invisible char traps the account.
+  if (password !== password.trim()
+      || /^[\u200b-\u200d\ufeff\u2060\u00ad]|[\u200b-\u200d\ufeff\u2060\u00ad]$/.test(password)) {
+    return 'Your password starts or ends with a space or '
+      + 'invisible character — remove it and try again.';
   }
   const rules = [[password.length >= 10, 'at least 10 characters'],
     [/\p{Lu}/u.test(password), 'at least one uppercase letter'],
@@ -169,16 +168,16 @@ function passwordRuleError(password) {
   return bad ? `Password must contain ${bad[1]}.` : null;
 }
 
-// RAH-B: paste wrapping (quotes/backticks/bold, wrapped-copy
-// spaces) is not part of the reset code; the server cleans the
-// same shapes, and a wrong code still refuses plainly.
+// RAH-B/judge: paste wrapping is not part of the reset code.
 function cleanResetCode(raw) {
-  let text = String(raw || '').replace(/\s+/g, '');
+  let text = String(raw || '')
+    .replace(/[\s\u200b\ufeff\u2060\u00ad]+/g,'');
   let changed = true;
   while (changed && text.length >= 2) {
     changed = false;
     for (const [opener, closer] of [['**', '**'], ['"', '"'],
-        ["'", "'"], ['`', '`'], ['\u201c', '\u201d'], ['<', '>']]) {
+        ["'", "'"], ['`', '`'], ['\u201c', '\u201d'], ['<', '>'],
+        ['(', ')'], ['[', ']'], ['{', '}']]) {
       if (text.startsWith(opener) && text.endsWith(closer)
           && text.length > opener.length + closer.length) {
         text = text.slice(opener.length, -closer.length);

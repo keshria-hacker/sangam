@@ -17,6 +17,7 @@ from __future__ import annotations
 import csv
 import html as html_lib
 import io
+import json
 import re
 from dataclasses import dataclass
 
@@ -4429,6 +4430,25 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
             note = (f"{note} The chart is not in this file "
                     "(the numbers behind it are) — export Excel "
                     "or PowerPoint to keep it.").strip()
+    # RAH judge: unsafe cell links dropped silently in rich
+    # formats too — name the loss.
+    if artifact_type == "sheet" and fmt not in ("csv", "txt") \
+            and "not included" not in note:
+        # Judge the raw stored cells: parsing already dropped
+        # the unsafe link, so the parsed workbook cannot see it.
+        try:
+            raw_wb = json.loads(content)
+        except (ValueError, TypeError):
+            raw_wb = None
+        if isinstance(raw_wb, dict) and any(
+                isinstance(c, dict) and c.get("link")
+                and _safe_href(str(c["link"])) is None
+                for sheet in raw_wb.get("sheets") or []
+                if isinstance(sheet, dict)
+                for c in (sheet.get("cells") or {}).values()):
+            note = (f"{note} cell links that are not web or "
+                    "mail links are not included in this "
+                    "file.").strip()
     if speaker_note:
         note = f"{note} {speaker_note}".strip()
     image_note = _image_export_note(content, artifact_type, fmt)
