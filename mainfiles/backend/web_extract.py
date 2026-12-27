@@ -7667,25 +7667,35 @@ def _canonical_host_key(url: str) -> str:
     same site in parallel past its Crawl-delay and fetch its
     robots.txt once per spelling. A non-default port is a
     different service and keeps its own key."""
+    host, port = _canonical_host_port(url)
+    return f"{host}:{port}" if port else host
+
+
+def _canonical_host_port(url: str) -> tuple[str, int | None]:
     parsed = urlparse(url)
     host = (parsed.hostname or "").lower().rstrip(".")
+    # RAD-C: münchen.example and xn--mnchen-3ya.example are the
+    # same site — the unicode spelling keyed a different gate
+    # and robots cache, reading in parallel past Crawl-delay.
+    if host and ":" not in host:
+        try:
+            host = host.encode("idna").decode("ascii")
+        except (UnicodeError, ValueError):
+            pass
     try:
         port = parsed.port
     except ValueError:
         port = None
     default = 443 if parsed.scheme.lower() == "https" else 80
-    if port and port != default:
-        return f"{host}:{port}"
-    return host
+    return host, (port if port and port != default else None)
 
 
 def _canonical_origin(url: str) -> str:
     parsed = urlparse(url)
-    host = (parsed.hostname or "").lower().rstrip(".")
+    host, port = _canonical_host_port(url)
     if ":" in host:  # IPv6 literal needs its brackets back
         host = f"[{host}]"
-    key = _canonical_host_key(url)
-    port_part = key[len((parsed.hostname or "").lower().rstrip(".")):]
+    port_part = f":{port}" if port else ""
     return f"{parsed.scheme.lower()}://{host}{port_part}"
 
 

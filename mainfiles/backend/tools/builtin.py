@@ -103,18 +103,26 @@ async def _resolve_tool_target(path: str, *, write: bool):
 MAX_FILE_DIFF_CHARS = 2000
 
 
-def _scrub_diff(diff: str) -> str:
+def _scrub_diff(diff: str, cap: int | None = None) -> str:
     """RAC-C: a diff is shown in approval cards (paired phone
     included), run logs and telling notices. Only secret-NAMED
     files were excluded; a key sitting in an ordinary config
     file rode the context lines verbatim. Scrub secret shapes
     from the diff text — the change stays readable, the value
-    does not travel."""
+    does not travel.
+
+    RAD-C: scrub BEFORE truncating to ``cap`` (a bare key cut
+    by the cap showed its first characters, too short for the
+    scrub patterns to recognise). The scrub window extends
+    past the cap so a secret straddling it is seen whole,
+    without scrubbing a megabyte diff for a capped preview."""
     if not diff:
         return diff
     from backend.agent_runtime.approval import _scrub_preview_text
 
-    return _scrub_preview_text(diff)
+    if cap is None:
+        return _scrub_preview_text(diff)
+    return _scrub_preview_text(diff[:cap + 4096])[:cap]
 
 
 def _unified_diff(before: str, after: str, path: str) -> str:
@@ -125,7 +133,7 @@ def _unified_diff(before: str, after: str, path: str) -> str:
         before.splitlines(keepends=True), after.splitlines(keepends=True),
         fromfile=f"a/{path}", tofile=f"b/{path}", n=3,
     )
-    return _scrub_diff("".join(lines)[:MAX_FILE_DIFF_CHARS])
+    return _scrub_diff("".join(lines), cap=MAX_FILE_DIFF_CHARS)
 
 
 # RZ-E (judge A3/A5): the approval preview the UI promised.
@@ -286,9 +294,8 @@ async def file_change_preview(tool: str, args: Any,
         tofile=f"after: {target.name}", n=3)
     diff = "".join(lines)
     if len(diff) > MAX_PREVIEW_DIFF_CHARS:
-        diff = diff[:MAX_PREVIEW_DIFF_CHARS]
         change["truncated"] = True
-    change["diff"] = _scrub_diff(diff)
+    change["diff"] = _scrub_diff(diff, cap=MAX_PREVIEW_DIFF_CHARS)
     return change
 
 

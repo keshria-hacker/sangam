@@ -391,8 +391,9 @@ const main = async () => {
     context = await chromium.launchPersistentContext(profileDir, {
       headless: true, executablePath,
       args: launchArgs,
-      // A service worker could fetch outside route interception.
-      ...(blockPrivateRequests ? { serviceWorkers: 'block' } : {}),
+      // A service worker could fetch outside route interception
+      // (RAD-C: tracker fetches too, not only private ones).
+      ...((blockPrivateRequests || blockTrackers) ? { serviceWorkers: 'block' } : {}),
     });
     if (blockPrivateRequests || blockTrackers) {
       const dnsCache = new Map();
