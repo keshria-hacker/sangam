@@ -18,7 +18,7 @@ Reproduced first (real Chromium, 390px coarse, isolated server):
   neither can match the first screen; both moved to the deferred
   surfaces sheet (analytics with its later overrides, in order).
 
-First load: 446,989 B gz after RAD-F reclaim (was 454,374 merged
+First load: 447,713 B gz after RAD-F reclaim (was 454,374 merged
 B+F+judge; budget 455,000).
 """
 from __future__ import annotations
@@ -68,10 +68,10 @@ def _first_load_gz() -> int:
 
 def test_first_load_under_pin_and_budget():
     total = _first_load_gz()
-    assert total == 446_989, total
+    assert total == 447_713, total
     # RAD-F reclaim (appearance lazy + poster CSS deferred);
     # budget unchanged.
-    assert 455_000 - total >= 3_000  # 7,940 B headroom
+    assert 455_000 - total >= 3_000  # 7,287 B headroom
 
 
 def test_boot_does_not_import_teams_or_learn():

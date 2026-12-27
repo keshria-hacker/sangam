@@ -561,7 +561,7 @@ def _destination_preview(args: dict) -> str | None:
 
     hosts = []
     carries_data = False
-    for url in urls[:50]:
+    for index, url in enumerate(urls):
         host = ""
         if isinstance(url, str):
             try:
@@ -571,28 +571,34 @@ def _destination_preview(args: dict) -> str | None:
                 # extra data after "?" (or sign-in details in
                 # the address) — that data is sent to the site,
                 # so the owner is warned without showing it.
+                # RAD judge: scan every address, not only the
+                # 50 whose hosts are shown.
                 if parsed.query or parsed.username \
                         or parsed.password:
                     carries_data = True
             except ValueError:
                 host = ""
-        hosts.append(_scrub_preview_text(host)[:253]
-                     if host else "(address unreadable)")
+        if index < 50:
+            hosts.append(_scrub_preview_text(host)[:253]
+                         if host else "(address unreadable)")
     # RAC judge: the 500-char cap hid the last hosts of a full
     # 8-page batch with long names — the blind approval this
     # preview exists to prevent. Hosts only, deduped, room for
     # every destination the batch tool can carry.
     shown = ", ".join(dict.fromkeys(hosts))
-    preview = f"Read {len(urls)} page(s) from: {shown}"
+    suffix = ""
     if len(urls) > 50:
-        preview += (f" (and {len(urls) - 50} more address(es) "
-                    "not shown)")
+        suffix += (f" (and {len(urls) - 50} more address(es) "
+                   "not shown)")
     if carries_data:
-        preview += (" — some addresses carry extra data after "
-                    "the ? or sign-in details inside the "
-                    "address; that data is sent to those sites "
-                    "too")
-    return preview[:2200]
+        suffix += (" — some addresses carry extra data after "
+                   "the ? or sign-in details inside the "
+                   "address; that data is sent to those sites "
+                   "too")
+    # RAD judge: reserve room for the warning — truncating the
+    # whole preview cut it off behind 50 long hosts.
+    preview = f"Read {len(urls)} page(s) from: {shown}"
+    return preview[:2200 - len(suffix)] + suffix
 
 
 class AsyncApprovalChannel:

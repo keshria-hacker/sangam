@@ -67,7 +67,7 @@ def _first_load_gz() -> int:
 
 def test_first_load_headroom_at_least_3kb_budget_unchanged():
     total = _first_load_gz()
-    assert total == 446_989, total
+    assert total == 447_713, total
     assert 455_000 - total >= 3_000, total
 
 
@@ -77,7 +77,9 @@ def test_appearance_not_in_eager_graph_but_still_applied():
     assert "from './features/settings/appearance.js'" not in app
     # Single-flight parallel load at boot wires the toggles,
     # settings sync and preferences (initAppearance unchanged).
-    assert "loadAppearance().then((m) => m?.initAppearance())" in app
+    # RAD judge: init rides the first successful load, so a
+    # failed boot load cannot leave the toggles dead.
+    assert "appearanceInited" in app and "m.initAppearance()" in app
     # After server settings load, appearance is awaited and
     # applied before the rest of startApplication proceeds.
     start = app.index("export async function startApplication()")

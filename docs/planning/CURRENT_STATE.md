@@ -1,5 +1,25 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-27 (Round AD judge on `rad/judge` from
+merged tip `0cb42b9ca`, local only, no file/push/merge;
+blocked sangam-raa-c/rad-a/rad-d untouched): 6 accepted
+breaks fixed failing-first -- chat Back was an overlay entry
+a tab switch replaced (Back from Settings skipped the
+current chat; chat moves are now history places naming the
+chat, draft returns), setup skip mid-save promised nothing
+saved then saved / skip mid-Ollama-check still marked done
+(phase-aware wording + skipped guard), batch-approval
+query-data warning truncated behind long hosts and unscanned
+past 50, IDNA2003 merged faß into fass (wrong robots site;
+IDNA2008 now), all-day end before start same date became
+one day, failed appearance boot load left theme button/sync
+dead after a later successful load. First-load
+447,713/455,000 B gz (7,287 headroom, budget unchanged).
+Evidence: judge 6 failing-first then lane B/C/E/F + judge
+32 passed isolated, neighbours 57 passed, 203 modules
+parse+link, Chromium desktop + 390px Back/draft/password/
+appearance/setup re-verified. Windows/live/phone/owner
+retest owed; gate not passed, not perfect. Previously
 Updated 2026-12-27 (Round AD lane F on `rad/f`, unmerged,
 local only, no file/push/merge; blocked sangam-raa-c
 untouched): first-load reclaim 454,374 -> 446,989/455,000 B

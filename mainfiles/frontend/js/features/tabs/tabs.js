@@ -1683,10 +1683,15 @@ export function switchTab(tabId) {
   // tab entry on it, so Back from the new tab lands on the tab
   // before the overlay — not on a dead overlay entry.
   if (changed && !historyNav) {
+    // RAD judge: a Chat entry names its chat place, so Back
+    // landing on it can reopen that chat (sidebar handleChatBack).
+    const state = tabId === 'main'
+      ? { sangamTab: tabId, sangamChat: getActiveChatId() }
+      : { sangamTab: tabId };
     if (history.state?.sangamOverlay) {
-      history.replaceState({ sangamTab: tabId }, '');
+      history.replaceState(state, '');
     } else {
-      history.pushState({ sangamTab: tabId }, '');
+      history.pushState(state, '');
     }
   }
 }
@@ -1767,8 +1772,10 @@ function initPanelDivider() {
 }
 
 export function initTabs() {
-  // G5: seed root history entry.
-  history.replaceState({ sangamTab: activeTabId }, '');
+  // G5: seed root history entry (RAD judge: naming the chat
+  // place it shows, usually the new-chat home).
+  history.replaceState(
+    { sangamTab: activeTabId, sangamChat: getActiveChatId() }, '');
   addEventListener('popstate', (event) => {
     // RL-E: Back closes the top registered overlay (drawer, picker,
     // model/More/profile/notifications/palette) or was our own
@@ -1797,10 +1804,22 @@ export function initTabs() {
     const id = event.state?.sangamTab;
     if (!id) return;
     const open = id === 'main' || openTabs.some((t) => t.id === id);
-    if (!open) history.replaceState({ sangamTab: 'main' }, '');
+    if (!open) {
+      history.replaceState(
+        { sangamTab: 'main', sangamChat: getActiveChatId() }, '');
+    }
     historyNav = true;
     switchTab(open ? id : 'main');
     historyNav = false;
+    // RAD judge: Back landed on a different chat place —
+    // reopen that chat (or the new-chat home), not just the tab.
+    if (id === 'main' && 'sangamChat' in (event.state || {})
+        && event.state.sangamChat !== getActiveChatId()) {
+      const chatId = event.state.sangamChat;
+      import('../sidebar/sidebar.js')
+        .then((m) => m.handleChatBack(chatId))
+        .catch(() => {});
+    }
   });
   subscribeActiveChatId(saveWorkspaceSession);
   wideWorkspace.addEventListener('change', () => {

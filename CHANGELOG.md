@@ -1,5 +1,17 @@
 # Sangam changelog
 
+- Round AD judge (2026-12-27, local `rad/judge` only; no
+  file/push/merge): independent breaks in merged B/C/E/F,
+  reproduced first (Chromium desktop + 390px, own inputs),
+  fixed with failing-first regressions -- Back from Settings
+  skipped the current chat (chat moves are now history
+  places, not overlay closers), setup skip mid-save/mid-check
+  false promise + override, approval query warning truncated/
+  unscanned tail, faß/fass IDNA merge fetching wrong robots,
+  all-day end-before-start same date, appearance init only
+  on boot attempt. First-load 447,713/455,000 B gz.
+  Lane+judge 32 passed isolated, neighbours 57 passed.
+  Windows/live/phone/owner retest owed; gate not passed.
 - Round AD lane F first-load reclaim (2026-12-27, local
   `rad/f` only; no file/push/merge): 454,374 -> 446,989/
   455,000 B gz (7,940 headroom, budget unchanged).

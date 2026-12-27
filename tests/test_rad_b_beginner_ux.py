@@ -41,28 +41,33 @@ PREFS = (_JS / "features/settings/preferences_section.js").read_text()
 
 
 def test_chat_open_and_new_chat_arm_back_to_previous_place():
-    assert "function armChatBack(prevId)" in SIDEBAR
+    # RAD judge: chat moves are history places naming the chat,
+    # not overlay closers (a tab switch replaced the overlay
+    # entry and Back skipped the current chat).
+    assert "function pushChatPlace(chatId" in SIDEBAR
+    assert "sangamChat" in SIDEBAR
     # Back reopens the previous chat, or the new-chat home.
-    assert "await openChat(prevId, true)" in SIDEBAR
+    assert "await openChat(chatId, true)" in SIDEBAR
     assert "await callChatModule('startNewChat')" in SIDEBAR
-    # A refused move (reply streaming) stays armed, not dead.
-    assert "if (ok === false) pushOverlayHistory(back);" in SIDEBAR
+    # A refused move (reply streaming) re-pushes the current
+    # place so the next Back retries, not dead.
+    assert "if (ok === false)" in SIDEBAR
     # Signed out, Back never reopens a chat behind the sign-in.
     assert "if (!getSettingsAccount()) return;" in SIDEBAR
-    # Only a person's own move arms: not Back itself, not a
-    # refused/superseded open, not reopening the same chat.
+    # Only a person's own move records a place: not Back itself,
+    # not a refused/superseded open, not reopening the same chat.
     assert "if (!fromBack && opened !== false && prevId !== chatId" in SIDEBAR
-    # New chat from a saved chat arms Back to that chat.
-    assert "if (prevId) armChatBack(prevId);" in SIDEBAR
+    # New chat from a saved chat records the new-chat place.
+    assert "if (prevId) pushChatPlace(null, !wasMain);" in SIDEBAR
 
 
 def test_setup_busy_back_says_why_and_skip_never_saves():
     assert "'Still checking'" in SETUP
     assert "then Back works" in SETUP
     # Skipping mid-test says plainly that nothing will be saved.
-    assert "nothing will be saved" in SETUP
+    assert "nothing from it will be saved" in SETUP
     # And the key save really is skipped once the panel is gone.
-    assert "if (!panel.isConnected) return;" in SETUP
+    assert "if (setupSkipped || !panel.isConnected) return;" in SETUP
 
 
 def test_setup_name_saves_as_typed():

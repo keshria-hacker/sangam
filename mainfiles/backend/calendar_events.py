@@ -491,10 +491,11 @@ def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = N
         z = zone(tz_name)
         start_date = starts.astimezone(z).date()
         end_date = ends.astimezone(z).date()
-        if end_date < start_date:
+        if end_date < start_date or ends < starts:
             # RAD-E: an end before the start silently became a
             # one-day event. Equal still means one day (the
-            # editor's "morning after" hint); before refuses.
+            # editor's "morning after" hint); before refuses —
+            # RAD judge: including an earlier time the same day.
             raise CalendarError(
                 "The event must end after it starts — check the "
                 "end date, so nothing was saved.")

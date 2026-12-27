@@ -36,9 +36,21 @@ function matchShortcut(e) {
 // load resets so the theme toggle / startApplication retries,
 // and the pre-painted look stands meanwhile.
 let appearancePromise = null;
+let appearanceInited = false;
 function loadAppearance() {
   if (!appearancePromise) {
     appearancePromise = import('./features/settings/appearance.js')
+      .then((m) => {
+        // RAD judge: init on the first SUCCESSFUL load, not
+        // only the boot attempt — a failed boot load left the
+        // theme button/settings sync dead even after a later
+        // load succeeded (toast said Dark, screen stayed light).
+        if (!appearanceInited) {
+          appearanceInited = true;
+          m.initAppearance();
+        }
+        return m;
+      })
       .catch(() => { appearancePromise = null; return null; });
   }
   return appearancePromise;
@@ -732,7 +744,7 @@ async function init() {
 
   // Initialize modules
   initAuth();
-  loadAppearance().then((m) => m?.initAppearance());
+  loadAppearance(); // inits on first successful load (above)
   initModelSelector();
   initChatEvents();
   initSidebar();

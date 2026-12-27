@@ -1296,23 +1296,40 @@ function buildChatItem(chat, isPinned) {
 }
 
 // RAD-B: chat moves pushed no history, so Back left Sangam.
-// One armed Back per move reopens the previous place (refused
-// moves stay armed; signed-out Back never reopens).
-function armChatBack(prevId) {
-  const back = async () => {
-    if (!getSettingsAccount()) return;
-    const ok = prevId ? await openChat(prevId, true)
-      : await callChatModule('startNewChat');
-    if (ok === false) pushOverlayHistory(back);
-    else if (!prevId) resetHistoryView();
-  };
-  pushOverlayHistory(back);
+// RAD judge: a chat move is a PLACE in history (its own entry
+// naming the chat), not an overlay closer — as an overlay, a
+// tab switch replaced its entry while the closer stayed armed,
+// so Back from Settings skipped the current chat entirely.
+// Choosing a chat from an overlay (drawer/palette) replaces
+// that overlay's entry, like choosing a tab does; arriving
+// from another tab replaces the plain entry switchTab pushed.
+function pushChatPlace(chatId, replace = false) {
+  const state = { sangamTab: 'main', sangamChat: chatId };
+  if (replace || history.state?.sangamOverlay) {
+    history.replaceState(state, '');
+  } else {
+    history.pushState(state, '');
+  }
+}
+
+// Back landed on a chat place (tabs.js popstate): reopen it.
+// A refused move (reply streaming) re-pushes the current place
+// so the next Back retries; signed-out Back never reopens.
+export async function handleChatBack(chatId) {
+  if (!getSettingsAccount()) return;
+  const ok = chatId ? await openChat(chatId, true)
+    : await callChatModule('startNewChat');
+  if (ok === false) {
+    history.pushState(
+      { sangamTab: 'main', sangamChat: getActiveChatId() }, '');
+  } else if (!chatId) resetHistoryView();
 }
 
 export async function openChat(chatId, fromBack = false) {
   closeProfilePopup();
   if ((getActiveTabId() !== 'main' || getActiveChatId() !== chatId) && focusChatWorkspace(chatId)) return;
   const prevId = getActiveChatId();
+  const wasMain = getActiveTabId() === 'main';
   const chatModule = await getChatModule();
   // FIX34 seam: mode-aware guard before anything aborts/switches.
   // P51B80-A: clicking the ACTIVE chat mid-reply fell through
@@ -1330,7 +1347,7 @@ export async function openChat(chatId, fromBack = false) {
   document.dispatchEvent(new CustomEvent('sangam:chat-switched'));
   const opened = await chatModule.openConversation(chatId, load);
   if (!fromBack && opened !== false && prevId !== chatId
-      && getActiveChatId() === chatId) armChatBack(prevId);
+      && getActiveChatId() === chatId) pushChatPlace(chatId, !wasMain);
   return opened;
 }
 
@@ -1415,10 +1432,13 @@ export function initSidebar() {
   var newChatGuarded = async function() {
     closeProfilePopup();
     const prevId = getActiveChatId();
+    const wasMain = getActiveTabId() === 'main';
     const started = await callChatModule('startNewChat');
     if (started !== false) {
       resetHistoryView();
-      if (prevId) armChatBack(prevId); // RAD-B: Back returns
+      // RAD-B/judge: the new-chat home is a place; Back lands
+      // on the previous chat's place and reopens it.
+      if (prevId) pushChatPlace(null, !wasMain);
     }
     return started !== false;
   };

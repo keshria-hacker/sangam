@@ -7677,11 +7677,22 @@ def _canonical_host_port(url: str) -> tuple[str, int | None]:
     # RAD-C: münchen.example and xn--mnchen-3ya.example are the
     # same site — the unicode spelling keyed a different gate
     # and robots cache, reading in parallel past Crawl-delay.
-    if host and ":" not in host:
+    # RAD judge: the stdlib codec is IDNA2003 — faß.example
+    # became fass.example, a different site, and robots.txt was
+    # fetched from it. The idna package (httpx's dependency,
+    # IDNA2008/UTS-46 like browsers) keeps ß distinct; without
+    # it, deviation characters stay unmapped rather than merge.
+    if host and ":" not in host and not host.isascii():
         try:
-            host = host.encode("idna").decode("ascii")
-        except (UnicodeError, ValueError):
-            pass
+            import idna as _idna
+
+            host = _idna.encode(host).decode("ascii")
+        except Exception:  # noqa: BLE001 — fall through to stdlib
+            if not any(c in host for c in "ßς\u200c\u200d"):
+                try:
+                    host = host.encode("idna").decode("ascii")
+                except (UnicodeError, ValueError):
+                    pass
     try:
         port = parsed.port
     except ValueError:
