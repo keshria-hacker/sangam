@@ -24,7 +24,7 @@
  */
 import { apiDelete, apiFetch, apiGet, apiPost, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
+import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 
 
@@ -449,7 +449,8 @@ export async function renderDevicesSection(container, options = {}) {
             (d) => d.require_tls === false, 'Turning off the requirement…');
         });
       linkCard.querySelector('[data-goto-cert]')?.addEventListener('click', () => {
-        certBlock.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        certBlock.scrollIntoView({ block: 'center',
+          behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
         certBlock.querySelector('button')?.focus({ preventScroll: true });
       });
       return;

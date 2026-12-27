@@ -8,7 +8,7 @@ import { getSetting, initSettingsAccount, setSetting } from '../../shared/settin
 import { STORAGE_KEYS } from '../../shared/constants.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { escapeHtml, plural } from '../../shared/utils.js';
+import { escapeHtml, plural, prefersReducedMotion } from '../../shared/utils.js';
 import { getChats, getModels } from '../../core/state.js';
 import { getProviderInfo } from '../models/models.js';
 import { getApiBaseUrl } from '../../shared/http.js';
@@ -110,7 +110,8 @@ export async function renderProfileSection(container, preserved = null) {
   container.querySelectorAll('[data-profile-jump]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const target = container.querySelector(`#${btn.dataset.profileJump}`);
-      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      target?.scrollIntoView({ block: 'start',
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
       target?.focus({ preventScroll: true });
     });
   });

@@ -19,6 +19,7 @@
  */
 import { setSetting } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
+import { prefersReducedMotion } from '../../shared/utils.js';
 
 export const SURFACE_ALIASES = {
   "chat": ["chat", "conversation"],
@@ -239,7 +240,8 @@ export function highlightSurfaceTarget({ itemId = null, focus = null } = {}) {
   }
   if (!target) return false;
   target.classList.add('surface-highlight');
-  target.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  target.scrollIntoView({ block: 'nearest',
+    behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
   if (/^(BUTTON|INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) {
     target.focus({ preventScroll: true });
   }
