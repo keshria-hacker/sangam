@@ -1,5 +1,53 @@
 # Sangam changelog
 
+- Round X lane B research/documents/design/media
+  (2026-12-27, local lane branch `lane/rx-b` only; no
+  file/push/merge): phone Back is now the opened inline
+  editor's Cancel/close across these destinations — it used
+  to switch tab to Chat and leave the editor open unseen
+  (measured Chromium 390 + 1280): document editor (Contents/
+  Review/old-version layer first, dirty asks the same discard
+  question, newer words kept, busy save/delete/export
+  refuses, focus back on New blank), slide text/table and
+  sheet cell edits cancel like Escape, research plan card
+  hides with a "Show the plan again" note (Back never
+  approves/rejects; dirty asks, decision in flight refuses),
+  studio Diagram/Subtitles, design guide, poster groups and
+  research result sections close last-opened first with
+  words kept and focus on the summary; manual close leaves
+  no dead Back and a navigated-away editor does not swallow
+  Back. Also fixed: document delete left the New blank
+  header/job line hidden with focus on <body>; title over
+  200 chars silently cut on save (now plain refusal);
+  storyboard lines dropped words after the third '|' and
+  turned bad seconds into 3, backend cut title/body to
+  120/600 and the film card showed only 3/6 lines (now
+  pipes keep, bad/over-long refuse plainly naming the
+  scene, type shrinks so every word reaches the card);
+  media/studio download links 16px tall at 390px (now
+  44px); over-long media/studio text/prompt/lyrics/model/
+  address, local-edit codes and fetch links refuse plainly
+  naming the limit; diagram check answered raw JSON with
+  machine codes (now plain valid/problems + fixes); design
+  draft rewrote whole storage every keystroke (now 250ms
+  debounce, flushed on save/page-hide/dispose); Hindi
+  poster title downloaded as '-.png' (filename keeps
+  letters + combining marks); research report crashed on
+  missing cost token counts / showed [undefined] sources /
+  could crash on malformed double-check (now plain
+  not-reported/Source/no-claims words). Proof:
+  tests/test_roundx_b_inline_editors.py 9 passed isolated
+  (incl. real Chromium journeys at 390 + 1280); neighbours
+  Round W-C/W-E + slides/sheet/local-media/poster 65 passed
+  isolated; first-load pin unchanged 452,668/455,000 B gz
+  (helper + editors lazy, download rule in deferred CSS).
+  Residuals: live provider/media-engine/mailbox/mic legs,
+  Windows GUI/WebView2 and owner laptop/phone retest owed;
+  always-visible media/studio/design forms keep words on
+  Back-to-previous-tab; busy save/approve Back-refusal
+  source-guarded, not browser-timed. Gate not passed, not
+  perfect.
+
 - Round W merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially `--no-ff`
   (CHANGELOG keep-both); seam draft-map fixes + fixture

@@ -154,6 +154,14 @@ function renderCreatePanel(bodyEl, panel, goTrack) {
       markInvalid(textInput);
       return;
     }
+    // RX-B: over-long words met a generic server refusal that
+    // named no limit. Name it here, words kept, nothing sent.
+    const limit = ['image', 'video', 'music'].includes(kind) ? 2000 : 8000;
+    if (kind !== 'transcribe' && text.length > limit) {
+      status.textContent = `That is too long — this can be up to ${limit.toLocaleString()} characters, and this is ${text.length.toLocaleString()}. Shorten it, then create the job. Nothing was sent.`;
+      markInvalid(textInput);
+      return;
+    }
     const payload = { kind };
     if (kind === 'transcribe') payload.media_id = text;
     else if (kind === 'image' || kind === 'video' || kind === 'music') payload.prompt = text;
@@ -298,6 +306,7 @@ function renderLocalEditPanel(bodyEl, panel, goTrack) {
     const mediaIds = panel.querySelector('[data-le-ids]').value
       .split(/[,\s]+/).map((v) => v.trim()).filter(Boolean);
     if (!mediaIds.length) { status.textContent = 'Paste the code of the media to edit — it is shown under each gallery item.'; markInvalid(panel.querySelector('[data-le-ids]')); return; }
+    if (mediaIds.length > 20) { status.textContent = `That is ${mediaIds.length} codes — at most 20 can be edited together. Remove some, then try again. Nothing was started.`; markInvalid(panel.querySelector('[data-le-ids]')); return; }
     const editOptions = {};
     for (const input of fieldsBox.querySelectorAll('[data-le-field]')) {
       if (input.value === '') continue;
@@ -634,12 +643,12 @@ async function loadJobs(bodyEl, { append = false, reset = false } = {}) {
         else resultHtml += `<audio class="media-result-audio" controls src="${escapeHtml(r.url)}" aria-label="Sound result: ${resultName}"></audio>`;
         if (r.operation_label) resultHtml += `<br>${escapeHtml(r.operation_label)} — done on this computer.`;
         if (r.note) resultHtml += `<br>${escapeHtml(r.note)}`;
-        resultHtml += `<br><a href="${escapeHtml(r.url)}" download aria-label="Download result: ${escapeHtml(title || kindLabel(j.kind))}">Download result</a>`;
+        resultHtml += `<br><a class="media-download-link" href="${escapeHtml(r.url)}" download aria-label="Download result: ${escapeHtml(title || kindLabel(j.kind))}">Download result</a>`;
       }
       if (j.status === 'succeeded' && !r.url && Array.isArray(r.images)) {
         resultHtml += r.images.map((im, index) => im?.url
           ? `<img src="${escapeHtml(im.url)}" alt="Generated picture ${index + 1}: ${escapeHtml(title || kindLabel(j.kind))}" class="media-result-img">`
-            + `<br><a href="${escapeHtml(im.url)}" download aria-label="Download picture ${index + 1}: ${escapeHtml(title || kindLabel(j.kind))}">Download picture</a>`
+            + `<br><a class="media-download-link" href="${escapeHtml(im.url)}" download aria-label="Download picture ${index + 1}: ${escapeHtml(title || kindLabel(j.kind))}">Download picture</a>`
           : '<p class="settings-hint">One picture could not be shown — it has no file here. Try again.</p>').join('');
       }
       if (j.status === 'failed' && j.error) {
@@ -927,18 +936,58 @@ function renderRef2Panel(bodyEl, panel, goTrack) {
   fetchBtn.addEventListener('click', () => {
     const url = panel.querySelector('[data-r2-url]').value.trim();
     if (!url) { status.textContent = 'Paste a link first.'; markInvalid(panel.querySelector('[data-r2-url]')); return; }
+    if (url.length > 2000 || /\s/.test(url)
+        || !/^https?:\/\//i.test(url)) {
+      status.textContent = 'Paste one complete link starting with http:// or https://, with no spaces. Nothing was started.';
+      markInvalid(panel.querySelector('[data-r2-url]'));
+      return;
+    }
     submit({ kind: 'fetch_url', url,
              fetch_mode: panel.querySelector('[data-r2-mode]').value,
              max_height: Number(panel.querySelector('[data-r2-height]').value) },
            'Saving on this computer…');
   });
   storyBtn.addEventListener('click', () => {
-    const scenes = panel.querySelector('[data-r2-scenes]').value
-      .split('\n').map((l) => l.trim()).filter(Boolean).map((line) => {
-        const [title = '', body = '', seconds = '3'] = line.split('|').map((v) => v.trim());
-        return { title, body, seconds: Number(seconds) || 3 };
-      });
-    if (!scenes.length) { status.textContent = 'Write at least one scene.'; markInvalid(panel.querySelector('[data-r2-scenes]')); return; }
+    // RX-B: the old split silently dropped everything after
+    // the third '|' and turned a bad/zero seconds value into
+    // 3. Words may contain '|' — only the last part is the
+    // seconds, and it must be a number from 1 to 30, named
+    // by scene. Title/words over the film's limits refuse
+    // plainly instead of being cut in the render.
+    const lines = panel.querySelector('[data-r2-scenes]').value
+      .split('\n').map((l) => l.trim()).filter(Boolean);
+    if (!lines.length) { status.textContent = 'Write at least one scene.'; markInvalid(panel.querySelector('[data-r2-scenes]')); return; }
+    if (lines.length > 30) {
+      status.textContent = `That is ${lines.length} scenes — one film can have at most 30. Remove some, then try again. Nothing was started.`;
+      markInvalid(panel.querySelector('[data-r2-scenes]'));
+      return;
+    }
+    const scenes = [];
+    for (const [index, line] of lines.entries()) {
+      const parts = line.split('|').map((v) => v.trim());
+      const title = parts[0] || '';
+      let body = '';
+      let seconds = 3;
+      if (parts.length === 2) {
+        body = parts[1];
+      } else if (parts.length >= 3) {
+        const last = parts.at(-1);
+        seconds = Number(last);
+        if (!last || !Number.isFinite(seconds)
+            || seconds < 1 || seconds > 30) {
+          status.textContent = `Scene ${index + 1} must last 1 to 30 seconds — write it as: Title | words | seconds. Nothing was started.`;
+          markInvalid(panel.querySelector('[data-r2-scenes]'));
+          return;
+        }
+        body = parts.slice(1, -1).join(' | ');
+      }
+      if (title.length > 120 || body.length > 600) {
+        status.textContent = `Scene ${index + 1} is too long — a title can be up to 120 characters and the words up to 600, so nothing is cut from the film. Shorten it, then try again. Nothing was started.`;
+        markInvalid(panel.querySelector('[data-r2-scenes]'));
+        return;
+      }
+      scenes.push({ title, body, seconds });
+    }
     submit({ kind: 'storyboard_video', scenes, title: 'storyboard' },
            'Making the film on this computer…');
   });

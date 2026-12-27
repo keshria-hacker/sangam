@@ -28,6 +28,10 @@ import { exportNoteText, wireChangeReview, wireRevisionDiff } from './revision_d
 import { mountSlideEditor } from './slide_editor.js';
 import { registerSectionActivator } from '../tabs/tabs.js';
 import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
+import {
+  armInlineEditorBack, disarmInlineEditorBack, editorVisible,
+  wireAllDetailsBack,
+} from '../../shared/inline_editor_back.js';
 import { mountSpreadsheet } from './spreadsheet.js';
 import { evaluateWorkbook, formatValue, parseWorkbook, serializeWorkbook, sheetTemplate } from './spreadsheet_core.js';
 
@@ -353,6 +357,7 @@ async function renderSavedRevision(root, artifactId, revisionId) {
     if (!sourceOnly) updatePreview(artifact.type, artifact.content || '', root.querySelector('.create-ed-preview'), artifact.language);
   }
   wireRevisionDiff(root.querySelector('.revision-diff'), artifact);
+  wireAllDetailsBack(root); // RX-B: Back closes Compare revisions
   const open = root.querySelector('[data-open-current]');
   open.addEventListener('click', async () => {
     const { openArtifactWorkspace } = await import('../tabs/tabs.js');
@@ -698,6 +703,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     const jobLine = root.closest('.create-page')
       ?.querySelector('#createSubviewJob');
     if (!a) {
+      disarmInlineEditorBack(root);
       wrap.innerHTML = ''; listWrap.classList.remove('hidden');
       homeHeader?.classList.remove('hidden');
       jobLine?.classList.remove('hidden');
@@ -963,20 +969,17 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       }
     }
 
-    wrap.querySelector('#ceBack').addEventListener('click', async () => {
-      if (editing.dirty) {
-        const beforeRevision = revision;
-        const approvedDiscard = await showConfirmDialog({
-          title: 'Discard unsaved changes?',
-          message: 'Your unsaved changes will be permanently removed.',
-          confirmLabel: 'Discard changes',
-        });
-        if (!approvedDiscard) return;
-        if (revision !== beforeRevision) {
-          showToast({ type: 'info', title: 'Your document changed while you were deciding, so it was kept.' });
-          return;
-        }
-      }
+    // RX-B: phone Back is this editor's Back-to-list. It used to
+    // switch tab underneath and leave the editor open unseen,
+    // dirty words and all, with focus on <body> (measured
+    // 390 + 1280). Layered like the screen: an open Contents/
+    // Review panel closes first (its own arm, above this one),
+    // then an old version returns to the current one, then the
+    // list — asking about unsaved words exactly as Back-to-list
+    // does, keeping newer words typed while deciding, and
+    // refusing while a save/delete/export is in flight.
+    const closeEditorToList = () => {
+      disarmInlineEditorBack(root);
       discardDocumentDraft(workspace, editing.id);
       editing = null; viewVersion = null;
       navigationRequest += 1;
@@ -991,7 +994,50 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       // to <body> (measured both widths); land on New blank, the
       // list's primary action.
       root.querySelector('#createNewBtn')?.focus();
+    };
+    const closeEditor = async (closer) => {
+      const rearm = () => { if (closer) pushOverlayHistory(closer); };
+      if (editing !== a) { rearm(); return false; }
+      if (pendingSaves.has(a.id) || deletingArtifact
+          || exportingArtifact) {
+        showToast({ type: 'info',
+          title: 'Wait for that to finish, then go back.' });
+        rearm();
+        return false;
+      }
+      if (editing.dirty) {
+        const beforeRevision = revision;
+        const approvedDiscard = await showConfirmDialog({
+          title: 'Discard unsaved changes?',
+          message: 'Your unsaved changes will be permanently removed.',
+          confirmLabel: 'Discard changes',
+        });
+        if (!approvedDiscard) { rearm(); return false; }
+        if (revision !== beforeRevision) {
+          showToast({ type: 'info', title: 'Your document changed while you were deciding, so it was kept.' });
+          rearm();
+          return false;
+        }
+      }
+      closeEditorToList();
+      return true;
+    };
+    wrap.querySelector('#ceBack').addEventListener('click',
+      () => void closeEditor(null));
+    armInlineEditorBack(root, {
+      visible: () => editing === a
+        && editorVisible(wrap.querySelector('.create-editor')),
+      close: async (closer) => {
+        if (viewVersion) {
+          viewVersion = null;
+          renderEditor(); // re-arms for the current version
+          wrap.querySelector('#ceContent')?.focus();
+          return;
+        }
+        await closeEditor(closer);
+      },
     });
+    wireAllDetailsBack(wrap);
 
     wrap.querySelector('#ceTitle').addEventListener('input', (e) => {
       editing.title = e.target.value;
@@ -1089,7 +1135,19 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       const opening = nav.hidden;
       nav.hidden = !opening;
       event.currentTarget.setAttribute('aria-expanded', String(opening));
-      if (opening) buildOutline(nav);
+      if (opening) {
+        buildOutline(nav);
+        // RX-B: Back closes Contents before the editor.
+        armInlineEditorBack(nav, {
+          visible: () => editorVisible(nav),
+          close: () => {
+            nav.hidden = true;
+            const btn = wrap.querySelector('[data-doc-outline]');
+            btn?.setAttribute('aria-expanded', 'false');
+            btn?.focus({ preventScroll: true });
+          },
+        });
+      } else disarmInlineEditorBack(nav);
     });
     wrap.querySelector('[data-doc-print]')?.addEventListener('click', () => {
       refreshPreview(true);
@@ -1178,6 +1236,17 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       // come back as a 422 toast naming an "artifact", focus lost
       // to the body. Mark and focus the exact field instead; the
       // typed words stay, nothing is sent.
+      // RX-B: a title over 200 characters was silently cut to
+      // 200 on save — the screen kept showing the full title
+      // until reopen. Refuse plainly, words kept.
+      if (String(a.title || '').length > 200) {
+        const titleEl = wrap.querySelector('#ceTitle');
+        showToast({ type: 'info', title: 'That title is too long',
+          message: `Titles can be up to 200 characters — this is ${String(a.title).length}. Shorten it, then Save. Nothing was saved yet.` });
+        titleEl?.setAttribute('aria-invalid', 'true');
+        titleEl?.focus();
+        return;
+      }
       if (!String(a.title || '').trim()) {
         const titleEl = wrap.querySelector('#ceTitle');
         showToast({ type: 'info', title: 'Add a title first',
@@ -1285,12 +1354,20 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
             }
           } } } : {}) });
         if (editing !== a || !root.isConnected) return;
+        // RX-B: deleting left the New blank header and job line
+        // hidden and focus on <body> — the list came back
+        // headless. Close like Back-to-list does.
+        disarmInlineEditorBack(root);
         editing = null; viewVersion = null;
         navigationRequest += 1;
         historyRequest += 1;
         syncDirty();
         wrap.innerHTML = '';
         listWrap.classList.remove('hidden');
+        root.querySelector('.create-hub-header')?.classList.remove('hidden');
+        root.closest('.create-page')?.querySelector('#createSubviewJob')
+          ?.classList.remove('hidden');
+        root.querySelector('#createNewBtn')?.focus();
       } catch (err) {
         showToast({ type: 'error', title: 'Delete failed', message: `${err?.message || String(err)} Nothing was deleted.` });
       } finally {
@@ -1309,6 +1386,17 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       const opening = reviewPanel.hidden;
       reviewPanel.hidden = !opening;
       reviewBtn.setAttribute('aria-expanded', String(opening));
+      // RX-B: Back closes Review changes before the editor.
+      if (opening) {
+        armInlineEditorBack(reviewPanel, {
+          visible: () => editorVisible(reviewPanel),
+          close: () => {
+            reviewPanel.hidden = true;
+            reviewBtn.setAttribute('aria-expanded', 'false');
+            reviewBtn.focus({ preventScroll: true });
+          },
+        });
+      } else disarmInlineEditorBack(reviewPanel);
       if (!opening || reviewWired) return;
       reviewWired = true;
       wireChangeReview(reviewPanel, {
@@ -1317,6 +1405,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         revisionId: viewVersion ? viewVersion.revisionId : a.revisionId,
       }, {
         onClose: () => {
+          disarmInlineEditorBack(reviewPanel);
           reviewBtn.setAttribute('aria-expanded', 'false');
           reviewBtn.focus();
         },

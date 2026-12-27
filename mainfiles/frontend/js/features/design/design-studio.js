@@ -12,6 +12,7 @@ import { showConfirmDialog } from '../../shared/confirm.js';
 import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { finishJob, startJob } from '../../core/jobs.js';
 import { artifactGuardScript } from '../../shared/artifact_kv_bridge.js';
+import { wireAllDetailsBack } from '../../shared/inline_editor_back.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking clears it.
@@ -245,6 +246,7 @@ export function renderDesignTab(bodyEl) {
       </div>
     </div>`;
 
+  wireAllDetailsBack(bodyEl); // RX-B: Back closes the design guide
   const briefEl = bodyEl.querySelector('#dsBrief');
   const exampleBtns = [...bodyEl.querySelectorAll('[data-ds-example]')];
   exampleBtns.forEach((btn) => {
@@ -455,9 +457,24 @@ export function renderDesignTab(bodyEl) {
     ? savedDraft.guideId : null;
   let savedGuideText = savedGuideId && typeof savedDraft.guideSavedText === 'string'
     ? savedDraft.guideSavedText : '';
-  const persistDraft = () => saveDesignDraft(draftKey,
-    { brief: briefEl.value, refine: refineEl.value, guide: guideEl.value,
-      guideId: savedGuideId || '', guideSavedText: savedGuideText });
+  // RX-B: every keystroke rewrote the whole draft (a guide
+  // can be 262,144 characters) to storage — typing jank on a
+  // phone. Typing schedules the write; explicit saves and
+  // leaving the page flush it at once, so no words are lost.
+  let persistTimer = null;
+  const persistDraft = () => {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+    saveDesignDraft(draftKey,
+      { brief: briefEl.value, refine: refineEl.value, guide: guideEl.value,
+        guideId: savedGuideId || '', guideSavedText: savedGuideText });
+  };
+  const schedulePersistDraft = () => {
+    clearTimeout(persistTimer);
+    persistTimer = setTimeout(persistDraft, 250);
+  };
+  const flushPersistOnHide = () => persistDraft();
+  window.addEventListener('pagehide', flushPersistOnHide);
   if (savedGuideId) {
     // RP-C: the download row + status came back inside the
     // closed guide section, so after a reload nothing on screen
@@ -626,7 +643,7 @@ export function renderDesignTab(bodyEl) {
   let briefStaleShown = false;
   briefEl.addEventListener('input', () => {
     syncDraft();
-    persistDraft();
+    schedulePersistDraft();
     // P46-UI39: editing the brief after a generate leaves the old
     // preview on screen unlabelled — name it as the earlier brief's.
     const hasPreview = frame.hasAttribute('srcdoc')
@@ -640,8 +657,8 @@ export function renderDesignTab(bodyEl) {
       showPreviewStatus('');
     }
   });
-  refineEl.addEventListener('input', () => { syncDraft(); persistDraft(); });
-  guideEl.addEventListener('input', () => { syncDraft(); persistDraft(); });
+  refineEl.addEventListener('input', () => { syncDraft(); schedulePersistDraft(); });
+  guideEl.addEventListener('input', () => { syncDraft(); schedulePersistDraft(); });
 
   function syncPreviewScroll() {
     if (previewViewport.clientWidth > 0 && previewViewport.scrollWidth > previewViewport.clientWidth) {
@@ -981,6 +998,8 @@ export function renderDesignTab(bodyEl) {
     }
   });
   function dispose() {
+    persistDraft();
+    window.removeEventListener('pagehide', flushPersistOnHide);
     window.removeEventListener('message', onPreviewMessage);
     lifetime.abort();
     abort?.abort();
