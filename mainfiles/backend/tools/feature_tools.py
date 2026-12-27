@@ -1497,41 +1497,12 @@ edit_photo_tool = ToolDefinition(
     requires_confirmation=True)
 
 
-async def extract_web_page_handler(url: str) -> dict[str, Any]:
-    """Read one public web page or document as clean structured
-    content (P17-EXTRACT, deepened P18/P20-EXTRACT): title, Markdown,
-    headings, classified links (incl. video/audio), images,
-    spreadsheet-ready tables (records + CSV + footer totals),
-    structured lists, code blocks, JSON-LD / microdata / OpenGraph
-    metadata, discovered feeds, and — for feed, sitemap, Markdown,
-    PDF, CSV and JSON URLs — structured entries/tables/data. Local and
-    provider-free; the fetch is SSRF-pinned and robots-respecting.
-    Read-only — nothing is saved; a paywalled or JavaScript-only
-    page is an honest error, never invented content. Markdown and
-    collections are capped for the model's context with truncation
-    and warnings stated."""
-    owner_id = _owner()
-    if not owner_id:
-        return {"error": _OWNER_ERROR}
-    # SB-08: the account web-search opt-out covers page fetching
-    # too — a model-chosen URL must not leave the machine when the
-    # owner turned web access off.
-    from ..api_routes.common import account_allows_web_search
-
-    async with AsyncSessionLocal() as db:
-        if not await account_allows_web_search(db, owner_id):
-            return {"error": "Web search is turned off in Settings "
-                    "(Research → Web search), so nothing was sent out."}
-    if not (url or "").strip():
-        return {"error": "url is required"}
-    from ..web_extract import ExtractError, extract_url
-
-    try:
-        result = await extract_url(url.strip())
-    except ExtractError as exc:
-        return {"error": str(exc), "kind": exc.kind}
+def _trim_extracted_page(result: dict, markdown_cap: int = 12000) -> dict:
+    """One extracted page trimmed for the model's context, with
+    truncation stated (the single-page shape, reused per page in a
+    batch)."""
     markdown = result["markdown"]
-    truncated = result["truncated"] or len(markdown) > 12000
+    truncated = result["truncated"] or len(markdown) > markdown_cap
     tables = [{**table, "rows": table["rows"][:20],
                "records": table["records"][:20],
                "csv": table["csv"][:4000]}
@@ -1541,7 +1512,7 @@ async def extract_web_page_handler(url: str) -> dict[str, Any]:
         "kind": result["kind"],
         "url": result["url"],
         "title": result["title"],
-        "markdown": markdown[:12000],
+        "markdown": markdown[:markdown_cap],
         "headings": result["headings"][:50],
         "links": result["links"][:30],
         "images": result["images"][:20],
@@ -1560,6 +1531,101 @@ async def extract_web_page_handler(url: str) -> dict[str, Any]:
     }
 
 
+async def extract_web_page_handler(url: str = "",
+                                   urls: list[str] | None = None) -> dict[str, Any]:
+    """Read one public web page or document as clean structured
+    content (P17-EXTRACT, deepened P18/P20-EXTRACT): title, Markdown,
+    headings, classified links (incl. video/audio), images,
+    spreadsheet-ready tables (records + CSV + footer totals),
+    structured lists, code blocks, JSON-LD / microdata / OpenGraph
+    metadata, discovered feeds, and — for feed, sitemap, Markdown,
+    PDF, CSV and JSON URLs — structured entries/tables/data. Local and
+    provider-free; the fetch is SSRF-pinned and robots-respecting.
+    Read-only — nothing is saved; a paywalled or JavaScript-only
+    page is an honest error, never invented content. Markdown and
+    collections are capped for the model's context with truncation
+    and warnings stated.
+
+    RAB-F (given #125): ``urls`` reads up to 8 pages in bounded
+    parallel instead (one at a time per host, spaced by each host's
+    robots Crawl-delay, duplicates fetched once). The batch result
+    keeps the single-page fields (combined Markdown, summed counts)
+    and adds ``pages`` (one trimmed entry or honest per-page error),
+    ``count``, ``succeeded`` and ``failed``. Exactly one of ``url``
+    / ``urls``; the same ask-tier approval covers the whole batch,
+    and the same tool is what an MCP client sees when the owner has
+    enabled MCP for an agent (born off, per-call approval gate)."""
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    # SB-08: the account web-search opt-out covers page fetching
+    # too — a model-chosen URL must not leave the machine when the
+    # owner turned web access off.
+    from ..api_routes.common import account_allows_web_search
+
+    async with AsyncSessionLocal() as db:
+        if not await account_allows_web_search(db, owner_id):
+            return {"error": "Web search is turned off in Settings "
+                    "(Research → Web search), so nothing was sent out."}
+    batch = [u.strip() for u in (urls or []) if isinstance(u, str) and u.strip()]
+    if batch and (url or "").strip():
+        return {"error": "Give either url (one page) or urls "
+                "(several pages), not both."}
+    if not batch and not (url or "").strip():
+        return {"error": "url is required"}
+    from ..web_extract import ExtractError, extract_url, extract_urls
+
+    if not batch:
+        try:
+            result = await extract_url(url.strip())
+        except ExtractError as exc:
+            out = {"error": str(exc), "kind": exc.kind}
+            if exc.retry_after_seconds is not None:
+                out["retry_after_seconds"] = exc.retry_after_seconds
+            return out
+        return _trim_extracted_page(result)
+    try:
+        entries = await extract_urls(batch)
+    except ExtractError as exc:
+        return {"error": str(exc), "kind": exc.kind}
+    pages: list[dict] = []
+    for entry in entries:
+        if entry["ok"]:
+            pages.append(_trim_extracted_page(entry["result"],
+                                              markdown_cap=4000))
+        else:
+            page = {"ok": False, "url": entry["url"],
+                    "error": entry["error"], "kind": entry["kind"]}
+            if "retry_after_seconds" in entry:
+                page["retry_after_seconds"] = entry["retry_after_seconds"]
+            pages.append(page)
+    succeeded = [pg for pg in pages if pg["ok"]]
+    combined = "\n\n".join(
+        f"## {pg['title'] or pg['url']}\n{pg['url']}\n\n{pg['markdown']}"
+        for pg in succeeded)
+    return {
+        "ok": bool(succeeded),
+        "kind": "batch",
+        "url": batch[0],
+        "title": f"{len(succeeded)} of {len(pages)} pages read",
+        "markdown": combined[:16000],
+        "headings": [], "links": [], "images": [], "tables": [],
+        "lists": [], "code_blocks": [], "feeds": [], "entries": [],
+        "structured_data": [], "metadata": {},
+        "warnings": [f"{pg['url']}: {pg['error']}"
+                     for pg in pages if not pg["ok"]],
+        "word_count": sum(pg["word_count"] for pg in succeeded),
+        "reading_time_minutes": sum(
+            pg["reading_time_minutes"] for pg in succeeded),
+        "truncated": len(combined) > 16000 or any(
+            pg["truncated"] for pg in succeeded),
+        "pages": pages,
+        "count": len(pages),
+        "succeeded": len(succeeded),
+        "failed": len(pages) - len(succeeded),
+    }
+
+
 extract_web_page_tool = ToolDefinition(
     name="extract_web_page",
     description=(
@@ -1571,6 +1637,10 @@ extract_web_page_tool = ToolDefinition(
         "reading time. Feed (RSS/Atom/JSON), PDF, CSV and JSON links "
         "return structured entries, page text, tables or data. Use "
         "it when the user gives a link or asks what a page says. "
+        "Give urls (up to 8) instead of url to read several pages "
+        "in bounded parallel — one at a time per site, spaced by "
+        "each site's robots crawl-delay; a page that fails is "
+        "reported per page, the rest still return. "
         "Local and "
         "free; private addresses are refused and robots.txt is "
         "respected. A paywalled or JavaScript-only page returns an "
@@ -1578,8 +1648,12 @@ extract_web_page_tool = ToolDefinition(
         "nothing is saved."),
     parameters={"type": "object", "properties": {
         "url": {"type": "string", "maxLength": 2048,
-                "description": "The public http(s) page address to read"}},
-        "required": ["url"], "additionalProperties": False},
+                "description": "The public http(s) page address to read"},
+        "urls": {"type": "array", "maxItems": 8,
+                 "items": {"type": "string", "maxLength": 2048},
+                 "description": "Up to 8 public http(s) addresses to "
+                 "read in bounded parallel (instead of url)"}},
+        "required": [], "additionalProperties": False},
     handler=extract_web_page_handler, capabilities=["web_read"],
     category="general", safety_level="caution", read_only=True,
     requires_confirmation=True)

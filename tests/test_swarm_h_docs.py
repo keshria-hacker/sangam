@@ -44,8 +44,8 @@ def test_current_state_deadline_and_hang_fix():
 
 def test_all_given_links_123_sequential():
     rows = re.findall(r"^\| (\d+) \|", _text("ALL_GIVEN_LINKS.md"), re.M)
-    assert rows == [str(i) for i in range(1, 124)]
-    assert "123 given" in _text("requirements/README.md")
+    assert rows == [str(i) for i in range(1, 126)]
+    assert "125 given" in _text("requirements/README.md")
 
 
 def test_traceability_counts_match_docs():
@@ -75,6 +75,6 @@ def test_123_audit_recorded_in_handover():
         assert s in h, s
     rows = re.findall(r"^\| (\d+) \| [^|]+ \| (https?://[^ |]+)", _text("ALL_GIVEN_LINKS.md"), re.M)
     urls = [u for _, u in rows]
-    # RY-D: #123 (2026-12-27) is a new unique URL row.
-    assert len(urls) == 117 and len(set(urls)) == 116
+    # #123/#124/#125 (2026-12-27) are new unique URL rows.
+    assert len(urls) == 119 and len(set(urls)) == 118
     assert urls.count("https://github.com/stablyai/orca") == 2

@@ -423,6 +423,10 @@ TOOL_RESULT_SCHEMAS: dict[str, dict[str, Any]] = {
         "word_count": {"type": "integer"},
         "reading_time_minutes": {"type": "integer"},
         "truncated": {"type": "boolean"},
+        # RAB-F (given #125) batch mode adds these; single-page
+        # results omit them.
+        "pages": {"type": "array"}, "count": {"type": "integer"},
+        "succeeded": {"type": "integer"}, "failed": {"type": "integer"},
     }, ["ok", "kind", "url", "title", "markdown", "headings", "links",
         "images", "tables", "lists", "code_blocks", "feeds",
         "entries", "structured_data", "metadata", "warnings",

@@ -1,6 +1,14 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round AA seam complete, local only, no
+Updated 2026-12-27 (Round AB Lane F given #125 on
+`rab/f-browser`, unmerged, local only, no file/push/merge:
+legitimate browser mechanisms only, credit A140 — bounded
+parallel batch page reads honouring robots Crawl-delay +
+Retry-After, tracker subresource blocking, page PDF action;
+no anti-detect/stealth/proxy evasion. 11 new tests passed
+isolated. A140 may conflict at merge if another RAB lane
+also took the next A number — renumber at seam. Previously
+Round AA seam complete, local only, no
 file/push/merge: lanes A/B/D/E/F/G merged serially, Lane C
 confinement BLOCKED on flagged worktree sangam-raa-c needing
 owner yes — hardlink/TOCTOU/shell-confinement residuals stand,
