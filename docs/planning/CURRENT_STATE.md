@@ -1,6 +1,14 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round AA lane A on
+Updated 2026-12-27 (Round AA lane G on
+`raa/g-defensive`, unmerged: given #124 adapted defensive-only
+(A138) — hunt-campaign engagement plan: RoE confirmation +
+hash-bound plan approval (born unapproved, owner-session only,
+paired/PAT refused) before probe stages, blue-team fix-verify
+record, plan UI; boundary in SECURITY.md §15; given 124.
+12 new + 82 hunt/effect-kernel + 16 drift/docs tests passed
+isolated; first-load unchanged 453,278/455,000 B gz.
+Round AA lane A on
 `raa/a-folder-ux`, unmerged; Round Z merge seam; previously Round Y;
 Updated 2026-12-27 (Round AA lane E on `raa/e-journeys`:
 wrong-shape booleans in calendar/email/life refuse plainly,

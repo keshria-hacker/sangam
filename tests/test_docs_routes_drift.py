@@ -482,8 +482,11 @@ def test_docs_table_matches_live_routes():
     # pin 1358 -> 1359, row added too.
     # Defect 13: +1 route (POST /api/auth/delete-account) — pin
     # 1359 -> 1360, row added too.
-    assert len(live) == 1368, f"expected 1368 live routes, found {len(live)}"  # RY-B: +1 distribution/publish-sources, row added
-    assert len(table) == 1368, f"expected 1368 §13.2 rows, found {len(table)}"
+    # RAA-G: +3 hunt engagement-plan/approve/fix-verify routes, and
+    # the 5 Round Z folder-grants routes (live since RZ, rows added
+    # here — measured 1376 live on this tree).
+    assert len(live) == 1376, f"expected 1376 live routes, found {len(live)}"
+    assert len(table) == 1376, f"expected 1376 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
@@ -603,12 +606,15 @@ def test_ia_counts_match_architecture():
         # 151 -> 152 (create/slide_editor.js).
         # SB-05 re-pin (2026-12-23): measured 35 on development-one
         # (ARCHITECTURE.md §4.2 updated 34 -> 35 in the same commit).
-        "settings_custom_sections": 35,
+        # RAA-G re-pin (2026-12-27): measured 36 on this tree (the
+        # Round Z folders Settings section).
+        "settings_custom_sections": 36,
         # P10-SHEET: +2 modules (spreadsheet.js, spreadsheet_core.js); P10-SLIDES +1; merged 151 -> 154.
         # Round X re-pin (2026-12-27): measured 200 on development-one
         # (1 app.js + 3 core + 121 features + 68 shared + 7 vendor;
         # ARCHITECTURE.md §4.3 updated in the same commit).
-        "frontend_js_files": 200,
+        # RAA-G re-pin (2026-12-27): measured 202 on this tree.
+        "frontend_js_files": 202,
     }
     for key, want in expected.items():
         assert numbers[key] == want, (
@@ -685,7 +691,7 @@ def test_current_shape_pointers_match_measured_tree():
     assert "History belongs in `CHANGELOG.md`" in design
     assert "Plain language first, developer depth one click" in design
     notices = _doc("THIRD_PARTY_NOTICES.md")
-    assert "rows A1–A137" in notices
+    assert "rows A1–A138" in notices
     # P33-DOCS: the pointers the Phase 32 consolidation missed must
     # not lag again (ARCH schema section + runbook Alembic/tables sat
     # at Phase 30, audit/design/credits pointers at Phase 31).

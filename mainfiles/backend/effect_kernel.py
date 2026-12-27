@@ -775,6 +775,12 @@ _PAIRED_REFUSALS = (
     # the computer's files. Reads refused too.
     (_ANY, re.compile(r"^/folder-grants(/|$)"),
      "manage shared folders"),
+    # RAA-G: authorising a security self-test (rules confirmation,
+    # plan approval, fix verification) is owner-session authority;
+    # the routes check auth_kind too (second lock).
+    (_MUT, re.compile(r"^/hunt-campaigns/[^/]+/(engagement-plan"
+                      r"(/approve)?|fix-verify)$"),
+     "approve security checks"),
     # Blanket approvals: never-Always floor stays owner-only.
     (_MUT, re.compile(r"^/permissions/tools(/|$)"),
      "set always-allow approval rules"),

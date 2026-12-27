@@ -74,7 +74,7 @@ instruction; earlier push/delivery orders have expired.
 7. Requirements: [docs/planning/requirements/](docs/planning/requirements/README.md)
    (REQ-A…REQ-L), [EPICS.md](docs/planning/EPICS.md),
    [ALL_GIVEN_LINKS.md](docs/planning/ALL_GIVEN_LINKS.md)
-   (123 numbered given entries), 733-row truth in
+   (124 numbered given entries), 733-row truth in
    [FEATURE_TRACEABILITY.json](docs/planning/FEATURE_TRACEABILITY.json).
 8. [docs/README.md](docs/README.md) — map of every document.
    `HANDOVER.md` / `CHANGELOG.md` are dated history.

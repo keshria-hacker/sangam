@@ -101,7 +101,7 @@ mainfiles/
     middleware/           body limit, gzip, request id
   frontend/               vanilla-JS app (§4)
     index.html            single page shell
-    js/                   200 JS files (2026-12-27, see §4.1)
+    js/                   202 JS files (2026-12-27, see §4.1)
     css/  assets/         styles, fonts, artwork
     sw.js  manifest.json  service worker + PWA manifest
   cli.py                  command-line client
@@ -439,7 +439,7 @@ or failing silently.
 
 The frontend is **vanilla JavaScript with no build step**: ES
 modules served exactly as written, so what is in the repository
-is what runs. On 2026-12-27 there are **200 JS files under
+is what runs. On 2026-12-27 there are **202 JS files under
 `mainfiles/frontend/js/`** — 1 entry (`app.js`), 3 core, 121
 feature, 68 shared, 7 vendored — plus `sw.js` at the frontend
 root. Third-party libraries are pinned, vendored copies under
@@ -2075,6 +2075,14 @@ reference, so it cannot drift from this document.
 | POST | `/api/hunt-campaigns/{campaign_id}/render-check` | Yes | Verify rendered report copies match the canonical source; fails on drift (Phase 3 P3-67) |
 | POST | `/api/hunt-campaigns/{campaign_id}/dry-run-plans` | Yes | Create a binding dry-run plan for destructive campaign ops (changes nothing) (Phase 3 P3-67) |
 | POST | `/api/hunt-campaigns/{campaign_id}/dry-run-plans/{plan_id}/execute` | Yes | Execute exactly the stored dry-run plan, once (Phase 3 P3-67) |
+| POST | `/api/hunt-campaigns/{campaign_id}/engagement-plan` | Yes | Show the defensive engagement plan: RoE confirmations + allowlisted checks + stop rule; born unapproved, owner-session only (RAA-G, given #124) |
+| POST | `/api/hunt-campaigns/{campaign_id}/engagement-plan/approve` | Yes | Approve the exact shown plan (hash-bound); probe stages refuse until approved, owner-session only (RAA-G) |
+| POST | `/api/hunt-campaigns/{campaign_id}/fix-verify` | Yes | Blue-team fix verification: re-run approved proof check, honest before/after record, counts only (RAA-G) |
+| GET | `/api/folder-grants` | Yes | List chosen-folder grants; owner-session only (Round Z) |
+| POST | `/api/folder-grants` | Yes | Grant a folder read or read+write; owner-session only (Round Z) |
+| POST | `/api/folder-grants/validate` | Yes | Validate a folder path before granting; owner-session only (Round Z) |
+| PATCH | `/api/folder-grants/{grant_id}` | Yes | Change a folder grant; owner-session only (Round Z) |
+| DELETE | `/api/folder-grants/{grant_id}` | Yes | Revoke a folder grant; owner-session only (Round Z) |
 | POST | `/api/memory/recall-with-mode` | Yes | Knowledge recall through the three-mode ladder (semantic → SQLite FTS → local keyword) with the serving mode recorded (Phase 3 P3-67) |
 | GET | `/api/decisions/engines` | Yes | List decision engines and their status (provider-model / local, local honestly not-evaluated when unreachable) (Phase 3 P3-68) |
 | GET | `/api/decisions` | Yes | List typed decisions with their probabilities, thresholds and outcomes (Phase 3 P3-68) |

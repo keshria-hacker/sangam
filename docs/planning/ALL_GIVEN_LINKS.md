@@ -1,4 +1,4 @@
-# Sangam — all given links/projects (123)
+# Sangam — all given links/projects (124)
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); re-verified batches
 19–22 (agent F), swarm H, swarm I, batch 24 (agent F) and
@@ -323,6 +323,12 @@ re-sends a post link, add it here verbatim.
 |---:|---|---|---|
 | 123 | 100x-engineer-skill | https://github.com/DeadInternetStudios/100x-engineer-skill | Owner order 2026-12-27: Muse itself must use this and every given skill as its own builder toolkit, not only put them inside Sangam. Verified read-only (public, MIT, Copyright (c) 2026 Dead Internet Studios, commit `34b7ad35d6720ff07f96c878fab83cf2f52150c2`; its NOTICE credits pstack, MIT, Lauren Tan). Mechanism adapted in Muse's own words into Muse's builder skill `verified_engineering_receipts` (testable brief + invariants, reproduce-first, checks that can fail, independent judge lane, evidence ledger/receipt with unchecked list); credit A137 + notices §5. No code, installer or scripts taken or run; no name or branding inside Sangam. Post-recount: not covered by the 2026-12-23 recount figures. |
 
+## #124 — given 2026-12-27
+
+| # | Name | Link | Note / used & credited |
+|---:|---|---|---|
+| 124 | Decepticon | https://github.com/BitterSecurity/Decepticon | Autonomous red-team agent (parent-verified 2026-12-27: Apache-2.0; operator-approved target/rules of engagement, plan mode, blue-team investigation, MCP/skill, benchmark). **Defensive-only adaptation (RAA-G, credit A138 + notices §5):** engagement discipline for Sangam's own security self-test — RoE confirmation (own/authorised only, no third party, defensive only) + plan shown and approved (hash-bound, born unapproved) before any probe stage, owner-session only (paired phone/API key cannot authorise), blue-team fix-verify record. Sangam checks only code the owner pastes in; **no exploit/C2/lateral-movement/privilege-escalation/credential-theft tooling was built or will be**, no installer/scripts run, no code copied, no name/branding inside Sangam. Boundary recorded in `SECURITY.md` §15. Post-recount: not covered by the 2026-12-23 recount figures. |
+
 ## Duplicates — counted once
 
 - **PersonalJarvis = Dodaios** (#52 = #59): same project, renamed;
@@ -356,9 +362,9 @@ re-sends a post link, add it here verbatim.
   #97–#99 Instagram lists + icon design 2026-12-14; #100–#105
   @python4dev post + 5 repos 2026-12-15 (#101 duplicate);
   #106–#116 single references 2026-12-17. Total numbered: **116**.
-- #117–#122 UI-reference posts 2026-12-19; #123 given
-  2026-12-27 (post-recount). **Grand total given: 123**
-  (117 URL rows, 116 unique URLs, 6 name-only).
+- #117–#122 UI-reference posts 2026-12-19; #123 and #124 given
+  2026-12-27 (post-recount). **Grand total given: 124**
+  (118 URL rows, 117 unique URLs, 6 name-only).
 - The list is not closed: when the owner gives more, append the
   next number here verbatim, verify live, credit in the register,
   and update the count in this file, `HANDOVER.md` and `RESUME.md`

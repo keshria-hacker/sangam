@@ -409,7 +409,26 @@ def _create_campaign(client, headers, name="demo hunt"):
     return r.json()
 
 
+def _approve_engagement(client, headers, cid):
+    """RAA-G: probe stages need a shown + approved plan first."""
+    r = client.post(f"/api/hunt-campaigns/{cid}/engagement-plan", json={
+        "confirm_own_or_authorized": True,
+        "confirm_no_third_party": True,
+        "confirm_defensive_only": True,
+        "checks": ["static-scan", "poc-validate"],
+        "stop_conditions": "Stop at the first confirmed problem.",
+    }, headers=headers)
+    assert r.status_code == 200, r.text
+    plan_hash = r.json()["engagement"]["plan_hash"]
+    r = client.post(
+        f"/api/hunt-campaigns/{cid}/engagement-plan/approve",
+        json={"confirm": True, "plan_hash": plan_hash}, headers=headers)
+    assert r.status_code == 200, r.text
+
+
 def _advance(client, headers, cid, stage, payload=None):
+    if stage in ("surface", "hunt", "validate"):
+        _approve_engagement(client, headers, cid)
     return client.post(
         f"/api/hunt-campaigns/{cid}/advance",
         json={"to_stage": stage, "payload": payload or {}},

@@ -91,6 +91,23 @@ export function renderDevQaPage(bodyEl) {
           <input type="text" id="dqHuntAllow" class="provider-key-input flex-1" placeholder="Allowlist patterns, comma-separated" aria-label="Allowlist patterns">
           <button type="button" class="btn-secondary" id="dqHuntCreate" disabled title="Give the campaign a name and a scope target first">Start campaign</button>
         </div>
+        <div style="margin-top:var(--space-4)">
+          <p class="settings-hint">Before any check runs, confirm the
+          rules and approve the plan. Sangam only checks your own code
+          to find problems to fix — never anyone else's system.</p>
+          <label><input type="checkbox" id="dqHuntRoeOwn"> This is my own
+          Sangam, my own code, or a system I am allowed to test</label><br>
+          <label><input type="checkbox" id="dqHuntRoeNoThird"> No other
+          person's system, account or data is in scope</label><br>
+          <label><input type="checkbox" id="dqHuntRoeDefensive"> This is
+          only to find and fix problems in my own setup</label>
+          <div class="kn-mem-controls" style="margin-top:var(--space-4)">
+            <input type="text" id="dqHuntStop" class="provider-key-input flex-1" maxlength="500" placeholder="Stop rule — e.g. stop at the first confirmed problem and report it" aria-label="Stop rule">
+            <button type="button" class="btn-secondary" id="dqHuntPlan" disabled title="Start a campaign first">Show plan</button>
+            <button type="button" class="btn-secondary" id="dqHuntApprove" disabled title="Show the plan first">Approve plan</button>
+            <button type="button" class="btn-secondary" id="dqHuntFixVerify" disabled title="Approve the plan first">Verify my fix</button>
+          </div>
+        </div>
         <div class="kn-mem-controls" style="margin-top:var(--space-4)">
           <button type="button" class="btn-secondary" id="dqHuntAdvance" disabled title="Start a campaign first">Advance one stage</button>
           <button type="button" class="btn-secondary" id="dqHuntTriage" disabled title="Start a campaign first">Sort findings</button>
@@ -576,6 +593,15 @@ export function renderDevQaPage(bodyEl) {
   // them. The outcome is the campaign's plain outcome word.
   const huntApproach = find('#dqHuntApproach');
   const huntOutcome = find('#dqHuntOutcome');
+  const huntRoeOwn = find('#dqHuntRoeOwn');
+  const huntRoeNoThird = find('#dqHuntRoeNoThird');
+  const huntRoeDefensive = find('#dqHuntRoeDefensive');
+  const huntStop = find('#dqHuntStop');
+  const huntPlan = find('#dqHuntPlan');
+  const huntApprove = find('#dqHuntApprove');
+  const huntFixVerify = find('#dqHuntFixVerify');
+  let huntPlanHash = '';
+  let huntPlanApproved = false;
   let huntId = null;
   let huntCurrent = 'new';
   let huntPending = false;
@@ -583,6 +609,9 @@ export function renderDevQaPage(bodyEl) {
   function renderHunt(data) {
     huntId = data.id;
     huntCurrent = data.current_stage || 'new';
+    const engagement = (data.scope || {}).engagement || {};
+    huntPlanHash = engagement.plan_hash || '';
+    huntPlanApproved = engagement.status === 'approved';
     const gated = (data.findings || []).filter((f) => f.gate_status === 'gated');
     const reportable = (data.findings || []).filter((f) => f.gate_status === 'reportable');
     huntStatus.textContent = `Campaign “${data.name}” — stage ${stageLabel(huntCurrent)} `
@@ -608,6 +637,19 @@ export function renderDevQaPage(bodyEl) {
     const learnBlocked = nextStage === 'learn' && !huntApproach.value.trim();
     huntAdvance.disabled = huntPending || !huntId || huntCurrent === 'learn' || learnBlocked;
     huntTriage.disabled = huntPending || !huntId;
+    const roeOk = huntRoeOwn.checked && huntRoeNoThird.checked
+      && huntRoeDefensive.checked && huntStop.value.trim();
+    huntPlan.disabled = huntPending || !huntId || !roeOk;
+    huntApprove.disabled = huntPending || !huntId || !huntPlanHash
+      || huntPlanApproved;
+    huntFixVerify.disabled = huntPending || !huntId
+      || !huntPlanApproved || !secCode.value.trim();
+    why(huntPlan, !huntId ? 'Start a campaign first'
+      : !roeOk ? 'Tick all three rules and write the stop rule first' : 'Working…');
+    why(huntApprove, huntPlanApproved ? 'Plan already approved'
+      : !huntPlanHash ? 'Show the plan first' : 'Working…');
+    why(huntFixVerify, !huntPlanApproved ? 'Approve the plan first'
+      : !secCode.value.trim() ? 'Paste the fixed code in the Security review box first' : 'Working…');
     huntReport.disabled = huntPending || !huntId;
     why(huntCreate, huntPending ? 'Starting…' : 'Give the campaign a name and a scope target first');
     why(huntAdvance, !huntId ? 'Start a campaign first'
@@ -731,6 +773,60 @@ export function renderDevQaPage(bodyEl) {
       huntPending = false;
       syncHuntDraft();
     }
+  });
+
+  [huntRoeOwn, huntRoeNoThird, huntRoeDefensive].forEach((box) =>
+    box.addEventListener('change', syncHuntDraft));
+  huntStop.addEventListener('input', syncHuntDraft);
+  secCode.addEventListener('input', syncHuntDraft);
+  huntPlan.addEventListener('click', async () => {
+    if (huntPlan.disabled) return;
+    huntPending = true; syncHuntDraft();
+    try {
+      const data = await (await apiPost(`/hunt-campaigns/${huntId}/engagement-plan`, {
+        confirm_own_or_authorized: huntRoeOwn.checked,
+        confirm_no_third_party: huntRoeNoThird.checked,
+        confirm_defensive_only: huntRoeDefensive.checked,
+        checks: ['static-scan', 'poc-validate'],
+        stop_conditions: huntStop.value.trim(),
+      })).json();
+      if (data.detail) throw new Error(data.detail);
+      huntPlanHash = data.engagement.plan_hash;
+      huntPlanApproved = false;
+      huntStatus.textContent = 'Plan shown — nothing has run. '
+        + 'Approve this exact plan to allow the checks.';
+    } catch (err) {
+      huntStatus.textContent = `Could not show the plan: ${err?.message || err}`;
+    } finally { huntPending = false; syncHuntDraft(); }
+  });
+  huntApprove.addEventListener('click', async () => {
+    if (huntApprove.disabled) return;
+    huntPending = true; syncHuntDraft();
+    try {
+      const data = await (await apiPost(
+        `/hunt-campaigns/${huntId}/engagement-plan/approve`,
+        { confirm: true, plan_hash: huntPlanHash })).json();
+      if (data.detail) throw new Error(data.detail);
+      huntPlanApproved = true;
+      huntStatus.textContent = 'Plan approved. The checking stages '
+        + 'may now run on code you paste in.';
+    } catch (err) {
+      huntStatus.textContent = `Could not approve: ${err?.message || err}`;
+    } finally { huntPending = false; syncHuntDraft(); }
+  });
+  huntFixVerify.addEventListener('click', async () => {
+    if (huntFixVerify.disabled) return;
+    huntPending = true; syncHuntDraft();
+    try {
+      const data = await (await apiPost(`/hunt-campaigns/${huntId}/fix-verify`, {
+        code: secCode.value,
+        language: secLang.value === 'auto' ? null : secLang.value,
+      })).json();
+      if (data.detail) throw new Error(data.detail);
+      huntStatus.textContent = data.fix_verification.summary;
+    } catch (err) {
+      huntStatus.textContent = `Fix check failed: ${err?.message || err}`;
+    } finally { huntPending = false; syncHuntDraft(); }
   });
   syncHuntDraft();
   root.querySelectorAll('textarea, input[type="text"]').forEach((field) => {

@@ -1,5 +1,17 @@
 # Sangam changelog
 
+- Round AA lane G (2026-12-27, local `raa/g-defensive` only; no
+  file/push/merge): given #124 adapted **defensive-only** (credit
+  A138). Hunt campaign gains engagement discipline: RoE
+  confirmation (own/authorised only, no third party, defensive
+  only) + plan shown and approved (hash-bound, born unapproved)
+  before any probe stage (surface/hunt/validate) runs;
+  owner-session only — paired phone/API key cannot authorise;
+  blue-team fix-verify before/after record (counts only, code
+  never stored); hunt-panel plan UI. No exploit/C2/lateral/
+  privilege-escalation/credential-theft tooling; boundary in
+  `SECURITY.md` §15. Given count 123 → 124.
+
 - Round AA seam judge fix (2026-12-27, local
   `development-one` only; no file/push/merge): judge REJECT F1
   fixed — RAA-B pre-approval validation checked raw model
