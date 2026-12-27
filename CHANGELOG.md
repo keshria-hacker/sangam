@@ -1,5 +1,22 @@
 # Sangam changelog
 
+- Round Z seam (2026-12-27, local only, no file/push/merge):
+  lanes A-G merged serially --no-ff. Chosen-folder workspace:
+  owner grants a computer folder read or read+write in
+  Settings, file tools confined to workspace + grants,
+  grant writes ask every time with server diff preview,
+  never Always, paired phone/PAT cannot manage grants,
+  restore quarantine revokes, undo journal. Three judge
+  rounds fixed approval bypasses (spelling/wrapper/shell
+  formation/Windows-UNC), diff/secret/run-log honesty,
+  symlink glob, install grant, nested undo, legacy inbox.
+  Residuals + routing/import/Ollama/hub fixes, deep
+  journeys. Evidence: RZ tests 46 passed isolated,
+  browser release EXIT 0 562 PASS, PoC changed-files PASS
+  no new HIGH, secret 0, first-load 453,179/455,000 B gz.
+  Shell/code unconfined under Always stated in UI;
+  hardlink/TOCTOU/live legs/Windows/phone/owner retest
+  owed; gate not passed, not perfect.
 - Round Z lane G (2026-12-27, local lane branch `roundz-g`
   only; no file/push/merge): final-judge fixes. (1) Secret
   write content no longer rides in the step `content` text:

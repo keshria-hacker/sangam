@@ -129,7 +129,7 @@ _BASH_DELETE = re.compile(
     # SAFE-0 14a: `find ./build -delete` deleted with no floor
     # while `rm -rf ./build` asked — same effect, same floor.
     r"|\bfind\b[^;&|]*\s-delete\b"
-    r"|\bfind\b[^;&|]*-exec(?:dir)?\s+(?:\S*/)?(?:rm|rmdir|unlink)\b"
+    r"|\bfind\b[^;&|]*-ex(?:ec)(?:dir)?\s+(?:\S*/)?(?:rm|rmdir|unlink)\b"
     # RZ-G: ``python3 -c "os.remove(…)"`` deletes exactly like
     # rm — the interpreter one-liner forms of the common delete
     # APIs ask too. (A script file's insides stay unjudged; the

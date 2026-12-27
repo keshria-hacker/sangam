@@ -1,6 +1,7 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round Y merge seam; previously Round X;
+Updated 2026-12-27 (Round Z merge seam; previously Round Y;
+previously Round X;
 previously Round W;
 previously Round V;
 previously Round U;
@@ -33,15 +34,43 @@ below still stand.
   gained Copilot commit `1c8d91587` on PR #25, reconciled
   locally best-of-both (see Exact next step 4). Local
   `development` is synced tree-equal to the
-  Round Y merge seam below (tree-equal at the seam;
-  previous tip `f05a185a0`). Owner order 2026-12-26
+  Round Z merge seam below (tree-equal at the seam;
+  previous tip `ce12a81d0`). Owner order 2026-12-26
   night: no file, no push, no merge — just fix
   everything; that order stands until he changes it. No push/merge without
   his fresh word; he said he is not merging PR #25.
 - **`development-one` — the internal working branch.** All new
   work starts and lands here (via short-lived lane branches
-  merged `--no-ff`); 4,572 commits at the Round Y merge
-  seam (this commit). Round Y lanes A-E, each one commit
+  merged `--no-ff`); 4,589 commits at the Round Z merge
+  seam. Round Z lanes A-G (owner: Claude-Code-like file
+  work): chosen-folder grants backend+UI (Settings →
+  Agents & Safety → Folders on this computer; read or
+  read+write per folder, revoke, plain path entry),
+  file tools confined to workspace + granted folders
+  (traversal/symlink/longest-match, secret files closed),
+  grant writes ask every time with server diff preview,
+  never Always, tap-only, paired phone/PAT cannot manage
+  grants, restore quarantine revokes grants, undo
+  journal; three independent judge rounds fixed spelling/
+  wrapper/shell-formation approval bypasses, Windows/UNC
+  auto-allow, diff honesty, symlink glob leak, secret
+  diff/run-log replay leaks, install-folder grant,
+  nested-grant undo, legacy inbox Always/voice, publish/
+  send floor forms; UI words honestly state command/code
+  tools are not confined to added folders and a program
+  under Always can still delete/send. RZ-C residuals
+  (routing delete asks, persistent duplicate-import
+  guard, bounded Ollama probe, hub pins), RZ-D journeys
+  (diagram labels/error bomb, prompt save-in-place, night
+  plain limits, compare real count). Seam evidence:
+  RZ tests 46 passed isolated,
+  browser release exact CI EXIT 0, 562 PASS, PoC
+  changed-files PASS no new HIGH, secret 0, first-load
+  453,179/455,000 B gz. Residuals: shell/code unconfined
+  under Always (stated), hardlink aliasing, TOCTOU,
+  live provider/mailbox/media/mic unexercised, one-click
+  restore not built, Windows/phone/owner retest owed,
+  gate not passed, not perfect. Before that, Round Y lanes A-E, each one commit
   off `bc7eba124`, merged serially `--no-ff` (CHANGELOG
   conflicts resolved keep-both), applying the owner's
   given reference skill method (entry #123, mechanism
@@ -76,15 +105,8 @@ below still stand.
   (fresh agent, brief only): 3 accept + 2 defer, all
   fixed in RY-G (failed rename reverts, picker 44px,
   combo/alias delete asks, plain connector words;
-  routing-rule delete still instant, residual). RY-H: explicit New Chat survives reload over held draft (pre-existing RW-B race found by browser release).
-  Seam evidence below in
-  CHANGELOG/CURRENT_STATE update; first-load pin
-  453,179/455,000 B gz after RZ-D lane (1,821 B headroom, budget
-  unchanged). Residuals: live provider/mailbox/media/
-  mic unexercised, duplicate-import guard session-scoped
-  (reload re-import duplicates), one-click restore not
-  built, Windows/phone/owner retest owed, gate not
-  passed, not perfect. Before that, Round X lanes A-E, each one commit
+  routing-rule delete instant then, fixed RZ-C). RY-H: explicit New Chat survives reload over held draft (pre-existing RW-B race found by browser release).
+  Before that, Round X lanes A-E, each one commit
   off `5728df047`, merged serially `--no-ff` (CHANGELOG
   conflicts resolved keep-both), applying the owner's new
   reference skill's method as mechanism only (testable
