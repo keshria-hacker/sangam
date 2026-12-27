@@ -404,9 +404,7 @@ a{color:var(--accent-text);}
   display:block; width:100%; margin-top:var(--space-2); box-sizing:border-box;
 }
 .field-stack label>input[type="checkbox"],.field-stack label>input[type="radio"]{display:inline-block; width:16px; height:16px; margin-top:0;}
-/* D-P4-A2-2 (F-P1-11): the research depth fieldset — the radio exemption
-   above keeps each radio adjacent to its label; the fieldset itself uses
-   the standard muted border token instead of the UA default bright border. */
+/* D-P4-A2-2: research depth fieldset uses the muted border token. */
 [data-depth-fieldset]{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4) var(--space-5);}
 [data-depth-fieldset] legend{font-size:var(--text-meta); color:var(--text-secondary); padding:0 var(--space-3);}
 [data-depth-fieldset] label{display:flex; align-items:center; gap:var(--space-3); cursor:pointer;}
@@ -556,10 +554,8 @@ label:has(>input.sr-only[type="file"]):focus-within{outline:3px solid var(--focu
     --text-secondary:#E4DAC6; --text-tertiary:#E4DAC6; }
 }
 
-/* PPT 7/8: :focus-within drew a brown bracket around the whole
-   Thought/code block on any mouse click inside it. Keyboard
-   focus rings the code block (a pre ring would clip to the same
-   bracket); Thought summary/buttons/links ring themselves. */
+/* PPT 7/8: no :focus-within bracket on Thought/code blocks;
+   keyboard focus rings the block, controls ring themselves. */
 .code-block:has(>pre:focus-visible){
   outline:2px solid var(--focus-ring); outline-offset:2px;
   border-radius:var(--radius-sm);}
@@ -640,9 +636,6 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; 
 .agent-steps{display:flex; flex-direction:column; gap:var(--space-4); margin:var(--space-4) 0;}
 /* FIX41-D: run output sits transparent on the background (owner
    order), a hairline separates it — no card box. */
-.agent-result{border-top:1px solid var(--border-soft); padding:var(--space-3) 0; background:transparent;}
-.agent-result summary{cursor:pointer; font-size:var(--text-meta); color:var(--text-secondary);}
-.agent-result pre{margin:var(--space-3) 0 0; font-size:var(--text-xs); white-space:pre-wrap; max-height:200px; overflow-y:auto; color:var(--text-tertiary);}
 .msg-stopped{color:var(--text-tertiary); font-style:italic;}
 
 /* ---------- Shared RunLog ---------- */
@@ -767,9 +760,7 @@ body[data-pref-sidebar-border="clear"] .app-shell .sidebar{border-right-color:va
 .brand{display:flex; align-items:center; gap:var(--space-5);}
 .brand-name{font-family:var(--font-display); font-weight:700; font-size:var(--text-title); letter-spacing:-.02em;}
 
-/* New chat — accent action (D-POL-18: the single .new-chat-btn definition;
-   the accent look and the compact-sidebar sizing previously overrode this
-   rule from two later blocks; both are merged here, same computed result). */
+/* New chat — accent action (D-POL-18: single definition). */
 .new-chat-btn{
   display:flex; align-items:center; gap:var(--space-4); width:100%;
   padding-block:var(--space-4); padding-inline:var(--space-5);
@@ -2064,14 +2055,6 @@ body[data-pref-code-lines-wrap="true"] .code-block pre code{width:auto;}
 .msg:hover .msg-time,.msg:focus-within .msg-time{opacity:1;}
 
 /* ---------- Typing / streaming / phase ---------- */
-.typing-indicator{display:flex; align-items:center; gap:var(--space-2); padding:var(--space-3) 0;}
-.typing-indicator span{
-  width:6px; height:6px; border-radius:50%; background:var(--text-tertiary);
-  animation:typingBounce 1.2s var(--ease) infinite;
-}
-.typing-indicator span:nth-child(2){animation-delay:.15s;}
-.typing-indicator span:nth-child(3){animation-delay:.3s;}
-@keyframes typingBounce{0%,60%,100%{transform:translateY(0); opacity:.5;} 30%{transform:translateY(-4px); opacity:1;}}
 
 .stream-cursor{display:inline-block; width:2px; height:1.1em; background:var(--accent-text); margin-left:var(--space-px); vertical-align:text-bottom; animation:blink .8s step-end infinite; border-radius:1px;}
 @keyframes blink{50%{opacity:0;}}
@@ -2319,9 +2302,7 @@ body[data-pref-code-lines-wrap="true"] .code-block pre code{width:auto;}
 }
 
 /* ---------- Isometric explainer figures (P3-23, #89 anatomy) ---------- */
-/* Framed card with title, hint and live readout; every colour comes from
-   theme tokens (the part faces themselves are tinted in JS from the same
-   tokens, so a theme switch re-tints a figure already on screen). */
+/* Framed card; colours from theme tokens (JS re-tints on switch). */
 .figure-card {
   background: var(--surface-raised);
   border: 1px solid var(--border);
@@ -2809,14 +2790,12 @@ body[data-pref-code-lines-wrap="true"] .code-block pre code{width:auto;}
   display:flex; align-items:center; justify-content:space-between; padding:var(--space-9) var(--space-10); border-bottom:1px solid var(--border-soft);
 }
 .modal-header h2{font-size:var(--text-title); display:flex; align-items:center; gap:var(--space-5);}
-.settings-body{overflow-y:auto; padding:var(--space-3) var(--space-10) var(--space-10);}
 .settings-section{padding:var(--space-7) 0; border-bottom:1px solid var(--border-soft);}
 .settings-section:last-child{border-bottom:none;}
 .settings-section h3{font-size:var(--text-meta); text-transform:uppercase; letter-spacing:.06em; color:var(--text-tertiary); margin-bottom:var(--space-6);}
 .settings-hint{font-size:var(--text-meta);color:var(--text-tertiary);margin:calc(var(--space-3) * -1) 0 var(--space-6);}
-/* D-STAB10-2: a select/textarea inside a stacked hint label must never be
-   wider than its container — the longest <option> sets a select's intrinsic
-   width, which overflowed the viewport at 390px (agents hub Run mode). */
+/* D-STAB10-2: select/textarea in a stacked label never exceeds
+   its container (longest option overflowed 390px). */
 label.settings-hint > select, label.settings-hint > textarea{max-width:100%;}
 
 /* Features section toggles */
@@ -3079,8 +3058,6 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .badge.inv-user{background:rgba(var(--accent-rgb),.15); color:var(--accent-text);}
 .badge.inv-both{background:var(--warning-soft); color:var(--warning);}
 .badge.src{background:var(--bg-elevated-2); color:var(--text-secondary);}
-.skill-result{margin-top:var(--space-8);}
-.skill-result pre{white-space:pre-wrap; overflow-wrap:anywhere; background:transparent; padding:0; margin:var(--space-4) 0 0; font-size:var(--text-meta); line-height:1.6;}
 .loading{display:flex; align-items:center; justify-content:center; height:200px; color:var(--text-tertiary);}
 
 /* ---------- Keyboard Shortcuts Modal ---------- */
@@ -3233,9 +3210,8 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   /* D-POL-11 (R-44): New chat stays hidden only while the drawer is
      closed (off-canvas); once open it is the drawer's top row. */
   .sidebar:not(.mobile-open) .new-chat-btn{display:none;}
-  /* D-SB-21: the drawer-close button lives in the brand row and shows
-     only here; the drawer is off-canvas (translateX(-100%)) when closed,
-     and inert while closed, so it is reachable only with the open drawer. */
+  /* D-SB-21: drawer-close shows only here; closed drawer is
+   off-canvas and inert. */
   .sidebar-drawer-close{display:inline-flex;}
   .sidebar-toggle{display:none;}
   .app-shell.sidebar-closed .sidebar{width:280px; border-right:1px solid var(--border-soft);}
@@ -3504,9 +3480,8 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .hub-section-title{font-size:var(--text-meta); text-transform:uppercase; letter-spacing:.06em; color:var(--text-tertiary); margin:var(--space-10) 0 var(--space-5);}
 /* D-POL-5 (R-20b): the three Pipeline tools are separate sections, not one
    run-on page; the Diagram/Subtitles textareas are work-sized, not 420px. */
-/* D-P4-A3 (F-P2-10): the dividers did not read as separation, so each tool
-   is now its own bordered card with its own primary action, and the JSON
-   textareas size to their content (~3 lines) instead of the 120px floor. */
+/* D-P4-A3: each tool is its own bordered card; JSON textareas
+   size to content (~3 lines). */
 .studio-panel>.hub-section-title:not(:first-of-type){border-top:1px solid var(--border-soft); padding-top:var(--space-8);}
 .studio-form .create-ed-input{min-height:120px;}
 #studioDiagram, #studioDub{min-height:88px;}
@@ -5225,10 +5200,7 @@ li.thinking-step-done .thinking-step-text{color:var(--text-tertiary);}
 
 .welcome-screen{padding:6vh var(--space-5) 4vh;}
 .chat-failed-turn{margin-block:var(--space-2);}
-/* P46-UI39 mobile: Design/Poster/Data form controls, Data checkbox
-   labels and Poster summaries were under the 44px touch floor on
-   coarse pointers. Desktop unchanged; 16px form text already
-   floored above. */
+/* P46-UI39: 44px touch floor for Design/Poster/Data controls. */
 @media (pointer:coarse){
   .design-studio :is(select,input:not([type="checkbox"]):not([type="file"]),textarea){min-height:44px;}
   .poster-studio :is(select,input:not([type="checkbox"]):not([type="color"]):not([type="file"])){min-height:44px;}
@@ -5478,10 +5450,7 @@ li.thinking-step-done .thinking-step-text{color:var(--text-tertiary);}
 /* Files project status settles empty; keep one plain line reserved
    so "Loading projects…" does not collapse the form below it. */
 [data-project-status]{min-height:1.2em;}
-/* Image availability (mobile): "Check again" appearing wrapped the
-   row and pushed the gallery down 45px (slow-API CLS 0.069). Keep
-   text and button on one row and reserve the settled two/three-line
-   height. */
+/* Image availability: one row, reserved height (no gallery jump). */
 @media (max-width:760px){
   .image-studio-form .image-avail-row{flex-wrap:nowrap;min-height:3.6rem;}
   .image-avail-row #studioStatusRetry{flex:none;}
@@ -5837,10 +5806,8 @@ input[type="range"]{accent-color:var(--accent);}
 }
 /* OLED composer follows the black ground, not ink-brown. */
 :root[data-theme="oled"]{--composer-bg:color-mix(in srgb,var(--bg-elevated) 96%,transparent);}
-/* Refine B: the container now sits below the chrome
-   (chrome-bottom), so the toast body takes pointer events
-   again — hover pause (P18-UI11) was dead while clicks passed
-   through the body. It still never covers the tab strip. */
+/* Toast body takes pointer events (hover pause, P18-UI11);
+   it still never covers the tab strip. */
 .toast{pointer-events:auto;}
 .toast .toast-close,.toast .toast-action{pointer-events:auto;}
 
@@ -6257,10 +6224,8 @@ input[type="range"]{accent-color:var(--accent);}
 @media (pointer:coarse){.profile-popup-item{min-height:44px;}}
 /* Model name was 12px beside 13px More/Format in the same control row. One control size. (Composer text itself a */
 .composer-controls .model-selector-btn{font-size:var(--text-sm);}
-/* Slash/trigger menu: radius 10 and browser-default 13.33px rows
-   beside the 14px-radius More/model menus; in short windows its
-   320px could cover the whole composer. Menu radius, chosen type,
-   viewport cap, scrolls inside itself. */
+/* Slash/trigger menu: shared menu radius/type, viewport cap,
+   scrolls inside itself. */
 .slash-menu,.trigger-menu{border-radius:var(--radius-md);
   max-height:min(320px,calc(100dvh - 180px));}
 /* FIX27-A: fade only while more sits below (JS class). */
@@ -6333,10 +6298,8 @@ input[type="range"]{accent-color:var(--accent);}
   .composer-controls>.pill-control>.fa-chevron-down{font-size:calc(var(--text-micro) + var(--space-px));}
   .composer-controls .send-btn i,
   .composer-controls :is(#stopBtn,.chat-stop-btn) i{font-size:var(--text-base);}
-  /* Focus was a full-accent border plus a 3px ring plus shadow —
-     a heavy brown frame. The AA resting boundary stays, the soft
-     ring alone names focus (still clearly visible, forced-colors
-     outline from FIX11 unchanged). */
+  /* Soft ring alone names focus; AA resting boundary and the
+     FIX11 forced-colors outline stay. */
   .composer:focus-within{border-color:var(--border-control,var(--border-strong));}
 }
 
@@ -6590,10 +6553,8 @@ input[type="range"]{accent-color:var(--accent);}
   .composer-more :is(.popover-option,.popover-check) small{
     display:-webkit-box;-webkit-box-orient:vertical;
     -webkit-line-clamp:2;line-clamp:2;overflow:hidden;}
-  /* 2. The model menu holds its height while searching (fit sets
-     the menu height; the list flexes inside), so no-match cannot
-     move the search field or clip the footer in short windows.
-     Clear and filter chips join the menu's control rhythm. */
+  /* Model menu holds height while searching, so no-match cannot
+     move the search field or clip the footer. */
   .model-list{min-height:0;}
   .model-dropdown:has(.model-provider-filters button:nth-child(7)) .model-list{min-height:0;}
   .model-dropdown-search .search-clear{min-width:32px;min-height:32px;
@@ -7068,12 +7029,8 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
   .design-control .studio-range{flex:1 1 auto;width:auto;min-width:0;}
   .design-control .settings-hint{flex:0 1 auto;min-width:0;margin:0;}
 }
-/* 2. <=380px: model name gets space (gaps close, pill may narrow to
-   54px). RK-E measured 341-380px in Chromium: the full 44px coarse
-   targets fit one row there (360px: Send ends 345px). RL-E: at
-   <=340px the row now wraps at 44px for everyone (the wrap RK-E
-   gave accessibility mode) instead of shrinking targets to 40px —
-   a 320px phone's Send/Mic/Attach are no easier to hit small. */
+/* <=380px: gaps close, model pill may narrow. <=340px the row wraps
+   at 44px (RK-E/RL-E) instead of shrinking targets. */
 @media (max-width:380px){
   .composer-controls:has(>[data-format-toggle]){gap:0;min-height:44px;}
   .composer-controls:has(>[data-format-toggle]) .model-selector{
@@ -7253,12 +7210,9 @@ h6{font-size:var(--text-meta);font-weight:600;line-height:1.4;}
   .composer-controls:has(> [data-format-toggle]){gap:0;}
   .composer{padding-inline:var(--space-4);}
   .composer-wrap{padding-inline:var(--space-3);}
-  /* The meta auto-margin absorbed the free space before the model
-     button could grow into it. Refine G: meta must also shrink —
-     flex:0 0 auto let the usage pills + token warning push mic
-     and Send off a 390px screen (Send measured at x=630). Usage
-     pills hide on phones like the provider name already does;
-     a token warning stays, truncated, never pushing Send out. */
+  /* Meta must shrink too (Refine G): usage pills + token warning
+     pushed mic/Send off a 390px screen. Pills hide on phones;
+     a warning stays truncated, never pushing Send out. */
   .composer-controls .composer-meta{margin-left:0;flex:0 1 auto;
     min-width:0;overflow:hidden;}
   .composer-meta .composer-usage{display:none;}
