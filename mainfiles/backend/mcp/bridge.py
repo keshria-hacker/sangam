@@ -8,8 +8,10 @@ closure that calls through to the MCP client.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
+import threading
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -29,6 +31,12 @@ _registered_tools: dict[str, list[str]] = {}  # server name -> tool definition n
 # disabling/deleting its same-named row disconnected another
 # account's (or the env) server, and enabling silently replaced it.
 _owners: dict[str, str | None] = {}
+# RAE judge: ownership was check-then-connect across an await —
+# two owners connecting one name at once both passed the check,
+# the second overwrote the first (leaking its client). Register
+# and unregister serialise on one lock; a threading lock parked
+# in a worker thread keeps it safe across event loops too.
+_register_lock = threading.Lock()
 
 
 @dataclass
@@ -225,6 +233,15 @@ def mcp_tool_to_definition(server_name: str, tool: MCPTool, client: MCPClient) -
 
 async def register_mcp_server(
         cfg: MCPServerConfig, *, owner_key: str | None = None) -> int:
+    await asyncio.to_thread(_register_lock.acquire)
+    try:
+        return await _register_mcp_server_locked(cfg, owner_key=owner_key)
+    finally:
+        _register_lock.release()
+
+
+async def _register_mcp_server_locked(
+        cfg: MCPServerConfig, *, owner_key: str | None = None) -> int:
     """Connect to an MCP server and register its tools. Returns tool count.
 
     RAD-H: reconnecting the same owner's server replaces it;
@@ -241,7 +258,7 @@ async def register_mcp_server(
                 f"A server named {cfg.name} is already connected "
                 "from another account or the server configuration. "
                 "Rename this one to connect it.")
-        await unregister_mcp_server(cfg.name)
+        await _unregister_mcp_server_locked(cfg.name)
     client = MCPClient(
         command=cfg.command,
         args=cfg.args,
@@ -315,6 +332,16 @@ async def unregister_mcp_server(name: str, *, owner_key: Any = _FORCE) -> bool:
     connected by someone else or by the env configuration).
     Without it this is the internal force path (env setup,
     shutdown)."""
+    await asyncio.to_thread(_register_lock.acquire)
+    try:
+        return await _unregister_mcp_server_locked(
+            name, owner_key=owner_key)
+    finally:
+        _register_lock.release()
+
+
+async def _unregister_mcp_server_locked(
+        name: str, *, owner_key: Any = _FORCE) -> bool:
     if owner_key is not _FORCE and name in _clients \
             and _owners.get(name) != owner_key:
         logger.info(

@@ -525,10 +525,14 @@ async def update_trigger(trigger_id: str, payload: TriggerIn,
         if payload.enabled is None else payload.enabled
     _pat_trigger_guard(request, payload, effective_enabled)
     _check_trigger_target(payload, effective_enabled)
-    if payload.target_kind == "automation":
+    if payload.target_kind == "automation" and payload.target_id:
         # RAE-E: create checked the target exists; an edit
         # could point the trigger at a missing (or someone
         # else's) automation and only fail when fired.
+        # RAE judge: no target chosen yet is the born-off draft
+        # create allows — it must stay editable (the check above
+        # refuses switching it on); only a named target is
+        # existence-checked, exactly like create.
         from ..models import Automation
 
         auto = await db.get(Automation, payload.target_id)

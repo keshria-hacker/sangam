@@ -214,6 +214,10 @@ _FLOOR_PHRASES = (
     ("delete", "cancel subscription"),
     ("delete", "cancel membership"), ("delete", "cancel booking"),
     ("delete", "cancel reservation"), ("delete", "cancel plan"),
+    # RAE judge: the same session/order endings in their other
+    # plain spellings rode a session scope.
+    ("delete", "power off"), ("delete", "force stop"),
+    ("delete", "cancel order"), ("delete", "cancel payment"),
 )
 # Joined spellings ("sendmessage", "deletenow"): a floor verb
 # glued to one of these tails is still that verb.

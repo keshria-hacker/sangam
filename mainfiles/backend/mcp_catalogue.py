@@ -160,6 +160,31 @@ _CUSTOM_SOURCE_FLAGS = frozenset({
     # Upgrading past the pin is the same bypass by another name.
     "--upgrade", "--upgrade-package", "-U",
 })
+# RAE judge: uv's short spellings of --index / --find-links
+# (-i=… / -f=…) redirected the pinned download just the same.
+# Per-launcher: npx -f is --force, not a source.
+_CUSTOM_SOURCE_FLAGS_BY_LAUNCHER = {
+    "uvx": frozenset({"-i", "-f"}),
+}
+# RAE judge: the same redirect by environment value — the
+# approval target shows env key names only, never values, so a
+# registry/index env value was an unapproved source hiding
+# behind a pinned command line.
+_CUSTOM_SOURCE_ENV = frozenset({
+    "NPM_CONFIG_REGISTRY", "NPM_CONFIG_USERCONFIG",
+    "NPM_CONFIG_GLOBALCONFIG",
+    "UV_INDEX", "UV_INDEX_URL", "UV_DEFAULT_INDEX",
+    "UV_EXTRA_INDEX_URL", "UV_FIND_LINKS", "UV_CONFIG_FILE",
+    "PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL", "PIP_FIND_LINKS",
+})
+
+
+def _custom_source_env(row: McpServerRow) -> str | None:
+    """A registry/index env key on this row, if any (RAE judge)."""
+    for key in sorted(env_of(row)):
+        if key.upper() in _CUSTOM_SOURCE_ENV:
+            return key
+    return None
 # Launcher options whose separate value is not a package spec
 # (``uvx --python 3.12 pkg==1`` must not read 3.12 as the spec).
 _VALUE_FLAGS = {
@@ -242,7 +267,8 @@ def _custom_source_flag(command: list[str]) -> str | None:
         if arg == "--":
             break
         flag, eq, _value = arg.partition("=")
-        if flag in _CUSTOM_SOURCE_FLAGS:
+        if flag in _CUSTOM_SOURCE_FLAGS or flag in \
+                _CUSTOM_SOURCE_FLAGS_BY_LAUNCHER.get(command[0], ()):
             return flag
         if (flag in spec_flags or flag in _VALUE_FLAGS[command[0]]) \
                 and not eq:
@@ -324,6 +350,12 @@ def approval_target(row: McpServerRow) -> str:
             lines.append(
                 f"download source: {source_flag} "
                 "(custom source — not allowed)")
+        if specs is not None:
+            source_env = _custom_source_env(row)
+            if source_env:
+                lines.append(
+                    f"download source: env {source_env} "
+                    "(custom source — not allowed)")
         lines.extend(_code_fingerprints(command))
     env = env_of(row)
     if env:
@@ -583,13 +615,13 @@ async def disconnect_row(db, row: McpServerRow) -> None:
     A same-named server connected by another account or by the
     env configuration stays connected; this row's status is
     still cleared, because for this row it is not running."""
-    from .mcp.bridge import _clients, _owners, unregister_mcp_server  # noqa: PLC0415
+    from .mcp.bridge import unregister_mcp_server  # noqa: PLC0415
 
-    # Checked here, then unregistered with no await in between,
-    # so the name cannot change hands first. Absent name is a
-    # harmless no-op in the bridge.
-    if row.name not in _clients or _owners.get(row.name) == row.id:
-        await unregister_mcp_server(row.name)
+    # RAE judge: owner-scoped unregister under the bridge lock —
+    # a check here then a force unregister could remove a
+    # same-named server that connected in between. Absent name
+    # is a harmless no-op in the bridge.
+    await unregister_mcp_server(row.name, owner_key=row.id)
     row.last_status = ""
     row.tool_count = 0
     await db.commit()
@@ -607,6 +639,12 @@ async def approve_and_enable(db, row: McpServerRow, confirm: str) -> int:
                 "only downloads a pinned package from the normal "
                 "registry), then approve.")
         specs = _download_specs(command)
+        if specs is not None and _custom_source_env(row):
+            raise ValueError(
+                "Remove the custom download source from the "
+                "environment values first (Sangam only downloads "
+                "a pinned package from the normal registry), "
+                "then approve.")
         if specs is not None and (
                 not specs or not all(map(_is_pinned_spec, specs))):
             raise ValueError(

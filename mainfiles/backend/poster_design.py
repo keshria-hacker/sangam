@@ -125,7 +125,10 @@ MAX_SOURCE_PIXELS = 64_000_000
 
 _HEX_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-_XML_SAFE_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+# RAE judge: \ufffe/\uffff are not XML characters either — one
+# in a text layer made the downloaded SVG unreadable.
+_XML_SAFE_RE = re.compile(
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\ufffe\uffff]")
 _DATA_URL_RE = re.compile(
     r"^data:image/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$")
 
@@ -685,7 +688,11 @@ def _svg_layer(layer: dict, resolve_image) -> str:
     # way — sideways only when wrapping, since a no-wrap line
     # runs wide in the editor and PNG too.
     clip_id = f"clip-text-{layer['id']}"
-    clip_x, clip_w = (x, w) if layer.get("wrap", True) else (x - w, w * 3)
+    # RAE judge: no-wrap runs wide however long the line is —
+    # a 3x-box sideways clip cut lines the editor/PNG show
+    # whole. Clip vertically only (a very wide rect).
+    clip_x, clip_w = ((x, w) if layer.get("wrap", True)
+                      else (x - 100000, w + 200000))
     clip = (f'<clipPath id="{clip_id}"><rect x="{clip_x:g}" y="{y:g}" '
             f'width="{clip_w:g}" height="{h:g}"/></clipPath>')
     return (

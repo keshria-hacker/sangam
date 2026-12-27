@@ -2277,6 +2277,12 @@ def _restore_file_sync(payload: dict[str, Any]) -> str:
             unlink_confined(resolved_root, resolved_target)
         except FolderGrantError as exc:
             raise UndoError(str(exc)) from exc
+        except FileNotFoundError:
+            # RAE judge: already gone is the undo's end state —
+            # the pinned unlink raised where missing_ok used to
+            # succeed, so this entry errored on every retry.
+            return (f"{target.name} is already gone, so there "
+                    "was nothing to remove.")
         except OSError as exc:
             raise UndoError(f"Could not remove {target.name}: "
                             f"{exc}") from exc

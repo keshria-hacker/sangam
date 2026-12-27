@@ -385,7 +385,7 @@ def _compute_layout(diagram: dict, nodes: list[dict] | None = None, direction: s
 
 
 _XML_ILLEGAL_RE = re.compile(
-    "[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff]")
+    "[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\ufffe\uffff]")
 
 
 def _xml_text(value: object) -> str:

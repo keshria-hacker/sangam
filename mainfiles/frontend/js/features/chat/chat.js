@@ -511,6 +511,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     switchComposerDraft(chatId);
     if (elements.findBtn) elements.findBtn.disabled = true;
     setActiveChatId(chatId);
+    nameChatPlace(chatId); // RAE judge: boot/direct-open place
     // SG-0369: opening a saved conversation abandons any unsaved
     // first-turn interruption in this tab (in-session parity: the
     // in-memory interrupted state is dropped on the view switch).
@@ -2045,15 +2046,25 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   // chat then pushed another home place and Back landed on an
   // entry equal to the current place, doing nothing (chat and
   // draft hidden). Rename the entry to the chat it now shows.
-  function adoptCreatedChat(chatId) {
-    if (!chatId || getActiveChatId()) return;
-    setActiveChatId(chatId);
-    if (isPinned && history.state?.sangamTab === 'main'
+  // RAE judge: a chat reopened at boot (remembered / #chat=
+  // link) had the same unnamed place — choosing another chat
+  // from the drawer replaced the overlay entry, so Back landed
+  // on the home place instead of the reopened chat. Naming an
+  // unnamed main place when a saved chat opens covers both;
+  // a place already naming a chat (or an overlay) is untouched,
+  // so leaving it still renames/pushes exactly as before.
+  function nameChatPlace(chatId) {
+    if (chatId && isPinned && history.state?.sangamTab === 'main'
         && !history.state?.sangamOverlay
         && history.state?.sangamChat == null) {
       history.replaceState(
         { sangamTab: 'main', sangamChat: chatId }, '');
     }
+  }
+  function adoptCreatedChat(chatId) {
+    if (!chatId || getActiveChatId()) return;
+    setActiveChatId(chatId);
+    nameChatPlace(chatId);
   }
 
   function rememberComposerDraft() {

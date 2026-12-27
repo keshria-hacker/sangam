@@ -85,28 +85,41 @@ function loadSidebar() {
   }
   return sidebarPromise;
 }
+// RAE judge: a failed sidebar load retries on next use, but a
+// tap the person just made (drawer, open, delete) must not
+// silently do nothing — say so, like the chat-list load does.
+// Background resets/renders/closes stay quiet.
+function sidebarUnavailable() {
+  showToast({ type: 'warning', title: 'Chat list unavailable', message: 'Your chat list could not load. Reload Sangam; if it keeps happening, the app files may be out of date.' });
+}
 async function sidebarLoadChatList() {
   const m = await loadSidebar();
-  if (!m) {
-    showToast({ type: 'warning', title: 'Chat list unavailable', message: 'Your chat list could not load. Reload Sangam; if it keeps happening, the app files may be out of date.' });
-    return;
-  }
+  if (!m) { sidebarUnavailable(); return; }
   return m.loadChatList();
 }
 function sidebarResetHistoryView() {
   loadSidebar().then((m) => m?.resetHistoryView());
 }
 function sidebarOpenChat(chatId, fromBack) {
-  return loadSidebar().then((m) => m?.openChat(chatId, fromBack));
+  return loadSidebar().then((m) => {
+    if (!m) { sidebarUnavailable(); return false; }
+    return m.openChat(chatId, fromBack);
+  });
 }
 function sidebarDeleteChat(chatId) {
-  return loadSidebar().then((m) => m?.deleteChat(chatId));
+  return loadSidebar().then((m) => {
+    if (!m) { sidebarUnavailable(); return; }
+    return m.deleteChat(chatId);
+  });
 }
 function sidebarRenderChatHistory(filter) {
   loadSidebar().then((m) => m?.renderChatHistory(filter));
 }
 function openMobileSidebar() {
-  loadSidebar().then((m) => m?.openMobileSidebar());
+  loadSidebar().then((m) => {
+    if (!m) { sidebarUnavailable(); return; }
+    m.openMobileSidebar();
+  });
 }
 function closeMobileSidebar() {
   loadSidebar().then((m) => m?.closeMobileSidebar());

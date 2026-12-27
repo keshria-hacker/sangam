@@ -307,7 +307,12 @@ export function discardWorkspaceFormDrafts(mount) {
    an emptied/default form forgets its draft (saveFormDraft). */
 export function syncFormDraft(root) {
   for (const rec of formDraftRoots) {
-    if (rec.root === root) saveFormDraft(rec);
+    if (rec.root !== root) continue;
+    // RAE judge: the words on screen were just replaced
+    // (template/open/import) — a pending pick from the old
+    // draft must not resurrect over them on this save.
+    rec.pending.clear();
+    saveFormDraft(rec);
   }
 }
 
