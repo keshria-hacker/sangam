@@ -2777,3 +2777,15 @@ body[data-reduce-motion] .icon-btn.recording{animation:none;}
 .route-model{font-size:var(--text-sm); color:var(--text-secondary);}
 .lib-skill-md{background:transparent;
   border-radius:0; padding-inline:0;}
+
+/* RAI judge: this deferred sheet loads after style.css, so its
+   later 36-40px desktop rules clobbered the coarse-pointer
+   44px floors for these controls on a phone. Re-floor last. */
+@media (pointer:coarse){
+  .toast-close,.sheet-more-tools > summary,.sg-more-btn,
+  .runs-prune.btn-danger,.runs-prune .btn-danger,.wf-canvas-toolbar button,
+  .wf-zoom-btn,.sp-setting-right input,
+  .sp-setting-right select,.create-new-menu button{
+    min-height:44px;}
+  .toast-close,.wf-zoom-btn{min-width:44px;}
+}

@@ -246,6 +246,12 @@ _STATEMENTS: tuple[tuple[str, str], ...] = (
     ("eval_approvals_dropped",
      "UPDATE annotation_eval_datasets SET approved=0 "
      "WHERE approved NOT IN (0, '0', 'false', 'False')"),
+    # RAI judge: an approved eval task is the same spend
+    # approval as an approved suite/dataset — it came back
+    # live beside them.
+    ("eval_approvals_dropped",
+     "UPDATE eval_tasks SET approved=0 "
+     "WHERE approved NOT IN (0, '0', 'false', 'False')"),
     ("trained_models_deactivated",
      "UPDATE trained_models SET status='registered' "
      "WHERE status='active'"),

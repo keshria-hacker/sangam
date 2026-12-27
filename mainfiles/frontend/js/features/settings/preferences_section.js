@@ -230,11 +230,12 @@ export async function renderProfileSection(container, preserved = null) {
       return;
     }
     // RAI-B: invisible-inside / wrapped paste traps like edge space.
-    if (/[\u200b-\u200d\ufeff\u2060\u00ad\u200e\u200f\u202a-\u202e\u2066-\u2069\u00a0]/.test(newPw.value)
-        || /^\*\*[\s\S]+\*\*$/.test(newPw.value)
+    if (/[\u200b-\u200d\ufeff\u2060\u00ad\u200e\u200f\u202a-\u202e\u2066-\u2069\u00a0\u2009\u200a\u202f\u205f\u3000\t\n\r\x00\x07\x1b\x7f]/.test(newPw.value)
+        || /^(\*\*|__|~~)[\s\S]+(\*\*|__|~~)$/.test(newPw.value)
         || (newPw.value.length >= 2
           && ({ '"': '"', "'": "'", '`': '`', '\u201c': '\u201d',
-                '\u2018': '\u2019' })[newPw.value[0]]
+                '\u2018': '\u2019', '(': ')', '[': ']', '{': '}',
+                '<': '>', '*': '*', '_': '_' })[newPw.value[0]]
             === newPw.value[newPw.value.length - 1])) {
       showToast({ type: 'error', title: 'Password not changed',
         message: 'Your new password has an invisible character in '

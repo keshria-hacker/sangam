@@ -538,9 +538,19 @@ def clean_username_paste(value: str) -> str:
                   "\u200e\u200f\u202a-\u202e\u2066-\u2069]",
                   "", value or "").strip()
     pairs = {'"': '"', "'": "'", "`": "`",
-             "\u201c": "\u201d", "\u2018": "\u2019"}
-    while len(text) >= 2 and pairs.get(text[0]) == text[-1]:
-        text = text[1:-1].strip()
+             "\u201c": "\u201d", "\u2018": "\u2019",
+             # RAI judge: bracket/bold wrapping from a chat
+             # message cleans like quote wrapping — the
+             # username alphabet contains none of them.
+             "(": ")", "[": "]", "{": "}", "<": ">"}
+    while len(text) >= 2:
+        if len(text) >= 4 and text.startswith("**") \
+                and text.endswith("**"):
+            text = text[2:-2].strip()
+        elif pairs.get(text[0]) == text[-1]:
+            text = text[1:-1].strip()
+        else:
+            break
     return text
 
 

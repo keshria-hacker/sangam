@@ -31,6 +31,7 @@ from __future__ import annotations
 import hashlib
 import json
 import posixpath
+import re
 from datetime import UTC, datetime
 
 # The only checks a plan may name. Each maps to an existing Sangam
@@ -309,9 +310,19 @@ def fix_verification_record(*, before_validated: int,
         # decomposed-unicode name are the same file too.
         import unicodedata
 
+        text = path.strip().strip("\"'`").strip()
+        # RAI judge: file:///src/app.py and the editor spelling
+        # src/app.py:42[:7] are the same file, not a different
+        # one — the line suffix is where, not which.
+        if text.lower().startswith("file://"):
+            text = text[len("file://"):]
+            if text.lower().startswith("localhost/"):
+                text = text[len("localhost"):]
+            # file:///src/app.py names src/app.py here.
+            text = text.lstrip("/")
+        text = re.sub(r":\d+(?::\d+)?$", "", text)
         cleaned = posixpath.normpath(unicodedata.normalize(
-            "NFC", path.strip().strip("\"'`").strip())
-            .replace("\\", "/"))
+            "NFC", text).replace("\\", "/"))
         # RAH-C: the owner's Windows spelling src/App.py is the
         # same file as src/app.py — case alone read as a
         # different file and refused an honest re-check.

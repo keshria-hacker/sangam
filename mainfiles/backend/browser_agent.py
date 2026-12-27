@@ -541,6 +541,12 @@ _CREDENTIAL_SEGMENTS = frozenset({
     # field is identity material wherever it is named.
     "seed", "passport", "verification", "swift", "routing",
     "maiden",
+    # RAI judge: card/expiry/tax/licence/authenticator/birth
+    # fields showed their values (#credit-card, #exp-date,
+    # #tax-id, #drivers-license, #2fa-code, #birth-date).
+    # Segment matching keeps #card-title readable: "card" only
+    # floors beside credit/debit (pair check below).
+    "authenticator", "birth",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -583,6 +589,17 @@ def _is_credential_field(*labels: str) -> bool:
                 "code", "key", "card", "answer"):
             return True
         if {"sort", "code"} <= set(segments):
+            return True
+        # RAI judge: pair-shaped credential fields whose halves
+        # are ordinary alone.
+        if ({"credit", "card"} <= set(segments)
+                or {"debit", "card"} <= set(segments)
+                or {"exp", "date"} <= set(segments)
+                or {"tax", "id"} <= set(segments)
+                or {"drivers", "license"} <= set(segments)
+                or {"driver", "license"} <= set(segments)
+                or {"2fa", "code"} <= set(segments)
+                or {"birth", "date"} <= set(segments)):
             return True
         joined = "".join(segments)
         if any(part in joined for part in _CREDENTIAL_JOINED):
@@ -738,7 +755,10 @@ def consequential_action(action: dict) -> dict | None:
                        "budget", "credit", "repost"}
         cancel_things = {"subscription", "membership", "booking",
                          "reservation", "order", "payment", "plan",
-                         "account"}
+                         "account",
+                         # RAI judge: cancelling a meeting/line
+                         # ends a booked thing like a booking.
+                         "meeting", "line"}
         # RAG-A: Make/Confirm payment, Deactivate/Disable/Block,
         # Deploy/Merge, Upgrade/Renew/Make offer spend or end
         # access exactly like Pay/Delete/Publish — they clicked
@@ -773,7 +793,9 @@ def consequential_action(action: dict) -> dict | None:
                   # Overwrite/Unfollow destroy, end sessions or
                   # replace state like Delete/Logout.
                   "drop", "shutdown", "logoff", "reset",
-                  "restart", "overwrite", "unfollow"}, "form"),
+                  "restart", "overwrite", "unfollow",
+                  # RAI judge: hiding ends a public act.
+                  "hide"}, "form"),
                 ({"pay", "buy", "subscribe", "order", "book",
                   "donate", "transfer", "withdraw", "checkout",
                   "bid", "rent", "payment", "upgrade", "renew",
@@ -802,11 +824,17 @@ def consequential_action(action: dict) -> dict | None:
                   # publish or restore access.
                   "fork", "reopen", "unarchive", "unblock",
                   # RAI-A: redeploying publishes again.
-                  "redeploy"},
+                  "redeploy",
+                  # RAI judge: exfiltrating/following/pinning
+                  # publish or grant in public.
+                  "exfiltrate", "follow", "pin"},
                  "form"),
                 ({"reply", "forward", "invite",
                   # RAH-A: broadcast/announce send.
-                  "broadcast", "announce"}, "message")):
+                  "broadcast", "announce",
+                  # RAI judge: reporting/flagging sends a
+                  # moderation act out.
+                  "report", "flag"}, "message")):
             # "Post" the button publishes; "Blog post" the link
             # only reads — exact accessible name, or a bare
             # #post selector with no name to judge.
@@ -1061,7 +1089,37 @@ def consequential_action(action: dict) -> dict | None:
                 ({"truncate", "table"}, "form"),
                 ({"set", "permissions"}, "form"),
                 ({"go", "public"}, "form"),
-                ({"enable", "notifications"}, "form")):
+                ({"enable", "notifications"}, "form"),
+                # RAI judge: fresh authority/money/privacy
+                # pairs in button spelling.
+                ({"rotate", "key"}, "form"),
+                ({"verify", "identity"}, "form"),
+                ({"trigger", "webhook"}, "message"),
+                ({"fire", "webhook"}, "message"),
+                ({"drain", "wallet"}, "purchase"),
+                ({"liquidate", "position"}, "purchase"),
+                ({"close", "position"}, "purchase"),
+                ({"gift", "card"}, "purchase"),
+                ({"join", "team"}, "form"),
+                ({"leave", "team"}, "form"),
+                ({"create", "team"}, "form"),
+                ({"add", "seat"}, "purchase"),
+                ({"extend", "trial"}, "purchase"),
+                ({"convert", "paid"}, "purchase"),
+                ({"enable", "camera"}, "form"),
+                ({"start", "recording"}, "form"),
+                ({"stop", "recording"}, "form"),
+                ({"create", "meeting"}, "message"),
+                ({"admit", "guest"}, "form"),
+                ({"port", "number"}, "form"),
+                ({"activate", "sim"}, "form"),
+                ({"lock", "device"}, "form"),
+                ({"locate", "device"}, "form"),
+                ({"restore", "database"}, "form"),
+                ({"export", "contacts"}, "form"),
+                ({"add", "contact"}, "form"),
+                ({"lock", "thread"}, "form"),
+                ({"pin", "post"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,
