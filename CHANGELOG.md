@@ -1,5 +1,35 @@
 # Sangam changelog
 
+- Round P lane B model/voice/research/documents
+  (2026-12-27, local lane branch `roundp-b` only; no
+  merge/push/ZIP/file): deep journeys in real Chromium
+  desktop + 390px (fresh accounts, mock provider and a
+  no-model instance, fake keys only; live provider/Ollama/
+  mic legs unexercised). Fixed: (1) Gemini — the setup
+  wizard's free-starter default — rejects a bad key with
+  HTTP 400 "API key not valid" (details reason
+  API_KEY_INVALID), which the key probe classified as
+  generic provider trouble, so setup blamed Gemini's side
+  and told the beginner to retry the same bad key; the
+  probe now names invalid/expired keys from the provider's
+  own words (credits/rate-limit/trouble unchanged).
+  (2) Settings had a live "Auto-send after voice
+  transcription" switch no code reads — dictated words
+  always land editable (owner rule); it is now honest
+  disabled with plain words, like the wake-word switch
+  (stored key harmless, eager settings core unchanged).
+  (3) Saved-outputs/document search with no match said
+  "No artifacts match these filters" — now plain words.
+  Verified good, unchanged: wizard free/local first, key
+  optional, Ollama-unreachable guidance, Settings key
+  saved-not-tested, mic/read-aloud off toasts, research
+  plan approve/skip-all/failure-retry honesty, document
+  create/edit/export in every offered format (PDF emoji
+  refusal plain), document title+content search, no
+  phone overflow. Proof: new
+  tests/test_roundp_b_model_voice_documents.py; browser
+  re-verified both widths. Windows/phone/owner retest
+  remain the real proof; not perfect, gate not passed.
 - Round O lane E cold-start import slice + first-load trim +
   plain errors (2026-12-27, local lane branch `roundo-e` only;
   no merge/push/ZIP/file): fresh `import backend.main` was

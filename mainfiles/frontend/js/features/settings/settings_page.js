@@ -582,6 +582,9 @@ function buildControl(def, onChange) {
     const input = document.createElement('input');
     input.type = 'checkbox';
     input.checked = !!val;
+    // RP-B: a schema-disabled switch (auto-send dictation) must not
+    // toggle a value nothing reads — honest off, like wake word.
+    input.disabled = !!def.disabled;
     input.setAttribute('aria-label', def.label);
     input.addEventListener('change', () => {
       if (!setSetting(def.key, input.checked)) { input.checked = !!getSetting(def.key); }
