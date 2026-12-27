@@ -95,7 +95,7 @@ def _is_within(target: Path, root: Path) -> bool:
         return False
 
 
-_QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’"}
+_QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`"}
 
 
 def clean_folder_path_input(raw: Any) -> str:
@@ -160,6 +160,19 @@ def _expand_known_home_prefix(text: str) -> str:
         rest = text[len("%OneDrive%"):]
         if rest == "" or rest[0] in "/\\":
             return onedrive + rest.replace("\\", os.sep)
+    # RAF-B: Windows docs send beginners to %LOCALAPPDATA% /
+    # %APPDATA% / %TEMP% / %PUBLIC%. Expand only this known list
+    # and only when this computer really sets it; every refusal
+    # below still runs on the expanded path. Any other %VAR% is
+    # refused by name in validate_grant_path, never expanded
+    # from the environment at large.
+    for name in ("LOCALAPPDATA", "APPDATA", "TEMP", "TMP", "PUBLIC"):
+        prefix = f"%{name}%"
+        value = os.environ.get(name)
+        if value and text.upper().startswith(prefix):
+            rest = text[len(prefix):]
+            if rest == "" or rest[0] in "/\\":
+                return value + rest.replace("\\", os.sep)
     for prefix in ("${HOME}", "$HOME"):
         if text.startswith(prefix):
             rest = text[len(prefix):]
@@ -220,6 +233,23 @@ def validate_grant_path(raw: Any) -> Path:
             "That path is missing a backslash after the "
             "percent part. Add the backslash, then the folder "
             "name, or paste the full path with Copy as path.")
+    percent = re.match(r"^%([A-Za-z][A-Za-z0-9_]*)%", text)
+    if percent:
+        known = {"USERPROFILE", "HOME", "ONEDRIVE", "LOCALAPPDATA",
+                 "APPDATA", "TEMP", "TMP", "PUBLIC"}
+        name = percent.group(1).upper()
+        if name not in known:
+            raise FolderGrantError(
+                f"Sangam does not know the %{name}% shortcut, so it "
+                "cannot tell which folder that is. Paste the full path "
+                "of the folder instead, with Copy as path.")
+        if name not in ("USERPROFILE", "HOME") and not (
+                os.environ.get(name)
+                or (name == "ONEDRIVE" and os.environ.get("OneDrive"))):
+            raise FolderGrantError(
+                f"This computer does not set %{name}%, so Sangam "
+                "cannot tell which folder that is. Paste the full path "
+                "of the folder instead, with Copy as path.")
     text = _expand_known_home_prefix(text)
     expanded = str(Path(text).expanduser())
     if not Path(expanded).is_absolute():

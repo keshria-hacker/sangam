@@ -23,6 +23,7 @@ from ..http_client import async_client  # P9-PERF: shared SSL context
 from ..models import ProviderKey
 from ..provider_keys import (
     audit_provider_key,
+    clean_pasted_api_key,
     get_owned_provider_key_row,
 )
 from ..providers.model_discovery import fetch_models_from_provider
@@ -112,8 +113,13 @@ async def gateway_config(
             raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
     if payload.api_key:
         from ..security import encrypt_field
+        cleaned_key = clean_pasted_api_key(payload.api_key)
+        if not cleaned_key:
+            raise HTTPException(
+                status_code=422,
+                detail="Paste the gateway key first — nothing was saved.")
         existing = await get_owned_provider_key_row(db, "gateway", user.id)
-        enc = encrypt_field(payload.api_key.strip())
+        enc = encrypt_field(cleaned_key)
         if existing:
             existing.api_key_encrypted = enc
         else:
