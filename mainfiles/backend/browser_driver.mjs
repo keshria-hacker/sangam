@@ -505,12 +505,67 @@ const main = async () => {
           return route.abort('blockedbyclient');
         }
       });
+      // RAH-C: context.route does not intercept WebSockets, so
+      // a page could open ws://127.0.0.1/... (or a tracker
+      // socket) straight past both guards above. The same
+      // tracker/private judgement applies; allowed sockets
+      // connect to the real server unchanged (no spoofing).
+      if (typeof context.routeWebSocket === 'function') {
+        await context.routeWebSocket('**/*', async (ws) => {
+          try {
+            const wsUrl = new URL(ws.url());
+            const host = wsUrl.hostname.toLowerCase()
+              .replace(/^\[|\]$/g, '');
+            if (blockTrackers && isTrackerHost(host)) {
+              trackersBlocked += 1;
+              await ws.close({ code: 1008, reason: 'blocked' });
+              return;
+            }
+            if (!blockPrivateRequests
+                || Object.prototype.hasOwnProperty.call(
+                  pinnedHosts, host)) {
+              ws.connectToServer();
+              return;
+            }
+            const allowed = host !== 'localhost'
+              && !host.endsWith('.localhost')
+              && !host.endsWith('.local')
+              && !host.endsWith('.internal')
+              && (net.isIP(host)
+                ? isPublicIp(host)
+                : await resolvesPublic(host));
+            if (allowed) {
+              ws.connectToServer();
+            } else {
+              await ws.close({ code: 1008, reason: 'blocked' });
+            }
+          } catch {
+            try { await ws.close({ code: 1008, reason: 'blocked' }); }
+            catch { /* already closed */ }
+          }
+        });
+      }
     }
   } catch (err) {
     fail(`driver: failed to launch Chromium: ${err.message}`);
     return;
   }
   const page = context.pages()[0] || await context.newPage();
+  // RAH-C: two pdf/screenshot actions with the same name in
+  // one bounded batch overwrote each other — the first
+  // artefact was silently lost and both results named the
+  // same file. Later duplicates get a -2/-3 suffix.
+  const usedArtefactNames = new Set();
+  const artefactFile = (dir, rawName, fallback, ext) => {
+    const base = String(rawName || fallback)
+      .replace(/[^A-Za-z0-9._-]/g, '_');
+    let name = `${base}.${ext}`;
+    for (let n = 2; usedArtefactNames.has(`${dir}/${name}`); n += 1) {
+      name = `${base}-${n}.${ext}`;
+    }
+    usedArtefactNames.add(`${dir}/${name}`);
+    return path.join(dir, name);
+  };
   const results = [];
   const outOfScopeUrls = [];
   // P3-17 (ultrafast mode): resolve a click/type/submit target — a
@@ -694,15 +749,13 @@ const main = async () => {
             results.push({ action: 'extract', ok: true, selector: a.selector || null, text: text || '' });
           }
         } else if (a.action === 'screenshot') {
-          const name = `${(a.name || 'shot').replace(/[^A-Za-z0-9._-]/g, '_')}.png`;
-          const file = path.join(shotDir, name);
+          const file = artefactFile(shotDir, a.name, 'shot', 'png');
           // P3-27: fullPage is opt-in (pixel-RAG tile render); every
           // other caller keeps the viewport-only screenshot.
           await page.screenshot({ path: file, fullPage: a.fullPage === true });
           results.push({ action: 'screenshot', ok: true, screenshot: file });
         } else if (a.action === 'pdf') {
-          const name = `${(a.name || 'page').replace(/[^A-Za-z0-9._-]/g, '_')}.pdf`;
-          const file = path.join(pdfDir, name);
+          const file = artefactFile(pdfDir, a.name, 'page', 'pdf');
           await page.pdf({ path: file, printBackground: true, format: 'A4' });
           results.push({ action: 'pdf', ok: true, pdf: file });
         } else {

@@ -1,5 +1,22 @@
 # Sangam changelog
 
+- Round AH lane C defensive/browser (2026-12-28, local
+  `rah/c` only; no file/push/merge): fix-verify no longer
+  claims verified-fixed when baseline findings name no file,
+  names unconfirmed candidates still showing, and reads
+  Windows case spellings as the same file; restore drops
+  security-run browser approvals; robots BOM group and
+  backslash paths honoured; private pinned hosts and
+  comma-carrying pin hosts refused under the SSRF guard,
+  driver WebSockets get the tracker/private judgement,
+  duplicate pdf/screenshot names uniquify; Terminate/Wipe/
+  Disconnect/Install/Logout and Clear-history/Factory-reset/
+  Sign-out/Allow-access clicks review, seed/passport/
+  verification fill fields redact; approval preview names
+  nested/other-spelling destinations and recipients, and
+  ?code=/?invite= query secrets scrub. Evidence:
+  tests/test_rah_c.py passed isolated (see lane report).
+  Gate not passed.
 - Round AG seam (2026-12-28, local only; no file/push/merge):
   lanes A-F + independent judge merged serially; seam evidence
   RAG lane+judge 51 passed isolated, browser release EXIT 0

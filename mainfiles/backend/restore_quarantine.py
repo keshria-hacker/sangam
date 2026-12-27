@@ -218,6 +218,19 @@ _STATEMENTS: tuple[tuple[str, str], ...] = (
      "cannot run by itself. Run it again if you still want it.' "
      "WHERE status IN ('pending', 'running', 'queued', "
      "'awaiting_approval')"),
+    # RAH-C: a security run's browser approval flags are the
+    # owner's human gate for automation/security-test browsing
+    # (the engagement-plan class above) — a restored run came
+    # back pre-approved, so browsing could run under an
+    # approval the owner may have withdrawn after the backup.
+    # The run and its findings stay; approve again to browse.
+    ("security_browser_approvals_dropped",
+     "UPDATE security_runs SET browser_automation_approved=0, "
+     "browser_security_approved=0 "
+     "WHERE browser_automation_approved NOT IN "
+     "(0, '0', 'false', 'False') "
+     "OR browser_security_approved NOT IN "
+     "(0, '0', 'false', 'False')"),
 )
 
 # RJ-A: notification channels have no ``enabled`` column — they
@@ -442,7 +455,9 @@ def quarantine_authority_db(db_path: str | Path) -> dict[str, int]:
                           "status", "enabled", "next_fire_at",
                           "inverse_kind", "session_expires_at",
                           "session_granted_at",
-                          "steps_since_approval", "error", "key"}
+                          "steps_since_approval", "error", "key",
+                          "browser_automation_approved",
+                          "browser_security_approved"}
                 referenced = needed & set(
                     sql.replace("=", " ").replace(",", " ").split())
                 if referenced - _columns(conn, table):
@@ -535,6 +550,9 @@ def plain_quarantine_summary(counts: dict[str, int]) -> str:
         "artifact_mcp_bindings_removed":
             "artifact tool-binding consent record(s) removed",
         "media_jobs_cancelled": "waiting media job(s) cancelled",
+        "security_browser_approvals_dropped":
+            "security-run browser approval(s) dropped "
+            "(approve the run again to browse)",
     }
     parts = [f"{count} {labels[key]}" for key, count in counts.items()
              if key in labels]
