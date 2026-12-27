@@ -155,6 +155,16 @@ class PendingPairing(Base):
     failed_attempts: Mapped[int] = mapped_column(Integer, default=0)
 
 
+def clean_pair_code(presented: str | None) -> str:
+    """RAJ-B: a pairing code typed grouped ("123-456" / "123 456"
+    / "123.456", the way people read digits aloud) means the same
+    six digits. Anything else is returned trimmed, unchanged, so
+    a wrong code still refuses."""
+    text = (presented or "").strip()
+    grouped = re.fullmatch(r"(\d{3})[-. ](\d{3})", text)
+    return grouped.group(1) + grouped.group(2) if grouped else text
+
+
 class Pairing:
     """One in-flight pairing: code shown on the host, approval clicked on
     the host, claimed once by the phone.
@@ -239,7 +249,8 @@ class Pairing:
             return False
         if not self._code_hash:
             return False
-        return hmac.compare_digest(_hash_token(presented), self._code_hash)
+        return hmac.compare_digest(
+            _hash_token(clean_pair_code(presented)), self._code_hash)
 
     def sweep(self) -> None:
         if self.status in ("pending", "requested", "approved") and _now() >= self.expires_at:
@@ -307,6 +318,7 @@ _LIVE_OR_TERMINAL = ("pending", "requested", "approved", "denied", "expired", "c
 
 
 def find_pairing_by_code(code: str) -> Pairing | None:
+    code = clean_pair_code(code)
     with _PAIRINGS_LOCK:
         prune_pairings()
         for p in list(PAIRINGS.values()):

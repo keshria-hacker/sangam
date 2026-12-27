@@ -76,6 +76,7 @@ from ..lan_pairing import (
     as_aware,
     bound_host,
     cert_info,
+    clean_pair_code,
     create_pairing,
     desktop_app,
     expire_all_pairings,
@@ -220,7 +221,9 @@ async def _resolve_presented(
     with verified=False only when addressed by pairing_id (the burn
     counter's target)."""
     secret = (payload.secret or "").strip()
-    code = (payload.code or "").strip()
+    # RAJ-B: grouped typing ("123-456") means the same digits,
+    # in the DB hash lookup and rehydration too.
+    code = clean_pair_code(payload.code)
     if payload.pairing_id:
         pairing = PAIRINGS.get(payload.pairing_id)
         if pairing is None:

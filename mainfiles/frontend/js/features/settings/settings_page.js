@@ -144,7 +144,7 @@ const CUSTOM_SECTIONS = [
       await renderFolderGrantsSection(host);
     },
     description: 'Let Sangam read, or read and change with your approval, files in folders you choose on this computer.',
-    terms: 'folder folders computer local files directory path grant grants permission permissions access read only read write project workspace agent code choose chosen add remove revoke' },
+    terms: 'folder folders computer local files directory path grant grants permission permissions access read only read write project workspace agent code choose chosen add remove revoke share shared sharing' },
   // RAA-F: safe full computer controller (lazy module; born off,
   // owner session only, asks before clicking/typing).
   { id: 'computer-control', category: 'agents', label: 'Computer control',
@@ -175,7 +175,7 @@ const CUSTOM_SECTIONS = [
     description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code camera scan TLS encrypted encryption secure certificate pairing revoke connect link pair offline install pwa home screen wifi wi-fi proxy port bluetooth network router' },
   { id: 'privacy-overview', category: 'privacy', label: 'Data overview', render: renderPrivacySection,
     description: 'Inspect memories, projects, connected services and draft retention.',
-    terms: 'privacy data overview storage browser draft recovery artifact retention delete remove erase account clear history archive chats conversations cookies tracking tracker telemetry' },
+    terms: 'privacy data overview storage browser draft recovery artifact retention delete remove erase account clear history archive chats conversations cookies tracking tracker telemetry cache' },
   // P7-2: personal API tokens + TOTP two-factor authentication.
   { id: 'security', category: 'privacy', label: 'Security', render: renderSecuritySection,
     description: 'Create scoped API tokens for scripts and turn on two-factor authentication.',
@@ -440,7 +440,7 @@ const CUSTOM_CONTROLS = {
     // RAH-B: "camera" dead-ended; there is no camera switch —
     // the honest guide (captions/spellcheck pattern).
     ['Camera', 'There is no camera switch in Sangam — attach a photo with the attach button beside the message box (on a phone it can open your camera), and camera permission itself is your browser or device setting, in Data overview.',
-      '[data-camera-guide]', 'camera photo picture permission webcam qr scanner take photo selfie scan code'],
+      '[data-camera-guide]', 'camera photo picture permission webcam scanner take photo selfie'],
     // RAI-F: "microphone permission" / "notification
     // permission" dead-ended; honest guides like camera.
     ['Microphone permission', 'There is no microphone permission switch in Sangam — your browser or device asks when you first dictate, and you can change it in its site settings. Dictation itself is in Voice; the guidance is in Data overview.',
@@ -463,6 +463,14 @@ const CUSTOM_CONTROLS = {
       '[data-camera-guide]', 'printer print printing'],
     ['Autofill & password manager', 'There is no autofill or password manager switch in Sangam — your browser or device fills saved passwords, and your Sangam password itself is in Profile & password.',
       '[data-camera-guide]', 'autofill auto fill password manager saved passwords'],
+    // RAJ-B: "auto save" led to the autofill guide ("saved"
+    // prefix-matched "save"); drafts/chats save by themselves.
+    ['Auto-save', 'There is no auto-save switch in Sangam — chats and your typed draft save by themselves on this device, and draft recovery is in Data overview.',
+      '[data-camera-guide]', 'auto save autosave automatic saving draft recovery'],
+    // RAJ-B: "private mode" dead-ended, then led to public-link
+    // review; the private mode a beginner means is temporary chat.
+    ['Private mode (temporary chat)', 'Private mode in Sangam is a temporary (no-save) chat — start one from the Temporary button in chat, or make new chats temporary by default in Chat settings. This guide is in Data overview.',
+      '[data-camera-guide]', 'private mode temporary incognito no save'],
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],
@@ -498,6 +506,9 @@ const CUSTOM_CONTROLS = {
     ['Back up now', 'Save a copy of your data now, or check a copy can be restored.', '[data-backup-run]', 'backup now run snapshot automatic scheduled daily day save copy'],
   ],
   devices: [
+    // RAJ-B: "qr code" led to the Camera guide; the QR a beginner
+    // means is phone pairing, in Devices & LAN access.
+    ['Link your phone (QR code)', 'Scan the QR code with your phone, or type the 6-digit code, in the Link your phone card in Devices & LAN access.', '[data-pair-name]', 'qr code scan pair pairing phone link connect'],
     ['Device name for pairing', 'Name another device before starting pairing, in the Link your phone card.', '[data-pair-name]', 'phone laptop pair pairing connect link'],
     ['Refresh pending device pairings', 'Check for new requests waiting for your approval.', '[data-pairings-refresh]', 'reload requests'],
     ['Revoke all paired devices', 'End access for all devices paired to this Sangam server.', '[data-revoke-all]'],

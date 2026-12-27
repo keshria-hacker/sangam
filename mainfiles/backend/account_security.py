@@ -972,6 +972,13 @@ def totp_code_at(secret_b32: str, at_seconds: float) -> str:
 
 def clean_pasted_code(code: str) -> str:
     """Remove paste wrapping from a one-time code (RAH-B)."""
+    # RAJ-B: a 6-digit code typed grouped the way people read it
+    # aloud ("123-456" / "123.456") refused; only the space
+    # grouping cleaned. Digits only — recovery codes keep their
+    # own dash shape via normalize_recovery_code.
+    grouped = re.fullmatch(r"\s*(\d{3})[-. ](\d{3})\s*", code or "")
+    if grouped:
+        return grouped.group(1) + grouped.group(2)
     # RAH judge: invisible characters and (code)/[code] wrapping.
     text = re.sub(r"[\s\u200b\ufeff\u2060\u00ad]+", "", code or "")
     changed = True
