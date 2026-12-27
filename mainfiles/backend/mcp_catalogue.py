@@ -146,33 +146,116 @@ def _safe_command(row: McpServerRow) -> list[str]:
     return value
 
 
-def _download_spec(command: list[str]) -> str | None:
-    """The package spec a download launcher would fetch, or None.
+# RAD-H: flags that point a download launcher at a custom
+# registry/index (or a config file / requirements file that can
+# name one). A pinned version fetched from an unapproved source
+# is not the approved code, so these are refused outright in the
+# launcher-option region (before the command/tool name; after it
+# they are the tool's own arguments).
+_CUSTOM_SOURCE_FLAGS = frozenset({
+    "--registry", "--userconfig", "--globalconfig",
+    "--index", "--index-url", "--extra-index-url",
+    "--default-index", "--find-links", "--config-file",
+    "--with-editable", "--with-requirements",
+    # Upgrading past the pin is the same bypass by another name.
+    "--upgrade", "--upgrade-package", "-U",
+})
+# Launcher options whose separate value is not a package spec
+# (``uvx --python 3.12 pkg==1`` must not read 3.12 as the spec).
+_VALUE_FLAGS = {
+    "npx": frozenset({
+        "--shell", "--script-shell", "--node-options", "--prefix",
+        "--cache", "--loglevel", "--call", "-c", "--workspace", "-w"}),
+    "uvx": frozenset({
+        "--python", "-p", "--python-preference", "--python-platform",
+        "--index-strategy", "--resolution", "--prerelease",
+        "--link-mode", "--keyring-provider", "--cache-dir",
+        "--project", "--directory", "--env-file", "--refresh-package",
+        "--exclude-newer", "--fork-strategy"}),
+}
+# Launcher options that carry a download spec as their value.
+_SPEC_FLAGS = {
+    "npx": frozenset({"-p", "--package"}),
+    "uvx": frozenset({"--with", "--from"}),
+}
 
-    ``npx``/``uvx`` download code at connect time; the spec is the
-    first non-flag argument (or the ``--package``/``--from`` value).
-    Local launchers (python/node script) return None — their code
-    is fingerprinted by file hash instead.
+
+def _download_specs(command: list[str]) -> list[str] | None:
+    """Every package spec a download launcher would fetch, or None.
+
+    ``npx``/``uvx`` download code at connect time. RAD-H: judging
+    only the first spec let ``npx -p pinned@1 -p evil cmd`` and
+    ``uvx --with extra==1 evil`` (main package unpinned) run
+    unapproved code under a "pinned" approval, so every spec is
+    collected: each ``-p``/``--package`` (npx) and each
+    ``--with``/``--from`` (uvx) value, plus the main positional
+    spec when no ``-p``/``--from`` names the package. Parsing
+    stops at the command/tool name — later arguments belong to
+    the tool, not the launcher. Local launchers (python/node
+    script) return None — their code is fingerprinted by file
+    hash instead. An empty list means a download launcher with
+    no spec at all (never approvable).
     """
     if not command or command[0] not in ("npx", "uvx"):
         return None
+    launcher = command[0]
+    spec_flags = _SPEC_FLAGS[launcher]
+    specs: list[str] = []
+    named_package = False  # -p (npx) / --from (uvx) named the package
     args = command[1:]
-    for i, arg in enumerate(args):
-        if arg in ("--package", "-p", "--from") and i + 1 < len(args):
-            return args[i + 1]
-        if arg.startswith(("--package=", "--from=")):
-            return arg.split("=", 1)[1]
-    for arg in args:
+    i = 0
+    while i < len(args):
+        arg = args[i]
         if arg == "--":
-            continue
-        if not arg.startswith("-"):
-            return arg
-    return ""
+            i += 1
+            break
+        flag, eq, value = arg.partition("=")
+        if flag in spec_flags and (eq or arg in spec_flags):
+            if not eq:
+                i += 1
+                value = args[i] if i < len(args) else ""
+            specs.append(value)
+            if flag in ("-p", "--package", "--from"):
+                named_package = True
+        elif flag in _VALUE_FLAGS[launcher] and not eq:
+            i += 1  # skip this option's value
+        elif arg.startswith("-") and arg != "-":
+            pass  # other launcher option; --flag=value carries its value
+        else:
+            break  # command/tool name or main spec: launcher region ends
+        i += 1
+    if not named_package and i < len(args):
+        # The first positional is the package spec itself.
+        specs.append(args[i])
+    return specs
+
+
+def _custom_source_flag(command: list[str]) -> str | None:
+    """A custom registry/index flag in the launcher region, if any."""
+    if not command or command[0] not in ("npx", "uvx"):
+        return None
+    spec_flags = _SPEC_FLAGS[command[0]]
+    args = command[1:]
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--":
+            break
+        flag, eq, _value = arg.partition("=")
+        if flag in _CUSTOM_SOURCE_FLAGS:
+            return flag
+        if (flag in spec_flags or flag in _VALUE_FLAGS[command[0]]) \
+                and not eq:
+            i += 1  # skip the option's value
+        elif not arg.startswith("-"):
+            break  # command/tool name: the rest is the tool's
+        i += 1
+    return None
 
 
 _PINNED_SPEC_RE = re.compile(
-    r"^(?:@[\w.-]+/)?[\w.-]+@\d[\w.+-]*$"          # npm pkg@1.2.3 / uvx pkg@1.2.3
-    r"|^[A-Za-z0-9_.-]+==\d[\w.+-]*$"              # uvx pkg==1.2.3
+    r"^(?:@[\w.-]+/)?[\w.-]+(?:\[[\w.,-]+\])?@\d[\w.+-]*$"  # npm pkg@1.2.3 / uvx pkg[extra]@1.2.3
+    r"|^[A-Za-z0-9_.-]+(?:\[[\w.,-]+\])?==\d[\w.+-]*$"      # uvx pkg[extra]==1.2.3
     r"|^(?:git\+)?https?://\S+#[0-9a-f]{40}$")    # git URL at a full commit
 
 
@@ -226,11 +309,21 @@ def approval_target(row: McpServerRow) -> str:
         if not command:
             return ""
         lines = [render_command(command)]
-        spec = _download_spec(command)
-        if spec is not None:
+        # RAD-H: every download is named, not just the first —
+        # an extra unpinned spec must be visible in what the
+        # owner approves (and enabling refuses it regardless).
+        specs = _download_specs(command)
+        if specs is not None and not specs:
+            lines.append("download: (no package named) (UNPINNED)")
+        for spec in specs or []:
             lines.append(
                 f"download: {spec} "
                 f"({'pinned' if _is_pinned_spec(spec) else 'UNPINNED'})")
+        source_flag = _custom_source_flag(command)
+        if source_flag:
+            lines.append(
+                f"download source: {source_flag} "
+                "(custom source — not allowed)")
         lines.extend(_code_fingerprints(command))
     env = env_of(row)
     if env:
@@ -273,13 +366,27 @@ def validate_command(command: Any) -> list[str]:
     # an unpinned spec would run whatever is latest that day — code
     # the owner never approved. Exact pins only (pkg@1.2.3,
     # pkg==1.2.3, or a git URL at a full commit hash).
-    spec = _download_spec(parts)
-    if spec is not None and not _is_pinned_spec(spec):
+    # RAD-H: every spec must be pinned (extra -p/--with packages
+    # included), and a custom registry/index is refused — a pinned
+    # version from an unapproved source is not the approved code.
+    source_flag = _custom_source_flag(parts)
+    if source_flag:
         raise ValueError(
-            f"Pin the exact version to download, like "
-            f"{spec or 'package'}@1.2.3 (npx) or "
-            f"{spec or 'package'}==1.2.3 (uvx). Unpinned downloads "
-            "can change code without your approval.")
+            f"Custom download sources ({source_flag}) are not "
+            "allowed: Sangam only downloads a pinned package from "
+            "the normal registry, so the code that runs is the "
+            "code you approved.")
+    specs = _download_specs(parts)
+    if specs is not None:
+        unpinned = [s for s in specs if not _is_pinned_spec(s)]
+        if not specs or unpinned:
+            spec = unpinned[0] if unpinned else ""
+            raise ValueError(
+                f"Pin the exact version to download, like "
+                f"{spec or 'package'}@1.2.3 (npx) or "
+                f"{spec or 'package'}==1.2.3 (uvx). Every downloaded "
+                "package must be pinned; unpinned downloads can "
+                "change code without your approval.")
     return parts
 
 
@@ -414,7 +521,8 @@ def bridge_config(row: McpServerRow):
 
     if row.transport == "http":
         return MCPServerConfig(name=row.name, url=row.url,
-                               env=env_of(row) or None, enabled=True)
+                               env=env_of(row) or None, enabled=True,
+                               owner_key=row.id)
     command = _safe_command(row)
     if not command:
         raise ValueError(
@@ -422,7 +530,7 @@ def bridge_config(row: McpServerRow):
             "cannot start. Edit it and approve it again.")
     return MCPServerConfig(name=row.name, command=[command[0]],
                            args=command[1:], env=env_of(row) or None,
-                           enabled=True)
+                           enabled=True, owner_key=row.id)
 
 
 def connected_names() -> set[str]:
@@ -433,22 +541,34 @@ def connected_names() -> set[str]:
         return set()
 
 
+def row_connected(row: McpServerRow) -> bool:
+    """RAD-H: this row's own server is connected — a same-named
+    server from another account or the env configuration does
+    not make this row "connected"."""
+    try:
+        from .mcp.bridge import _clients, _owners  # noqa: PLC0415
+        return row.name in _clients and _owners.get(row.name) == row.id
+    except Exception:  # noqa: BLE001 — status display must not break listing
+        return False
+
+
 async def connect_row(db, row: McpServerRow) -> int:
     """Connect one approved+enabled row through the bridge.
 
-    Refuses when another account's server with the same name is
-    already connected (bridge names are global; silently replacing
-    it would hand one account's tools to another)."""
-    from .mcp.bridge import _clients, register_mcp_server  # noqa: PLC0415
+    RAD-H: refuses when a same-named server is already connected
+    by another account's row or by the env configuration (bridge
+    names are global; silently replacing it would hand one
+    account's tools to another, and the old DB check missed the
+    env server entirely). Ownership is recorded in the bridge
+    at connect time, so it is checked there, not guessed from
+    rows. Reconnecting this row's own server replaces it."""
+    from .mcp.bridge import _clients, _owners, register_mcp_server  # noqa: PLC0415
 
-    if row.name in _clients:
-        other = await db.scalar(select(McpServerRow).where(
-            McpServerRow.name == row.name, McpServerRow.enabled.is_(True),
-            McpServerRow.id != row.id))
-        if other is not None:
-            raise ValueError(
-                f"A server named {row.name} is already connected from another "
-                "account. Rename this one to connect it.")
+    if row.name in _clients and _owners.get(row.name) != row.id:
+        raise ValueError(
+            f"A server named {row.name} is already connected from "
+            "another account or the server configuration. Rename "
+            "this one to connect it.")
     count = await register_mcp_server(bridge_config(row))
     row.tool_count = count
     row.last_status = "connected"
@@ -458,9 +578,18 @@ async def connect_row(db, row: McpServerRow) -> int:
 
 
 async def disconnect_row(db, row: McpServerRow) -> None:
-    from .mcp.bridge import unregister_mcp_server  # noqa: PLC0415
+    """Disconnect this row's own server only (RAD-H).
 
-    await unregister_mcp_server(row.name)
+    A same-named server connected by another account or by the
+    env configuration stays connected; this row's status is
+    still cleared, because for this row it is not running."""
+    from .mcp.bridge import _clients, _owners, unregister_mcp_server  # noqa: PLC0415
+
+    # Checked here, then unregistered with no await in between,
+    # so the name cannot change hands first. Absent name is a
+    # harmless no-op in the bridge.
+    if row.name not in _clients or _owners.get(row.name) == row.id:
+        await unregister_mcp_server(row.name)
     row.last_status = ""
     row.tool_count = 0
     await db.commit()
@@ -469,12 +598,21 @@ async def disconnect_row(db, row: McpServerRow) -> None:
 async def approve_and_enable(db, row: McpServerRow, confirm: str) -> int:
     # SB-07: a legacy row created before pinning (or restored) must
     # not enable with an unpinned download, even with exact confirm.
+    # RAD-H: that covers every extra spec and custom sources too.
     if row.transport == "stdio":
-        spec = _download_spec(_safe_command(row))
-        if spec is not None and not _is_pinned_spec(spec):
+        command = _safe_command(row)
+        if _custom_source_flag(command):
+            raise ValueError(
+                "Remove the custom download source first (Sangam "
+                "only downloads a pinned package from the normal "
+                "registry), then approve.")
+        specs = _download_specs(command)
+        if specs is not None and (
+                not specs or not all(map(_is_pinned_spec, specs))):
             raise ValueError(
                 "Pin the exact version to download first (edit the "
-                "command to pkg@1.2.3 / pkg==1.2.3), then approve.")
+                "command to pkg@1.2.3 / pkg==1.2.3, every package), "
+                "then approve.")
     target = approval_target(row)
     if not target or (confirm or "").strip() != target:
         raise ValueError(

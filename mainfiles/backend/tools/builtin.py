@@ -1019,8 +1019,13 @@ async def write_file_handler(path: str, content: str) -> dict[str, Any]:
         return {"error": str(exc)}
     except OSError as exc:
         return {"error": f"Write failed: {exc}"}
+    # RAD-H: an existing file whose previous content could not
+    # be read as text (binary/oversize) must not show a fake
+    # all-additions diff against "" — no diff, said plainly.
+    unreadable_previous = existed and previous_exact is None \
+        and not secret_target
     result = {"ok": True, "path": str(target), "size": len(content),
-              "diff": "" if secret_target else
+              "diff": "" if secret_target or unreadable_previous else
               _unified_diff(previous, content, path)}
     if secret_target:
         result["undo_available"] = False
@@ -1028,11 +1033,12 @@ async def write_file_handler(path: str, content: str) -> dict[str, Any]:
             "That looks like a secret file, so Sangam does not "
             "show its contents and undo is not available for "
             "this write.")
-    elif existed and previous_exact is None:
+    elif unreadable_previous:
         result["undo_available"] = False
         result["note"] = (
-            "Undo is not available for this write (the previous "
-            "file was large or not plain text).")
+            "Undo is not available for this write and no diff is "
+            "shown (the previous file was large or not plain "
+            "text).")
     # P48-UNDO file snapshot: pre-write text in the journal
     # (owner-scoped; secret-shaped files and oversize/binary
     # previous content are never snapshotted — undo honestly
@@ -1051,6 +1057,16 @@ async def write_file_handler(path: str, content: str) -> dict[str, Any]:
                 inverse_kind="file_restore", payload=payload)
             if entry_id:
                 result["undo_journal_id"] = entry_id
+    # RAD-H: a previous file past the snapshot cap (or a journal
+    # write that did not land) silently had no undo. Say so —
+    # never let the absence of undo_journal_id be the only sign.
+    if owner_id and "undo_journal_id" not in result \
+            and "note" not in result:
+        result["undo_available"] = False
+        result["note"] = (
+            "Undo is not available for this write (the previous "
+            "file was too large to snapshot, or the undo record "
+            "could not be saved).")
     return result
 
 
@@ -1197,6 +1213,13 @@ async def edit_file_handler(path: str, old_text: str, new_text: str) -> dict[str
             inverse_kind="file_restore", payload=payload)
         if entry_id:
             result["undo_journal_id"] = entry_id
+    if owner_id and "undo_journal_id" not in result \
+            and "note" not in result:
+        result["undo_available"] = False
+        result["note"] = (
+            "Undo is not available for this edit (the previous "
+            "file was too large to snapshot, or the undo record "
+            "could not be saved).")
     return result
 
 

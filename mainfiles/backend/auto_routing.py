@@ -138,6 +138,47 @@ COMBO_STRATEGIES: dict[str, str] = {
 }
 
 _ALIAS_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+
+
+# RAD-H: junk-number guards. Provider quota/combo rows are
+# untrusted numbers: NaN/inf/string/bool values crashed ranking
+# (OverflowError from a millisecond/absurd reset_at, TypeError
+# comparing a string usage count) or silently won a dimension
+# (bool context_window=True read as a 1-token window that "fits
+# best", NaN cost sorting first). A junk number is unknown.
+def _num(value: Any) -> float | None:
+    """Finite real number, or None (bool/string/NaN/inf = unknown)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+def _nonneg(value: Any) -> float | None:
+    number = _num(value)
+    return number if number is not None and number >= 0 else None
+
+
+def _fraction(value: Any) -> float | None:
+    number = _num(value)
+    if number is None:
+        return None
+    return max(0.0, min(1.0, number))
+
+
+# A quota reset is a near-term epoch in seconds. Milliseconds
+# (1.7e12), absurd epochs (1e20), negatives and bools are junk,
+# not a time to show the owner. 2000-01-01 .. 2100-01-01 UTC.
+_RESET_MIN, _RESET_MAX = 946_684_800, 4_102_444_800
+
+
+def _reset_at(value: Any) -> float | None:
+    number = _num(value)
+    if number is None or not (_RESET_MIN <= number <= _RESET_MAX):
+        return None
+    return number
+
+
 COMBO_PREFIX = "combo:"
 
 # In-process combo state, per account: round-robin cursor, usage
@@ -350,14 +391,7 @@ def _score_rows(
                    and math.isfinite(latency) and latency >= 0
                    else None)
         snap = quota.get(provider) or {}
-        fraction = snap.get("remaining_fraction")
-        # RAE-A: 5.0 is not 500% remaining — a fraction above 1
-        # is provider junk; clamp to full rather than display
-        # and rank on an impossible number.
-        fraction = (min(1.0, float(fraction))
-                    if isinstance(fraction, (int, float))
-                    and not isinstance(fraction, bool)
-                    and math.isfinite(fraction) else None)
+        fraction = _fraction(snap.get("remaining_fraction"))
         row = {
             "model": model_id,
             "name": _field(candidate, "name") or model_id,
@@ -385,7 +419,9 @@ def _score_rows(
                 else None),
             "quota_known": bool(snap.get("known")) and not snap.get("stale"),
             "quota_remaining_fraction": fraction,
-            "quota_reset_at": snap.get("reset_at"),
+            # RAD-H: absurd/ms/bool reset_at is unknown, never a
+            # crash (OverflowError) or invalid JSON in the decision.
+            "quota_reset_at": _reset_at(snap.get("reset_at")),
             "quota_source": snap.get("source"),
         }
         if provider in cooled_down:
@@ -413,15 +449,18 @@ def _balanced_score(row: dict[str, Any], rows: list[dict[str, Any]]) -> float:
     citations/structured-output the catalog flags) is the only
     quality-adjacent signal Sangam actually has; it is labelled as
     capability, never as quality."""
-    cost = row["estimated_cost_usd"]
+    # RAD-H: combo rows may carry junk/missing numbers; unknown
+    # is neutral here too, never a NaN score or a crash.
+    cost = _nonneg(row.get("estimated_cost_usd"))
     cost_score = 0.5 if cost is None else 1.0 / (1.0 + cost * 50.0)
-    latency = row["avg_duration_ms"]
+    latency = _nonneg(row.get("avg_duration_ms"))
     latency_score = 0.5 if latency is None else 1.0 / (1.0 + latency / 5000.0)
-    quota_score = row["quota_remaining_fraction"]
-    quota_score = 0.5 if quota_score is None else max(0.0, min(1.0, quota_score))
+    quota = _fraction(row.get("quota_remaining_fraction"))
+    quota_score = 0.5 if quota is None else quota
+    richness = _fraction(row.get("capability_richness")) or 0.0
     return round(
         0.25 * cost_score + 0.30 * latency_score + 0.20 * quota_score
-        + 0.25 * row.get("capability_richness", 0.0), 6)
+        + 0.25 * richness, 6)
 
 
 def rank_auto_candidates(  # noqa: PLR0913 — one ranking call: candidates + variant + signals
@@ -579,8 +618,9 @@ def _decision_reason(spec: dict[str, Any], best: dict[str, Any],
             f"({runs} {'reply' if runs == 1 else 'replies'})")
     if best["quota_remaining_fraction"] is not None:
         reset = ""
-        if isinstance(best.get("quota_reset_at"), (int, float)):
-            reset = f", resetting at {datetime_label(best['quota_reset_at'])}"
+        reset_at = _reset_at(best.get("quota_reset_at"))
+        if reset_at is not None:
+            reset = f", resetting at {datetime_label(reset_at)}"
         facts.append(
             f"{_provider_plain(best['provider'])} says about "
             f"{best['quota_remaining_fraction']:.0%} of its allowance "
@@ -600,7 +640,11 @@ def _decision_reason(spec: dict[str, Any], best: dict[str, Any],
 def datetime_label(epoch: float) -> str:
     from datetime import UTC, datetime  # noqa: PLC0415
 
-    return datetime.fromtimestamp(epoch, UTC).strftime("%H:%M UTC")
+    # RAD-H: never OverflowError on a junk epoch, whoever calls.
+    sane = _reset_at(epoch)
+    if sane is None:
+        return ""
+    return datetime.fromtimestamp(sane, UTC).strftime("%H:%M UTC")
 
 
 # ---------------------------------------------------------------------------
@@ -629,20 +673,26 @@ def order_combo_steps(  # noqa: PLR0912,PLR0911,PLR0915 — one branch per strat
                          f"(known: {', '.join(sorted(COMBO_STRATEGIES))})")
     if len(rows) <= 1 or strategy == "priority":
         return list(rows)
-    state = state if state is not None else {}
+    state = state if isinstance(state, dict) else {}
     rng = rng or random
-    usage: dict[str, int] = state.setdefault("usage", {})
+    usage = state.setdefault("usage", {})
+    if not isinstance(usage, dict):  # RAD-H: junk state, not a crash
+        usage = state["usage"] = {}
 
+    # RAD-H: every number below goes through the junk guards —
+    # NaN/string/bool is unknown and never wins its dimension.
     def _cost(row: dict[str, Any]) -> tuple:
-        cost = row.get("estimated_cost_usd")
+        cost = _nonneg(row.get("estimated_cost_usd"))
         return (cost is None, cost if cost is not None else 0.0)
 
-    def _fraction(row: dict[str, Any]) -> float | None:
-        value = row.get("quota_remaining_fraction")
-        return float(value) if isinstance(value, (int, float)) else None
+    def _row_fraction(row: dict[str, Any]) -> float | None:
+        return _fraction(row.get("quota_remaining_fraction"))
+
+    def _used(row: dict[str, Any]) -> float:
+        return _nonneg(usage.get(row.get("model"))) or 0.0
 
     if strategy == "round-robin":
-        cursor = int(state.get("cursor", 0) or 0) % len(rows)
+        cursor = int(_nonneg(state.get("cursor")) or 0) % len(rows)
         state["cursor"] = cursor + 1
         return rows[cursor:] + rows[:cursor]
     if strategy == "random":
@@ -652,8 +702,8 @@ def order_combo_steps(  # noqa: PLR0912,PLR0911,PLR0915 — one branch per strat
     if strategy == "weighted":
         weights = []
         for row in rows:
-            fraction = _fraction(row)
-            cost = row.get("estimated_cost_usd")
+            fraction = _row_fraction(row)
+            cost = _nonneg(row.get("estimated_cost_usd"))
             weight = 0.25 + (fraction if fraction is not None else 0.25)
             if cost is not None:
                 weight += 1.0 / (1.0 + cost * 1000.0)
@@ -662,7 +712,7 @@ def order_combo_steps(  # noqa: PLR0912,PLR0911,PLR0915 — one branch per strat
         return [picked, *[r for r in rows if r is not picked]]
     if strategy == "p2c":
         pair = rng.sample(rows, 2)
-        picked = min(pair, key=lambda r: usage.get(r["model"], 0))
+        picked = min(pair, key=_used)
         return [picked, *[r for r in rows if r is not picked]]
     # P24-PERF-STRESS: sort keys used to append rows.index(row) as a
     # tiebreak — an O(n) dict-equality scan per row (5,000 rows:
@@ -670,7 +720,7 @@ def order_combo_steps(  # noqa: PLR0912,PLR0911,PLR0915 — one branch per strat
     # equal keys keep written order, exactly as the index ordered
     # them (duplicate-equal rows shared one index anyway).
     if strategy == "least-used":
-        return sorted(rows, key=lambda r: usage.get(r["model"], 0))
+        return sorted(rows, key=_used)
     if strategy == "cost-optimized":
         return sorted(rows, key=_cost)
     if strategy in ("headroom", "quota-weighted"):
@@ -678,10 +728,9 @@ def order_combo_steps(  # noqa: PLR0912,PLR0911,PLR0915 — one branch per strat
         # limit; quota-weighted = the fraction. Both keep unknown
         # quota after known, written order within a tier.
         def _headroom(row: dict[str, Any]) -> tuple:
-            fraction = _fraction(row)
-            remaining = row.get("quota_remaining")
-            value = remaining if strategy == "headroom" and isinstance(
-                remaining, (int, float)) else fraction
+            remaining = _nonneg(row.get("quota_remaining"))
+            value = remaining if strategy == "headroom" and \
+                remaining is not None else _row_fraction(row)
             return (value is None, -(value if value is not None else 0.0))
 
         return sorted(rows, key=_headroom)
@@ -689,19 +738,21 @@ def order_combo_steps(  # noqa: PLR0912,PLR0911,PLR0915 — one branch per strat
         # Spend the window that resets soonest first (it refills
         # first); unknown reset times go last, then most headroom.
         def _reset(row: dict[str, Any]) -> tuple:
-            reset_at = row.get("quota_reset_at")
-            fraction = _fraction(row)
-            return (not isinstance(reset_at, (int, float)),
-                    reset_at if isinstance(reset_at, (int, float)) else 0.0,
+            reset_at = _reset_at(row.get("quota_reset_at"))
+            fraction = _row_fraction(row)
+            return (reset_at is None,
+                    reset_at if reset_at is not None else 0.0,
                     -(fraction if fraction is not None else -1.0))
 
         return sorted(rows, key=_reset)
     if strategy == "context-optimized":
-        need = context_need_tokens or 0
+        need = int(_nonneg(context_need_tokens) or 0)
 
         def _fit(row: dict[str, Any]) -> tuple:
             window = row.get("context_window")
-            if not isinstance(window, int) or window <= 0:
+            # RAD-H: bool is not a 1-token window.
+            if isinstance(window, bool) or not isinstance(window, int) \
+                    or window <= 0:
                 return (2, 0)  # unknown window last
             if need and window < need:
                 return (1, -window)  # too small, biggest first
@@ -718,8 +769,9 @@ def order_combo_steps(  # noqa: PLR0912,PLR0911,PLR0915 — one branch per strat
         return list(rows)
     # auto: balanced score over the steps.
     for row in rows:
-        row.setdefault("score", _balanced_score(row, rows))
-    return sorted(rows, key=lambda r: -r["score"])
+        if _num(row.get("score")) is None:  # RAD-H: junk preset score
+            row["score"] = _balanced_score(row, rows)
+    return sorted(rows, key=lambda r: -_num(r.get("score")))
 
 
 _COMBO_STATE_MAX = 256  # FIX16-SPEED: combo names are user-supplied
@@ -741,7 +793,9 @@ def record_combo_success(user_id: str | None, combo_name: str, model_id: str) ->
     state = combo_state(user_id, combo_name)
     state["last_good"] = model_id
     usage = state.setdefault("usage", {})
-    usage[model_id] = usage.get(model_id, 0) + 1
+    if not isinstance(usage, dict):
+        usage = state["usage"] = {}
+    usage[model_id] = int(_nonneg(usage.get(model_id)) or 0) + 1
     while len(usage) > 256:  # FIX16-SPEED: per-model usage map bound
         usage.pop(next(iter(usage)))
 

@@ -183,9 +183,16 @@ def _stems(token: str) -> set[str]:
 
 
 _FLOOR_TOKENS = (
+    # RAD-H: closing/quitting/killing/uninstalling/disabling and
+    # shutting down / restarting / signing out destroy a process,
+    # window or session exactly like delete — they rode a session
+    # scope ("End task" killed a program unasked).
     ("delete", frozenset({"delete", "remove", "erase", "wipe",
                           "purge", "trash", "destroy", "discard",
-                          "bin", "unsubscribe"})),
+                          "bin", "unsubscribe", "close", "quit",
+                          "exit", "kill", "terminate", "uninstall",
+                          "disable", "deactivate", "shutdown",
+                          "restart", "reboot", "logoff"})),
     ("send", frozenset({"send", "post", "submit", "reply",
                         "forward", "message", "dispatch"})),
     ("publish", frozenset({"publish", "share", "upload"})),
@@ -201,13 +208,23 @@ _FLOOR_PHRASES = (
     ("delete", "move to trash"), ("delete", "recycle bin"),
     ("delete", "move to bin"), ("delete", "empty bin"),
     ("delete", "empty trash"), ("delete", "delete forever"),
+    ("delete", "shut down"), ("delete", "sign out"),
+    ("delete", "log out"), ("delete", "end task"),
+    ("delete", "end process"), ("delete", "turn off"),
+    ("delete", "cancel subscription"),
+    ("delete", "cancel membership"), ("delete", "cancel booking"),
+    ("delete", "cancel reservation"), ("delete", "cancel plan"),
 )
 # Joined spellings ("sendmessage", "deletenow"): a floor verb
 # glued to one of these tails is still that verb.
 _FLOOR_JOIN_TAILS = frozenset({
     "now", "message", "item", "items", "file", "files", "order",
     "it", "this", "all", "forever", "permanently", "email",
-    "mail", "reply", "post", "payment"})
+    "mail", "reply", "post", "payment",
+    # RAD-H: "DeleteAccount" / "CloseWindow" glued spellings.
+    "account", "window", "tab", "app", "task", "process",
+    "subscription", "membership", "booking", "reservation",
+    "plan", "money", "bill", "data", "user", "profile"})
 
 
 def _label_floor(label: Any) -> str | None:
@@ -290,6 +307,14 @@ def detect_floor(action: str, args: dict | None) -> str | None:
         # RAC-A: reload can resubmit a form (send/spend again).
         if "f5" in key_set or ("ctrl" in key_set and "r" in key_set):
             return "send"
+        # RAD-H: Ctrl+Shift+Esc is Task Manager (kill processes);
+        # Ctrl+Esc is the Start menu — the refused Windows key by
+        # another spelling. Alt+Tab/Alt+Esc switches to a window
+        # Sangam has not verified. All ask every time.
+        if "esc" in key_set and "ctrl" in key_set:
+            return "delete" if "shift" in key_set else "unknown"
+        if "alt" in key_set and key_set & {"tab", "esc"}:
+            return "unknown"
         return None
     if action == "type":
         text = args.get("text")
@@ -336,6 +361,9 @@ _REFUSAL_PHRASES = (
     ("one time password", _REFUSAL_RULES[0][1]),
     ("command prompt", _REFUSAL_RULES[2][1]),
     ("windows powershell", _REFUSAL_RULES[2][1]),
+    # RAD-H: Task Manager / system settings can kill processes
+    # and change the machine — refused like a terminal window.
+    ("task manager", _REFUSAL_RULES[2][1]),
 )
 _PASSWORD_MANAGERS = frozenset({
     "1password", "bitwarden", "keepass", "keepassxc", "lastpass",
@@ -345,7 +373,20 @@ _SHELL_APPS = frozenset({
     "regedit", "rundll32", "mshta", "wscript", "cscript",
     "conhost", "windowsterminal", "python", "python3", "node",
     "nodejs", "deno", "bun", "ruby", "perl", "php", "mintty",
-    "putty", "commandprompt", "gitbash"})
+    "putty", "commandprompt", "gitbash",
+    # RAD-H: system administration hosts — Task Manager, the
+    # management console, msconfig, Control Panel, shutdown.
+    "taskmgr", "mmc", "msconfig", "control", "compmgmt",
+    "devmgmt", "diskmgmt", "eventvwr", "gpedit", "secpol",
+    "lusrmgr", "services", "shutdown", "logoff", "appwiz",
+    "sysdm", "inetcpl", "taskmanager"})
+# RAD-H: ShellExecute by bare name runs these file types as code
+# or system settings (services.msc, appwiz.cpl, evil.bat,
+# setup.msi) — an app name is not a script/installer/settings file.
+_SYSTEM_FILE_SUFFIXES = (
+    ".msc", ".cpl", ".bat", ".cmd", ".ps1", ".vbs", ".vbe",
+    ".js", ".jse", ".wsf", ".wsh", ".scr", ".com", ".pif",
+    ".hta", ".reg", ".inf", ".msi")
 _PAYMENT_APPS = frozenset({
     "paypal", "venmo", "phonepe", "paytm", "gpay", "googlepay",
     "netbanking", "cashapp"})
@@ -366,6 +407,11 @@ def detect_refusal(action: str, args: dict | None,
                             str(args.get("app") or "").lower())
         if raw_joined.endswith("exe"):
             raw_joined = raw_joined[:-3]
+        if str(args.get("app") or "").strip().lower().endswith(
+                _SYSTEM_FILE_SUFFIXES):
+            return ("Sangam will not open a system settings, "
+                    "script or installer file. Open apps by name "
+                    "instead.")
         if app_tokens & _SHELL_APPS or app_joined in _SHELL_APPS \
                 or raw_joined in _SHELL_APPS:
             return ("Sangam will not open a terminal or system "
@@ -596,6 +642,11 @@ async def set_settings(user_id: str, *, enabled: bool,
         row.session_granted_at = None
         row.generation = (row.generation or 0) + 1
         row.steps_since_approval = 0
+        # RAD-H: the generation bump makes every outstanding
+        # approval unconsumable, but they stayed listed and
+        # approvable (typed preview included) and only failed at
+        # retry. Cancel + scrub them like stop/grant do.
+        await _cancel_outstanding(db, user_id)
         await db.commit()
         await _audit(db, user_id, "enable",
                      f"Computer control turned on ({approval_mode})",
