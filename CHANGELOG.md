@@ -1,5 +1,41 @@
 # Sangam changelog
 
+- Round Y lane C automation/calendar/life/email (2026-12-27,
+  local lane branch `ry-c` only; no merge/push/ZIP/file):
+  always-visible forms keep their words. Reproduced in real
+  Chromium (390px + desktop 1280, isolated backend,
+  Asia/Kolkata) on `bc7eba124`: Back+Forward and section
+  switch kept typed words (tab DOM survives), but reload
+  re-rendered empty — life add title/note, calendar search,
+  life search and calculator all blank. Now those words are
+  kept in a per-account device draft (same scoping as chat
+  drafts, lazy helper in `inline_editor_back.js`, auth
+  lazy-inits it like document drafts) and restored when the
+  form next renders: life add, life search+sort, calculator,
+  converter, habit add, calendar search (restored words
+  re-run so results match) and subscribe, email filters and
+  draft search. A successful submit, emptying the box, or
+  Clear search forgets the words — submitted words never
+  resurrect; words typed while a life-add/habit save is in
+  flight are kept with plain words instead of being reset
+  away. Passwords/files are never stored (typed Wi-Fi
+  password verified absent from storage), the server-driven
+  email folder picker is never restored, and everyday-tools
+  text stays unwired (that page promises text is not
+  stored). Automations have no always-visible form; the
+  opened editor still dirty-asks on Back and a new
+  automation is born switched off (both re-verified);
+  compose editor Back dirty-ask re-verified; email search
+  without an account stays disabled with plain words.
+  Calendar/Email/Automations at 390px: no overflow, no
+  sub-44px visible targets. First load 453,003 -> 453,101 B
+  gz (budget 455,000 unchanged; exact-pin tests re-pin at
+  the seam). Safety floors unchanged: born off, email never
+  auto-sends, approval never Always, restore quarantine,
+  timezone-true. Unchecked: live mailbox/provider, real
+  phone, Windows GUI, owner retest; gate not passed, not
+  perfect; self-review only, no independent judge lane.
+
 - Round X merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially `--no-ff`
   (CHANGELOG keep-both), owner's reference-skill method

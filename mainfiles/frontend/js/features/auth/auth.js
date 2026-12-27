@@ -37,6 +37,13 @@ function setDocumentDraftRecoveryEnabled(enabled) {
   }
 }
 
+// RY-C: per-account always-visible form words, lazy like above.
+let _formDrafts = null;
+function initFormDraftAccount(username) {
+  _formDrafts ??= import('../../shared/inline_editor_back.js').catch(() => null);
+  void _formDrafts.then((m) => m?.initFormDraftAccount(username));
+}
+
 
 let elements = {};
 /** P9-FLOW welcome->sign-in stage controls (welcome.js). */
@@ -212,6 +219,7 @@ export async function logout() {
       initSettingsAccount(null);
       clearDraftRecoveryForLogout();
       setDocumentDraftRecoveryEnabled(false);
+      initFormDraftAccount(null);
       initTunePresetAccount(null);
       localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
       // Reload the page to show the auth screen
@@ -549,6 +557,7 @@ export async function initializeAuth() {
     initSettingsAccount(username);
     initDraftRecovery(username);
     initDocumentDraftRecovery(username);
+    initFormDraftAccount(username);
     initTunePresetAccount(username);
     restoreWorkspaceSession(username);
     startApplication();
@@ -738,6 +747,7 @@ async function submitAuthForm(event) {
     if (registering) setSetting('language', storedWelcomeLang());
     initDraftRecovery(data.username);
     initDocumentDraftRecovery(data.username);
+    initFormDraftAccount(data.username);
     initTunePresetAccount(data.username);
     restoreWorkspaceSession(data.username);
     showToast({ type: 'success', title: registering ? 'Account created' : 'Signed in', message: `Welcome, ${data.username}.` });
