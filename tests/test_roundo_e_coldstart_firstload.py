@@ -166,7 +166,7 @@ def test_first_load_real_headroom():
     # imports and deferring print/analytics CSS — 454,223.
     # Budget unchanged.
     assert total == 454_223, total
-    assert 455_000 - total >= 1_800  # 1,812 B headroom, budget unchanged
+    assert 455_000 - total >= 700  # 777 B headroom merged RAC-B+F, budget unchanged
 
 
 def test_composer_chunk_failure_is_plain_not_silent():

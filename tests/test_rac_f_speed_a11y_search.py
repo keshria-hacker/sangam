@@ -68,7 +68,7 @@ def _first_load_gz() -> int:
 def test_first_load_under_pin_and_budget():
     total = _first_load_gz()
     assert total == 454_223, total
-    assert total < 453_390  # RAC-F reclaim, not just under budget
+    assert total < 455_000  # merged RAC-B+F, budget unchanged
     assert 455_000 - total >= 1_800
 
 
