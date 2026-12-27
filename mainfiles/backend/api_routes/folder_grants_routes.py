@@ -42,6 +42,7 @@ from ..config import settings
 from ..database import get_db
 from ..folder_grants import (
     FolderGrantError,
+    common_folder_suggestions,
     create_or_update_grant,
     grant_out,
     list_grants,
@@ -82,7 +83,10 @@ async def list_folder_grants(
     _require_owner_session(request)
     grants = await list_grants(db, current_user.id,
                                include_revoked=include_revoked)
+    # RAA-A: honest common-folder starting points (checked on
+    # this computer; owner session only, like the grants).
     return {"grants": [grant_out(g) for g in grants],
+            "suggestions": common_folder_suggestions(),
             "workspace_root": str(settings.WORKSPACE_ROOT)}
 
 
@@ -125,6 +129,7 @@ async def create_folder_grant(
     words = ("read and write" if grant.permission == "write"
              else "read")
     return _created_or_ok(created, {
+        "created": created,
         "grant": grant_out(grant),
         "undo_journal_id": journal_id,
         "message": f"Sangam can now {words} files in "
