@@ -52,7 +52,7 @@ export async function renderStudioSection(container) {
       <textarea id="studioText" name="studio-text" class="sg-prompt-box" rows="4" aria-label="Words to turn into voice, image or audiobook"
         placeholder="Describe it — text to voice, an image prompt, or audiobook text…"></textarea>
       <div class="sg-prompt-row">
-        <select id="studioKind" class="provider-key-input" aria-label="What to make">
+        <select id="studioKind" name="studio-kind" class="provider-key-input" aria-label="What to make">
           <option value="tts">Voice a script</option>
           <option value="image">Image</option>
           <option value="audiobook">Audiobook</option>
@@ -102,13 +102,13 @@ export async function renderStudioSection(container) {
       <textarea id="genLyrics" name="gen-lyrics" class="create-ed-input" rows="2" aria-label="Lyrics (music only)"
         placeholder="Lyrics (music only, optional)" hidden></textarea>
       <div class="sg-prompt-row">
-        <select id="genKind" class="provider-key-input" aria-label="Generate video or music">
+        <select id="genKind" name="gen-kind" class="provider-key-input" aria-label="Generate video or music">
           <option value="video">Video</option>
           <option value="music">Music</option>
         </select>
-        <input id="genModel" class="provider-key-input" type="text" aria-label="Model name (optional)"
+        <input id="genModel" name="gen-model" class="provider-key-input" type="text" aria-label="Model name (optional)"
           placeholder="Model (optional)">
-        <input id="genBaseUrl" class="provider-key-input" type="url" aria-label="Service address (optional)"
+        <input id="genBaseUrl" name="gen-base-url" class="provider-key-input" type="url" aria-label="Service address (optional)"
           placeholder="Service address (optional)">
         <input id="genKey" class="provider-key-input" type="password" autocomplete="off"
           aria-label="Your API key" placeholder="Your API key">
@@ -124,18 +124,25 @@ export async function renderStudioSection(container) {
   // segments, video/music prompt + lyrics) vanished on reload
   // with no warning, though tab close already asked. Keep
   // them on this device, account-scoped like chat drafts.
-  // The provider key is never stored, the approval checkpoint
-  // starts off, and kind/model/service picks start at their
-  // defaults; nothing runs until a button is pressed again.
+  // The provider key is never stored and the approval
+  // checkpoint starts off; nothing runs until a button is
+  // pressed again. RAE-D: kind/model/service picks reset
+  // beside the kept words (audiobook/music/model/address came
+  // back defaults, measured desktop + 390px) — keep them too.
   wireFormDraft(container, 'media-studio', {
     only: '#studioText, #studioDiagram, #studioDub, '
-      + '#genPrompt, #genLyrics',
+      + '#genPrompt, #genLyrics, #studioKind, #genKind, '
+      + '#genModel, #genBaseUrl',
     max: 200000,
-    onRestore: () => container
-      .querySelectorAll('#studioText, #studioDiagram, #studioDub, '
-        + '#genPrompt, #genLyrics')
-      .forEach((el) => el.dispatchEvent(
-        new Event('input', { bubbles: true }))),
+    onRestore: () => {
+      container.querySelector('#genLyrics').hidden =
+        container.querySelector('#genKind').value !== 'music';
+      container
+        .querySelectorAll('#studioText, #studioDiagram, #studioDub, '
+          + '#genPrompt, #genLyrics')
+        .forEach((el) => el.dispatchEvent(
+          new Event('input', { bubbles: true })));
+    },
   });
   const select = (id) => container.querySelector(id);
   const kindInput = select('#studioKind');
@@ -453,9 +460,14 @@ export async function renderStudioSection(container) {
         const name = escapeHtml(j.title || kindLabel(j.kind));
         let resultHtml = '';
         if (j.status === 'succeeded' && r.text) {
-          resultHtml += `<p>${escapeHtml(String(r.text).slice(0, 300))}</p>`
-            + (String(r.text).length > 300
-              ? '<p class="settings-hint">Showing the first part of the text.</p>' : '');
+          // RAE-D: a long result showed only its first part
+          // with no way to read the rest; the one-job gallery
+          // already offers the full text — offer it here too.
+          resultHtml += `<p data-studio-result-text>${escapeHtml(String(r.text).slice(0, 300))}</p>`
+            + (r.text_truncated || String(r.text).length > 300
+              ? `<p class="settings-hint">Showing the first part of ${escapeHtml(String(r.text_length || String(r.text).length))} characters. `
+                + `<button class="btn-secondary btn-sm studio-full-text-btn" type="button" data-job-id="${escapeHtml(j.id)}">See the full text</button></p>`
+              : '');
         }
         if (j.status === 'succeeded' && r.url) {
           const mime = r.mime_type || '';
@@ -504,6 +516,39 @@ export async function renderStudioSection(container) {
       }).join('');
       if (append) jobs.insertAdjacentHTML('beforeend', cardsHtml);
       else jobs.innerHTML = cardsHtml;
+      jobs.querySelectorAll('.studio-full-text-btn:not([data-wired])')
+        .forEach((btn) => {
+          btn.dataset.wired = '1';
+          btn.addEventListener('click', async () => {
+            if (btn.disabled) return;
+            btn.disabled = true;
+            btn.textContent = 'Loading the full text…';
+            try {
+              const data = await (await apiFetch(
+                `/media-jobs/${encodeURIComponent(btn.dataset.jobId)}`))
+                .json();
+              const holder = btn.closest('article')
+                ?.querySelector('[data-studio-result-text]');
+              if (holder && typeof data.result?.text === 'string') {
+                holder.textContent = data.result.text;
+                holder.tabIndex = -1;
+                btn.closest('p')?.remove();
+                holder.focus({ preventScroll: true });
+              } else {
+                btn.disabled = false;
+                btn.textContent = 'See the full text';
+                showToast({ type: 'error',
+                  title: 'Could not load the full text' });
+              }
+            } catch (err) {
+              btn.disabled = false;
+              btn.textContent = 'See the full text';
+              showToast({ type: 'error',
+                title: 'Could not load the full text',
+                message: err?.message || String(err) });
+            }
+          });
+        });
       jobs.querySelectorAll('[data-retry-job]:not([data-wired])').forEach((b) => {
         b.dataset.wired = '1';
         const id = b.dataset.retryJob;

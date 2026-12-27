@@ -292,6 +292,15 @@ export async function renderDiagramsSection(bodyEl) {
   let debounce = null;
   const readBrand = () => JSON.stringify([brandName.value, brandAccent.value]);
   const syncBrand = () => setWorkspaceDraftStatus(brandForm, savedBrand !== readBrand());
+  // RAE-D: builder/import words are kept across reload now;
+  // they also mark the tab dirty so close asks first.
+  const builderWords = () => ['[data-diag-box]', '[data-diag-from]',
+    '[data-diag-to]'].some((sel) =>
+    bodyEl.querySelector(sel).value.trim() !== '')
+    || bodyEl.querySelector('[data-diag-import-format]').value
+      !== 'mermaid';
+  const syncBuilder = () => setWorkspaceDraftStatus(bodyEl,
+    builderWords(), { warnOnUnload: false });
   const syncSource = () => setWorkspaceDraftStatus(editor,
     savedSource !== editor.value, { warnOnUnload: false });
   // P35-UI28: one file operation at a time — Save, Save as new,
@@ -309,6 +318,10 @@ export async function renderDiagramsSection(bodyEl) {
     if (!busy) syncSavedPick();
   }
   brandForm.addEventListener('input', syncBrand);
+  bodyEl.querySelector('.diagrams-builder')
+    .addEventListener('input', syncBuilder);
+  bodyEl.querySelector('[data-diag-import-format]')
+    .addEventListener('change', syncBuilder);
 
   async function post(path, payload) {
     activeRequests += 1;
@@ -387,6 +400,9 @@ export async function renderDiagramsSection(bodyEl) {
     }
     appendLine(line);
     input.value = '';
+    // RAE-D: appendLine synced before the clear, so the kept
+    // draft resurrected the already-added box name on reload.
+    syncFormDraft(bodyEl);
   });
   bodyEl.querySelector('[data-diag-add-arrow]').addEventListener('click', () => {
     const fromEl = bodyEl.querySelector('[data-diag-from]');
@@ -999,10 +1015,15 @@ export async function renderDiagramsSection(bodyEl) {
   // scoped like chat drafts; a saved/opened diagram forgets
   // the draft (it lives in Sangam), and template/import/open
   // sync it so reload never resurrects replaced words.
+  // RAE-D: builder/brand/import words reset beside the kept
+  // source on reload (box/arrow/brand/format gone, measured
+  // desktop + 390px) — keep the whole form, not just source.
   wireFormDraft(bodyEl, 'diagram', {
-    only: '[data-diag-editor], [data-diag-name]',
+    only: '[data-diag-editor], [data-diag-name], [data-diag-box], '
+      + '[data-diag-from], [data-diag-to], [data-diag-brand-name], '
+      + '[data-diag-brand-accent], [data-diag-import-format]',
     max: 200000,
-    onRestore: () => sourceChanged(),
+    onRestore: () => { sourceChanged(); syncBrand(); syncBuilder(); },
   });
 
   await Promise.all([renderCatalogue(), renderIrTypes(), refreshSaved(), refreshBrands().catch(() => {

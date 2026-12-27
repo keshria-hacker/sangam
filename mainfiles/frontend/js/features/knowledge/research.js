@@ -263,10 +263,13 @@ export async function renderResearchWorkspace(body) {
   form.addEventListener('input', syncDraft);
   // RAAD: the typed question (and site limit) vanished on reload
   // with no warning (measured in Chromium). Keep the words on this
-  // device, account-scoped like chat drafts. Depth/screenshot
-  // switches are not persisted — they start at their defaults.
+  // device, account-scoped like chat drafts. RAE-D: the depth
+  // pick and screenshot switch reset beside the kept question
+  // (Deep came back Balanced, measured desktop + 390px) — keep
+  // the whole run pick, like the focus beside it.
   wireFormDraft(form, 'research', {
-    only: 'textarea[name="question"], [data-domains], [data-focus]',
+    only: 'textarea[name="question"], [data-domains], [data-focus], '
+      + 'input[name="research-depth"], [data-pixel-read]',
     onRestore: syncDraft,
   });
   let clarifyRevision = 0;
