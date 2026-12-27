@@ -19,6 +19,27 @@
   surfaces lazy, 425,103/455,000 B gz unchanged). Windows/
   live render/phone/owner retest owed; gate not passed,
   not perfect.
+- Round AK lane E (2026-12-28, local `rak/e` only; no
+  file/push/merge): life/email/calendar/automations —
+  a mutating POST/PUT/PATCH with an unknown query key
+  (`?confirm=false`) now refuses plainly before any effect
+  on all 46 lane mutators (was: still created, switched on,
+  sent with a confirming body, ran, acknowledged, queued
+  and undid); remaining telling/night reads refuse misspelt
+  keys; no-body notification/telling/night actions refuse
+  junk body keys; telling/night body models forbid misspelt
+  keys (`importnce` acknowledged everything, `run_aftr`
+  queued tonight); notification/undo/night-queue and
+  calendar-window lists state exact total/has_more and
+  `limit=0` refuses plainly; unbounded automation/
+  integration/account/subscription lists state their total.
+  Born-off, IST 9am = 9am, never-auto-send and
+  undo-restores-off pinned. Evidence: test_rak_e 5
+  failed-first then passed; lane+RAJ/RAI-E 15 passed and
+  telling/night/undo/notifications/calendar/email/
+  automation/life neighbours 83 passed isolated
+  (/dev/shm/rak-e). Windows/live mailbox/phone/owner
+  retest owed; gate not passed, not perfect.
 - Round AJ seam (2026-12-28, local `raj/seam` only; no
   file/push/merge): lanes A/B/D/E/F + independent judge
   merged serially (lane C blocked by classifier, raj/c no

@@ -84,6 +84,12 @@ async def list_calendar_events(request: Request,
         request, {"start", "end", "q", "limit", "offset"},
         "That calendar detail is not understood — reload the "
         "calendar and try again.")
+    # RAK-E: in window mode limit=0/offset=-1 were silently
+    # ignored; refuse plainly like the search mode does.
+    if not 1 <= limit <= 50 or offset < 0:
+        raise HTTPException(
+            status_code=422,
+            detail="Show between 1 and 50 events at a time.")
     needle = (q or "").strip()
     if needle:
         if len(needle) > 200:
@@ -92,10 +98,6 @@ async def list_calendar_events(request: Request,
         # P15-CAPABILITY: limit/offset page the ordered matches and
         # total is exact (it used to cap at the 200 fetched rows,
         # and matches past the first 50 were unreachable).
-        if not 1 <= limit <= 50 or offset < 0:
-            raise HTTPException(
-                status_code=422,
-                detail="Show between 1 and 50 events at a time.")
         offset = min(offset, 100_000_000)  # FIX30-BACKEND: clamp
         # P16-LEFTOVERS: the tail past 1,000 matching series used to
         # be unreachable (fetch capped at 1,000 while total counted
@@ -169,7 +171,9 @@ async def list_calendar_events(request: Request,
             status_code=422,
             detail=f"Choose a span of {MAX_WINDOW_DAYS} days or less.")
     occurrences = await list_occurrences(db, user.id, window_start, window_end)
-    return {"events": occurrences,
+    # RAK-E: state the exact total beside the window list.
+    return {"events": occurrences, "total": len(occurrences),
+            "has_more": False,
             "window": {"start": iso_utc(window_start), "end": iso_utc(window_end)}}
 
 
@@ -177,6 +181,13 @@ async def list_calendar_events(request: Request,
 async def create_calendar_event(request: Request,
                                 db: AsyncSession = Depends(get_db),
                                 user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     payload = await json_body(request)
     try:
         values = normalise_event_payload(payload or {})
@@ -205,6 +216,13 @@ async def get_calendar_event(event_id: str, request: Request,
 async def update_calendar_event(event_id: str, request: Request,
                                 db: AsyncSession = Depends(get_db),
                                 user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     ev = await _own_event(db, user, event_id)
     payload = await json_body(request)
     try:
@@ -271,6 +289,13 @@ async def delete_calendar_event(event_id: str, request: Request,
 async def add_event_exception(event_id: str, request: Request,
                               db: AsyncSession = Depends(get_db),
                               user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """Skip one occurrence of a recurring event (adds an exdate)."""
     ev = await _own_event(db, user, event_id)
     payload = await json_body(request)
@@ -421,6 +446,13 @@ async def export_calendar(request: Request,
 async def import_calendar(request: Request,
                           db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """Import .ics text (JSON ``{ics_text}`` or a raw text/calendar body).
 
     Dedupes by UID per account: re-importing updates in place.
@@ -506,13 +538,22 @@ async def list_subscriptions(request: Request,
         CalendarSubscription.created_at).where(
         CalendarSubscription.user_id == user.id)
         .order_by(CalendarSubscription.created_at))).all()
-    return {"subscriptions": [subscription_out(s) for s in rows]}
+    # RAK-E: state the exact total beside the whole list.
+    return {"subscriptions": [subscription_out(s) for s in rows],
+            "total": len(rows), "has_more": False}
 
 
 @router.post("/calendar/subscriptions", status_code=201)
 async def create_subscription(request: Request,
                               db: AsyncSession = Depends(get_db),
                               user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     payload = await json_body(request)
     # RAG-E: unknown details were silently dropped.
     if set(payload) - {"url", "name", "enabled"}:
@@ -587,6 +628,13 @@ async def create_subscription(request: Request,
 async def sync_one_subscription(sub_id: str, request: Request,
                                 db: AsyncSession = Depends(get_db),
                                 user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     sub = await _own_subscription(db, user, sub_id)
     await refuse_unknown_body(
         request, set(),
@@ -624,6 +672,13 @@ async def delete_subscription(sub_id: str, request: Request,
 async def run_reminders(request: Request,
                         db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """Fire the caller's due reminders now (the loop does this minutely)."""
     await refuse_unknown_body(
         request, set(),
