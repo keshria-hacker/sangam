@@ -44,7 +44,13 @@ from ..code_agent import (
     run_review_agent,
 )
 from ..database import get_db
-from ..design_preview import prepare_design_preview
+from ..design_preview import (
+    classify_preview_entry,
+    inject_preview_reporter,
+    prepare_design_preview,
+    preview_error_document,
+    stream_preview_with_reporter,
+)
 from ..models import UserPreference
 from ..providers import CURATED_MODELS, get_catalog_model, load_openrouter_catalog_model
 from ..providers.model_discovery import _infer_capabilities
@@ -1010,8 +1016,22 @@ async def serve_design_file(project_id: str, filename: str, request: Request, pr
     }
     if preview and media == "text/html" and request.method == "GET":
         rendered = await run_in_threadpool(prepare_design_preview, target, project, inline_assets)
-        if rendered is not None:
-            return HTMLResponse(rendered, headers=headers)
+        if inline_assets:
+            # The packed one-file form is also the download: it must
+            # stay the customer's own file, reporter-free.
+            if rendered is not None:
+                return HTMLResponse(rendered, headers=headers)
+        else:
+            # Round V-C: the in-app preview document reports its own
+            # health to the parent frame; an empty or binary design
+            # file answers with plain words instead of a blank frame.
+            reason = await run_in_threadpool(classify_preview_entry, target)
+            if reason != "ok":
+                return HTMLResponse(preview_error_document(reason), headers=headers)
+            if rendered is not None:
+                return HTMLResponse(inject_preview_reporter(rendered), headers=headers)
+            return StreamingResponse(stream_preview_with_reporter(target),
+                                     media_type="text/html", headers=headers)
     return FileResponse(str(target), media_type=media, headers=headers)
 
 

@@ -247,6 +247,120 @@ class _AssetRewriter(HTMLParser):
         return _CSS_TOKENS.sub(rewrite, source).encode("utf-8")
 
 
+# Round V-C: a broken design preview used to fail silently — an
+# empty file, a script that throws, a missing picture or a page
+# that never finishes all left a blank frame that read as success.
+# The preview document now carries a tiny reporter (the same words
+# the frontend inlines for the cross-host srcdoc preview): it tells
+# the parent frame, in kinds only — never page content — that it
+# loaded, whether anything is visible, and whether its script, its
+# files or a safety block failed. The sandbox is unchanged
+# (allow-scripts, opaque origin); the parent only trusts messages
+# from this frame's own window.
+PREVIEW_REPORTER = (
+    "<script>(function(){"
+    "function post(kind,extra){try{var m={__sangam_design_preview:kind};"
+    "if(extra)for(var k in extra)m[k]=extra[k];parent.postMessage(m,'*')}catch(e){}}"
+    "function hasContent(){try{var b=document.body;if(!b)return false;"
+    "if((b.innerText||'').trim())return true;"
+    "var els=b.querySelectorAll('*');"
+    "for(var i=0;i<els.length;i++){var t=els[i].tagName;"
+    "if(t!=='SCRIPT'&&t!=='STYLE'&&t!=='LINK'&&t!=='META'&&t!=='TITLE')return true}"
+    "return false}catch(e){return false}}"
+    "window.addEventListener('error',function(e){var t=e.target;"
+    "if(t&&t!==window&&t.tagName&&/^(IMG|SCRIPT|LINK|SOURCE|VIDEO|AUDIO)$/.test(t.tagName))"
+    "post('resource');else post('script')},true);"
+    "window.addEventListener('unhandledrejection',function(){post('script')});"
+    "document.addEventListener('securitypolicyviolation',function(){post('blocked')});"
+    "function ready(){post('ready',{content:hasContent()});"
+    "if(!hasContent()){var n=0;var iv=setInterval(function(){n++;"
+    "if(hasContent()){clearInterval(iv);post('content')}"
+    "else if(n>=10)clearInterval(iv)},500)}}"
+    "if(document.readyState==='loading')"
+    "document.addEventListener('DOMContentLoaded',ready);else ready();"
+    "})();</script>"
+)
+_DOCTYPE = re.compile(r"\A\s*<!doctype[^>]*>", re.IGNORECASE)
+
+
+def inject_preview_reporter(source: str) -> str:
+    """Reporter right after the doctype (before it would force
+    quirks mode), so early design script errors are still heard."""
+    match = _DOCTYPE.match(source)
+    if match:
+        return source[:match.end()] + PREVIEW_REPORTER + source[match.end():]
+    return PREVIEW_REPORTER + source
+
+
+def preview_error_document(reason: str) -> str:
+    """Plain-words document for an empty/unreadable design file.
+
+    Shown inside the preview frame itself (never a blank frame)
+    and reported to the parent as 'invalid' so the status line
+    can name the recovery. The original file is untouched and
+    still downloadable."""
+    if reason == "empty":
+        words = ("This design file is empty, so there is nothing to preview. "
+                 "Generate the design again, or refine it, and the preview "
+                 "will appear here.")
+    else:
+        words = ("This design file is not a readable web page, so Sangam "
+                 "cannot preview it. Generate the design again, or refine "
+                 "it, and the preview will appear here. You can still "
+                 "download the original file.")
+    return (
+        "<!doctype html><title>Design preview</title>"
+        "<style>body{font-family:system-ui,sans-serif;margin:2rem;"
+        "line-height:1.5;color:#333}</style>"
+        f"<p>{words}</p>"
+        "<script>try{parent.postMessage("
+        "{__sangam_design_preview:'invalid',reason:"
+        f"{json.dumps(reason)}}},'*')}}catch(e){{}}</script>"
+    )
+
+
+def classify_preview_entry(entry: Path) -> str:
+    """'ok', 'empty' or 'invalid' from a bounded head read.
+
+    Empty means no bytes or whitespace only. Invalid means binary
+    content (NUL bytes) where a web page should be — the browser
+    would render that as blank or garbage with no explanation.
+    A page in a legacy text encoding has no NULs and stays 'ok'."""
+    try:
+        with entry.open("rb") as handle:
+            head = handle.read(65536)
+            more = handle.read(1)
+    except OSError:
+        return "invalid"
+    if not head.strip() and not more:
+        return "empty"
+    if b"\x00" in head:
+        return "invalid"
+    return "ok"
+
+
+_DOCTYPE_BYTES = re.compile(rb"\A\s*<!doctype[^>]*>", re.IGNORECASE)
+
+
+def stream_preview_with_reporter(entry: Path):
+    """Yield the design file unchanged except the reporter script
+    after its doctype — streamed, so a large design previews
+    exactly as before instead of being refused for its size."""
+    reporter = PREVIEW_REPORTER.encode("utf-8")
+    with entry.open("rb") as handle:
+        first = handle.read(65536)
+        match = _DOCTYPE_BYTES.match(first)
+        if match:
+            yield first[:match.end()] + reporter + first[match.end():]
+        else:
+            yield reporter + first
+        while True:
+            chunk = handle.read(65536)
+            if not chunk:
+                break
+            yield chunk
+
+
 def prepare_design_preview(entry: Path, project: Path, inline: bool = False) -> str | None:
     """Embed supported local assets, or let the route serve the unchanged page."""
     try:

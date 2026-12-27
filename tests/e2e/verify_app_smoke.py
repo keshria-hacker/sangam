@@ -1554,6 +1554,36 @@ def verify_design_previews(page, browser, frontend_url, backend_url, db_path=Non
     page.locator('[data-tab-id="tool-create"]').press('Delete')
     page.locator('#mainTab').click()
     print('PASS: Design loads local styles, scripts and images in the signed-in sandbox and downloads one packed HTML file', flush=True)
+    # Round V-C: an empty design and a partially broken design say
+    # so in plain words (desktop, then the empty one at 390px),
+    # with Refresh/Download reachable — never a silent blank frame.
+    for broken_id, words in (('proj-browser-empty', 'This design file is empty'),
+                             ('proj-browser-partial', 'Preview is showing, but')):
+        page.evaluate('''async (pid) => {
+            const {getSettingsAccount} = await import('/js/shared/settings_store.js');
+            const {openToolTab} = await import('/js/features/tabs/tabs.js');
+            localStorage.setItem(`sangam:design-project:${getSettingsAccount().cacheKey}`, pid);
+            openToolTab('create.design');
+        }''', broken_id)
+        broken = page.locator('[id="tabbody-tool-create"]')
+        expect(broken.locator('#dsPreviewStatus')).to_contain_text(words, timeout=20000)
+        expect(broken.get_by_role('button', name='Refresh preview')).to_be_enabled()
+        expect(broken.get_by_role('button', name='Download HTML')).to_be_enabled()
+        if broken_id == 'proj-browser-empty':
+            expect(broken.frame_locator('iframe').locator('body')).to_contain_text(
+                'nothing to preview')
+            page.set_viewport_size({'width': 390, 'height': 844})
+            page.reload(wait_until='domcontentloaded')
+            expect(page.locator('#messageInput')).to_be_visible(timeout=30000)
+            page.evaluate("async () => (await import('/js/features/tabs/tabs.js')).openToolTab('create.design')")
+            expect(broken.locator('#dsPreviewStatus')).to_contain_text(words, timeout=20000)
+            page.set_viewport_size({'width': 1280, 'height': 900})
+            page.reload(wait_until='domcontentloaded')
+            expect(page.locator('#messageInput')).to_be_visible(timeout=30000)
+        if page.locator('[data-tab-id="tool-create"]').count():
+            page.locator('[data-tab-id="tool-create"]').press('Delete')
+        page.locator('#mainTab').click()
+    print('PASS: empty and partially broken Design previews fail in plain words with recovery, desktop and 390px', flush=True)
     token = page.evaluate("localStorage.getItem('sangam-access-token')")
     for cross_host in (True, False):
         verify_design_without_preview_cookie(browser, frontend_url, backend_url, token, cross_host=cross_host)
@@ -6558,6 +6588,15 @@ def main():  # noqa: PLR0912 — smoke-script main dispatches suites by CLI flag
         (design_directory / 'preview.js').write_text(
             "document.querySelector('h1').dataset.scriptReady = 'true';", encoding='utf-8')
         (design_directory / 'pixel.png').write_bytes(base64.b64decode(GENERATED_PNG))
+        # Round V-C: broken designs must fail plainly, never blank.
+        for broken_id, broken_html in (
+                ('proj-browser-empty', '   \n  '),
+                ('proj-browser-partial',
+                 "<!doctype html><link rel='stylesheet' href='missing.css'>"
+                 "<h1>Partial fixture</h1><img src='missing.png' alt='gone'>")):
+            broken_directory = code_workspace / 'designs' / broken_id
+            broken_directory.mkdir(parents=True)
+            (broken_directory / 'index.html').write_text(broken_html, encoding='utf-8')
         backend_cwd = snapshot / 'backend-cwd'
         backend_cwd.mkdir()
         environment = {key: value for key, value in os.environ.items() if key.upper() in {
