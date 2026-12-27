@@ -122,6 +122,10 @@ SURFACES: dict[str, dict[str, Any]] = {
     # Settings sections
     "settings.models": {"title": "Models", "dest": "settings",
                         "aliases": ["models", "model", "providers"]},
+    "settings.computer": {"title": "Computer control",
+                          "dest": "settings",
+                          "aliases": ["computer control",
+                                      "mouse and keyboard"]},
     # Library sections
     "library.skills": {"title": "Skills", "dest": "library",
                        "aliases": ["skills", "skill"]},
@@ -260,6 +264,18 @@ TOOL_SURFACE: dict[str, str] = {
     "cancel_delegation": "work.activity",
     "list_eval_tasks": "work.devqa",
     "create_eval_task": "work.devqa",
+    # RAA-F: safe full computer controller (born off, handler floors).
+    "computer_screen": "settings.computer",
+    "computer_screenshot": "settings.computer",
+    "computer_move": "settings.computer",
+    "computer_click": "settings.computer",
+    "computer_scroll": "settings.computer",
+    "computer_drag": "settings.computer",
+    "computer_type": "settings.computer",
+    "computer_keys": "settings.computer",
+    "computer_open_app": "settings.computer",
+    "computer_focus_window": "settings.computer",
+    "computer_stop": "settings.computer",
 }
 
 

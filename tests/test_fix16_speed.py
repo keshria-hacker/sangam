@@ -110,7 +110,7 @@ def test_startup_defers_hooks_and_security_guardrails():
     assert proc.returncode == 0, proc.stderr[-2000:]
     lines = proc.stdout.splitlines()
     assert lines[0] == "[]", proc.stdout
-    assert lines[1] == "188", proc.stdout
+    assert lines[1] == "192"  # base 189 (pin was stale) + RAA-F 3 tables, proc.stdout
     assert "agent_approvals" in lines[2] and "security_runs" in lines[2]
     assert lines[-1] == "lazy-ok"
 

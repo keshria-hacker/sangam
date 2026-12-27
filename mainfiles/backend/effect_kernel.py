@@ -775,6 +775,10 @@ _PAIRED_REFUSALS = (
     # the computer's files. Reads refused too.
     (_ANY, re.compile(r"^/folder-grants(/|$)"),
      "manage shared folders"),
+    # RAA-F: computer control is owner-session authority — a paired
+    # phone cannot enable, grant, approve, stop, act or read activity.
+    (_ANY, re.compile(r"^/computer-control(/|$)"),
+     "use computer control"),
     # Blanket approvals: never-Always floor stays owner-only.
     (_MUT, re.compile(r"^/permissions/tools(/|$)"),
      "set always-allow approval rules"),

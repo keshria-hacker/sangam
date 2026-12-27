@@ -98,6 +98,8 @@ _PAT_ALWAYS_BLOCKED_PREFIXES = (
     # RZ-A: shared-folder grants are owner-session only for every
     # scope — a token must not list, create, widen or revoke them.
     "/folder-grants",
+    # RAA-F: computer control is owner-session only for every scope.
+    "/computer-control",
 )
 # FIX11-SEC: "safe method" is not "safe". These GETs disclose or
 # mint credential material, so they are session-only for every
