@@ -1243,6 +1243,8 @@ export function renderThemeTokensSection(container) {
       ${label === 'Mode' ? `<span class="design-control" data-colour-vision-preview><span class="design-control-name">Status colours</span>
         <span class="settings-hint">${['success', 'warning', 'danger', 'info'].map((k) => `<span style="color:var(--${k});font-weight:650">● ${k[0].toUpperCase() + k.slice(1)}</span>`).join(' · ')}</span>
         <span class="settings-hint">Colour vision keeps these tellable apart without red versus green alone; icons and words stay too. Saved themes and Reset design never switch it off.</span></span>` : ''}
+      ${label === 'Motion & comfort' ? `<span class="design-control" data-screen-reader-guide tabindex="-1"><span class="design-control-name">Screen reader</span>
+        <span class="settings-hint">Sangam works with your device's screen reader — NVDA, JAWS, VoiceOver or TalkBack. There is no screen-reader switch to turn on in Sangam; buttons and messages carry names for it. Larger touch areas and Reduce motion are here, and text size, colour vision and high contrast are in this Design page too.</span></span>` : ''}
       ${label === 'Background' ? `<span class="design-control"><label class="design-control-name" for="design-bg-strength">Background strength</label>
         <input type="range" id="design-bg-strength" data-design-bg-strength min="0" max="100" step="5" value="${bgPct}" class="studio-range" aria-label="Background artwork strength" aria-valuetext="${bgPct} percent">
         <span class="settings-hint" data-design-bg-value>${bgPct}%</span></span>` : ''}

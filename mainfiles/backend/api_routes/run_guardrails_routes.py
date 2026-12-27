@@ -43,6 +43,7 @@ from ..run_guardrails import (
     fire_trigger_now,
     new_webhook_token,
     next_cron_fire,
+    trigger_timezone,
     validate_trigger,
 )
 from backend.single_call_once import KeyedIn, PreEffectRefusal, run_create_once
@@ -248,6 +249,13 @@ class TriggerIn(KeyedIn):
     catchup_policy: str = "skip"
 
 
+def _payload_timezone(payload: TriggerIn) -> str | None:
+    """Raw config timezone for validation (Round R-C): an invalid
+    zone must refuse plainly, never silently fall back to UTC."""
+    raw = (payload.config or {}).get("timezone")
+    return raw.strip() if isinstance(raw, str) and raw.strip() else None
+
+
 async def _scheduler_enabled(db) -> bool:
     from ..scheduled_runs import enabled
 
@@ -302,7 +310,8 @@ async def create_trigger(payload: TriggerIn, request: Request,
     winner only and is never stored for replay."""
     err = validate_trigger(payload.kind, payload.cron_expr,
                            payload.target_kind, payload.concurrency_policy,
-                           payload.catchup_policy)
+                           payload.catchup_policy,
+                           _payload_timezone(payload))
     if err:
         raise HTTPException(status_code=422, detail=err)
     _pat_trigger_guard(request, payload)
@@ -329,7 +338,9 @@ async def create_trigger(payload: TriggerIn, request: Request,
             enabled=bool(payload.enabled),
             concurrency_policy=payload.concurrency_policy,
             catchup_policy=payload.catchup_policy,
-            next_fire_at=(next_cron_fire(payload.cron_expr, now)
+            next_fire_at=(next_cron_fire(
+                              payload.cron_expr, now,
+                              trigger_timezone(payload.config))
                           if payload.kind == "cron" else None),
             created_at=now)
         if payload.kind == "webhook":
@@ -375,6 +386,12 @@ async def list_triggers(db: AsyncSession = Depends(get_db),
                RunTrigger.target_kind, RunTrigger.target_id,
                Automation.name.label("target_name"),
                task_preview, RunTrigger.cron_expr, RunTrigger.enabled,
+               case(
+                   (func.json_valid(_cfg) == 1,
+                    case((func.json_type(_cfg, "$.timezone") == "text",
+                          func.json_extract(_cfg, "$.timezone")),
+                         else_=None)),
+                   else_=None).label("timezone"),
                RunTrigger.concurrency_policy, RunTrigger.catchup_policy,
                (RunTrigger.webhook_token_hash.is_not(None)
                 & (RunTrigger.webhook_token_hash != ""))
@@ -394,6 +411,7 @@ async def list_triggers(db: AsyncSession = Depends(get_db),
         "target_name": r.target_name,
         "task_preview": r.task_preview or "",
         "cron_expr": r.cron_expr, "enabled": r.enabled,
+        "timezone": r.timezone if isinstance(r.timezone, str) else None,
         "scheduler_enabled": scheduler,
         "effectively_enabled": bool(r.enabled) and (
             r.kind != "cron" or scheduler),
@@ -431,11 +449,13 @@ async def update_trigger(trigger_id: str, payload: TriggerIn,
         "webhook_token_hash", "last_fired_at", "next_fire_at")}
     err = validate_trigger(payload.kind, payload.cron_expr,
                            payload.target_kind, payload.concurrency_policy,
-                           payload.catchup_policy)
+                           payload.catchup_policy,
+                           _payload_timezone(payload))
     if err:
         raise HTTPException(status_code=422, detail=err)
     _pat_trigger_guard(request, payload)
-    next_fire = (next_cron_fire(payload.cron_expr, datetime.now(UTC))
+    next_fire = (next_cron_fire(payload.cron_expr, datetime.now(UTC),
+                                trigger_timezone(payload.config))
                  if payload.kind == "cron" else None)
     result = await db.execute(
         update(RunTrigger)

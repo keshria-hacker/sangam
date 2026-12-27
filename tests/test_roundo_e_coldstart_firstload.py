@@ -161,7 +161,7 @@ def test_tab_css_deferred_with_cascade_preserved():
 def test_first_load_real_headroom():
     # Was 454,812 (188 B headroom); reclaim is real, budget same.
     total = _first_load_gz()
-    assert total == 453_627, total  # Round Q seam (RQ-B mode guidance)
+    assert total == 453_624, total  # RR-E menus Back, comment trim
     assert 455_000 - total >= 1_300  # Round Q: 1,373 B headroom, budget unchanged
 
 

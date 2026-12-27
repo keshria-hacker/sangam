@@ -1,5 +1,177 @@
 # Sangam changelog
 
+- Round R merge seam (2026-12-27, local only; no file, no
+  push, no merge): lanes A-E merged serially `--no-ff`
+  into `development-one` (CHANGELOG keep-both), seam
+  4,484 commits, `development` synced tree-equal
+  (4,492 commits). RR + docs-drift 32 passed isolated,
+  first-load pin 6 passed, browser release exact CI
+  command EXIT 0 / 561 PASS on rerun (first run: 553
+  PASS then New-Chat smoke flake; two stale e2e
+  expectations updated to RR-E plain tab-load words,
+  markup-injection assertion kept), PoC changed-files
+  PASS no new HIGH (33 files, 0 baseline), secret grep
+  0 in 1,224 non-test/docs files, first-load
+  453,624/455,000 B gz. Not perfect, gate not passed;
+  Windows/phone/owner retest owed.
+
+- Round R lane A chat/code/model/voice plain honesty
+  (2026-12-27, local lane branch `roundr-a` only; no
+  merge/push/ZIP/file): real Chromium desktop 1280 + phone 390
+  journeys (fresh account, mock provider, local route fixtures
+  only — no external provider/fake-key test). Fixed:
+  (1) Settings extra-key rows showed internal shorthand raw
+  ("Stopped: auth_invalid", "disabled · paused for:
+  gemini::gemini-2.5-pro (access_denied)") — now plain words
+  (rejected key, no credits, switched off, cannot use it),
+  unknown reasons generic, saved still not tested.
+  (2) Connection check on a fresh setup showed nine Warnings,
+  mostly optional extras (four voice engines, tool servers)
+  plus a duplicate providers row and "Sangam check: voice:
+  kokoro" titles with "(s)"/registry/pack-roots details —
+  optional extras now read Optional, duplicate row gone,
+  titles/details plain; real warnings (no model/key, Ollama
+  not running) stay (9 warnings -> 3 in the probe).
+  (3) Automatic-choice presets called a model matching none of
+  the needs the recommendation ("Vision: matches 0 of 1",
+  "Learning: 0 of 0", "Multimodal") — now "no connected model
+  can see pictures yet, closest is …" in plain words.
+  (4) Code page Run silently saved unsaved edits first (now
+  says so), large-file part-open and "Debt ledger" wording
+  plain ("Shortcut notes"). Proof:
+  tests/test_roundr_a_chat_model_voice.py + fix34/RL-B/pool/
+  routing/RQ-B/RP-B/RO-A 78 passed isolated; frontend 199
+  modules parse+link; first-load unchanged 453,627/455,000 B
+  gz (lazy surfaces + backend only, pin test green). Verified
+  good, unchanged: chat send/edit-branch/quote/failed-send
+  draft kept, code block Run, write-code save/run/refusals,
+  model picker, mic draft kept, Speak failure plain, phone
+  send/no overflow. Live provider/mic/Windows/owner retest
+  owed; not perfect, gate not passed.
+- Round R lane B research/documents/design/media/slides
+  (2026-12-27, local lane branch `roundr-b` only; no
+  merge/push/ZIP/file): (1) Duplicate planned research jobs
+  (Round Q residual) reproduced — every create minted a fresh
+  not-started row, so re-reviewing the same plan after a reload
+  piled identical jobs into Recent research. Planning is now
+  idempotent on both create paths (plain + notebook): an
+  identical still-planned job for the same owner/notebook/depth/
+  domains (case/whitespace and domain order ignored) is returned
+  with `reused_existing`, its plan edits/skips/rejection kept,
+  never reset; a different shape, another owner, or a job that
+  already ran creates fresh. Pre-fix duplicates are not silently
+  deleted (a reviewed one is preferred, the rest stay listed).
+  UI says plainly "You already had this plan waiting — showing
+  that one. No duplicate was made…"; Run research on a waiting
+  rejected plan re-shows it for review instead of failing or
+  searching. (2) Export list numbers: txt stripped every list
+  marker and PDF turned numbered items into dashes — the typed
+  numbers (incl. a list starting at 3 and a restart) now survive
+  txt/PDF/HTML (`value=`)/ODT (`start-value`)/sheet rows/slides;
+  Word keeps its real List Number style. Verified: new
+  `tests/test_roundr_b_research_dedupe.py` 7 tests (6 failed
+  pre-fix), RQ-D + P18 plan + office P11–P14 + export/import +
+  research clusters 173 passed isolated across runs in total, first-load
+  pin unchanged 453,627/455,000 B gz (research.js is lazy).
+  Real Chromium desktop 1280 + 390px, isolated backend, mock
+  provider, no media engines: 31/31 probe checks — plan review
+  twice across reload = one stored job + plain reuse words at
+  both widths, reject then Run re-shows plan with nothing
+  searched, media no-engine plain failure reason, plain-kind
+  search, Delete+Undo restores, design guide check plain status,
+  writing studio, slide editor both slides, media studio, no
+  horizontal overflow, no page errors. Live web research was
+  not run (human-check blocked here; no fake-key/provider test
+  attempted) — citations were verified in prior rounds and by
+  the export/source fixtures, not live. Residuals: Word
+  numbering still auto-renumbers (start-at-3 not preserved in
+  .docx), pre-existing duplicate planned rows remain for the
+  user to delete, Windows/phone/owner retest owed, gate not
+  passed, not perfect.
+- Round R lane C automation triggers/calendar/life/email
+  (2026-12-27, local lane branch `roundr-c` only; no
+  merge/push/ZIP/file): real Chromium desktop + 390px
+  (Asia/Kolkata) journeys. Fixed: (1) cron triggers had no
+  timezone — the form said "0 9 * * * means 9am every day" but
+  it fired 9am world time (UTC), 2:30pm in India; the timezone
+  now rides the trigger config like an automation's, new
+  trigger/automation forms fill in the person's own timezone
+  (editing never silently re-zones), the card says "India time
+  (IST)" (incl. Chromium's Asia/Calcutta name), an unknown zone
+  refuses plainly, and existing no-timezone triggers keep UTC.
+  (2) A copied email draft kept the exact subject, leaving two
+  identical rows — the copy is "Copy of ...", still a draft,
+  never sent. (3) Removing a calendar subscription now names
+  it, says plainly there is no undo (private link forgotten,
+  paste it again), and confirms removal; life summary grammar
+  ("1 shopping item open"). Sweep verified good, unchanged:
+  templates/automations/triggers born off, workflow Run
+  disabled while off, life re-import dedupes, money/habit/
+  calendar IST labels, email compose draft-only without an
+  account. Proof: new
+  tests/test_roundr_c_trigger_timezone_email_calendar_life.py
+  4 passed isolated; Round Q-C + run-guardrails + automation
+  safety + P13 suites 123 passed with one stale duplicate-
+  subject expectation updated to the named copy (never-sends
+  assertion kept), then 5 passed; browser re-verified both
+  widths (IST prefill/card, grammar, copy subject, no
+  overflow/page errors); frontend 199 modules parse+link.
+  First-load unchanged (lazy surfaces only; budget unchanged).
+  Live mailbox/provider, Windows and owner retest still owed;
+  not perfect, gate not passed.
+- Round R lane D settings accessibility/backup/share findability
+  (2026-12-27, local lane branch `roundr-d` only; no
+  merge/push/ZIP/file): real Chromium desktop 1280 + phone 390
+  (isolated backend). Settings search dead-ended at 0 matches for
+  "screen reader"/screenreader/nvda/voiceover/talkback, "low
+  vision", "larger touch areas" (that editor had no search entry
+  at all), "keyboard only", captions/subtitles, dyslexia,
+  "animations off", "erase everything", "bring back backup",
+  "undo restore" and unpublish; "make private" led with the
+  speech-engine URL, "recover my data" with Data overview, and
+  "restore backup" focused "Back up now". Now: screen-reader
+  phrases land on honest guidance in Design (Motion & comfort) —
+  Sangam works with the device's screen reader (NVDA/JAWS/
+  VoiceOver/TalkBack), no switch exists and none was invented —
+  beside Larger touch areas (now searchable by name) and Reduce
+  motion; captions land on the same honesty in Voice (no captions
+  switch; dictated words and replies stay text); restore phrases
+  land on the by-hand guide (opens, quarantine words kept,
+  one-click restore still not built/not faked); unpublish/make
+  private land on the two revoke places (chat links, published
+  pages/widgets); low vision/dyslexia/keyboard-only/animations-
+  off/erase-everything land on Text size/Font family/Shortcuts/
+  Reduce motion/Delete account. Verified both widths: focus
+  centred in view, no overflow/page errors, touch/colour-vision
+  toggles persist, backup completes restore-verified, settings
+  export downloads, theme-file import refuses plainly, delete
+  account disabled with plain reason. Tests: new lane test +
+  settings/backup/share neighbours 53 passed isolated; first-load
+  within 455,000 B gz budget (settings files lazy). Residual:
+  Sharing & distribution section loads slowly cold (~8 s desktop
+  in probe) so its landing focus arrives late; Windows/phone/
+  owner retest owed, gate not passed, not perfect.
+- Round R lane E phone Back menus + plain errors (2026-12-27, local
+  lane branch `roundr-e` only; no merge/push/ZIP/file): real Chromium
+  desktop 1280 + phone 390/320 (coarse touch, isolated backend, mock
+  provider). Fixed: (1) per-message More menu, code-block More menu
+  and welcome language list were never Back-registered — phone Back
+  left Sangam entirely (about:blank) and the typed draft was lost;
+  now Back closes only the top menu, focus returns to its button,
+  draft kept, outside-tap close leaves no dead Back entry;
+  (2) welcome language options were 40px, now 44px;
+  (3) message-view/tab-load failures showed raw error text — only
+  already-plain ApiError words show, else a plain fallback with a
+  next step. Sweep clean: no overflow/unnamed/sub-44px visible
+  controls on welcome/chat/message-menu at 390/320, reduced-motion
+  zeroes transitions. Speed (shared-CPU VM): cold backend to first
+  status about 6s, warm APIs 11-14ms, mock reply 0.5-0.6s.
+  Proof: tests/test_roundr_e_phone_back_menus.py + Round P E/Q A/
+  M E/O E 23 passed isolated, ruff clean, frontend 199 modules
+  parse+link. First-load 453,624/455,000 B gz (comment trims
+  offset; budget unchanged). Windows/phone/owner retest still
+  owed; not perfect, gate not passed.
+
 - Round Q merge seam (2026-12-27, local only; no file/push/merge):
   lanes A-E merged serially `--no-ff` into `development-one`
   (CHANGELOG keep-both). RQ-A create-hub/section-More Back +

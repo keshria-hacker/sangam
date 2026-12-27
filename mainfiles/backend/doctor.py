@@ -87,26 +87,38 @@ async def _db_checks(db: Any) -> list[dict[str, Any]]:
             known, configured, unknown_providers = {}, key_providers, []
         if not key_providers:
             checks.append(_check(
-                "keys", "warn", "No provider keys configured.",
+                "keys", "warn", "No provider key saved yet.",
                 "Add a provider key in Settings, Models and providers, "
                 "Keys — or use a free local model instead."))
         else:
-            detail = f"{len(key_providers)} provider key(s) configured"
-            if configured:
-                detail += f": {', '.join(configured)}"
+            # RR-A: provider ids and "(s)" plurals are internal
+            # shorthand; name providers as Settings does.
+            labels = [str(known[pid].get("label") or pid)
+                      if isinstance(known.get(pid), dict) else pid
+                      for pid in configured]
+            detail = (f"{len(key_providers)} provider "
+                      f"key{'s' if len(key_providers) != 1 else ''} saved")
+            if labels:
+                detail += f" ({', '.join(labels)})"
             if unknown_providers:
-                detail += f"; unrecognized: {', '.join(unknown_providers)}"
+                detail += ("; also saved for a provider Sangam no "
+                           "longer lists")
+            detail += "."
             checks.append(_check("keys", "ok", detail))
         checks.append(_check(
             "providers", "ok" if key_providers else "warn",
-            f"{len(known)} known providers; "
-            f"{len(configured)} with a stored key."
-            if known else f"{len(key_providers)} provider key(s) stored.",
+            f"{len(configured)} of {len(known)} providers "
+            "have a saved key."
+            if known else
+            f"{len(key_providers)} provider "
+            f"key{'s' if len(key_providers) != 1 else ''} saved.",
             None if key_providers else
             "Add a provider key in Settings, Models and providers, Keys."))
         checks.append(_check(
             "automations", "ok",
-            f"{len(auto_rows)} automation(s), {enabled} enabled."))
+            f"{len(auto_rows)} "
+            f"automation{'s' if len(auto_rows) != 1 else ''}, "
+            f"{enabled} switched on."))
     except Exception:  # noqa: BLE001 — doctor never 500s
         checks.extend([
             _check("providers", "unknown",
@@ -133,15 +145,19 @@ def _local_checks() -> list[dict[str, Any]]:
         exists = root.exists()
         writable = os.access(root, os.W_OK) if exists else False
         if exists and writable:
-            checks.append(_check("workspace", "ok", f"Workspace root {root} "
-                                 "exists and is writable."))
+            checks.append(_check(
+                "workspace", "ok",
+                "Your workspace folder is ready and Sangam can "
+                "write to it."))
         elif exists:
             checks.append(_check(
-                "workspace", "error", f"Workspace root {root} is not writable.",
+                "workspace", "error",
+                "Sangam cannot write to your workspace folder.",
                 "Make this folder writable, then restart Sangam."))
         else:
             checks.append(_check(
-                "workspace", "error", f"Workspace root {root} does not exist.",
+                "workspace", "error",
+                "Your workspace folder is missing.",
                 "Create this folder, then restart Sangam."))
     except Exception:  # noqa: BLE001
         checks.append(_check("workspace", "unknown",
@@ -149,21 +165,18 @@ def _local_checks() -> list[dict[str, Any]]:
                              "Restart Sangam and try again."))
     # Skill packs
     try:
-        from .skills.packs import enabled_pack_skill_roots
         from .skills.registry import get_registry
-        roots = enabled_pack_skill_roots()
         skills = list(get_registry().skills.values())
         if skills:
             checks.append(_check(
                 "packs", "ok",
                 f"{len(skills)} skill{'s' if len(skills) != 1 else ''} "
-                f"loaded from {len(roots)} enabled pack "
-                f"root{'s' if len(roots) != 1 else ''}."))
+                "ready to use."))
         else:
             checks.append(_check(
-                "packs", "warn", "No skills loaded.",
-                "Install a skill pack from the Library, or check that "
-                "enabled packs still exist on disk."))
+                "packs", "warn", "No skills ready yet.",
+                "Add skills from the Library if you want them; Sangam "
+                "works without them."))
     except Exception:  # noqa: BLE001
         checks.append(_check("packs", "unknown",
                              "Skill packs could not be checked.",
@@ -172,17 +185,21 @@ def _local_checks() -> list[dict[str, Any]]:
     try:
         servers = settings.mcp_server_configs()
         if not servers:
+            # RR-A: tool servers are optional — an empty list is a
+            # fine setup, not a warning. Same for the voice
+            # engines below: alternatives, not requirements.
             checks.append(_check(
-                "mcp_servers", "warn", "No MCP servers configured.",
-                "Add a tool server in Settings, or leave this "
-                "empty if you do not need one."))
+                "mcp_servers", "info",
+                "No tool servers added. That is fine — add one in "
+                "Settings only if you want Sangam to use outside "
+                "tools."))
         else:
             names = ", ".join(str(s.get("name", "?")) for s in servers)
             checks.append(_check(
                 "mcp_servers", "ok",
-                f"{len(servers)} MCP server"
-                f"{'s' if len(servers) != 1 else ''} configured: {names}. "
-                "Reachability is not probed by doctor."))
+                f"{len(servers)} tool server"
+                f"{'s' if len(servers) != 1 else ''} added: {names}. "
+                "This check does not try to reach them."))
     except Exception:  # noqa: BLE001
         checks.append(_check("mcp_servers", "unknown",
                              "Your tool-server settings could not be read.",
@@ -233,7 +250,7 @@ def _engine_checks() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
                               status.kind, "Voice")
             checks.append(_check(
                 f"voice:{status.name}",
-                "ok" if status.available else "warn",
+                "ok" if status.available else "info",
                 f"{kind_plain} "
                 + ("is ready." if status.available
                    else f"is not ready: {status.detail or 'not set up'}"),
@@ -248,7 +265,9 @@ def _engine_checks() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         enabled = registry.get_enabled()
         checks.append(_check(
             "tools", "ok" if enabled else "warn",
-            f"{len(enabled)} tool(s) enabled in the registry.",
+            f"{len(enabled)} "
+            f"tool{'s' if len(enabled) != 1 else ''} ready for "
+            "Sangam to use.",
             None if enabled else
             "No tools are enabled; check Library > Extensions."))
     except Exception:  # noqa: BLE001

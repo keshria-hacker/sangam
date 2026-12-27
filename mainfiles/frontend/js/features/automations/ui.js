@@ -142,8 +142,17 @@ async function getModels() {
 function zoneLabel(timezone) {
   // RP-C: say the real timezone — India time is not world time
   // (the workflow list already did; this card said UTC always).
-  return timezone === 'Asia/Kolkata' ? 'India time (IST)'
+  // Chromium reports the same zone as Asia/Calcutta.
+  return timezone === 'Asia/Kolkata' || timezone === 'Asia/Calcutta'
+    ? 'India time (IST)'
     : timezone ? `${timezone} time` : 'world time (UTC)';
+}
+
+function localTimezone() {
+  // Round R-C: a new schedule starts in the person's own timezone
+  // (India time for the owner), not silently in world time (UTC).
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; }
+  catch { return ''; }
 }
 
 function triggerLabel(trigger, timezone) {
@@ -351,7 +360,7 @@ async function loadTriggers(bodyEl) {
       + (allTriggers.length > 50 ? `<p class="settings-hint">Showing the first 50 of ${allTriggers.length} triggers.</p>` : '') + triggers.map((t) => {
       const target = t.target_kind === 'automation'
         ? `automation “${t.target_name || 'deleted'}”` : `agent task: ${(t.task_preview || '').slice(0, 60) || '—'}`;
-      const schedule = t.kind === 'cron' ? `On your schedule code (${t.cron_expr || '—'})`
+      const schedule = t.kind === 'cron' ? `On your schedule code (${t.cron_expr || '—'}) · ${zoneLabel(t.timezone)}`
         : t.kind === 'webhook' ? `another app calls Sangam${t.webhook_token_set ? ' · secret set' : ' · no secret yet'}` : 'a program asks (API)';
       return `
       <div class="hub-card${t.enabled ? '' : ' auto-disabled'}" data-id="${escapeHtml(t.id)}">
@@ -493,7 +502,8 @@ async function openTriggerForm(bodyEl, trigger) {
           <option value="api"${t.kind === 'api' ? ' selected' : ''}>A program asks (API)</option>
         </select>
       </label>
-      <label data-trg-kind="cron">Schedule code (cron, 5 parts)<input type="text" name="cron_expr" maxlength="100" value="${escapeHtml(t.cron_expr || '')}" class="provider-key-input" placeholder="0 9 * * *"><span class="settings-hint">For example, 0 9 * * * means 9am every day.</span></label>
+      <label data-trg-kind="cron">Schedule code (cron, 5 parts)<input type="text" name="cron_expr" maxlength="100" value="${escapeHtml(t.cron_expr || '')}" class="provider-key-input" placeholder="0 9 * * *"><span class="settings-hint">For example, 0 9 * * * means 9am every day, in the timezone below.</span></label>
+      <label data-trg-kind="cron">Timezone<input type="text" name="timezone" maxlength="64" value="${escapeHtml(isEdit ? (t.config?.timezone || '') : localTimezone())}" class="provider-key-input" placeholder="Asia/Kolkata — empty means world time (UTC)"><span class="settings-hint">The schedule code is read in this timezone. Your own timezone is filled in for a new trigger.</span></label>
       <label>What it starts
         <select name="target_kind" class="provider-key-input">
           <option value="automation"${t.target_kind !== 'agent_task' ? ' selected' : ''}>Automation</option>
@@ -532,8 +542,9 @@ async function openTriggerForm(bodyEl, trigger) {
   // Only the fields the chosen kind/target uses are shown; typed
   // values in hidden fields are kept, never discarded.
   const syncTriggerFields = () => {
-    wrap.querySelector('[data-trg-kind="cron"]').hidden =
-      form.elements.kind.value !== 'cron';
+    wrap.querySelectorAll('[data-trg-kind="cron"]').forEach((el) => {
+      el.hidden = form.elements.kind.value !== 'cron';
+    });
     wrap.querySelector('[data-trg-target="automation"]').hidden =
       form.elements.target_kind.value !== 'automation';
     wrap.querySelector('[data-trg-target="agent_task"]').hidden =
@@ -582,6 +593,9 @@ async function openTriggerForm(bodyEl, trigger) {
     const config = { ...savedTriggerConfig };
     if (data.target_kind === 'agent_task' && data.task) config.task = data.task;
     else delete config.task;
+    const tzVal = (data.timezone || '').trim();
+    if (data.kind === 'cron' && tzVal) config.timezone = tzVal;
+    else delete config.timezone;
     const payload = {
       name: data.name.trim(), kind: data.kind, target_kind: data.target_kind,
       target_id: data.target_kind === 'automation' ? (data.target_id || null) : null,
@@ -1009,8 +1023,8 @@ async function openForm(bodyEl, auto) {
         <input type="time" name="schedule_time" value="${escapeHtml(scheduleTime)}" class="provider-key-input">
         <small class="settings-hint">For daily / weekdays / weekends. Leave empty to run at the time you create it.</small>
       </label>
-      <label>Timezone (optional)<input type="text" name="timezone" value="${escapeHtml(cfg.timezone || '')}" class="provider-key-input" placeholder="Asia/Kolkata — empty means world time (UTC)">
-        <small class="settings-hint">Times are read in this timezone.</small></label>
+      <label>Timezone<input type="text" name="timezone" value="${escapeHtml(isEdit ? (cfg.timezone || '') : localTimezone())}" class="provider-key-input" placeholder="Asia/Kolkata — empty means world time (UTC)">
+        <small class="settings-hint">Times are read in this timezone. Your own timezone is filled in for a new automation; clear it for world time (UTC).</small></label>
       <label id="autoCronWrap" class="${isCron ? '' : 'hidden'}">Schedule code
         <input type="text" name="cron" value="${escapeHtml(isCron ? trigger : '')}" class="provider-key-input" placeholder="0 9 * * *" aria-label="Schedule code">
         <small class="settings-hint">5 parts: minute, hour, day of month, month, day of week — <code>0 9 * * *</code> means every day at 9am</small>

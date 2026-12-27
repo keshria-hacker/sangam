@@ -51,12 +51,12 @@ decisions/approvals (plain, one-tap), never technical choices.
   owner docs). Owner pushed it himself 2026-12-26
   (`769446cbb`, 4,277 commits); Copilot `1c8d91587` (PR #25)
   reconciled locally; local `development` synced tree-equal to the
-  Round Q merge seam (previous tip `e4a075598`). He is not merging PR #25.
+  Round R merge seam (previous tip `ce5c8c463`). He is not merging PR #25.
   Owner order 2026-12-26 night: no file, no push, no
   merge — just fix everything, until he changes it.
 - `development-one` — **internal working branch**; all new
-  work starts and lands here. 4,473 commits at the
-  Round Q merge seam, incl. Round Q lanes A-E, Round P lanes A-E, Round O lanes A-E, Round N lanes A-E and 2026-12-26 defect
+  work starts and lands here. 4,484 commits at the
+  Round R merge seam, incl. Round R lanes A-E, Round Q lanes A-E, Round P lanes A-E, Round O lanes A-E, Round N lanes A-E and 2026-12-26 defect
   lanes A/B/C, refine lanes A–H, splash startup, PPT
   lanes A/B/C, fix-everything lanes A–F and G lanes
   G1–G6 (chat/voice, search/library, life/email,

@@ -95,7 +95,8 @@ def test_doctor_aria_controls_lifecycle():
     assert 'aria-controls="docDiagDialog" disabled' not in home
     assert "trigger.setAttribute('aria-controls', 'docDiagDialog');" in home
     assert "trigger.removeAttribute('aria-controls');" in home
-    assert "? 'Tool servers (MCP)'" in home
+    # RR-A: plain-title map (was a ternary); same plain words.
+    assert "mcp_servers: 'Tool servers (MCP)'" in home
 
 
 def test_plain_plurals():

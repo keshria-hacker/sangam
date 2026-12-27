@@ -286,8 +286,23 @@ def _bullet_text(stripped: str) -> str:
     return f"[{'x' if state in 'xX' else ' '}] {rest}"
 
 
+def _number_parts(payload: object) -> tuple[int | None, str]:
+    """(typed number, text) for a number block. Round R-B: the
+    number used to be stripped at parse time, so txt lost it and
+    PDF showed a dash; it now rides in the payload."""
+    if isinstance(payload, tuple) and len(payload) == 2:
+        return int(payload[0]), str(payload[1])
+    return None, str(payload)
+
+
+def _number_label(payload: object) -> str:
+    number, text = _number_parts(payload)
+    return f"{number}. {text}" if number is not None else text
+
+
 def _blocks(content: str) -> list[tuple[str, object]]:
-    """Markdown-ish blocks: (heading|para|bullet|number|code|table|rule, payload)."""
+    """Markdown-ish blocks: (heading|para|bullet|number|code|table|rule, payload).
+    A number payload is (typed number, text)."""
     blocks: list[tuple[str, object]] = []
     lines = content.replace("\r\n", "\n").split("\n")
     i = 0
@@ -317,8 +332,9 @@ def _blocks(content: str) -> list[tuple[str, object]]:
             blocks.append(("rule", ""))
         elif re.match(r"^[-*+]\s+", stripped):
             blocks.append(("bullet", _clean_inline(_bullet_text(stripped))))
-        elif re.match(r"^\d+[.)]\s+", stripped):
-            blocks.append(("number", _clean_inline(re.sub(r"^\d+[.)]\s+", "", stripped))))
+        elif (num := re.match(r"^(\d+)[.)]\s+(.*)$", stripped)):
+            blocks.append(("number", (int(num.group(1)),
+                                      _clean_inline(num.group(2)))))
         elif stripped:
             blocks.append(("para", _clean_inline(stripped.lstrip("> "))))
         i += 1
@@ -362,8 +378,8 @@ def _rich_blocks(content: str) -> list[tuple[str, object]]:
             blocks.append(("rule", ""))
         elif re.match(r"^[-*+]\s+", stripped):
             blocks.append(("bullet", _bullet_text(stripped)))
-        elif re.match(r"^\d+[.)]\s+", stripped):
-            blocks.append(("number", re.sub(r"^\d+[.)]\s+", "", stripped)))
+        elif (num := re.match(r"^(\d+)[.)]\s+(.*)$", stripped)):
+            blocks.append(("number", (int(num.group(1)), num.group(2))))
         elif stripped:
             blocks.append(("para", stripped.lstrip("> ")))
         i += 1
@@ -582,6 +598,8 @@ def _rows(content: str, artifact_type: str) -> list[list[str]]:
         elif kind == "code":
             rows.extend([[line] for line in str(payload).splitlines()
                          if line.strip()])
+        elif kind == "number":
+            rows.append([_number_label(payload)])
         elif kind != "rule" and str(payload).strip():
             rows.append([str(payload)])
     return rows or [[""]]
@@ -622,7 +640,8 @@ def _slides(content: str, title: str) -> list[tuple[str, list[str], str]]:
             elif kind in ("bullet", "number", "para") or kind.startswith("h"):
                 # RQ-D: a second heading on the slide was silently
                 # dropped from PowerPoint/OpenDocument/handout.
-                bullets.append(str(payload))
+                bullets.append(_number_label(payload)
+                               if kind == "number" else str(payload))
             elif kind == "code":
                 # RQ-D: code blocks vanished from slide exports
                 # with no note; keep every line as slide text.
@@ -653,7 +672,7 @@ def _to_pdf(title: str, content: str, artifact_type: str,
             elif kind == "bullet":
                 lines.append((12, f"• {payload}"))
             elif kind == "number":
-                lines.append((12, f"- {payload}"))
+                lines.append((12, _number_label(payload)))
             elif kind == "rule":
                 lines.append((12, ""))
             else:
@@ -948,7 +967,9 @@ def _to_docx(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0
                             _docx_fill(cells[i].paragraphs[0], val, notes)
                 elif kind in ("bullet", "number", "para"):
                     _docx_fill(doc.add_paragraph(style="List Bullet"),
-                               str(payload), notes)
+                               _number_label(payload)
+                               if kind == "number" else str(payload),
+                               notes)
             if speaker_notes:
                 para = doc.add_paragraph()
                 run = para.add_run(f"Speaker notes: {speaker_notes}")
@@ -988,7 +1009,7 @@ def _to_docx(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0
                            str(payload), notes)
             elif kind == "number":
                 _docx_fill(doc.add_paragraph(style="List Number"),
-                           str(payload), notes)
+                           _number_parts(payload)[1], notes)
             elif kind == "code":
                 doc.add_paragraph(_footnote_brackets(str(payload)),
                                   style="Intense Quote")
@@ -1129,8 +1150,12 @@ def _to_html(title: str, content: str, artifact_type: str,
                 heading_no += 1
                 parts.append(f'<{kind} id="part-{heading_no}">'
                              f"{_inline_html(str(payload))}</{kind}>")
-            elif kind in ("bullet", "number"):
+            elif kind == "bullet":
                 parts.append(f"<li>{_inline_html(str(payload))}</li>")
+            elif kind == "number":
+                number, text = _number_parts(payload)
+                value = f' value="{number}"' if number is not None else ""
+                parts.append(f"<li{value}>{_inline_html(text)}</li>")
             elif kind == "code":
                 parts.append(f"<pre>{html_lib.escape(str(payload))}</pre>")
             elif kind == "para":
@@ -2434,9 +2459,13 @@ def _odt_blocks_xml(blocks: list, notes: list[str]) -> str:
                 else "List_20_Number"
             items = []
             while i < len(blocks) and blocks[i][0] == kind:
+                number, text = _number_parts(blocks[i][1]) \
+                    if kind == "number" else (None, str(blocks[i][1]))
+                start = (f' text:start-value="{number}"'
+                         if number is not None else "")
                 items.append(
-                    "<text:list-item><text:p>"
-                    + _odf_inline(str(blocks[i][1]), notes)
+                    f"<text:list-item{start}><text:p>"
+                    + _odf_inline(text, notes)
                     + "</text:p></text:list-item>")
                 i += 1
             out.append(f'<text:list text:style-name="{style}">'
@@ -2953,7 +2982,9 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
             data = "\n".join("  ".join(r) for r in _rows(content, artifact_type)).encode()
         else:
             text = "\n".join(
-                "  ".join(r) if k == "table" else str(p)
+                "  ".join(r) if k == "table"
+                else f"- {p}" if k == "bullet"
+                else _number_label(p) if k == "number" else str(p)
                 for k, p in _blocks(content) for r in ([p] if k != "table" else p)  # type: ignore[union-attr]
             )
             text = _footnote_brackets(text)

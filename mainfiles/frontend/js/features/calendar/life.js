@@ -278,7 +278,7 @@ export async function renderLifeSection(container) {
         `${escapeHtml(b.currency)} in ${plainMoney(b.income)} · out ${plainMoney(b.expense)} · net ${plainMoney(b.net)}`).join('<br>');
       summaryEl.innerHTML = `<p class="settings-hint">
         ${summary.overdue_total ?? summary.overdue_reminders.length} overdue · ${summary.due_soon_total ?? summary.due_soon_reminders.length} due this week ·
-        ${summary.open_shopping_total ?? summary.open_shopping.length} shopping items open${money ? `<br>This month: ${money}` : ''}</p>`;
+        ${summary.open_shopping_total ?? summary.open_shopping.length} shopping item${(summary.open_shopping_total ?? summary.open_shopping.length) === 1 ? '' : 's'} open${money ? `<br>This month: ${money}` : ''}</p>`;
       const total = data.total ?? data.entries.length;
       listEl.innerHTML = data.entries.length
         ? `<ul>${data.entries.map(entryLine).join('')}</ul>`

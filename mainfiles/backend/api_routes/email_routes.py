@@ -697,11 +697,17 @@ async def duplicate_email_draft(draft_id: str,
     conversation by accident. Copying a sent draft is allowed: that
     is how you send the same letter again, after editing + confirm."""
     draft = await _own_draft(db, user, draft_id)
+    # Round R-C: the copy kept the exact subject, so closing the
+    # editor left two identical rows and no way to tell which was
+    # the copy. Name it, unless it already is a copy.
+    subject = draft.subject or ""
+    if subject and not subject.lower().startswith("copy of "):
+        subject = f"Copy of {subject}"
     copy = EmailDraft(
         user_id=user.id, account_id=draft.account_id,
         reply_to_message_id=None,
         to_json=draft.to_json, cc_json=draft.cc_json,
-        subject=draft.subject, body=draft.body,
+        subject=subject, body=draft.body,
         attachments_json=draft.attachments_json,
         in_reply_to="", references="", source="manual", status="draft")
     db.add(copy)

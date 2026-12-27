@@ -16972,9 +16972,12 @@ def main():
                 page.evaluate('window.fetch = originalFetch')
             print('PASS: independent document drafts, canceled close, failed save protection, saved close and discard')
             page.evaluate("tabs.registerTabRenderer('work', () => { throw new Error('<img src=x onerror=alert(1)>'); }); tabs.openToolTab('work')")
-            expect(page.get_by_role('alert')).to_contain_text('<img src=x')
+            # RR-E: raw renderer errors never reach the person; plain
+            # words show instead, and the markup is never injected.
+            expect(page.get_by_role('alert')).to_have_text(
+                'Could not load Work. Check Sangam is still running, then try again.')
             expect(page.locator('[role="alert"] img')).to_have_count(0)
-            print('PASS: renderer errors are text, never executable markup')
+            print('PASS: renderer errors are plain words, never executable markup')
             # D-P4-A2-2: the retry-in-place check moves to the
             # destination loader. The Create hub dispatches sections
             # directly (its load error has no Retry button), while the
@@ -16992,7 +16995,7 @@ def main():
                 window.retryMount = document.getElementById('tabbody-tool-work');
             }''')
             work = page.locator('#tabbody-tool-work')
-            expect(work.get_by_role('alert')).to_contain_text('Fixture module is temporarily unavailable.')
+            expect(work.get_by_role('alert')).to_have_text('Could not load Work. Check Sangam is still running, then try again.')
             work.get_by_role('button', name='Retry Work').press('Enter')
             expect(work).to_have_text('Work recovered')
             expect(work).to_be_focused()
