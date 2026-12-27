@@ -37,8 +37,10 @@ the backend serves anything:
   spends just because a backup file was copied in.
 
 Queued durable tasks, background turns and night items are
-cancelled (RAG-C) and project member grants are removed, so no
-waiting work or shared access revives either. Content (chats,
+cancelled (RAG-C), project member grants are removed, artifact
+MCP-binding consent records are deleted and waiting media jobs
+are cancelled (RAH-A), so no waiting work or shared access
+revives either. Content (chats,
 notes, files, the workflows themselves) is kept.
 Only authority is quarantined. Every table/column is checked for
 existence first, so an old backup missing newer tables quarantines
@@ -198,6 +200,24 @@ _STATEMENTS: tuple[tuple[str, str], ...] = (
     # have removed after the backup. No revoked column exists,
     # so the grant row goes; re-sharing is one deliberate click.
     ("project_members_removed", "DELETE FROM project_members"),
+    # RAH-A: an artifact's MCP-binding record is the owner's
+    # consent for that artifact to call bound tools — restored
+    # consent the owner may have unbound after the backup must
+    # not revive (the project-member class above). Ordinary
+    # artifact state keys are kept.
+    ("artifact_mcp_bindings_removed",
+     "DELETE FROM artifact_kv_entries "
+     "WHERE lower(\"key\") LIKE 'mcp:%'"),
+    # RAH-A: a media job waiting on approval (or pending/
+    # running/queued) is queued spend like a durable task —
+    # restored, it could be approved/run and spend with no
+    # fresh decision. Finished jobs keep their history.
+    ("media_jobs_cancelled",
+     "UPDATE media_jobs SET status='cancelled', "
+     "error='Cancelled after a restore, so restored work "
+     "cannot run by itself. Run it again if you still want it.' "
+     "WHERE status IN ('pending', 'running', 'queued', "
+     "'awaiting_approval')"),
 )
 
 # RJ-A: notification channels have no ``enabled`` column — they
@@ -422,7 +442,7 @@ def quarantine_authority_db(db_path: str | Path) -> dict[str, int]:
                           "status", "enabled", "next_fire_at",
                           "inverse_kind", "session_expires_at",
                           "session_granted_at",
-                          "steps_since_approval"}
+                          "steps_since_approval", "error", "key"}
                 referenced = needed & set(
                     sql.replace("=", " ").replace(",", " ").split())
                 if referenced - _columns(conn, table):
@@ -512,6 +532,9 @@ def plain_quarantine_summary(counts: dict[str, int]) -> str:
             "queued background turn(s) cancelled",
         "night_items_cancelled": "queued night item(s) cancelled",
         "project_members_removed": "project member grant(s) removed",
+        "artifact_mcp_bindings_removed":
+            "artifact tool-binding consent record(s) removed",
+        "media_jobs_cancelled": "waiting media job(s) cancelled",
     }
     parts = [f"{count} {labels[key]}" for key, count in counts.items()
              if key in labels]
