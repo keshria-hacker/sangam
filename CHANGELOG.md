@@ -77,6 +77,24 @@
   live Ollama/provider, Windows and owner retest owed;
   other pre-existing base assertion failures outside
   hub.js remain (listed in the lane report); not perfect.
+- Round Z lane D (2026-12-27, local only, no push): fresh
+  deep journeys in untouched areas (diagrams, data, learn,
+  compare, prompt studio, templates, night work) in real
+  Chromium desktop + 390px. Fixed: diagram Add box/arrow
+  with quotes or angle brackets broke the preview and
+  leaked raw renderer parse errors, and the renderer's
+  giant "Syntax error in text" bomb stuck in the page
+  across every tab — labels are quoted now, error words
+  are plain, the bomb is suppressed and cleaned up, and
+  names folding to one box id no longer merge silently.
+  Prompt studio Save created a duplicate Library prompt
+  on every press — it updates in place now (category/tags
+  kept), and run words no longer leak a raw id. Night
+  limit errors name the limit in plain words, not raw
+  field names (caps/safety floors unchanged). Compare
+  cost line names the real model count, not always 4.
+  First-load pin 453,179/455,000 B gz.
+
 - Round Y lane H (2026-12-27, local only, no push): CI
   browser-release failed late at the workspace-memory
   restart journey (New Chat, reload, old conversation

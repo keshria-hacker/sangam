@@ -79,7 +79,7 @@ below still stand.
   routing-rule delete still instant, residual). RY-H: explicit New Chat survives reload over held draft (pre-existing RW-B race found by browser release).
   Seam evidence below in
   CHANGELOG/CURRENT_STATE update; first-load pin
-  452,972/455,000 B gz (2,028 B headroom, budget
+  453,179/455,000 B gz after RZ-D lane (1,821 B headroom, budget
   unchanged). Residuals: live provider/mailbox/media/
   mic unexercised, duplicate-import guard session-scoped
   (reload re-import duplicates), one-click restore not

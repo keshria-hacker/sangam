@@ -191,7 +191,7 @@ def test_first_load_unchanged_lazy_modules():
         "js/vendor/purify.min.js",
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0)) for p in files)
-    assert total == 452972, total  # RY-H pin, budget 455000
+    assert total == 453179, total  # RZ-D pin, budget 455000
 
 
 @pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
