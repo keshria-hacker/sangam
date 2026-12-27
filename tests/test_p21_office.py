@@ -211,7 +211,7 @@ def test_odp_export_markdown_slides_with_speaker_notes(tmp_path):
 
 def _deck() -> dict:
     png = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQ"
-           "AAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=")
+           "AAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK1sAAAAASUVORK5CYII=")
     return {
         "sangam_slides": 1, "theme": "paper",
         "slides": [

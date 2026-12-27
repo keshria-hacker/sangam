@@ -1,5 +1,34 @@
 # Sangam changelog
 
+- Round V lane A slide pictures shown, not named (2026-12-27,
+  local lane branch `rv-a` only; no merge/push/ZIP/file):
+  Markdown slides/documents exported to PowerPoint, OpenDocument
+  slides and PDF named an embedded picture in words instead of
+  showing it. Now those formats embed it (band under the points
+  on slides, captioned in PDF, alt text carried), WebP converts
+  to PNG for PowerPoint/Word, GIF/WebP decode for PDF/handout
+  (animated GIF honestly noted as a still first frame), and a
+  web or damaged picture stays named in words with a plain note
+  that no longer calls an embedded picture "linked". The slide
+  editor's own Markdown conversion left raw `![alt](data:...)`
+  syntax as a text point — the editor showed base64 and exports
+  from it printed it; pictures now become real image blocks
+  there and in the backend conversion, speaker notes are kept
+  as plain words, task done/open state survives, handout
+  bullets are bullets again (WinAnsi, not latin-1 "?"), a
+  quoted picture embeds in ODT, and two test fixtures that were
+  genuinely corrupt PNGs (broken IDAT, header-only readers hid
+  it) are valid now. Proof: tests/
+  test_round_v_a_slide_pictures.py (15 tests), office/slides/
+  research/media regression 193 + 49 passed isolated, outputs
+  unzipped and rendered with LibreOffice/pdftoppm (picture
+  blocks on the pages), real Chromium desktop 1280 + phone
+  390 documents export journey (downloads contain the picture,
+  note toast plain, no page errors/overflow) plus research
+  plan/run (honest failure state, question kept) and media/
+  studio open. Live provider/research/media-engine legs,
+  Windows/phone/owner retest still owed; gate not passed, not
+  perfect.
 - Round U lane A model picker stale label (2026-12-27,
   local lane branch `round-u-a` only; no merge/push/ZIP/
   file): reproduced in real Chromium (mock model) — past

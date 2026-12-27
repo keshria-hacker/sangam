@@ -21,7 +21,7 @@ import pytest  # noqa: E402
 
 def _png_data_uri() -> str:
     # 1x1 PNG (conftest mocks PIL, so no Pillow in tests).
-    return ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=")
+    return ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK1sAAAAASUVORK5CYII=")
 
 
 def _deck() -> dict:

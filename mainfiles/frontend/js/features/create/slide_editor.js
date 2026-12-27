@@ -90,6 +90,46 @@ function newSlide(layout = 'title-points') {
   return { id: nextId('s'), layout, notes: '', blocks: layoutBlocks(layout) };
 }
 
+const MD_PICTURE = /!\[([^\]]{0,500})\]\(\s*(data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+|https?:\/\/[^\s()]+)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g;
+
+// Natural size from a data-URI picture's header, so a converted
+// Markdown picture keeps its own shape in its cell (the editor
+// crops with object-fit:cover and exports stretch to the block;
+// a wrong-shaped block would show two different pictures).
+function pictureSize(src) {
+  try {
+    const b64 = src.split(',', 2)[1] || '';
+    const bin = atob(b64.slice(0, 262144 - (262144 % 4)));
+    const b = (i) => bin.charCodeAt(i);
+    const be16 = (i) => (b(i) << 8) | b(i + 1);
+    const be32 = (i) => be16(i) * 65536 + be16(i + 2);
+    const le16 = (i) => b(i) | (b(i + 1) << 8);
+    if (bin.startsWith('\x89PNG')) return [be32(16), be32(20)];
+    if (bin.startsWith('GIF8')) return [le16(6), le16(8)];
+    if (b(0) === 0xff && b(1) === 0xd8) {
+      let i = 2;
+      while (i + 9 < bin.length && b(i) === 0xff) {
+        const marker = b(i + 1);
+        if ([0xc0, 0xc1, 0xc2].includes(marker)) {
+          return [be16(i + 7), be16(i + 5)];
+        }
+        i += 2 + be16(i + 2);
+      }
+    }
+    if (bin.startsWith('RIFF') && bin.slice(8, 12) === 'WEBP') {
+      const kind = bin.slice(12, 16);
+      const le24 = (i) => b(i) | (b(i + 1) << 8) | (b(i + 2) << 16);
+      if (kind === 'VP8X') return [le24(24) + 1, le24(27) + 1];
+      if (kind === 'VP8L') {
+        const bits = le24(21) | (b(24) << 24);
+        return [(bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1];
+      }
+      if (kind === 'VP8 ') return [le16(26) & 0x3fff, le16(28) & 0x3fff];
+    }
+  } catch { /* web/damaged picture: the cell shape stands */ }
+  return null;
+}
+
 export function parseDeckContent(content) {
   const text = (content || '').trim();
   if (text.startsWith('{')) {
@@ -104,20 +144,116 @@ export function parseDeckContent(content) {
     } catch { /* fall through to markdown */ }
   }
   // Old markdown deck: # Title, - points, --- between slides.
+  // Round V-A: a Markdown picture used to become a text point
+  // holding its raw ![alt](data:...) syntax — the editor showed
+  // base64 and every export from the editor printed it instead
+  // of the picture. Pictures now become real image blocks, like
+  // backend slide_deck.markdown_to_deck; speaker notes are kept
+  // (pictures named in words there) and a task's done/open state
+  // stays. Code-fence lines stay literal code.
   const slides = [];
-  for (const part of text.split(/^\s*---\s*$/m)) {
+  for (const part of text.split(/^\s*(?:---|\*\*\*)\s*$/m)) {
     let head = '';
     const points = [];
+    const pictures = [];
+    const noteLines = [];
+    let inNotes = false;
+    let fence = null;
+    const takePictures = (value) => value.replace(MD_PICTURE,
+      (_m, alt, src) => {
+        pictures.push({ alt: alt.replace(/[\[\]()\r\n]+/g, ' ').trim()
+          || 'Picture', src });
+        return '';
+      }).replace(/[ \t]{2,}/g, ' ').trim()
+      .replace(/ ([.,;:!?])/g, '$1');
+    const namePictures = (value) => value.replace(MD_PICTURE,
+      (_m, alt) => `${alt.trim() || 'Picture'} (picture)`);
     for (const line of part.split('\n')) {
       const s = line.trim();
-      if (s.startsWith('#') && !head) head = s.replace(/^#+\s*/, '');
-      else if (/^[-*+]\s+/.test(s)) points.push(`• ${s.replace(/^[-*+]\s+(\[[ xX]\]\s+)?/, '')}`);
-      else if (s) points.push(s);
+      if (fence) {
+        if (new RegExp(`^${fence}{3,}\\s*$`).test(s)) fence = null;
+        else if (s) points.push(line.replace(/\s+$/, ''));
+        continue;
+      }
+      const opened = s.match(/^(`{3,}|~{3,})/);
+      if (opened) { fence = opened[1][0] === '`' ? '`' : '~'; continue; }
+      if (s.startsWith('> Speaker notes:')) {
+        inNotes = true;
+        noteLines.push(namePictures(s.slice(16).trim()));
+        continue;
+      }
+      if (inNotes && s.startsWith('>')) {
+        noteLines.push(namePictures(s.slice(1).trim()));
+        continue;
+      }
+      inNotes = false;
+      const heading = s.match(/^#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/);
+      const bullet = line.match(/^(\s*)[-*+]\s+(.*)$/);
+      const quote = line.match(/^\s{0,3}>[ \t]?(.*)$/);
+      if (heading) {
+        const value = takePictures(heading[1].trim());
+        if (!head) head = value;
+        else if (value) points.push(value);
+      } else if (bullet) {
+        const task = bullet[2].match(/^(?:\[([ xX])\]\s+)?(.*)$/);
+        let rest = takePictures(task[2]);
+        if (task[1] !== undefined) {
+          rest = `[${task[1].toLowerCase() === 'x' ? 'x' : ' '}] ${rest}`.trim();
+        }
+        if (rest) {
+          const level = Math.min(
+            Math.floor(bullet[1].replace(/\t/g, '    ').length / 2), 2);
+          points.push(`${'  '.repeat(level)}• ${rest}`);
+        }
+      } else if (quote) {
+        const value = takePictures(quote[1].trim());
+        if (value) points.push(value);
+      } else if (s && !/^([-*_])(\s*\1){2,}$/.test(s)) {
+        const value = takePictures(s);
+        if (value) points.push(value);
+      }
     }
-    if (head || points.length) {
-      const layout = slides.length === 0 && !points.length ? 'title' : 'title-points';
-      slides.push({ id: nextId('s'), layout, notes: '',
-        blocks: layoutBlocks(layout, head, points.join('\n')) });
+    if (head || points.length || pictures.length || noteLines.length) {
+      const layout = slides.length === 0 && !points.length
+        && !pictures.length ? 'title' : 'title-points';
+      const blocks = layoutBlocks(layout, head, points.join('\n'));
+      if (pictures.length) {
+        if (points.length) {
+          for (const block of blocks) {
+            if (block.kind === 'text' && block.y === 26) block.h = 32;
+          }
+        }
+        const bandY = points.length ? 60 : 26;
+        const bandH = points.length ? 34 : 64;
+        const cols = Math.min(pictures.length,
+          Math.max(1, Math.ceil(Math.sqrt(pictures.length))));
+        const rows = Math.ceil(pictures.length / cols);
+        const cellW = (88 - 2 * (cols - 1)) / cols;
+        const cellH = (bandH - 2 * (rows - 1)) / rows;
+        pictures.forEach((picture, index) => {
+          let x = 6 + (index % cols) * (cellW + 2);
+          let y = bandY + Math.floor(index / cols) * (cellH + 2);
+          let w = cellW;
+          let h = cellH;
+          const size = pictureSize(picture.src);
+          if (size && size[0] && size[1]) {
+            const natW = size[0] / 96;
+            const natH = size[1] / 96;
+            const scale = Math.min(cellW / 100 * 13.333 / natW,
+              cellH / 100 * 7.5 / natH, 2.5);
+            w = natW * scale / 13.333 * 100;
+            h = natH * scale / 7.5 * 100;
+            x += (cellW - w) / 2;
+            y += (cellH - h) / 2;
+          }
+          blocks.push({ id: nextId('b'), kind: 'image',
+            x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100,
+            w: Math.round(w * 100) / 100, h: Math.round(h * 100) / 100,
+            src: picture.src, alt: picture.alt });
+        });
+      }
+      slides.push({ id: nextId('s'), layout,
+        notes: noteLines.filter(Boolean).join('\n'), blocks });
     }
   }
   if (!slides.length) slides.push(newSlide('title'));

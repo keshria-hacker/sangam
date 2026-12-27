@@ -591,9 +591,17 @@ def generate_pdf(title: str, sections: list[dict] | None = None,
     return render_pdf_lines(raw)
 
 
-def render_pdf_lines(raw: list[tuple[int, str]]) -> bytes:
+def render_pdf_lines(raw: list) -> bytes:
     """Sized text lines -> embedded-font PDF (shared with artifact
-    export, which had the same Hindi-becomes-?? defect)."""
+    export, which had the same Hindi-becomes-?? defect).
+
+    An item may also be ("image", (data, width, height, filter))
+    — a picture already decoded for PDF by the caller (Round
+    V-A: slide/document PDF exports named embedded pictures in
+    words instead of showing them). It is laid out at its
+    natural size (96 dpi), shrunk to the page and never enlarged
+    past 2.5x, on its own lines between the words around it.
+    """
     latin = _pdf_font("latin")
     deva = _pdf_font("devanagari")
     if latin is None and deva is None:
@@ -616,9 +624,12 @@ def render_pdf_lines(raw: list[tuple[int, str]]) -> bytes:
         return None
 
     missing: list[str] = []
-    lines: list[tuple[int, str]] = []
+    lines: list = []
     max_width = 612 - 80
     for size, text in raw:
+        if size == "image":
+            lines.append((size, text))
+            continue
         text = _reorder_i(text.replace("\t", "   "))
         if not text.strip():
             lines.append((size, ""))
@@ -647,9 +658,21 @@ def render_pdf_lines(raw: list[tuple[int, str]]) -> bytes:
         if cur:
             lines.append((size, cur))
 
-    pages: list[list[tuple[int, str, int]]] = [[]]
+    pages: list[list] = [[]]
     y = 750
     for size, text in lines:
+        if size == "image":
+            _data, px_w, px_h, _filt = text
+            nat_w, nat_h = px_w * 72 / 96, px_h * 72 / 96
+            scale = min(max_width / nat_w, 380 / nat_h, 2.5) \
+                if nat_w and nat_h else 1
+            disp_w, disp_h = nat_w * scale, nat_h * scale
+            if y - disp_h < 56 and pages[-1]:
+                pages.append([])
+                y = 750
+            pages[-1].append((size, text, y, disp_w, disp_h))
+            y -= disp_h + 8
+            continue
         if y < 56:
             pages.append([])
             y = 750
@@ -675,9 +698,21 @@ def render_pdf_lines(raw: list[tuple[int, str]]) -> bytes:
                 for f, gids in out]
 
     page_streams: list[bytes] = []
+    page_images: list[list] = []
     for page in pages:
         ops: list[str] = []
-        for size, text, yy in page:
+        images: list = []
+        for item in page:
+            size, text, yy = item[0], item[1], item[2]
+            if size == "image":
+                data, px_w, px_h, filt = text
+                disp_w, disp_h = item[3], item[4]
+                name = f"Im{len(images) + 1}"
+                images.append((name, data, px_w, px_h, filt))
+                ops.append(
+                    f"q {disp_w:.1f} 0 0 {disp_h:.1f} 40 "
+                    f"{yy - disp_h:.1f} cm /{name} Do Q")
+                continue
             if not text:
                 continue
             x = 40.0
@@ -690,6 +725,7 @@ def render_pdf_lines(raw: list[tuple[int, str]]) -> bytes:
                          for i in range(0, len(hexg), 4)) \
                     * size / font.units_per_em
         page_streams.append("\n".join(ops).encode("ascii"))
+        page_images.append(images)
 
     if missing:
         shown = " ".join(repr(c) for c in missing[:8])
@@ -764,11 +800,25 @@ def render_pdf_lines(raw: list[tuple[int, str]]) -> bytes:
     resources = " ".join(f"/{tag} {fid} 0 R"
                          for tag, fid in font_ids.items())
     page_ids = []
-    for stream in page_streams:
+    for stream, images in zip(page_streams, page_images,
+                              strict=True):
+        xobjects = []
+        for name, data, px_w, px_h, filt in images:
+            image_id = add(
+                b"<< /Type /XObject /Subtype /Image /Width "
+                + str(px_w).encode() + b" /Height "
+                + str(px_h).encode()
+                + b" /ColorSpace /DeviceRGB "
+                  b"/BitsPerComponent 8 /Filter /"
+                + filt + b" /Length " + str(len(data)).encode()
+                + b" >>\nstream\n" + data + b"\nendstream")
+            xobjects.append(f"/{name} {image_id} 0 R")
+        xo = " ".join(xobjects)
         content = add(stream_obj(stream))
         page_ids.append(add(
             f"<< /Type /Page /Parent 0 0 R /MediaBox [0 0 612 792] "
-            f"/Resources << /Font << {resources} >> >> "
+            f"/Resources << /Font << {resources} >> "
+            f"/XObject << {xo} >> >> "
             f"/Contents {content} 0 R >>".encode()))
     kids = " ".join(f"{p} 0 R" for p in page_ids)
     pages_id = add(f"<< /Type /Pages /Kids [{kids}] "
