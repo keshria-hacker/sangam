@@ -1259,11 +1259,33 @@ def normalise_draft_payload(payload: dict) -> dict:
     cc = [address for address
           in _check_recipients(payload.get("cc"), "Cc")
           if address.lower() not in to_lower]
+    # RAB-E: a long body/subject was silently cut and wrong-shape
+    # values stringified ("['hi']") — the person then sent a
+    # different email than they wrote. Refuse plainly instead.
+    subject = payload.get("subject")
+    if subject is not None and not isinstance(subject, str):
+        raise EmailError(
+            "Write the subject as text — that was not understood, "
+            "so nothing was saved.")
+    if isinstance(subject, str) and len(subject) > 500:
+        raise EmailError(
+            "That subject is too long (500 characters at most) — "
+            "shorten it, so nothing was saved.")
+    body = payload.get("body")
+    if body is not None and not isinstance(body, str):
+        raise EmailError(
+            "Write the email as text — that was not understood, "
+            "so nothing was saved.")
+    if isinstance(body, str) and len(body) > MAX_BODY_CHARS:
+        raise EmailError(
+            f"That email is too long ({MAX_BODY_CHARS:,} "
+            "characters at most) — shorten it or attach the "
+            "long part as a file, so nothing was saved.")
     return {
         "to": to,
         "cc": cc,
-        "subject": _clean_header_text(payload.get("subject"), 500),
-        "body": str(payload.get("body") or "")[:MAX_BODY_CHARS],
+        "subject": _clean_header_text(subject, 500),
+        "body": body or "",
         "attachments": _check_draft_attachments(payload.get("attachments")),
     }
 

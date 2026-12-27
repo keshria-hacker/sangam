@@ -389,6 +389,23 @@ def validate_check_config(config: Any) -> str | None:
     if not isinstance(config, dict):
         return ("These automation settings could not be read. "
                 "Open the automation and save it again.")
+    # RAB-E: task/message had no cap — a 200k task saved whole,
+    # rode every detail load on the phone, and was sent to the
+    # model on every run. Plain caps at save time, like the name.
+    for text_key, label in (("task", "task"), ("message", "message")):
+        text_value = config.get(text_key)
+        if text_value is not None and (
+                not isinstance(text_value, str)
+                or len(text_value) > 20000):
+            return (f"That automation {label} is too long — keep "
+                    "it to 20,000 characters or fewer, written as "
+                    "plain text.")
+    model_value = config.get("model")
+    if model_value is not None and (
+            not isinstance(model_value, str)
+            or len(model_value) > 200):
+        return ("Choose the model by its name, as plain text — "
+                "that choice was not understood.")
     tz_name = config.get("timezone")
     if tz_name is not None:
         if not isinstance(tz_name, str) or not tz_name.strip() \

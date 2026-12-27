@@ -1,5 +1,30 @@
 # Sangam changelog
 
+- Round AB lane E phone/life journeys (2026-12-27, local
+  `rab/e-phone-life` from `994cd67e4`, unmerged; no
+  file/push/merge): nothing silently changed or cut. Share
+  publish now needs a real yes (`confirmed: 1`/`1.0` published
+  before). A calendar time inside the spring-forward gap is
+  refused plainly ("does not happen on that day") in the API
+  and the editor, instead of silently shifting an hour.
+  Calendar title/description/location/colour wrong-shape values
+  refuse plainly and long description/location are no longer
+  silently cut; email draft subject/body likewise (500 /
+  100,000 caps, plain). Automation task/message capped at
+  20,000 and model must be a plain name. Calendar chips,
+  "+N more" and guide summaries measure 44px again on coarse
+  pointers (surfaces.css 40px floors clobbered the phone floor;
+  Chromium-measured 40 -> 44). Evidence:
+  `tests/test_rab_e_phone_life.py` 7 passed (all 7 failed
+  before the fix); neighbours 42 passed direct (RAA-E,
+  calendar, email, automations, share/backup); isolated run
+  timed out at 540s under parallel-lane load with 32 passed /
+  no failures in its log. One pre-existing failure at base in
+  `test_round_u_d_settings_backup_share.py` (naive source-index
+  assert; import path checks shape before checksum use),
+  untouched by this lane. Real phone / owner laptop unproven;
+  gate not passed, not perfect.
+
 - Round AA F+G judge REJECT fix lane (2026-12-27, local
   `development-one` only; no file/push/merge): F1 automation
   (incl. run-now/night/trigger), delegated, durable and
