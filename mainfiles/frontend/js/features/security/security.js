@@ -9,6 +9,7 @@
  */
 import { apiDelete, apiGet, apiPost, getApiBaseUrl } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
+import { wireGuardedDownloadLinks } from '../../shared/downloads.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 
 
@@ -306,8 +307,12 @@ export async function renderSecurityPage(bodyEl) {
           const data = await (await apiGet(`/security/runs/${b.dataset.showDownloads}/downloads`)).json();
           const files = data.downloads || [];
           list.innerHTML = files.length
-            ? `<ul>${files.map((f) => `<li><a href="${getApiBaseUrl()}/security/runs/${encodeURIComponent(b.dataset.showDownloads)}/downloads/${encodeURIComponent(f.filename)}" download="${escapeHtml(f.filename)}">${escapeHtml(f.filename)}</a> · ${Number(f.size_bytes).toLocaleString()} bytes</li>`).join('')}</ul>`
+            ? `<ul>${files.map((f) => `<li><a class="media-download-link" href="${getApiBaseUrl()}/security/runs/${encodeURIComponent(b.dataset.showDownloads)}/downloads/${encodeURIComponent(f.filename)}" download="${escapeHtml(f.filename)}">${escapeHtml(f.filename)}</a> · ${Number(f.size_bytes).toLocaleString()} bytes</li>`).join('')}</ul>`
             : '<p class="settings-hint">No downloads saved for this run yet.</p>';
+          // RAJ judge: a gone file / ended sign-in saved the
+          // error reply as the download (the RAJ-D media fix).
+          wireGuardedDownloadLinks(list, (message) => showToast(
+            { type: 'error', title: 'Download failed', message }));
         } catch (err) {
           list.innerHTML = `<p class="settings-hint">Could not load downloads: ${escapeHtml(errText(err))}</p>`;
         }

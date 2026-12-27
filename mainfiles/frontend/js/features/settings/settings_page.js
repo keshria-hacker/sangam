@@ -66,10 +66,10 @@ async function renderModelCatalogSection(host) {
 const CUSTOM_SECTIONS = [
   { id: 'profile', category: 'general', label: 'Profile & password', render: renderProfileSection,
     description: 'Display name, avatar, bio, change password, sign out and delete account.',
-    terms: 'profile display name avatar photo bio password change account delete account sign out your name picture username' },
+    terms: 'profile display name avatar photo bio password change account delete account sign out login your name picture username' },
   { id: 'language', category: 'general', label: 'Language', render: renderLanguageSection,
     description: 'Choose your language — all 22 scheduled languages of India, with honest translation coverage.',
-    terms: 'language reply language answer language english hindi bangla bengali tamil telugu marathi gujarati kannada malayalam punjabi odia assamese urdu sanskrit nepali sindhi konkani maithili dogri santali kashmiri manipuri bodo bhasha rtl direction translate translation' },
+    terms: 'language reply language answer language english hindi bangla bengali tamil telugu marathi gujarati kannada malayalam punjabi odia assamese urdu sanskrit nepali sindhi konkani maithili dogri santali kashmiri manipuri bodo bhasha rtl direction translate translation app interface' },
   { id: 'personalization', category: 'general', label: 'Make Sangam yours', render: renderPersonalizationSection,
     description: 'Your variables, button words, + menu, folder defaults, task wording, location, your own styling and your data.',
     terms: 'personalization make yours variables labels rename buttons plus menu start here hide features picker folder defaults custom css styling location geolocation follow-up autocomplete wording my data' },
@@ -78,7 +78,7 @@ const CUSTOM_SECTIONS = [
     terms: 'retrieval tuning passages fetched topk reranker bm25 keyword meaning threshold chunk overlap rag template preview search documents split' },
   { id: 'about', category: 'general', label: 'About Sangam', render: renderAboutSection,
     description: 'Version, changelog, documentation, credits and support links.',
-    terms: 'about version changelog credits documentation support notices help feedback report bug contact' },
+    terms: 'about version changelog credits documentation support notices help feedback report bug contact updates update check' },
   { id: 'shortcuts', category: 'general', label: 'Shortcuts', render: renderShortcutsSection,
     description: 'Rebind the keyboard shortcuts.',
     terms: 'shortcuts keyboard keys rebind hotkeys only navigate navigation focus tab' },
@@ -126,11 +126,11 @@ const CUSTOM_SECTIONS = [
   { id: 'doctor', category: 'models', label: 'Connection check', render: renderDoctorSection,
     description: 'Check which model providers can connect, with a fix for each failure.', terms: 'doctor diagnostics health troubleshoot connection check slow lag lagging timeout not responding' },
   { id: 'model-fit', category: 'models', label: 'Models for this computer', render: renderModelFitSection,
-    description: 'Find local models that fit this computer and manage downloads.', terms: 'hardware GPU VRAM benchmark Ollama pull delete' },
+    description: 'Find local models that fit this computer and manage downloads.', terms: 'hardware GPU graphics card VRAM ram memory usage benchmark Ollama pull delete offline address server' },
   { id: 'memory', category: 'knowledge', label: 'Memories', render: renderMemorySection,
     description: 'Browse memories or open their Knowledge workspace.', terms: 'memory browse delete room drawer' },
   { id: 'voice', category: 'voice_output', label: 'Voice', render: renderVoiceSection,
-    description: 'Set how Sangam records your speech and reads replies aloud.', terms: 'voice settings microphone mic dictation dictate audio talk listen recording transcribe speech playback speak aloud autospeak TTS STT engine address browser voice typing read aloud wake word speaker speakers sound volume video call calling' },
+    description: 'Set how Sangam records your speech and reads replies aloud.', terms: 'voice settings hands free microphone mic dictation dictate audio talk listen recording transcribe speech playback speak aloud autospeak TTS STT engine address browser voice typing read aloud wake word speaker speakers sound volume video call calling' },
   { id: 'quality-preview', category: 'writing', label: 'Writing cleanup', render: renderQualityPreview,
     description: 'Check pasted text for repeated phrases and preview edits.', terms: 'AI clichés lint detect edit no-slop quality' },
   { id: 'actions-filters', category: 'agents', label: 'Your actions & filters', render: renderActionsFiltersSection,
@@ -144,7 +144,7 @@ const CUSTOM_SECTIONS = [
       await renderFolderGrantsSection(host);
     },
     description: 'Let Sangam read, or read and change with your approval, files in folders you choose on this computer.',
-    terms: 'folder folders computer local files directory path grant grants permission permissions access read only read write project workspace agent code choose chosen add remove revoke' },
+    terms: 'folder folders computer local files directory path grant grants permission permissions access read only read write project workspace agent code choose chosen add remove revoke share shared sharing' },
   // RAA-F: safe full computer controller (lazy module; born off,
   // owner session only, asks before clicking/typing).
   { id: 'computer-control', category: 'agents', label: 'Computer control',
@@ -172,14 +172,14 @@ const CUSTOM_SECTIONS = [
     description: 'Apply a whole working setup at once — tools, default prompt, agent defaults and settings — with preview and undo.',
     terms: 'setup preset researcher coder writer reversible undo apply' },
   { id: 'devices', category: 'devices', label: 'Devices & LAN access', render: renderDevicesSection,
-    description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code camera scan TLS encrypted encryption secure certificate pairing revoke connect link pair offline install pwa home screen wifi wi-fi proxy port bluetooth network router' },
+    description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code camera scan TLS encrypted encryption secure certificate pairing revoke connect link pair offline install app application pwa home screen shortcut icon wifi wi-fi proxy port bluetooth network router' },
   { id: 'privacy-overview', category: 'privacy', label: 'Data overview', render: renderPrivacySection,
     description: 'Inspect memories, projects, connected services and draft retention.',
-    terms: 'privacy data overview storage browser draft recovery artifact retention delete remove erase account clear history archive chats conversations cookies tracking tracker telemetry' },
+    terms: 'privacy data overview storage space disk cache browser draft recovery artifact retention delete remove erase account clear history archive chats conversations cookies tracking tracker telemetry' },
   // P7-2: personal API tokens + TOTP two-factor authentication.
   { id: 'security', category: 'privacy', label: 'Security', render: renderSecuritySection,
     description: 'Create scoped API tokens for scripts and turn on two-factor authentication.',
-    terms: 'security secure encryption your sangam key base url compatible api tokens personal access token pat totp otp one time code two factor 2fa authenticator recovery codes model aliases permissions permission access control' },
+    terms: 'security secure encryption your sangam key base url compatible api tokens personal access token pat totp otp one time code one time password two factor two step verification 2fa authenticator app recovery codes fingerprint biometric face unlock screen lock pin code model aliases permissions permission access control' },
   // P7-14: personal distribution — publish/embed/packages/annotation evals.
   { id: 'distribution', category: 'privacy', label: 'Sharing & distribution', render: renderDistributionSection,
     description: 'Publish pages, embed chat on your site, share agent/prompt/notebook packages, run annotation evals.',
@@ -372,7 +372,10 @@ const CUSTOM_CONTROLS = {
     ['Web search test query', 'Enter a sample query to test the configured search provider.', '[data-search-query]', 'sample test connection'],
   ],
   'theme-tokens': [
-    ['Theme (Paper or Ink)', 'Light Paper, dark Ink, System, High contrast or OLED — in Design your Sangam.', '[data-design-key="theme"]', 'dark mode light paper ink appearance look night night mode follow system system theme'],
+    ['Theme (Paper or Ink)', 'Light Paper, dark Ink, System, High contrast or OLED — in Design your Sangam.', '[data-design-key="theme"]', 'dark mode light paper ink appearance look night night mode follow system system theme amoled white sepia'],
+    // RAJ-F: "eye strain"/"blue light" dead-ended; honest
+    // guide, no fake filter switch.
+    ['Eye strain & blue light', 'There is no blue-light filter switch in Sangam — dark Ink, High contrast, larger text and Reduce motion here are the comfort controls, in Design your Sangam.', '[data-design-key="theme"]', 'eye strain blue light night light comfort eyes tired'],
     ['Accent colour', 'The accent used for controls and links — in Design your Sangam.', '[data-accent-picker]', 'color colour accent swatch swatches'],
     ['Saved themes & ready looks', 'Save your whole look, or apply a ready one — in Design your Sangam.', '[data-saved-name]', 'saved themes presets look design'],
     // P51B94-C: friendly-editor keys (fontSize/reduceMotion/
@@ -380,11 +383,11 @@ const CUSTOM_CONTROLS = {
     // reach their Design controls directly — "code theme",
     // "syntax highlighting", "animation", "larger text" and
     // "word wrap" were measured dead ends.
-    ['Text size', 'How large text is across Sangam — in Design your Sangam.', '[data-design-font-size]', 'font size text size larger increase decrease bigger smaller zoom magnifier magnification fontsize small easy read reading low vision'],
-    ['Reduce motion', 'Calm the interface: fewer and gentler animations — in Design your Sangam.', '[data-design-key="reduceMotion"]', 'animation animations motion reduce calm accessibility off stop disable'],
-    ['Screen reader & accessibility', 'Sangam works with your device\u2019s screen reader — there is no switch to turn on. The honest guidance and the comfort controls are in Design your Sangam.', '[data-screen-reader-guide]', 'screen reader screenreader nvda jaws voiceover talkback blind accessibility'],
-    ['Larger touch areas', 'Bigger hit areas and stronger switch contrast — in Design your Sangam.', '[data-design-key="accessibilityMode"]', 'larger touch areas accessibility mode hit areas'],
-    ['Colour vision (colour-blind friendly)', 'Red-green or blue-yellow friendly status colours — in Design your Sangam.', '[data-design-key="colourVision"]', 'colour vision color vision colour blind color blind colourblind colorblind deuteranopia protanopia tritanopia red green accessibility easy read reading'],
+    ['Text size', 'How large text is across Sangam — in Design your Sangam.', '[data-design-font-size]', 'font size text size larger increase decrease bigger smaller zoom magnifier magnification fontsize small large print tiny easy read reading low vision'],
+    ['Reduce motion', 'Calm the interface: fewer and gentler animations — in Design your Sangam.', '[data-design-key="reduceMotion"]', 'animation animations motion reduce less flashing seizure epilepsy calm accessibility off stop disable'],
+    ['Screen reader & accessibility', 'Sangam works with your device\u2019s screen reader — there is no switch to turn on. The honest guidance and the comfort controls are in Design your Sangam.', '[data-screen-reader-guide]', 'screen reader screenreader nvda jaws voiceover talkback blind hearing motor vision accessibility'],
+    ['Larger touch areas', 'Bigger hit areas and stronger switch contrast — in Design your Sangam.', '[data-design-key="accessibilityMode"]', 'larger touch areas accessibility mode hit areas tap target targets big buttons'],
+    ['Colour vision (colour-blind friendly)', 'Red-green or blue-yellow friendly status colours — in Design your Sangam.', '[data-design-key="colourVision"]', 'colour vision color vision colour blind color blind colourblind colorblind colorblind mode deuteranopia protanopia tritanopia red green accessibility easy read reading'],
     ['Code colours', 'Colour scheme for code and syntax highlighting — in Design your Sangam.', '[data-design-key="codeTheme"]', 'code theme syntax highlighting color colour colors colours'],
     ['Wrap long code lines', 'Wrap long code lines instead of scrolling sideways — in Design your Sangam.', '[data-design-key="codeLinesWrap"]', 'word wrap line wrap code lines long lines'],
     ['Reset design to Sangam default', 'Undo your design choices and return to the Sangam look — in Design your Sangam.', '[data-appearance-reset-all]', 'reset default look design undo'],
@@ -402,7 +405,7 @@ const CUSTOM_CONTROLS = {
     ['Message actions', 'Copy, Regenerate and friends under each message — in Design your Sangam.', '[data-design-key="messageActionsVisibility"]', 'message actions copy regenerate visibility messageactionsvisibility'],
     ['Attach button', 'Show or hide the attach button beside the message box — in Design your Sangam.', '[data-design-key="composerShowAttach"]', 'show attach button hide attachment file composershowattach'],
     ['Message box', 'Message box size, corners, see-through, tint and buttons — in Design your Sangam.', '[data-design-key="composerSize"]', 'message box composer size buttons translucent glass composersize'],
-    ['Sidebar starts open', 'Open the sidebar when Sangam starts on a wide screen — in Design your Sangam.', '[data-design-key="sidebarStartsOpen"]', 'sidebar starts open closed sidebarstartsopen'],
+    ['Sidebar starts open', 'Open the sidebar when Sangam starts on a wide screen — in Design your Sangam.', '[data-design-key="sidebarStartsOpen"]', 'sidebar starts open closed hide collapse sidebarstartsopen'],
     ['Tab bar look', 'See-through, Solid bar or Soft colour tint at the top — in Design your Sangam.', '[data-tabbar-style]', 'tab bar look style see-through translucent glass solid tint tabbarstyle'],
     ['Side panel position', 'Which side of the chat the panel opens on — in Design your Sangam.', '[data-design-key="panelSide"]', 'side panel position left right panelside'],
     ['Background strength', 'How strongly the background artwork shows — in Design your Sangam.', '[data-design-bg-strength]', 'background strength opacity chatbackgroundopacity'],
@@ -416,7 +419,7 @@ const CUSTOM_CONTROLS = {
   // there read as a second generic result beside Export settings,
   // and location/css/variables only found the whole section.
   personalization: [
-    ['Export your data', 'Download my data: your settings and your chats in one file. Importing restores settings and personalization only.', '[data-p-export]', 'export your data download my data export chats export conversations download chats backup chats', true],
+    ['Export your data', 'Download my data: your settings and your chats in one file. Importing restores settings and personalization only.', '[data-p-export]', 'export your data download my data export chats export conversations export history download chats backup chats', true],
     ['Import your data', 'Import a my-data file to restore settings and personalization.', '[data-p-import]', 'import your data restore my data import chats import conversations restore chats bring back chats chatgpt claude gemini migrate transfer another app', true],
     ['Your variables', 'Reusable values for your prompts, like city and role.', '[data-p-vars]', 'variables reusable prompts uservariables'],
     ['Your words for buttons', 'Rename core buttons.', '[data-p-label]', 'words buttons rename labels labeloverrides'],
@@ -440,7 +443,7 @@ const CUSTOM_CONTROLS = {
     // RAH-B: "camera" dead-ended; there is no camera switch —
     // the honest guide (captions/spellcheck pattern).
     ['Camera', 'There is no camera switch in Sangam — attach a photo with the attach button beside the message box (on a phone it can open your camera), and camera permission itself is your browser or device setting, in Data overview.',
-      '[data-camera-guide]', 'camera photo picture permission webcam qr scanner take photo selfie scan code'],
+      '[data-camera-guide]', 'camera photo picture permission webcam scanner take photo selfie'],
     // RAI-F: "microphone permission" / "notification
     // permission" dead-ended; honest guides like camera.
     ['Microphone permission', 'There is no microphone permission switch in Sangam — your browser or device asks when you first dictate, and you can change it in its site settings. Dictation itself is in Voice; the guidance is in Data overview.',
@@ -463,11 +466,19 @@ const CUSTOM_CONTROLS = {
       '[data-camera-guide]', 'printer print printing'],
     ['Autofill & password manager', 'There is no autofill or password manager switch in Sangam — your browser or device fills saved passwords, and your Sangam password itself is in Profile & password.',
       '[data-camera-guide]', 'autofill auto fill password manager saved passwords'],
+    // RAJ-B: "auto save" led to the autofill guide ("saved"
+    // prefix-matched "save"); drafts/chats save by themselves.
+    ['Auto-save', 'There is no auto-save switch in Sangam — chats and your typed draft save by themselves on this device, and draft recovery is in Data overview.',
+      '[data-camera-guide]', 'auto save autosave automatic saving draft recovery'],
+    // RAJ-B: "private mode" dead-ended, then led to public-link
+    // review; the private mode a beginner means is temporary chat.
+    ['Private mode (temporary chat)', 'Private mode in Sangam is a temporary (no-save) chat — start one from the Temporary button in chat, or make new chats temporary by default in Chat settings. This guide is in Data overview.',
+      '[data-camera-guide]', 'private mode temporary incognito no save'],
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],
   'background-artwork': [
-    ['Background artwork', 'Chalk scenes, devotional images, gradient, dots, grid, your own image, or none.', '[data-artwork]', 'wallpaper background picture chalk image address url blur'],
+    ['Background artwork', 'Chalk scenes, devotional images, gradient, dots, grid, your own image, or none.', '[data-artwork]', 'wallpaper background picture chalk image address url blur custom own'],
   ],
   'default-models': [
     ['Default model', 'The model new chats start with.', '[data-default-model]', 'default model new chats defaultmodel'],
@@ -480,24 +491,33 @@ const CUSTOM_CONTROLS = {
     // beside the Timezone field; "date format" / "24 hour"
     // get the honest no-switch guide landing on the same field.
     ['Timezone', 'Quiet hours use this timezone — in Telling you things. IST, India and Asia/Kolkata are all read as India time.', '[data-telling-timezone]', 'timezone time zone quiet hours clock ist india time local time'],
-    ['Date & time format', 'There is no date format or 24 hour switch in Sangam — dates and times follow your device, and quiet hours use the Timezone here, in Telling you things.', '[data-telling-timezone]', 'date format 24 hour 12 hour clock format'],
+    ['Date & time format', 'There is no date format or 24 hour switch in Sangam — dates and times follow your device, and quiet hours use the Timezone here, in Telling you things.', '[data-telling-timezone]', 'date format 24 hour 12 hour clock format am pm military'],
     // RAI judge: bedtime/alarm/timer/celsius dead-ended beside
     // quiet hours and reminders; honest guides, no fake switch.
     ['Bedtime, alarm & timer', 'There is no alarm or timer switch in Sangam — quiet hours hold tellings overnight here, and reminders are set by asking Sangam. Your device clock app owns alarms and timers.', '[data-telling-quiet-start]', 'bedtime alarm timer wake up clock reminder reminders'],
-    ['Temperature units (Celsius / Fahrenheit)', 'There is no temperature unit switch in Sangam — weather answers follow the words you ask with; ask for Celsius or Fahrenheit in the message itself.', '[data-telling-timezone]', 'celsius fahrenheit temperature weather units degrees'],
-    ['Quiet hours', 'Hold non-urgent tellings between these times — in Telling you things.', '[data-telling-quiet-start]', 'quiet hours do not disturb dnd night silence bedtime sleep'],
+    ['Temperature units (Celsius / Fahrenheit)', 'There is no temperature or distance unit switch in Sangam — weather and distance answers follow the words you ask with; ask for Celsius or Fahrenheit, kilometres or miles, in the message itself.', '[data-telling-timezone]', 'celsius fahrenheit temperature weather units degrees metric imperial kilometres kilometers miles distance'],
+    ['Quiet hours', 'Hold non-urgent tellings between these times — in Telling you things.', '[data-telling-quiet-start]', 'quiet hours do not disturb dnd night silence bedtime sleep sleep mode bedtime mode silent mode'],
   ],
   profile: [
     ['Change password', 'Change your password in Profile & password.', '[data-pw-current]', 'password change forgot password reset password'],
     ['Display name & avatar', 'Your name and picture on your messages.', '[data-profile-name]', 'profile display name avatar photo bio username change name'],
-    ['Sign out', 'Sign out of Sangam on this device.', '[data-profile-signout]', 'sign out logout log out'],
+    ['Sign out', 'Sign out of Sangam on this device.', '[data-profile-signout]', 'sign out logout log out login'],
     ['Delete account', 'Permanently delete your account and its data, in Profile & password.', '[data-delete-account-password]', 'delete account remove account erase account close account deactivate clear data wipe everything'],
   ],
   backups: [
     ['Restore a backup by hand', 'Restoring is not a button yet — the by-hand steps, and what comes back switched off, are in Backups.', '[data-backup-restore-guide] summary', 'restore backup recover bring back data undo manual hand'],
     ['Back up now', 'Save a copy of your data now, or check a copy can be restored.', '[data-backup-run]', 'backup now run snapshot automatic scheduled daily day save copy'],
   ],
+  // RAJ-F: "fingerprint"/"face unlock"/"screen lock"
+  // dead-ended; honest guide, no fake biometric switch.
+  security: [
+    ['Fingerprint, face unlock & screen lock', 'There is no fingerprint, face-unlock or screen-lock switch in Sangam — your device lock and your Sangam password protect it, and two-factor authentication here adds a code at sign-in, in Security.',
+      '[data-totp-area]', 'fingerprint biometric face unlock screen lock pin code touch id face id'],
+  ],
   devices: [
+    // RAJ-B: "qr code" led to the Camera guide; the QR a beginner
+    // means is phone pairing, in Devices & LAN access.
+    ['Link your phone (QR code)', 'Scan the QR code with your phone, or type the 6-digit code, in the Link your phone card in Devices & LAN access.', '[data-pair-name]', 'qr code scan pair pairing phone link connect'],
     ['Device name for pairing', 'Name another device before starting pairing, in the Link your phone card.', '[data-pair-name]', 'phone laptop pair pairing connect link'],
     ['Refresh pending device pairings', 'Check for new requests waiting for your approval.', '[data-pairings-refresh]', 'reload requests'],
     ['Revoke all paired devices', 'End access for all devices paired to this Sangam server.', '[data-revoke-all]'],
@@ -1345,7 +1365,15 @@ export function renderSettingsPage(bodyEl) {
         const words = section.label.toLowerCase().split(/[^a-z0-9]+/)
           .filter(Boolean).map((w) => w.replace(/s$/, ''));
         const q = qwords.map((w) => w.replace(/s$/, ''));
-        return q.length && words.some((_, i) => q.every((w, j) => words[i + j] === w));
+        if (q.length && words.some((_, i) => q.every((w, j) => words[i + j] === w))) {
+          return true;
+        }
+        // RAJ judge: "LAN device QR" names the Devices section
+        // in its own label+terms, but the new QR control inside
+        // it also matched and suppressed the section result —
+        // the section a query names stays beside its control.
+        return matchesSettingsQuery(query, [section.label, section.terms])
+          && q.some((w) => words.some((x) => x.startsWith(w)));
       };
       // G5: no duplicate for a control named as its section.
       const sections = CUSTOM_SECTIONS.filter((section) =>

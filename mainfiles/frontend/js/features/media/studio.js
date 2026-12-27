@@ -14,6 +14,7 @@ import { apiFetch, apiPost } from '../../shared/http.js';
 import { addPasswordShowHide } from '../../shared/password_toggle.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
+import { wireGuardedDownloadLinks } from '../../shared/downloads.js';
 import { escapeHtml, plural, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import {
   wireAllDetailsBack, wireFormDraft,
@@ -521,6 +522,10 @@ export async function renderStudioSection(container) {
       }).join('');
       if (append) jobs.insertAdjacentHTML('beforeend', cardsHtml);
       else jobs.innerHTML = cardsHtml;
+      // RAJ-D: result/picture downloads refuse an error/empty
+      // reply in plain words instead of saving it as the file.
+      wireGuardedDownloadLinks(jobs, (message) => showToast(
+        { type: 'error', title: 'Download failed', message }));
       jobs.querySelectorAll('.studio-full-text-btn:not([data-wired])')
         .forEach((btn) => {
           btn.dataset.wired = '1';

@@ -22,7 +22,7 @@ from ..models import Notification
 from ..notifications import reconcile_scheduled_notifications
 from ..telling_models import TellingEvent  # noqa: F401 — P47-TELLING table registration at startup
 from ..undo_journal_models import UndoJournalEntry  # noqa: F401 — P48-UNDO table registration at startup
-from .common import router
+from .common import refuse_unknown_body, refuse_unknown_query, router
 
 
 def _note_out(note: Notification) -> dict:
@@ -50,6 +50,13 @@ async def list_notifications(unread_only: bool = False, limit: int = 50,
     (50 rows) even when nothing changed; the answer now revalidates
     by ETag (304/0 B unchanged, full body in the same response when
     anything changed — freshness unchanged, P40 pattern)."""
+    # RAJ judge: a misspelt query key (?limt=) was ignored and
+    # the default page returned, unlike the lane-E neighbours.
+    if request is not None:
+        refuse_unknown_query(
+            request, {"unread_only", "limit"},
+            "That detail is not understood — reload the page "
+            "and try again.")
     limit = max(1, min(int(limit or 50), 200))
     where = [Notification.user_id == user.id]
     if unread_only:
@@ -296,10 +303,17 @@ async def telling_settings_put(payload: _TellingSettingsIn,
 # ---------------------------------------------------------------------------
 
 @router.get("/undo")
-async def undo_list(limit: int = 50, pending_only: bool = True,
+async def undo_list(request: Request, limit: int = 50,
+                    pending_only: bool = True,
                     db: AsyncSession = Depends(get_db),
                     user=Depends(get_current_user)):
     """Recent journal entries, newest first (no payloads)."""
+    # RAJ-E: a misspelt query key was ignored, so this
+    # read/delete silently widened, cut or ran anyway.
+    refuse_unknown_query(
+        request, {"limit", "pending_only"},
+        "That detail is not understood — reload the page and try again.")
+
     from ..undo_journal import RETENTION_NOTE, list_entries
 
     entries = await list_entries(db, user.id, limit=limit,
@@ -310,9 +324,16 @@ async def undo_list(limit: int = 50, pending_only: bool = True,
 
 
 @router.post("/undo/last")
-async def undo_last(db: AsyncSession = Depends(get_db),
+async def undo_last(request: Request,
+                    db: AsyncSession = Depends(get_db),
                     user=Depends(get_current_user)):
     """Undo the most recent pending action."""
+    # RAJ-E: unknown keys were ignored and the one undo ran
+    # anyway; refuse before consuming it.
+    await refuse_unknown_body(
+        request, set(),
+        "That undo detail is not accepted here — nothing was "
+        "undone.")
     from ..undo_journal import UndoError, \
         apply_restored_setting_effects, undo_entry
 
@@ -327,9 +348,16 @@ async def undo_last(db: AsyncSession = Depends(get_db),
 
 
 @router.post("/undo/{entry_id}")
-async def undo_one(entry_id: str, db: AsyncSession = Depends(get_db),
+async def undo_one(entry_id: str, request: Request,
+                   db: AsyncSession = Depends(get_db),
                    user=Depends(get_current_user)):
     """Undo one journal entry by id (the card Undo button)."""
+    # RAJ-E: unknown keys were ignored and the one undo ran
+    # anyway; refuse before consuming it.
+    await refuse_unknown_body(
+        request, set(),
+        "That undo detail is not accepted here — nothing was "
+        "undone.")
     from ..undo_journal import UndoError, \
         apply_restored_setting_effects, undo_entry
 

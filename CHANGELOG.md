@@ -1,5 +1,53 @@
 # Sangam changelog
 
+- Round AJ seam (2026-12-28, local `raj/seam` only; no
+  file/push/merge): lanes A/B/D/E/F + independent judge
+  merged serially (lane C blocked by classifier, raj/c no
+  commits, not retried) — consequential floors, paste traps,
+  media downloads/podcast drafts, misspelt-key refusals,
+  coarse 44px, settings search, timezone spellings, CSS
+  deferral; judge breaks fixed failing-first (money/legal
+  floors, shell/code spellings, secret files, MCP
+  display/env, paste, timezone, notifications key, guarded
+  run downloads, settings section named by query not
+  suppressed). Evidence: RAJ lanes+judge+docs-drift 46
+  passed isolated, browser release exact CI EXIT 0 562 PASS
+  (442-timeout fixed, rerun green; fixtures copied from RAI
+  seam after CDN 403), PoC PASS no new HIGH (60 files, 2
+  baseline), secret grep 0, first-load 425,103/455,000 B gz.
+  Gate not passed, not perfect.
+- Round AJ lane D (2026-12-28, local `raj/d` only; no
+  file/push/merge): create journeys — media gallery/studio
+  result+picture downloads fetch in-page and refuse an
+  error/empty reply plainly (was: plain anchor saved the
+  error body as the file); podcast empty audio render
+  refused plainly (was: player + "Episode rendered.");
+  podcast title/topic/source/profile/length/speakers/model/
+  bed/format picks and unsaved script edits (keyed to their
+  episode, forgotten on save/discard) survive reload, no key
+  on that surface. Evidence: test_raj_d 3 failed-first then
+  passed; lane+RAG/RAH/RAF-D+roundx neighbours 30 passed
+  isolated (/dev/shm/raj-d), 1 pre-existing stale roundx
+  first-load pin (428,312 vs seam 426,082; changed files are
+  lazy, first-load unchanged). Windows/live media/phone/
+  owner retest owed; gate not passed, not perfect.
+- Round AJ lane E (2026-12-28, local `raj/e` only; no
+  file/push/merge): life/email/calendar/automations —
+  misspelt query keys refuse plainly on the lane's remaining
+  reads (lists, exports, single items, run/briefing/attempt
+  history, scheduled-runs, undo history) instead of silently
+  widening or returning the default page; a DELETE with an
+  unknown query key deletes nothing; undo actions refuse
+  unknown body keys without consuming the one undo (plain
+  undo still restores switched off); run/attempt/briefing
+  history states its exact total + has_more beside the capped
+  page. Born-off, IST 9am = 03:30 UTC, off-means-off and
+  email never-auto-send pinned. Evidence: tests/test_raj_e.py
+  4 failed-first then lane+RAI/RAH/RAG-E 19 passed isolated
+  (/dev/shm/raj-e), neighbours 54 passed; no frontend change,
+  first-load unchanged 426,082/455,000 B gz. Windows/live
+  mailbox/provider/phone/owner retest owed; gate not passed,
+  not perfect.
 - Round AI seam (2026-12-28, local `rai/seam` only; no
   file/push/merge): lanes A/B/C/E/F + independent judge
   merged serially (lane D create journeys blocked by system

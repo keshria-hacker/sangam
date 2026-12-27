@@ -1,6 +1,36 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-28 (Round AI seam complete, local only, no
+Updated 2026-12-28 (Round AJ seam complete, local only, no
+file/push/merge: lanes A/B/D/E/F + independent judge merged
+serially; lane C BLOCKED by classifier, raj/c no commits, not
+retried -- A fresh consequential verbs, shell/code spellings,
+browser/computer label alignment, MCP junk/display, paired/PAT
+doors, restore telling/night/proposals, secret files, Auto
+spellings/local/context; B reset-code label paste, username
+sentence dots, grouped one-time/pair codes, gateway
+responses/Ollama/curl paste, settings search dead ends; D
+media downloads honest, podcast drafts kept; E misspelt keys
+refuse, undo unconsumed, history totals; F coarse 44px
+controls, settings search plain words, disabled text AA,
+telling timezone cities/offsets, CSS deferred; judge fresh
+money/legal floors, shell/code spellings, secret files, MCP
+display/env, paste, timezone, notifications key, guarded run
+downloads, settings section named by query not suppressed --
+fixed failing-first, reads kept ordinary. Seam evidence final
+tree: RAJ A/B/D/E/F+judge+docs-drift 46 passed isolated,
+browser release exact CI EXIT 0 562 PASS (first runs timed
+out at 442 on the suppressed Devices section, fixed, rerun
+green; fixtures copied from RAI seam after CDN 403), PoC
+changed-files PASS no new HIGH (60 files, 2 baseline),
+secret grep 0, first-load 425,103/455,000 B gz (29,897
+headroom, budget unchanged; F 425,025 + B 78, stale roundx
+pins re-pinned). Residuals: lane C blocked by classifier;
+dynamic-name judging name-based with per-call approval,
+shell/code unconfined under Always stated in UI, Windows
+GUI/controller, live provider/mailbox/media/mic, real
+phone/screen-reader, owner laptop, CI green post-push;
+gate not passed, not perfect. Previously 2026-12-28 (Round
+AI seam complete, local only, no
 file/push/merge: lanes A/B/C/E/F + independent judge merged
 serially; lane D create journeys BLOCKED by system folder
 notice on sangam-rai-d, needs owner plain yes, unblocked

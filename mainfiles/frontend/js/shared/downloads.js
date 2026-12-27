@@ -9,6 +9,59 @@ export function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// RAJ-D: media result/picture downloads were plain anchors, so a
+// gone file or an ended sign-in saved the server's error reply
+// as the result. Fetch in-page like the data downloads: an error
+// or empty reply is plain words and nothing is downloaded; the
+// href stays for right-click / open-in-new-tab. Blob links are
+// already checked where they are made, so they pass through.
+export function wireGuardedDownloadLinks(root, onError) {
+  root.querySelectorAll(
+    'a.media-download-link[href]:not([data-guarded-download])',
+  ).forEach((link) => {
+    if (link.href.startsWith('blob:')) return;
+    link.dataset.guardedDownload = '1';
+    link.addEventListener('click', async (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey
+          || event.altKey || event.button !== 0) return;
+      event.preventDefault();
+      if (link.dataset.downloading) return;
+      link.dataset.downloading = '1';
+      try {
+        const response = await fetch(link.href, {
+          credentials: 'include', cache: 'no-store',
+        });
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}));
+          throw new Error(plainApiMessage(response.status,
+            body.detail, response.statusText, null,
+            body.error?.message));
+        }
+        const blob = await response.blob();
+        if (blob.size === 0) {
+          throw new Error('That file came back empty. Please try again.');
+        }
+        const disposition = response.headers
+          .get('Content-Disposition') || '';
+        let name = link.getAttribute('download')
+          || disposition.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i)?.[1]
+          || new URL(link.href).pathname.split('/').pop()
+          || 'download';
+        try { name = decodeURIComponent(name); } catch { /* keep */ }
+        if (!/\.[A-Za-z0-9]{2,5}$/.test(name) && blob.type.includes('/')) {
+          name += `.${blob.type.split('/')[1].split(';')[0]}`;
+        }
+        downloadBlob(blob, name);
+      } catch (error) {
+        onError?.(`Could not download. ${error?.message || error}`
+          + ' Nothing was downloaded.');
+      } finally {
+        delete link.dataset.downloading;
+      }
+    });
+  });
+}
+
 export function downloadText(text, filename, type = 'text/plain') {
   downloadBlob(new Blob([text], { type: `${type};charset=utf-8` }), filename);
 }

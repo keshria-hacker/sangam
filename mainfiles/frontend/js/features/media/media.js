@@ -11,6 +11,7 @@ import { apiFetch, apiPost } from '../../shared/http.js';
 import { escapeHtml, setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
+import { wireGuardedDownloadLinks } from '../../shared/downloads.js';
 import {
   retryFormDraft, saveExtraDraft, wireExtraDraft, wireFormDraft,
 } from '../../shared/inline_editor_back.js';
@@ -743,6 +744,10 @@ async function loadJobs(bodyEl, { append = false, reset = false } = {}) {
     }).join('');
     if (append) box.insertAdjacentHTML('beforeend', cardsHtml);
     else box.innerHTML = cardsHtml;
+    // RAJ-D: result/picture downloads refuse an error/empty
+    // reply in plain words instead of saving it as the file.
+    wireGuardedDownloadLinks(box, (message) => showToast(
+      { type: 'error', title: 'Download failed', message }));
     box.querySelectorAll('.mj-refresh-btn:not([data-wired])').forEach((btn) => {
       btn.dataset.wired = '1';
       btn.addEventListener('click', () => loadJobs(bodyEl));

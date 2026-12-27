@@ -339,7 +339,10 @@ export function renderPairPage() {
 
   connectBtn.addEventListener('click', async () => {
     errorEl.classList.add('hidden');
-    const code = overlay.querySelector('#pairCode')?.value.trim() || '';
+    // RAJ-B: grouped typing ("123-456" / "123 456") is the same
+    // six digits people read aloud; the server cleans it too.
+    const code = (overlay.querySelector('#pairCode')?.value || '')
+      .replace(/[\s.-]/g, '');
     if (!secret && !/^\d{6}$/.test(code)) {
       showError('Type the 6-digit code shown on your laptop.',
         overlay.querySelector('#pairCode'));

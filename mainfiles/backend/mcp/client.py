@@ -96,6 +96,9 @@ _URI_CREDENTIAL_PARAM_RE = re.compile(
     r"([?&](?:access[_-]?token|refresh[_-]?token|id[_-]?token|"
     r"api[_-]?key|apikey|token|secret|password|passwd|auth|"
     r"authorization|credential|session|signature|sig|"
+    # RAJ-A: OAuth code / bare key / JWT params rode whole
+    # beside the token spellings.
+    r"code|key|jwt|"
     # RAH-A: private_key/client_secret/aws keys rode unscrubbed.
     r"private[_-]?key|client[_-]?secret|secret[_-]?key|"
     # RAI-A: x-api-key/auth_token/bearer/otp/pin/cvv and the
@@ -115,15 +118,80 @@ _URI_CREDENTIAL_PARAM_RE = re.compile(
 _LABELLED_SECRET_RE = re.compile(
     r"\b(passwd|pwd|password|token|apikey|api[_-]?key|secret|"
     r"client[_-]?secret|access[_-]?token|refresh[_-]?token|"
-    r"private[_-]?key|cookie|set-cookie|authorization)"
-    r"(\s*[:=]\s*)(?:Bearer\s+)?[^\s\"'<>]+",
+    r"private[_-]?key|cookie|set-cookie|authorization|"
+    # RAJ-A: session/otp/pin/cvv and the auth/bearer token
+    # labels rode whole beside password/token.
+    r"session[_-]?id|auth[_-]?token|bearer[_-]?token|"
+    # RAJ judge: auth= / aws_secret_access_key= and the
+    # sentence spelling "password is x" rode whole; the
+    # Token/ApiKey auth schemes leaked beside Bearer/Basic.
+    r"x-api-key|otp|pin|cvv|auth|"
+    r"aws[_-]?secret[_-]?access[_-]?key)"
+    r"(\s*[:=]\s*|\s+is\s+)"
+    r"(?:(?:Bearer|Basic|Digest|Token|ApiKey)\s+)?"
+    r"[^\s\"'<>]+",
     re.IGNORECASE)
+# RAJ-A: a bare Bearer token, a JWT, a card number and an
+# IBAN are credential material even with no label. Card/IBAN
+# candidates are checksum-checked, so an ordinary long order
+# number stays readable.
+_BEARER_RE = re.compile(r"\bBearer\s+[^\s\"'<>]+", re.IGNORECASE)
+# RAJ judge: provider token shapes, a private-key block and
+# an sshpass password are credential material with no label.
+_TOKEN_SHAPE_RE = re.compile(
+    r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
+    r"|sk-(?:proj-)?[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}"
+    r"|AIza[A-Za-z0-9_-]{20,}|AKIA[A-Z0-9]{16}"
+    r"|hf_[A-Za-z0-9]{20,}|npm_[A-Za-z0-9]{20,}"
+    r"|pypi-[A-Za-z0-9_-]{20,}|glpat-[A-Za-z0-9_-]{15,}"
+    r"|dop_v1_[a-f0-9]{32,}"
+    r"|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,})\b")
+_PRIVATE_KEY_BLOCK_RE = re.compile(
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?"
+    r"(?:-----END [A-Z ]*PRIVATE KEY-----|$)",
+    re.IGNORECASE | re.DOTALL)
+_SSHPASS_RE = re.compile(r"\bsshpass\s+-p\s*[^\s\"'<>]+")
+_JWT_RE = re.compile(
+    r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\."
+    r"[A-Za-z0-9_-]{4,}\b")
+_CARD_RE = re.compile(r"\b(?:\d[ -]?){12,18}\d\b")
+_IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b")
+
+
+def _luhn_ok(digits: str) -> bool:
+    total = 0
+    for index, char in enumerate(reversed(digits)):
+        value = int(char)
+        if index % 2:
+            value = value * 2 - 9 if value > 4 else value * 2
+        total += value
+    return total % 10 == 0
+
+
+def _iban_ok(candidate: str) -> bool:
+    rearranged = candidate[4:] + candidate[:4]
+    numeric = "".join(
+        str(int(char, 36)) if char.isalpha() else char
+        for char in rearranged)
+    return int(numeric) % 97 == 1
 
 
 def _scrub_uri_credentials(text: str) -> str:
     text = _URI_USERINFO_RE.sub(r"\1[REDACTED]@", text)
     text = _URI_CREDENTIAL_PARAM_RE.sub(r"\1[REDACTED]", text)
-    return _LABELLED_SECRET_RE.sub(r"\1\2[REDACTED]", text)
+    text = _LABELLED_SECRET_RE.sub(r"\1\2[REDACTED]", text)
+    text = _BEARER_RE.sub("Bearer [REDACTED]", text)
+    text = _TOKEN_SHAPE_RE.sub("[REDACTED]", text)
+    text = _PRIVATE_KEY_BLOCK_RE.sub("[REDACTED]", text)
+    text = _SSHPASS_RE.sub("sshpass -p [REDACTED]", text)
+    text = _JWT_RE.sub("[REDACTED]", text)
+    text = _CARD_RE.sub(
+        lambda match: "[REDACTED]" if _luhn_ok(
+            re.sub(r"\D", "", match.group(0))) else match.group(0),
+        text)
+    return _IBAN_RE.sub(
+        lambda match: "[REDACTED]" if _iban_ok(match.group(0))
+        else match.group(0), text)
 
 
 @dataclass
@@ -275,6 +343,11 @@ class MCPClient:
         if headers is not None and (
                 not isinstance(headers, dict)
                 or not all(isinstance(k, str) and k
+                           # RAJ-A: a header name with a space or
+                           # colon is not an HTTP header name —
+                           # it crashed the transport later.
+                           and re.fullmatch(
+                               r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+", k)
                            and isinstance(v, str)
                            and not any(ord(ch) < 32 or ord(ch) == 127
                                        for ch in k + v)
@@ -283,6 +356,21 @@ class MCPClient:
                 "MCP headers must be plain name/value text")
         if env is not None and (
                 not isinstance(env, dict)
+                # RAJ judge: loader/interpreter hijack variables
+                # (LD_PRELOAD, PYTHONPATH, NODE_OPTIONS, kin)
+                # run planted code inside the server process —
+                # not a server config, like CRLF headers.
+                or any(isinstance(k, str) and (
+                    k.upper() in {
+                        "LD_PRELOAD", "LD_LIBRARY_PATH",
+                        "LD_AUDIT", "PYTHONPATH", "PYTHONSTARTUP",
+                        "PYTHONHOME", "NODE_OPTIONS", "RUBYOPT",
+                        "PERL5OPT", "JAVA_TOOL_OPTIONS",
+                        "_JAVA_OPTIONS", "BASH_ENV", "ENV",
+                        "ZDOTDIR", "GIT_SSH_COMMAND",
+                        "GIT_EXTERNAL_DIFF"}
+                    or k.upper().startswith("DYLD_"))
+                    for k in env)
                 or not all(isinstance(k, str) and k
                            and "=" not in k
                            and not any(ord(ch) < 32 or ord(ch) == 127
@@ -359,17 +447,33 @@ class MCPClient:
                 _port = _parsed.port
             except ValueError:
                 _port = -1
+            # RAJ-A: credential keys in their other spellings,
+            # percent-encoded, semicolon-separated or carried
+            # in the fragment leak like ?api_key=; port 0 and
+            # a 100k address are not a server config.
+            from urllib.parse import unquote as _unquote  # noqa: PLC0415
+
+            _path_params = _parsed.params or ""
             _query_keys = {
-                part.split("=", 1)[0].lower()
-                for part in _parsed.query.split("&") if part}
+                _unquote(part.split("=", 1)[0]).lower()
+                for part in re.split(
+                    r"[&;]", _parsed.query + "&" + _parsed.fragment
+                    + "&" + _path_params)
+                if part}
             if _parsed.username or _parsed.password \
-                    or _port == -1 \
+                    or _port == -1 or _port == 0 \
+                    or len(url) > 8192 \
                     or any(ch.isspace() for ch in url) \
                     or _query_keys & {
                         "api_key", "apikey", "api-key", "token",
                         "access_token", "auth_token", "secret",
                         "password", "auth", "authorization",
-                        "x-api-key", "key"}:
+                        "x-api-key", "key", "client_secret",
+                        "refresh_token", "id_token",
+                        "private_key", "bearer", "session_id",
+                        "cookie", "passwd", "sig", "signature",
+                        "credential", "x-auth-token", "otp",
+                        "pin", "cvv", "code", "jwt"}:
                 raise ValueError(
                     "MCP url must be an http or https address")
         if forward_identity is not None and (
@@ -678,11 +782,17 @@ class MCPClient:
                     raise MCPError(
                         "MCP server returned a malformed "
                         "tools/list result")
-                if isinstance(schema, dict) and \
-                        len(json.dumps(schema, default=str)) > 65536:
-                    raise MCPError(
-                        "MCP server returned a malformed "
-                        "tools/list result")
+                if isinstance(schema, dict):
+                    try:
+                        schema_size = len(
+                            json.dumps(schema, default=str))
+                    except (TypeError, ValueError,
+                            RecursionError):
+                        schema_size = 65537
+                    if schema_size > 65536:
+                        raise MCPError(
+                            "MCP server returned a malformed "
+                            "tools/list result")
                 if isinstance(description, str):
                     description = description[:2000]
                 # RAH-A: a whitespace/control name registered
@@ -731,6 +841,23 @@ class MCPClient:
 
     async def call_tool(self, name: str, arguments: dict | None = None) -> MCPToolResult:
         """Invoke a server tool (tools/call)."""
+        # RAJ-A: junk names/arguments crashed or rode unbounded
+        # into the transport — refuse plainly, like list_tools.
+        if not isinstance(name, str) or not name.strip() \
+                or len(name) > 256 or any(
+                    ch.isspace() or ord(ch) < 32 or ord(ch) == 127
+                    for ch in name):
+            raise MCPError("MCP tool name is not a plain name")
+        if arguments is not None and not isinstance(arguments, dict):
+            raise MCPError("MCP tool arguments must be an object")
+        if arguments:
+            try:
+                size = len(json.dumps(arguments, default=str))
+            except (TypeError, ValueError, RecursionError) as exc:
+                raise MCPError(
+                    "MCP tool arguments could not be read") from exc
+            if size > 1_000_000:
+                raise MCPError("MCP tool arguments are too large")
         result = (
             await self._request("tools/call", {"name": name, "arguments": arguments or {}}) or {}
         )

@@ -288,8 +288,9 @@ class ModelSelectionTests(unittest.TestCase):
             models = asyncio.run(llm.list_ollama_models())
 
         self.assertEqual(models, [])
-        # Initial probe plus four retries after requesting startup.
-        self.assertEqual(calls["count"], 5)
+        # RAJ-A pin refresh: RZ-C bounded the probe to the
+        # initial try plus one retry after requesting startup.
+        self.assertEqual(calls["count"], 2)
         start_mock.assert_called_once()
 
 

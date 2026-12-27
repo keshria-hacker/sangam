@@ -223,19 +223,32 @@ def _clean_reset_code(raw: str) -> str:
     """
     # RAH judge: invisible characters and (code)/[code]/{code}
     # wrapping are paste shapes too.
-    text = re.sub(r"[\s\u200b\ufeff\u2060\u00ad]+", "", raw or "")
-    changed = True
-    while changed and len(text) >= 2:
-        changed = False
+    # RAJ-B: the label copied with the code from a note
+    # ("Reset code: …", "code=…", "Your reset code is …") and a
+    # sentence full stop glued on refused an exact code as "not
+    # right or has expired". Only the known label shapes come
+    # off; the code alphabet has no dot, so a trailing sentence
+    # mark is wrapping too. A wrong code still refuses.
+    text = (raw or "").strip()
+    for _ in range(6):
+        before = text
+        text = re.sub(
+            r"^(?:your\s+)?(?:password\s+)?reset\s+code\s*"
+            r"(?:is\s+|[:=]\s*)", "", text, flags=re.IGNORECASE)
+        text = re.sub(r"^code\s*[:=]\s*", "", text,
+                      flags=re.IGNORECASE)
+        text = text.strip()
         for opener, closer in (("**", "**"), ('"', '"'), ("'", "'"),
                                ("`", "`"), ("“", "”"), ("<", ">"),
                                ("(", ")"), ("[", "]"), ("{", "}")):
             if text.startswith(opener) and text.endswith(closer) \
                     and len(text) > len(opener) + len(closer):
-                text = text[len(opener):-len(closer)]
-                changed = True
+                text = text[len(opener):-len(closer)].strip()
                 break
-    return text
+        text = text.rstrip(".,;:")
+        if text == before:
+            break
+    return re.sub(r"[\s\u200b\ufeff\u2060\u00ad]+", "", text)
 
 
 # SG-0592 (D-CQ-8): alias for the shared helper in token_hash.py.
@@ -717,6 +730,15 @@ async def _user_by_username(db: AsyncSession, username: str):
     user = await db.scalar(select(User).where(User.username == name))
     if user is not None:
         return user
+    # RAJ-B: a legacy account registered before sentence-dot
+    # cleaning may literally carry edge dots; its exact typed
+    # name must still reach it (password still decides).
+    exact = (username or "").strip()
+    if exact and exact != name:
+        user = await db.scalar(
+            select(User).where(User.username == exact))
+        if user is not None:
+            return user
     rows = (await db.scalars(select(User).where(
         func.lower(User.username) == name.lower()))).all()
     return rows[0] if len(rows) == 1 else None

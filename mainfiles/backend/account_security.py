@@ -778,6 +778,28 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # cancel/pause (removes authority) and reads stay ordinary.
     re.compile(r"^/security/runs/[^/]+/(phase|findings|report)$"),
     re.compile(r"^/security/findings/[^/]+/validate$"),
+    # RAJ-A: the paired-phone floor already refuses these
+    # classes — importing agents/teams/memory/packages plants
+    # authority or bulk data, training/benchmarking and
+    # audiobook/dub/deep-research are bulk engine spend,
+    # media retry/memory sweep/run resume re-execute or
+    # rewrite saved work, workflow import/instantiate/restore
+    # plants or revives armed work, and a code-agent pane act
+    # runs code. Cancels, reads and ordinary admin-lite
+    # writes unchanged.
+    re.compile(r"^/(agents|teams|memory)/import$"),
+    re.compile(r"^/distribution/packages/import$"),
+    re.compile(r"^/eval-depth/(trained-models/train|"
+               r"visual-benchmark)$"),
+    re.compile(r"^/media-jobs/[^/]+/retry$"),
+    re.compile(r"^/memory/sweep$"),
+    re.compile(r"^/notebooks/[^/]+/deep-research$"),
+    re.compile(r"^/runs/[^/]+/resume$"),
+    re.compile(r"^/voice/(audiobook|dub)$"),
+    re.compile(r"^/workflows/(import-bundle|"
+               r"templates/[^/]+/instantiate)$"),
+    re.compile(r"^/workflows/[^/]+/versions/[^/]+/restore$"),
+    re.compile(r"^/code-agent/depth/panes/[^/]+/act$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.
@@ -950,6 +972,31 @@ def totp_code_at(secret_b32: str, at_seconds: float) -> str:
 
 def clean_pasted_code(code: str) -> str:
     """Remove paste wrapping from a one-time code (RAH-B)."""
+    # RAJ-B: a 6-digit code typed grouped the way people read it
+    # aloud ("123-456" / "123.456") refused; only the space
+    # grouping cleaned. Digits only — recovery codes keep their
+    # own dash shape via normalize_recovery_code.
+    # RAJ judge: fullwidth digits from a phone keyboard, a
+    # label/sentence around the code ("code: 123456", "Your
+    # code is 123456") and a sentence full stop glued on are
+    # paste shape, not part of the code. A wrong code still
+    # refuses; recovery codes keep their own shape below.
+    import unicodedata
+
+    normalised = unicodedata.normalize("NFKC", code or "")
+    labelled = re.fullmatch(
+        r"\s*(?:your\s+)?(?:code|otp|one[- ]time code)"
+        r"\s*(?:is|:|=)?\s*(\d{6})\.?\s*",
+        normalised, re.IGNORECASE)
+    if labelled:
+        return labelled.group(1)
+    grouped = re.fullmatch(
+        r"\s*(\d{3})[-. ](\d{3})\.?\s*", normalised)
+    if grouped:
+        return grouped.group(1) + grouped.group(2)
+    bare = re.fullmatch(r"\s*(\d{6})\.?\s*", normalised)
+    if bare:
+        return bare.group(1)
     # RAH judge: invisible characters and (code)/[code] wrapping.
     text = re.sub(r"[\s\u200b\ufeff\u2060\u00ad]+", "", code or "")
     changed = True

@@ -621,7 +621,10 @@ const SEARCH_FILLER = new Set(['about', 'the', 'a', 'an', 'to', 'of',
   // their "turn on …" twins worked (measured in Chromium).
   // On/off words name a state, never a place.
   'off', 'enable', 'disable', 'enabled', 'disabled',
-  'activate', 'deactivate', 'stop', 'allow', 'not']);
+  'activate', 'deactivate', 'stop', 'allow', 'not',
+  // RAJ-B: "mode" names a state, never a place — "private mode"
+  // and "dark mode" dead-ended / misled on the second word.
+  'mode']);
 
 /** The words in a search that name a place (filler dropped). */
 export function settingsSearchWords(query) {
@@ -658,7 +661,9 @@ const SEARCH_SYNONYMS = {
   photo: ['avatar', 'background'], name: ['display', 'profile'],
   speed: ['voice', 'latency'], cost: ['budget', 'usage'],
   money: ['budget', 'usage'], memory: ['memories', 'knowledge'],
-  private: ['privacy'],
+  private: ['privacy', 'temporary'],
+  // RAJ-B: "ringtone" dead-ended; the sound is Notification sound.
+  ringtone: ['notification', 'sound'],
   password: ['profile'], avatar: ['profile'],
   wallpaper: ['background', 'artwork'],
   dictation: ['dictated', 'typing', 'speech'],
@@ -691,6 +696,20 @@ const SEARCH_SYNONYMS = {
   encryption: ['encrypted'], secure: ['encrypted', 'security'],
   // RQ-E: stopping a share is revoking its public link.
   unshare: ['share', 'revoke', 'public'],
+  // RAJ-F: plain words measured dead beside existing rows —
+  // a ringtone is the notification sound, randomness is reply
+  // creativity, personality is formality/style, a secret chat
+  // is Temporary, speaking speed is Speech speed, image
+  // generation is the default image model, start/home page is
+  // Landing page mode, typeface/magnify are font/text size.
+  ringtone: ['notification', 'sound'], beep: ['notification', 'sound'],
+  chime: ['notification', 'sound'], ping: ['notification', 'sound'],
+  randomness: ['creativity', 'temperature'],
+  personality: ['formality', 'style'],
+  secret: ['temporary'], speaking: ['speech'],
+  generation: ['image', 'model'],
+  start: ['landing'], home: ['landing'],
+  typeface: ['font'], magnify: ['font', 'size', 'scale'],
 };
 
 export function searchSettings(query) {
