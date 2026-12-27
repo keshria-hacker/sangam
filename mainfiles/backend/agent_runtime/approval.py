@@ -566,15 +566,45 @@ def _destination_preview(args: dict) -> str | None:
         if isinstance(url, str):
             try:
                 parsed = urlparse(url)
-                host = (parsed.hostname or "").lower()
+                host = (parsed.hostname or "").lower().rstrip(".")
+                # RAE-C: show the real destination — scheme
+                # (http is cleartext), non-default port (a
+                # different service) and the punycode spelling
+                # (a look-alike unicode host reads as the site
+                # it imitates). IDNA2008 via the idna package,
+                # like the batch gate; failure keeps the raw
+                # host rather than inventing one.
+                if host and ":" not in host and not host.isascii():
+                    try:
+                        import idna as _idna
+
+                        host = _idna.encode(host).decode("ascii")
+                    except Exception:  # noqa: BLE001 — keep raw
+                        pass
+                if host:
+                    scheme = (parsed.scheme or "").lower()
+                    try:
+                        port = parsed.port
+                    except ValueError:
+                        port = None
+                    default = 443 if scheme == "https" else 80
+                    shown_host = f"[{host}]" if ":" in host else host
+                    if port and port != default:
+                        shown_host = f"{shown_host}:{port}"
+                    host = (f"{scheme}://{shown_host}"
+                            if scheme in ("http", "https")
+                            else shown_host)
                 # RAD-C: hosts-only hid that an address carries
                 # extra data after "?" (or sign-in details in
                 # the address) — that data is sent to the site,
                 # so the owner is warned without showing it.
-                # RAD judge: scan every address, not only the
-                # 50 whose hosts are shown.
+                # RAE-C: the path carries data the same way
+                # (/collect/<notes>), so a non-root path warns
+                # too. RAD judge: scan every address, not only
+                # the 50 whose hosts are shown.
                 if parsed.query or parsed.username \
-                        or parsed.password:
+                        or parsed.password \
+                        or parsed.path not in ("", "/"):
                     carries_data = True
             except ValueError:
                 host = ""
@@ -591,10 +621,10 @@ def _destination_preview(args: dict) -> str | None:
         suffix += (f" (and {len(urls) - 50} more address(es) "
                    "not shown)")
     if carries_data:
-        suffix += (" — some addresses carry extra data after "
-                   "the ? or sign-in details inside the "
-                   "address; that data is sent to those sites "
-                   "too")
+        suffix += (" — some addresses carry extra data in "
+                   "the page path, after the ?, or sign-in "
+                   "details inside the address; that data is "
+                   "sent to those sites too")
     # RAD judge: reserve room for the warning — truncating the
     # whole preview cut it off behind 50 long hosts.
     preview = f"Read {len(urls)} page(s) from: {shown}"

@@ -20,14 +20,34 @@ _LEVEL = {"critical": "error", "high": "error", "medium": "warning",
 _OWASP_ALL = [f"A{ i:02d}:2021" for i in range(1, 11)]
 
 
+def _scrub(text: object, cap: int | None = None) -> str:
+    """RAE-C: exports are made to share (SARIF to CI, evidence
+    reports), but caller-supplied findings echoed unscrubbed —
+    a secret in evidence/recommendation/title rode straight
+    out, although scanner evidence is redacted at scan time.
+    Scrub first, truncate after (a cap must not cut a key into
+    a readable prefix)."""
+    from .agent_runtime.approval import _scrub_preview_text
+
+    cleaned = _scrub_preview_text(str(text or "")[:4000])
+    return cleaned[:cap] if cap else cleaned
+
+
 def _finding_fields(finding: dict) -> dict:
+    if not isinstance(finding, dict):
+        finding = {}
+    try:
+        line = int(finding.get("line") or 1)
+    except (TypeError, ValueError):
+        line = 1  # junk line numbers default, never crash export
     return {
-        "rule": str(finding.get("rule") or "unknown-rule"),
+        "rule": _scrub(finding.get("rule") or "unknown-rule", 200),
         "severity": str(finding.get("severity") or "medium").lower(),
-        "file": str(finding.get("file") or "<pasted code>"),
-        "line": int(finding.get("line") or 1),
-        "evidence": str(finding.get("evidence") or "")[:500],
-        "recommendation": str(finding.get("recommendation") or ""),
+        "file": _scrub(finding.get("file") or "<pasted code>", 500),
+        "line": max(1, line),
+        "evidence": _scrub(finding.get("evidence") or "", 500),
+        "recommendation": _scrub(
+            finding.get("recommendation") or "", 2000),
     }
 
 
@@ -195,7 +215,8 @@ VALIDATION_BAR = (
 def evidence_report(validated: list[dict], unvalidated: list[dict],
                     *, title: str = "Security review evidence") -> str:
     """Markdown drafted strictly from validated findings."""
-    lines = [f"# {title}", "", "## Validation bar", "", VALIDATION_BAR, "",
+    lines = [f"# {_scrub(title, 300)}", "", "## Validation bar", "",
+             VALIDATION_BAR, "",
              f"## Validated findings ({len(validated or [])})", ""]
     if not validated:
         lines += ["None validated in this run.", ""]
@@ -218,8 +239,10 @@ def evidence_report(validated: list[dict], unvalidated: list[dict],
               "Listed for human review; not confirmed vulnerabilities.", ""]
     for raw in unvalidated or []:
         f = _finding_fields(raw)
-        reason = str(raw.get("reason") or raw.get("unvalidated_reason") or
-                     "no demonstration reproduced it")
+        reason = _scrub(
+            (raw.get("reason") or raw.get("unvalidated_reason")
+             if isinstance(raw, dict) else None)
+            or "no demonstration reproduced it", 500)
         lines.append(f"- {f['rule']} — {f['file']}:{f['line']} — {reason}")
     lines.append("")
     return "\n".join(lines)

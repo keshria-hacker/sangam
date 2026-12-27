@@ -249,11 +249,72 @@ def url_allowed_by_filters(url: str, seed_host: str, include_external: bool) -> 
 # ---------------------------------------------------------------- robots
 
 
+def _normalise_robots_path(value: str) -> str:
+    """One spelling per path for robots matching (RAE-C).
+
+    ``/%70rivate``, ``/./private``, ``/x/../private`` and
+    ``//private`` are the same page a server serves for
+    ``/private``, but raw prefix matching read them as allowed —
+    a Disallow spelled around. Percent-encoded unreserved/UTF-8
+    bytes decode, dot segments resolve, duplicate slashes
+    collapse; reserved escapes (``%2F``) stay encoded, and the
+    query string rides along for ``/*?sort=`` style rules."""
+    import posixpath
+
+    raw = value or "/"
+    out: list[str] = []
+    pending = bytearray()
+
+    def flush() -> None:
+        if pending:
+            out.append(bytes(pending).decode("utf-8", "replace"))
+            pending.clear()
+
+    i = 0
+    while i < len(raw):
+        if raw[i] == "%" and i + 3 <= len(raw):
+            try:
+                byte = int(raw[i + 1:i + 3], 16)
+            except ValueError:
+                byte = -1
+            if byte >= 0:
+                char = chr(byte)
+                if byte >= 128:
+                    pending.append(byte)
+                elif char.isalnum() or char in "-._~":
+                    flush()
+                    out.append(char)
+                else:
+                    flush()
+                    out.append(f"%{byte:02X}")
+                i += 3
+                continue
+        flush()
+        out.append(raw[i])
+        i += 1
+    flush()
+    decoded = "".join(out)
+    path, sep, query = decoded.partition("?")
+    if not path.startswith("/"):
+        path = "/" + path
+    # Keep a trailing slash: /private/ and /private are distinct
+    # prefixes in robots rules.
+    trailing = path.endswith("/") and path != "/"
+    normalised = posixpath.normpath(path)
+    while normalised.startswith("//"):
+        normalised = normalised[1:]
+    if trailing and not normalised.endswith("/"):
+        normalised += "/"
+    return normalised + (sep + query if sep else "")
+
+
 def _robots_pattern_matches(pattern: str, path: str) -> bool:
     """RFC 9309 path pattern: ``*`` matches any sequence, a trailing
-    ``$`` anchors the end; otherwise the pattern is a prefix."""
+    ``$`` anchors the end; otherwise the pattern is a prefix.
+    Both sides are judged in canonical spelling (RAE-C)."""
     anchored = pattern.endswith("$")
     body = pattern[:-1] if anchored else pattern
+    body = _normalise_robots_path(body)
     regex = ".*".join(re.escape(part) for part in body.split("*"))
     if anchored:
         return re.fullmatch(regex, path) is not None
@@ -332,14 +393,20 @@ def robots_allowed(robots_txt: str | None, path: str, agent: str = "Sangam") -> 
                               if "*" in agents]
     if not applicable:
         return True
+    canonical_path = _normalise_robots_path(path)
     best_len, best_allow = -1, True
     for rules in applicable:
         for pattern, allow in rules:
-            if not _robots_pattern_matches(pattern, path):
+            if not _robots_pattern_matches(pattern, canonical_path):
                 continue
-            if len(pattern) > best_len:
-                best_len, best_allow = len(pattern), allow
-            elif len(pattern) == best_len and allow:
+            # Longest match judged in canonical spelling too, so
+            # an encoded Allow cannot outrank a plain Disallow
+            # (or the reverse) by spelling length alone.
+            length = len(_normalise_robots_path(
+                pattern[:-1] if pattern.endswith("$") else pattern))
+            if length > best_len:
+                best_len, best_allow = length, allow
+            elif length == best_len and allow:
                 best_allow = True
     return best_allow
 
