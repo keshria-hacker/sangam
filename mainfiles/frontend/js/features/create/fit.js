@@ -412,7 +412,7 @@ export function renderModelFitSection(container) {
       if (!id) throw new Error('The server did not return a download identifier.');
       await pollCookbookDownload(row, ollamaModel, id);
     } catch (error) {
-      status.textContent = `Could not download ${ollamaModel}. ${typeof error.detail === 'string' ? error.detail : error.message}`;
+      status.textContent = `Could not download ${ollamaModel}. ${error.message}`;
     } finally {
       dlBtn.removeAttribute('aria-disabled');
     }
@@ -435,7 +435,7 @@ export function renderModelFitSection(container) {
       status.textContent = `${ollamaModel} is served: ${tok_per_s} tokens/s · first text ${ttft_s}s.`;
     } catch (error) {
       intentSettled(`cookbook-${ollamaModel}`, error);
-      status.textContent = `Could not serve ${ollamaModel}. ${typeof error.detail === 'string' ? error.detail : error.message}`;
+      status.textContent = `Could not serve ${ollamaModel}. ${error.message}`;
     } finally {
       serveBtn.removeAttribute('aria-disabled');
     }
@@ -539,7 +539,7 @@ export function renderModelFitSection(container) {
       benchmarkStatus.textContent = `${model_id} · First text ${ttft_s}s · ${tok_per_s} tokens/s · ${tokens} tokens (${token_source_note || token_source})`;
     } catch (error) {
       intentSettled('benchmark', error);
-      benchmarkStatus.textContent = `Could not benchmark the model. ${typeof error.detail === 'string' ? error.detail : error.message}`;
+      benchmarkStatus.textContent = `Could not benchmark the model. ${error.message}`;
     } finally {
       benchmarking = false;
       syncActions();
@@ -628,7 +628,7 @@ export function renderModelFitSection(container) {
       }
     } catch (error) {
       modelAction = null;
-      ollamaStatus.textContent = `Could not ${deleting ? 'delete' : 'download'} ${model}. ${typeof error.detail === 'string' ? error.detail : error.message}`;
+      ollamaStatus.textContent = `Could not ${deleting ? 'delete' : 'download'} ${model}. ${error.message}`;
     } finally {
       syncActions();
     }

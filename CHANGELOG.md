@@ -29,6 +29,31 @@
   studio open. Live provider/research/media-engine legs,
   Windows/phone/owner retest still owed; gate not passed, not
   perfect.
+- Round V lane B residual CORS + plain errors (2026-12-27,
+  local lane branch `rv-b` only; no merge/push/ZIP/file):
+  every response header the frontend reads is now CORS-exposed
+  where cross-origin (desktop frontend/backend on different
+  origins) needs it. Reproduced in real Chromium (frontend
+  :5500 -> backend :8001, desktop 1280 + phone 390): memory
+  total/has-more and Ollama-reachable answered 200 but read as
+  invisible; the audit also found PDF/photo pages/size facts
+  and the file-delete Undo entry unexposed, so Undo and those
+  facts silently vanished cross-origin. All eight are exposed
+  now; no cookie/CSRF/signature/request-id header is, and a
+  regression audit pins frontend reads against the expose
+  list. Plain errors: a bare machine code in `detail`
+  (device_revoked, auth_invalid, …) no longer reaches the
+  person — the envelope's plain sentence wins in the central
+  paths (including chat stream and downloads), else the plain
+  status sentence; model download/serve/benchmark and the
+  life-tools helper stop preferring raw detail, and a
+  code-only provider stream error is neither chat guidance
+  nor expandable detail. Fresh Chromium journeys desktop +
+  390px: sign-in, mock chat reply, chat 401 and model 503
+  errors plain with no raw code, headers readable, no page
+  errors. First-load pin 454,226/455,000 B gz (budget
+  unchanged). Live provider/mailbox/mic and Windows/phone
+  owner retest still owed; gate not passed, not perfect.
 - Round U lane A model picker stale label (2026-12-27,
   local lane branch `round-u-a` only; no merge/push/ZIP/
   file): reproduced in real Chromium (mock model) — past

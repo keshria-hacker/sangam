@@ -5374,7 +5374,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
               : `No reply — ${providerLabel} (${modelName}) could not answer`;
 
         const streamErrorMessage = streamError.message || String(streamError);
-        let guidance = streamErrorMessage;
+        // RV-B: a bare machine code is never guidance or detail.
+        const codeOnly = /^[A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)+$/
+          .test(streamErrorMessage.trim());
+        let guidance = codeOnly
+          ? 'The model could not answer. Try again, or pick another model.'
+          : streamErrorMessage;
         if (pendingBudgetRefusal?.message) guidance = pendingBudgetRefusal.message;
         const errLow = streamErrorMessage.toLowerCase();
         const category = streamError.category || 'unknown';
@@ -5422,7 +5427,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           guidance = `The conversation is too long for ${modelName}. Start a new chat or reduce the message history.`;
         }
         elements.errorState.querySelector('p').textContent = guidance;
-        const hasDetails = !rateLimited && !quotaExceeded
+        const hasDetails = !rateLimited && !quotaExceeded && !codeOnly
           && guidance !== streamErrorMessage;
         elements.errorState.querySelector('.error-detail').textContent = hasDetails ? streamErrorMessage : '';
         elements.errorState.querySelector('.error-detail-toggle')?.classList.toggle('hidden', !hasDetails);
