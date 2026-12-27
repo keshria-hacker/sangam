@@ -492,6 +492,22 @@ class MCPClient:
                 # the bridge, a junk description falls back.
                 name = entry.get("name")
                 description = entry.get("description")
+                # RAG judge: a huge name/schema rode back
+                # unbounded beside the junk-shape bounds — an
+                # honest error, never a silently huge tool.
+                # A long description is only display text, so
+                # it is cut, not refused.
+                if isinstance(name, str) and len(name) > 256:
+                    raise MCPError(
+                        "MCP server returned a malformed "
+                        "tools/list result")
+                if isinstance(schema, dict) and \
+                        len(json.dumps(schema, default=str)) > 65536:
+                    raise MCPError(
+                        "MCP server returned a malformed "
+                        "tools/list result")
+                if isinstance(description, str):
+                    description = description[:2000]
                 tools.append(
                     MCPTool(
                         name=name if isinstance(name, str) else "",

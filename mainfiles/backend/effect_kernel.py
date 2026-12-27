@@ -114,7 +114,9 @@ _DYNAMIC_FLOOR_TOKENS = (
                         "removed", "clear",
                         # RAG-A: ban/suspend/block end an account's
                         # access exactly like disable/deactivate.
-                        "ban", "suspend", "block"})),
+                        "ban", "suspend", "block",
+                        # RAG judge: lock/freeze ends access too.
+                        "lock", "freeze"})),
     (PUBLISH, frozenset({"publish", "share", "grant", "upload",
                          "deploy", "public",
                          # RAG-A: merging lands code on the shared
@@ -137,7 +139,10 @@ _DYNAMIC_FLOOR_TOKENS = (
                        # spend exactly like pay. Read views cancel
                        # (list_payments/get_payment stay reads).
                        "payment", "payout", "funds", "upgrade",
-                       "downgrade", "renew"})),
+                       "downgrade", "renew",
+                       # RAG judge: topup (one word) and reserve
+                       # spend like top_up / book.
+                       "topup", "reserve"})),
     (EXECUTE, frozenset({"execute", "eval", "spawn", "exec",
                          "invoke"})),
 )
@@ -243,7 +248,11 @@ _BASH_DELETE_CORE = (
     r"|\bcat\s+/dev/null\s*>"
     r"|\bcp\s+(?:-\S+\s+)*/dev/null\s"
     r"|\bmv\b[^;&|]*\s/dev/null\s*(?:$|[;&|])"
-    r"|\b(?:perl|php)\b[^;&|]*\bunlink\s*\(")
+    r"|\b(?:perl|php)\b[^;&|]*\bunlink\s*\("
+    # RAG judge: gh/kubectl/terraform deletes destroy exactly
+    # like rm — they ran unasked beside it.
+    r"|\bgh\s+repo\s+delete\b|\bkubectl\s+delete\b"
+    r"|\bterraform\s+destroy\b")
 _BASH_DELETE = re.compile(
     _BASH_DELETE_CORE + r"|(?<![\w-])(?:del|erase)\b",
     re.IGNORECASE)
@@ -303,7 +312,14 @@ _BASH_SEND = re.compile(
     r"|-Body\b|-InFile\b|-Form\b)"
     r"|\bgh\s+(?:pr\s+(?:create|merge|comment|review|edit|close)"
     r"|issue\s+(?:create|comment|edit|close))\b"
-    r"|\bgit\b(?:\s+(?:-C\s+\S+|-c\s+\S+))*\s+send-email\b",
+    r"|\bgit\b(?:\s+(?:-C\s+\S+|-c\s+\S+))*\s+send-email\b"
+    # RAG judge: gh secret/api writes, kubectl/terraform apply,
+    # mail/sendmail and httpie writes send/publish like curl -d.
+    r"|\bgh\s+(?:secret\s+(?:set|delete)|api\b[^;&|]*"
+    r"(?:-X\s*|--method(?:\s+|=))(?:POST|PUT|PATCH|DELETE))\b"
+    r"|\bkubectl\s+apply\b|\bterraform\s+apply\b"
+    r"|(?<![\w-])(?:sendmail|mail)\s+[^;&|]*@"
+    r"|\bhttps?\s+(?:POST|PUT|PATCH|DELETE)\s+https?://",
     re.IGNORECASE)
 
 # RZ-G: execute_code runs a program, not a shell line — judge
@@ -341,7 +357,14 @@ _CODE_SEND = re.compile(
     r"(?:POST|PUT|PATCH|DELETE)['\"]"
     r"|\b(?:requests|httpx)\s*\.\s*request\s*\(\s*['\"]"
     r"(?:POST|PUT|PATCH|DELETE)['\"]"
-    r"|\.request\s*\(\s*['\"](?:POST|PUT|PATCH|DELETE)['\"]",
+    r"|\.request\s*\(\s*['\"](?:POST|PUT|PATCH|DELETE)['\"]"
+    # RAG judge: axios writes, $.ajax writes, XHR open-write
+    # and sendBeacon send exactly like fetch POST.
+    r"|\baxios\s*\.\s*(?:post|put|patch|delete)\s*\("
+    r"|\$\.ajax\s*\([^)]*(?:type|method)\s*:\s*['\"]"
+    r"(?:POST|PUT|PATCH|DELETE)['\"]"
+    r"|\.open\s*\(\s*['\"](?:POST|PUT|PATCH|DELETE)['\"]"
+    r"|\bsendBeacon\s*\(",
     re.IGNORECASE)
 
 
@@ -633,6 +656,28 @@ def classify_tool_effect(tool_name: Any,
         return SPEND
     if {"top", "up"} <= token_set:
         return SPEND
+    # RAG judge: authority/money pairs whose halves are ordinary
+    # alone — add_member grants access, reset/rotate/create a
+    # credential, change a plan/price/billing spends.
+    if "add" in token_set and token_set & {"member", "user"}:
+        return PUBLISH
+    if token_set & {"reset", "rotate", "create", "revoke"} and \
+            token_set & {"key", "token", "secret", "credential"}:
+        return DELETE
+    if token_set & {"change", "set", "update"} and \
+            token_set & {"plan", "price", "billing"}:
+        return SPEND
+    # RAG judge: a noun view (payment_history, refund_status,
+    # order_history) only reads — it asked as spend while
+    # list_payments stayed a read. A strong leading verb
+    # (delete_history, cancel_*) still floors below.
+    if tokens and tokens[-1] in {"history", "status", "settings",
+                                  "details", "overview", "summary"} \
+            and tokens[0] not in {"delete", "remove", "cancel",
+                                  "clear", "make", "place",
+                                  "confirm", "change", "set",
+                                  "update", "reset"}:
+        return None
     # RAF-A: run_script/run_command run code; a bare run_* name
     # (run_report) does not declare that by itself.
     if token_set & {"run", "launch", "start", "runner"} and \
@@ -653,6 +698,15 @@ def classify_tool_effect(tool_name: Any,
                     and not (strong_raw
                              and set(tokens) & strong_raw):
                 continue
+            # RAG judge: list_charges is a plural noun view like
+            # list_payments — the stem (charge) is a strong verb,
+            # but every floor token as written is plural.
+            if token_set & _READ_TOKENS and not compound:
+                raw_hits = [t for t in tokens
+                            if _token_stems(t) & verbs]
+                if raw_hits and all(t.endswith("s")
+                                    for t in raw_hits):
+                    continue
             return kind
     return None
 

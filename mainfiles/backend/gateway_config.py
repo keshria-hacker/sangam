@@ -80,15 +80,31 @@ def clean_gateway_endpoint(endpoint: str) -> str:
         ep, re.IGNORECASE | re.DOTALL)
     if assign:
         ep = assign.group(1).strip()
+    # RAG judge: "url: http://…" from setup docs. Only when a
+    # real address follows, so a LAN host named url:8080 is
+    # never mistaken for an assignment.
+    ep = re.sub(r"^(?:url|uri|address|gateway)\s*:\s*"
+                r"(?=https?://)", "", ep, flags=re.IGNORECASE)
     for _ in range(4):
         before = ep
         ep = ep.strip().strip('"\'`').strip()
         if len(ep) >= 4 and ep.startswith("**") and ep.endswith("**"):
             ep = ep[2:-2].strip()
+        elif len(ep) >= 4 and ep.startswith("__") \
+                and ep.endswith("__"):
+            ep = ep[2:-2].strip()
         elif len(ep) >= 2 and ep[0] == "<" and ep[-1] == ">":
+            ep = ep[1:-1].strip()
+        # RAG judge: (addr) / [addr] / *addr* chat wrapping.
+        elif len(ep) >= 2 and (ep[0], ep[-1]) in (
+                ("(", ")"), ("[", "]"), ("*", "*")):
             ep = ep[1:-1].strip()
         if ep == before:
             break
+    # RAG judge: a sentence full stop / comma glued to the
+    # copied address is wrapping, not part of the path.
+    if "://" in ep:
+        ep = ep.rstrip(".,;")
     ep = ep.rstrip("/")
     if not ep or any(ch.isspace() for ch in ep):
         raise ValueError(

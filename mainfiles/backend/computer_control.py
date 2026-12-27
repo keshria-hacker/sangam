@@ -195,7 +195,7 @@ _FLOOR_TOKENS = (
                           "restart", "reboot", "logoff",
                           # RAG-A: block/ban/suspend end access
                           # like disable.
-                          "block", "ban", "suspend"})),
+                          "block", "ban", "suspend", "revoke"})),
     ("send", frozenset({"send", "post", "submit", "reply",
                         "forward", "message", "dispatch",
                         # RAG-A: invite/approve are authority
@@ -208,7 +208,10 @@ _FLOOR_TOKENS = (
                          "transfer", "withdraw", "donate",
                          "subscribe", "order", "payment", "renew",
                          # RAG-A: upgrade/book/bid/rent spend.
-                         "upgrade", "book", "bid", "rent"})),
+                         "upgrade", "book", "bid", "rent",
+                         # RAG judge: refund/reserve/downgrade
+                         # spend like withdraw/book.
+                         "refund", "reserve", "downgrade"})),
 )
 _FLOOR_PHRASES = (
     ("spend", "place order"), ("spend", "pay now"),
@@ -228,6 +231,9 @@ _FLOOR_PHRASES = (
     # plain spellings rode a session scope.
     ("delete", "power off"), ("delete", "force stop"),
     ("delete", "cancel order"), ("delete", "cancel payment"),
+    # RAG judge: credential reset / member grant phrases.
+    ("delete", "reset password"), ("delete", "change password"),
+    ("publish", "add member"),
 )
 # Joined spellings ("sendmessage", "deletenow"): a floor verb
 # glued to one of these tails is still that verb.
@@ -243,6 +249,17 @@ _FLOOR_JOIN_TAILS = frozenset({
 
 def _label_floor(label: Any) -> str | None:
     tokens = _tokens(label)
+    # RAG judge: a noun view (Payment methods, Order history)
+    # only reads — it asked as spend while Bookmarks stayed
+    # ordinary. Strong leading verbs still floor below.
+    _raw = [t for t in re.split(r"[^a-z0-9]+",
+             str(label or "").lower()) if t]
+    if _raw and _raw[-1] in {"history", "methods", "settings",
+                              "details", "list", "status"} \
+            and _raw[0] in {"payment", "order", "book",
+                            "booking", "refund", "billing",
+                            "subscription"}:
+        return None
     stemmed: set[str] = set()
     for token in tokens:
         stemmed.update(_stems(token))

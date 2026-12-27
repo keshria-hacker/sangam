@@ -564,7 +564,11 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
     # (endpoint/href/uri/webhook_url) rode the generic preview —
     # full path/query shown, or pushed past the cut by a long
     # sibling. Every destination spelling gets this treatment.
-    for key in ("url", "endpoint", "href", "uri", "webhook_url"):
+    for key in ("url", "endpoint", "href", "uri", "webhook_url",
+                # RAG judge: the same destination under its
+                # other names hid behind a long sibling.
+                "target", "callback", "webhook", "return_url",
+                "redirect_uri"):
         if isinstance(args.get(key), str) and args[key].strip():
             urls.append(args[key])
     if not urls:
@@ -729,7 +733,12 @@ class AsyncApprovalChannel:
                      "uri", "webhook_url", "destination", "channel",
                      "phone", "number", "path", "file_path",
                      "filepath", "paths", "files", "command", "cmd",
-                     "argv", "amount", "payee")
+                     "argv", "amount", "payee",
+                     # RAG judge: account/wallet/host and
+                     # file/filename judge first too.
+                     "account", "wallet", "host", "target",
+                     "callback", "webhook", "return_url",
+                     "redirect_uri", "file", "filename")
             preview_args = {
                 **{k: args[k] for k in first if k in args},
                 **{k: v for k, v in args.items() if k not in first}}
@@ -757,7 +766,9 @@ class AsyncApprovalChannel:
                 # (a recipient, a body) from the approver.
                 rest = {k: v for k, v in preview_args.items()
                         if k not in ("urls", "url", "endpoint",
-                                     "href", "uri", "webhook_url")}
+                                     "href", "uri", "webhook_url",
+                                     "target", "callback", "webhook",
+                                     "return_url", "redirect_uri")}
                 if rest:
                     preview += (" · Other details: "
                                 + str(_redact_preview(rest))[:500])

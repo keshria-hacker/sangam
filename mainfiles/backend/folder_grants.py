@@ -124,7 +124,10 @@ def clean_folder_path_input(raw: Any) -> str:
     # message, only when what is inside already looks like a
     # full path — a folder really named **x** is untouched,
     # and every refusal still runs on the cleaned path.
-    for opener, closer in (("**", "**"), ("<", ">")):
+    for opener, closer in (("**", "**"), ("<", ">"),
+                           # RAG judge: (path) / [path] wrapping,
+                           # same full-path-only rule.
+                           ("(", ")"), ("[", "]")):
         if len(text) > len(opener) + len(closer) \
                 and text.startswith(opener) \
                 and text.endswith(closer):

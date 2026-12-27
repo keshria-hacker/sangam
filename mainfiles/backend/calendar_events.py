@@ -191,6 +191,14 @@ _ZONE_NAMES_CI: dict[str, str] | None = None
 
 def canonical_zone_name(name: str | None) -> str:
     text = (name or "UTC").strip() or "UTC"
+    # RAG judge: "Asia / Kolkata", "Asia\\Kolkata" and
+    # "america/new york" are the same zone written the way a
+    # person types it — spaces around the slash, a backslash,
+    # or a space where IANA has an underscore.
+    if "/" in text or "\\" in text:
+        text = "/".join(part.strip().replace(" ", "_")
+                        for part in text.replace("\\", "/")
+                        .split("/"))
     if text in _WINDOWS_ZONES:
         return _WINDOWS_ZONES[text]
     plain = _PLAIN_ZONES.get(text.lower())

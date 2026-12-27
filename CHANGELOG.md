@@ -1,5 +1,27 @@
 # Sangam changelog
 
+- Round AG independent judge (2026-12-28, local
+  `rag/judge` only; no file/push/merge): stranger
+  spellings of the merged seams — dynamic
+  add_member/topup/change-plan/credential/reserve/lock/
+  price/billing tools ask every time, noun views stay
+  reads; gh repo-delete/secret/api, kubectl delete/apply,
+  terraform apply/destroy, mail/sendmail, httpie and
+  axios/ajax/XHR/sendBeacon sends ask; browser
+  Refund/Deposit/Reserve/password/member/card/bank/
+  sign-contract and computer Reset/Revoke/Refund/
+  Reserve/Add-member clicks review (views ordinary);
+  MCP huge name/schema refused, description cut; paste
+  Bearer:/token:/Api-Key, bracket/italic wrapping, bidi
+  marks, url: address and trailing punctuation clean;
+  approval preview hoists target/callback/webhook/
+  return/redirect/account/wallet/host/file; folder,
+  original-file and conversation downloads refuse
+  error/empty replies; spaced/backslash/space-underscore
+  timezones read. Evidence: tests/test_rag_judge.py 8
+  failed-first then passed, lanes+neighbours 59 + 110
+  passed isolated; first-load unchanged
+  427,997/455,000 B gz. Gate not passed.
 - Round AG lane A controller/agent/browser/MCP/model/file
   (2026-12-28, local `rag/a` only; no file/push/merge):
   compound read+act dynamic tools (read_and_reply,

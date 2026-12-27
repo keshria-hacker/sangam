@@ -67,7 +67,9 @@ def mask_key(api_key: str) -> str:
     return f"{api_key[:6]}···{api_key[-4:]}" if len(api_key) > 10 else "···"
 
 
-_KEY_QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`"}
+_KEY_QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`",
+                    # RAG judge: (key) / [key] / *key* chat wrapping.
+                    "(": ")", "[": "]", "*": "*"}
 # An env/JSON assignment a beginner copies from setup instructions:
 # OPENAI_API_KEY=…, export …="…", "api_key": "…". The name must
 # signal a secret (KEY/TOKEN/SECRET) so a bare key containing '='
@@ -77,12 +79,14 @@ _KEY_ASSIGNMENT = re.compile(
     r"""(?:KEY|TOKEN|SECRET)[A-Za-z0-9_]*["']?\s*[:=]\s*(.*)$""",
     re.IGNORECASE | re.DOTALL)
 _KEY_BEARER = re.compile(
-    r"^(?:authorization\s*:\s*)?bearer(?:\s+|$)", re.IGNORECASE)
+    r"^(?:authorization\s*:\s*)?bearer(?:\s*:\s*|\s+|$)",
+    re.IGNORECASE)
 # RAG-B: a header line copied from API docs (x-api-key: … /
 # api-key: …), and the Windows setup shapes beginners are told
 # to run (setx NAME "…", set NAME=…, $env:NAME="…").
 _KEY_HEADER = re.compile(
-    r"^(?:x-api-key|api-key|apikey)\s*:\s*", re.IGNORECASE)
+    r"^(?:x-api-key|api-key|apikey|token)(?:\s*:\s*|\s+)",
+    re.IGNORECASE)
 _KEY_WINDOWS_SET = re.compile(
     r"^(?:setx\s+[A-Za-z_][A-Za-z0-9_]*\s+"
     r"|set\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*"
@@ -91,7 +95,10 @@ _KEY_WINDOWS_SET = re.compile(
 # Invisible characters a PDF/web copy glues into a key: BOM,
 # zero-width space/joiners, word joiner, soft hyphen. A real
 # provider key never contains them.
-_KEY_INVISIBLE = re.compile("[\ufeff\u200b\u200c\u200d\u2060\u00ad]")
+_KEY_INVISIBLE = re.compile(
+    "[\ufeff\u200b\u200c\u200d\u2060\u00ad"
+    # RAG judge: bidi marks/controls from a web copy too.
+    "\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 
 
 def clean_pasted_api_key(raw: Any) -> str:
@@ -133,6 +140,9 @@ def clean_pasted_api_key(raw: Any) -> str:
         # angle brackets of a filled-in <your-key> placeholder.
         if len(text) >= 4 and text.startswith("**") \
                 and text.endswith("**"):
+            text = text[2:-2].strip()
+        elif len(text) >= 4 and text.startswith("__") \
+                and text.endswith("__"):
             text = text[2:-2].strip()
         elif len(text) >= 2 and text[0] == "<" and text[-1] == ">":
             text = text[1:-1].strip()

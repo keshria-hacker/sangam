@@ -1,6 +1,28 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-28 (Round AG lane A on `rag/a`, unmerged,
+Updated 2026-12-28 (Round AG independent judge on
+`rag/judge`, local only, no file/push/merge: stranger
+spellings of the merged seams fixed failing-test-first —
+add_member/topup/change-plan/credential/reserve/lock/
+price/billing dynamic tools ask, noun views
+(list_charges/payment_history) stay reads; gh/kubectl/
+terraform/mail/httpie shell writes and axios/ajax/XHR/
+sendBeacon code sends ask; browser Refund/Deposit/
+Reserve/password/member/card/bank/sign-contract and
+computer Reset/Revoke/Refund/Reserve/Add-member clicks
+review, Payment methods/Order history views ordinary;
+MCP huge name/schema refused, description cut; paste
+Bearer:/token:/Api-Key, (x)/[x]/*x*/__x__, bidi marks,
+url: address, trailing ./, cleaned; approval preview
+target/callback/webhook/return/redirect/account/wallet/
+host/file hoisted; folder/original/conversation
+downloads refuse error/empty; "Asia / Kolkata" style
+zones read. Evidence: tests/test_rag_judge.py 8
+failed-first then passed; RAG lanes+RAF judge 59 and
+touched neighbours 110 passed isolated
+(/dev/shm/rag-judge); first-load unchanged
+427,997/455,000 B gz. Windows/live/phone/owner retest
+owed; gate not passed, not perfect. Previously 2026-12-28 (Round AG lane A on `rag/a`, unmerged,
 local only, no file/push/merge: compound read+act dynamic
 tools and money/account verbs (make/approve payment,
 payout, ban/suspend/block, reset-password, create-post,

@@ -686,7 +686,10 @@ def consequential_action(action: dict) -> dict | None:
                 ({"pay", "buy", "subscribe", "order", "book",
                   "donate", "transfer", "withdraw", "checkout",
                   "bid", "rent", "payment", "upgrade", "renew",
-                  "offer"},
+                  "offer",
+                  # RAG judge: refund/deposit/reserve/downgrade
+                  # move money or commit like pay/book.
+                  "refund", "deposit", "reserve", "downgrade"},
                  "purchase"),
                 ({"publish", "share", "upload", "grant", "deploy",
                   "merge"}, "form"),
@@ -723,7 +726,16 @@ def consequential_action(action: dict) -> dict | None:
                 ({"start", "trial"}, "purchase"),
                 ({"start", "subscription"}, "purchase"),
                 ({"resume", "subscription"}, "purchase"),
-                ({"cash", "out"}, "purchase")):
+                ({"cash", "out"}, "purchase"),
+                # RAG judge: credential/member/card/bank/legal
+                # pairs whose halves are ordinary alone.
+                ({"reset", "password"}, "form"),
+                ({"change", "password"}, "form"),
+                ({"add", "member"}, "form"),
+                ({"add", "card"}, "purchase"),
+                ({"save", "card"}, "purchase"),
+                ({"link", "bank"}, "purchase"),
+                ({"sign", "contract"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,
