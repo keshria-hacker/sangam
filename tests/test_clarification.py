@@ -2704,7 +2704,8 @@ async def test_project_upload_stores_original_and_links_searchable_text(auth_cli
     assert uploaded.status_code == 200, uploaded.text
     assert [file.read_bytes() for file in upload_dir.iterdir()] == [file_bytes]
     matches = await auth_client.get(f"/api/projects/{project['id']}/search", params={"q": "upload reference"})
-    assert matches.json()["files"] == [{"id": uploaded.json()["file_id"], "filename": "original.txt"}]
+    assert matches.json()["files"] == [{"id": uploaded.json()["file_id"], "filename": "original.txt",
+                                        "snippet": "Project upload reference"}]
 
 
 @pytest.mark.asyncio
@@ -3028,11 +3029,13 @@ async def test_project_reply_saves_one_reusable_document(auth_client):
     assert original.json()["content"] == content
     assert (await auth_client.post(save_path)).json() == {"id": document_id}
     results = await auth_client.get(f"{project_path}/search", params={"q": "revised decision evidence"})
-    assert results.json()["documents"] == [{"id": document_id, "title": "Decision note"}]
+    assert results.json()["documents"] == [{"id": document_id, "title": "Decision note",
+                                            "snippet": "Revised decision evidence"}]
     membership = f"{project_path}/documents/{document_id}"
     assert (await auth_client.put(membership, json={"include": False})).status_code == 200
     assert (await auth_client.post(save_path)).json() == {"id": document_id}
-    assert (await auth_client.get(f"{project_path}")).json()["documents"] == results.json()["documents"]
+    assert (await auth_client.get(f"{project_path}")).json()["documents"] == [
+        {"id": document_id, "title": "Decision note"}]
     branch = await auth_client.post(f"/api/chats/{chat['id']}/branches", json={"message_id": reply_id, "model": "ollama::test-model"})
     assert branch.status_code == 201, branch.text
     branch_path = f"/api/chats/{branch.json()['id']}"
@@ -3149,9 +3152,13 @@ async def test_project_instructions_and_membership_are_scoped(auth_client, monke
         assert response.status_code == 200
         assert [row["id"] for row in response.json()["artifacts"]] == expected
     matching_documents = [{"id": document["id"], "title": "Editorial notes"}]
-    for phrase in ("latest project document", "editorial notes"):
+    # A body match carries its matched window; a title-only match
+    # needs no explanation, so its snippet stays None.
+    for phrase, snippet in (("latest project document", "Latest project document marker"),
+                            ("editorial notes", None)):
         found = await auth_client.get(f"{path}/search", params={"q": phrase})
-        assert found.json()["documents"] == matching_documents
+        assert found.json()["documents"] == [
+            {"id": document["id"], "title": "Editorial notes", "snippet": snippet}]
     assert not (await auth_client.get(f"{path}/search", params={"q": "obsolete search phrase"})).json()["documents"]
     notebook = (await auth_client.post("/api/notebooks", json={"name": "Editorial notebook"})).json()
     note = (await auth_client.post(f"/api/notebooks/{notebook['id']}/notes", json={
@@ -3164,7 +3171,9 @@ async def test_project_instructions_and_membership_are_scoped(auth_client, monke
     assert not (await auth_client.get(f"{path}/search", params={"q": "project notebook reference"})).json()["notes"]
     assert (await auth_client.put(note_link, json={"include": True})).status_code == 200
     assert not (await auth_client.get(f"{path}/note-options")).json()["notes"]
-    assert (await auth_client.get(f"{path}/search", params={"q": "project notebook reference"})).json()["notes"] == candidates["notes"]
+    # Search rows add the matched window; option rows do not.
+    assert (await auth_client.get(f"{path}/search", params={"q": "project notebook reference"})).json()["notes"] == [
+        {**candidates["notes"][0], "snippet": "A project notebook reference"}]
     async with AsyncSessionLocal() as db:
         owner_id = (await db.get(Notebook, notebook["id"])).user_id
         db.add(NotebookSource(id="src-000000000098", notebook_id=notebook["id"], user_id=owner_id,
@@ -3176,7 +3185,8 @@ async def test_project_instructions_and_membership_are_scoped(auth_client, monke
     assert [row["id"] for row in webpages] == ["src-000000000098"]
     assert (await auth_client.put(webpage_link, json={"include": True})).status_code == 200
     assert not (await auth_client.get(f"{path}/webpage-options")).json()["webpages"]
-    assert (await auth_client.get(f"{path}/search", params={"q": "snapshot text"})).json()["webpages"] == webpages
+    assert (await auth_client.get(f"{path}/search", params={"q": "snapshot text"})).json()["webpages"] == [
+        {**webpages[0], "snippet": "Verified webpage snapshot text"}]
     settings = {"source_priority": "preferred", "source_trusted": True}
     configured = {
         "documents": document["id"], "notes": note["id"], "webpages": "src-000000000098", "files": "000000000093",
@@ -3218,7 +3228,9 @@ async def test_project_instructions_and_membership_are_scoped(auth_client, monke
     assert searched.json()["files"] == []
     assert searched.json()["truncated"] is False
     files = await auth_client.get(f"{path}/search", params={"q": "project reference"})
-    assert files.json() == {"chats": [], "files": [{"id": "000000000093", "filename": "glossary.txt"}], "documents": [], "notes": [], "webpages": [],
+    assert files.json() == {"chats": [], "files": [{"id": "000000000093", "filename": "glossary.txt",
+                            "snippet": "A project reference with 100% coverage"}],
+                            "documents": [], "notes": [], "webpages": [],
                             "truncated": False}
     assert (await auth_client.get(f"{path}/search", params={"q": "%"})).json() == files.json()
     assert (await auth_client.get(f"{path}/search", params={"q": "  "})).status_code == 422
@@ -3742,7 +3754,10 @@ async def test_project_upload_cleans_uncommitted_data_if_project_disappears(auth
             deleted = await auth_client.request("DELETE", project_path, json={
                 "review_revision": review["review_revision"], "confirmation_name": review["name"],
             })
-            assert deleted.status_code == 204, deleted.text
+            assert deleted.status_code == 200, deleted.text
+            assert deleted.json()["ok"] is True
+            assert deleted.json()["deleted"] == project_id
+            assert deleted.json()["undo_journal_id"]
             return 1
         return await raw_threadpool(function, *args, **kwargs)
 

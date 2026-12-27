@@ -19,6 +19,7 @@ import { mountMemoryEditor } from './memory_editor.js';
 import { SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, searchNoResults } from '../../shared/search.js';
 import { escapeHtml, setWorkspaceDraftStatus, plural, webLink } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
+import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
 
 // P38-AUTO-AGENT: one idempotency key per user intent, scoped to
 // the exact form content, kept only while the outcome is unknown
@@ -1350,10 +1351,11 @@ function layoutAndRender(bodyEl) {
   const wantedRoving = graphRovingId(state);
   const rovingId = visibleIds.has(wantedRoving) ? wantedRoving : nodes[0]?.id;
   state.graphFocusNodeId = rovingId;
-  // P6-B: invisible 26px hit circles under the 18px visible nodes —
-  // the pointer target clears the 24px minimum without enlarging the
-  // drawn node or changing the layout. Keyboard behaviour is unchanged
-  // (the visible circle stays the roving Tab stop).
+  // P6-B: invisible hit circles under the 18px visible nodes.
+  // RT-E: 44px across (r=22), the phone touch minimum — at 26px a
+  // thumb tap beside a node missed it. The drawn node and layout are
+  // unchanged; keyboard behaviour is unchanged (the visible circle
+  // stays the roving Tab stop).
   const hitLayer = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   g.appendChild(hitLayer);
   for (const nd of nodes) {
@@ -1385,7 +1387,7 @@ function layoutAndRender(bodyEl) {
     circle.addEventListener('click', selectNode);
     const hit = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
     hit.setAttribute('cx', p.x); hit.setAttribute('cy', p.y);
-    hit.setAttribute('r', 13);
+    hit.setAttribute('r', 22);
     hit.setAttribute('class', 'kn-node-hit');
     hit.setAttribute('data-node-id', nd.id);
     hit.setAttribute('aria-hidden', 'true');
@@ -1674,12 +1676,32 @@ async function runEnricher(bodyEl, nodeId, enricherId, btn) {
   }
 }
 
+// RT-E: the detail panel replaces the graph on a phone, so phone
+// Back closes the panel only (through its Close button, keeping the
+// focus return) instead of switching tab underneath it and leaving
+// the panel open unseen. One stable closer per mounted view, so
+// re-renders and related-node hops never stack Back entries.
+function detailBackClose(bodyEl) {
+  const state = knowledgeStates.get(bodyEl);
+  state.detailBackClose ??= () => {
+    const close = bodyEl.querySelector('#knDetailClose');
+    if (close) close.click();
+    else bodyEl.querySelector('#knDetail')?.classList.add('hidden');
+  };
+  return state.detailBackClose;
+}
+
 function renderDetail(bodyEl) {
   const state = knowledgeStates.get(bodyEl);
   const { graphData, selectedNode } = state;
   const panel = bodyEl.querySelector('#knDetail');
-  if (!selectedNode) { panel.classList.add('hidden'); return; }
+  if (!selectedNode) {
+    panel.classList.add('hidden');
+    popOverlayHistory(detailBackClose(bodyEl));
+    return;
+  }
   panel.classList.remove('hidden');
+  pushOverlayHistory(detailBackClose(bodyEl));
   const nd = selectedNode;
   const meta = nd.metadata || {};
   const related = (graphData.edges || [])
@@ -1729,6 +1751,7 @@ function renderDetail(bodyEl) {
     state.selectedNode = null;
     state.selectedVia = null;
     panel.classList.add('hidden');
+    popOverlayHistory(detailBackClose(bodyEl));
     layoutAndRender(bodyEl);
     // The close button is hidden with the panel, so return focus to
     // where the selection came from: the node circle for a canvas
@@ -1768,6 +1791,7 @@ function showEdgeDetail(bodyEl, edge) {
   const panel = bodyEl.querySelector('#knDetail');
   if (!panel) return;
   panel.classList.remove('hidden');
+  pushOverlayHistory(detailBackClose(bodyEl));
   const prov = (edge.provenance || 'EXTRACTED').toUpperCase();
   const provClass = prov === 'INFERRED' ? 'kn-prov-inferred' : prov === 'AMBIGUOUS' ? 'kn-prov-ambiguous' : 'kn-prov-extracted';
   panel.innerHTML = `
@@ -1786,6 +1810,7 @@ function showEdgeDetail(bodyEl, edge) {
     <p class="settings-hint">${prov === 'EXTRACTED' ? 'Directly extracted from data.' : prov === 'INFERRED' ? 'Inferred by heuristic — may be wrong.' : 'Uncertain — verify before trusting.'}</p>`;
   panel.querySelector('#knDetailClose').addEventListener('click', () => {
     panel.classList.add('hidden');
+    popOverlayHistory(detailBackClose(bodyEl));
     // Return focus to the text-view button for this connection, if the
     // graph text view is still showing it.
     const index = (knowledgeStates.get(bodyEl)?.graphData.edges || []).indexOf(edge);

@@ -1,5 +1,187 @@
 # Sangam changelog
 
+- Round T merge seam (2026-12-27, local only; no
+  file/push/merge): lanes A-E merged serially `--no-ff`
+  into development-one (CHANGELOG keep-both), first-load
+  pin 453,592 -> 453,863/455,000 B gz (RT-A Retry note
+  + RT-E plain toast matcher; budget unchanged).
+  Seam evidence: RT + docs-drift + pin tests 36 passed
+  isolated, test_clarification whole file 95 passed,
+  browser release exact CI command EXIT 0 (561 PASS on
+  rerun; first run one stale media route fixture
+  predating RT-C paged list, updated, no check
+  weakened), PoC changed-files PASS no new HIGH
+  (35 files, 4 known baseline), secret grep 0 hits in
+  1,224 non-test/docs files. Residuals in
+  CURRENT_STATE; gate not passed, not perfect.
+
+- Round T lane A chat retry + stale contracts
+  (2026-12-27, local lane branch `rt-a-chat` only; no
+  merge/push/ZIP/file): investigated the two residuals
+  carried since Round S. (1) test_clarification's 4
+  project-search failures were stale expectations, not
+  product defects: project search rows carry an exact
+  matched-window `snippet` (None for a title-only match)
+  that the project UI renders, and project delete returns
+  200 with an Undo journal id instead of 204; the tests
+  now assert that exact contract, nothing weakened.
+  (2) The focused continue-retry smoke hid a real defect:
+  a failed tool step showed "Working out the maths /
+  Failed" with its Retry button inside the collapsed
+  details where nobody could find it, its aria-label
+  leaked the raw tool name, and no plain reason was
+  shown. Retry now stays visible under the summary
+  (44px) with "This step did not finish. You can try it
+  again." and a plain "Retry: Working out the maths"
+  label; toasts speak plainly. The smoke's media leg
+  also expected raw kind/status codes; it now asserts
+  the plain "Generate image"/"Failed" card contract.
+  Proof: continue-retry smoke EXIT 0 (5 PASS, real
+  Chromium); the 4 repaired clarification tests pass
+  isolated; tests/test_round_t_a_chat_retry.py 4 pins;
+  first-load re-measured 453,763/455,000 B gz (budget
+  unchanged). Fresh desktop 1280 + phone 390 journeys
+  (mock model): reply, attachment chip + reply, model
+  picker, dictation honesty ("Listening…", Send stops
+  dictation first with plain words), draft survives
+  reload, no overflow/page errors; suggestion chips
+  correctly hidden after the short mock reply
+  (FIX41-A). Full test_clarification file rerun was
+  cut by /dev/shm-full and the 540s isolated cap under
+  parallel load — the 4 repaired tests plus base
+  91 passed stand; seam should rerun the file.
+  Live provider/mic/Windows/phone retest still owed;
+  gate not passed, not perfect.
+
+- Round T lane B research/documents (2026-12-27, local lane
+  branch `rt-b-research` only; no merge/push/ZIP/file):
+  research-job delete now has a real Undo. It was the
+  permanent delete ("This cannot be undone") while calendar/
+  life/habit/email-draft/media deletes all restore; now the
+  whole job + run ledger journal in the delete transaction
+  and Undo restores the same id whole (question, reviewed
+  plan, queries, sources, learnings, report, citations,
+  evidence, cost/sections ledger). Restoring never re-runs
+  or re-spends: finished returns finished, planned returns
+  planned with its plan review, deleted-mid-run returns
+  stopped in plain words, a notebook deleted since drops
+  the link said plainly, oversize reports honestly get no
+  Undo copy. The Research screen confirm/toast say so, and
+  Undo reopens the restored research. Also: a nested quote
+  (`> > inner`) exported with its second `>` as literal
+  text in HTML/Word/ODT and flattened — quote level now
+  rides the export parser like list level, so HTML nests
+  blockquotes, Word/ODT/PDF indent, txt/slides keep depth.
+  Proof: tests/test_round_t_b_research_undo.py 7 tests
+  (5 failed pre-fix) + affected undo/research/documents/
+  slides suites 174 passed isolated; real Chromium desktop
+  1280 + phone 390 (fresh account, seeded finished job):
+  delete -> toast Undo -> report back whole, no overflow,
+  no page errors; first-load unchanged 453,592/455,000 B
+  gz (research surface is lazy). Residuals: live
+  provider/mailbox/media/mic legs unexercised, Windows/
+  owner retest owed; not perfect, gate not passed.
+
+- Round T lane C media gallery paging + automation/life/email
+  (2026-12-27, local lane branch `rt-c-media-auto` only; no
+  merge/push/ZIP/file): real Chromium desktop 1280 + phone
+  390, 130 seeded gallery items. Fixed: the media gallery
+  silently stopped at the newest 100 jobs (no count, no way
+  to older work; searching the oldest item found its name but
+  showed zero cards, so nothing to act on), /media-history
+  capped count and search at the newest 500 per source, and
+  the multi-step studio list filtered staged creations from
+  the newest 100 jobs. Now /media-jobs pages with
+  limit/offset + exact total, searches every job server-side
+  (prompt/title, plain kind/status words, gallery code;
+  wildcards literal), staged_only pages creations;
+  /media-history filters in SQL with exact count + offset.
+  Gallery and studio show honest "Showing X of Y" with Load
+  more (50 at a time; refresh keeps loaded cards; append
+  failure keeps cards with Try again). Proof:
+  tests/test_round_t_c_media_auto.py 9 passed isolated
+  (530 seeded, past both old caps), Round Q-D/S-B/L-D + T-C
+  33 passed (one stale RL-D source-shape test updated to the
+  server-search mechanism), first-load pin test + P8 conn2
+  9 passed (453,592/455,000 B gz unchanged, media modules
+  lazy); Chromium both widths: 50 -> Load more -> all 130,
+  oldest searchable as an actionable card, studio 50 -> 130,
+  no overflow/page errors. Verified good, unchanged:
+  templates/canvas born switched off, scheduled-runs plain
+  words, calendar all-day + reminders, habit/money delete
+  Undo, email draft + attachment stays unsent. Residuals:
+  live provider/mailbox/media/mic legs unexercised,
+  Windows/phone/owner retest owed; not perfect, gate not
+  passed.
+
+- Round T lane D cold start (2026-12-27, local lane branch
+  `rt-d-coldstart` only; no merge/push/ZIP/file): llm/httpx eager
+  import slice deferred off the startup path. Reproduced on base
+  6464caee6: `import backend.main` loaded 951 modules including
+  backend.llm, the whole providers package, websearch and
+  httpx/httpcore before welcome/health could answer. Entry points
+  deferred to first use with historical names/patch points kept:
+  api.py llm/websearch re-exports (module __getattr__), chat-stream
+  provider helpers/constants/routable set (wrappers + handler
+  locals, no proxy leaks into image/sampling checks), chats_routes
+  and gateway llm proxies, context_manager annotation-only
+  ModelInfo (was running providers/__init__), http_client lazy
+  httpx constructors, response_events isinstance-only httpx via
+  sys.modules. Background warm-up loads llm/websearch/httpx during
+  welcome/sign-in; a message sent earlier loads them inline once,
+  never a false ready. Measured here (shared VM): 951 -> 772
+  modules; interleaved CPU median ~1.88 s -> ~1.74 s; wall saving
+  inside VM noise, not claimed as seconds. Routes (24 at import)
+  and tables (188) hashes unchanged; first-load unchanged
+  453,592/455,000 B gz. Real Chromium desktop 1280 + 390px: fresh
+  login, first mock chat reply, settings search landings (screen
+  reader/backup/restore/import/sharing/revoke/erase everything),
+  sharing revoke reachable, backup honesty, restore-by-hand guide
+  with switched-off/revoked words (one-click restore still not
+  built, not faked), plain import refusal, no page errors.
+  Isolated: RT-D + RS-E + response_events 31 passed; llm/p5/p9/
+  roundn/roundo 102 passed; api+gateway 58 passed; clarification
+  91 passed + 4 pre-existing project-search failures identical at
+  base. Live provider/mailbox/media/mic and Windows legs
+  unexercised; gate not passed, not perfect.
+
+- Round T lane E phone/accessibility/plain errors
+  (2026-12-27, local lane branch `rt-e-phone-a11y` only; no
+  merge/push/ZIP/file): real Chromium phone 390/320 + desktop
+  1280 journeys (welcome/login/chat/drawer/notifications/
+  settings categories/automations/create/design/knowledge/
+  library/work subsections, colour-vision deuteranopia, dark/
+  OLED, wrong password, menu Back with drafts). Fixed:
+  (1) Knowledge node/edge detail + phone Back switched tab
+  underneath and left the panel open unseen — Back now closes
+  the panel only through its Close button, focus back on the
+  node; manual close then Back is not dead. (2) Calendar
+  New/Edit event editor + Back left Calendar with the editor
+  and typed draft hidden underneath — Back is now Cancel:
+  clean closes only the editor (focus on New event), dirty
+  asks discard (decline keeps editor + title, discard stays
+  on Calendar), a save in flight refuses Back. (3) Knowledge
+  graph node hit circle 26px -> 44px phone touch target
+  (drawn node unchanged). (4) Last three JS smooth-scroll
+  sites (surface highlight, Devices certificate jump, profile
+  jumps) now honour reduced motion. (5) Design empty state
+  no longer says the preview "appears beside this form" on a
+  phone, where it appears below. (6) Toasts no longer show
+  raw runtime wording handed over as err.message ("Cannot
+  read properties…", "Failed to load", traceback/errno) —
+  plain "Something went wrong in Sangam. Try again." Proof:
+  tests/test_round_t_e_phone_a11y.py 7 tests; related
+  calendar/error-wording/accessibility/Back suites 40 passed
+  isolated, knowledge/design/keyboard-contrast 30 passed;
+  frontend 199 modules parse+link; Chromium re-verified all
+  Back journeys above at 390px, desktop/320px close paths,
+  no overflow/unnamed controls/sub-44px phone targets in the
+  audited sections. First-load 453,692/455,000 B gz (+100,
+  eager toast matcher; budget unchanged, seam re-pins the
+  exact figure). Residuals: live provider/mailbox/media/mic,
+  Windows/real-phone/screen-reader/owner retest owed; not
+  perfect, gate not passed.
+
 - Round S merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially `--no-ff`
   into development-one (CHANGELOG keep-both), route pin

@@ -13,6 +13,7 @@ import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { renderLifeSection } from './life.js';
 import { getSetting } from '../../shared/settings_store.js';
+import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
 
 // P27-UI20: mark + focus the blamed field (toast/status words stay);
 // typing or picking clears it. Copied per lazy module, as rounds 17-19.
@@ -408,7 +409,22 @@ export async function renderCalendarPage(bodyEl) {
   }
 
   let editorOpener = null;
+  // RT-E: phone Back is the editor's Cancel — it closes the editor
+  // only (asking about unsaved changes exactly as Cancel does, and
+  // staying open if the person keeps editing, or while a save is in
+  // flight) instead of switching tab underneath and leaving the
+  // editor open unseen with its draft.
+  async function closeEditorForBack() {
+    const submit = editorEl.querySelector('[data-cal-form] [type="submit"]');
+    if (!submit || submit.disabled) {
+      if (submit) pushOverlayHistory(closeEditorForBack);
+      return;
+    }
+    if (await confirmDiscardEditor()) closeEditor(true);
+    else pushOverlayHistory(closeEditorForBack);
+  }
   function closeEditor(focusBack = false) {
+    popOverlayHistory(closeEditorForBack);
     state.editing = null;
     editorEl.innerHTML = '';
     editorOpenedSnapshot = null;
@@ -535,6 +551,7 @@ export async function renderCalendarPage(bodyEl) {
         const hint = editorEl.querySelector('[data-cal-allday-hint]');
         if (hint) hint.hidden = !e.target.checked;
       });
+    pushOverlayHistory(closeEditorForBack);
     editorEl.querySelector('[name="title"]').focus();
 
     editorEl.querySelector('[data-cal-form]').addEventListener('submit', async (e) => {

@@ -295,6 +295,19 @@ def _warm_first_chat_paths(delay_seconds: float = 1.0) -> None:
     if delay_seconds > 0:
         _time.sleep(delay_seconds)
     try:
+        # RT-D cold start: llm/providers/websearch + httpx left the
+        # startup import (chat_stream_routes proxies/wrappers,
+        # api/gateway/chats_routes lazy paths, http_client and
+        # response_events lazy httpx); load them here, during
+        # welcome/sign-in, so the first message does not pay the
+        # compile inline. A message sent before this finishes loads
+        # them on that one turn — slower once, never a false ready.
+        from . import llm as _llm  # noqa: F401
+        from . import websearch as _websearch  # noqa: F401
+        import httpx as _httpx  # noqa: F401, PLC0415
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"Provider warm-up skipped: {exc}")
+    try:
         from .memory.store import _get_collection
 
         _get_collection()

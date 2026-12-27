@@ -1,5 +1,6 @@
 import { apiDelete, apiGet, apiPost } from '../../shared/http.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
+import { showToast } from '../../shared/toast.js';
 import { plural, setWorkspaceDraftStatus, webLink } from '../../shared/utils.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
@@ -478,17 +479,43 @@ export async function renderResearchWorkspace(body) {
     try {
       const approved = await showConfirmDialog({
         title: 'Delete this research?',
-        message: `“${label}” and its report will be removed. This cannot be undone.`,
+        message: `“${label}” and its report will be removed. You can undo straight after.`,
         confirmLabel: 'Delete',
       });
       if (!approved || !body.isConnected || jobs.value !== id) return;
-      await apiDelete(`/research/jobs/${encodeURIComponent(id)}`);
+      const deleted = await (await apiDelete(
+        `/research/jobs/${encodeURIComponent(id)}`)).json();
       if (displayedJobId === id) {
         results.replaceChildren();
         displayedJobId = '';
         planDirty = false;
       }
       status.textContent = 'Research deleted.';
+      // Round T-B: the delete journals an Undo (whole job +
+      // ledger); offer it here like calendar/life deletes.
+      // Undo restores the record only — it never re-runs.
+      showToast({ type: 'success', title: 'Research deleted',
+        message: deleted.undo_journal_id
+          ? 'Undo brings it back. It will not run again on its own.'
+          : 'It was too large to keep an undo copy.',
+        ...(deleted.undo_journal_id ? { action: {
+          label: 'Undo', run: async () => {
+            try {
+              const result = await (await apiPost(
+                `/undo/${encodeURIComponent(deleted.undo_journal_id)}`,
+                {})).json();
+              showToast({ type: 'success', title: 'Undone',
+                message: result.message || '' });
+              if (!body.isConnected) return;
+              await loadJobs(id);
+              const job = await (await apiGet(
+                `/research/jobs/${encodeURIComponent(id)}`)).json();
+              if (body.isConnected && jobs.value === id) display(job);
+            } catch (err) {
+              showToast({ type: 'error', title: 'Could not undo',
+                message: err?.message || String(err) });
+            }
+          } } } : {}) });
       await loadJobs();
     } catch (error) {
       status.textContent = `Could not delete: ${error.message || String(error)}`;

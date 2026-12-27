@@ -108,6 +108,9 @@ INVERSE_KINDS = frozenset({
     # Round P-D: deleting an email draft was permanent with no
     # Undo, unlike calendar/life/habit deletes beside it.
     "email_draft_restore",
+    # Round T-B: deleting a research job was permanent with no
+    # Undo — report, sources and ledger went for good.
+    "research_job_restore",
 })
 
 #: Plain-words retention, surfaced in the API/tool/UI so pruning is
@@ -861,6 +864,51 @@ def media_job_snapshot(job: Any) -> dict[str, Any]:
         "created_at": _iso(job.created_at),
         "updated_at": _iso(job.updated_at),
     }
+
+
+def research_job_snapshot(job: Any, ledger: Any = None) -> dict[str, Any]:
+    """Round T-B: the whole research job plus its run ledger, so
+    a delete can be undone exactly — question, reviewed plan,
+    queries, sources, learnings, report, citations, evidence and
+    the cost/sections ledger. No secret lives on either row (the
+    search/provider keys are settings, never job fields); the
+    journal scrubber still runs over the payload as the second
+    lock. Over the payload cap nothing is journaled and no Undo
+    is offered (journal_add decides)."""
+    snap: dict[str, Any] = {
+        "id": job.id, "notebook_id": job.notebook_id,
+        "question": job.question or "",
+        "breadth": int(job.breadth or 4), "depth": int(job.depth or 2),
+        "word_budget": int(job.word_budget or 2000),
+        "depth_mode": getattr(job, "depth_mode", None) or "balanced",
+        "domains_json": getattr(job, "domains_json", None) or "[]",
+        "status": job.status or "planned",
+        "plan_json": job.plan_json or "[]",
+        "queries_json": job.queries_json or "[]",
+        "sources_json": job.sources_json or "[]",
+        "learnings_json": job.learnings_json or "[]",
+        "report_md": job.report_md,
+        "citations_json": job.citations_json or "[]",
+        "evidence_json": job.evidence_json or "[]",
+        "error": job.error,
+        "created_at": _iso(job.created_at),
+        "updated_at": _iso(job.updated_at),
+        "ledger": None,
+    }
+    if ledger is not None:
+        snap["ledger"] = {
+            "mode": ledger.mode or "standard",
+            "planner": ledger.planner or "template",
+            "sub_questions_json": ledger.sub_questions_json or "[]",
+            "sections_json": ledger.sections_json or "[]",
+            "cost_json": ledger.cost_json or "{}",
+            "filter_json": ledger.filter_json or "{}",
+            "claims_json": ledger.claims_json or "[]",
+            "deep_tree_json": ledger.deep_tree_json or "[]",
+            "resume_json": ledger.resume_json or "{}",
+            "updated_at": _iso(ledger.updated_at),
+        }
+    return snap
 
 
 async def journal_add(db: AsyncSession, user_id: str, *, action: str,
@@ -3159,6 +3207,119 @@ async def _restore_email_draft(db: AsyncSession, user_id: str,
     return (f"Draft '{subject}' is back as it was. "
             "Nothing was sent.")
 
+async def _restore_research_job(db: AsyncSession, user_id: str,
+                                payload: dict[str, Any]) -> str:
+    """Round T-B: a deleted research job back, same id, whole.
+
+    Restoring never runs anything: a finished job returns
+    finished, a planned job returns planned with its reviewed
+    plan, and a job deleted mid-run returns stopped (failed, in
+    plain words) — never "running" with nothing running and
+    never auto-resumed or auto-spending. A notebook deleted
+    since drops the link instead of dangling."""
+    from .models import Notebook
+    from .research.deep_research_models import (
+        ResearchJob, ResearchRunLedger)
+
+    snap = payload.get("job") or {}
+    job_id = str(snap.get("id") or "")
+    if not job_id:
+        raise UndoError("That journal entry has no research to restore.")
+    if await db.get(ResearchJob, job_id) is not None:
+        raise UndoError(
+            "Research with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
+    notes: list[str] = []
+    notebook_id = snap.get("notebook_id")
+    if notebook_id:
+        notebook = await db.get(Notebook, str(notebook_id))
+        if notebook is None or notebook.user_id != user_id:
+            notebook_id = None
+            notes.append(
+                "Its notebook is gone, so it came back on its own, "
+                "not inside a notebook.")
+    status = str(snap.get("status") or "planned")
+    error = snap.get("error")
+    if status not in ("planned", "done", "failed", "cancelled"):
+        # Deleted while it was running (or an unknown legacy
+        # state): nothing is running now, so say so honestly.
+        status = "failed"
+        error = ("This research was stopped when it was deleted, "
+                 "so it did not finish. Run it again when you "
+                 "are ready.")
+        notes.append(
+            "It was stopped when it was deleted, so it came back "
+            "as not finished — run it again when you are ready.")
+
+    def _int(value: Any, fallback: int, low: int, high: int) -> int:
+        try:
+            return min(max(low, int(value)), high)
+        except (TypeError, ValueError):
+            return fallback
+
+    job = ResearchJob(
+        id=job_id, user_id=user_id, notebook_id=notebook_id,
+        question=str(snap.get("question") or "")[:2000],
+        breadth=_int(snap.get("breadth"), 4, 1, 8),
+        depth=_int(snap.get("depth"), 2, 1, 4),
+        word_budget=_int(snap.get("word_budget"), 2000, 100, 20000),
+        depth_mode=str(snap.get("depth_mode") or "balanced")[:16],
+        domains_json=str(snap.get("domains_json") or "[]"),
+        status=status,
+        plan_json=str(snap.get("plan_json") or "[]"),
+        queries_json=str(snap.get("queries_json") or "[]"),
+        sources_json=str(snap.get("sources_json") or "[]"),
+        learnings_json=str(snap.get("learnings_json") or "[]"),
+        report_md=snap.get("report_md"),
+        citations_json=str(snap.get("citations_json") or "[]"),
+        evidence_json=str(snap.get("evidence_json") or "[]"),
+        error=error)
+    created = _parse_dt(snap.get("created_at"))
+    if created is not None:
+        job.created_at = created
+    updated = _parse_dt(snap.get("updated_at"))
+    if updated is not None:
+        job.updated_at = updated
+    db.add(job)
+    ledger_snap = snap.get("ledger")
+    if isinstance(ledger_snap, dict):
+        existing = await db.get(ResearchRunLedger, job_id)
+        if existing is not None and existing.user_id != user_id:
+            raise UndoError(
+                "That research record clashes with another "
+                "account's, so undo will not overwrite it. "
+                "Nothing was changed.")
+        if existing is not None:
+            await db.delete(existing)
+            await db.flush()
+        ledger = ResearchRunLedger(
+            job_id=job_id, user_id=user_id,
+            mode=str(ledger_snap.get("mode") or "standard")[:16],
+            planner=str(ledger_snap.get("planner") or "template")[:16],
+            sub_questions_json=str(
+                ledger_snap.get("sub_questions_json") or "[]"),
+            sections_json=str(ledger_snap.get("sections_json") or "[]"),
+            cost_json=str(ledger_snap.get("cost_json") or "{}"),
+            filter_json=str(ledger_snap.get("filter_json") or "{}"),
+            claims_json=str(ledger_snap.get("claims_json") or "[]"),
+            deep_tree_json=str(ledger_snap.get("deep_tree_json") or "[]"),
+            resume_json=str(ledger_snap.get("resume_json") or "{}"))
+        ledger_updated = _parse_dt(ledger_snap.get("updated_at"))
+        if ledger_updated is not None:
+            ledger.updated_at = ledger_updated
+        db.add(ledger)
+    await db.flush()
+    question = job.question.strip()
+    if len(question) > 80:
+        question = question[:79].rstrip() + "…"
+    message = (f"Research '{question}' is back as it was. "
+               "It will not run again on its own — nothing was "
+               "searched or spent.")
+    if notes:
+        message += " " + " ".join(notes)
+    return message
+
+
 _RESTORERS = {
     "setting_restore": _restore_setting,
     "note_delete": _delete_note,
@@ -3195,6 +3356,7 @@ _RESTORERS = {
     "media_job_restore": _restore_media_job,  # H4
     "habit_restore": _restore_habit,  # RJ-F
     "email_draft_restore": _restore_email_draft,  # Round P-D
+    "research_job_restore": _restore_research_job,  # Round T-B
 }
 
 

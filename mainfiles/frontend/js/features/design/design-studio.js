@@ -153,7 +153,7 @@ export function renderDesignTab(bodyEl) {
             <button class="btn-secondary btn-sm" type="button" data-ds-export="markdown">Design guide</button>
           </div>
         </details>
-        <div class="ds-log" id="dsLog"><div class="no-results">Describe a page above and press Generate. The preview appears beside this form.</div></div>
+        <div class="ds-log" id="dsLog"><div class="no-results">Describe a page above and press Generate. The preview appears below on a phone, beside this form on a wide screen.</div></div>
         <p class="sr-only" id="dsRunStatus" role="status"></p>
         <div class="ds-refine-row hidden" id="dsRefineRow">
           <input type="text" id="dsRefine" class="provider-key-input" aria-label="Refinement request" placeholder="Refine — e.g. 'make the header sticky and darker'…">
