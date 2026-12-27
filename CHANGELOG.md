@@ -1,5 +1,21 @@
 # Sangam changelog
 
+- Round AJ seam (2026-12-28, local `raj/seam` only; no
+  file/push/merge): lanes A/B/D/E/F + independent judge
+  merged serially (lane C blocked by classifier, raj/c no
+  commits, not retried) — consequential floors, paste traps,
+  media downloads/podcast drafts, misspelt-key refusals,
+  coarse 44px, settings search, timezone spellings, CSS
+  deferral; judge breaks fixed failing-first (money/legal
+  floors, shell/code spellings, secret files, MCP
+  display/env, paste, timezone, notifications key, guarded
+  run downloads, settings section named by query not
+  suppressed). Evidence: RAJ lanes+judge+docs-drift 46
+  passed isolated, browser release exact CI EXIT 0 562 PASS
+  (442-timeout fixed, rerun green; fixtures copied from RAI
+  seam after CDN 403), PoC PASS no new HIGH (60 files, 2
+  baseline), secret grep 0, first-load 425,103/455,000 B gz.
+  Gate not passed, not perfect.
 - Round AJ lane D (2026-12-28, local `raj/d` only; no
   file/push/merge): create journeys — media gallery/studio
   result+picture downloads fetch in-page and refuse an
