@@ -10,6 +10,7 @@ import { escapeHtml, webLink } from '../../shared/utils.js';
 import { apiFetch, apiGet } from '../../shared/http.js';
 import { showGlobalHttpBanner } from '../settings/http-banner.js';
 import { isPromptSource, promptSourceLabel } from '../chat/message_view.js';
+import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
 
 
 let visible = false;
@@ -217,10 +218,16 @@ async function loadReplyFailure(current) {
 
 /** REF-10 (D-REF-16-E): exported so the visible Inspector button and the
  *  palette action can toggle the panel; the keyboard shortcut is unchanged. */
+// RS-E: phone Back closes the panel only (Escape twin), never leaves
+// Sangam with the draft; manual close unregisters, no dead entry.
+const closeInspectorForBack = () => { if (visible) toggleInspector(); };
+
 export function toggleInspector(origin = document.activeElement, focusId = 'inspectorTitle') {
   const panel = ensurePanel();
   if (!panel) return;
   visible = !visible;
+  if (visible) pushOverlayHistory(closeInspectorForBack);
+  else popOverlayHistory(closeInspectorForBack);
   panel.classList.toggle('hidden', !visible);
   panel.classList.toggle('open', visible);
   document.dispatchEvent(new CustomEvent('sangam:inspector-toggled', { detail: { visible } }));
