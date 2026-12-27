@@ -768,7 +768,7 @@ def consequential_action(action: dict) -> dict | None:
                   # RAI-A: flush/nuke/shadowban/mute/timeout/
                   # expunge/sever end access like wipe/ban.
                   "flush", "nuke", "shadowban", "mute",
-                  "timeout", "expunge", "sever"}, "form"),
+                  "timeout", "expunge", "sever",
                   # RAI-C: Drop/Shutdown/Logoff/Reset/Restart/
                   # Overwrite/Unfollow destroy, end sessions or
                   # replace state like Delete/Logout.
