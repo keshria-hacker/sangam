@@ -4007,7 +4007,7 @@ def verify_design_draft_ownership(page, url):
 
         download = design.get_by_role('button', name='Download HTML')
         download.press('Enter')
-        expect(design.locator('#dsDownloadStatus')).to_have_text('Could not download HTML. Try again.')
+        expect(design.locator('#dsDownloadStatus')).to_have_text('Could not download HTML. Nothing was downloaded. Try again.')
         expect(download).to_be_focused()
         with page.expect_download() as result:
             download.press('Enter')
