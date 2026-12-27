@@ -120,7 +120,14 @@ _DYNAMIC_FLOOR_TOKENS = (
                         # RAH-A: shred/kick/eject destroy or end
                         # access like delete; blacklist blocks.
                         "shred", "kick", "eject", "blacklist",
-                        "unpair"})),
+                        "unpair",
+                        # RAH judge: reject/deny/decline refuse
+                        # access, unpublish/yank withdraw a
+                        # release, rollback/deprovision/reboot/
+                        # shutdown/demote end or undo a live thing.
+                        "reject", "deny", "decline", "unpublish",
+                        "yank", "rollback", "deprovision",
+                        "reboot", "shutdown", "demote"})),
     (PUBLISH, frozenset({"publish", "share", "grant", "upload",
                          "deploy", "public",
                          # RAG-A: merging lands code on the shared
@@ -129,7 +136,12 @@ _DYNAMIC_FLOOR_TOKENS = (
                          # RAH-A: reposting/whitelisting/
                          # impersonating publish or grant access.
                          "repost", "retweet", "whitelist",
-                         "impersonate"})),
+                         "impersonate",
+                         # RAH judge: authorizing grants access;
+                         # forking/reopening/unarchiving/unblocking
+                         # publish or restore access.
+                         "authorize", "authorise", "fork",
+                         "reopen", "unarchive", "unblock"})),
     (SEND, frozenset({"send", "email", "mail", "notify", "message",
                       "sms", "tweet", "webhook", "invite",
                       "submit", "reply", "forward", "dispatch",
@@ -159,7 +171,10 @@ _DYNAMIC_FLOOR_TOKENS = (
                        # a read verb (get_credit/list_trades).
                        "redeem", "debit", "credit", "bill",
                        "settle", "trade", "sell", "lend",
-                       "borrow", "repay"})),
+                       "borrow", "repay",
+                       # RAH judge: leasing/hiring commit money
+                       # like renting/booking.
+                       "lease", "hire"})),
     (EXECUTE, frozenset({"execute", "eval", "spawn", "exec",
                          "invoke"})),
 )
@@ -299,8 +314,35 @@ _BASH_DELETE_CORE = (
     r"|(?<![\w-])(?:rd|ri)\s+\S"
     r"|\b(?:psql|mysql|sqlite3|mariadb)\b[^;&|]*"
     r"\b(?:DROP\s+(?:TABLE|DATABASE)|DELETE\s+FROM|"
-    r"TRUNCATE\s+TABLE)\b"
-    r"|\bredis-cli\b[^;&|]*\bFLUSH(?:ALL|DB)\b")
+    r"TRUNCATE\s+TABLE|UPDATE\s+\w+\s+SET|INSERT\s+INTO|"
+    r"GRANT\s+\w+|ALTER\s+TABLE\s+\w+\s+DROP)\b"
+    r"|\bredis-cli\b[^;&|]*\bFLUSH(?:ALL|DB)\b"
+    # RAH judge: service/account/firewall/disk destruction and
+    # PowerShell spellings of the same acts.
+    r"|\bsc\s+(?:stop|delete)\b|\bnet\s+localgroup\b[^;&|]*/delete\b"
+    r"|(?<![\w-])(?:deluser|groupdel)\b"
+    r"|\bufw\s+disable\b|\biptables\s+-F\b|\bnft\s+flush\b"
+    r"|\bsetenforce\s+0\b|\bspctl\s+--master-disable\b"
+    r"|\bcsrutil\s+disable\b"
+    r"|(?<![\w-])(?:mkfs(?:\.\w+)?|wipefs|blkdiscard)\b"
+    r"|\bdiskutil\s+(?:erase\w*|secureErase)\b"
+    r"|(?<![\w-])(?:Format-Volume|Initialize-Disk|"
+    r"Remove-Partition|Stop-Process|Stop-Service|"
+    r"Restart-Service|Remove-Service|Remove-LocalUser|"
+    r"Unregister-ScheduledTask|Stop-Computer|Restart-Computer|"
+    r"Clear-RecycleBin|Clear-History|Disable-NetAdapter)\b"
+    r"|\bSet-MpPreference\b[^;&|]*-Disable\w*"
+    r"|\brsync\b[^;&|]*--delete\b|\brobocopy\b[^;&|]*/MIR\b"
+    r"|\bgit\b[^;&|]*\sremote\s+(?:remove|rm)\b"
+    r"|\bgit\b[^;&|]*\supdate-ref\s+-d\b"
+    r"|\bgh\s+(?:repo\s+archive|issue\s+delete|auth\s+logout|"
+    r"ssh-key\s+delete|workflow\s+disable|run\s+(?:cancel|delete))\b"
+    r"|\baws\s+s3\s+rb\b|\baws\s+ec2\s+(?:stop|terminate)-instances\b"
+    r"|\bdocker\s+compose\s+down\b"
+    r"|\bdocker\s+(?:volume|image|container|network|builder)\s+prune\b"
+    r"|\bkubectl\s+drain\b"
+    r"|\bredis-cli\b[^;&|]*\bCONFIG\s+SET\b"
+    r"|\b(?:mongosh|mongo)\b[^;&|]*dropDatabase\s*\(")
 _BASH_DELETE = re.compile(
     _BASH_DELETE_CORE + r"|(?<![\w-])(?:del|erase)\b",
     re.IGNORECASE)
@@ -333,7 +375,38 @@ _BASH_PUBLISH = re.compile(
     r"|\bhelm\s+(?:install|upgrade)\b"
     r"|\bnet\s+(?:user\b[^;&|]*/add|localgroup\b[^;&|]*/add)\b"
     r"|(?<![\w-])(?:useradd|usermod)\b|\breg\s+add\b"
-    r"|\bschtasks\s+/create\b",
+    r"|\bschtasks\s+/create\b"
+    # RAH judge: deploys, package installs, service starts,
+    # account/firewall grants, PowerShell authority cmdlets,
+    # gh/aws/cloud authority, scheduled-task installs.
+    r"|\b(?:vercel|netlify|fly|serverless|sls)\s+deploy\b"
+    r"|\bpulumi\s+(?:up|destroy)\b|\bansible-playbook\b"
+    r"|\b(?:npm|pnpm|yarn|bun)\s+(?:install|add)\b"
+    r"|\b(?:pip|pip3|apt|apt-get|brew|winget|choco|dnf|yum|"
+    r"pacman|gem|cargo|go)\s+install\b"
+    r"|\bsystemctl\s+(?:start|restart|enable)\b"
+    r"|\bservice\s+\S+\s+(?:start|restart)\b"
+    r"|\bsc\s+(?:create|start)\b|\bnet\s+(?:start|share)\b"
+    r"|(?<![\w-])(?:adduser|groupadd|passwd|chpasswd)\b"
+    r"|\bufw\s+allow\b|\bfirewall-cmd\b[^;&|]*--add-"
+    r"|\bnetsh\s+advfirewall\b|\biptables\s+-A\b"
+    r"|(?<![\w-])(?:New-LocalUser|Add-LocalGroupMember|"
+    r"Set-ExecutionPolicy|Enable-PSRemoting|Install-Module|"
+    r"Publish-Module|Register-ScheduledTask|"
+    r"New-NetFirewallRule)\b"
+    r"|\bAdd-MpPreference\b[^;&|]*-Exclusion\w*"
+    r"|\bbcdedit\b|\bchmod\b[^;&|]*(?:\s-R\b|\s777\b)"
+    r"|\bchown\s+-R\b"
+    r"|\bgh\s+(?:repo\s+(?:create|edit)|variable\s+set|"
+    r"ssh-key\s+add|workflow\s+run)\b"
+    r"|\baws\s+iam\s+create-\w+\b|\baws\s+lambda\s+invoke\b"
+    r"|\baws\s+ec2\s+run-instances\b"
+    r"|\bgcloud\b[^;&|]*\sinstances\s+create\b"
+    r"|\baz\s+vm\s+create\b|\baz\s+role\s+assignment\s+create\b"
+    r"|\bcrontab\s+(?:-\s*(?:$|[;&|])|[^-\s]\S*)"
+    r"|\blaunchctl\s+(?:load|bootstrap)\b"
+    r"|\bschtasks\s+/(?:run|change)\b|\breg\s+import\b"
+    r"|\bkubectl\s+edit\b|\bdocker\s+login\b",
     re.IGNORECASE)
 # A shell HTTP write is a send: data leaves the machine.
 _BASH_SEND = re.compile(
@@ -384,7 +457,13 @@ _BASH_SEND = re.compile(
     r"--raw-field\b|--input\b)"
     r"|(?<![\w-])mutt\b[^;&|]*@"
     r"|\b(?:xh|curlie)\s+(?:post|put|patch|delete)\b"
-    r"|(?<![\w-])telnet\b",
+    r"|(?<![\w-])telnet\b"
+    # RAH judge: remote exec and mail in their other spellings
+    # send data / run code on another machine like scp/nc.
+    r"|(?<![\w-])(?:ssh|psexec|mailx|msmtp|swaks|ssh-add)\b"
+    r"|\bInvoke-Command\b[^;&|]*-ComputerName\b"
+    r"|\bsmtplib\b"
+    r"|\b(?:kubectl|docker)\s+cp\b",
     re.IGNORECASE)
 
 # RZ-G: execute_code runs a program, not a shell line — judge
@@ -412,7 +491,15 @@ _CODE_DELETE = re.compile(
     r"|Dir\.(?:delete|rmdir)\b"
     r"|(?<![\w.])(?:unlink|rmdir)\s*\("
     r"|\.execute\s*\(\s*['\"]\s*(?:DELETE\s+FROM|"
-    r"DROP\s+(?:TABLE|DATABASE)|TRUNCATE\s+TABLE)\b)",
+    r"DROP\s+(?:TABLE|DATABASE)|TRUNCATE\s+TABLE|"
+    r"UPDATE\s+\w+\s+SET|INSERT\s+INTO|GRANT\s+\w+|"
+    r"ALTER\s+TABLE\s+\w+\s+DROP)\b"
+    # RAH judge: __import__/importlib spellings, rename/replace
+    # overwrites and shutil.move delete like os.remove.
+    r"|__import__\s*\([^)]*\)\s*\.\s*(?:remove|unlink|rmdir)\s*\("
+    r"|\bos\.(?:rename|replace)\s*\("
+    r"|\bPath\s*\([^)]*\)\s*\.\s*(?:rename|replace)\s*\("
+    r"|\bshutil\.move\s*\(|\bfs\.rename(?:Sync)?\s*\()",
     re.IGNORECASE)
 # RAE-G: code that shells out (os.system/subprocess) is judged
 # with the shell patterns — ``os.system('rm -rf x')`` deleted
@@ -424,7 +511,9 @@ _CODE_SHELL_API = re.compile(
     r"|commands\.getoutput"
     # RAH-A: __import__('os').system(...) shells out without
     # ever spelling os.system.
-    r"|__import__\s*\([^)]*\)\s*\.\s*(?:system|popen)\s*\()",
+    r"|__import__\s*\([^)]*\)\s*\.\s*(?:system|popen)\s*\("
+    r"|\bimportlib\.import_module\s*\([^)]*\)\s*\.\s*"
+    r"(?:system|popen)\s*\()",
     re.IGNORECASE)
 _CODE_SEND = re.compile(
     r"\b(?:requests|httpx|aiohttp)\s*\.\s*"
@@ -448,7 +537,9 @@ _CODE_SEND = re.compile(
     # RAH-A: jQuery $.post/$.put/... and webbrowser.open send
     # data / a chosen address out like fetch POST.
     r"|\$\.(?:post|put|patch|delete)\s*\("
-    r"|\bwebbrowser\.open\s*\(",
+    r"|\bwebbrowser\.open\s*\("
+    # RAH judge: a raw socket send is a send.
+    r"|\bsocket\.create_connection\s*\(|\.sendall\s*\(",
     re.IGNORECASE)
 
 
@@ -816,6 +907,138 @@ def classify_tool_effect(tool_name: Any,
             token_set & {"boost", "promote"} and \
             "post" in token_set:
         return SPEND
+    # RAH judge: the same acts the browser/computer floors
+    # already review, in dynamic-tool spelling — arming or
+    # running an automation/workflow, credential/account
+    # changes, connecting a service, minting/generating paid
+    # media, offers/coupons/claims, installing a dependency,
+    # importing/exporting data, opening a terminal, and
+    # texting/calling a person all ask every time.
+    if {"empty", "cart"} <= token_set or \
+            {"allow", "access"} <= token_set:
+        return DELETE if "empty" in token_set else PUBLISH
+    if {"turn", "off"} <= token_set and token_set & {
+            "fa", "mfa", "security", "automation", "workflow"}:
+        return DELETE
+    if token_set & {"enable", "activate", "arm", "resume",
+                    "trigger", "run", "start"} and token_set & {
+            "automation", "workflow", "job", "task"}:
+        return SEND
+    if "enable" in token_set and token_set & {
+            "actions", "2fa", "mfa", "fa"}:
+        return PUBLISH
+    if "stop" in token_set and token_set & {
+            "automation", "workflow", "subscription", "plan"}:
+        return DELETE
+    if token_set & {"start", "launch"} and token_set & {
+            "server", "service"}:
+        return SPEND
+    if "reset" in token_set and token_set & {
+            "device", "settings", "account"}:
+        return DELETE
+    if token_set & {"update", "change"} and token_set & {
+            "password", "phone", "username", "owner"}:
+        return DELETE
+    if token_set & {"mint", "generate", "issue"} and token_set & {
+            "nft", "coin", "video", "audio", "image", "music"}:
+        return SPEND
+    if "create" in token_set and token_set & {
+            "admin", "user", "story", "issue", "group"}:
+        return PUBLISH
+    if token_set & {"add", "promote"} and token_set & {
+            "collaborator", "participant", "member"}:
+        return PUBLISH
+    if "comment" in token_set and "on" in token_set:
+        return PUBLISH
+    _services = {"account", "bank", "gmail", "calendar", "drive",
+                 "service", "app", "integration", "outlook",
+                 "slack", "github"}
+    if token_set & {"disconnect", "unlink"} and \
+            token_set & _services:
+        return DELETE
+    if token_set & {"connect", "link"} and token_set & _services:
+        return PUBLISH
+    if token_set & {"set", "toggle"} and token_set & {
+            "private", "visibility", "public"}:
+        return PUBLISH
+    if "join" in token_set and token_set & {
+            "group", "channel", "server", "community"}:
+        return PUBLISH
+    if "leave" in token_set and token_set & {
+            "group", "channel", "server", "community"}:
+        return DELETE
+    if "hide" in token_set and token_set & {
+            "post", "message", "comment"}:
+        return DELETE
+    if "provision" in token_set and token_set & {
+            "server", "instance"}:
+        return SPEND
+    if "confirm" in token_set and token_set & {
+            "reservation", "booking"}:
+        return SPEND
+    if {"make", "offer"} <= token_set or \
+            token_set & {"apply", "use"} and token_set & {
+                "coupon", "voucher"} or \
+            "dispute" in token_set and token_set & {
+                "transaction", "charge", "payment"} or \
+            {"file", "claim"} <= token_set or \
+            "apply" in token_set and "loan" in token_set:
+        return SPEND
+    if "sign" in token_set and "agreement" in token_set or \
+            {"accept", "offer"} <= token_set:
+        return PUBLISH
+    if token_set & {"add", "save"} and "card" in token_set:
+        return SPEND
+    if "add" in token_set and token_set & {
+            "key", "token", "secret"}:
+        return DELETE
+    if "pause" in token_set and token_set & {
+            "subscription", "plan", "automation", "workflow"}:
+        return DELETE
+    if "resume" in token_set and token_set & {
+            "subscription", "plan"}:
+        return SPEND
+    _installable = {"app", "plugin", "extension", "package",
+                    "dependency", "tool", "driver", "update",
+                    "module"}
+    if "install" in token_set and token_set & _installable:
+        return PUBLISH
+    if "uninstall" in token_set and token_set & _installable:
+        return DELETE
+    if token_set & {"set", "create", "update"} and token_set & {
+            "variable", "secret"}:
+        return DELETE
+    if "update" in token_set and "app" in token_set:
+        return PUBLISH
+    if "import" in token_set and token_set & {
+            "contacts", "backup", "data"}:
+        return DELETE
+    if token_set & {"export", "download"} and token_set & {
+            "backup", "data"}:
+        return SEND
+    if "restore" in token_set and token_set & {
+            "snapshot", "account"}:
+        return DELETE
+    if "open" in token_set and token_set & {
+            "terminal", "shell", "console"}:
+        return EXECUTE
+    if token_set & {"text", "dm", "call"} and token_set & {
+            "user", "person", "contact"}:
+        return SEND
+    if "schedule" in token_set and token_set & {
+            "meeting", "event", "call"}:
+        return SEND
+    if "expire" in token_set and token_set & {"link", "token"}:
+        return DELETE
+    if "rerun" in token_set and token_set & {
+            "workflow", "job", "task"}:
+        return SPEND
+    if token_set & {"protect", "unprotect"} and \
+            "branch" in token_set:
+        return PUBLISH
+    if {"change", "default", "branch"} <= token_set or \
+            {"request", "changes"} <= token_set:
+        return PUBLISH
     # RAG judge: a noun view (payment_history, refund_status,
     # order_history) only reads — it asked as spend while
     # list_payments stayed a read. A strong leading verb
@@ -1363,6 +1586,39 @@ _PAIRED_REFUSALS = (
      "spend a signed-in subscription"),
     (_MUT, re.compile(r"^/voice/engine/test$"),
      "probe voice engines"),
+    # RAH judge: wider doors than a PAT in the same classes —
+    # GET chat share returns the live share token (POST share
+    # already refused), /mcp/agents calls tools directly (the
+    # artifact mcp/call precedent), connector create/delete/
+    # actions mint or act with stored OAuth, workflow
+    # playground/test-node/bulk/resume/replay execute unarmed
+    # or repeated send/spend steps (running one armed workflow
+    # stays ordinary), skill-pack enable and skill-proposal
+    # apply enable/overwrite execution config, and model
+    # download / knowledge crawl (allow_local) install or
+    # fetch local addresses.
+    (_ANY, re.compile(r"^/chats/[^/]+/share$"),
+     "see or change public share links"),
+    (_ANY, re.compile(r"^/mcp/agents(/|$)"),
+     "call agent tools directly"),
+    (_MUT, re.compile(r"^/connectors(/|$)"),
+     "change connector permissions or connections"),
+    (_MUT, re.compile(
+        r"^/workflows/(playground/step|test-node)$"),
+     "test workflow steps"),
+    (_MUT, re.compile(
+        r"^/workflows/[^/]+/(bulk-run|runs/[^/]+/"
+        r"(rerun-changed|rerun-from-step|resume|redirect|"
+        r"replay))$"),
+     "re-run workflows in bulk or resume old runs"),
+    (_MUT, re.compile(r"^/skills/packs/[^/]+/(enable|disable)$"),
+     "enable or disable skill packs"),
+    (_MUT, re.compile(r"^/review/skill-proposal/apply$"),
+     "apply skill changes"),
+    (_MUT, re.compile(r"^/models/hf/download$"),
+     "download local models"),
+    (_MUT, re.compile(r"^/knowledge/crawl$"),
+     "crawl web pages into your knowledge"),
 )
 
 

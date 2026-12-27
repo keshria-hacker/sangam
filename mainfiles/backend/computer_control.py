@@ -201,7 +201,12 @@ _FLOOR_TOKENS = (
                           # reject/deny end or refuse access.
                           "clear", "wipe", "shred", "kick", "eject",
                           "archive", "freeze", "unpair",
-                          "blacklist", "reject", "deny"})),
+                          "blacklist", "reject", "deny",
+                          # RAH judge: decline/unpublish/yank/
+                          # rollback/demote/deprovision.
+                          "decline", "unpublish", "yank",
+                          "rollback", "demote",
+                          "deprovision"})),
     ("send", frozenset({"send", "post", "submit", "reply",
                         "forward", "message", "dispatch",
                         # RAG-A: invite/approve are authority
@@ -215,7 +220,11 @@ _FLOOR_TOKENS = (
                            # RAH-A: repost/retweet/impersonate/
                            # whitelist/install publish or grant.
                            "repost", "retweet", "impersonate",
-                           "whitelist", "install"})),
+                           "whitelist", "install",
+                           # RAH judge: authorize/fork/reopen/
+                           # unarchive/unblock grant or restore.
+                           "authorize", "authorise", "fork",
+                           "reopen", "unarchive", "unblock"})),
     ("spend", frozenset({"buy", "pay", "purchase", "checkout",
                          "transfer", "withdraw", "donate",
                          "subscribe", "order", "payment", "renew",
@@ -230,7 +239,9 @@ _FLOOR_TOKENS = (
                          "redeem", "debit", "credit", "bill",
                          "settle", "trade", "sell", "lend",
                          "borrow", "repay", "charge", "wire",
-                         "invoice"})),
+                         "invoice",
+                         # RAH judge: lease/hire spend.
+                         "lease", "hire"})),
 )
 _FLOOR_PHRASES = (
     ("spend", "place order"), ("spend", "pay now"),
@@ -284,6 +295,36 @@ _FLOOR_PHRASES = (
     ("spend", "confirm reservation"), ("spend", "save card"),
     ("spend", "add card"), ("spend", "make offer"),
     ("spend", "boost post"), ("spend", "promote post"),
+    # RAH judge: the dynamic/browser floor in label spelling.
+    ("send", "enable automation"), ("send", "activate workflow"),
+    ("send", "resume automation"), ("delete", "stop automation"),
+    ("send", "trigger workflow"), ("send", "run automation"),
+    ("delete", "reboot device"), ("delete", "reset device"),
+    ("delete", "update password"), ("delete", "change phone"),
+    ("spend", "mint nft"), ("spend", "generate video"),
+    ("spend", "generate audio"), ("publish", "create admin"),
+    ("publish", "add collaborator"),
+    ("publish", "connect gmail"), ("delete", "disconnect gmail"),
+    ("publish", "link bank"), ("delete", "unlink account"),
+    ("publish", "set to private"),
+    ("publish", "toggle visibility"),
+    ("publish", "create story"), ("publish", "create issue"),
+    ("delete", "roll back"), ("spend", "provision server"),
+    ("spend", "apply coupon"), ("spend", "dispute transaction"),
+    ("spend", "file a claim"), ("spend", "file claim"),
+    ("spend", "apply for loan"), ("publish", "sign agreement"),
+    ("spend", "accept offer"), ("delete", "add ssh key"),
+    ("delete", "add api key"), ("delete", "pause subscription"),
+    ("delete", "import contacts"),
+    ("delete", "restore snapshot"), ("publish", "export backup"),
+    ("publish", "download data"), ("delete", "open terminal"),
+    ("send", "text user"), ("send", "call user"),
+    ("delete", "update secret"), ("delete", "set variable"),
+    ("delete", "leave group"), ("publish", "join group"),
+    ("delete", "expire link"), ("publish", "enable actions"),
+    ("spend", "rerun workflow"), ("publish", "unprotect branch"),
+    ("publish", "protect branch"),
+    ("publish", "request changes"), ("spend", "start server"),
 )
 # Joined spellings ("sendmessage", "deletenow"): a floor verb
 # glued to one of these tails is still that verb.

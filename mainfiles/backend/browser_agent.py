@@ -690,6 +690,18 @@ def consequential_action(action: dict) -> dict | None:
                                "payment", "payments"} | _view_words \
                 and tokens & _view_words:
             tokens -= {"order", "book", "payment"}
+        # RAH judge: a bare plural noun view (Offers/Issues/
+        # Automations) only reads — stemming floored Offers
+        # like the spend verb in "Make offer".
+        if len(_name_words) == 1 and _name_words[0] in {
+                "offers", "issues", "automations", "keys",
+                "groups", "variables", "coupons", "archives",
+                "bills", "trades", "domains", "campaigns",
+                "budgets", "credits", "reposts"}:
+            tokens -= {"offer", "issue", "automation", "key",
+                       "group", "variable", "coupon", "archive",
+                       "bill", "trade", "domain", "campaign",
+                       "budget", "credit", "repost"}
         cancel_things = {"subscription", "membership", "booking",
                          "reservation", "order", "payment", "plan",
                          "account"}
@@ -713,7 +725,12 @@ def consequential_action(action: dict) -> dict | None:
                   # like Revoke; Install changes the machine;
                   # Logout/Signout end sessions.
                   "disconnect", "unlink", "install", "logout",
-                  "signout"}, "form"),
+                  "signout",
+                  # RAH judge: decline/unpublish/yank/rollback/
+                  # reboot/demote/deprovision end or withdraw a
+                  # live thing like reject/terminate.
+                  "decline", "unpublish", "yank", "rollback",
+                  "reboot", "demote", "deprovision"}, "form"),
                 ({"pay", "buy", "subscribe", "order", "book",
                   "donate", "transfer", "withdraw", "checkout",
                   "bid", "rent", "payment", "upgrade", "renew",
@@ -726,14 +743,20 @@ def consequential_action(action: dict) -> dict | None:
                   # move money like pay.
                   "redeem", "debit", "credit", "bill", "settle",
                   "trade", "sell", "lend", "borrow", "repay",
-                  "charge", "wire", "invoice"},
+                  "charge", "wire", "invoice",
+                  # RAH judge: lease/hire commit money.
+                  "lease", "hire"},
                  "purchase"),
                 ({"publish", "share", "upload", "grant", "deploy",
                   "merge",
                   # RAH-A: repost/retweet/impersonate/whitelist/
                   # install publish or grant access.
                   "repost", "retweet", "impersonate", "whitelist",
-                  "install"}, "form"),
+                  "install",
+                  # RAH judge: fork/reopen/unarchive/unblock
+                  # publish or restore access.
+                  "fork", "reopen", "unarchive", "unblock"},
+                 "form"),
                 ({"reply", "forward", "invite",
                   # RAH-A: broadcast/announce send.
                   "broadcast", "announce"}, "message")):
@@ -843,7 +866,64 @@ def consequential_action(action: dict) -> dict | None:
                 ({"reset", "settings"}, "form"),
                 ({"sign", "out"}, "form"),
                 ({"log", "out"}, "form"),
-                ({"allow", "access"}, "form")):
+                ({"allow", "access"}, "form"),
+                # RAH judge: arming/running an automation,
+                # credential/account changes, connecting a
+                # service, paid generation, offers/coupons/
+                # claims and the rest of the dynamic floor in
+                # button spelling.
+                ({"enable", "automation"}, "form"),
+                ({"activate", "workflow"}, "form"),
+                ({"resume", "automation"}, "form"),
+                ({"stop", "automation"}, "form"),
+                ({"trigger", "workflow"}, "form"),
+                ({"run", "automation"}, "form"),
+                ({"reboot", "device"}, "form"),
+                ({"shut", "down"}, "form"),
+                ({"reset", "device"}, "form"),
+                ({"update", "password"}, "form"),
+                ({"change", "phone"}, "form"),
+                ({"mint", "nft"}, "purchase"),
+                ({"generate", "video"}, "purchase"),
+                ({"generate", "audio"}, "purchase"),
+                ({"create", "admin"}, "form"),
+                ({"add", "collaborator"}, "form"),
+                ({"connect", "gmail"}, "form"),
+                ({"disconnect", "gmail"}, "form"),
+                ({"link", "bank"}, "purchase"),
+                ({"unlink", "account"}, "form"),
+                ({"set", "private"}, "form"),
+                ({"toggle", "visibility"}, "form"),
+                ({"create", "story"}, "form"),
+                ({"create", "issue"}, "form"),
+                ({"roll", "back"}, "form"),
+                ({"provision", "server"}, "purchase"),
+                ({"apply", "coupon"}, "purchase"),
+                ({"dispute", "transaction"}, "purchase"),
+                ({"file", "claim"}, "purchase"),
+                ({"apply", "loan"}, "purchase"),
+                ({"sign", "agreement"}, "form"),
+                ({"add", "ssh"}, "form"),
+                ({"add", "api"}, "form"),
+                ({"pause", "subscription"}, "form"),
+                ({"import", "contacts"}, "form"),
+                ({"restore", "snapshot"}, "form"),
+                ({"export", "backup"}, "form"),
+                ({"download", "data"}, "form"),
+                ({"open", "terminal"}, "form"),
+                ({"text", "user"}, "message"),
+                ({"call", "user"}, "message"),
+                ({"update", "secret"}, "form"),
+                ({"set", "variable"}, "form"),
+                ({"leave", "group"}, "form"),
+                ({"join", "group"}, "form"),
+                ({"expire", "link"}, "form"),
+                ({"enable", "actions"}, "form"),
+                ({"rerun", "workflow"}, "purchase"),
+                ({"unprotect", "branch"}, "form"),
+                ({"protect", "branch"}, "form"),
+                ({"request", "changes"}, "form"),
+                ({"turn", "off"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,
