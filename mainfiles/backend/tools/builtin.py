@@ -1072,20 +1072,26 @@ async def edit_file_handler(path: str, old_text: str, new_text: str) -> dict[str
             "show its contents and undo is not available for "
             "this edit.")
     # P48-UNDO file snapshot (see write_file).
-    owner_id = tool_owner_id.get()
-    if owner_id:
-        from ..undo_journal import file_snapshot_payload, journal_record
+    # RAE-A: an edit past the snapshot cap silently had no undo;
+    # write_file says so plainly, edit_file must too.
+    from ..undo_journal import file_snapshot_payload, journal_record
 
-        payload = file_snapshot_payload(
-            target, workspace_root, existed=True,
-            previous_content=content, after_content=new_content)
-        if payload is not None:
-            entry_id = await journal_record(
-                owner_id, action="edit_file", surface="work.code",
-                label=f"Edited file {target.name}",
-                inverse_kind="file_restore", payload=payload)
-            if entry_id:
-                result["undo_journal_id"] = entry_id
+    payload = file_snapshot_payload(
+        target, workspace_root, existed=True,
+        previous_content=content, after_content=new_content)
+    if payload is None and not secret_target:
+        result["undo_available"] = False
+        result["note"] = (
+            "Undo is not available for this edit (the file is "
+            "too large for Sangam to keep a copy).")
+    owner_id = tool_owner_id.get()
+    if owner_id and payload is not None:
+        entry_id = await journal_record(
+            owner_id, action="edit_file", surface="work.code",
+            label=f"Edited file {target.name}",
+            inverse_kind="file_restore", payload=payload)
+        if entry_id:
+            result["undo_journal_id"] = entry_id
     return result
 
 

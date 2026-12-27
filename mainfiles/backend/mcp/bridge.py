@@ -193,9 +193,17 @@ def mcp_tool_to_definition(server_name: str, tool: MCPTool, client: MCPClient) -
     # absence of a hint keeps caution (also per-call approval for
     # dynamic tools — see permission_policy._dynamic_tool_tier).
     destructive = bool(getattr(tool, "destructive_hint", False))
+    # RAE-A: a server description of any size (the transport line
+    # cap is 8 MiB) rode every model request and the tool-selection
+    # embedding cache verbatim. Bound it like schema strings; the
+    # server still receives the model's arguments unchanged.
+    description = tool.description \
+        if isinstance(tool.description, str) else ""
+    if len(description) > 2000:
+        description = description[:2000] + "… (truncated)"
     return ToolDefinition(
         name=name,
-        description=tool.description or f"MCP tool '{tool.name}' from server '{server_name}'",
+        description=description or f"MCP tool '{tool.name}' from server '{server_name}'",
         parameters=parameters,
         handler=_handler,
         capabilities=["mcp"],
@@ -220,8 +228,20 @@ async def register_mcp_server(cfg: MCPServerConfig) -> int:
         env=cfg.env,
         forward_identity=cfg.forward_identity,
     )
-    await client.connect()
-    tools = await client.list_tools()
+    try:
+        await client.connect()
+        tools = await client.list_tools()
+    except BaseException:
+        # RAE-A: a server that connected but failed tools/list
+        # leaked its subprocess — nothing owned the client, so
+        # nothing ever closed it. Clean up, then surface.
+        try:
+            await client.close()
+        except Exception:
+            logger.debug("MCP client close after failed setup "
+                         "also failed for '%s'", cfg.name,
+                         exc_info=True)
+        raise
     _clients[cfg.name] = client
     names: list[str] = []
     seen_tool_names: set[str] = set()

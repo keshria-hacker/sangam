@@ -351,7 +351,10 @@ def _score_rows(
                    else None)
         snap = quota.get(provider) or {}
         fraction = snap.get("remaining_fraction")
-        fraction = (float(fraction)
+        # RAE-A: 5.0 is not 500% remaining — a fraction above 1
+        # is provider junk; clamp to full rather than display
+        # and rank on an impossible number.
+        fraction = (min(1.0, float(fraction))
                     if isinstance(fraction, (int, float))
                     and not isinstance(fraction, bool)
                     and math.isfinite(fraction) else None)
@@ -362,7 +365,10 @@ def _score_rows(
             "local": provider in LOCAL_PROVIDERS,
             "estimated_cost_usd": candidate_cost_usd(candidate),
             "avg_duration_ms": latency,
-            "runs": stat.get("runs", 0) if isinstance(stat.get("runs"), int) else 0,
+            # RAE-A: negative/bool run counts are junk, not data.
+            "runs": (stat["runs"] if isinstance(stat.get("runs"), int)
+                     and not isinstance(stat.get("runs"), bool)
+                     and stat["runs"] > 0 else 0),
             "capability_matches": sum(1 for flag in needs if caps.get(flag) is True),
             "capabilities": {flag: caps.get(flag) is True for flag in needs},
             "capability_richness": sum(

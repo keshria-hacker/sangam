@@ -230,6 +230,21 @@ def _label_floor(label: Any) -> str | None:
     return None
 
 
+# RAC-A/RAE-A: judge the key the platform presses — ``control``
+# is Ctrl, ``del`` is Delete, ``return`` is Enter. Every floor and
+# refusal check shares this normalisation, so an alias spelling
+# can never slip a check the exact spelling would trip.
+_KEY_ALIASES = {"control": "ctrl", "return": "enter",
+                "del": "delete", "spacebar": "space",
+                "bksp": "backspace", "escape": "esc"}
+
+
+def _normalised_keys(keys) -> list[str]:
+    return [_KEY_ALIASES.get(str(k).strip().lower(),
+                             str(k).strip().lower())
+            for k in (keys or [])]
+
+
 def detect_floor(action: str, args: dict | None) -> str | None:
     """Never-Always kind for one action, or None.
 
@@ -256,16 +271,7 @@ def detect_floor(action: str, args: dict | None) -> str | None:
             return "unknown"
         return None
     if action == "keys":
-        # RAC-A: judge the key the platform presses — ``control``
-        # is Ctrl (control+W closed the window past the floor),
-        # ``return``/``del``/``spacebar`` are Enter/Delete/Space.
-        _alias = {"control": "ctrl", "return": "enter",
-                  "del": "delete", "spacebar": "space",
-                  "bksp": "backspace", "escape": "esc"}
-        keys = [_alias.get(str(k).strip().lower(),
-                           str(k).strip().lower())
-                for k in (args.get("keys") or [])]
-        key_set = set(keys)
+        key_set = set(_normalised_keys(args.get("keys")))
         if "enter" in key_set or "return" in key_set:
             return "send"
         # RAB-A: Space activates the focused button exactly like
@@ -277,7 +283,9 @@ def detect_floor(action: str, args: dict | None) -> str | None:
             return "delete"
         if "ctrl" in key_set and key_set & {"x", "w", "q"}:
             return "delete"
-        if "alt" in key_set and "f4" in key_set:
+        # RAE-A: Ctrl+F4 closes the document/tab exactly like
+        # Ctrl+W; Alt+F4 closes the window.
+        if "f4" in key_set and key_set & {"ctrl", "alt"}:
             return "delete"
         # RAC-A: reload can resubmit a form (send/spend again).
         if "f5" in key_set or ("ctrl" in key_set and "r" in key_set):
@@ -912,7 +920,11 @@ def _validate(action: str, args: dict,
         if set(lowered) & {"win", "windows", "meta", "super", "cmd"}:
             return ("Sangam will not press the Windows key. "
                     "Open apps by name instead.")
-        if {"ctrl", "alt", "delete"} <= set(lowered):
+        # RAE-A: control+alt+del is the same three keys the
+        # platform presses — the alias spelling slipped this
+        # absolute refusal while the exact spelling was refused.
+        if {"ctrl", "alt", "delete"} <= set(
+                _normalised_keys(lowered)):
             return "Sangam will not press Ctrl+Alt+Delete."
         from .computer_control_platform import _vk_for
 
