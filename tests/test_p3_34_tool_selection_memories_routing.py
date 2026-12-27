@@ -511,7 +511,7 @@ def test_apply_routing_rules_first_match_wins():
     assert decision["model_id"] == MODEL_B
     assert decision["rule_index"] == 0
     assert decision["matched_keyword"] == "code"
-    assert "code" in decision["reason"] and MODEL_B in decision["reason"]
+    assert "code" in decision["reason"] and MODEL_B.split("::")[-1] in decision["reason"] and "::" not in decision["reason"]
     assert apply_routing_rules("play some music", RULES) is None
     assert apply_routing_rules("hello there", RULES) is None
 
@@ -529,7 +529,7 @@ def test_apply_routing_rules_falls_through_cooled_and_unavailable():
     assert decision["rule_index"] == 1
     assert decision["fell_through"] == [{
         "model_id": MODEL_B,
-        "reason": "provider groq is cooled down (quota exhausted)"}]
+        "reason": "its provider has used up its allowance for now"}]
     decision = apply_routing_rules(
         "review this code", RULES,
         available_model_ids={MODEL_C},
@@ -687,7 +687,7 @@ async def test_llm_routing_rule_selects_model_and_carries_why_note(
     assert note["model"] == MODEL_B
     assert note["requested_model"] == MODEL_A
     assert note["matched_keyword"] == "code"
-    assert "code" in note["reason"] and MODEL_B in note["reason"]
+    assert "code" in note["reason"] and MODEL_B.split("::")[-1] in note["reason"] and "::" not in note["reason"]
 
 
 @pytest.mark.asyncio

@@ -362,11 +362,13 @@ def _score_rows(
         }
         if provider in cooled_down:
             excluded.append({**row, "excluded_reason":
-                             f"provider {provider} is cooled down (quota exhausted)"})
+                             f"{_provider_plain(provider)} has used up its "
+                             "allowance for now"})
             continue
         if fraction is not None and fraction <= 0:
             excluded.append({**row, "excluded_reason":
-                             f"{provider} reports its quota window empty"})
+                             f"{_provider_plain(provider)} says its "
+                             "allowance is used up for now"})
             continue
         rows.append(row)
     return rows, excluded
@@ -428,7 +430,8 @@ def rank_auto_candidates(  # noqa: PLR0913 — one ranking call: candidates + va
                 kept.append(row)
             else:
                 excluded.append({**row, "excluded_reason":
-                                 "thrifty is free/local only and this model "
+                                 "Auto · Thrifty only uses free or "
+                                 "on-this-computer models, and this one "
                                  "is not known to be free"})
         rows = kept
     base: dict[str, Any] = {
@@ -439,11 +442,12 @@ def rank_auto_candidates(  # noqa: PLR0913 — one ranking call: candidates + va
     if not rows:
         base["refused"] = True
         base["reason"] = (
-            "Auto · Thrifty found no local or known-free model connected; "
-            "it refuses to spend money. Connect a local model or pick "
-            "another model." if spec.get("fail_closed") else
-            f"{spec['label']} found no connected model that can serve now"
-            + (" (every provider is cooled down or reports an empty quota window)."
+            "Auto · Thrifty found no free or on-this-computer model "
+            "connected, and it will not spend money. Connect a local "
+            "model or pick another model." if spec.get("fail_closed") else
+            f"{spec['label']} found no connected model that can answer now"
+            + (" — every connected provider has used up its allowance "
+               "for now. Wait a little, or connect another provider."
                if excluded else ". Connect a provider first."))
         return base
     for row in rows:
@@ -477,37 +481,90 @@ def rank_auto_candidates(  # noqa: PLR0913 — one ranking call: candidates + va
     return base
 
 
+#: Plain customer words for capability needs (chat shows these).
+_NEED_PLAIN = {
+    "tools": "using tools",
+    "reasoning": "deeper reasoning",
+    "vision": "seeing pictures",
+    "documents": "reading documents",
+    "citations": "citing sources",
+    "structured_output": "structured answers",
+}
+
+
+def _plain_need(flag: str) -> str:
+    return _NEED_PLAIN.get(flag, flag.replace("_", " "))
+
+
+def _plain_model_name(row: dict[str, Any]) -> str:
+    """Display name for chat; never the raw ``provider::id`` slug."""
+    name = str(row.get("name") or "").strip()
+    if "::" in name:
+        name = name.split("::")[-1]
+    return name or str(row.get("model") or "another model").split("::")[-1]
+
+
+def _provider_plain(provider: Any) -> str:
+    text = str(provider or "").strip()
+    return text[:1].upper() + text[1:] if text else "The provider"
+
+
 def _decision_reason(spec: dict[str, Any], best: dict[str, Any],
                      needs: list[str], prefer: str) -> str:
-    """One honest sentence naming why this model, from known numbers."""
-    parts = [f"{spec['label']} picked {best['name']} ({best['provider']})"]
+    """One honest plain sentence naming why this model, from known numbers.
+
+    Shown under the chat reply, so: plain words, the model's display
+    name (never the raw provider::id slug), and no invented numbers.
+    """
     facts: list[str] = []
     if needs:
-        facts.append(
-            f"matches {best['capability_matches']}/{len(needs)} needed "
-            f"capabilities ({', '.join(needs)})")
+        matched = [flag for flag in needs
+                   if best.get("capabilities", {}).get(flag)]
+        plain = ", ".join(_plain_need(flag) for flag in matched)
+        if len(matched) == len(needs):
+            facts.append(
+                f"it can do everything this message needs ({plain})")
+        elif matched:
+            facts.append(
+                f"it can do {len(matched)} of the {len(needs)} things "
+                f"this message needs ({plain})")
+        else:
+            facts.append(
+                "no connected model can do everything this message "
+                "needs, so this is the closest one")
     if best["local"]:
-        facts.append("runs locally, so it costs nothing")
+        facts.append("it runs on this computer, so it costs nothing")
     elif best["estimated_cost_usd"] is not None:
-        facts.append(f"estimated ${best['estimated_cost_usd']:.4f} per run")
+        facts.append(
+            f"a reply like this costs about "
+            f"${best['estimated_cost_usd']:.4f}")
     else:
-        facts.append("price unknown")
+        facts.append("its price is not known")
     if best["avg_duration_ms"] is not None:
-        facts.append(f"recorded avg reply {best['avg_duration_ms'] / 1000:.1f}s "
-                     f"over {best['runs']} run(s)")
+        runs = best["runs"]
+        facts.append(
+            f"its replies here have taken about "
+            f"{best['avg_duration_ms'] / 1000:.1f}s on average "
+            f"({runs} {'reply' if runs == 1 else 'replies'})")
     if best["quota_remaining_fraction"] is not None:
         reset = ""
         if isinstance(best.get("quota_reset_at"), (int, float)):
-            reset = f", resets {datetime_label(best['quota_reset_at'])}"
-        facts.append(f"{best['provider']} reports "
-                     f"{best['quota_remaining_fraction']:.0%} quota remaining{reset}")
+            reset = f", resetting at {datetime_label(best['quota_reset_at'])}"
+        facts.append(
+            f"{_provider_plain(best['provider'])} says about "
+            f"{best['quota_remaining_fraction']:.0%} of its allowance "
+            f"is left{reset}")
     elif best["quota_known"]:
-        facts.append(f"{best['provider']} reports quota without a remaining fraction")
-    why = {"cost": "cheapest eligible", "latency": "fastest recorded",
-           "capability": "most capable eligible",
-           "balanced": "best balance of cost, speed and quota headroom"}[prefer]
-    return f"{parts[0]} — {why}: " + "; ".join(facts) + "."
-
+        facts.append(
+            f"{_provider_plain(best['provider'])} reports an allowance "
+            "but not how much is left")
+    why = {"cost": "the cheapest connected model",
+           "latency": "the fastest connected model from your past replies",
+           "capability": "the most capable connected model",
+           "balanced": "the best balance of price, speed and "
+                       "remaining allowance"}[prefer]
+    return (f"{spec['label']} picked {_plain_model_name(best)} — {why}: "
+            + "; ".join(facts) + ".")
 
 def datetime_label(epoch: float) -> str:
     from datetime import UTC, datetime  # noqa: PLC0415
@@ -877,11 +934,13 @@ async def _resolve_auto(requested, variant, db, *, user_id, needs, prefer, via):
         fallbacks = [*fallbacks[:3], local_best]
     reason = ranked["reason"]
     if via:
-        reason = f"Alias '{requested}' → {variant}. " + reason
+        label = AUTO_MODELS.get(variant, {}).get("label", variant)
+        reason = f"Your shortcut '{requested}' points to {label}. " + reason
     if needs and best["capability_matches"] < len(ranked["needs"]):
-        missing = [f for f in ranked["needs"] if not best["capabilities"].get(f)]
-        reason += (f" No connected model offers {', '.join(missing)}; "
-                   "this is the closest match.")
+        missing = [_plain_need(f) for f in ranked["needs"]
+                   if not best["capabilities"].get(f)]
+        reason += (f" No connected model can do {', '.join(missing)} "
+                   "yet; this is the closest one.")
     return {
         "requested_model": requested,
         "model": best["model"],
@@ -906,7 +965,8 @@ async def _resolve_combo(requested, name, combos, db, *, user_id, needs,  # noqa
     combo = next((c for c in combos if c["name"] == name), None)
     if combo is None:
         raise VirtualModelError(
-            f"Combo '{name}' does not exist. Create it in Routes → Combos.")
+            f"There is no combo called '{name}'. Create it in "
+            "Routes, under Combos.")
     strategy = combo.get("strategy") or "priority"
     real, stats, quota, cooled = await _catalog_and_stats(db, user_id)
     by_id = {getattr(m, "id", None): m for m in real}
@@ -926,8 +986,10 @@ async def _resolve_combo(requested, name, combos, db, *, user_id, needs,  # noqa
     missing = [step for step in expanded_steps if step not in by_id]
     if not steps:
         raise VirtualModelError(
-            f"Combo '{name}' has no connected model steps"
-            + (f" (missing: {', '.join(missing)})." if missing else "."))
+            f"Your combo '{name}' has no connected model to answer with"
+            + (f" (not connected: "
+               f"{', '.join(m.split('::')[-1] for m in missing)})."
+               if missing else "."))
     rows, excluded = _score_rows(
         steps, stats=stats, quota=quota, cooled_down=set(cooled), needs=needs)
     # Written order is the combo author's order, whatever the catalog said.
@@ -939,18 +1001,20 @@ async def _resolve_combo(requested, name, combos, db, *, user_id, needs,  # noqa
         row["quota_remaining"] = bucket.get("remaining")
     if not rows:
         raise VirtualModelError(
-            f"Combo '{name}': every step's provider is cooled down or "
-            "reports an empty quota window right now.")
+            f"Your combo '{name}' cannot answer right now — every "
+            "model in it has used up its allowance for now.")
     ordered = order_combo_steps(
         rows, strategy, state=combo_state(user_id, name),
         context_need_tokens=context_need_tokens)
     best = ordered[0]
-    reason = (f"Combo '{name}' ({strategy}) picked {best['name']} "
-              f"({best['provider']})"
-              + (f"; {len(ordered) - 1} fallback step(s) behind it."
-                 if len(ordered) > 1 else "."))
+    backups = len(ordered) - 1
+    reason = (f"Your combo '{name}' picked {_plain_model_name(best)}"
+              + (f"; {backups} backup "
+                 f"{'model is' if backups == 1 else 'models are'} ready "
+                 "if it cannot answer."
+                 if backups else "."))
     if via:
-        reason = f"Alias '{requested}' → combo '{name}'. " + reason
+        reason = f"Your shortcut '{requested}' points to this combo. " + reason
     return {
         "requested_model": requested,
         "model": best["model"],

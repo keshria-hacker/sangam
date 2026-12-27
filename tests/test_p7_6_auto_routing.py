@@ -121,14 +121,14 @@ def test_auto_fast_uses_recorded_latency_only():
     assert ranked["ordered"][:2] == ["groq::small", "openai::big"]
     # No recorded runs -> after known latency, never ahead on a guess.
     assert set(ranked["ordered"][2:]) == {"ollama::llama", "together::mystery"}
-    assert "recorded avg reply 0.9s" in ranked["reason"]
+    assert "taken about 0.9s on average" in ranked["reason"]  # plain words (Round S-A)
 
 
 def test_auto_coding_requires_tools_and_reasoning_tier():
     ranked = rank_auto_candidates(CATALOG, "auto/coding", stats=STATS)
     assert ranked["ordered"][0] == "openai::big"
     assert ranked["scores"][0]["capability_matches"] == 2
-    assert "matches 2/2 needed capabilities" in ranked["reason"]
+    assert "can do everything this message needs (using tools, deeper reasoning)" in ranked["reason"]
 
 
 def test_auto_balanced_and_quota_headroom():
@@ -140,7 +140,7 @@ def test_auto_balanced_and_quota_headroom():
     }
     ranked = rank_auto_candidates([CHEAP, PRICEY], "auto", stats=STATS, quota=quota)
     assert ranked["ordered"][0] == "openai::big"
-    assert "reports 90% quota remaining" in ranked["reason"]
+    assert "about 90% of its allowance is left" in ranked["reason"]
 
 
 def test_auto_excludes_cooled_and_reported_empty():
@@ -153,14 +153,14 @@ def test_auto_excludes_cooled_and_reported_empty():
     assert "ollama::llama" not in ranked["ordered"]
     assert "groq::small" not in ranked["ordered"]
     reasons = {e["model"]: e["excluded_reason"] for e in ranked["excluded"]}
-    assert "cooled down" in reasons["ollama::llama"]
-    assert "empty" in reasons["groq::small"]
+    assert "used up its allowance" in reasons["ollama::llama"]
+    assert "allowance is used up" in reasons["groq::small"]
 
 
 def test_auto_thrifty_fail_closed():
     ranked = rank_auto_candidates([CHEAP, PRICEY], "auto/thrifty", stats=STATS)
     assert ranked["refused"] is True and ranked["ordered"] == []
-    assert "refuses to spend money" in ranked["reason"]
+    assert "will not spend money" in ranked["reason"]
     ranked = rank_auto_candidates(CATALOG, "auto/thrifty", stats=STATS)
     assert ranked["ordered"] == ["ollama::llama"]
 
@@ -394,7 +394,7 @@ def test_resolve_auto_alias_combo_and_refusals(monkeypatch):
     assert resolved["kind"] == "auto" and resolved["fallback_models"]
 
     resolved = run("fast")  # alias -> auto variant
-    assert resolved["kind"] == "auto" and "Alias 'fast'" in resolved["reason"]
+    assert resolved["kind"] == "auto" and "Your shortcut 'fast'" in resolved["reason"]
 
     resolved = run("mine")  # alias -> combo, strategy orders steps
     assert resolved["kind"] == "combo"
@@ -408,7 +408,7 @@ def test_resolve_auto_alias_combo_and_refusals(monkeypatch):
     assert run("openai::big") is None  # concrete model untouched
     with pytest.raises(VirtualModelError, match="loops"):
         run("loop")
-    with pytest.raises(VirtualModelError, match="combo:ghost|does not exist"):
+    with pytest.raises(VirtualModelError, match="no combo called 'ghost'"):
         run("combo:ghost")
 
 
@@ -507,7 +507,7 @@ def test_llm_thrifty_refusal_is_error_event_no_provider_call(monkeypatch):
     events = asyncio.run(collect())
     errors = [e for e in events if e.type == "error"]
     assert len(errors) == 1
-    assert "refuses to spend money" in errors[0].error.message
+    assert "will not spend money" in errors[0].error.message
 
 
 # --------------------------------------------------------------- API surface
