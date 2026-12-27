@@ -560,11 +560,20 @@ def _destination_preview(args: dict) -> str | None:
     from urllib.parse import urlparse
 
     hosts = []
+    carries_data = False
     for url in urls[:50]:
         host = ""
         if isinstance(url, str):
             try:
-                host = (urlparse(url).hostname or "").lower()
+                parsed = urlparse(url)
+                host = (parsed.hostname or "").lower()
+                # RAD-C: hosts-only hid that an address carries
+                # extra data after "?" (or sign-in details in
+                # the address) — that data is sent to the site,
+                # so the owner is warned without showing it.
+                if parsed.query or parsed.username \
+                        or parsed.password:
+                    carries_data = True
             except ValueError:
                 host = ""
         hosts.append(_scrub_preview_text(host)[:253]
@@ -574,7 +583,16 @@ def _destination_preview(args: dict) -> str | None:
     # preview exists to prevent. Hosts only, deduped, room for
     # every destination the batch tool can carry.
     shown = ", ".join(dict.fromkeys(hosts))
-    return (f"Read {len(urls)} page(s) from: {shown}"[:2200])
+    preview = f"Read {len(urls)} page(s) from: {shown}"
+    if len(urls) > 50:
+        preview += (f" (and {len(urls) - 50} more address(es) "
+                    "not shown)")
+    if carries_data:
+        preview += (" — some addresses carry extra data after "
+                    "the ? or sign-in details inside the "
+                    "address; that data is sent to those sites "
+                    "too")
+    return preview[:2200]
 
 
 class AsyncApprovalChannel:
@@ -618,6 +636,14 @@ class AsyncApprovalChannel:
             destinations = _destination_preview(args)
             if destinations:
                 preview = destinations
+                # RAD-C: the destination preview replaced the
+                # whole preview, hiding every other argument
+                # (a recipient, a body) from the approver.
+                rest = {k: v for k, v in args.items()
+                        if k != "urls"}
+                if rest:
+                    preview += (" · Other details: "
+                                + str(_redact_preview(rest))[:500])
         bounded_args = None
         if isinstance(args, dict):
             def _bound(value):

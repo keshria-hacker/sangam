@@ -36,6 +36,20 @@ rules up front; 4 new tests passed, neighbours 100 passed +
 desktop before/after. Windows/owner retest owed; gate not
 passed, not perfect. Previously Round AC seam complete,
 local only, no
+Updated 2026-12-27 (Round AD lane C on `rad/c`, unmerged,
+local only, no file/push/merge; blocked sangam-raa-c
+untouched): #124 fix-verify one-of-several baseline files is
+not-fully-checked (dot-segment spellings same file), #125
+batch IDNA spellings share gate + robots (no anti-detect),
+tracker blocking also blocks service workers, batch approval
+preview warns about query/sign-in data and keeps other args,
+paired phone can cancel/pause (not resume) a security browser
+run, diffs scrub before truncating. Evidence: new RAD-C tests
+6 passed isolated (failed first), neighbours 68 passed;
+no frontend change, first-load pin 454,374/455,000 B gz
+(626 headroom). Residuals: no-filename fix-verify counts-only,
+Windows/live/phone/owner laptop owed; gate not passed, not
+perfect. Previously Round AC seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially -- A controller/agent/MCP/browser floors, B beginner
 Back/password/draft UX, C defensive/browser/PAT floors, D

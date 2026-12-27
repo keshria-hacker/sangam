@@ -29,6 +29,22 @@
   first-load 454,303/455,000 B gz (697 headroom; sidebar
   comment trims paid for the eager Back arm). Windows/
   owner retest owed; gate not passed, not perfect.
+- Round AD lane C defensive/browser/floors (2026-12-27, local
+  `rad/c` only; no file/push/merge; blocked sangam-raa-c
+  untouched): reproduced first, then fixed — fix-verify
+  claimed verified-fixed after re-checking only one of two
+  baseline files (now not-fully-checked naming the rest;
+  src/../app.py is app.py), batch approval preview hid
+  query/sign-in data carriage and every other argument,
+  unicode/punycode spellings of one site split the batch
+  Crawl-delay gate + robots cache, tracker blocking left
+  service-worker fetches outside interception, a paired phone
+  could not cancel/pause a security browser run (resume stays
+  owner-session), diffs truncated before secret scrubbing.
+  Evidence: `tests/test_rad_c_defensive_browser_floors.py`
+  6 passed isolated (failed first); neighbours 68 passed;
+  no frontend change (first-load 454,374/455,000 B gz).
+  Windows/live/phone/owner retest owed; gate not passed.
 - Round AC seam (2026-12-27, local only; no file/push/merge):
   lanes A-F + judge merged serially, evidence on final tree:
   RAC tests 59 passed isolated, browser release EXIT 0
