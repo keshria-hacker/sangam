@@ -163,5 +163,5 @@ def test_first_load_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in files)
-    assert total == 447_713, total  # RAC-B beginner Back/password/draft-warning
+    assert total == 428_075, total  # RAC-B beginner Back/password/draft-warning
     assert total <= 455_000
