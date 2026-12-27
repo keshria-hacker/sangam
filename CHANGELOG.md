@@ -130,6 +130,41 @@
   (covered by Round L/M lanes; empty states verified);
   Windows/phone/provider proof still owed. Not perfect,
   gate not passed.
+- Round N lane E settings/design, backup/share,
+  phone/accessibility (2026-12-27, local lane branch
+  `roundn-e` only; no merge/push/ZIP): deep journeys in
+  real Chromium desktop + 390/340px reproduced four
+  genuine defects. Settings search dead-ended on natural
+  phrases ("how do i backup", "my password", "make text
+  bigger", "turn on dark mode" all 0 matches) while
+  "the"/"a"/"i" flooded 38/84/61 — filler words are now
+  dropped in section/control matching too, and a
+  filler-only query matches exact label words only
+  ("about" still finds About). The public-link revoke
+  place was unsearchable ("share" found only packages,
+  "revoke" only paired devices, "public link" the wrong
+  section); Review public conversation links is a search
+  result now and landing opens its collapsed list —
+  verified publish (absolute link) → public open →
+  search-landing revoke on 390px. The colour-vision hint
+  measured 611px at 390px and clipped off the right edge
+  (flex:none); it shrinks and wraps now, no overflow at
+  390/340px. Backup restore words never said where the
+  current sangam.db lives, omitted the -wal/-shm replay
+  hazard and the loss statement; the plain steps name
+  SangamData/history/sangam.db, both sidecars, and that
+  newer data is absent from a restored copy (one-click
+  restore still not built, quarantine words kept).
+  Verified working unchanged: theme/accent/colour-vision
+  whole-app + persistence + AA contrast pairs, save
+  retry on reconnect, backup create + restore-verified,
+  delete-account findability/focus, 44px phone targets,
+  visible keyboard focus, Back in settings/overlays.
+  Proof: new `tests/test_rn_e_settings_backup_phone.py`;
+  first-load 454,417/455,000 B gz (583 B headroom,
+  budget unchanged). Windows/phone/owner retest owed;
+  not perfect, gate not passed.
+
 - Round M lane A chat journeys (2026-12-27, local lane
   branch `roundm-a` only; no merge/push/ZIP): deep chat
   journeys in real Chromium desktop + 390px (code

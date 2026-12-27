@@ -603,14 +603,25 @@ export function settingsWordStem(word) {
   return word;
 }
 
+const SEARCH_FILLER = new Set(['about', 'the', 'a', 'an', 'to', 'of',
+  'for', 'in', 'on', 'my', 'your', 'how', 'what', 'is', 'do', 'i',
+  'make', 'turn', 'please', 'can', 'where', 'want', 'need', 'get', 'set']);
+
 export function matchesSettingsQuery(query, fields) {
   // P51B86-C: word-start match, not substring — "reset" matched
   // every "preset" (p-reset) and led search with six presets.
   // Prefix still works ("notif" finds notifications).
+  // RN-E: drop filler here too — "how do i backup" dead-ended at
+  // 0 while "the"/"a" flooded 38/84 prefix matches.
   const words = fields.join(' ').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  const terms = query.trim().toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  // An empty token list must not match every control via [].every().
-  return terms.length > 0 && terms.every((word) => words.some((w) => w.startsWith(word)
+  const typed = query.trim().toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const terms = typed.filter((w) => !SEARCH_FILLER.has(w));
+  if (!terms.length) {
+    // Exact label words only: "about" is a name, "the" must not flood.
+    const label = (fields[0] || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    return typed.length > 0 && typed.every((word) => label.includes(word));
+  }
+  return terms.every((word) => words.some((w) => w.startsWith(word)
       || w === settingsWordStem(word)));
 }
 
@@ -659,9 +670,6 @@ const SEARCH_SYNONYMS = {
   // encrypted (TLS) and the section says Security.
   encryption: ['encrypted'], secure: ['encrypted', 'security'],
 };
-
-const SEARCH_FILLER = new Set(['about', 'the', 'a', 'an', 'to', 'of',
-  'for', 'in', 'on', 'my', 'your', 'how', 'what', 'is', 'do', 'i']);
 
 export function searchSettings(query) {
   // P51B88-C: filler words match descriptions, not settings —
