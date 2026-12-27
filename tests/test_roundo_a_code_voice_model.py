@@ -105,7 +105,7 @@ def test_ragged_csv_plain_plural_and_next_step():
 
 def test_first_load_unchanged_lazy_modules():
     # Every touched frontend module is lazy (dynamic import), so
-    # the 454,812/455,000 B gz first-load pin does not move.
+    # the 452,694/455,000 B gz first-load pin does not move.
     import gzip
 
     import_re = re.compile(
@@ -130,4 +130,4 @@ def test_first_load_unchanged_lazy_modules():
         "js/vendor/purify.min.js",
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0)) for p in files)
-    assert total == 454812, total
+    assert total == 452694, total

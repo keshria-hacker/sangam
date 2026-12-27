@@ -1,6 +1,6 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round N merge seam; previously Round M; previously Round L; previously Round K; previously Round J; previously Round I;
+Updated 2026-12-27 (Round O merge seam; previously Round N; previously Round M; previously Round L; previously Round K; previously Round J; previously Round I;
 previously 2026-12-24 for a model switch (owner order 00:35 IST:
 maintain every document perfectly so another model can
 understand and continue; no unnecessary things). If any other
@@ -27,15 +27,36 @@ below still stand.
   gained Copilot commit `1c8d91587` on PR #25, reconciled
   locally best-of-both (see Exact next step 4). Local
   `development` is synced tree-equal to the
-  Round N merge seam below (tree-equal at the seam;
-  previous tip `955112cce`). Owner order 2026-12-26
+  Round O merge seam below (tree-equal at the seam;
+  previous tip `e2800c902`). Owner order 2026-12-26
   night: no file, no push, no merge — just fix
   everything; that order stands until he changes it. No push/merge without
   his fresh word; he said he is not merging PR #25.
 - **`development-one` — the internal working branch.** All new
   work starts and lands here (via short-lived lane branches
-  merged `--no-ff`); 4,440 commits at the Round N merge
-  seam (this commit). Round N lanes A-E, each one commit
+  merged `--no-ff`); 4,451 commits at the Round O merge
+  seam (this commit). Round O lanes A-E, each one commit
+  off `79dce22be`, merged serially `--no-ff` (CHANGELOG
+  conflicts resolved keep-both): RO-A empty code Save
+  cannot wipe an unopened file, plain estimate/local-
+  serve/transcription/analyze words; RO-B failed
+  research retry labelled honestly; RO-C email draft
+  attachments named and kept on edit (no silent loss),
+  webhook secret Copy, plain life numbers; RO-D phone
+  Back from settings-search landing returns to results,
+  then clears in Settings (Round N residual closed);
+  RO-E cold-start import slice (contracts/rag/memory/
+  summarizer deferred; modules 974->967) + tab CSS
+  lazy to surfaces, first-load 452,694/455,000 B gz
+  (2,306 B headroom, budget unchanged), plain
+  composer-chunk load error. Seam: RO tests 23 passed
+  isolated, browser release exact CI command EXIT 0,
+  PoC changed-files PASS no new HIGH (41 files),
+  secret scan 0 in 2,957 files. Residuals: import CPU
+  saving small here (26 ms isolated), live model/
+  mailbox/media success legs unexercised, Windows/
+  phone/owner retest owed, gate not passed. Before
+  that, Round N lanes A-E, each one commit
   off `ebcf14a73`, merged serially `--no-ff` (CHANGELOG
   conflicts resolved keep-both): RN-A sent-attachment
   buttons name their file in-session and after reload
