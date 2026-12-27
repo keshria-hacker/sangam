@@ -51,6 +51,41 @@
   failures shown; rerun split green above). Windows/live
   legs unproven,
   gate not passed, not perfect.
+- Round AB lane D create journeys (2026-12-27, local
+  `rab/d-create` only, unmerged; no file/push/merge):
+  reproduced in real Chromium desktop 1280 + phone 390 —
+  typed words in Writing (clean/rewrite/comments/reader/
+  citation), Data (pasted CSV + operation words), Motion
+  (title + scene code), Diagrams (source + name, replaced
+  by the starter template) and media studio (script,
+  diagram JSON, subtitle segments, video/music prompt +
+  lyrics) vanished on reload with no warning, and closing
+  the tab never asked for Writing/Data/Motion. They now
+  keep account-scoped form drafts like chat drafts and mark
+  the tab dirty so close asks first (discard forgets the
+  draft). Writing polish is deliberately not kept (it
+  promises nothing is stored); the studio provider key and
+  approval checkpoint are never persisted; template/open/
+  import/save sync or forget the draft (`syncFormDraft` /
+  `forgetFormDraft`) so replaced or saved words never
+  resurrect as unsaved work. A finished research report
+  could not leave Sangam at all — it now downloads whole
+  as Markdown, Word or PDF (report, per-question findings,
+  claim backing, full source excerpts with addresses,
+  source notes, search log; Word/PDF also save a document
+  in Create → Documents and the toast names it). Data
+  report/CSV downloads fetch in-page so a failure is plain
+  words and nothing is downloaded, instead of saving the
+  server's error reply as the file; corrupt-result data
+  errors no longer leak the run id or say "corrupt".
+  Evidence: `tests/test_rab_d_create_journeys.py` plus
+  RAA-D/Round-Y-C neighbours 15 passed isolated; Chromium
+  desktop + 390px reload/discard/template-replace and
+  research MD/DOCX/PDF downloads (sources inside) verified;
+  frontend 203 modules parse+link. Residuals: motion steps/
+  quality, writing tone/language picks, data cleaning
+  switches start at defaults; live provider/media/mic,
+  Windows/owner retest owed; gate not passed, not perfect.
 
 - Round AA F+G judge REJECT fix lane (2026-12-27, local
   `development-one` only; no file/push/merge): F1 automation

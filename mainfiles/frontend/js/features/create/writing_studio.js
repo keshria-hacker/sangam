@@ -20,7 +20,10 @@
  * Plain writing-tool language throughout: this is an ordinary writing aid.
  */
 import { apiPost } from '../../shared/http.js';
-import { copyTextToClipboard, escapeHtml } from '../../shared/utils.js';
+import { wireFormDraft } from '../../shared/inline_editor_back.js';
+import {
+  copyTextToClipboard, escapeHtml, setWorkspaceDraftStatus,
+} from '../../shared/utils.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking clears it.
@@ -207,6 +210,26 @@ export async function renderWritingStudio(bodyEl) {
     </div>`;
 
   const $ = (sel) => bodyEl.querySelector(sel);
+
+  // RAB-D: typed words in these tools vanished on reload with
+  // no warning (measured desktop + 390px), and closing the tab
+  // never asked. Keep them on this device, account-scoped like
+  // chat drafts, and mark the tab dirty so close asks first.
+  // The polish draft is deliberately NOT kept: that panel
+  // promises nothing is stored, so its words stay in memory
+  // only. Tone/language/style picks start at their defaults.
+  const draftFields = '[data-ws-purge-input], [data-ws-rewrite-input], '
+    + '[data-ws-cite-title], [data-ws-cite-authors], [data-ws-cite-year], '
+    + '[data-ws-cite-venue], [data-ws-comments-input], '
+    + '[data-ws-reader-audience], [data-ws-reader-input]';
+  const syncDraft = () => setWorkspaceDraftStatus(bodyEl,
+    [...bodyEl.querySelectorAll(draftFields)]
+      .some((el) => el.value.trim() !== ''),
+    { warnOnUnload: false });
+  bodyEl.addEventListener('input', syncDraft);
+  wireFormDraft(bodyEl, 'writing', {
+    only: draftFields, max: 200000, onRestore: syncDraft,
+  });
 
   // ---- 6. Reader pass (P3-75): report-only, never rewrites.
   let readerBusy = false;

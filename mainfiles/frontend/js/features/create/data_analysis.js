@@ -17,7 +17,10 @@
  */
 import { apiFetch, apiPost, getApiBaseUrl } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, plural } from '../../shared/utils.js';
+import { wireFormDraft } from '../../shared/inline_editor_back.js';
+import {
+  escapeHtml, plural, setWorkspaceDraftStatus,
+} from '../../shared/utils.js';
 import { renderDataChart } from '../chat/data_chart.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
@@ -99,8 +102,8 @@ export async function renderDataSection(container) {
       <p class="settings-hint">Paste CSV data (rows of text from a spreadsheet), preview it, pick cleaning steps, then run the
         analysis. Large datasets ask for confirmation before an expensive run starts.</p>
       <div class="data-form">
-        <label>Dataset name <input id="daName" type="text" class="provider-key-input" value="Untitled dataset" maxlength="120"></label>
-        <label>CSV data <textarea id="daCsv" class="provider-key-input" rows="6" spellcheck="false" autocapitalize="off" placeholder="city,population&#10;Springfield,30750&#10;Shelbyville,21400" aria-label="CSV data"></textarea></label>
+        <label>Dataset name <input id="daName" name="dataset-name" type="text" class="provider-key-input" value="Untitled dataset" maxlength="120"></label>
+        <label>CSV data <textarea id="daCsv" name="csv" class="provider-key-input" rows="6" spellcheck="false" autocapitalize="off" placeholder="city,population&#10;Springfield,30750&#10;Shelbyville,21400" aria-label="CSV data"></textarea></label>
         <button type="button" class="btn-primary" id="daLoad">Load dataset</button>
       </div>
       <p class="settings-hint" id="daStatus" role="status"></p>
@@ -124,12 +127,12 @@ export async function renderDataSection(container) {
               <option value="constant">Constant</option>
             </select>
           </label>
-          <label>Constant value <input id="daFillValue" type="text" class="provider-key-input" placeholder="Used only for Constant"></label>
+          <label>Constant value <input id="daFillValue" name="fill-value" type="text" class="provider-key-input" placeholder="Used only for Constant"></label>
         </fieldset>
         <fieldset class="data-fieldset">
           <legend>Derived column (sandboxed expression)</legend>
-          <label>New column <input id="daDeriveColumn" type="text" class="provider-key-input" placeholder="e.g. density"></label>
-          <label>Expression <input id="daDeriveExpr" type="text" class="provider-key-input" placeholder="e.g. population / area"></label>
+          <label>New column <input id="daDeriveColumn" name="derive-column" type="text" class="provider-key-input" placeholder="e.g. density"></label>
+          <label>Expression <input id="daDeriveExpr" name="derive-expr" type="text" class="provider-key-input" placeholder="e.g. population / area"></label>
           <p class="settings-hint">Column names, numbers, + - * / % ( ) comparisons, abs, min, max, round.
             No imports, attributes, or file access — anything else is rejected.</p>
         </fieldset>
@@ -146,7 +149,7 @@ export async function renderDataSection(container) {
               <option value="count">Count</option>
             </select>
           </label>
-          <label>Claimed value <input id="daClaimValue" type="text" inputmode="decimal" class="provider-key-input" placeholder="e.g. 26075"></label>
+          <label>Claimed value <input id="daClaimValue" name="claim-value" type="text" inputmode="decimal" class="provider-key-input" placeholder="e.g. 26075"></label>
         </fieldset>
         <button type="button" class="btn-primary" id="daRun">Run analysis</button>
         <div id="daConfirmBox" class="data-confirm" hidden>
@@ -182,6 +185,25 @@ export async function renderDataSection(container) {
   let insertBusy = false;
   let runDatasetName = '';
   const retryBtn = container.querySelector('[data-da-poll-retry]');
+
+  // RAB-D: pasted CSV and the operation words vanished on
+  // reload with no warning (measured desktop + 390px), and
+  // closing the tab never asked. Keep the words on this
+  // device, account-scoped like chat drafts; cleaning-step
+  // switches and column picks start at their defaults, and
+  // nothing loads or runs until Load is pressed again.
+  const draftFields = '#daName, #daCsv, #daFillValue, '
+    + '#daDeriveColumn, #daDeriveExpr, #daClaimValue';
+  const syncDraft = () => setWorkspaceDraftStatus(container,
+    $('#daCsv').value.trim() !== ''
+      || $('#daName').value.trim() !== 'Untitled dataset'
+      || ['#daFillValue', '#daDeriveColumn', '#daDeriveExpr',
+        '#daClaimValue'].some((sel) => $(sel).value.trim() !== ''),
+    { warnOnUnload: false });
+  container.addEventListener('input', syncDraft);
+  wireFormDraft(container, 'data-analysis', {
+    only: draftFields, max: 500000, onRestore: syncDraft,
+  });
 
   function csvStale() {
     return dataset && ($('#daCsv').value !== loadedCsv
@@ -287,6 +309,36 @@ export async function renderDataSection(container) {
     if (activeId) document.getElementById(activeId)?.focus();
     const chartEl = $('#daChart');
     if (chartEl && chart?.chart) renderDataChart(chartEl, JSON.stringify(chart.chart));
+    // RAB-D: a plain anchor download saved the server's error
+    // reply as the report/CSV file (or left Sangam) when the
+    // run was gone or the sign-in had ended. Fetch it here so
+    // a failure is plain words and nothing is downloaded; the
+    // href stays for right-click / open-in-new-tab.
+    for (const [id, fallback] of [['#daReportLink', 'analysis-report.md'],
+      ['#daDatasetLink', 'analysis-dataset.csv']]) {
+      const link = $(id);
+      if (!link) continue;
+      link.addEventListener('click', async (event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey
+            || event.altKey || event.button !== 0) return;
+        event.preventDefault();
+        try {
+          const path = new URL(link.href).pathname
+            .replace(/^.*(\/data-analysis\/)/, '/$1');
+          const res = await apiFetch(path);
+          const blob = await res.blob();
+          const disposition = res.headers.get('Content-Disposition') || '';
+          const name = disposition.match(/filename="?([^";]+)"?/)?.[1]
+            || fallback;
+          const { downloadBlob } = await import('../../shared/downloads.js');
+          downloadBlob(blob, name);
+          showToast({ type: 'success', title: `Downloaded ${name}` });
+        } catch (err) {
+          showToast({ type: 'error', title: 'Download failed',
+            message: `${err?.message || String(err)} Nothing was downloaded.` });
+        }
+      });
+    }
     const insertBtn = $('#daInsertDoc');
     if (insertBtn) {
       const thisRun = run.id;
