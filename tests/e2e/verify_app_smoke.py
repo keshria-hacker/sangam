@@ -6067,13 +6067,12 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(rollback_source).to_have_value('Second rollback source')
             page.locator('.tab-active .tab-close').click()
             print('PASS: Documents can cancel, undo and save a source restore as a new version', flush=True)
-            # FIN-6 (D-FIN-6-2): same REF-4 move as block A — both toggles
-            # were off (memory went off in block B; documents recovery was
-            # never enabled before this point).
+            # FIN-6 (D-FIN-6-2): same REF-4 move as block A — memory
+            # went off in block B; documents recovery is default-on
+            # since RAF-D and block A left it enabled.
             assert _workspace_memory_enabled(page) is False
             _set_workspace_memory(page, True)
-            assert _document_draft_recovery_enabled(page) is False
-            _set_document_draft_recovery(page, True)
+            assert _document_draft_recovery_enabled(page) is True
             copy_tab.click()
             # FIN-6 (D-FIN-6-7): the copy editor holds the document id on its
             # root; read it before Back so the reopen below can target this
