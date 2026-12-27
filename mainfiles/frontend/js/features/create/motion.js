@@ -17,7 +17,7 @@ import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { getModels, getSelectedModel } from '../../core/state.js';
 import {
-  syncFormDraft, wireFormDraft,
+  saveExtraDraft, syncFormDraft, wireExtraDraft, wireFormDraft,
 } from '../../shared/inline_editor_back.js';
 import { setWorkspaceDraftStatus } from '../../shared/utils.js';
 
@@ -296,22 +296,54 @@ export async function renderMotionSection(bodyEl) {
     field.addEventListener('input', () => { sceneDirty = true; syncStaleNote(); });
     field.addEventListener('change', () => { sceneDirty = true; syncStaleNote(); });
   }
-  stepsBox.addEventListener('input', () => { sceneDirty = true; syncStaleNote(); });
-  renderStepsEditor(stepsBox, steps, (next) => { steps = next; sceneDirty = true; });
+  // RAC-D: storyboard steps are dynamic rows, not form fields,
+  // so they reset on reload beside the kept scene (RAB-D
+  // residual). Keep them as an extra draft in the same
+  // account scope; the untouched opening step keeps nothing.
+  const saveStepsDraft = () => {
+    const raw = readStepsRaw(stepsBox)
+      .map((step) => ({ title: step.title, t: step.t }));
+    const isDefault = raw.length === 1
+      && raw[0].title === 'Opening frame' && String(raw[0].t) === '0';
+    saveExtraDraft('motion-steps', isDefault ? null : raw.slice(0, 50));
+  };
+  const onSteps = (next) => {
+    steps = next; sceneDirty = true; saveStepsDraft(); syncDraft();
+  };
+  stepsBox.addEventListener('input', () => {
+    sceneDirty = true; saveStepsDraft(); syncStaleNote();
+  });
+  renderStepsEditor(stepsBox, steps, onSteps);
   // RAB-D: the typed scene vanished on reload with no warning
   // (measured desktop + 390px), and closing the tab never
   // asked. Keep title + code on this device, account-scoped
-  // like chat drafts; storyboard steps and quality start at
-  // their defaults, and nothing renders until Render is
+  // like chat drafts, and nothing renders until Render is
   // pressed again. A template pick syncs the kept words to
   // the template, so reload never resurrects a replaced scene.
+  // RAC-D: quality pick kept too (measured: high came back
+  // medium); steps ride the extra draft above.
   const syncDraft = () => setWorkspaceDraftStatus(bodyEl,
     sceneDirty, { warnOnUnload: false });
   bodyEl.addEventListener('input', syncDraft);
+  bodyEl.addEventListener('change', syncDraft);
   wireFormDraft(bodyEl, 'motion', {
-    only: '[data-motion-title], [data-motion-code]',
+    only: '[data-motion-title], [data-motion-code], '
+      + '[data-motion-quality]',
     max: 200000,
     onRestore: () => { sceneDirty = true; syncDraft(); },
+  });
+  wireExtraDraft(bodyEl, 'motion-steps', (saved) => {
+    if (sceneDirty || !Array.isArray(saved) || !saved.length
+        || saved.length > 50
+        || !saved.every((step) => step
+          && typeof step.title === 'string' && step.title.length <= 200
+          && (typeof step.t === 'string' || typeof step.t === 'number'))) {
+      return;
+    }
+    steps = saved.map((step) => ({ title: step.title, t: step.t }));
+    renderStepsEditor(stepsBox, steps, onSteps);
+    sceneDirty = true;
+    syncDraft();
   });
 
   const showJob = async (job) => {
@@ -477,9 +509,10 @@ export async function renderMotionSection(bodyEl) {
     codeInput.value = tpl?.scene_code || '';
     steps = tpl ? (tpl.steps || []).map((s) => ({ title: s.title, t: s.t }))
       : [{ title: 'Opening frame', t: 0 }];
-    renderStepsEditor(stepsBox, steps, (next) => { steps = next; sceneDirty = true; });
+    renderStepsEditor(stepsBox, steps, onSteps);
     sceneDirty = false;
     syncFormDraft(bodyEl);
+    saveStepsDraft();
     syncDraft();
     syncStaleNote();
   });
@@ -488,7 +521,8 @@ export async function renderMotionSection(bodyEl) {
     steps = readStepsRaw(stepsBox);
     steps.push({ title: '', t: 0 });
     sceneDirty = true;
-    renderStepsEditor(stepsBox, steps, (next) => { steps = next; sceneDirty = true; });
+    renderStepsEditor(stepsBox, steps, onSteps);
+    saveStepsDraft(); syncDraft();
     const titles = stepsBox.querySelectorAll('[data-motion-step-title]');
     titles[titles.length - 1]?.focus();
   });

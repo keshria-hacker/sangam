@@ -39,6 +39,51 @@ const statusLabel = (status) => STATUS_LABELS[status]
 export function researchReportMarkdown(job) {
   const lines = [`# ${job.question || 'Research report'}`, '',
     String(job.report || '').trim(), ''];
+  // RAC-D: the file claimed to carry everything the page
+  // shows, but the run lines above the report — depth, scope,
+  // mode, passages kept, evidence, cost — were dropped, and a
+  // screenshot-read source lost that note. Carry them whole,
+  // in the same plain words as the page.
+  const about = [];
+  const depthMode = typeof job.depth_mode === 'string' && job.depth_mode
+    ? job.depth_mode : 'balanced';
+  const depthCfg = job.depth_config || {};
+  const depthLabel = depthMode.charAt(0).toUpperCase() + depthMode.slice(1);
+  about.push(depthCfg.breadth
+    ? `Depth: ${depthLabel} — ${depthCfg.breadth} questions, up to ${depthCfg.max_results} results each, ${depthCfg.max_sources} pages read, ${depthCfg.report_detail === 'summary' ? 'summary' : 'full'} report.`
+    : `Depth: ${depthLabel}.`);
+  about.push(job.domains?.length
+    ? `Search limited to: ${job.domains.join(', ')}.`
+    : 'Search scope: All web.');
+  if (job.mode) {
+    about.push(`Mode: ${job.mode === 'deep' ? 'Deep research' : 'Standard'}${job.planner === 'llm' ? ' · searches planned by the model' : ' · searches planned from a fixed pattern'}`);
+  }
+  if (job.plan_status && job.plan_status !== 'unreviewed') {
+    about.push(job.plan_status === 'rejected'
+      ? 'Plan: rejected by you — this research will not run until you review the plan again.'
+      : `Plan: reviewed by you (${job.plan_status.replaceAll('_', ' ')}).`);
+  }
+  if (job.filter) {
+    about.push(job.filter.no_signal
+      ? `Passages read: all ${job.filter.total} were kept, because Sangam could not tell which mattered most.`
+      : `Passages read: kept the ${job.filter.kept} most relevant of ${job.filter.total} (${job.filter.dropped} set aside).`);
+  }
+  if (job.adaptive_stop && job.status === 'done') {
+    about.push(job.adaptive_stop.enough
+      ? `Evidence looks sufficient (${job.adaptive_stop.distinct_domains} domains, ${job.adaptive_stop.learnings} source notes).`
+      : `Evidence is still thin (${job.adaptive_stop.distinct_domains} domains, ${job.adaptive_stop.learnings} source notes) — a deeper run may help.`);
+  }
+  if (job.cost) {
+    const tokens = (value) => value != null && Number.isFinite(Number(value))
+      ? Number(value).toLocaleString('en-US') : 'not reported';
+    const amount = job.cost.cost_usd == null
+      || !Number.isFinite(Number(job.cost.cost_usd))
+      ? 'cost not reported by the provider'
+      : `$${Number(job.cost.cost_usd).toFixed(4)}`;
+    about.push(`Cost: ${tokens(job.cost.total_tokens)} tokens (${tokens(job.cost.prompt_tokens)} in / ${tokens(job.cost.completion_tokens)} out${job.cost.model ? `, using ${job.cost.model}` : ''}) — ${amount}.${job.cost.note ? ` ${job.cost.note}` : ''}`);
+  }
+  lines.push('## About this research', '',
+    ...about.map((line) => `- ${line}`), '');
   if (job.sections?.length) {
     lines.push('## Per-question findings', '');
     for (const section of job.sections) {
@@ -67,6 +112,11 @@ export function researchReportMarkdown(job) {
       if (source.url) lines.push(`  ${source.url}`);
       const excerpt = source.snippet || source.text || '';
       if (excerpt) lines.push(`  ${String(excerpt).trim()}`);
+      if (source.pixel?.attempted) {
+        lines.push(source.pixel.status === 'ok'
+          ? `  Read from a screenshot of the page (${source.pixel.tiles} ${Number(source.pixel.tiles) === 1 ? 'part' : 'parts'}).`
+          : '  The screenshot reading did not work for this page, so Sangam used the page text instead.');
+      }
     }
     lines.push('');
   }

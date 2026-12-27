@@ -34,6 +34,23 @@ Evidence: new RAC-C tests 9 passed isolated, neighbours
 in non-guarded mode, no-filename fix-verify counts-only,
 Windows/live/phone/owner laptop owed; gate not passed,
 not perfect. Previously Round AB seam complete, local only, no
+Updated 2026-12-27 (Round AC lane D on `rac/d`, unmerged,
+local only, no file/push/merge: unsaved poster page kept on
+this device across reload — rename-only is dirty, too-large
+said plainly, saved/new/open forgets, confirmed discard
+forgets; writing tone/citation/language/style, motion
+quality + storyboard steps, data cleaning/fill/claim picks
+kept (RAB-D residuals closed); research downloads carry
+depth/scope/mode/passages/evidence/cost + screenshot notes
+whole; design download failures say nothing was
+downloaded. Evidence: lane tests inside isolated 42 + 79 +
+docs-drift 3 + first-load 1 passed; Chromium desktop 1280 +
+390px restore/save/no-resurrect, no errors/overflow;
+frontend 203 parse+link. Residuals: data column picks,
+media kind/model picks, one kept poster slot; live
+provider/media/mic, Windows/owner retest owed; gate not
+passed, not perfect. Previously Round AB seam complete,
+local only, no
 file/push/merge: lanes A-F merged serially -- A controller/
 agent/MCP/model/file floors, B beginner folder UX, C
 defensive self-test owner-session floors, D create drafts +

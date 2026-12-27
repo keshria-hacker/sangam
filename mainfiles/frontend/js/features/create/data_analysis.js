@@ -111,15 +111,15 @@ export async function renderDataSection(container) {
       <div id="daPreview" class="data-preview"></div>
       <div id="daOps" class="data-ops" hidden>
         <h3>Operations</h3>
-        <label><input type="checkbox" id="daOpTrim"> Trim whitespace</label>
-        <label><input type="checkbox" id="daOpDedup"> Drop duplicate rows</label>
-        <label><input type="checkbox" id="daOpDropEmpty"> Drop empty rows</label>
-        <label><input type="checkbox" id="daOpNormalize"> Normalise numbers ($1,000 / 12% → 1000 / 0.12)</label>
+        <label><input type="checkbox" id="daOpTrim" name="op-trim"> Trim whitespace</label>
+        <label><input type="checkbox" id="daOpDedup" name="op-dedup"> Drop duplicate rows</label>
+        <label><input type="checkbox" id="daOpDropEmpty" name="op-drop-empty"> Drop empty rows</label>
+        <label><input type="checkbox" id="daOpNormalize" name="op-normalize"> Normalise numbers ($1,000 / 12% → 1000 / 0.12)</label>
         <fieldset class="data-fieldset">
           <legend>Fill missing values</legend>
           <label>Column <select id="daFillColumn" class="provider-key-input"></select></label>
           <label>Method
-            <select id="daFillMethod" class="provider-key-input">
+            <select id="daFillMethod" name="fill-method" class="provider-key-input">
               <option value="">— none —</option>
               <option value="mean">Mean</option>
               <option value="median">Median</option>
@@ -140,7 +140,7 @@ export async function renderDataSection(container) {
           <legend>Verify a calculation</legend>
           <label>Column <select id="daClaimColumn" class="provider-key-input"></select></label>
           <label>Operation
-            <select id="daClaimOp" class="provider-key-input">
+            <select id="daClaimOp" name="claim-op" class="provider-key-input">
               <option value="mean">Mean</option>
               <option value="median">Median</option>
               <option value="min">Min</option>
@@ -189,18 +189,28 @@ export async function renderDataSection(container) {
   // RAB-D: pasted CSV and the operation words vanished on
   // reload with no warning (measured desktop + 390px), and
   // closing the tab never asked. Keep the words on this
-  // device, account-scoped like chat drafts; cleaning-step
-  // switches and column picks start at their defaults, and
-  // nothing loads or runs until Load is pressed again.
+  // device, account-scoped like chat drafts; nothing loads
+  // or runs until Load is pressed again. RAC-D: the cleaning
+  // switches and fill/claim picks were the RAB-D residual —
+  // they reset on reload beside the kept CSV (measured:
+  // drop-duplicates came back unticked). Column picks still
+  // start fresh: they only exist once a dataset is loaded.
   const draftFields = '#daName, #daCsv, #daFillValue, '
-    + '#daDeriveColumn, #daDeriveExpr, #daClaimValue';
+    + '#daDeriveColumn, #daDeriveExpr, #daClaimValue, '
+    + '#daOpTrim, #daOpDedup, #daOpDropEmpty, #daOpNormalize, '
+    + '#daFillMethod, #daClaimOp';
   const syncDraft = () => setWorkspaceDraftStatus(container,
     $('#daCsv').value.trim() !== ''
       || $('#daName').value.trim() !== 'Untitled dataset'
       || ['#daFillValue', '#daDeriveColumn', '#daDeriveExpr',
-        '#daClaimValue'].some((sel) => $(sel).value.trim() !== ''),
+        '#daClaimValue'].some((sel) => $(sel).value.trim() !== '')
+      || ['#daOpTrim', '#daOpDedup', '#daOpDropEmpty',
+        '#daOpNormalize'].some((sel) => $(sel).checked)
+      || $('#daFillMethod').value !== ''
+      || $('#daClaimOp').value !== 'mean',
     { warnOnUnload: false });
   container.addEventListener('input', syncDraft);
+  container.addEventListener('change', syncDraft);
   wireFormDraft(container, 'data-analysis', {
     only: draftFields, max: 500000, onRestore: syncDraft,
   });
