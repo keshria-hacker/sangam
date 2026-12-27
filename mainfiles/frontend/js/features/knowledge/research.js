@@ -629,7 +629,9 @@ export async function renderResearchWorkspace(body) {
       skipLabel.append(skip, document.createTextNode(' Skip this search'));
       li.append(textLabel, comment, skipLabel);
       list.append(li);
-      return { step, original, text, comment, skip };
+      return { step, original, text, comment, skip,
+        initial: { text: text.value, comment: comment.value,
+          skipped: skip.checked } };
     });
     const cardStatus = document.createElement('p');
     cardStatus.className = 'settings-hint';
@@ -645,10 +647,16 @@ export async function renderResearchWorkspace(body) {
     rejectBtn.className = 'btn-secondary';
     rejectBtn.textContent = 'Reject plan';
     actions.append(approveBtn, rejectBtn);
-    const isChanged = () => rows.some(({ original, text, comment, skip }) => skip.checked
-      || text.value.trim() !== original || comment.value.trim());
-    const planFocus = selectedFocus();
-    const planPixel = form.querySelector('[data-pixel-read]')?.checked ?? false;
+    // Round S-B: "changed" meant "differs from the first draft",
+    // so reopening a plan you had already edited/skipped/noted
+    // read as dirty untouched — the button said "Approve with
+    // changes" and switching jobs asked to discard edits nobody
+    // had just made. Compare against the plan as loaded.
+    const rowChanged = ({ text, comment, skip, initial }) =>
+      skip.checked !== initial.skipped
+      || text.value.trim() !== initial.text.trim()
+      || comment.value.trim() !== initial.comment.trim();
+    const isChanged = () => rows.some(rowChanged);
     const syncLabel = () => {
       planDirty = isChanged();
       approveBtn.textContent = isChanged()
@@ -681,8 +689,7 @@ export async function renderResearchWorkspace(body) {
       const request = ++revision;
       try {
         const annotations = rows
-          .filter(({ original, text, comment, skip }) => skip.checked
-            || text.value.trim() !== original || comment.value.trim())
+          .filter(rowChanged)
           .map(({ step, text, comment, skip }) => ({
             step_id: step.id, text: text.value, comment: comment.value,
             skipped: skip.checked,
@@ -710,8 +717,11 @@ export async function renderResearchWorkspace(body) {
           planDirty = false;
           await runCreatedJob(decided, {
             expectedProvider,
-            pixelRead: planPixel,
-            focus: planFocus,
+            // Read at approve time: changing Source focus or the
+            // screenshot tick after the plan appeared used to be
+            // silently ignored (Round S-B).
+            pixelRead: form.querySelector('[data-pixel-read]')?.checked ?? false,
+            focus: selectedFocus(),
             request,
           });
         } finally {

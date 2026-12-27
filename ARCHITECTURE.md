@@ -2147,6 +2147,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | POST | `/api/distribution/embeds` | Yes | Create embed (Phase 7 P7-14) |
 | DELETE | `/api/distribution/embeds/{widget_id}` | Yes | Revoke embed (Phase 7 P7-14) |
 | PUT | `/api/distribution/embeds/{widget_id}` | Yes | Update embed (Phase 7 P7-14) |
+| GET | `/api/distribution/overview` | Yes | Sharing section one-call overview: published pages, widgets, tokens (prefix+scopes only), dropdown id+title rows (Round S RS-D) |
 | GET | `/api/distribution/eval-loop/datasets` | Yes | List datasets (Phase 7 P7-14) |
 | POST | `/api/distribution/eval-loop/datasets` | Yes | Collect thumbs/corrections into an (unapproved) eval dataset. (Phase 7 P7-14) |
 | DELETE | `/api/distribution/eval-loop/datasets/{dataset_id}` | Yes | Delete dataset (Phase 7 P7-14) |

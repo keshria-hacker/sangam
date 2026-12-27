@@ -156,11 +156,15 @@ def test_text_export_parenthesised_url_no_stray_paren():
     result = export_document(
         "T", "See [site](https://example.com/a_(b)) end",
         "document", "txt")
-    assert result.data.decode() == "See site end"
+    # Round S-B: plain formats keep the address beside the
+    # label (a text export used to lose every source silently);
+    # the parenthesised URL still ends cleanly, no stray ")".
+    assert result.data.decode() == \
+        "See site (https://example.com/a_(b)) end"
     plain = export_document(
         "T", "See [site](https://example.com/x) end",
         "document", "txt")
-    assert plain.data.decode() == "See site end"
+    assert plain.data.decode() == "See site (https://example.com/x) end"
 
 
 # ------------------------------------------------- 4. data analysis

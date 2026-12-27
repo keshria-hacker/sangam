@@ -1710,6 +1710,63 @@ async def list_datasets(db: AsyncSession = Depends(get_db),
     return {"datasets": datasets}
 
 
+@router.get("/distribution/overview")
+async def distribution_overview(db: AsyncSession = Depends(get_db),
+                                user=Depends(get_current_user)):
+    """Everything the Sharing & distribution section shows, in one
+    answer (Round S-D). The section used to fire seven requests
+    across five lazily-loaded route modules and stay on
+    "Loading sharing settings…" until the slowest first-hit import
+    finished (measured ~5.5 s cold in Chromium; the artifacts /
+    agents / notes dropdown data gated the whole section). This
+    module already imports every model involved, so one request
+    pays one import. Lists keep the source endpoints' order and
+    limits; dropdown rows carry only id + title/name, and tokens
+    carry prefix + scopes only — never the token or its hash."""
+    pages = (await list_pages(db, user))["pages"]
+    widgets = (await list_embeds(db, user))["widgets"]
+    datasets = (await list_datasets(db, user))["datasets"]
+    artifacts = (await db.execute(
+        select(Artifact.id, Artifact.title)
+        .where(Artifact.user_id == user.id)
+        .order_by(desc(Artifact.updated_at), Artifact.id)
+        .limit(100))).all()
+    notes = (await db.execute(
+        select(NotebookNote.id, NotebookNote.title)
+        .where(NotebookNote.user_id == user.id)
+        .order_by(desc(NotebookNote.created_at), desc(NotebookNote.id))
+        .limit(100))).all()
+    token_rows = (await db.execute(
+        select(PersonalApiToken.id, PersonalApiToken.name,
+               PersonalApiToken.prefix, PersonalApiToken.scopes_json,
+               PersonalApiToken.revoked_at)
+        .where(PersonalApiToken.user_id == user.id)
+        .order_by(desc(PersonalApiToken.created_at)))).all()
+
+    def _scopes(raw) -> list:
+        # Same degrade as the token list: corrupt scopes read as
+        # none, matching enforcement — never invent a scope.
+        try:
+            scopes = json.loads(raw or "[]")
+        except (ValueError, TypeError, RecursionError):
+            return []
+        return scopes if isinstance(scopes, list) else []
+
+    agents = (await db.execute(
+        select(CustomAgent.id, CustomAgent.name)
+        .where(CustomAgent.user_id == user.id)
+        .order_by(desc(CustomAgent.updated_at)))).all()
+    return {
+        "pages": pages, "widgets": widgets, "datasets": datasets,
+        "artifacts": [{"id": a.id, "title": a.title} for a in artifacts],
+        "notes": [{"id": n.id, "title": n.title} for n in notes],
+        "tokens": [{"id": t.id, "name": t.name, "prefix": t.prefix,
+                    "scopes": _scopes(t.scopes_json),
+                    "revoked_at": _iso(t.revoked_at)} for t in token_rows],
+        "agents": [{"id": a.id, "name": a.name} for a in agents],
+    }
+
+
 @router.get("/distribution/eval-loop/datasets/{dataset_id}")
 async def get_dataset(dataset_id: str, db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):

@@ -286,6 +286,17 @@ def _disarm_test_timeout():
 @pytest.fixture
 def real_pil():
     """Use the installed Pillow for a media test and restore the OCR stubs afterward."""
+    # Round S-B: python-pptx binds PIL.Image at import time.
+    # Swapping PIL in/out orphaned that reference — its plugin
+    # registry emptied, so a later picture export silently
+    # skipped the picture (order-dependent failure). Drop pptx
+    # with the swap so it rebinds to the Pillow actually live.
+    def _drop_pptx():
+        for name in list(sys.modules):
+            if name == "pptx" or name.startswith("pptx."):
+                del sys.modules[name]
+
+    _drop_pptx()
     saved = {name: module for name, module in sys.modules.items()
              if name == "PIL" or name.startswith("PIL.")}
     for name in saved:
@@ -295,6 +306,7 @@ def real_pil():
 
         yield PIL.Image
     finally:
+        _drop_pptx()
         for name in list(sys.modules):
             if name == "PIL" or name.startswith("PIL."):
                 del sys.modules[name]

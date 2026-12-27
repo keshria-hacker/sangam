@@ -177,7 +177,7 @@ export function renderDesignTab(bodyEl) {
             <button class="icon-btn" id="dsDownload" title="Generate a design first" aria-label="Download HTML" disabled><i class="fa-solid fa-download" aria-hidden="true"></i></button>
           </div>
         </div>
-        <p class="settings-hint">Download gives one HTML file you own. Pictures or fonts the design loads from the internet stay as links in that file, so it needs internet for those parts.</p>
+        <p class="settings-hint">Download gives one HTML file you own, with the design's own style, script and pictures packed into it. Pictures or fonts the design loads from the internet stay as links in that file, so it needs internet for those parts.</p>
         <p class="settings-hint" id="dsPreviewStatus" role="status" hidden></p>
         <p class="settings-hint" id="dsDownloadStatus" role="status" hidden></p>
         <div class="ds-preview-viewport" role="region" aria-label="Design preview viewport" data-empty="true">
@@ -728,7 +728,12 @@ export function renderDesignTab(bodyEl) {
     downloadStatus.hidden = false;
     downloadStatus.textContent = 'Preparing HTML download…';
     try {
-      const response = await apiFetch(designPath(requested), { signal, cache: 'no-store', redirect: 'error' });
+      // Round S-B: the download was the bare index.html, so a
+      // design split into style.css / app.js / pictures opened
+      // broken from disk — its own files stayed behind with no
+      // word. Pack local assets into the one file, exactly as
+      // the inline preview already does.
+      const response = await apiFetch(`${designPath(requested)}?preview=1&inline_assets=1`, { signal, cache: 'no-store', redirect: 'error' });
       const html = await response.blob();
       if (signal.aborted || !frame.isConnected || requested !== projectId) return;
       downloadBlob(html, 'index.html');

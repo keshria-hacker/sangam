@@ -1419,7 +1419,7 @@ server auto-selected for the Code path or the artifact workspace. */
 .msg.user .msg-content{
   background:var(--user-bubble); border:1px solid var(--border-soft); padding:var(--space-6) var(--space-8);
   border-radius:var(--radius-md); border-top-right-radius:6px;
-  display:inline-block; max-width:100%;
+  display:inline-block; max-width:100%; white-space:pre-wrap;
 }
 
 /** ---------- Typography Refinements (§7-8) ---------- **/

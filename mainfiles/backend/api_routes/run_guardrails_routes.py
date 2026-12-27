@@ -308,6 +308,9 @@ async def create_trigger(payload: TriggerIn, request: Request,
     token of the first was lost. Validation/target refusals are
     pre-claim; the raw token rides the shown-once channel to the
     winner only and is never stored for replay."""
+    if not payload.name.strip():
+        raise HTTPException(status_code=422,
+                            detail="Give the trigger a name.")
     err = validate_trigger(payload.kind, payload.cron_expr,
                            payload.target_kind, payload.concurrency_policy,
                            payload.catchup_policy,
@@ -331,7 +334,7 @@ async def create_trigger(payload: TriggerIn, request: Request,
         now = datetime.now(UTC)
         row = RunTrigger(
             id=f"trg-{uuid.uuid4().hex[:12]}", user_id=user.id,
-            name=payload.name[:200], kind=payload.kind,
+            name=payload.name.strip()[:200], kind=payload.kind,
             target_kind=payload.target_kind, target_id=payload.target_id,
             config_json=json.dumps(payload.config or {}),
             cron_expr=payload.cron_expr,
@@ -447,6 +450,9 @@ async def update_trigger(trigger_id: str, payload: TriggerIn,
         "name", "kind", "target_kind", "target_id", "config_json",
         "cron_expr", "enabled", "concurrency_policy", "catchup_policy",
         "webhook_token_hash", "last_fired_at", "next_fire_at")}
+    if not payload.name.strip():
+        raise HTTPException(status_code=422,
+                            detail="Give the trigger a name.")
     err = validate_trigger(payload.kind, payload.cron_expr,
                            payload.target_kind, payload.concurrency_policy,
                            payload.catchup_policy,
@@ -462,7 +468,7 @@ async def update_trigger(trigger_id: str, payload: TriggerIn,
         .where(RunTrigger.id == trigger_id,
                RunTrigger.user_id == user.id,
                *_cas_where(RunTrigger, snapshot))
-        .values(name=payload.name[:200], kind=payload.kind,
+        .values(name=payload.name.strip()[:200], kind=payload.kind,
                 target_kind=payload.target_kind,
                 target_id=payload.target_id,
                 config_json=json.dumps(payload.config or {}),

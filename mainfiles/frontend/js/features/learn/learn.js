@@ -124,8 +124,22 @@ export function renderLearnTab(bodyEl) {
   root.addEventListener('input', () => syncStudyDraft(root));
   root.querySelector('#learnStart').addEventListener('click', () => startLesson(root));
   root.querySelector('#learnTopic').addEventListener('input', () => onTopicInput(root));
+  // RS-E: a tap elsewhere (incl. switching destination) closes the
+  // @ list and unregisters it, so Back never meets an invisible list.
+  document.addEventListener('pointerdown', (event) => {
+    const list = root.querySelector('#learnMentionList');
+    if (!list || list.classList.contains('hidden')) return;
+    if (!list.contains(event.target)
+        && event.target !== root.querySelector('#learnTopic')) {
+      hideMentionList(root);
+    }
+  }, true);
   root.querySelector('#learnTopic').addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.isComposing) {
+    if (event.key === 'Escape'
+        && !root.querySelector('#learnMentionList').classList.contains('hidden')) {
+      event.preventDefault();
+      hideMentionList(root);
+    } else if (event.key === 'Enter' && !event.isComposing) {
       event.preventDefault();
       hideMentionList(root);
       startLesson(root);
@@ -426,8 +440,26 @@ function mentionQuery(input) {
   return match ? match[1] : null;
 }
 
+// RS-E: phone Back closes the @ list only (Escape twin), topic draft
+// kept, focus back in the topic box; every hide unregisters so no
+// dead Back entry remains.
+function mentionBackClose(root) {
+  const state = studyStates.get(root);
+  state.mentionBackClose ??= () => {
+    hideMentionList(root);
+    root.querySelector('#learnTopic')?.focus();
+  };
+  return state.mentionBackClose;
+}
+
+function showMentionList(root) {
+  root.querySelector('#learnMentionList').classList.remove('hidden');
+  pushOverlayHistory(mentionBackClose(root));
+}
+
 function hideMentionList(root) {
   root.querySelector('#learnMentionList').classList.add('hidden');
+  popOverlayHistory(mentionBackClose(root));
 }
 
 async function onTopicInput(root) {
@@ -436,28 +468,28 @@ async function onTopicInput(root) {
   const list = root.querySelector('#learnMentionList');
   const query = mentionQuery(input);
   if (query === null) {
-    list.classList.add('hidden');
+    hideMentionList(root);
     return;
   }
   const scopes = await loadScopes(root);
   if (mentionQuery(input) !== query || !root.isConnected) return;
   if (scopes === null) {
     list.innerHTML = '<p class="settings-hint learn-mention-item">Could not load folders and files just now. Keep typing @ to try again.</p>';
-    list.classList.remove('hidden');
+    showMentionList(root);
     return;
   }
   const needle = query.toLowerCase();
   const matches = scopes.filter((item) => item.name.toLowerCase().includes(needle)
     || item.scope.toLowerCase().includes(needle)).slice(0, 8);
   if (!matches.length || !root.isConnected) {
-    list.classList.add('hidden');
+    hideMentionList(root);
     return;
   }
   list.innerHTML = matches.map((item) => `<button type="button" class="learn-mention-item" role="option"
       data-scope="${escapeHtml(item.scope)}" data-label="${escapeHtml(item.label)}">
     <strong>${escapeHtml(item.label)}</strong> ${escapeHtml(item.name)}
     <span class="settings-hint">${escapeHtml(item.kind)}</span></button>`).join('');
-  list.classList.remove('hidden');
+  showMentionList(root);
   list.querySelectorAll('[data-scope]').forEach((button) => {
     button.addEventListener('click', () => {
       const before = input.value.slice(0, input.selectionStart || 0);
@@ -467,7 +499,7 @@ async function onTopicInput(root) {
       state.scope = button.dataset.scope;
       state.scopeLabel = button.dataset.label;
       renderScopeChip(root);
-      list.classList.add('hidden');
+      hideMentionList(root);
       input.focus();
     });
   });

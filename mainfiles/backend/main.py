@@ -333,6 +333,24 @@ def _warm_first_chat_paths(delay_seconds: float = 1.0) -> None:
         _warm_events()
     except Exception as exc:  # noqa: BLE001
         logger.debug(f"Secret-pattern warm-up skipped: {exc}")
+    try:
+        # RS-E: capability/continuation/response-intelligence left
+        # the startup import (chat_stream_routes wrappers); load
+        # them here, during welcome/sign-in, so the first message
+        # does not pay the compile inline.
+        from . import capability_orchestration as _cap  # noqa: F401
+        from . import continuation as _cont  # noqa: F401
+        from . import response_intelligence as _ri  # noqa: F401
+        from . import response_postprocessor as _rp  # noqa: F401
+        from .response_intelligence import (  # noqa: F401
+            corrective_resolution as _ri_corr,
+        )
+        from .response_intelligence import current_info as _ri_cur  # noqa: F401
+        from .response_intelligence import output_eval as _ri_eval  # noqa: F401
+        from .response_intelligence import reference_resolution as _ri_ref  # noqa: F401
+        from .response_intelligence import refusal as _ri_refusal  # noqa: F401
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"Chat-intelligence warm-up skipped: {exc}")
     logger.debug("First-chat paths warmed")
 
 

@@ -100,8 +100,46 @@ def _safe_name(title: str, ext: str) -> str:
     return f"{stem or 'document'}.{ext}"
 
 
+def _link_destination(raw: str) -> str:
+    """The URL inside ``(url "title")`` / ``(<url> 'title')``.
+
+    Round S-B: a link carrying a title (``[guide](url "Guide")``,
+    the form reference-style exports and many editors write) was
+    not recognised by the rich writers at all and leaked as raw
+    Markdown into Word/HTML/OpenDocument; the plain writers kept
+    the label and silently dropped where it pointed."""
+    raw = raw.strip()
+    if raw.startswith("<") and ">" in raw:
+        return raw[1:raw.index(">")].strip()
+    return raw.split()[0] if raw.split() else ""
+
+
+def _safe_href(url: str) -> str | None:
+    """A link target an exported file may carry, or None.
+
+    http/https/mailto and plain relative paths (``docs/page.html``,
+    ``#part-2``) are links; any other scheme (script, data, file)
+    keeps only its label, so an exported file can never carry a
+    script link. Round S-B: relative links used to lose their
+    target in every rich format too."""
+    if _SAFE_HREF.match(url):
+        return url
+    if url and not url.startswith("//") and "\\" not in url \
+            and not re.search(r"[\s\"'<>]", url) \
+            and not re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", url):
+        return url
+    return None
+
+
 def _strip_links(text: str) -> str:
-    """[label](url) / ![alt](url) -> label, in linear time.
+    """[label](url) / ![alt](url) -> label (url), in linear time.
+
+    Round S-B: plain formats (text/PDF/CSV/sheets/slides) kept
+    only the label, so a research report exported as text lost
+    every source address with no note, and a picture with no alt
+    text vanished entirely. The address now rides beside the
+    label (once, when it is not already the label); an unsafe
+    scheme still keeps only its label.
 
     The regex version backtracked quadratically on bracket-heavy
     text (100k '[' characters hung the export — P11-STRESS), so the
@@ -139,7 +177,22 @@ def _strip_links(text: str) -> str:
                                 if not depth:
                                     end = scan
                             scan += 1
-                        out.append(text[start + 1:close])
+                        label = text[start + 1:close]
+                        url = _link_destination(text[close + 2:end])
+                        href = _safe_href(url)
+                        display = url[7:] if url.lower().startswith(
+                            "mailto:") else url
+                        if start != i:  # ![alt](url) — a picture
+                            if href and label.strip():
+                                out.append(f"{label} (image: {display})")
+                            elif href:
+                                out.append(f"(image: {display})")
+                            else:
+                                out.append(label or "(image)")
+                        elif href and label.strip() not in (url, display):
+                            out.append(f"{label} ({display})")
+                        else:
+                            out.append(label)
                         i = end + 1
                         continue
         out.append(text[i])
@@ -147,8 +200,27 @@ def _strip_links(text: str) -> str:
     return "".join(out)
 
 
+_ESCAPE_RE = re.compile(r"\\([!\"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~])")
+
+
 def _clean_inline(text: str) -> str:
+    # Round S-B: an escaped marker (\*not italic\*) is literal
+    # punctuation in the preview; exports kept the backslash in
+    # plain formats and made it italic in rich ones. Park escaped
+    # punctuation in private-use tokens until the markers are gone.
+    text = _ESCAPE_RE.sub(
+        lambda m: f"\ue100{ord(m.group(1))}\ue101", text)
     text = _strip_links(text)
+    # Autolinks <https://…> / <name@example.com> are links in the
+    # preview; exports kept the angle brackets as literal text.
+    text = re.sub(r"<((?:https?://|mailto:)[^>\s]+)>",
+                  lambda m: m.group(1).removeprefix("mailto:"), text)
+    text = re.sub(r"<([\w.+-]+@[\w-]+(?:\.[\w-]+)+)>", r"\1", text)
+    # The simple HTML emphasis tags the preview renders keep
+    # their words in plain formats, not their angle brackets.
+    text = re.sub(r"<br\s*/?>", " ", text)
+    text = re.sub(r"</?(?:b|strong|i|em|code|del|s|strike|u|sub|sup)>",
+                  "", text)
     # FIX24-BACKEND: intraword underscores are not emphasis —
     # "my_file_name" exported as "myfilename" and "2 * 3 * 4"
     # lost its multiplication signs. Underscore emphasis needs
@@ -156,10 +228,15 @@ def _clean_inline(text: str) -> str:
     text = re.sub(r"\*\*(?=\S)(.{1,2000}?)(?<=\S)\*\*", r"\1", text)
     text = re.sub(r"(?<![\w])__(?=\S)(.{1,2000}?)(?<=\S)__(?![\w])",
                   r"\1", text)
+    # Round S-B: ~~struck~~ is struck through in the preview and
+    # leaked as literal tildes into every export format.
+    text = re.sub(r"~~(?=\S)(.{1,2000}?)(?<=\S)~~", r"\1", text)
     text = re.sub(r"\*(?=\S)([^*\n]{1,2000}?)(?<=\S)\*", r"\1", text)
     text = re.sub(r"(?<![\w])_(?=\S)([^_\n]{1,2000}?)(?<=\S)_(?![\w])",
                   r"\1", text)
     text = re.sub(r"`([^`]{1,2000})`", r"\1", text)
+    text = re.sub(r"\ue100(\d+)\ue101",
+                  lambda m: chr(int(m.group(1))), text)
     return text.strip()
 
 
@@ -184,21 +261,46 @@ _FOOTNOTE_REF = re.compile(r"\[\^([\w-]+)\]")
 _FOOTNOTE_TOKEN = re.compile(r"\ue000FN(\d+)\ue001")
 
 
+def _fence_open(stripped: str) -> tuple[str, int] | None:
+    """(fence character, length) when a line opens a code fence.
+
+    Round S-B: only ``` fences were recognised, so a ~~~ fence
+    (which the preview renders as code, and other tools write)
+    exported as literal tilde paragraphs with the code flattened
+    into prose. A longer fence (````) holding ``` lines inside
+    also closed early."""
+    match = re.match(r"^(`{3,}|~{3,})(.*)$", stripped)
+    if not match or (match.group(1).startswith("`")
+                     and "`" in match.group(2)):
+        return None
+    return match.group(1)[0], len(match.group(1))
+
+
+def _fence_close(stripped: str, fence: tuple[str, int]) -> bool:
+    char, length = fence
+    return bool(re.fullmatch(
+        re.escape(char) + "{" + str(length) + r",}[ \t]*", stripped))
+
+
 def _footnote_parts(content: str) -> list[tuple[bool, str]]:
     """(is_code_fence, text) segments, fences kept verbatim."""
-    parts, buf, in_fence = [], [], False
+    parts, buf = [], []
+    fence: tuple[str, int] | None = None
     for line in content.replace("\r\n", "\n").split("\n"):
-        if line.strip().startswith("```"):
+        stripped = line.strip()
+        if fence is None and _fence_open(stripped):
             if buf:
-                parts.append((in_fence, "\n".join(buf)))
-            buf, in_fence = [line], not in_fence
-            if not in_fence:  # closing fence ends the code segment
-                parts.append((True, "\n".join(buf)))
-                buf = []
+                parts.append((False, "\n".join(buf)))
+            buf, fence = [line], _fence_open(stripped)
+            continue
+        if fence is not None and _fence_close(stripped, fence):
+            buf.append(line)
+            parts.append((True, "\n".join(buf)))
+            buf, fence = [], None
             continue
         buf.append(line)
     if buf:
-        parts.append((in_fence, "\n".join(buf)))
+        parts.append((fence is not None, "\n".join(buf)))
     return parts
 
 
@@ -244,6 +346,74 @@ def _footnote_brackets(text: str) -> str:
     return _FOOTNOTE_TOKEN.sub(r"[\1]", text)
 
 
+# Round S-B: reference-style links — [the guide][g1] with a
+# "[g1]: https://…" definition line — are links in the preview,
+# but every export leaked both halves as literal bracket text,
+# definition line included as a paragraph. Resolve them to the
+# inline form the writers already handle, outside code fences
+# and code spans; an undefined reference stays literal, exactly
+# like an undefined footnote. Markdown export keeps the native
+# syntax (it never reaches the block parser).
+_REF_DEF = re.compile(
+    r"^ {0,3}\[([^\]\n]{1,200})\]:[ \t]*"
+    r"(<[^>\n]+>|\S+)"
+    r"(?:[ \t]+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$",
+    re.MULTILINE)
+_REF_FULL = re.compile(r"(!?)\[([^\]\n]{0,500})\]\[([^\]\n]{0,200})\]")
+_REF_SHORT = re.compile(r"(?<![!\[\w])\[([^\]\n]{1,200})\](?![\[(=:])")
+
+
+def _resolve_reference_links(content: str) -> str:
+    if "]:" not in content:
+        return content
+    parts = _footnote_parts(content)
+    definitions: dict[str, str] = {}
+    for is_code, segment in parts:
+        if is_code:
+            continue
+        for label, url in _REF_DEF.findall(segment):
+            if label.startswith("^"):
+                continue  # a footnote definition, not a link
+            key = " ".join(label.split()).casefold()
+            definitions.setdefault(key, _link_destination(url))
+    if not definitions:
+        return content
+
+    def inline(bang: str, label: str, key: str, whole: str) -> str:
+        url = definitions.get(" ".join(key.split()).casefold())
+        if not url:
+            return whole
+        dest = f"<{url}>" if re.search(r"[\s()]", url) else url
+        return f"{bang}[{label}]({dest})"
+
+    def rewrite(segment: str) -> str:
+        # Code spans keep their literal brackets.
+        pieces = re.split(r"(`[^`\n]*`)", segment)
+        for index, piece in enumerate(pieces):
+            if index % 2:
+                continue
+            piece = _REF_FULL.sub(
+                lambda m: inline(m.group(1), m.group(2),
+                                 m.group(3) or m.group(2), m.group(0)),
+                piece)
+            piece = _REF_SHORT.sub(
+                lambda m: inline("", m.group(1), m.group(1),
+                                 m.group(0)), piece)
+            pieces[index] = piece
+        return "".join(pieces)
+
+    out = []
+    for is_code, segment in parts:
+        if is_code:
+            out.append(segment)
+            continue
+        body = _REF_DEF.sub(
+            lambda m: m.group(0) if m.group(1).startswith("^") else "",
+            segment)
+        out.append(rewrite(body))
+    return "\n".join(out)
+
+
 def _split_table_row(line: str) -> list[str]:
     """Table row cells; \\| is a literal pipe inside a cell."""
     cells, cur, i = [], "", 0
@@ -286,59 +456,150 @@ def _bullet_text(stripped: str) -> str:
     return f"[{'x' if state in 'xX' else ' '}] {rest}"
 
 
-def _number_parts(payload: object) -> tuple[int | None, str]:
-    """(typed number, text) for a number block. Round R-B: the
-    number used to be stripped at parse time, so txt lost it and
-    PDF showed a dash; it now rides in the payload."""
+def _bullet_parts(payload: object) -> tuple[int, str]:
+    """(nesting level 0-2, text) for a bullet block. Round S-B:
+    an indented child point exported at the same level as its
+    parent in every format — the outline the writer typed was
+    silently flattened."""
     if isinstance(payload, tuple) and len(payload) == 2:
         return int(payload[0]), str(payload[1])
-    return None, str(payload)
+    return 0, str(payload)
+
+
+def _number_parts(payload: object) -> tuple[int | None, str, int]:
+    """(typed number, text, nesting level) for a number block.
+    Round R-B: the number used to be stripped at parse time, so
+    txt lost it and PDF showed a dash; it now rides in the
+    payload, with the nesting level since Round S-B."""
+    if isinstance(payload, tuple) and len(payload) == 3:
+        return int(payload[0]), str(payload[1]), int(payload[2])
+    if isinstance(payload, tuple) and len(payload) == 2:
+        return int(payload[0]), str(payload[1]), 0
+    return None, str(payload), 0
 
 
 def _number_label(payload: object) -> str:
-    number, text = _number_parts(payload)
-    return f"{number}. {text}" if number is not None else text
+    number, text, level = _number_parts(payload)
+    label = f"{number}. {text}" if number is not None else text
+    return "  " * level + label
 
 
-def _blocks(content: str) -> list[tuple[str, object]]:
-    """Markdown-ish blocks: (heading|para|bullet|number|code|table|rule, payload).
-    A number payload is (typed number, text)."""
+def _list_level(indent: str) -> int:
+    return min(len(indent.expandtabs(4)) // 2, 2)
+
+
+def _table_separator(line: str, columns: int) -> bool:
+    """True when ``line`` is a table separator for ``columns`` cells.
+
+    Round S-B: only the ``| a | b |`` form was a table; the same
+    table written without outer pipes (``a | b`` over
+    ``--- | ---``, which the preview renders as a table) exported
+    as four literal pipe paragraphs in every format."""
+    if "|" not in line:
+        return False
+    cells = _split_table_row(line)
+    return len(cells) == columns and all(
+        re.fullmatch(r":?-{1,}:?", cell) for cell in cells)
+
+
+def _parse_blocks(content: str, rich: bool) -> list[tuple[str, object]]:
+    """Markdown blocks shared by the plain and rich writers.
+
+    Kinds: h1-h3, para, quote, bullet (level, text), number
+    (typed number, text, level), code, table, rule. Rich
+    payloads keep inline Markdown for _inline_runs; plain
+    payloads are cleaned by _clean_inline. One parser for both
+    (Round S-B): the two hand-kept copies had already drifted —
+    the Word slides writer dropped what the other formats kept —
+    and both missed setext headings (``Title`` over ``===``,
+    exported as a literal ``===`` paragraph), ~~~ fences, tables
+    without outer pipes, blockquotes (flattened to plain
+    paragraphs), nested list levels and heading closing hashes
+    (``## Title ##`` kept its hashes)."""
+    content = _resolve_reference_links(content)
     blocks: list[tuple[str, object]] = []
     lines = content.replace("\r\n", "\n").split("\n")
+
+    def payload(text: str) -> str:
+        return text.strip() if rich else _clean_inline(text)
+
     i = 0
     while i < len(lines):
         line = lines[i]
         stripped = line.strip()
-        if stripped.startswith("```"):
+        fence = _fence_open(stripped)
+        if fence:
             code = []
             i += 1
-            while i < len(lines) and not lines[i].strip().startswith("```"):
-                code.append(lines[i]); i += 1
-            i += 1
+            while i < len(lines) and not _fence_close(
+                    lines[i].strip(), fence):
+                code.append(lines[i])
+                i += 1
+            i += 1  # the closing fence, or past the end
             blocks.append(("code", "\n".join(code)))
             continue
-        if stripped.startswith("|") and i + 1 < len(lines) and re.match(r"^\|[\s:|-]+\|$", lines[i + 1].strip()):
-            rows = [[_clean_inline(c) for c in _split_table_row(stripped)]]
-            i += 2
-            while i < len(lines) and lines[i].strip().startswith("|"):
-                rows.append([_clean_inline(c) for c in _split_table_row(lines[i].strip())])
-                i += 1
-            blocks.append(("table", rows))
+        if "|" in stripped and i + 1 < len(lines):
+            header = _split_table_row(stripped)
+            if _table_separator(lines[i + 1].strip(), len(header)):
+                rows = [header]
+                i += 2
+                while i < len(lines) and "|" in lines[i] \
+                        and lines[i].strip():
+                    rows.append(_split_table_row(lines[i].strip()))
+                    i += 1
+                if not rich:
+                    rows = [[_clean_inline(c) for c in row]
+                            for row in rows]
+                blocks.append(("table", rows))
+                continue
+        heading = re.match(
+            r"^(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$", stripped)
+        if heading:
+            blocks.append((f"h{min(len(heading.group(1)), 3)}",
+                           payload(heading.group(2))))
+            i += 1
             continue
-        m = re.match(r"^(#{1,6})\s+(.*)$", stripped)
-        if m:
-            blocks.append((f"h{min(len(m.group(1)), 3)}", _clean_inline(m.group(2))))
-        elif re.match(r"^([-*_])(\s*\1){2,}$", stripped):
+        if re.match(r"^([-*_])(\s*\1){2,}$", stripped):
             blocks.append(("rule", ""))
-        elif re.match(r"^[-*+]\s+", stripped):
-            blocks.append(("bullet", _clean_inline(_bullet_text(stripped))))
-        elif (num := re.match(r"^(\d+)[.)]\s+(.*)$", stripped)):
-            blocks.append(("number", (int(num.group(1)),
-                                      _clean_inline(num.group(2)))))
-        elif stripped:
-            blocks.append(("para", _clean_inline(stripped.lstrip("> "))))
+            i += 1
+            continue
+        bullet = re.match(r"^(\s*)[-*+]\s+(.*)$", line)
+        if bullet:
+            blocks.append(("bullet", (
+                _list_level(bullet.group(1)),
+                payload(_bullet_text("- " + bullet.group(2))))))
+            i += 1
+            continue
+        number = re.match(r"^(\s*)(\d{1,9})[.)]\s+(.*)$", line)
+        if number:
+            blocks.append(("number", (
+                int(number.group(2)), payload(number.group(3)),
+                _list_level(number.group(1)))))
+            i += 1
+            continue
+        quote = re.match(r"^\s{0,3}>[ \t]?(.*)$", line)
+        if quote:
+            if quote.group(1).strip():
+                blocks.append(("quote", payload(quote.group(1))))
+            i += 1
+            continue
+        if stripped and i + 1 < len(lines):
+            underline = re.fullmatch(r"(=+|-+)[ \t]*",
+                                     lines[i + 1].strip())
+            if underline:
+                level = 1 if underline.group(1).startswith("=") else 2
+                blocks.append((f"h{level}", payload(stripped)))
+                i += 2
+                continue
+        if stripped:
+            blocks.append(("para", payload(stripped)))
         i += 1
     return blocks
+
+
+def _blocks(content: str) -> list[tuple[str, object]]:
+    """Plain blocks: payloads cleaned for text/PDF/CSV/slides."""
+    return _parse_blocks(content, rich=False)
 
 
 # ------------------------------------------------- P21-OFFICE inline runs
@@ -349,61 +610,36 @@ def _blocks(content: str) -> list[tuple[str, object]]:
 # formats (PDF/txt/CSV) keep the cleaned _blocks path unchanged.
 def _rich_blocks(content: str) -> list[tuple[str, object]]:
     """_blocks, but payloads keep inline Markdown for _inline_runs."""
-    blocks: list[tuple[str, object]] = []
-    lines = content.replace("\r\n", "\n").split("\n")
-    i = 0
-    while i < len(lines):
-        line = lines[i]
-        stripped = line.strip()
-        if stripped.startswith("```"):
-            code = []
-            i += 1
-            while i < len(lines) and not lines[i].strip().startswith("```"):
-                code.append(lines[i]); i += 1
-            i += 1
-            blocks.append(("code", "\n".join(code)))
-            continue
-        if stripped.startswith("|") and i + 1 < len(lines) and re.match(r"^\|[\s:|-]+\|$", lines[i + 1].strip()):
-            rows = [_split_table_row(stripped)]
-            i += 2
-            while i < len(lines) and lines[i].strip().startswith("|"):
-                rows.append(_split_table_row(lines[i].strip()))
-                i += 1
-            blocks.append(("table", rows))
-            continue
-        m = re.match(r"^(#{1,6})\s+(.*)$", stripped)
-        if m:
-            blocks.append((f"h{min(len(m.group(1)), 3)}", m.group(2).strip()))
-        elif re.match(r"^([-*_])(\s*\1){2,}$", stripped):
-            blocks.append(("rule", ""))
-        elif re.match(r"^[-*+]\s+", stripped):
-            blocks.append(("bullet", _bullet_text(stripped)))
-        elif (num := re.match(r"^(\d+)[.)]\s+(.*)$", stripped)):
-            blocks.append(("number", (int(num.group(1)), num.group(2))))
-        elif stripped:
-            blocks.append(("para", stripped.lstrip("> ")))
-        i += 1
-    return blocks
+    return _parse_blocks(content, rich=True)
 
 
 _SAFE_HREF = re.compile(r"^(https?://|mailto:)[^\s\"<>]+$", re.IGNORECASE)
 
 
-def _inline_runs(text: str, bold: bool = False, italic: bool = False,  # noqa: PLR0912 — one branch per inline kind
-                 depth: int = 0) -> list[dict]:
-    """Inline Markdown -> runs {text, bold, italic, code, href, footnote}.
+def _inline_runs(text: str, bold: bool = False, italic: bool = False,  # noqa: PLR0912,PLR0913 — one branch per inline kind
+                 strike: bool = False, depth: int = 0) -> list[dict]:
+    """Inline Markdown -> runs {text, bold, italic, strike, code,
+    href, footnote}.
 
-    Only http/https/mailto links become links; any other scheme keeps
-    just its label, so an exported file can never carry a script link.
-    Patterns are only compiled for markers actually present, keeping
-    bracket-heavy text linear (the P11-STRESS lesson).
+    Only safe links become links (see _safe_href); any other
+    scheme keeps just its label, so an exported file can never
+    carry a script link. Patterns are only compiled for markers
+    actually present, keeping bracket-heavy text linear (the
+    P11-STRESS lesson). Round S-B: strikethrough, autolinks,
+    escaped punctuation, link titles, angle-bracket destinations
+    and the simple HTML emphasis tags the preview renders all
+    leaked or flattened in rich exports before.
     """
-    plain = {"bold": bold, "italic": italic, "code": False,
-             "href": None, "footnote": None}
+    plain = {"bold": bold, "italic": italic, "strike": strike,
+             "code": False, "href": None, "footnote": None}
     if depth > 4 or not any(mark in text for mark in
-                            ("*", "_", "`", "](", "\ue000FN")):
+                            ("*", "_", "`", "](", "~", "<", "\\",
+                             "\ue000FN")):
         return [{**plain, "text": text}] if text else []
     parts = []
+    if "\\" in text:
+        parts.append(
+            r"\\(?P<esc>[!\"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~])")
     if "\ue000FN" in text:
         parts.append(r"\ue000FN(?P<fn>\d+)\ue001")
     if "](" in text:
@@ -411,14 +647,32 @@ def _inline_runs(text: str, bold: bool = False, italic: bool = False,  # noqa: P
         # .../a_(b)) truncated the rich-path href at the first
         # ")" and leaked a stray ")" — the plain path was
         # fixed in FIX23, this one was not. One balanced level.
+        # Round S-B: an optional "title" after the destination,
+        # or an <angle> destination, stopped the match entirely
+        # and the raw Markdown leaked into the exported file.
         url = r"(?:[^\s()]|\([^\s()]*\))"
-        parts.append(r"!\[(?P<alt>[^\]]{0,500})\]\(" + url + r"{0,2000}\)")
-        parts.append(r"\[(?P<label>[^\]]{1,500})\]\((?P<url>"
-                     + url + r"{1,2000})\)")
+        dest = (r"\(\s*(?:<(?P<{name}_angle>[^>\s]+)>"
+                r"|(?P<{name}>" + url + r"{1,2000}))"
+                r"(?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^)\n]*\)))?"
+                r"\s*\)")
+        parts.append(r"!\[(?P<alt>[^\]]{0,500})\]"
+                     + dest.replace("{name}", "img_url"))
+        parts.append(r"\[(?P<label>[^\]]{1,500})\]"
+                     + dest.replace("{name}", "url"))
+    if "<" in text:
+        parts.append(
+            r"<(?P<auto>(?:https?://|mailto:)[^>\s]+"
+            r"|[\w.+-]+@[\w-]+(?:\.[\w-]+)+)>")
+        parts.append(
+            r"<(?P<tag>b|strong|i|em|code|del|s|strike|u|sub|sup)>"
+            r"(?P<html>.{1,2000}?)</(?P=tag)>")
+        parts.append(r"<br\s*/?>")
     if "**" in text or "__" in text:
         parts.append(r"\*\*(?=\S)(?P<bold>.{1,2000}?)(?<=\S)\*\*")
         parts.append(
             r"(?<![\w])__(?=\S)(?P<bold2>.{1,2000}?)(?<=\S)__(?![\w])")
+    if "~~" in text:
+        parts.append(r"~~(?=\S)(?P<strike>.{1,2000}?)(?<=\S)~~")
     if "*" in text:
         # FIX24-BACKEND: "2 * 3 * 4" is multiplication, not
         # emphasis hugging spaces.
@@ -436,21 +690,58 @@ def _inline_runs(text: str, bold: bool = False, italic: bool = False,  # noqa: P
         if match.start() > pos:
             runs.append({**plain, "text": text[pos:match.start()]})
         groups = match.groupdict()
-        if groups.get("fn"):
+        if groups.get("esc"):
+            runs.append({**plain, "text": groups["esc"]})
+        elif groups.get("fn"):
             runs.append({**plain, "text": "",
                          "footnote": int(groups["fn"])})
         elif groups.get("alt") is not None:
-            runs.append({**plain, "text": groups["alt"]})
+            # A picture keeps its words and, when safe, a link to
+            # the picture itself; no alt text still names it
+            # instead of vanishing (Round S-B).
+            href = _safe_href(groups.get("img_url_angle")
+                              or groups.get("img_url") or "")
+            runs.append({**plain,
+                         "text": groups["alt"] or "Image",
+                         "href": href})
         elif groups.get("label") is not None:
-            href = groups["url"] if _SAFE_HREF.match(groups["url"]) else None
-            for run in _inline_runs(groups["label"], bold, italic, depth + 1):
+            href = _safe_href(groups.get("url_angle")
+                              or groups.get("url") or "")
+            for run in _inline_runs(groups["label"], bold, italic,
+                                    strike, depth + 1):
                 runs.append({**run, "href": href})
+        elif groups.get("auto"):
+            auto = groups["auto"]
+            href = auto if re.match(r"(?:https?://|mailto:)", auto,
+                                    re.IGNORECASE) \
+                else f"mailto:{auto}"
+            runs.append({**plain,
+                         "text": re.sub(r"^mailto:", "", auto,
+                                        flags=re.IGNORECASE),
+                         "href": href})
+        elif groups.get("tag"):
+            tag = groups["tag"]
+            start = len(runs)
+            runs += _inline_runs(
+                groups["html"],
+                bold or tag in ("b", "strong"),
+                italic or tag in ("i", "em"),
+                strike or tag in ("del", "s", "strike"),
+                depth + 1)
+            if tag == "code":
+                for run in runs[start:]:
+                    run["code"] = True
+        elif match.group(0).startswith("<br"):
+            runs.append({**plain, "text": "\n"})
         elif groups.get("bold") or groups.get("bold2"):
             runs += _inline_runs(groups.get("bold") or groups["bold2"],
-                                 True, italic, depth + 1)
+                                 True, italic, strike, depth + 1)
+        elif groups.get("strike"):
+            runs += _inline_runs(groups["strike"], bold, italic,
+                                 True, depth + 1)
         elif groups.get("ital") or groups.get("ital2"):
             runs += _inline_runs(groups.get("ital") or groups["ital2"],
-                                 bold, True, depth + 1)
+                                 bold, True, strike, depth + 1)
         elif groups.get("code") is not None:
             runs.append({**plain, "text": groups["code"], "code": True})
         pos = match.end()
@@ -474,6 +765,8 @@ def _inline_html(text: str) -> str:
             piece = f"<strong>{piece}</strong>"
         if run["italic"]:
             piece = f"<em>{piece}</em>"
+        if run["strike"]:
+            piece = f"<del>{piece}</del>"
         if run["href"]:
             piece = (f'<a href="{html_lib.escape(run["href"], quote=True)}">'
                      f"{piece}</a>")
@@ -600,6 +893,9 @@ def _rows(content: str, artifact_type: str) -> list[list[str]]:
                          if line.strip()])
         elif kind == "number":
             rows.append([_number_label(payload)])
+        elif kind == "bullet":
+            level, text = _bullet_parts(payload)
+            rows.append(["  " * level + text])
         elif kind != "rule" and str(payload).strip():
             rows.append([str(payload)])
     return rows or [[""]]
@@ -627,7 +923,9 @@ def _split_speaker_notes(part: str) -> tuple[str, str]:
     return "\n".join(kept), "\n".join(n for n in notes if n)
 
 
-def _slides(content: str, title: str) -> list[tuple[str, list[str], str]]:
+def _slides(content: str,
+            title: str) -> list[tuple[str, list[tuple[int, str]], str]]:
+    """(heading, [(nesting level, point)], speaker notes) per slide."""
     parts = re.split(r"(?m)^\s*(?:---|\*\*\*)\s*$", content)
     slides = []
     for raw_part in parts:
@@ -637,18 +935,24 @@ def _slides(content: str, title: str) -> list[tuple[str, list[str], str]]:
         for kind, payload in blocks:
             if kind.startswith("h") and not head:
                 head = str(payload)
-            elif kind in ("bullet", "number", "para") or kind.startswith("h"):
+            elif kind == "bullet":
+                bullets.append(_bullet_parts(payload))
+            elif kind == "number":
+                num, text, level = _number_parts(payload)
+                bullets.append((level, f"{num}. {text}"
+                                if num is not None else text))
+            elif kind in ("para", "quote") or kind.startswith("h"):
                 # RQ-D: a second heading on the slide was silently
                 # dropped from PowerPoint/OpenDocument/handout.
-                bullets.append(_number_label(payload)
-                               if kind == "number" else str(payload))
+                bullets.append((0, str(payload)))
             elif kind == "code":
                 # RQ-D: code blocks vanished from slide exports
                 # with no note; keep every line as slide text.
                 bullets.extend(
-                    line for line in str(payload).splitlines() if line.strip())
+                    (0, line) for line in str(payload).splitlines()
+                    if line.strip())
             elif kind == "table":
-                bullets.extend(" · ".join(r) for r in payload)  # type: ignore[union-attr]
+                bullets.extend((0, " · ".join(r)) for r in payload)  # type: ignore[union-attr]
         if head or bullets or notes:
             slides.append((head or title, bullets, notes))
     return slides or [(title, [], "")]
@@ -659,7 +963,10 @@ def _to_pdf(title: str, content: str, artifact_type: str,
     lines: list[tuple[int, str]] = []  # (font size, text)
     if artifact_type == "slides":
         for head, bullets, _notes in _slides(content, title):
-            lines.append((20, head)); lines += [(12, f"• {b}") for b in bullets]; lines.append((12, ""))
+            lines.append((20, head))
+            lines += [(12, "  " * level + f"• {text}")
+                      for level, text in bullets]
+            lines.append((12, ""))
     elif artifact_type == "sheet":
         lines.append((18, title))
         lines += [(11, "   ".join(r)) for r in _rows(content, artifact_type)]
@@ -670,9 +977,12 @@ def _to_pdf(title: str, content: str, artifact_type: str,
             elif kind == "code":
                 lines += [(10, l) for l in str(payload).splitlines()]
             elif kind == "bullet":
-                lines.append((12, f"• {payload}"))
+                level, text = _bullet_parts(payload)
+                lines.append((12, "  " * level + f"• {text}"))
             elif kind == "number":
                 lines.append((12, _number_label(payload)))
+            elif kind == "quote":
+                lines.append((12, f"    {payload}"))
             elif kind == "rule":
                 lines.append((12, ""))
             else:
@@ -779,22 +1089,47 @@ def _docx_fill(paragraph, text: str, notes: list[str]) -> None:
             run = paragraph.add_run(run_data["text"])
         run.bold = run_data["bold"] or None
         run.italic = run_data["italic"] or None
+        run.font.strike = run_data["strike"] or None
         if run_data["code"]:
             run.font.name = "Consolas"
+
+
+def _docx_list_style(kind: str, level: int) -> str:
+    base = "List Bullet" if kind == "bullet" else "List Number"
+    return base if level == 0 else f"{base} {level + 1}"
+
+
+def _docx_rule(doc) -> None:
+    """A horizontal rule as a bordered empty paragraph (Round
+    S-B: Word and HTML exports silently dropped it)."""
+    from docx.oxml import parse_xml  # noqa: PLC0415
+    from docx.oxml.ns import nsdecls  # noqa: PLC0415
+
+    paragraph = doc.add_paragraph()
+    p_pr = paragraph._p.get_or_add_pPr()
+    p_pr.append(parse_xml(
+        f'<w:pBdr {nsdecls("w")}><w:bottom w:val="single" '
+        'w:sz="6" w:space="1" w:color="C9B99B"/></w:pBdr>'))
 
 
 def _tracked_line(line: str) -> tuple[str | None, str]:
     """(paragraph style, cleaned text) for one Markdown source line."""
     stripped = line.strip()
-    m = re.match(r"^(#{1,6})\s+(.*)$", stripped)
+    m = re.match(r"^(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$", stripped)
     if m:
         return f"Heading {min(len(m.group(1)), 3)}", _clean_inline(m.group(2))
-    if re.match(r"^[-*+]\s+", stripped):
-        return "List Bullet", _clean_inline(_bullet_text(stripped))
-    if re.match(r"^\d+[.)]\s+", stripped):
-        return "List Number", _clean_inline(
-            re.sub(r"^\d+[.)]\s+", "", stripped))
-    return None, _clean_inline(stripped.lstrip("> "))
+    bullet = re.match(r"^(\s*)[-*+]\s+(.*)$", line)
+    if bullet:
+        return (_docx_list_style("bullet", _list_level(bullet.group(1))),
+                _clean_inline(_bullet_text("- " + bullet.group(2))))
+    number = re.match(r"^(\s*)\d+[.)]\s+(.*)$", line)
+    if number:
+        return (_docx_list_style("number", _list_level(number.group(1))),
+                _clean_inline(number.group(2)))
+    quote = re.match(r"^\s{0,3}>[ \t]?(.*)$", line)
+    if quote:
+        return "Quote", _clean_inline(quote.group(1))
+    return None, _clean_inline(stripped)
 
 
 def _export_tracked_docx(title: str, old: str, new: str) -> ExportResult:  # noqa: PLR0912,PLR0915 — one branch per change kind
@@ -958,6 +1293,13 @@ def _to_docx(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0
                 if kind.startswith("h") and not headed:
                     _docx_fill(doc.add_heading(level=1), str(payload), notes)
                     headed = True
+                elif kind.startswith("h"):
+                    # Round S-B: RQ-D kept a slide's second heading
+                    # in PowerPoint/OpenDocument/handout, but this
+                    # Word path still dropped it — and code blocks
+                    # and quotes below with it, all silently.
+                    _docx_fill(doc.add_heading(level=2), str(payload),
+                               notes)
                 elif kind == "table":
                     rows = payload  # type: ignore[assignment]
                     table = doc.add_table(rows=0, cols=len(rows[0]))
@@ -965,11 +1307,29 @@ def _to_docx(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0
                         cells = table.add_row().cells
                         for i, val in enumerate(r):
                             _docx_fill(cells[i].paragraphs[0], val, notes)
-                elif kind in ("bullet", "number", "para"):
+                elif kind == "bullet":
+                    level, text = _bullet_parts(payload)
+                    _docx_fill(doc.add_paragraph(
+                        style=_docx_list_style("bullet", level)),
+                        text, notes)
+                elif kind == "number":
+                    num, text, level = _number_parts(payload)
+                    _docx_fill(doc.add_paragraph(
+                        style=_docx_list_style("bullet", level)),
+                        f"{num}. {text}" if num is not None else text,
+                        notes)
+                elif kind == "code":
+                    doc.add_paragraph(
+                        _footnote_brackets(str(payload)),
+                        style="Intense Quote")
+                elif kind == "quote":
+                    _docx_fill(doc.add_paragraph(style="Quote"),
+                               str(payload), notes)
+                elif kind == "rule":
+                    _docx_rule(doc)
+                elif kind == "para":
                     _docx_fill(doc.add_paragraph(style="List Bullet"),
-                               _number_label(payload)
-                               if kind == "number" else str(payload),
-                               notes)
+                               str(payload), notes)
             if speaker_notes:
                 para = doc.add_paragraph()
                 run = para.add_run(f"Speaker notes: {speaker_notes}")
@@ -1005,14 +1365,21 @@ def _to_docx(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0
                 _docx_fill(doc.add_heading(level=int(kind[1])),
                            str(payload), notes)
             elif kind == "bullet":
-                _docx_fill(doc.add_paragraph(style="List Bullet"),
-                           str(payload), notes)
+                level, text = _bullet_parts(payload)
+                _docx_fill(doc.add_paragraph(
+                    style=_docx_list_style("bullet", level)), text, notes)
             elif kind == "number":
-                _docx_fill(doc.add_paragraph(style="List Number"),
-                           _number_parts(payload)[1], notes)
+                _num, text, level = _number_parts(payload)
+                _docx_fill(doc.add_paragraph(
+                    style=_docx_list_style("number", level)), text, notes)
             elif kind == "code":
                 doc.add_paragraph(_footnote_brackets(str(payload)),
                                   style="Intense Quote")
+            elif kind == "quote":
+                _docx_fill(doc.add_paragraph(style="Quote"),
+                           str(payload), notes)
+            elif kind == "rule":
+                _docx_rule(doc)
             elif kind == "para":
                 _docx_fill(doc.add_paragraph(), str(payload), notes)
     buf = io.BytesIO(); doc.save(buf); return buf.getvalue()
@@ -1090,9 +1457,13 @@ def _to_pptx(title: str, content: str, artifact_type: str,
         slide = prs.slides.add_slide(layout)
         slide.shapes.title.text = _footnote_brackets(head)
         body = slide.placeholders[1].text_frame
-        body.text = _footnote_brackets(bullets[0]) if bullets else ""
-        for b in bullets[1:]:
-            body.add_paragraph().text = _footnote_brackets(b)
+        body.text = _footnote_brackets(bullets[0][1]) if bullets else ""
+        if bullets:
+            body.paragraphs[0].level = bullets[0][0]
+        for level, text in bullets[1:]:
+            para = body.add_paragraph()
+            para.text = _footnote_brackets(text)
+            para.level = level
         if speaker_notes:
             slide.notes_slide.notes_text_frame.text = speaker_notes
     if notes:
@@ -1103,6 +1474,36 @@ def _to_pptx(title: str, content: str, artifact_type: str,
         for i, note in enumerate(notes[1:], 2):
             body.add_paragraph().text = f"{i}. {note}"
     buf = io.BytesIO(); prs.save(buf); return buf.getvalue()
+
+
+def _html_list(items: list[tuple[str, int, str, int | None]]) -> str:
+    """Nested <ul>/<ol> for (kind, level, inner HTML, number) items.
+
+    Round S-B: list items exported as bare <li> elements with no
+    list around them (invalid HTML a screen reader cannot read
+    as a list), and nesting was flattened away."""
+    def render(pos: int, level: int) -> tuple[str, int]:
+        kind = items[pos][0]
+        tag = "ol" if kind == "number" else "ul"
+        out = [f"<{tag}>"]
+        while pos < len(items) and items[pos][1] == level \
+                and items[pos][0] == kind:
+            _kind, _level, inner, number = items[pos]
+            value = f' value="{number}"' if number is not None else ""
+            pos += 1
+            nested = ""
+            while pos < len(items) and items[pos][1] > level:
+                piece, pos = render(pos, items[pos][1])
+                nested += piece
+            out.append(f"<li{value}>{inner}{nested}</li>")
+        out.append(f"</{tag}>")
+        return "".join(out), pos
+
+    out, pos = [], 0
+    while pos < len(items):
+        piece, pos = render(pos, items[pos][1])
+        out.append(piece)
+    return "".join(out)
 
 
 def _to_html(title: str, content: str, artifact_type: str,
@@ -1126,9 +1527,11 @@ def _to_html(title: str, content: str, artifact_type: str,
                 parts.append(_chart_svg(chart_data(wb, active, chart)))
     elif artifact_type == "slides":
         for head, bullets, _notes in _slides(content, title):
-            parts.append(f"<section><h2>{html_lib.escape(head)}</h2><ul>"
-                         + "".join(f"<li>{html_lib.escape(b)}</li>" for b in bullets)
-                         + "</ul></section>")
+            listing = _html_list([
+                ("bullet", level, html_lib.escape(text), None)
+                for level, text in bullets]) if bullets else ""
+            parts.append(f"<section><h2>{html_lib.escape(head)}</h2>"
+                         + listing + "</section>")
     else:
         blocks = _rich_blocks(content)
         headings = [_clean_inline(str(payload)) for kind, payload in blocks
@@ -1141,7 +1544,25 @@ def _to_html(title: str, content: str, artifact_type: str,
                 for i, h in enumerate(headings, 1))
             parts.append(f"<nav><h2>Contents</h2><ol>{items}</ol></nav>")
         heading_no = 0
-        for kind, payload in blocks:
+        index = 0
+        while index < len(blocks):
+            kind, payload = blocks[index]
+            if kind in ("bullet", "number"):
+                items = []
+                while index < len(blocks) \
+                        and blocks[index][0] in ("bullet", "number"):
+                    item_kind, item_payload = blocks[index]
+                    if item_kind == "bullet":
+                        level, text = _bullet_parts(item_payload)
+                        items.append((item_kind, level,
+                                      _inline_html(text), None))
+                    else:
+                        number, text, level = _number_parts(item_payload)
+                        items.append((item_kind, level,
+                                      _inline_html(text), number))
+                    index += 1
+                parts.append(_html_list(items))
+                continue
             if kind == "table":
                 parts.append("<table>" + "".join(
                     "<tr>" + "".join(f"<td>{_inline_html(c)}</td>" for c in r) + "</tr>"
@@ -1150,16 +1571,17 @@ def _to_html(title: str, content: str, artifact_type: str,
                 heading_no += 1
                 parts.append(f'<{kind} id="part-{heading_no}">'
                              f"{_inline_html(str(payload))}</{kind}>")
-            elif kind == "bullet":
-                parts.append(f"<li>{_inline_html(str(payload))}</li>")
-            elif kind == "number":
-                number, text = _number_parts(payload)
-                value = f' value="{number}"' if number is not None else ""
-                parts.append(f"<li{value}>{_inline_html(text)}</li>")
             elif kind == "code":
                 parts.append(f"<pre>{html_lib.escape(str(payload))}</pre>")
+            elif kind == "quote":
+                parts.append("<blockquote><p>"
+                             f"{_inline_html(str(payload))}"
+                             "</p></blockquote>")
+            elif kind == "rule":
+                parts.append("<hr>")
             elif kind == "para":
                 parts.append(f"<p>{_inline_html(str(payload))}</p>")
+            index += 1
     if notes:
         items = "".join(
             f'<li id="fn-{i}">{html_lib.escape(note)} '
@@ -2368,10 +2790,22 @@ _ODT_STYLES = """<?xml version="1.0" encoding="UTF-8"?>
 <text:list-level-style-bullet text:level="1" text:bullet-char="•">
 <style:list-level-properties text:min-label-width="0.6cm"/>
 </text:list-level-style-bullet>
+<text:list-level-style-bullet text:level="2" text:bullet-char="◦">
+<style:list-level-properties text:min-label-width="0.6cm" fo:margin-left="0.6cm"/>
+</text:list-level-style-bullet>
+<text:list-level-style-bullet text:level="3" text:bullet-char="▪">
+<style:list-level-properties text:min-label-width="0.6cm" fo:margin-left="1.2cm"/>
+</text:list-level-style-bullet>
 </text:list-style>
 <text:list-style style:name="List_20_Number">
 <text:list-level-style-number text:level="1" style:num-format="1" style:num-suffix=".">
 <style:list-level-properties text:min-label-width="0.6cm"/>
+</text:list-level-style-number>
+<text:list-level-style-number text:level="2" style:num-format="1" style:num-suffix=".">
+<style:list-level-properties text:min-label-width="0.6cm" fo:margin-left="0.6cm"/>
+</text:list-level-style-number>
+<text:list-level-style-number text:level="3" style:num-format="1" style:num-suffix=".">
+<style:list-level-properties text:min-label-width="0.6cm" fo:margin-left="1.2cm"/>
 </text:list-level-style-number>
 </text:list-style>
 </office:styles>
@@ -2410,7 +2844,13 @@ def _odf_inline(text: str, notes: list[str]) -> str:
         piece = re.sub(r" {2,}",
                        lambda m: f'<text:s text:c="{len(m.group(0))}"/>',
                        piece)
-        style = ("T-code" if run["code"] else
+        style = ("T-codestrike" if run["code"] and run["strike"] else
+                 "T-code" if run["code"] else
+                 "T-bolditalicstrike" if run["bold"] and run["italic"]
+                 and run["strike"] else
+                 "T-boldstrike" if run["bold"] and run["strike"] else
+                 "T-italicstrike" if run["italic"] and run["strike"] else
+                 "T-strike" if run["strike"] else
                  "T-bolditalic" if run["bold"] and run["italic"] else
                  "T-bold" if run["bold"] else
                  "T-italic" if run["italic"] else None)
@@ -2446,6 +2886,37 @@ def _odt_table_xml(rows: list, notes: list[str], index: int) -> str:
             + columns + "".join(body) + "</table:table>")
 
 
+def _odt_list_xml(items: list, notes: list[str]) -> str:
+    """Nested text:list for (kind, level, text, number) items —
+    a child point stays a child in LibreOffice (Round S-B)."""
+    def render(pos: int, level: int) -> tuple[str, int]:
+        kind = items[pos][0]
+        style = "List_20_Bullet" if kind == "bullet" \
+            else "List_20_Number"
+        out = [f'<text:list text:style-name="{style}">']
+        while pos < len(items) and items[pos][1] == level \
+                and items[pos][0] == kind:
+            _kind, _level, text, number = items[pos]
+            start = (f' text:start-value="{number}"'
+                     if number is not None else "")
+            pos += 1
+            nested = ""
+            while pos < len(items) and items[pos][1] > level:
+                piece, pos = render(pos, items[pos][1])
+                nested += piece
+            out.append(f"<text:list-item{start}><text:p>"
+                       + _odf_inline(text, notes)
+                       + "</text:p>" + nested + "</text:list-item>")
+        out.append("</text:list>")
+        return "".join(out), pos
+
+    out, pos = [], 0
+    while pos < len(items):
+        piece, pos = render(pos, items[pos][1])
+        out.append(piece)
+    return "".join(out)
+
+
 def _odt_blocks_xml(blocks: list, notes: list[str]) -> str:
     from .odf import esc  # noqa: PLC0415 — lazy, same reason
 
@@ -2455,21 +2926,18 @@ def _odt_blocks_xml(blocks: list, notes: list[str]) -> str:
     while i < len(blocks):
         kind, payload = blocks[i]
         if kind in ("bullet", "number"):
-            style = "List_20_Bullet" if kind == "bullet" \
-                else "List_20_Number"
             items = []
-            while i < len(blocks) and blocks[i][0] == kind:
-                number, text = _number_parts(blocks[i][1]) \
-                    if kind == "number" else (None, str(blocks[i][1]))
-                start = (f' text:start-value="{number}"'
-                         if number is not None else "")
-                items.append(
-                    f"<text:list-item{start}><text:p>"
-                    + _odf_inline(text, notes)
-                    + "</text:p></text:list-item>")
+            while i < len(blocks) and blocks[i][0] in ("bullet",
+                                                       "number"):
+                item_kind, item_payload = blocks[i]
+                if item_kind == "number":
+                    number, text, level = _number_parts(item_payload)
+                else:
+                    level, text = _bullet_parts(item_payload)
+                    number = None
+                items.append((item_kind, level, text, number))
                 i += 1
-            out.append(f'<text:list text:style-name="{style}">'
-                       + "".join(items) + "</text:list>")
+            out.append(_odt_list_xml(items, notes))
             continue
         if kind == "table":
             table_index += 1
@@ -2489,6 +2957,9 @@ def _odt_blocks_xml(blocks: list, notes: list[str]) -> str:
                            + spaces + esc(line.strip()) + "</text:p>")
         elif kind == "rule":
             out.append('<text:p text:style-name="P-rule"/>')
+        elif kind == "quote":
+            out.append('<text:p text:style-name="P-quote">'
+                       + _odf_inline(str(payload), notes) + "</text:p>")
         elif kind == "para":
             out.append('<text:p text:style-name="Text_20_Body">'
                        + _odf_inline(str(payload), notes) + "</text:p>")
@@ -2505,6 +2976,19 @@ _ODT_AUTOMATIC_STYLES = """
 <style:text-properties fo:font-weight="bold" fo:font-style="italic"/></style:style>
 <style:style style:name="T-code" style:family="text">
 <style:text-properties style:font-name="Liberation Mono" fo:font-size="10.5pt"/></style:style>
+<style:style style:name="T-strike" style:family="text">
+<style:text-properties style:text-line-through-style="solid" style:text-line-through-type="single"/></style:style>
+<style:style style:name="T-boldstrike" style:family="text">
+<style:text-properties fo:font-weight="bold" style:text-line-through-style="solid" style:text-line-through-type="single"/></style:style>
+<style:style style:name="T-italicstrike" style:family="text">
+<style:text-properties fo:font-style="italic" style:text-line-through-style="solid" style:text-line-through-type="single"/></style:style>
+<style:style style:name="T-bolditalicstrike" style:family="text">
+<style:text-properties fo:font-weight="bold" fo:font-style="italic" style:text-line-through-style="solid" style:text-line-through-type="single"/></style:style>
+<style:style style:name="T-codestrike" style:family="text">
+<style:text-properties style:font-name="Liberation Mono" fo:font-size="10.5pt" style:text-line-through-style="solid" style:text-line-through-type="single"/></style:style>
+<style:style style:name="P-quote" style:family="paragraph">
+<style:paragraph-properties fo:margin-left="0.8cm" fo:margin-bottom="0.2cm" fo:border-left="0.05cm solid #C9B99B" fo:padding-left="0.3cm"/>
+<style:text-properties fo:font-style="italic"/></style:style>
 <style:style style:name="P-rule" style:family="paragraph">
 <style:paragraph-properties fo:border-bottom="0.5pt solid #C9B99B" fo:margin-top="0.3cm" fo:margin-bottom="0.3cm"/></style:style>
 <style:style style:name="P-notes" style:family="paragraph">
@@ -2734,7 +3218,9 @@ def _to_odp(title: str, content: str, artifact_type: str,
         if bullets:
             frames.append(builder.text_frame(
                 1.5, 3.6, _ODP_W_CM - 3, _ODP_H_CM - 4.6,
-                [f"• {_footnote_brackets(b)}" for b in bullets], size=20))
+                ["\u00a0\u00a0" * level
+                 + f"• {_footnote_brackets(text)}"
+                 for level, text in bullets], size=20))
         pages.append(builder.page(f"Slide {index}", frames, speaker_notes))
     if notes:
         frames = [builder.text_frame(1.5, 1.0, _ODP_W_CM - 3, 2.2,
@@ -2891,8 +3377,14 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
                 "A handout is for slides — open a presentation and "
                 "export the handout from there.")
         if deck is None:
-            from .slide_deck import markdown_to_deck
-            deck = markdown_to_deck(content)
+            from .slide_deck import SlideDeckError, markdown_to_deck
+            try:
+                deck = markdown_to_deck(content)
+            except SlideDeckError as exc:
+                # Round S-B: an over-long markdown deck crashed the
+                # handout export raw instead of the plain refusal
+                # every other format gives.
+                raise DocumentExportError(str(exc)) from exc
             if not _deck_has_content(deck):
                 raise DocumentExportError(
                     "There is nothing to export yet — add words or a "
@@ -2910,6 +3402,15 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
     if deck is not None:
         from .slide_deck import deck_to_markdown
         content = deck_to_markdown(deck)
+        # Round S-B: shapes vanished with no word when a deck was
+        # exported as Word/text/HTML/Markdown/CSV/Excel — the
+        # words stayed, the drawing silently did not. Name it.
+        if any(block.get("kind") == "shape"
+               for slide in deck.get("slides") or []
+               for block in slide.get("blocks") or []):
+            note = ("This format keeps the words and tables; the "
+                    "shapes on the slides are not in it — export "
+                    "PowerPoint, PDF or OpenDocument to keep them.")
     # Footnotes (P14-OFFICE): every format but Markdown (native syntax)
     # and the sheet formats turns [^label] into numbered notes.
     notes: list[str] = []
@@ -2981,10 +3482,18 @@ def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0
         if artifact_type == "sheet":
             data = "\n".join("  ".join(r) for r in _rows(content, artifact_type)).encode()
         else:
+            def _txt_line(kind: str, payload: object) -> str:
+                if kind == "bullet":
+                    level, text = _bullet_parts(payload)
+                    return "  " * level + f"- {text}"
+                if kind == "number":
+                    return _number_label(payload)
+                if kind == "quote":
+                    return f"> {payload}"
+                return str(payload)
+
             text = "\n".join(
-                "  ".join(r) if k == "table"
-                else f"- {p}" if k == "bullet"
-                else _number_label(p) if k == "number" else str(p)
+                "  ".join(r) if k == "table" else _txt_line(k, p)
                 for k, p in _blocks(content) for r in ([p] if k != "table" else p)  # type: ignore[union-attr]
             )
             text = _footnote_brackets(text)

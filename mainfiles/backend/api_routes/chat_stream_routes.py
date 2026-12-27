@@ -21,9 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import concurrency, llm, websearch
 from ..auth import get_current_user
-from ..capability_orchestration import derive_interpretations, should_clarify
 from ..config import settings
-from ..continuation import continuation_instruction, join_continuation
 from ..context_manager import DEFAULT_CONTEXT_SAFETY_MARGIN, create_context_manager
 from ..database import get_db, shielded_session
 from ..jsonutil import loads_or
@@ -43,26 +41,6 @@ from ..response_events import (
     ResponseEventType,
     normalize_error,
 )
-from ..response_intelligence import analyze_request, build_system_prompt_additions
-from ..response_intelligence import config as ri_config
-from ..response_intelligence.current_info import (
-    decide_auto_search,
-    minimise_search_query,
-)
-from ..response_intelligence.output_eval import (
-    check_reply_url_grounding,
-    check_uncertainty_communication,
-)
-from ..response_intelligence.corrective_resolution import (
-    expand_corrective_reference,
-    is_corrective_followup,
-)
-from ..response_intelligence.reference_resolution import expand_followup_reference
-from ..response_intelligence.refusal import (
-    classify_completed_reply,
-    detect_provider_refusal_text,
-)
-from ..response_postprocessor import post_process_response
 from ..schemas import ChatMessageIn, ChatStreamRequest
 from ..stage_timing import StageTimer
 from ..notebook_sources import notebook_chat_file_filter  # Q3-PERF: light helper, notebooks routes are lazy
@@ -215,6 +193,78 @@ async def summarize_chat_for_account(*args, **kwargs):
 
     return await _fn(*args, **kwargs)
 
+
+
+# RS-E: capability / continuation / response-intelligence /
+# post-processing are first-message paths, not first-paint paths
+# (same precedent as Round O above). Their top imports compiled
+# ~230 KB before the app could answer; backend.main's background
+# warm-up now loads them during welcome/sign-in, and a message
+# sent before that finishes loads them inline on that one turn —
+# slower once, never a false ready. Wrappers keep the historical
+# module-global names, so tests patching chat_stream_routes.<name>
+# patch exactly what the handler calls.
+def _lazy_chat_fn(module, name):
+    def _call(*args, **kwargs):
+        import importlib  # noqa: PLC0415
+
+        return getattr(importlib.import_module(module, __package__), name)(*args, **kwargs)
+
+    _call.__name__ = name
+    return _call
+
+
+derive_interpretations = _lazy_chat_fn("..capability_orchestration", "derive_interpretations")
+should_clarify = _lazy_chat_fn("..capability_orchestration", "should_clarify")
+continuation_instruction = _lazy_chat_fn("..continuation", "continuation_instruction")
+join_continuation = _lazy_chat_fn("..continuation", "join_continuation")
+build_system_prompt_additions = _lazy_chat_fn(
+    "..response_intelligence", "build_system_prompt_additions")
+decide_auto_search = _lazy_chat_fn(
+    "..response_intelligence.current_info", "decide_auto_search")
+minimise_search_query = _lazy_chat_fn(
+    "..response_intelligence.current_info", "minimise_search_query")
+check_reply_url_grounding = _lazy_chat_fn(
+    "..response_intelligence.output_eval", "check_reply_url_grounding")
+check_uncertainty_communication = _lazy_chat_fn(
+    "..response_intelligence.output_eval", "check_uncertainty_communication")
+expand_corrective_reference = _lazy_chat_fn(
+    "..response_intelligence.corrective_resolution", "expand_corrective_reference")
+is_corrective_followup = _lazy_chat_fn(
+    "..response_intelligence.corrective_resolution", "is_corrective_followup")
+expand_followup_reference = _lazy_chat_fn(
+    "..response_intelligence.reference_resolution", "expand_followup_reference")
+classify_completed_reply = _lazy_chat_fn(
+    "..response_intelligence.refusal", "classify_completed_reply")
+detect_provider_refusal_text = _lazy_chat_fn(
+    "..response_intelligence.refusal", "detect_provider_refusal_text")
+post_process_response = _lazy_chat_fn("..response_postprocessor", "post_process_response")
+
+
+async def analyze_request(*args, **kwargs):  # patch point, as before
+    from ..response_intelligence import analyze_request as _fn  # noqa: PLC0415
+
+    return await _fn(*args, **kwargs)
+
+
+class _LazyRiConfig:
+    """ri_config.ENABLED etc. forward to the real config object on
+    first read, so startup does not compile response_intelligence
+    just to check a flag; writes land on the real object too."""
+
+    def _real(self):
+        from ..response_intelligence import config  # noqa: PLC0415
+
+        return config
+
+    def __getattr__(self, name):
+        return getattr(self._real(), name)
+
+    def __setattr__(self, name, value):
+        setattr(self._real(), name, value)
+
+
+ri_config = _LazyRiConfig()
 
 
 async def _with_idle_heartbeat(source, interval=SSE_HEARTBEAT_INTERVAL,

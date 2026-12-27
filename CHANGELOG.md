@@ -1,5 +1,208 @@
 # Sangam changelog
 
+- Round S merge seam (2026-12-27, local only; no
+  file/push/merge): lanes A-E merged serially `--no-ff`
+  into development-one (CHANGELOG keep-both), route pin
+  1366 -> 1367 (GET /api/distribution/overview row added
+  to ARCHITECTURE), first-load pin 453,592/455,000 B gz.
+  Seam evidence: RS + docs-drift 39 passed isolated,
+  browser release exact CI command EXIT 0 (561 PASS),
+  PoC changed-files PASS no new HIGH (38 files, 5 known
+  baseline), secret grep 0 real hits. Residuals in
+  CURRENT_STATE; gate not passed, not perfect.
+
+- Round S lane A chat/code/model/voice plain words
+  (2026-12-27, local lane branch `rounds-a` only; no
+  merge/push/ZIP/file): real Chromium desktop 1280 + phone 390
+  journeys (fresh account, mock model, route fixtures only — no
+  live provider/mic). Fixed: (1) Auto/routing note under a reply
+  showed the raw model id, the pick twice, jargon and a double
+  full stop ("Routed to mock::smoke-test — Auto picked … quota
+  headroom: matches 1/1 needed capabilities (tools)…nothing..")
+  and Thinking repeated it after a raw slug — now one plain
+  sentence ("Auto picked Mock (smoke test) — the best balance of
+  price, speed and remaining allowance: it can do everything
+  this message needs (using tools); it runs on this computer, so
+  it costs nothing."), same plain words for Cheap/Fast/Coding/
+  Thrifty refusals, routing rules, combos and shortcuts, honest
+  numbers kept, saved still not tested. (2) A multi-line user
+  message (Shift+Enter) rendered as one line — the bubble now
+  keeps the line breaks the person typed, desktop and phone.
+  Proof: tests/test_rounds_a_chat_plain.py 7 tests (all failed
+  pre-fix) + auto-routing/routing-rules/Round R-A 52 passed
+  isolated; quota/chatfix/first-load 45 passed with the pin
+  re-measured down 453,624 -> 453,592/455,000 B gz (budget
+  unchanged, comment trim); frontend 199 modules parse+link;
+  Chromium re-verified both widths (plain note, 3-line bubble,
+  no overflow/page errors). Verified good, unchanged: suggestion
+  chips keep the draft with plain words, per-chat drafts +
+  reload, edit-branch keeps the original draft, regenerate
+  versions, failed send keeps draft and attachment on Retry and
+  on Enter, Stop, code Copy/Run/error words, model picker
+  search/Escape/arrows, mic "didn't hear anything" with draft
+  kept, Speak failure plain, key saved = not tested yet.
+  Residuals: focused --continue-retry-only smoke fails the same
+  at base bfd5614a4 (tool-call 'Failed' status, pre-existing in
+  focused mode; full browser release is the seam's run), live
+  provider/mic/Windows/owner retest owed; not perfect, gate not
+  passed.
+- Round S lane B research/documents/design/media/slides
+  (2026-12-27, local lane branch `rounds-b` only; no
+  merge/push/ZIP/file): exports now keep what the preview
+  shows. Fixed: (1) Document export silently dropped or
+  mangled strikethrough, setext headings, reference and
+  autolinks, link titles, escaped punctuation, closing
+  hashes, tables without outer pipes, nested list levels,
+  blockquotes, tilde/longer code fences and simple inline
+  HTML; plain formats dropped link addresses and image
+  URLs (a research report exported as text lost its
+  sources) — addresses now sit beside the label, unsafe
+  schemes still keep only the label. HTML lists are real
+  nested lists, Word/ODT keep list levels, quote style,
+  strike and the horizontal rule. (2) Slides to Word
+  silently dropped the second heading, code and quotes;
+  plain-format deck exports dropped shapes with no note
+  (now named); markdown-to-deck kept `##`/`>`/fence
+  markers as points, flattened nesting, and silently cut
+  over-long tables/notes (now a plain refusal naming the
+  limit; PowerPoint still carries them). (3) Media
+  gallery cards named only kind/status, so Approve was
+  blind — cards now show the job's own prompt/title and
+  say the job is paused; long result text was cut at 300
+  characters with no label or way to read the rest — now
+  labelled with a See-the-full-text button; text and
+  pictures no longer overwrite each other, pictures get a
+  download link, and Approve/Cancel lock the whole card
+  while one runs. (4) Research plan reopened after edits/
+  skips read as dirty untouched ("Approve with changes",
+  false discard prompt) — dirty now means changed since
+  loaded; source focus and pixel-read are read at approve
+  time, not when the plan card rendered. (5) Design
+  Download fetched the bare page, so a design split into
+  style/script/picture files opened broken from disk —
+  download now packs the design's own files into one
+  HTML file, and the packer covers video/audio/poster,
+  srcset, icons, preloads, CSS `@import "..."` and
+  `.mjs`; module scripts pack only in the one-file form
+  so served preview imports still resolve. (6) Test
+  harness: `real_pil` orphaned python-pptx's Pillow
+  reference, so a picture export after any earlier pptx
+  test silently skipped the picture — pptx now drops with
+  the Pillow swap. Two pinned expectations updated for
+  the intentional behaviour (plain link address, inline
+  `<b>`); one checkbox expectation was already stale at
+  base. Proof: new Round S-B tests 15 passed; wider
+  media/research/design/document batch 417 passed and
+  all office suites 374 passed, isolated; real Chromium
+  desktop 1366 + phone 390 journey (join, document
+  create, txt/Word download contents, media title/full
+  text, research plan reopen, design packed download, no
+  phone overflow) passed; browser release exact CI
+  command EXIT 0 / 561 PASS (two stale e2e expectations
+  updated to the packed download, assertions kept);
+  first-load
+  unchanged 453,624/455,000 B gz. Residuals: math stays
+  as typed source in exports, research delete has no
+  Undo, gallery shows the newest 100 jobs with no
+  load-older, design download cannot pack internet or
+  very large files (hint says so). Windows/phone/owner
+- Round S lane C automation/calendar/life/email
+  (2026-12-27, local lane branch `rounds-c` only; no
+  merge/push/ZIP/file): real Chromium desktop 1280 + phone
+  390 (Asia/Kolkata) journeys plus API probes. Fixed:
+  (1) a monthly cron trigger ("0 9 15 * *", salary day) was
+  refused most of the month ("never fires in the next 8
+  days" — the next-fire search stopped 8 days out), yearly
+  and 29-February triggers almost always, and a monthly
+  trigger created inside the window went silently dead after
+  firing (next fire None while switched on). Search now
+  jumps month/day/hour up to 4 years like automations,
+  impossible dates refuse in plain words, the scheduler tick
+  heals a switched-on trigger stranded with no next fire
+  (recompute from now, no surprise catch-up; switched-off
+  untouched), and a blank trigger name can no longer be
+  saved through the API/agent path. Born off unchanged.
+  (2) An email draft with the same person twice in To, or in
+  both To and Cc, kept every copy, so one confirmed send
+  delivered two copies — recipients now dedupe at save/edit
+  and again at send-build for older drafts. Email still
+  never auto-sends. New tests 5 passed isolated; Round
+  R-C/Q-C + guardrails/email/automation-safety neighbours
+  128 passed isolated; monthly trigger created through the
+  real form on desktop and seen on phone, no overflow, no
+  page errors. No frontend change, first-load unchanged.
+  Residuals: live mailbox/provider, Windows and owner
+  retest owed; not perfect, gate not passed.
+- Round S lane D settings/backup/import/share + Sharing
+  cold-load (2026-12-27, local lane branch `rounds-d` only;
+  no merge/push/ZIP/file): real Chromium desktop 1280 +
+  phone 390 journeys. Sharing cold-load root cause: the
+  section fired seven requests across five lazily-loaded
+  route modules gated by one Promise.all (slowest request
+  ~5.5 s cold measured; whole section ~6.9 s to usable),
+  and Privacy & Data rendered Data overview + Security +
+  Sharing together. Fixed: one `GET /distribution/overview`
+  answer (owner-scoped, dropdown rows id+title only, tokens
+  prefix+scopes never hash, corrupt scopes degrade to
+  none) and Privacy & Data grouped Your data / Security /
+  Sharing like Models/General (search still lands on the
+  owning group; every privacy schema row keeps a browse
+  home). After: overview ~190 ms cold, section usable
+  ~1.2 s including search typing (VM load noisy; not
+  instant, not claimed perfect). Also fixed: after
+  Publish/Republish/Create widget the list kept saying
+  "Nothing published yet"/"No widgets yet" until re-entry
+  — list now refreshes in place, keeping the link/snippet
+  shown only once; revoke from the fresh row works.
+  Verified unchanged-good: settings search phrases
+  (colour/color blind, delete account, restore backup,
+  backup, import chats, public link, dark mode, font
+  size, screen reader, erase everything, share a chat)
+  land one clear place; Back up now completes + restore
+  verified with by-hand restore guidance and quarantine
+  words true (one-click restore still not built, not
+  faked); bad package import refused in plain words
+  naming the right file; accent choice persists across
+  reload; colour-blind and delete-account landings focus
+  the real control. Tests: new
+  `tests/test_rounds_d_sharing_overview.py` 4 passed;
+  distribution + Round R-D + P51B84 + backup/restore +
+  first-load pin 33 passed; Round Q-E/P-D/L-D settings
+  16 passed, all isolated. First-load unchanged
+  453,624/455,000 B gz (settings modules lazy).
+  Residuals: Windows/phone/owner retest owed, gate not
+  passed, live provider/mailbox legs unexercised.
+- Round S lane E phone/accessibility/speed + Learn/inspector
+  Back + cold start (2026-12-27, local lane branch `rounds-e`
+  only; no merge/push/ZIP/file): real Chromium 390px/320px +
+  desktop 1280, isolated backend, mock provider. Fixed:
+  (1) Inspector open + phone Back left Sangam entirely
+  (about:blank, typed draft lost) — now Back closes the panel
+  only, draft kept, focus back where it was; manual close
+  leaves no dead Back entry. (2) Learn @-mention list open +
+  Back jumped from Learn to chat — now Back/Escape close only
+  the list, topic draft kept, focus in the topic box; an
+  outside tap (incl. switching destination) also closes it.
+  Skill importer Back-tested: empty closes with focus back on
+  Import skill; with a draft Back asks discard, second Back
+  cancels the ask only, draft kept. Fresh sweep clean: no
+  sub-44px visible controls on chat/Learn/importer, drawer
+  Tab trap held and Back closed it, reduced-motion zeroed
+  transitions, contrast AA in every colour-vision mode
+  (semantic >= 5.57:1 from computed styles), warm APIs
+  5-9 ms typical on this loaded VM. Cold start honest:
+  fresh/warm health swung 3.2-12.2 s with parallel-lane load;
+  import 967 -> 951 modules by deferring capability /
+  continuation / response-intelligence / post-processing
+  (~230 KB) from chat-stream top imports to first-message
+  wrappers warmed during welcome/sign-in (inline load if a
+  message beats the warm — never a false ready; CPU saving
+  inside VM noise, not claimed as seconds). First-load
+  unchanged 453,624/455,000 B gz. Residuals: llm/providers/
+  httpx (~0.45 s importtime) still eager via chat constants
+  — next slice, not faked; Windows/phone/owner retest owed;
+  gate not passed, not perfect.
+
 - Round R merge seam (2026-12-27, local only; no file, no
   push, no merge): lanes A-E merged serially `--no-ff`
   into `development-one` (CHANGELOG keep-both), seam

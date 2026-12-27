@@ -388,7 +388,7 @@ def apply_routing_rules(
     ``fell_through`` and never a hard failure. Returns::
 
         {"model_id": ..., "keywords": ..., "rule_index": int,
-         "reason": "Routing rule matched keywords 'code' → model X",
+         "reason": "Your routing rule for the word 'code' chose X.",
          "fell_through": [{"model_id": ..., "reason": ...}, ...]}
 
     or None when no rule matches (or every matching rule fell
@@ -418,14 +418,14 @@ def apply_routing_rules(
         if available is not None and model_id not in available:
             fell_through.append({
                 "model_id": model_id,
-                "reason": f"model {model_id} is not in the connected model catalog",
+                "reason": "that model is not connected right now",
             })
             continue
         provider, _ = split_model_id(model_id)
         if provider and provider in cooled:
             fell_through.append({
                 "model_id": model_id,
-                "reason": f"provider {provider} is cooled down (quota exhausted)",
+                "reason": "its provider has used up its allowance for now",
             })
             continue
         matched = next((w for w in words if w in lower), words[0])
@@ -434,8 +434,8 @@ def apply_routing_rules(
             "keywords": keywords.strip(),
             "matched_keyword": matched,
             "rule_index": index,
-            "reason": (f"Routing rule matched keyword '{matched}' "
-                       f"→ model {model_id}"),
+            "reason": (f"Your routing rule for the word '{matched}' "
+                       f"chose {model_id.split('::')[-1]}."),
             "fell_through": fell_through,
         }
     if fell_through:
@@ -444,6 +444,7 @@ def apply_routing_rules(
         # pretending no rule matched.
         return {"model_id": None, "keywords": "", "matched_keyword": "",
                 "rule_index": -1,
-                "reason": "All matching routing rules fell through",
+                "reason": "Your routing rules matched, but none of their "
+                          "models can answer right now",
                 "fell_through": fell_through}
     return None

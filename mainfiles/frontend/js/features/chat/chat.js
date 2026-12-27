@@ -5160,7 +5160,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
               && parsed.model !== parsed.requested_model) {
               pendingRoutingDecision = parsed;
               addThinkingStatus(typingNode,
-                `Auto chose ${String(parsed.model).split('::').pop().replace(/^ollama\//, '')}${parsed.reason ? ` — ${parsed.reason}` : ''}`);
+                'Sangam chose the model for this message…');
             }
           } catch { /* Ignore a malformed optional routing notice. */ }
           continue;
@@ -5767,21 +5767,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     body.insertBefore(row, before);
   }
 
-  /**
-   * Routing-rule notice (P3-34): a plain note, not a chip — the
-   * rule already picked the model, so there is nothing to tap. It
-   * tells the user why this model answered ("Routed to X — routing
-   * rule matched keyword 'code'").
-   */
+  // Routing notice: plain reason only, no raw slug.
   function appendRoutingNote(node, routing) {
     const body = node.querySelector('.msg-body');
     if (!body || body.querySelector('.chat-routing-note')) return;
     const row = document.createElement('div');
     row.className = 'chat-routing-note';
-    const to = routing.model || 'another model';
-    const why = typeof routing.reason === 'string' && routing.reason
-      ? routing.reason : 'a routing rule matched';
-    row.textContent = `Routed to ${to} — ${why}.`;
+    const why = (routing.reason || '').trim()
+      || 'Sangam chose the model for this message.';
+    row.textContent = /[.!?]$/.test(why) ? why : `${why}.`;
     const before = body.querySelector(':scope > .msg-actions');
     body.insertBefore(row, before);
   }

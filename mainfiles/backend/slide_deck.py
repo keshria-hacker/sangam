@@ -325,16 +325,39 @@ def _md_row(line: str) -> list[str]:
 
 
 def markdown_to_deck(content: str) -> dict:  # noqa: PLR0912 — headings/points/tables in one pass
-    """Convert an old markdown deck so it opens in the drag editor."""
+    """Convert an old markdown deck so it opens in the drag editor.
+
+    Round S-B: a second heading kept its ``##`` hashes as a point,
+    code fences became literal ``` points, quotes kept their
+    ``>``, nested points flattened, a table without outer pipes
+    was not a table, and an over-long table/notes were silently
+    cut to fit. The words now arrive as themselves, and what
+    cannot fit is a plain refusal naming the limit."""
     parts = re.split(r"(?m)^\s*(?:---|\*\*\*)\s*$", content or "")
     slides = []
     for part in parts:
         head, points, tables, note_lines = "", [], [], []
         in_notes = False
+        fence: tuple[str, int] | None = None
         lines = part.splitlines()
         i = 0
         while i < len(lines):
-            s = lines[i].strip()
+            raw = lines[i]
+            s = raw.strip()
+            if fence is not None:
+                if re.fullmatch(re.escape(fence[0])
+                                + "{" + str(fence[1]) + r",}[ \t]*", s):
+                    fence = None
+                elif s:
+                    points.append(raw.rstrip())
+                i += 1
+                continue
+            opened = re.match(r"^(`{3,}|~{3,})(.*)$", s)
+            if opened and not (opened.group(1).startswith("`")
+                               and "`" in opened.group(2)):
+                fence = (opened.group(1)[0], len(opened.group(1)))
+                i += 1
+                continue
             # Speaker notes are quoted lines deck_to_markdown wrote
             # (P21-OFFICE reads them back, so deck -> Markdown -> deck
             # keeps the presenter's words as notes, not a bullet).
@@ -350,27 +373,55 @@ def markdown_to_deck(content: str) -> dict:  # noqa: PLR0912 — headings/points
             in_notes = False
             # A Markdown table becomes a real table block (P14-OFFICE),
             # so deck -> Markdown -> deck keeps the table a table.
-            if (s.startswith("|") and i + 1 < len(lines)
-                    and re.match(r"^\|[\s:|-]+\|$", lines[i + 1].strip())):
-                rows = [_md_row(s)]
-                i += 2
-                while i < len(lines) and lines[i].strip().startswith("|"):
-                    rows.append(_md_row(lines[i].strip()))
-                    i += 1
-                tables.append(rows[:MAX_TABLE_ROWS])
-                continue
-            if s.startswith("#") and not head:
-                head = s.lstrip("#").strip()
-            elif re.match(r"^[-*+]\s+", s):
+            if "|" in s and i + 1 < len(lines):
+                header = _md_row(s)
+                separator = _md_row(lines[i + 1].strip())
+                if "|" in lines[i + 1] and len(separator) == len(header) \
+                        and all(re.fullmatch(r":?-{1,}:?", cell)
+                                for cell in separator):
+                    rows = [header]
+                    i += 2
+                    while i < len(lines) and "|" in lines[i] \
+                            and lines[i].strip():
+                        rows.append(_md_row(lines[i].strip()))
+                        i += 1
+                    if len(rows) > MAX_TABLE_ROWS:
+                        raise SlideDeckError(
+                            f"A slide table holds at most "
+                            f"{MAX_TABLE_ROWS} rows — split this "
+                            "table across slides.")
+                    tables.append(rows)
+                    continue
+            heading = re.match(r"^#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$",
+                               s)
+            if heading:
+                if not head:
+                    head = heading.group(1).strip()
+                else:
+                    points.append(heading.group(1).strip())
+            elif s and i + 1 < len(lines) and re.fullmatch(
+                    r"={3,}[ \t]*", lines[i + 1].strip()):
+                if not head:
+                    head = s
+                else:
+                    points.append(s)
+                i += 1
+            elif re.match(r"^([-*_])(\s*\1){2,}$", s):
+                pass  # a rule inside a slide is spacing, not a point
+            elif (bullet := re.match(r"^(\s*)[-*+]\s+(.*)$", raw)):
                 # FIX24-BACKEND: keep the task state (see
                 # document_export._bullet_text).
                 _task = re.match(
-                    r"^[-*+]\s+(?:\[([ xX])\]\s+)?(.*)$", s)
-                _rest = _task.group(2) if _task else s
+                    r"^(?:\[([ xX])\]\s+)?(.*)$", bullet.group(2))
+                _rest = _task.group(2) if _task else bullet.group(2)
                 if _task and _task.group(1) is not None:
                     _rest = (f"[{'x' if _task.group(1) in 'xX' else ' '}] "
                              + _rest)
-                points.append("• " + _rest)
+                level = min(len(bullet.group(1).expandtabs(4)) // 2, 2)
+                points.append("  " * level + "• " + _rest)
+            elif (quote := re.match(r"^\s{0,3}>[ \t]?(.*)$", raw)):
+                if quote.group(1).strip():
+                    points.append(quote.group(1).strip())
             elif s:
                 points.append(s)
             i += 1
@@ -379,17 +430,30 @@ def markdown_to_deck(content: str) -> dict:  # noqa: PLR0912 — headings/points
                       else "title-points")
             blocks = layout_blocks(layout, head, "\n".join(points))
             for rows in tables:
-                width = min(MAX_TABLE_COLS, max(len(r) for r in rows))
+                width = max(len(r) for r in rows)
+                if width > MAX_TABLE_COLS:
+                    raise SlideDeckError(
+                        f"A slide table holds at most "
+                        f"{MAX_TABLE_COLS} columns — split this "
+                        "table across slides.")
+                if any(len(cell) > MAX_CELL
+                       for row in rows for cell in row):
+                    raise SlideDeckError(
+                        "A cell in this slide table is too long — "
+                        "shorten it or split the table.")
                 blocks.append({
                     "id": f"b{len(blocks) + 1}", "kind": "table",
                     "x": 6, "y": 46 if points else 26, "w": 88, "h": 44,
-                    "rows": [[c[:MAX_CELL] for c in
-                              (row + [""] * width)[:width]] for row in rows],
+                    "rows": [(row + [""] * width)[:width]
+                             for row in rows],
                     "header": True, "size": 18})
+            notes = "\n".join(n for n in note_lines if n)
+            if len(notes) > MAX_NOTES:
+                raise SlideDeckError(
+                    "The speaker notes on a slide in this deck are "
+                    "too long — shorten them or split the slide.")
             slides.append({"id": f"s{len(slides) + 1}", "layout": layout,
-                           "notes": "\n".join(
-                               n for n in note_lines if n)[:MAX_NOTES],
-                           "blocks": blocks})
+                           "notes": notes, "blocks": blocks})
     if len(slides) > MAX_SLIDES:
         raise SlideDeckError(
             f"A presentation has at most {MAX_SLIDES} slides — "
@@ -413,15 +477,20 @@ def deck_to_markdown(deck: dict) -> str:
         lines, first = [], True
         for block in slide["blocks"]:
             if block["kind"] == "text" and block.get("text", "").strip():
-                for line in block["text"].splitlines():
-                    line = line.strip()
+                for raw_line in block["text"].splitlines():
+                    line = raw_line.strip()
                     if not line:
                         continue
                     if first and block.get("bold"):
                         lines.append(f"# {line}")
                         first = False
                     elif line.startswith("• "):
-                        lines.append(f"- {line[2:]}")
+                        # Keep the nesting the editor shows: a
+                        # child point stays a child (Round S-B).
+                        indent = raw_line[:len(raw_line)
+                                          - len(raw_line.lstrip())]
+                        level = min(len(indent.expandtabs(4)) // 2, 2)
+                        lines.append("  " * level + f"- {line[2:]}")
                     else:
                         lines.append(line)
             elif block["kind"] == "table":
