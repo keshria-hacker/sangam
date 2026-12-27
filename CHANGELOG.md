@@ -1,5 +1,20 @@
 # Sangam changelog
 
+- Round AJ lane D (2026-12-28, local `raj/d` only; no
+  file/push/merge): create journeys — media gallery/studio
+  result+picture downloads fetch in-page and refuse an
+  error/empty reply plainly (was: plain anchor saved the
+  error body as the file); podcast empty audio render
+  refused plainly (was: player + "Episode rendered.");
+  podcast title/topic/source/profile/length/speakers/model/
+  bed/format picks and unsaved script edits (keyed to their
+  episode, forgotten on save/discard) survive reload, no key
+  on that surface. Evidence: test_raj_d 3 failed-first then
+  passed; lane+RAG/RAH/RAF-D+roundx neighbours 30 passed
+  isolated (/dev/shm/raj-d), 1 pre-existing stale roundx
+  first-load pin (428,312 vs seam 426,082; changed files are
+  lazy, first-load unchanged). Windows/live media/phone/
+  owner retest owed; gate not passed, not perfect.
 - Round AI seam (2026-12-28, local `rai/seam` only; no
   file/push/merge): lanes A/B/C/E/F + independent judge
   merged serially (lane D create journeys blocked by system

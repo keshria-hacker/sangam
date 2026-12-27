@@ -1,6 +1,14 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-28 (Round AI seam complete, local only, no
+Updated 2026-12-28 (Round AJ lane D on `raj/d`, unmerged,
+local only, no file/push/merge: create journeys -- media
+result/picture downloads refuse error/empty plainly, podcast
+empty render refused, podcast words/picks + unsaved script
+edits survive reload (episode-keyed, forgotten on save);
+test_raj_d 3 failed-first then passed, neighbours 30 passed
+isolated + 1 pre-existing stale roundx first-load pin,
+first-load unchanged 426,082/455,000 B gz. Previously
+2026-12-28 (Round AI seam complete, local only, no
 file/push/merge: lanes A/B/C/E/F + independent judge merged
 serially; lane D create journeys BLOCKED by system folder
 notice on sangam-rai-d, needs owner plain yes, unblocked
