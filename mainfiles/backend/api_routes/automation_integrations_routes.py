@@ -110,9 +110,16 @@ async def _check_trigger(db: AsyncSession, user_id: str,
 
 
 @router.post("/automation-integrations", status_code=201)
-async def create_integration(payload: IntegrationIn,
+async def create_integration(request: Request, payload: IntegrationIn,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """P41-AUTO-AGENT: one integration per intent — a retry used
     to create a second enabled integration posting every run
     result twice. Validation/trigger refusals are pre-claim; the
@@ -179,7 +186,9 @@ async def list_integrations(request: Request,
         .where(AutomationIntegration.user_id == user.id)
         .order_by(desc(AutomationIntegration.created_at))
     )).all()
-    return {"integrations": [{
+    # RAK-E: state the exact total beside the whole list.
+    return {"total": len(rows), "has_more": False,
+            "integrations": [{
         "id": r.id, "type": r.type, "name": r.name,
         "target": r.target, "trigger_id": r.trigger_id,
         "enabled": r.enabled, "secret_set": bool(r.secret_set),
@@ -205,9 +214,16 @@ async def get_integration(integration_id: str, request: Request,
 
 
 @router.put("/automation-integrations/{integration_id}")
-async def update_integration(integration_id: str, payload: IntegrationIn,
+async def update_integration(request: Request, integration_id: str, payload: IntegrationIn,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     row = await db.get(AutomationIntegration, integration_id)
     if not row or row.user_id != user.id:
         raise HTTPException(status_code=404, detail="Integration not found")
@@ -334,10 +350,17 @@ class IntegrationTestIn(KeyedIn):
 
 
 @router.post("/automation-integrations/{integration_id}/test")
-async def test_integration(integration_id: str,
+async def test_integration(request: Request, integration_id: str,
                            payload: IntegrationTestIn | None = None,
                            db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """Post a ``test`` event through the integration's own sender.
 
     Same sender, same bounded retries, same attempt record as a run

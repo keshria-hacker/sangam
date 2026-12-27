@@ -163,7 +163,9 @@ async def list_email_accounts(request: Request,
         EmailAccount.last_error).where(
         EmailAccount.user_id == user.id).order_by(
         EmailAccount.created_at))).all()
+    # RAK-E: state the exact total beside the whole list.
     return {"accounts": [account_out(a) for a in rows],
+            "total": len(rows), "has_more": False,
             "app_password_guidance": APP_PASSWORD_GUIDANCE}
 
 
@@ -171,6 +173,13 @@ async def list_email_accounts(request: Request,
 async def create_email_account(request: Request,
                                db: AsyncSession = Depends(get_db),
                                user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     payload = await json_body(request)
     count = await db.scalar(select(func.count(EmailAccount.id)).where(
         EmailAccount.user_id == user.id))
@@ -205,6 +214,13 @@ async def create_email_account(request: Request,
 async def update_email_account(account_id: str, request: Request,
                                db: AsyncSession = Depends(get_db),
                                user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     acct = await _own_account(db, user, account_id)
     payload = await json_body(request)
     try:
@@ -258,6 +274,13 @@ async def delete_email_account(account_id: str, request: Request,
 async def test_email_account(account_id: str, request: Request,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     acct = await _own_account(db, user, account_id)
     # RAI-E: unknown keys were ignored and the login ran; a
     # switched-off account was still tested with its password.
@@ -280,6 +303,13 @@ async def test_email_account(account_id: str, request: Request,
 async def sync_email_account(account_id: str, request: Request,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     acct = await _own_account(db, user, account_id)
     payload = {}
     try:
@@ -328,6 +358,13 @@ async def sync_email_account(account_id: str, request: Request,
 async def search_email_account(account_id: str, request: Request,
                                db: AsyncSession = Depends(get_db),
                                user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """P8-CHAT-2 server-side SEARCH: finds mail beyond the sync window
     (from:/subject:/text:/unseen/flagged/since:/before: + bare words),
     upserts matches locally, returns them newest-first."""
@@ -540,6 +577,13 @@ async def get_email_message(message_id: str, request: Request,
 async def set_email_message_flags(message_id: str, request: Request,
                                   db: AsyncSession = Depends(get_db),
                                   user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """Local seen/flagged state (not pushed back to IMAP in this batch)."""
     payload = await json_body(request)
     _refuse_unknown_keys(
@@ -600,6 +644,13 @@ async def download_email_attachment(message_id: str, attachment_id: str,
 async def triage_email_message(message_id: str, request: Request,
                                db: AsyncSession = Depends(get_db),
                                user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     payload = {}
     try:
         payload = await json_body(request)
@@ -623,6 +674,13 @@ async def triage_email_message(message_id: str, request: Request,
 async def triage_email_bulk(request: Request,
                             db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """Bulk rules triage (model bulk is capped per message by design:
     use the per-message endpoint with use_model)."""
     payload = {}
@@ -796,6 +854,13 @@ async def list_email_drafts(request: Request, q: str = "",
 async def create_email_draft(request: Request,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     payload = await json_body(request)
     account_id = payload.get("account_id")
     if account_id is not None and not isinstance(account_id, str):
@@ -830,6 +895,13 @@ async def get_email_draft(draft_id: str, request: Request,
 async def update_email_draft(draft_id: str, request: Request,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     draft = await _own_draft(db, user, draft_id)
     if draft.status == "sent":
         raise HTTPException(status_code=422,
@@ -942,6 +1014,13 @@ async def delete_email_draft(draft_id: str, request: Request,
 async def duplicate_email_draft(draft_id: str, request: Request,
                                 db: AsyncSession = Depends(get_db),
                                 user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """P13-CAPABILITY: copy a draft to reuse it (monthly update, same
     letter to someone else). The copy is a fresh draft — NEVER sent —
     and reply threading is dropped so it cannot thread into the old
@@ -991,6 +1070,13 @@ async def duplicate_email_draft(draft_id: str, request: Request,
 async def create_reply_draft(message_id: str, request: Request,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """Reply draft (optionally AI-written). NEVER sends."""
     payload = {}
     try:
@@ -1042,6 +1128,13 @@ async def create_reply_draft(message_id: str, request: Request,
 async def send_email_draft(draft_id: str, request: Request,
                            db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """Explicit user send. Requires confirm=true (UI confirm dialog).
     This is the ONLY send path in the product."""
     draft = await _own_draft(db, user, draft_id)

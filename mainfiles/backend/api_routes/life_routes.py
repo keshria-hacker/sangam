@@ -179,8 +179,15 @@ async def list_life_entries(  # noqa: PLR0913, PLR0917 — FastAPI route: query 
 
 
 @router.post("/life/entries", status_code=201)
-async def create_life_entry(payload: LifeIn, db: AsyncSession = Depends(get_db),
+async def create_life_entry(request: Request, payload: LifeIn, db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     try:
         kind, title, amount, currency = validate_entry(
             payload.kind, payload.title, payload.amount, payload.currency)
@@ -197,9 +204,16 @@ async def create_life_entry(payload: LifeIn, db: AsyncSession = Depends(get_db),
 
 
 @router.patch("/life/entries/{entry_id}")
-async def patch_life_entry(entry_id: str, payload: LifePatchIn,
+async def patch_life_entry(request: Request, entry_id: str, payload: LifePatchIn,
                            db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     entry = await _owned(db, entry_id, user.id)
     from ..undo_journal import journal_add, life_snapshot, state_fingerprint
     previous = life_snapshot(entry)
@@ -353,6 +367,13 @@ def _life_dedup_key(  # noqa: PLR0913, PLR0917 — the dedup identity fields
 @router.post("/life/import", status_code=201)
 async def life_import(request: Request, db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """P19-EVERYDAY: bring an export back (new laptop, restored
     account). Additive only — nothing existing is changed or deleted.
     Rows already present (same kind/title/note/category/amount/
@@ -491,6 +512,13 @@ async def life_import(request: Request, db: AsyncSession = Depends(get_db),
 async def notify_due_reminders(request: Request,
                                db: AsyncSession = Depends(get_db),
                                user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """One deduped inbox notification per due reminder per due
     day. G3: the every-minute loop runs the same helper for all
     accounts, so this button is now a manual re-check, not the
@@ -519,7 +547,14 @@ class CalcIn(BaseModel):
 
 
 @router.post("/life/calculate")
-async def life_calculate(payload: CalcIn, user=Depends(get_current_user)):
+async def life_calculate(request: Request, payload: CalcIn, user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """Safe calculator: the workflow restricted-expression evaluator."""
     from ..workflows import WorkflowError, eval_code_expression
 
@@ -561,7 +596,14 @@ class ConvertIn(BaseModel):
 
 
 @router.post("/life/convert")
-async def life_convert(payload: ConvertIn, user=Depends(get_current_user)):
+async def life_convert(request: Request, payload: ConvertIn, user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     value = payload.value
     if isinstance(value, str):
         try:
