@@ -2911,14 +2911,15 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(chat_recovery_setting).not_to_be_checked()
             assert _chat_draft_recovery_enabled(page) is False
             document_recovery_setting = privacy.get_by_role('checkbox', name='Recover Documents drafts on reload')
-            expect(document_recovery_setting).not_to_be_checked()
-            document_recovery_setting.check()
-            expect(document_recovery_setting).to_be_checked()
+            expect(document_recovery_setting).to_be_checked()  # RAF-D default-on
             assert _document_draft_recovery_enabled(page) is True
-            expect(storage_note).to_have_text('Draft recovery preference updated.')
             document_recovery_setting.uncheck()
             expect(document_recovery_setting).not_to_be_checked()
             assert _document_draft_recovery_enabled(page) is False
+            expect(storage_note).to_have_text('Draft recovery preference updated.')
+            document_recovery_setting.check()
+            expect(document_recovery_setting).to_be_checked()
+            assert _document_draft_recovery_enabled(page) is True
             # D-P4-A3-2 (F-P2-07): the new-chat memory default lives in
             # Knowledge & Memory now, not Privacy & Data.
             settings.get_by_role('button', name='Knowledge & Memory').click()
