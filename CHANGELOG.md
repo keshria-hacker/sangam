@@ -122,6 +122,45 @@
   page errors. No frontend change, first-load unchanged.
   Residuals: live mailbox/provider, Windows and owner
   retest owed; not perfect, gate not passed.
+- Round S lane D settings/backup/import/share + Sharing
+  cold-load (2026-12-27, local lane branch `rounds-d` only;
+  no merge/push/ZIP/file): real Chromium desktop 1280 +
+  phone 390 journeys. Sharing cold-load root cause: the
+  section fired seven requests across five lazily-loaded
+  route modules gated by one Promise.all (slowest request
+  ~5.5 s cold measured; whole section ~6.9 s to usable),
+  and Privacy & Data rendered Data overview + Security +
+  Sharing together. Fixed: one `GET /distribution/overview`
+  answer (owner-scoped, dropdown rows id+title only, tokens
+  prefix+scopes never hash, corrupt scopes degrade to
+  none) and Privacy & Data grouped Your data / Security /
+  Sharing like Models/General (search still lands on the
+  owning group; every privacy schema row keeps a browse
+  home). After: overview ~190 ms cold, section usable
+  ~1.2 s including search typing (VM load noisy; not
+  instant, not claimed perfect). Also fixed: after
+  Publish/Republish/Create widget the list kept saying
+  "Nothing published yet"/"No widgets yet" until re-entry
+  — list now refreshes in place, keeping the link/snippet
+  shown only once; revoke from the fresh row works.
+  Verified unchanged-good: settings search phrases
+  (colour/color blind, delete account, restore backup,
+  backup, import chats, public link, dark mode, font
+  size, screen reader, erase everything, share a chat)
+  land one clear place; Back up now completes + restore
+  verified with by-hand restore guidance and quarantine
+  words true (one-click restore still not built, not
+  faked); bad package import refused in plain words
+  naming the right file; accent choice persists across
+  reload; colour-blind and delete-account landings focus
+  the real control. Tests: new
+  `tests/test_rounds_d_sharing_overview.py` 4 passed;
+  distribution + Round R-D + P51B84 + backup/restore +
+  first-load pin 33 passed; Round Q-E/P-D/L-D settings
+  16 passed, all isolated. First-load unchanged
+  453,624/455,000 B gz (settings modules lazy).
+  Residuals: Windows/phone/owner retest owed, gate not
+  passed, live provider/mailbox legs unexercised.
 
 - Round R merge seam (2026-12-27, local only; no file, no
   push, no merge): lanes A-E merged serially `--no-ff`
