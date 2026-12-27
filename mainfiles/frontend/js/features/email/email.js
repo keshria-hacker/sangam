@@ -10,6 +10,7 @@ import { apiFetch } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, syncRovingTabStops, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
+import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
 
 // P27-UI20: mark + focus the blamed field (toast/status words stay);
 // typing or picking clears it. Copied per lazy module, as rounds 17-19.
@@ -812,6 +813,34 @@ export async function renderEmailPage(bodyEl) {
     return ok;
   }
 
+  // RV-E: phone Back is the editor's Cancel — it closes only the
+  // editor (asking about unsaved changes exactly as Cancel does,
+  // staying armed while a save is in flight or the person keeps
+  // editing) instead of switching tab underneath and leaving the
+  // draft open unseen (measured 390px: Back from Compose landed
+  // on Chat). Manual closes disarm, so no dead Back remains.
+  function closeEditor(focusBack = false) {
+    popOverlayHistory(closeEditorForBack);
+    const editor = $('[data-email-editor]');
+    const owned = editor.contains(document.activeElement)
+      || document.activeElement === document.body;
+    editor.innerHTML = '';
+    state.editingDraft = null;
+    editorOpenedSnapshot = null;
+    if (focusBack && owned) {
+      bodyEl.querySelector('[data-email="compose"]')?.focus();
+    }
+  }
+  async function closeEditorForBack() {
+    const submit = $('[data-email-draft-form] [type="submit"]');
+    if (!submit) return;
+    if (submit.disabled) { pushOverlayHistory(closeEditorForBack); return; }
+    if (await confirmDiscardEditor()) closeEditor(true);
+    else if ($('[data-email-draft-form]')) {
+      pushOverlayHistory(closeEditorForBack);
+    }
+  }
+
   async function openEditor(draft) {
     if (!(await confirmDiscardEditor())) return false;
     state.editingDraft = draft || null;
@@ -879,12 +908,11 @@ export async function renderEmailPage(bodyEl) {
     };
     renderExistingAttachments();
     editorOpenedSnapshot = editorSnapshot();
+    pushOverlayHistory(closeEditorForBack);
     editor.querySelector('[data-email="cancel-editor"]')
       .addEventListener('click', async () => {
         if (!(await confirmDiscardEditor())) return;
-        editor.innerHTML = '';
-        state.editingDraft = null;
-        editorOpenedSnapshot = null;
+        closeEditor(true);
       });
     editor.querySelector('[data-email-draft-form]')
       .addEventListener('submit', async (event) => {
@@ -981,9 +1009,7 @@ export async function renderEmailPage(bodyEl) {
             editor.querySelector('[data-email-editor-status]').textContent =
               'Saved. Words you typed while saving are still here, unsaved — save again to keep them.';
           } else {
-            editor.innerHTML = '';
-            state.editingDraft = null;
-            editorOpenedSnapshot = null;
+            closeEditor(true);
           }
           await loadDrafts();
         } catch (err) {
@@ -1030,6 +1056,27 @@ export async function renderEmailPage(bodyEl) {
   // fail; pressing Connect again then created a second account.
   let createdAccountId = null;
   let createdForSnapshot = null;
+  function closeConnect(focusBack = false) {
+    popOverlayHistory(closeConnectForBack);
+    const wrap = $('[data-email-connect]');
+    const owned = wrap.contains(document.activeElement)
+      || document.activeElement === document.body;
+    wrap.innerHTML = '';
+    connectOpenedSnapshot = null;
+    if (focusBack && owned) {
+      bodyEl.querySelector('[data-email="connect"]')?.focus();
+    }
+  }
+  async function closeConnectForBack() {
+    const submit = $('[data-email-connect-form] [type="submit"]');
+    if (!submit) return;
+    if (submit.disabled) { pushOverlayHistory(closeConnectForBack); return; }
+    if (await confirmDiscardConnect()) closeConnect(true);
+    else if ($('[data-email-connect-form]')) {
+      pushOverlayHistory(closeConnectForBack);
+    }
+  }
+
   async function openConnect() {
     if (!(await confirmDiscardConnect())) return;
     createdAccountId = null; createdForSnapshot = null;
@@ -1072,6 +1119,7 @@ export async function renderEmailPage(bodyEl) {
         <p class="settings-hint" data-email-connect-status role="status"></p>
       </form>`;
     connectOpenedSnapshot = connectSnapshot();
+    pushOverlayHistory(closeConnectForBack);
     // FIX48-C: same lost-focus gap as Compose — bring the form and
     // the keyboard to the first field.
     wrap.scrollIntoView({ block: 'nearest' });
@@ -1079,8 +1127,7 @@ export async function renderEmailPage(bodyEl) {
     wrap.querySelector('[data-email="cancel-connect"]')
       .addEventListener('click', async () => {
         if (!(await confirmDiscardConnect())) return;
-        wrap.innerHTML = '';
-        connectOpenedSnapshot = null;
+        closeConnect(true);
       });
     wrap.querySelector('[data-email-connect-form]')
       .addEventListener('submit', async (event) => {
@@ -1121,8 +1168,7 @@ export async function renderEmailPage(bodyEl) {
             `/email/accounts/${encodeURIComponent(acct.id)}/test`, {});
           status.textContent = `Connected. Folders: ${(Array.isArray(test.folders) ? test.folders : []).join(', ')}`;
           showToast({ type: 'success', title: 'Email account connected' });
-          wrap.innerHTML = '';
-          connectOpenedSnapshot = null;
+          closeConnect(true);
           createdAccountId = null; createdForSnapshot = null;
           await refresh();
         } catch (err) {

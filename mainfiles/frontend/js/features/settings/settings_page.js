@@ -78,7 +78,7 @@ const CUSTOM_SECTIONS = [
     terms: 'retrieval tuning passages fetched topk reranker bm25 keyword meaning threshold chunk overlap rag template preview search documents split' },
   { id: 'about', category: 'general', label: 'About Sangam', render: renderAboutSection,
     description: 'Version, changelog, documentation, credits and support links.',
-    terms: 'about version changelog credits documentation support notices help' },
+    terms: 'about version changelog credits documentation support notices help feedback report bug contact' },
   { id: 'shortcuts', category: 'general', label: 'Shortcuts', render: renderShortcutsSection,
     description: 'Rebind the keyboard shortcuts.',
     terms: 'shortcuts keyboard keys rebind hotkeys only navigate navigation focus tab' },
@@ -86,7 +86,7 @@ const CUSTOM_SECTIONS = [
   // P47-TELLING: quiet hours + per-source toggles for proactive telling.
   { id: 'telling', category: 'general', label: 'Telling you things', render: renderTellingSection,
     description: 'What Sangam proactively tells you, quiet hours, and spoken urgent things.',
-    terms: 'telling proactive quiet hours reminders approvals budget urgent speak digest needs you stop off disable silence notifications alerts' },
+    terms: 'telling proactive quiet hours reminders approvals budget urgent speak digest needs you stop off disable silence notifications alerts disturb dnd mute' },
   { id: 'gotify', category: 'general', label: 'Push notifications', render: renderGotifySection,
     description: 'Send run alerts to your phone via your own Gotify server (opt-in).',
     terms: 'gotify push notifications phone alerts server token run finished failed stop off disable' },
@@ -154,14 +154,14 @@ const CUSTOM_SECTIONS = [
     description: 'Apply a whole working setup at once — tools, default prompt, agent defaults and settings — with preview and undo.',
     terms: 'setup preset researcher coder writer reversible undo apply' },
   { id: 'devices', category: 'devices', label: 'Devices & LAN access', render: renderDevicesSection,
-    description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code TLS encrypted encryption secure certificate pairing revoke connect link pair' },
+    description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code TLS encrypted encryption secure certificate pairing revoke connect link pair offline install pwa home screen' },
   { id: 'privacy-overview', category: 'privacy', label: 'Data overview', render: renderPrivacySection,
     description: 'Inspect memories, projects, connected services and draft retention.',
-    terms: 'privacy data overview storage browser draft recovery artifact retention delete remove erase account clear history archive chats conversations' },
+    terms: 'privacy data overview storage browser draft recovery artifact retention delete remove erase account clear history archive chats conversations cookies tracking tracker telemetry' },
   // P7-2: personal API tokens + TOTP two-factor authentication.
   { id: 'security', category: 'privacy', label: 'Security', render: renderSecuritySection,
     description: 'Create scoped API tokens for scripts and turn on two-factor authentication.',
-    terms: 'security secure encryption your sangam key base url compatible api tokens personal access token pat totp otp one time code two factor 2fa authenticator recovery codes model aliases' },
+    terms: 'security secure encryption your sangam key base url compatible api tokens personal access token pat totp otp one time code two factor 2fa authenticator recovery codes model aliases permissions permission access control' },
   // P7-14: personal distribution — publish/embed/packages/annotation evals.
   { id: 'distribution', category: 'privacy', label: 'Sharing & distribution', render: renderDistributionSection,
     description: 'Publish pages, embed chat on your site, share agent/prompt/notebook packages, run annotation evals.',
@@ -269,6 +269,9 @@ const CUSTOM_CONTROLS = {
     ['About Sangam', 'Version, credits and support links.', '[data-about-version]', 'version credits support help notices', true],
     ['Changelog', 'Recent changes to Sangam.', '[data-about-changelog]', 'changes release notes'],
     ['Documentation', 'Open the in-app documentation.', '[data-about-docs]', 'docs manual'],
+    // RV-E: "feedback" led with Haptic feedback (vibrate); a
+    // person reporting a problem needs About's support links.
+    ['Send feedback', 'Report a problem or suggest an improvement — support links are in About Sangam.', '[data-about-version]', 'feedback report bug contact support problem suggestion'], 
   ],
   // P51B104-C: the gateway key's one search home is the Gateway
   // section below — listing it here too gave two results for one
@@ -316,6 +319,10 @@ const CUSTOM_CONTROLS = {
     ['Captions', 'There is no captions switch — dictated words land as text and replies stay as text, in Voice.', '[data-captions-guide]', 'captions caption subtitles subtitle'],
   ],
   'quality-preview': [
+    // RV-E: "spellcheck"/"autocorrect" dead-ended; there is no
+    // Sangam switch (the device keyboard/browser does it in the
+    // message box), so say that plainly like Captions does.
+    ['Spellcheck & autocorrect', 'There is no spellcheck switch in Sangam — your device keyboard or browser checks spelling in the message box. Writing cleanup checks a pasted draft here.', '[data-qp-input]', 'spellcheck spell check autocorrect autocapitalize grammar spelling'],
     ['Text for writing cleanup', 'Enter a draft to check for repeated phrases or preview edits.', '[data-qp-input]', 'paste sample lint'],
     ['Writing cleanup preview mode', 'Choose how much editing the preview suggests.', '[data-qp-mode]'],
   ],
