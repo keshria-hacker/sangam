@@ -1,6 +1,23 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round AA F+G judge REJECT fix lane on
+Updated 2026-12-27 (Round AA seam complete, local only, no
+file/push/merge: lanes A/B/D/E/F/G merged serially, Lane C
+confinement BLOCKED on flagged worktree sangam-raa-c needing
+owner yes — hardlink/TOCTOU/shell-confinement residuals stand,
+honestly stated in UI. A folder UX beginner-simple, B agent/
+MCP loop, D palette Back + form drafts, E wrong-shape booleans,
+F safe full computer controller (owner yes 20:26 IST; OpenUltron
+same REQ-L entry, not double-counted, A138), G given #124
+defensive-only engagement RoE/plan/fix-verify (A139). Two
+independent judge REJECTs fixed (repair-then-validate; F+G
+blockers). Seam evidence on final tree: RAA tests 25 passed,
+F+G judge-fix combined 88 passed, browser release EXIT 0
+562 PASS, PoC changed-files PASS no new HIGH (83 files),
+secret grep 0, first-load 453,390/455,000 B gz. Residuals:
+Lane C blocked, Windows computer-control/GUI, live provider/
+mailbox/media/mic, real phone, owner laptop retest, CI green
+post-push; gate not passed, not perfect. Previously Round AA
+F+G judge REJECT fix lane on
 `development-one`, local only: unattended runs cannot inherit
 owner-session computer control, click labels verified or ask,
 refusals/fail-closed widened, approval single-use across
