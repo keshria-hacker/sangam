@@ -338,17 +338,17 @@ def validate_recurrence(raw: Any) -> dict | None:  # noqa: PLR0912 — one branc
         raise CalendarError("How often it repeats must be between 1 and 366.")
     rule: dict[str, Any] = {"freq": freq, "interval": interval}
     by_weekday = raw.get("by_weekday")
-    if by_weekday is not None and by_weekday == []:
+    if by_weekday is not None:
         # RAD-E: an empty day list silently became "the start
         # day" — no day chosen is not a choice Sangam may make.
-        raise CalendarError(
-            "Choose the repeat days by name, like Monday and "
-            "Wednesday — or leave the repeat days out.")
-    if by_weekday:
+        # RAE-E: 0/false/"" did the same beside that fix.
+        if not isinstance(by_weekday, list) or not by_weekday \
+                or len(by_weekday) > 100:
+            raise CalendarError(
+                "Choose the repeat days by name, like Monday and "
+                "Wednesday — or leave the repeat days out.")
         if freq != "weekly":
             raise CalendarError("Choosing repeat days works only for a weekly repeat.")
-        if not isinstance(by_weekday, list) or len(by_weekday) > 100:
-            raise CalendarError("Choose the repeat days by name, like Monday and Wednesday.")
         if any(isinstance(d, bool) or not isinstance(d, int)
                for d in by_weekday):
             raise CalendarError("Choose the repeat days by name, like Monday and Wednesday.")
@@ -364,8 +364,10 @@ def validate_recurrence(raw: Any) -> dict | None:  # noqa: PLR0912 — one branc
         if not 1 <= count <= 1000:
             raise CalendarError("It can repeat between 1 and 1,000 times.")
         rule["count"] = count
-    if raw.get("until"):
-        # RAD-E: until[:10] silently cut trailing words/times
+    if raw.get("until") is not None and raw.get("until") != "":
+        # RAE-E: until 0/false was silently dropped and the
+        # event repeated forever; only an absent/empty until
+        # means no end. RAD-E: until[:10] cut trailing words
         # ("2027-01-31GARBAGE", a typed 9am) and saved a
         # different repeat end than given. A whole date only.
         until_raw = raw["until"]
@@ -385,12 +387,16 @@ def validate_recurrence(raw: Any) -> dict | None:  # noqa: PLR0912 — one branc
                 "The repeat-until date was not understood — "
                 "try 31 Dec 2026 or 2026-12-31.")
         rule["until"] = until_date.isoformat()
-    exdates = raw.get("exdates") or []
-    if exdates:
+    exdates = raw.get("exdates")
+    if exdates is not None:
+        # RAE-E: exdates 0/false/"" silently un-skipped every
+        # skipped date; only an absent/empty list means none.
         if not isinstance(exdates, list) or len(exdates) > MAX_EXDATES:
             raise CalendarError(
                 f"At most {MAX_EXDATES:,} single dates can be skipped.")
-        rule["exdates"] = sorted({iso_utc(parse_instant(e)) for e in exdates})
+        if exdates:
+            rule["exdates"] = sorted(
+                {iso_utc(parse_instant(e)) for e in exdates})
     return rule
 
 
@@ -464,14 +470,30 @@ def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = N
         "location", existing.location if existing else "",
         "location", 200)
 
-    if "starts_at" in payload and payload["starts_at"]:
-        starts = parse_instant(payload["starts_at"], tz_name)
+    def instant_field(key, label):
+        # RAE-E: a falsy/wrong-shape start/end on edit silently
+        # kept the old time. Absent/null keeps it (the merge
+        # contract); anything given must be a real date/time.
+        if key not in payload or payload[key] is None:
+            return None
+        value = payload[key]
+        if not isinstance(value, (str, datetime)) \
+                or (isinstance(value, str) and not value.strip()):
+            raise CalendarError(
+                f"Choose when the event {label} — that date and "
+                "time was not understood, so nothing was saved.")
+        return parse_instant(value, tz_name)
+
+    given_starts = instant_field("starts_at", "starts")
+    given_ends = instant_field("ends_at", "ends")
+    if given_starts is not None:
+        starts = given_starts
     elif existing is not None:
         starts = existing.starts_at.replace(tzinfo=UTC)
     else:
         raise CalendarError("Choose when the event starts.")
-    if "ends_at" in payload and payload["ends_at"]:
-        ends = parse_instant(payload["ends_at"], tz_name)
+    if given_ends is not None:
+        ends = given_ends
     elif existing is not None:
         # Keep the duration when only the start moved.
         try:

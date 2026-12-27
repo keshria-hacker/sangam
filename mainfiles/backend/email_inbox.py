@@ -153,12 +153,24 @@ def validate_mail_host(host: Any, port: Any, allowed_ports: tuple,
     return host, port
 
 
-def _check_security(value: Any, kind: str, default: str) -> str:
-    mode = str(value or default).strip().lower()
+def _check_security(payload: dict, key: str, kind: str,
+                    default: str, existing: Any = None) -> str:
+    # RAE-E: an explicit empty/wrong-shape security silently
+    # became the default — editing an account could flip
+    # starttls to ssl (or the reverse) with nothing said.
+    # Absent keeps the saved choice (or the safe default on
+    # create); anything given must be a real choice.
+    if key not in payload:
+        saved = existing.strip().lower() \
+            if isinstance(existing, str) else ""
+        return saved if saved in SECURITY_MODES else default
+    value = payload[key]
+    mode = value.strip().lower() if isinstance(value, str) else ""
     if mode not in SECURITY_MODES:
         raise EmailError(
-            f"{kind} security must be 'ssl' or 'starttls' — "
-            "plaintext mail connections are not allowed (TLS required)")
+            f"Choose {kind} security: SSL or STARTTLS "
+            "(TLS required) — plaintext mail connections are "
+            "not allowed, and nothing was saved.")
     return mode
 
 
@@ -248,14 +260,13 @@ def normalise_account_payload(payload: dict, *,
         "imap_host": imap_host,
         "imap_port": imap_port,
         "imap_security": _check_security(
-            payload.get("imap_security",
-                        cur.imap_security if cur else None), "IMAP", "ssl"),
+            payload, "imap_security", "incoming (IMAP)", "ssl",
+            cur.imap_security if cur else None),
         "smtp_host": smtp_host,
         "smtp_port": smtp_port,
         "smtp_security": _check_security(
-            payload.get("smtp_security",
-                        cur.smtp_security if cur else None),
-            "SMTP", "starttls"),
+            payload, "smtp_security", "outgoing (SMTP)", "starttls",
+            cur.smtp_security if cur else None),
         "smtp_username": _text("smtp_username", 320, "SMTP username"),
         "from_name": _clean_header_text(
             _text("from_name", 120, "sender name"), 120),
@@ -1211,9 +1222,16 @@ def checked_stored_attachments(
 
 
 def _check_draft_attachments(values: Any) -> list[dict]:
-    if not values:
+    if values is None:
         return []
-    if not isinstance(values, list) or len(values) > 10:
+    # RAE-E: attachments:false/0/"" read as "no attachments",
+    # so an edit silently wiped the files already attached.
+    if not isinstance(values, list):
+        raise EmailError(
+            "Those attachments could not be read — attach the "
+            "files again. Nothing was saved or sent and your "
+            "saved draft is unchanged.")
+    if len(values) > 10:
         raise EmailError("At most 10 attachments per draft")
     out, total = [], 0
     for item in values:
@@ -1277,7 +1295,18 @@ def merge_draft_attachments(existing_json: str, new_checked: list,
         raise _missing_attachment_error("attachment")
     if "attachments" not in payload:
         return existing
-    if payload.get("attachments_mode") == "append":
+    # RAE-E: a wrong-shape/unknown mode silently fell back to
+    # replace, dropping the files already attached. "Append"
+    # written plainly still appends; anything else refuses.
+    mode_raw = payload.get("attachments_mode")
+    mode = mode_raw.strip().lower() \
+        if isinstance(mode_raw, str) else mode_raw
+    if mode is not None and mode not in ("append", "replace"):
+        raise EmailError(
+            "Those attachments could not be matched to this "
+            "draft. Reopen the draft and try again — nothing "
+            "was saved or sent.")
+    if mode == "append":
         # Re-check the combined set so count/size caps hold
         # across old + new, not just the new files.
         return _check_draft_attachments(existing + new_checked)
@@ -1328,7 +1357,10 @@ def normalise_draft_payload(payload: dict) -> dict:
 def reply_draft_values(msg: EmailMessageRow, *,
                        body: str | None = None) -> dict:
     subject = msg.subject or ""
-    if not subject.lower().startswith("re:"):
+    # RAE-E: prefixing a longest-allowed subject then cutting
+    # it to 500 silently dropped its ending; keep it whole.
+    if not subject.lower().startswith("re:") \
+            and len(subject) + 4 <= 500:
         subject = f"Re: {subject}".strip()
     if body is None:
         quoted = "\n".join(f"> {line}" for line in

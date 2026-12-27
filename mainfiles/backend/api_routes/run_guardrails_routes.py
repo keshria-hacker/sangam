@@ -296,6 +296,30 @@ def _check_trigger_payload(payload: TriggerIn) -> None:
                    "plain text.")
 
 
+def _check_trigger_target(payload: TriggerIn, enabled: bool) -> None:
+    """RAE-E: a switched-on trigger aimed at no automation,
+    or an agent task with no task text, was born-dead — it
+    could only fail when fired, on schedule. The form already
+    refuses both; switching one on now does too. A switched-off
+    draft may stay incomplete for the owner to finish (the
+    PAT draft shape). Called after the PAT guard so a token
+    still hears the authority refusal first."""
+    if not enabled:
+        return
+    if payload.target_kind == "automation" \
+            and not (payload.target_id or "").strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Choose the automation this trigger starts.")
+    if payload.target_kind == "agent_task":
+        task = (payload.config or {}).get("task")
+        if not isinstance(task, str) or not task.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="Write what the agent should do — this "
+                       "trigger has no task text to run.")
+
+
 async def _scheduler_enabled(db) -> bool:
     from ..scheduled_runs import enabled
 
@@ -357,6 +381,7 @@ async def create_trigger(payload: TriggerIn, request: Request,
     if err:
         raise HTTPException(status_code=422, detail=err)
     _pat_trigger_guard(request, payload, bool(payload.enabled))
+    _check_trigger_target(payload, bool(payload.enabled))
     shown_once: dict = {}
 
     async def _produce():
@@ -499,6 +524,33 @@ async def update_trigger(trigger_id: str, payload: TriggerIn,
     effective_enabled = bool(row.enabled) \
         if payload.enabled is None else payload.enabled
     _pat_trigger_guard(request, payload, effective_enabled)
+    _check_trigger_target(payload, effective_enabled)
+    if payload.target_kind == "automation":
+        # RAE-E: create checked the target exists; an edit
+        # could point the trigger at a missing (or someone
+        # else's) automation and only fail when fired.
+        from ..models import Automation
+
+        auto = await db.get(Automation, payload.target_id)
+        if not auto or auto.user_id != user.id:
+            raise HTTPException(
+                status_code=422,
+                detail="Choose the automation this trigger "
+                       "starts — that one could not be found, "
+                       "so nothing was saved.")
+    # RAE-E: editing a trigger into a webhook never minted a
+    # secret, so its address could never fire (the undo note
+    # even says "edit it to make a new secret"). Mint when a
+    # webhook has none and show it once; leaving webhook
+    # clears the secret so coming back never revives the old
+    # address. Saving a webhook that has one keeps it.
+    minted_token = None
+    if payload.kind == "webhook" and not row.webhook_token_hash:
+        minted_token, new_token_hash = new_webhook_token()
+    elif payload.kind != "webhook":
+        new_token_hash = None
+    else:
+        new_token_hash = row.webhook_token_hash
     next_fire = (next_cron_fire(payload.cron_expr, datetime.now(UTC),
                                 trigger_timezone(payload.config))
                  if payload.kind == "cron" else None)
@@ -515,6 +567,7 @@ async def update_trigger(trigger_id: str, payload: TriggerIn,
                 enabled=effective_enabled,
                 concurrency_policy=payload.concurrency_policy,
                 catchup_policy=payload.catchup_policy,
+                webhook_token_hash=new_token_hash,
                 next_fire_at=next_fire))
     if result.rowcount != 1:
         await db.rollback()
@@ -524,7 +577,12 @@ async def update_trigger(trigger_id: str, payload: TriggerIn,
                    "reload and try again.")
     await db.commit()
     await db.refresh(row)
-    return _trigger_out(row, await _scheduler_enabled(db))
+    out = _trigger_out(row, await _scheduler_enabled(db))
+    if minted_token:
+        out["webhook_token"] = minted_token
+        out["webhook_url"] = (
+            f"/api/run-triggers/{row.id}/webhook?token={minted_token}")
+    return out
 
 
 @router.delete("/run-triggers/{trigger_id}")
