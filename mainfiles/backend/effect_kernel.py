@@ -124,8 +124,8 @@ def _name_tokens(tool_name: str) -> list[str]:
 # tool name (run_bash) is generic. The destructive-target blacklist
 # in permission_policy still denies the worst spellings outright;
 # this floor makes ordinary deletes ask under automatic/allow_always.
-_BASH_DELETE = re.compile(
-    r"(?<![\w-])(rm|rmdir|del|erase|shred|truncate|unlink|"
+_BASH_DELETE_CORE = (
+    r"(?<![\w-])(rm|rmdir|shred|truncate|unlink|"
     r"Remove-Item|Clear-Content)\b"
     # SAFE-0 14a: `find ./build -delete` deleted with no floor
     # while `rm -rf ./build` asked — same effect, same floor.
@@ -141,8 +141,26 @@ _BASH_DELETE = re.compile(
     r"|fs\.(?:rm|rmdir|unlink)(?:Sync)?\s*\("
     r"|fs['\"]\s*\)\s*\.\s*(?:rm|rmdir|unlink)(?:Sync)?\s*\("
     r"|File\.(?:delete|unlink)\b|FileUtils\.rm(?:_rf)?\b"
-    r"|fs/promises['\"]\s*\)\s*\.\s*(?:rm|unlink)\b)",
+    r"|fs/promises['\"]\s*\)\s*\.\s*(?:rm|unlink)\b)"
+    # RAE-G: git forms that discard work, raw-device writes and
+    # empty-truncation redirects delete exactly like rm, and
+    # perl/php one-liners unlink like the python form.
+    r"|\bgit\b(?:\s+(?:-C\s+\S+|--git-dir(?:=|\s+)\S+|"
+    r"--work-tree(?:=|\s+)\S+|-c\s+\S+))*\s+(?:"
+    r"clean\b[^;&|]*\s-[a-z]*f|reset\s+--hard\b|"
+    r"checkout\s+(?:--\s|(?:-f|--force)\b)|"
+    r"restore\b[^;&|]*--worktree\b|"
+    r"restore\b(?![^;&|]*--staged\b)[^;&|]*\s\S)"
+    r"|\bdd\b[^;&|]*\bof="
+    r"|(?:^|[;&|]\s*):?\s*>(?![>&])\s*\S"
+    r"|\bcat\s+/dev/null\s*>"
+    r"|\bcp\s+(?:-\S+\s+)*/dev/null\s"
+    r"|\bmv\b[^;&|]*\s/dev/null\s*(?:$|[;&|])"
+    r"|\b(?:perl|php)\b[^;&|]*\bunlink\s*\(")
+_BASH_DELETE = re.compile(
+    _BASH_DELETE_CORE + r"|(?<![\w-])(?:del|erase)\b",
     re.IGNORECASE)
+_SHELL_DELETE = re.compile(_BASH_DELETE_CORE, re.IGNORECASE)
 # ``git -C repo push`` publishes exactly like ``git push``.
 # RZ-G: the common package/image/release publish forms publish
 # exactly like it too — npm/docker/gh/cargo/twine/gem were
@@ -159,7 +177,10 @@ _BASH_PUBLISH = re.compile(
     r"|\btwine\s+upload\b|\bpoetry\s+publish\b"
     r"|\bhelm\s+(?:chart\s+)?push\b"
     r"|\b(?:dotnet\s+)?nuget\s+push\b"
-    r"|\bpod\s+trunk\s+push\b",
+    r"|\bpod\s+trunk\s+push\b"
+    # RAE-G: a public gist / buildx push / uv publish publish too.
+    r"|\bgh\s+gist\s+create\b|\buv\s+publish\b"
+    r"|\bdocker\s+buildx\s+build\b[^;&|]*--push\b",
     re.IGNORECASE)
 # A shell HTTP write is a send: data leaves the machine.
 _BASH_SEND = re.compile(
@@ -167,7 +188,7 @@ _BASH_SEND = re.compile(
     r"--request(?:\s+|=)(?:POST|PUT|PATCH|DELETE)|"
     r"--data(?:-binary|-raw|-urlencode)?\b|"
     r"\s-d(?:\s|=|@)|\s-F(?:\s|=|\")|--form\b|\s-T(?:\s|=)|"
-    r"--upload-file\b|--post-data\b|--post-file\b)"
+    r"--upload-file\b|--post-data\b|--post-file\b|--json\b)"
     # RZ-G: raw socket tools send whatever is piped into them,
     # and an interpreter one-liner calling an HTTP write API
     # sends exactly like curl -d. Both ran unasked under
@@ -177,7 +198,13 @@ _BASH_SEND = re.compile(
     r"(?:post|put|patch|delete)\s*\("
     r"|\burllib\.request\.urlopen\s*\([^)]*\bdata\s*="
     r"|\bfetch\s*\([^)]*method\s*:\s*['\"]"
-    r"(?:POST|PUT|PATCH|DELETE)['\"]",
+    r"(?:POST|PUT|PATCH|DELETE)['\"]"
+    # RAE-G: copy-to-another-computer forms send data off this
+    # machine exactly like curl -d (local rsync stays ordinary).
+    r"|(?<![\w-])(?:scp|sftp|ftp|tftp)\b"
+    r"|\brsync\b[^;&|]*(?:[\w.-]+@[\w.-]+:|rsync://)"
+    r"|\baws\s+s3\s+(?:cp|mv|sync)\b"
+    r"|\brclone\s+(?:copy|move|sync|copyto|moveto)\b",
     re.IGNORECASE)
 
 # RZ-G: execute_code runs a program, not a shell line — judge
@@ -193,6 +220,14 @@ _CODE_DELETE = re.compile(
     r"|fs['\"]\s*\)\s*\.\s*(?:rm|rmdir|unlink)(?:Sync)?\s*\("
     r"|File\.(?:delete|unlink)\b|FileUtils\.rm(?:_rf)?\b)",
     re.IGNORECASE)
+# RAE-G: code that shells out (os.system/subprocess) is judged
+# with the shell patterns — ``os.system('rm -rf x')`` deleted
+# unasked under Always while ``rm`` in run_bash asked. The core
+# pattern omits del/erase so a plain ``del`` statement plus an
+# ordinary subprocess call stays off the floor.
+_CODE_SHELL_API = re.compile(
+    r"\b(?:os\.(?:system|popen)|subprocess\b|Popen\s*\("
+    r"|commands\.getoutput)", re.IGNORECASE)
 _CODE_SEND = re.compile(
     r"\b(?:requests|httpx|aiohttp)\s*\.\s*"
     r"(?:post|put|patch|delete)\s*\("
@@ -455,6 +490,11 @@ def classify_tool_effect(tool_name: Any,
                               (_CODE_SEND, SEND)):
             if any(pattern.search(code) for code in codes):
                 return kind
+        if any(_CODE_SHELL_API.search(code) for code in codes):
+            for pattern, kind in ((_SHELL_DELETE, DELETE),
+                                  (_BASH_SEND, SEND)):
+                if any(pattern.search(code) for code in codes):
+                    return kind
         return None
     tokens = _name_tokens(tool_name)
     token_set = set(tokens)
