@@ -14,7 +14,9 @@ import { apiFetch, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { escapeHtml, plural, setWorkspaceDraftStatus } from '../../shared/utils.js';
-import { wireAllDetailsBack } from '../../shared/inline_editor_back.js';
+import {
+  wireAllDetailsBack, wireFormDraft,
+} from '../../shared/inline_editor_back.js';
 
 
 // G4: creation cards showed raw kind codes ("tts"); use the
@@ -47,7 +49,7 @@ export async function renderStudioSection(container) {
     <div class="studio-panel sg-lane">
       <section class="sg-panel sg-prompt-panel" aria-labelledby="studioJobsTitle">
       <div class="sg-panel-head"><h3 class="sg-panel-title" id="studioJobsTitle">Make voice, image or audiobook</h3></div>
-      <textarea id="studioText" class="sg-prompt-box" rows="4" aria-label="Words to turn into voice, image or audiobook"
+      <textarea id="studioText" name="studio-text" class="sg-prompt-box" rows="4" aria-label="Words to turn into voice, image or audiobook"
         placeholder="Describe it — text to voice, an image prompt, or audiobook text…"></textarea>
       <div class="sg-prompt-row">
         <select id="studioKind" class="provider-key-input" aria-label="What to make">
@@ -70,7 +72,7 @@ export async function renderStudioSection(container) {
       <summary id="studioDiagramTitle">Diagram check</summary>
       <p class="settings-hint">Advanced: check a diagram written as JSON, or check a layout grid.</p>
       <div class="studio-form">
-        <textarea id="studioDiagram" class="create-ed-input" rows="3" spellcheck="false" autocapitalize="off" aria-label="Diagram JSON"
+        <textarea id="studioDiagram" name="studio-diagram" class="create-ed-input" rows="3" spellcheck="false" autocapitalize="off" aria-label="Diagram JSON"
           placeholder='{"schema_version": 1, "diagram_type": "erd", "meta": {"title": "…", "evidence": "illustrative"}, "tables": []}'></textarea>
         <button class="btn-secondary btn-sm" id="studioValidate">Validate diagram</button>
         <pre id="studioValidateOut" class="settings-hint" role="status"></pre>
@@ -80,7 +82,7 @@ export async function renderStudioSection(container) {
       <summary id="studioDubTitle">Subtitles for video</summary>
       <p class="settings-hint">Fit a script onto timed segments; downloads subtitle files (.srt, .vtt, .ass — the usual subtitle formats). Timings are never invented.</p>
       <div class="studio-form">
-        <textarea id="studioDub" class="create-ed-input" rows="3" spellcheck="false" autocapitalize="off" aria-label="Timed subtitle segments and script"
+        <textarea id="studioDub" name="studio-dub" class="create-ed-input" rows="3" spellcheck="false" autocapitalize="off" aria-label="Timed subtitle segments and script"
           placeholder='{"segments": [{"start": 0, "end": 2.5, "text": "Hello"}], "script": "Hello"}'></textarea>
         <button class="btn-secondary btn-sm" id="studioDubBtn">Build subtitles</button>
         <div class="sg-prompt-row">
@@ -95,9 +97,9 @@ export async function renderStudioSection(container) {
       <section class="sg-panel" aria-labelledby="studioGenTitle">
       <div class="sg-panel-head"><h3 class="sg-panel-title" id="studioGenTitle">Make a video or music</h3></div>
       <p class="settings-hint" id="genStatus">Checking what is configured…</p>
-      <textarea id="genPrompt" class="sg-prompt-box" rows="3" aria-label="What to generate"
+      <textarea id="genPrompt" name="gen-prompt" class="sg-prompt-box" rows="3" aria-label="What to generate"
         placeholder="Describe the video or track…"></textarea>
-      <textarea id="genLyrics" class="create-ed-input" rows="2" aria-label="Lyrics (music only)"
+      <textarea id="genLyrics" name="gen-lyrics" class="create-ed-input" rows="2" aria-label="Lyrics (music only)"
         placeholder="Lyrics (music only, optional)" hidden></textarea>
       <div class="sg-prompt-row">
         <select id="genKind" class="provider-key-input" aria-label="Generate video or music">
@@ -118,6 +120,23 @@ export async function renderStudioSection(container) {
     </div>`;
 
   wireAllDetailsBack(container); // RX-B: Back closes Diagram/Subtitles
+  // RAB-D: studio words (script, diagram JSON, subtitle
+  // segments, video/music prompt + lyrics) vanished on reload
+  // with no warning, though tab close already asked. Keep
+  // them on this device, account-scoped like chat drafts.
+  // The provider key is never stored, the approval checkpoint
+  // starts off, and kind/model/service picks start at their
+  // defaults; nothing runs until a button is pressed again.
+  wireFormDraft(container, 'media-studio', {
+    only: '#studioText, #studioDiagram, #studioDub, '
+      + '#genPrompt, #genLyrics',
+    max: 200000,
+    onRestore: () => container
+      .querySelectorAll('#studioText, #studioDiagram, #studioDub, '
+        + '#genPrompt, #genLyrics')
+      .forEach((el) => el.dispatchEvent(
+        new Event('input', { bubbles: true }))),
+  });
   const select = (id) => container.querySelector(id);
   const kindInput = select('#studioKind');
   const script = select('#studioText');

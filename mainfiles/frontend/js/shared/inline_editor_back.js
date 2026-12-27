@@ -193,6 +193,29 @@ export function discardWorkspaceFormDrafts(mount) {
   }
 }
 
+/* RAB-D: some surfaces replace their words without typing —
+   a diagram template/open/import, a motion template, a save.
+   The kept draft must follow what is on screen, or reload
+   resurrects the replaced words the person already confirmed
+   discarding. Callers sync after such a programmatic change;
+   an emptied/default form forgets its draft (saveFormDraft). */
+export function syncFormDraft(root) {
+  for (const rec of formDraftRoots) {
+    if (rec.root === root) saveFormDraft(rec);
+  }
+}
+
+/* RAB-D: words that just became a saved record (a diagram
+   saved/opened from Sangam) are no longer a draft — keeping
+   them would resurrect them as unsaved work after reload. */
+export function forgetFormDraft(root) {
+  if (!formDraftScope) return;
+  for (const rec of formDraftRoots) {
+    if (rec.root !== root) continue;
+    try { localStorage.removeItem(formDraftScope + rec.key); } catch {}
+  }
+}
+
 export function wireFormDraft(root, key, { onRestore, only, max } = {}) {
   if (!root || root.dataset.formDraftWired) return;
   root.dataset.formDraftWired = key;

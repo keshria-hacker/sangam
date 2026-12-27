@@ -1,6 +1,29 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round AA seam complete, local only, no
+Updated 2026-12-27 (Round AB lane D on `rab/d-create`,
+unmerged, local only, no file/push/merge: Writing/Data/
+Motion/Diagrams/media-studio typed words survive reload
+(account-scoped form drafts; writing-polish deliberately
+not kept — it promises nothing is stored; provider key and
+approval checkpoint never persisted; template/open/save
+sync or forget the draft so replaced words never resurrect;
+tab close asks for Writing/Data/Motion), finished research
+reports download whole as Markdown/Word/PDF (findings,
+claim backing, full sources, notes, search log; Word/PDF
+also save a document in Create → Documents, named in the
+toast), Data report/CSV downloads fetch in-page so an error
+is plain words, never an error file, and corrupt-result
+errors name no run id. Evidence: lane tests + RAA-D +
+Round-Y-C 15 passed isolated; real Chromium desktop 1280 +
+390px — words kept after reload on every surface, key not
+in draft storage, discard-on-close forgets, diagram
+template replace does not resurrect, research MD/DOCX/PDF
+downloads verified with sources inside; frontend modules
+203 parse+link. Residuals: motion storyboard steps/quality,
+writing tone/language picks and data cleaning switches
+start at defaults; live provider/media/mic, Windows and
+owner retest owed; gate not passed, not perfect.
+Previously Round AA seam complete, local only, no
 file/push/merge: lanes A/B/D/E/F/G merged serially, Lane C
 confinement BLOCKED on flagged worktree sangam-raa-c needing
 owner yes — hardlink/TOCTOU/shell-confinement residuals stand,

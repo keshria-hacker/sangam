@@ -1,4 +1,5 @@
-import { apiDelete, apiGet, apiPost } from '../../shared/http.js';
+import { apiDelete, apiFetch, apiGet, apiPost } from '../../shared/http.js';
+import { downloadBlob, downloadText } from '../../shared/downloads.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { showToast } from '../../shared/toast.js';
 import { plural, setWorkspaceDraftStatus, webLink } from '../../shared/utils.js';
@@ -27,6 +28,61 @@ const STATUS_LABELS = { planned: 'Not started yet', running: 'Searching…',
   done: 'Finished', failed: 'Did not finish', cancelled: 'Cancelled' };
 const statusLabel = (status) => STATUS_LABELS[status]
   || String(status || '').replaceAll('_', ' ');
+
+/* RAB-D: a finished report could not leave Sangam — no
+   download, no copy, no save-as-document; the only way out
+   was selecting text in the report box by hand, losing the
+   source list. The export carries everything the page shows:
+   report, per-question findings, claim backing, full source
+   excerpts with addresses, source notes and the search log.
+   Nothing shown is silently dropped from the file. */
+export function researchReportMarkdown(job) {
+  const lines = [`# ${job.question || 'Research report'}`, '',
+    String(job.report || '').trim(), ''];
+  if (job.sections?.length) {
+    lines.push('## Per-question findings', '');
+    for (const section of job.sections) {
+      lines.push(`### ${section.question || ''}`, '',
+        String(section.summary || '').trim(), '');
+      lines.push(section.source_ids?.length
+        ? `Sources: ${section.source_ids.map((id) => `[${id}]`).join(' ')}`
+        : 'No retrieved sources for this sub-question.', '');
+    }
+  }
+  if (job.claim_confidence?.length) {
+    const bandWords = { high: 'Well backed', medium: 'Partly backed',
+      low: 'Weakly backed' };
+    lines.push('## How well each claim is backed', '');
+    for (const entry of job.claim_confidence) {
+      lines.push(`- ${bandWords[String(entry.band || '').toLowerCase()]
+        || 'Backing not rated'} — ${entry.text || ''} — ${entry.reason || ''}`);
+    }
+    lines.push('');
+  }
+  if (job.sources?.length) {
+    lines.push('## Sources', '');
+    for (const source of job.sources) {
+      const label = source.source_id || 'Source';
+      lines.push(`- [${label}] ${source.title || ''}`.trimEnd());
+      if (source.url) lines.push(`  ${source.url}`);
+      const excerpt = source.snippet || source.text || '';
+      if (excerpt) lines.push(`  ${String(excerpt).trim()}`);
+    }
+    lines.push('');
+  }
+  if (job.learnings?.length) {
+    lines.push('## Source notes', '');
+    for (const item of job.learnings) {
+      lines.push(`- [${item.source_id || 'Source'}] ${item.text || ''}`);
+    }
+    lines.push('');
+  }
+  if (job.queries?.length) {
+    lines.push('## Search log', '',
+      ...job.queries.map((query) => `- ${query}`), '');
+  }
+  return lines.join('\n').trimEnd() + '\n';
+}
 
 export const RESEARCH_RECIPIENT_DISCLOSURE = `
   <p class="settings-hint" data-search-provider aria-live="polite">Checking which search service will receive your question…</p>
@@ -351,6 +407,85 @@ export async function renderResearchWorkspace(body) {
         } finally { check.disabled = false; }
       });
       results.append(check);
+    }
+    if (job.report) {
+      // RAB-D: download the whole report (see
+      // researchReportMarkdown). Word/PDF go through a saved
+      // document so the file is a real export and the report
+      // also stays in Create → Documents; the toast says so.
+      const row = document.createElement('div');
+      const buttons = [];
+      let exporting = false;
+      const setExporting = (busy) => {
+        exporting = busy;
+        buttons.forEach((btn) => { btn.disabled = busy; });
+      };
+      const slug = String(job.question || 'research-report')
+        .replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '')
+        .slice(0, 60) || 'research-report';
+      const makeButton = (label, format) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn-secondary btn-sm';
+        btn.textContent = label;
+        btn.addEventListener('click', async () => {
+          if (exporting) return;
+          const markdown = researchReportMarkdown(job);
+          if (format === 'md') {
+            downloadText(markdown, `${slug}.md`, 'text/markdown');
+            showToast({ type: 'success',
+              title: `Downloaded ${slug}.md`,
+              message: 'It holds the report, findings and every source.' });
+            return;
+          }
+          setExporting(true);
+          let savedTitle = '';
+          try {
+            savedTitle = `Research — ${String(job.question || 'report')}`
+              .slice(0, 180);
+            const artifact = await (await apiPost('/artifacts', {
+              title: savedTitle, type: 'document', content: markdown,
+            })).json();
+            const res = await apiFetch(
+              `/artifacts/${encodeURIComponent(artifact.id)}/export`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ format, content: markdown,
+                  title: savedTitle }),
+              });
+            const blob = await res.blob();
+            const disposition = res.headers.get('Content-Disposition') || '';
+            const name = decodeURIComponent(
+              disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1] || '')
+              || disposition.match(/filename="([^"]+)"/)?.[1]
+              || `${slug}.${format}`;
+            downloadBlob(blob, name);
+            const rawNote = res.headers.get('X-Sangam-Export-Note');
+            let note = '';
+            if (rawNote) {
+              try { note = decodeURIComponent(rawNote); } catch { note = rawNote; }
+            }
+            showToast({ type: 'success', title: `Downloaded ${name}`,
+              message: `The report is also saved in Create → Documents `
+                + `as "${savedTitle}".${note ? ` ${note}` : ''}` });
+          } catch (err) {
+            showToast({ type: 'error', title: 'Export failed',
+              message: `${err?.message || String(err)} Nothing was `
+                + `downloaded.${savedTitle
+                  ? ` The report may still be saved in Create → `
+                    + `Documents as "${savedTitle}".` : ''}` });
+          } finally {
+            setExporting(false);
+            if (document.activeElement === document.body) btn.focus();
+          }
+        });
+        buttons.push(btn);
+        row.append(btn);
+      };
+      makeButton('Download report (Markdown)', 'md');
+      makeButton('Download report (Word)', 'docx');
+      makeButton('Download report (PDF)', 'pdf');
+      results.append(row);
     }
     if (job.sections?.length) {
       const perQuestion = document.createElement('ol');
