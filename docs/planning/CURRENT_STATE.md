@@ -1,6 +1,14 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-28 (Round AF seam complete, local only, no
+Updated 2026-12-28 (Round AG lane F on `rag/f`, unmerged,
+local only, no file/push/merge: coarse 44px floors for
+measured sub-44 controls incl. tablet widths, slide resize
+handle restored to 24px, Calendar+Email CSS deferred to
+surfaces.css, stale first-load pins truthful, first-load
+427,997/455,000 B gz (27,003 headroom, budget unchanged);
+contrast + cold-start import pinned as measured guards.
+Windows/live/phone/owner retest owed; gate not passed, not
+perfect. Previously Updated 2026-12-28 (Round AF seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially -- A dynamic floor verb family + execute kind,
 browser consequential verbs/bounds, controller devtools/
