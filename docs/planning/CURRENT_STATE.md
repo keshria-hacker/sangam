@@ -1,6 +1,20 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round AB lane B on `rab/b-folder-ux`,
+Updated 2026-12-27 (Round AB seam complete, local only, no
+file/push/merge: lanes A-F merged serially -- A controller/
+agent/MCP/model/file floors, B beginner folder UX, C
+defensive self-test owner-session floors, D create drafts +
+research download, E phone/life no-silent-cut, F given
+#125 legitimate browser mechanisms A140, no anti-detect.
+Blocked worktree sangam-raa-c untouched, Lane C confinement
+residuals stand. Seam evidence final tree: RAB tests +
+docs-drift 44 passed isolated, first-load pin 453,390/
+455,000 B gz, browser release exact CI EXIT 0 PASS,
+PoC changed-files PASS no new HIGH (59 files, 2 baseline),
+secret grep 0. Residuals: Windows GUI/controller, live
+provider/mailbox/media/mic, real phone, owner laptop,
+CI green post-push; gate not passed, not perfect.
+Previously Round AB lane B on `rab/b-folder-ux`,
 unmerged, local only, no file/push/merge: folder-UX judge
 pass — typed path draft kept, focus kept, smart-quote and
 file:/// pastes cleaned, already-added named, no silent

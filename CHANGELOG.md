@@ -1,5 +1,11 @@
 # Sangam changelog
 
+- Round AB seam (2026-12-27, local only, no file/push/merge):
+  lanes A-F merged serially into development-one; RAB +
+  docs-drift 44 passed isolated, browser release EXIT 0,
+  PoC PASS no new HIGH, secret 0, first-load 453,390/
+  455,000 B gz. Blocked sangam-raa-c untouched.
+
 - Round AB lane B folder UX judge pass (2026-12-27, local
   `rab/b-folder-ux` only; no file/push/merge): reproduced in
   real Chromium desktop 1280 + phone 390, then fixed — typed
