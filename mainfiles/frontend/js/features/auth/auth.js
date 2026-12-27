@@ -299,7 +299,11 @@ export function initProfilePopup() {
     hideProfilePopup();
     const approvedLogout = await showConfirmDialog({
       title: 'Sign out?',
-      message: 'You will need to sign in again to use Sangam on this device.',
+      // RAC-B: signing out clears the unsent composer draft
+      // (privacy on a shared device) — say so before it happens.
+      message: 'You will need to sign in again to use Sangam on this device.'
+        + (document.getElementById('messageInput')?.value.trim()
+          ? ' Your unsent message in the box will be cleared.' : ''),
       confirmLabel: 'Sign out',
       danger: false,
     });
@@ -784,10 +788,19 @@ async function submitAuthForm(event) {
   }
 }
 
+// RAC-B: phone Back from forgot/reset was dead — the welcome
+// step's Back closer swallowed it and the reset form stayed.
+// Register the same return the on-screen button makes.
+function backToSignin() {
+  popOverlayHistory(backToSignin);
+  showLoginForm();
+}
+
 /**
  * Show login form (from forgot/reset forms).
  */
 function showLoginForm() {
+  popOverlayHistory(backToSignin);
   elements.authForm.classList.remove('hidden');
   _welcomeFlow?.showSignin();
   // P51B117-C: Back landed on the already-filled username; the next
@@ -820,6 +833,34 @@ function showLoginForm() {
  */
 export function initAuth() {
   elements.authForm?.addEventListener('submit', submitAuthForm);
+  // RAC-B: a beginner typed a 10+ character password (twice, to
+  // confirm) completely blind. Plain Show/Hide beside each
+  // password box; the words and focus stay exactly where they are.
+  for (const id of ['authPassword', 'authConfirmPassword',
+      'authResetPassword', 'authResetConfirm']) {
+    const input = document.getElementById(id);
+    if (!input || input.dataset.pwToggle) continue;
+    input.dataset.pwToggle = '1';
+    const wrap = document.createElement('span');
+    wrap.className = 'auth-pw-wrap';
+    input.replaceWith(wrap);
+    wrap.append(input);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'auth-pw-toggle';
+    btn.textContent = 'Show';
+    btn.setAttribute('aria-label', 'Show password');
+    btn.setAttribute('aria-pressed', 'false');
+    btn.addEventListener('click', () => {
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      btn.textContent = show ? 'Hide' : 'Show';
+      btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      btn.setAttribute('aria-pressed', String(show));
+      input.focus({ preventScroll: true });
+    });
+    wrap.append(btn);
+  }
 
   // The overlay claims aria-modal="true" and the shell behind it is
   elements.authOverlay?.addEventListener('keydown', (e) => {
@@ -847,6 +888,7 @@ export function initAuth() {
 
   // Forgot password button
   elements.authForgotBtn?.addEventListener('click', () => {
+    pushOverlayHistory(backToSignin); // RAC-B: Back = Back to sign in
     elements.authForm.classList.add('hidden');
     elements.authForgotForm.classList.remove('hidden');
     elements.authOverlay.setAttribute('aria-labelledby', 'authForgotTitle');
@@ -863,10 +905,10 @@ export function initAuth() {
   });
 
   // Back to sign in from forgot form
-  elements.authForgotBack?.addEventListener('click', showLoginForm);
+  elements.authForgotBack?.addEventListener('click', backToSignin);
 
   // Back to sign in from reset form
-  elements.authResetBack?.addEventListener('click', showLoginForm);
+  elements.authResetBack?.addEventListener('click', backToSignin);
 
   // Submit forgot password
   elements.authForgotSubmit?.addEventListener('click', async () => {
@@ -950,6 +992,7 @@ export function initAuth() {
 
   // Continue to reset form
   elements.authContinueReset?.addEventListener('click', () => {
+    pushOverlayHistory(backToSignin); // RAC-B: Back = Back to sign in
     elements.authForgotForm.classList.add('hidden');
     elements.authResetForm.classList.remove('hidden');
     elements.authOverlay.setAttribute('aria-labelledby', 'authResetTitle');

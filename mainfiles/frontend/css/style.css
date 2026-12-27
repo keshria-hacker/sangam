@@ -6081,7 +6081,7 @@ input[type="range"]{accent-color:var(--accent);}
   color:var(--text-secondary);}
 #authDescription,.auth-alt-form h1+p{margin-top:var(--space-4);}
 .auth-field{display:flex;flex-direction:column;gap:var(--space-3);margin-top:var(--space-10);}
-.auth-field:has(>input[required])>label::after{content:" *";color:var(--accent-text)}
+.auth-field:has(input[required])>label::after{content:" *";color:var(--accent-text)}
 .auth-field.hidden{display:none;}
 .auth-card label,.auth-alt-form label{margin:0;font-size:var(--text-sm);
   font-weight:600;color:var(--text-primary);line-height:1.4;}
@@ -6092,6 +6092,13 @@ input[type="range"]{accent-color:var(--accent);}
 .auth-lang-btn:focus:not(:focus-visible){outline:none;border-color:var(--accent);
   box-shadow:0 0 0 3px rgba(var(--accent-rgb),.16);}
 .auth-field .auth-note{font-size:var(--text-meta)!important;line-height:1.5;}
+/* RAC-B: Show/Hide beside each password box, plain words. */
+.auth-pw-wrap{position:relative;display:flex;}
+.auth-pw-wrap>input{flex:1;min-width:0;padding-right:76px;}
+.auth-pw-toggle{position:absolute;right:4px;top:50%;transform:translateY(-50%);
+  min-width:64px;min-height:44px;padding:var(--space-3) var(--space-5);
+  border-radius:var(--radius-sm);font-size:var(--text-sm);font-weight:600;
+  color:var(--accent-text);background:transparent;}
 
 .auth-submit{margin-top:var(--space-12);min-height:48px;width:100%;
   padding:var(--space-6) var(--space-8);border-radius:var(--radius-10);

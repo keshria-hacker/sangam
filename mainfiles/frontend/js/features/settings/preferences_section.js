@@ -237,7 +237,10 @@ export async function renderProfileSection(container, preserved = null) {
   container.querySelector('[data-profile-signout]').addEventListener('click', async () => {
     const approved = await showConfirmDialog({
       title: 'Sign out?',
-      message: 'You will need to sign in again to use Sangam on this device.',
+      // RAC-B: same draft warning as the profile popup.
+      message: 'You will need to sign in again to use Sangam on this device.'
+        + (document.getElementById('messageInput')?.value.trim()
+          ? ' Your unsent message in the box will be cleared.' : ''),
       confirmLabel: 'Sign out',
       danger: false,
     });
