@@ -105,6 +105,9 @@ INVERSE_KINDS = frozenset({
     # habit and its whole tick history went with no way back, while
     # the life entries beside it on the same screen restore.
     "habit_restore",
+    # Round P-D: deleting an email draft was permanent with no
+    # Undo, unlike calendar/life/habit deletes beside it.
+    "email_draft_restore",
 })
 
 #: Plain-words retention, surfaced in the API/tool/UI so pruning is
@@ -528,6 +531,46 @@ def habit_snapshot(habit: Any, checkins: Any) -> dict[str, Any]:
         "created_at": _iso(habit.created_at),
         "checkins": [[c.id, c.day.isoformat() if c.day else None,
                       _iso(c.created_at)] for c in checkins],
+    }
+
+
+def email_draft_snapshot(draft: Any) -> dict[str, Any]:
+    """Round P-D: the whole draft, attachments included, so a
+    delete can be undone exactly. Attachment bytes ride under
+    the content key (the user's own file, like a note body) —
+    under their stored name the scrubber would redact the
+    base64 as credential-shaped and undo would restore a
+    marker instead of the file. Oversize drafts exceed the
+    journal cap and are honestly not journaled."""
+    try:
+        attachments = json.loads(draft.attachments_json or "[]")
+    except (ValueError, TypeError):
+        attachments = []
+    kept = []
+    for att in attachments if isinstance(attachments, list) else []:
+        if not isinstance(att, dict):
+            continue
+        kept.append({
+            "filename": str(att.get("filename") or "attachment"),
+            "content_type": str(att.get("content_type")
+                                or "application/octet-stream"),
+            "size": att.get("size"),
+            "content": str(att.get("content_b64") or ""),
+        })
+    return {
+        "id": draft.id, "account_id": draft.account_id,
+        "reply_to_message_id": draft.reply_to_message_id,
+        "to_json": draft.to_json or "[]",
+        "cc_json": draft.cc_json or "[]",
+        "subject": draft.subject or "", "body": draft.body or "",
+        "attachments": kept,
+        "in_reply_to": draft.in_reply_to or "",
+        "references": draft.references or "",
+        "source": draft.source or "manual",
+        "status": draft.status or "draft",
+        "sent_at": _iso(draft.sent_at),
+        "send_error": draft.send_error,
+        "created_at": _iso(draft.created_at),
     }
 
 
@@ -3014,6 +3057,72 @@ async def _restore_media_job(db: AsyncSession, user_id: str,
     return "That media job is back in your gallery."
 
 
+
+async def _restore_email_draft(db: AsyncSession, user_id: str,
+                               payload: dict[str, Any]) -> str:
+    """Round P-D: a deleted draft back, same id, conflict-guarded.
+    Restoring never sends anything: a sent draft comes back as
+    the sent record it was, an unsent one as a draft. A sending
+    account or replied-to message deleted since is dropped to
+    none rather than resurrecting a dangling link."""
+    from .email_models import (  # noqa: PLC0415 — lazy, startup weight
+        EmailAccount, EmailDraft, EmailMessageRow)
+
+    snap = payload.get("draft") or {}
+    draft_id = str(snap.get("id") or "")
+    if not draft_id:
+        raise UndoError("That journal entry has no draft to restore.")
+    if await db.get(EmailDraft, draft_id) is not None:
+        raise UndoError(
+            "A draft with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
+    account_id = snap.get("account_id")
+    if account_id:
+        account = await db.get(EmailAccount, str(account_id))
+        if account is None or account.user_id != user_id:
+            account_id = None
+    reply_id = snap.get("reply_to_message_id")
+    if reply_id:
+        message = await db.get(EmailMessageRow, str(reply_id))
+        if message is None or message.user_id != user_id:
+            reply_id = None
+    attachments = []
+    for att in snap.get("attachments") or []:
+        if not isinstance(att, dict):
+            continue
+        attachments.append({
+            "filename": str(att.get("filename") or "attachment"),
+            "content_type": str(att.get("content_type")
+                                or "application/octet-stream"),
+            "size": att.get("size"),
+            "content_b64": str(att.get("content") or ""),
+        })
+    status = str(snap.get("status") or "draft")
+    if status not in ("draft", "sent", "failed"):
+        status = "draft"
+    draft = EmailDraft(
+        id=draft_id, user_id=user_id, account_id=account_id,
+        reply_to_message_id=reply_id,
+        to_json=str(snap.get("to_json") or "[]"),
+        cc_json=str(snap.get("cc_json") or "[]"),
+        subject=str(snap.get("subject") or "")[:500],
+        body=str(snap.get("body") or ""),
+        attachments_json=json.dumps(attachments),
+        in_reply_to=str(snap.get("in_reply_to") or "")[:500],
+        references=str(snap.get("references") or ""),
+        source=str(snap.get("source") or "manual")[:16],
+        status=status,
+        sent_at=_parse_dt(snap.get("sent_at")) if status == "sent" else None,
+        send_error=snap.get("send_error") if status == "failed" else None)
+    created = _parse_dt(snap.get("created_at"))
+    if created is not None:
+        draft.created_at = created
+    db.add(draft)
+    await db.flush()
+    subject = draft.subject or "(no subject)"
+    return (f"Draft '{subject}' is back as it was. "
+            "Nothing was sent.")
+
 _RESTORERS = {
     "setting_restore": _restore_setting,
     "note_delete": _delete_note,
@@ -3049,6 +3158,7 @@ _RESTORERS = {
     "automation_integration_restore": _restore_automation_integration,
     "media_job_restore": _restore_media_job,  # H4
     "habit_restore": _restore_habit,  # RJ-F
+    "email_draft_restore": _restore_email_draft,  # Round P-D
 }
 
 

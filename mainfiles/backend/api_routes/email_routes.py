@@ -646,9 +646,23 @@ async def delete_email_draft(draft_id: str,
         raise HTTPException(
             status_code=422,
             detail="This draft is being sent; wait for it to finish")
+    # Round P-D: journal the whole draft (attachments included)
+    # in the same transaction — this delete used to be permanent
+    # with no Undo, unlike calendar/life/habit deletes.
+    from ..undo_journal import (  # noqa: PLC0415 — lazy, startup weight
+        email_draft_snapshot, journal_add)
+    entry = await journal_add(
+        db, user.id, action="delete_email_draft", surface="email",
+        label=f"Deleted draft '{draft.subject or '(no subject)'}'",
+        inverse_kind="email_draft_restore",
+        payload={"draft": email_draft_snapshot(draft)},
+        actor="user")
     await db.delete(draft)
     await db.commit()
-    return {"ok": True, "id": draft_id}
+    out = {"ok": True, "id": draft_id}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 @router.post("/email/drafts/{draft_id}/duplicate", status_code=201)

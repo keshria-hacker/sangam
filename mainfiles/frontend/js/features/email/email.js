@@ -629,25 +629,42 @@ export async function renderEmailPage(bodyEl) {
         const subject = btn.getAttribute('aria-label').replace('Delete draft ', '');
         const ok = await showConfirmDialog({
           title: 'Delete this draft?',
-          message: `“${subject}” will be permanently deleted. Nothing is sent.`,
+          message: `“${subject}” will be deleted. You can undo straight after deleting. Nothing is sent.`,
           confirmLabel: 'Delete',
         });
         if (!ok) { btn.disabled = false; return; }
         try {
-          await apiFetch(`/email/drafts/${encodeURIComponent(btn.dataset.draftDelete)}`,
-            { method: 'DELETE' });
+          const deleted = await (await apiFetch(
+            `/email/drafts/${encodeURIComponent(btn.dataset.draftDelete)}`,
+            { method: 'DELETE' })).json().catch(() => ({}));
           // P39-UI32: deleting the draft open in the editor left the
           // editor editing a ghost — Save then failed against a
           // deleted id. Close it and say so.
-          if (state.editingDraft?.id === btn.dataset.draftDelete) {
+          const wasOpen = state.editingDraft?.id === btn.dataset.draftDelete;
+          if (wasOpen) {
             state.editingDraft = null;
             $('[data-email-editor]').innerHTML = '';
-            showToast({ type: 'success', title: 'Draft deleted',
-              message: 'It was open in the editor, so the editor closed too.' });
-          } else {
-            showToast({ type: 'success', title: 'Draft deleted' });
           }
           await loadDrafts();
+          // Round P-D: the delete journals an undo (draft +
+          // attachments); offer it like calendar/life deletes.
+          showToast({ type: 'success', title: 'Draft deleted',
+            message: deleted.undo_journal_id
+              ? `Undo brings it back.${wasOpen ? ' It was open in the editor, so the editor closed too.' : ''}`
+              : 'It was too large to keep an undo copy.',
+            ...(deleted.undo_journal_id ? { action: {
+              label: 'Undo', run: async () => {
+                try {
+                  const result = await post(
+                    `/undo/${encodeURIComponent(deleted.undo_journal_id)}`, {});
+                  showToast({ type: 'success', title: 'Undone',
+                    message: result.message || '' });
+                  await loadDrafts();
+                } catch (err) {
+                  showToast({ type: 'error', title: 'Could not undo',
+                    message: err?.message || String(err) });
+                }
+              } } } : {}) });
         } catch (err) {
           showToast({ type: 'error', title: 'Draft could not be deleted',
             message: err?.message || String(err) });
