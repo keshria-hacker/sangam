@@ -29,9 +29,9 @@ function loadDocumentDrafts() {
 function initDocumentDraftRecovery(username) {
   void loadDocumentDrafts().then((m) => m?.initDocumentDraftRecovery(username));
 }
-function setDocumentDraftRecoveryEnabled(enabled) {
+function clearDocumentDraftsForLogout() {
   if (_documentDrafts) {
-    void _documentDrafts.then((m) => m?.setDocumentDraftRecoveryEnabled(enabled));
+    void _documentDrafts.then((m) => m?.clearDocumentDraftsForLogout());
   }
 }
 
@@ -216,7 +216,7 @@ export async function logout() {
     if (res.ok) {
       initSettingsAccount(null);
       clearDraftRecoveryForLogout();
-      setDocumentDraftRecoveryEnabled(false);
+      clearDocumentDraftsForLogout();
       initFormDraftAccount(null);
       initTunePresetAccount(null);
       localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);

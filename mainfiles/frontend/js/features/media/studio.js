@@ -57,7 +57,7 @@ export async function renderStudioSection(container) {
           <option value="image">Image</option>
           <option value="audiobook">Audiobook</option>
         </select>
-        <label class="kn-toggle"><input type="checkbox" id="studioCheckpoint">
+        <label class="kn-toggle"><input type="checkbox" id="studioCheckpoint" name="studio-checkpoint">
           Pause for approval between steps</label>
         <button class="btn-primary" id="studioCreate">Start creating</button>
       </div>
@@ -124,15 +124,18 @@ export async function renderStudioSection(container) {
   // segments, video/music prompt + lyrics) vanished on reload
   // with no warning, though tab close already asked. Keep
   // them on this device, account-scoped like chat drafts.
-  // The provider key is never stored and the approval
-  // checkpoint starts off; nothing runs until a button is
-  // pressed again. RAE-D: kind/model/service picks reset
-  // beside the kept words (audiobook/music/model/address came
-  // back defaults, measured desktop + 390px) — keep them too.
+  // The provider key is never stored; nothing runs until a
+  // button is pressed again. RAE-D: kind/model/service picks
+  // reset beside the kept words (audiobook/music/model/address
+  // came back defaults, measured desktop + 390px) — keep them
+  // too. RAF-D: the approval-pause tick reset too, so a
+  // reloaded pipeline would run without the pause the person
+  // asked for — keep that tick (restoring it only ever adds
+  // an approval pause, never removes one).
   wireFormDraft(container, 'media-studio', {
     only: '#studioText, #studioDiagram, #studioDub, '
       + '#genPrompt, #genLyrics, #studioKind, #genKind, '
-      + '#genModel, #genBaseUrl',
+      + '#genModel, #genBaseUrl, #studioCheckpoint',
     max: 200000,
     onRestore: () => {
       container.querySelector('#genLyrics').hidden =

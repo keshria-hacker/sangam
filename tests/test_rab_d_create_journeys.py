@@ -65,7 +65,9 @@ def test_create_surfaces_keep_typed_words_across_reload():
     assert "wireFormDraft(container, 'media-studio'" in studio
     draft_only = studio.split("only: '#studioText")[1].split("max:")[0]
     assert "genKey" not in draft_only
-    assert "studioCheckpoint" not in draft_only
+    # RAF-D superseded the born-off checkpoint: restoring a
+    # ticked approval pause only ever adds a pause.
+    assert "studioCheckpoint" in draft_only
     # RAE-D: the service address (not a secret) is kept with
     # the kind/model picks; only the key stays unstored.
     assert "genBaseUrl" in draft_only

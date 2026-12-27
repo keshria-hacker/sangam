@@ -28,6 +28,7 @@ import { ARTWORK, artworkUrl } from '../../shared/artwork.js';
 import { contrastRatio, parseColorToRgb } from '../../shared/theme_tokens.js';
 import {
   saveExtraDraft, wireAllDetailsBack, wireDetailsBack, wireExtraDraft,
+  wireFormDraft,
 } from '../../shared/inline_editor_back.js';
 
 
@@ -1806,6 +1807,11 @@ export async function renderPosterSection(bodyEl) {
   $('[data-poster-jpg]').addEventListener('click', () => download('jpg'));
   $('[data-poster-svg]').addEventListener('click', () => download('svg'));
 
+  // RAF-D: the download-size pick reset on reload beside the
+  // kept page (3x came back 1x, measured desktop + 390px).
+  wireFormDraft(bodyEl, 'poster-download', {
+    only: '[data-poster-png-scale]',
+  });
   // RAC-D: put the kept page back, but only over the pristine
   // starter — never over work already on screen.
   wireExtraDraft(bodyEl, 'poster', (saved) => {

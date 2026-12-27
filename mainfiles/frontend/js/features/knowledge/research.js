@@ -6,7 +6,7 @@ import { plural, setWorkspaceDraftStatus, webLink } from '../../shared/utils.js'
 import { pushOverlayHistory } from '../../shared/focus_trap.js';
 import {
   armInlineEditorBack, disarmInlineEditorBack, editorVisible,
-  wireDetailsBack, wireFormDraft,
+  readExtraDraft, saveExtraDraft, wireDetailsBack, wireFormDraft,
 } from '../../shared/inline_editor_back.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
@@ -248,6 +248,7 @@ export async function renderResearchWorkspace(body) {
   let displayedJobId = '';
   let planDirty = false;
   let activePlanCard = null; // RX-B: Back-armed plan editor
+  let activePlanDraftKey = null; // RAF-D: kept plan edits for that card
   let retryJob;
   let lastSaved = '';
   // P3-40: the depth dial (Speed / Balanced / Deep) + domain scope
@@ -507,6 +508,9 @@ export async function renderResearchWorkspace(body) {
                   title: savedTitle }),
               });
             const blob = await res.blob();
+            if (blob.size === 0) {
+              throw new Error('The export came back empty, so nothing was downloaded. Try again.');
+            }
             const disposition = res.headers.get('Content-Disposition') || '';
             const name = decodeURIComponent(
               disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1] || '')
@@ -766,6 +770,7 @@ export async function renderResearchWorkspace(body) {
       });
       if (!approved) { jobs.value = displayedJobId; return; }
       planDirty = false;
+      if (activePlanDraftKey) saveExtraDraft(activePlanDraftKey, null);
     }
     jobsDelete.disabled = !id;
     const request = ++revision;
@@ -890,6 +895,28 @@ export async function renderResearchWorkspace(body) {
         initial: { text: text.value, comment: comment.value,
           skipped: skip.checked } };
     });
+    // RAF-D: plan edits (search/note/skip) lived only in this
+    // card — a reload brought the plan back unedited with no
+    // warning. Keep them on this device, account-scoped like
+    // chat drafts, keyed to this job; deciding clears them
+    // (the server then holds the decision). Only rows whose
+    // step id still matches are restored, over the loaded plan.
+    const planDraftKey = `research-plan:${job.id}`;
+    activePlanDraftKey = planDraftKey;
+    const keptPlan = readExtraDraft(planDraftKey);
+    if (Array.isArray(keptPlan)) {
+      for (const row of rows) {
+        const kept = keptPlan.find((entry) => entry
+          && entry.step_id === row.step.id
+          && typeof entry.text === 'string'
+          && typeof entry.comment === 'string'
+          && typeof entry.skipped === 'boolean');
+        if (!kept) continue;
+        row.text.value = kept.text.slice(0, 500);
+        row.comment.value = kept.comment.slice(0, 500);
+        row.skip.checked = kept.skipped;
+      }
+    }
     const cardStatus = document.createElement('p');
     cardStatus.className = 'settings-hint';
     cardStatus.setAttribute('role', 'status');
@@ -916,6 +943,11 @@ export async function renderResearchWorkspace(body) {
     const isChanged = () => rows.some(rowChanged);
     const syncLabel = () => {
       planDirty = isChanged();
+      saveExtraDraft(planDraftKey, planDirty ? rows.map(
+        ({ step, text, comment, skip }) => ({
+          step_id: step.id, text: text.value,
+          comment: comment.value, skipped: skip.checked,
+        })) : null);
       approveBtn.textContent = isChanged()
         ? (failed ? 'Approve with changes and run again' : 'Approve with changes and run')
         : (failed ? 'Approve and run again' : 'Approve and run');
@@ -965,6 +997,7 @@ export async function renderResearchWorkspace(body) {
           `/research/jobs/${encodeURIComponent(job.id)}/plan/decide`,
           { decision, annotations })).json();
         if (!body.isConnected || revision !== request) return;
+        saveExtraDraft(planDraftKey, null);
         // Keep the retry handle truthful: Run after a rejection
         // must show the plan again, not try to run it.
         if (retryJob?.job.id === job.id) retryJob = { ...retryJob, job: decided };
@@ -1054,6 +1087,7 @@ export async function renderResearchWorkspace(body) {
           }
         }
         planDirty = false;
+        saveExtraDraft(planDraftKey, null);
         if (activePlanCard === card) activePlanCard = null;
         const note = document.createElement('p');
         note.className = 'settings-hint';
@@ -1081,6 +1115,7 @@ export async function renderResearchWorkspace(body) {
       });
       if (!approved) return;
       planDirty = false;
+      if (activePlanDraftKey) saveExtraDraft(activePlanDraftKey, null);
     }
     const text = question.value.trim();
     if (!text) {
