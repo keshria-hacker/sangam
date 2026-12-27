@@ -75,12 +75,24 @@ function renderList(panel, notes) {
       item.append(body);
     }
     // RK-D: a notification that says "open the run" must open it.
-    const openSection = { workflow: 'workflows', automation: 'automations' }[note.source_type];
-    if (openSection) {
+    // RP-C: the same for every other kind Sangam records — a
+    // background reply, calendar/life reminder, backup or agent
+    // task note had no way to reach the thing it named.
+    const openTarget = {
+      workflow: ['work', 'workflows', 'Open workflow'],
+      automation: ['work', 'automations', 'Open automation'],
+      calendar: ['work', 'calendar', 'Open calendar'],
+      life: ['work', 'calendar', 'Open calendar'],
+      backup: ['settings', 'backups', 'Open backups'],
+      agent_run: ['work', 'activity', 'Open activity'],
+    }[note.source_type];
+    const openChatId = note.source_type === 'chat' && note.source_id
+      ? note.source_id : null;
+    if (openTarget || openChatId) {
       const open = document.createElement('button');
       open.type = 'button';
       open.className = 'btn-secondary btn-sm';
-      open.textContent = note.source_type === 'workflow' ? 'Open workflow' : 'Open automation';
+      open.textContent = openChatId ? 'Open chat' : openTarget[2];
       open.setAttribute('aria-label', `Open: ${note.title || 'notification'}`);
       open.addEventListener('click', async () => {
         if (open.disabled) return;
@@ -91,9 +103,15 @@ function renderList(panel, notes) {
         }
         panel.hidden = true;
         setExpanded(false);
+        if (closePanelForBack) popOverlayHistory(closePanelForBack);
         try {
-          const { showToolSection } = await import('../tabs/tabs.js');
-          showToolSection('work', openSection);
+          if (openChatId) {
+            const { openChat } = await import('../sidebar/sidebar.js');
+            await openChat(openChatId);
+          } else {
+            const { showToolSection } = await import('../tabs/tabs.js');
+            showToolSection(openTarget[0], openTarget[1]);
+          }
         } catch {
           showToast({ type: 'error', title: 'Could not open it',
             message: 'Reload Sangam and try again.' });

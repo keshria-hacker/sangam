@@ -139,13 +139,20 @@ async function getModels() {
   }
 }
 
-function triggerLabel(trigger) {
+function zoneLabel(timezone) {
+  // RP-C: say the real timezone — India time is not world time
+  // (the workflow list already did; this card said UTC always).
+  return timezone === 'Asia/Kolkata' ? 'India time (IST)'
+    : timezone ? `${timezone} time` : 'world time (UTC)';
+}
+
+function triggerLabel(trigger, timezone) {
   if (trigger === 'hourly') return 'Every hour';
   if (trigger === 'weekly') return 'Every week';
   const day = /^(daily|weekdays|weekends)(?:@(\d{2}:\d{2}))?$/.exec(trigger || '');
   if (day) {
     const base = day[1] === 'daily' ? 'Every day' : day[1] === 'weekdays' ? 'Weekdays' : 'Weekends';
-    return day[2] ? `${base} at ${day[2]} UTC` : base;
+    return day[2] ? `${base} at ${day[2]} ${zoneLabel(timezone)}` : base;
   }
   return trigger; // cron expression
 }
@@ -153,12 +160,13 @@ function triggerLabel(trigger) {
 // H4: a cron code alone ("0 9 * * *") tells a beginner nothing;
 // keep the code visible for the person who wrote it, but lead
 // with plain words.
-function scheduleLabel(trigger) {
+function scheduleLabel(trigger, timezone) {
   if (!trigger) return 'No schedule';
   if (trigger === 'hourly' || trigger === 'weekly' || isDayTrigger(trigger)) {
-    return triggerLabel(trigger);
+    return triggerLabel(trigger, timezone);
   }
-  return `On your schedule code (${trigger})`;
+  return `On your schedule code (${trigger})`
+    + (timezone ? ` · ${zoneLabel(timezone)}` : '');
 }
 
 function isDayTrigger(trigger) {
@@ -693,9 +701,9 @@ async function loadAutomations(bodyEl) {
           </label>
         </div>
         <div class="hub-tools">
-          <span class="auto-badge" title="${escapeHtml(scheduleLabel(a.trigger))}"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(scheduleLabel(a.trigger))}</span>
+          <span class="auto-badge" title="${escapeHtml(scheduleLabel(a.trigger, a.config?.timezone))}"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(scheduleLabel(a.trigger, a.config?.timezone))}</span>
           <span class="auto-badge"><i class="fa-solid ${icon}" aria-hidden="true"></i> ${escapeHtml(actionLabel(a.action))}</span>
-          ${a.config?.check ? `<span class="auto-badge" title="Cheap check first — the action runs only on change"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> check: ${escapeHtml(a.config.check.kind)}</span>` : ''}
+          ${a.config?.check ? `<span class="auto-badge" title="Cheap check first — the action runs only on change"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> check first: ${escapeHtml({url:'web page',file:'file',internal:'Sangam counts'}[a.config.check.kind] || 'on change')}</span>` : ''}
           ${a.expires_at ? `<span class="auto-badge" title="End date"><i class="fa-solid fa-flag-checkered" aria-hidden="true"></i> ${a.expired ? 'expired' : 'ends'} ${escapeHtml(String(a.expires_at).slice(0, 10))}</span>` : ''}
           <span class="auto-badge" title="Times it ran, and how many used a model">${plural(a.total_runs || 0, 'run')} · ${plural(a.model_runs || 0, 'model run')}</span>
         </div>
@@ -704,6 +712,7 @@ async function loadAutomations(bodyEl) {
           <span title="Last run"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> ${escapeHtml(humanizeLast(a.last_run))}</span>
           <span title="Next run"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(a.enabled && a.scheduler_enabled === false ? 'Will not run — scheduled runs are off' : humanizeNext(a.next_run, a.enabled))}</span>
         </div>
+        ${a.enabled ? '' : '<p class="settings-hint">Switched off — switch it on first, then Run now works.</p>'}
         <div class="hub-actions">
           <button class="btn-secondary btn-sm" data-act="run" data-auto-action aria-label="Run now: automation ${escapeHtml(a.name)}"${mount.running.has(a.id) || !a.enabled ? ' disabled' : ''}${a.enabled ? '' : ' data-stay-disabled="1" title="Switch it on first, then run it."'}><i class="fa-solid fa-play" aria-hidden="true"></i> Run now</button>
           ${a.action === 'briefing' ? `<button class="btn-secondary btn-sm" data-act="briefings" data-auto-action aria-label="Deliveries for ${escapeHtml(a.name)}"><i class="fa-solid fa-newspaper" aria-hidden="true"></i> Deliveries</button>` : ''}

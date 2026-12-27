@@ -261,6 +261,8 @@ async def list_automations(db: AsyncSession = Depends(get_db),
                Automation.model_runs,
                _json_field(Automation.config_json,
                            "$.check.kind").label("check_kind"),
+               _json_field(Automation.config_json,
+                           "$.timezone").label("timezone"),
                case(
                    (func.json_valid(Automation.config_json) == 1,
                     func.json_type(Automation.config_json, "$.check")),
@@ -281,6 +283,10 @@ async def list_automations(db: AsyncSession = Depends(get_db),
             expires_at = expires_at.replace(tzinfo=UTC)
         config = ({"check": {"kind": row.check_kind}}
                   if row.check_type == "object" else {})
+        # RP-C: the card names the schedule's timezone; without
+        # this slice an India-time daily read "09:00 UTC".
+        if isinstance(row.timezone, str) and row.timezone:
+            config["timezone"] = row.timezone
         excerpt = row.check_excerpt
         check_state = ({"excerpt": excerpt}
                        if excerpt not in (None, "") else {})

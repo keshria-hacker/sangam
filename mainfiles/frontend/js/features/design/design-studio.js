@@ -276,6 +276,10 @@ export function renderDesignTab(bodyEl) {
     { brief: briefEl.value, refine: refineEl.value, guide: guideEl.value,
       guideId: savedGuideId || '', guideSavedText: savedGuideText });
   if (savedGuideId) {
+    // RP-C: the download row + status came back inside the
+    // closed guide section, so after a reload nothing on screen
+    // said a saved design system existed. Open the section.
+    bodyEl.querySelector('#dsGuide').open = true;
     guideExport.classList.remove('hidden');
     // Status words are set below, once showGuideStatus exists.
   }

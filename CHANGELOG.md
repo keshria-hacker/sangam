@@ -1,5 +1,36 @@
 # Sangam changelog
 
+- Round P lane C design/media/automation/notifications
+  (2026-12-27, local lane branch `roundp-c` only; no
+  merge/push/ZIP/file): reproduced in real Chromium desktop +
+  390px (isolated backend, mock provider, no media engines).
+  An automation set for 09:00 India time (next run correctly
+  03:30 UTC) was labelled "Every day at 09:00 UTC" — the light
+  list dropped config.timezone and the card assumed UTC; the
+  list now carries the timezone slice and the card says India
+  time (IST) / the real zone / world time (UTC), check-first
+  badge in plain words. Run-while-off reasons lived only in
+  hover titles (invisible on a phone) on the automation card
+  and workflow list row; both now say it on the card/row
+  (canvas already did; template workflows verified born off).
+  Media history search showed raw status codes and job
+  announcements said "succeeded"/"awaiting approval" — plain
+  words now, like the gallery chips; no-engine failure already
+  plain. A saved design system came back after reload inside
+  the closed guide section (download row/status invisible);
+  the section now opens when one exists (brief draft already
+  survived). Notifications for a background chat reply,
+  calendar/life reminder, backup or agent task had no Open
+  button; Open now reaches chat/calendar/backups/activity as
+  well as workflow/automation, and no longer leaves a dead
+  Back entry. Theme/accent/colour-vision verified applying
+  and surviving reload; 390px no overflow. Safety floors
+  unchanged (born off, Run disabled while off, approvals
+  untouched); no first-load growth (all touched surfaces
+  lazy). Proof: tests/test_roundp_c_design_media_automation.py
+  + lane H4 pin updated. Windows/phone/owner retest remain
+  the real proof; not perfect, gate not passed.
+
 - Round O lane E cold-start import slice + first-load trim +
   plain errors (2026-12-27, local lane branch `roundo-e` only;
   no merge/push/ZIP/file): fresh `import backend.main` was
