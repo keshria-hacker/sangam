@@ -1,6 +1,13 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round AA seam complete, local only, no
+Updated 2026-12-27 (Round AB lane B on `rab/b-folder-ux`,
+unmerged, local only, no file/push/merge: folder-UX judge
+pass — typed path draft kept, focus kept, smart-quote and
+file:/// pastes cleaned, already-added named, no silent
+downgrade, mode resets to read only, recent-first removed
+list, Code-page jump to folder settings; 3 new tests passed,
+browser before/after desktop + 390px. Previously Round AA
+seam complete, local only, no
 file/push/merge: lanes A/B/D/E/F/G merged serially, Lane C
 confinement BLOCKED on flagged worktree sangam-raa-c needing
 owner yes — hardlink/TOCTOU/shell-confinement residuals stand,

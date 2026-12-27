@@ -1,5 +1,27 @@
 # Sangam changelog
 
+- Round AB lane B folder UX judge pass (2026-12-27, local
+  `rab/b-folder-ux` only; no file/push/merge): reproduced in
+  real Chromium desktop 1280 + phone 390, then fixed — typed
+  folder path kept per account on this device across
+  Back/reload (path only, mode born read only), focus lands
+  back in the box / on the row instead of the page body
+  (busy buttons use aria-disabled), curly-quote and file:///
+  pastes clean to the real path in UI + server (refusals
+  still stand), Check names already-added / removed-earlier
+  and re-adding can no longer silently downgrade read + write
+  (narrowing asks first, same mode changes nothing), read +
+  write no longer sticks for the next folder, removed-earlier
+  is most-recent first, duplicate suggestion labels name
+  their path, a missing grant shows the server's plain
+  sentence (raw codes never leak), and the Code page folder
+  summary has a one-tap jump to the exact Settings section.
+  Evidence: `tests/test_rab_b_folder_ux.py` 3 passed;
+  folder neighbours 20 passed + 1 failure fixed and re-run
+  (rab + rz_b 8 passed); browser judge before/after at both
+  sizes, no page errors, no horizontal overflow. Windows
+  GUI / owner laptop still owed; gate not passed, not perfect.
+
 - Round AA F+G judge REJECT fix lane (2026-12-27, local
   `development-one` only; no file/push/merge): F1 automation
   (incl. run-now/night/trigger), delegated, durable and
