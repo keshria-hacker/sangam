@@ -455,7 +455,16 @@ export function renderModelList(filter = '') {
     choose: (model) => {
       selectModel(model, { silent: true });
       closeModelDropdown();
-      elements.modelSelectorBtn.focus();
+      // RX-A: draft waiting -> back to the message box (Enter sends,
+      // not reopen); no draft keeps button focus.
+      const input = elements.modelSelector?.closest('.composer')
+        ?.querySelector('textarea');
+      if (input?.value.trim()) {
+        input.focus({ preventScroll: true });
+        input.setSelectionRange(input.value.length, input.value.length);
+      } else {
+        elements.modelSelectorBtn.focus();
+      }
     },
   });
   restoreFocus();

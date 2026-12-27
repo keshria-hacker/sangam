@@ -276,15 +276,23 @@ async function renderCodeAgentView(bodyEl) {
   };
   bodyEl.querySelector('#caHumanOpen').addEventListener('click', async () => {
     if (humanBusy) return;
-    if (caHumanDirty() && !await showConfirmDialog({
-      title: 'Discard unsaved changes?',
-      message: 'Your unsaved code will be replaced by the file you open.',
-      confirmLabel: 'Discard and open',
-    })) return;
     setHumanBusy(true);
     try {
+      // RX-A: read the file first, ask about discarding only once it
+      // is known to open — before, a missing/outside file still
+      // demanded "Discard and open" and then errored (reproduced in
+      // Chromium), which reads as the unsaved code being thrown away
+      // for nothing. A failed open never touches the editor.
       const data = await humanJson(`/code-agent/workspace/preview?path=${encodeURIComponent(humanPath.value.trim())}`);
       if (data.binary) throw new Error('That is a binary file — it cannot be edited here.');
+      if (caHumanDirty() && !await showConfirmDialog({
+        title: 'Discard unsaved changes?',
+        message: 'Your unsaved code will be replaced by the file you open.',
+        confirmLabel: 'Discard and open',
+      })) {
+        humanStatus.textContent = 'Kept your unsaved code — the file was not opened.';
+        return;
+      }
       humanCode.value = data.content || '';
       caHumanSaved = humanCode.value;
       caHumanOpened = { path: humanPath.value.trim(), sha256: data.sha256 || null };
