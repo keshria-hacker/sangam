@@ -1,5 +1,25 @@
 # Sangam changelog
 
+- Round AH independent judge (2026-12-28, local `rah/judge`
+  only; no file/push/merge): stranger spellings of the merged
+  seam — dynamic/browser/computer consequential floors aligned
+  (enable-automation, update-password, mint-NFT, connect-Gmail,
+  unpublish and kin ask/review on every surface), shell/code
+  remote-exec/mail/deploy/install/service/account/firewall/
+  disk/PowerShell/gh/cloud/SQL spellings ask, approval preview
+  names camelCase destinations/recipients/amounts, deep and
+  over-cap batches count honestly, paired phone loses the
+  share-token/MCP-agent/connector/workflow-test/skill-pack/
+  model-download/crawl wider doors, MCP header/env/URL junk
+  refuses, restore cancels waiting workflow/crawl/crew work
+  and drops eval/trained-model approval, invisible-edge
+  passwords refuse, code/folder paste wrapping cleans nested
+  shapes, unsafe sheet links are named in the export note,
+  settings search finds wifi/proxy/contrast/night mode/gmail/
+  whatsapp/video call/bluetooth. First-load re-pinned
+  427,671/455,000 B gz. Evidence: tests/test_rah_judge.py
+  15 failed-first, then 16 passed; RAH A-F + neighbours
+  passed isolated. Gate not passed.
 - Round AH lane C defensive/browser (2026-12-28, local
   `rah/c` only; no file/push/merge): fix-verify no longer
   claims verified-fixed when baseline findings name no file,
