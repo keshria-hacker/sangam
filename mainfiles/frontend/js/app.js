@@ -60,7 +60,57 @@ import { registerNavHandler } from './core/nav.js';
 import { initPopovers } from './features/composer/popovers.js';
 // Inspector and the LAN http banner are lazy-loaded on first use;
 // the banner guard below is a superset of its own exact check.
-import { initElements as initSidebarElements, initSidebar, openMobileSidebar, closeMobileSidebar, loadChatList as sidebarLoadChatList, renderChatHistory as sidebarRenderChatHistory, resetHistoryView as sidebarResetHistoryView, openChat as sidebarOpenChat, deleteChat as sidebarDeleteChat } from './features/sidebar/sidebar.js';
+// RAE-F speed: sidebar.js (~19.6 KB gz, plus shared/search.js
+// which only it imports eagerly) loads in parallel at boot, not
+// in the eager graph: the auth overlay covers the inert app
+// shell until sign-in, so first paint (welcome/sign-in) cannot
+// touch the chat history, search or drawer. Single-flight; init
+// rides the first successful load (a failed boot load must not
+// leave the controls dead — the RAD judge appearance lesson),
+// a failed load resets so the next use retries, and
+// startApplication still awaits the chat list below.
+let sidebarPromise = null;
+let sidebarInited = false;
+function loadSidebar() {
+  if (!sidebarPromise) {
+    sidebarPromise = import('./features/sidebar/sidebar.js')
+      .then((m) => {
+        if (!sidebarInited) {
+          sidebarInited = true;
+          m.initSidebar();
+        }
+        return m;
+      })
+      .catch(() => { sidebarPromise = null; return null; });
+  }
+  return sidebarPromise;
+}
+async function sidebarLoadChatList() {
+  const m = await loadSidebar();
+  if (!m) {
+    showToast({ type: 'warning', title: 'Chat list unavailable', message: 'Your chat list could not load. Reload Sangam; if it keeps happening, the app files may be out of date.' });
+    return;
+  }
+  return m.loadChatList();
+}
+function sidebarResetHistoryView() {
+  loadSidebar().then((m) => m?.resetHistoryView());
+}
+function sidebarOpenChat(chatId, fromBack) {
+  return loadSidebar().then((m) => m?.openChat(chatId, fromBack));
+}
+function sidebarDeleteChat(chatId) {
+  return loadSidebar().then((m) => m?.deleteChat(chatId));
+}
+function sidebarRenderChatHistory(filter) {
+  loadSidebar().then((m) => m?.renderChatHistory(filter));
+}
+function openMobileSidebar() {
+  loadSidebar().then((m) => m?.openMobileSidebar());
+}
+function closeMobileSidebar() {
+  loadSidebar().then((m) => m?.closeMobileSidebar());
+}
 import { showToast } from './shared/toast.js';
 import { readNewestRecoverableDraft } from './features/chat/draft_recovery.js';
 import { getApiBaseUrl } from './shared/http.js';
@@ -91,7 +141,7 @@ function initDOM() {
   initChatElements();
   initModelsElements();
   initAuthElements();
-  initSidebarElements();
+  // Sidebar inits its own elements when its module lands (RAE-F).
 }
 
 /**
@@ -747,7 +797,7 @@ async function init() {
   loadAppearance(); // inits on first successful load (above)
   initModelSelector();
   initChatEvents();
-  initSidebar();
+  loadSidebar(); // parallel at boot; inits on first success (RAE-F)
   initGlobalListeners();
   initTabs();
   initNavHandlers();
