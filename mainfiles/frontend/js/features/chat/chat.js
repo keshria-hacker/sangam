@@ -11,7 +11,7 @@ import { createResponseController } from './response_controller.js';
 import { clearPendingSubmittedDraft, clearPendingSubmittedDraftsForChat, getDraftRecoveryPreference,
   readInterruptedReply, readPendingSubmittedDraft, readWorkspaceDrafts, saveInterruptedReply,
   savePendingSubmittedDraft, clearInterruptedReply, saveRecoverableDrafts, readRecoverableDrafts,
-  serialiseInterruptedRecovery } from './draft_recovery.js';
+  readNewestRecoverableDraft, serialiseInterruptedRecovery } from './draft_recovery.js';
 import {
   createChatWorkspaceState, pinnedChatWorkspaceState, getSelectedModel, selectModel, getModels, subscribeModels, getProviders, subscribeProviders,
   subscribeSelectedModel, getMaxTokens, subscribeMaxTokens, getReasoningEffort, subscribeReasoningEffort, getTemperature, getThinkingDisplay,
@@ -6594,7 +6594,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           composerDrafts.set(id, { text,
             files: composerDrafts.get(id)?.files || [], ...toolPolicy });
         }
-        if (getActiveChatId() === null && !elements.messageInput?.value && !getAttachedFiles().length) {
+        // RW-B: an older new-chat draft must not pre-fill the box
+        // when a newer saved-chat draft exists — boot reopens that
+        // chat instead, and words already in the box blocked it.
+        if (getActiveChatId() === null && !elements.messageInput?.value && !getAttachedFiles().length
+            && !readNewestRecoverableDraft()?.chatId) {
           restoreComposerDraft(null);
         }
         // SG-0369: a first-turn interruption in the new-chat view

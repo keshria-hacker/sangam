@@ -1,5 +1,21 @@
 # Sangam changelog
 
+- Round W lane B new-chat draft visible after reload
+  (2026-12-27, local lane branch `lane/rw-b` only; no
+  merge/push/ZIP/file): the newest stored draft now wins over
+  the remembered chat at boot, decided from storage instead of
+  composer-restore timing — a new-chat draft no longer stays
+  hidden behind the remembered chat (recoverable only via New
+  chat), and a saved-chat draft newer than an older new-chat
+  draft is no longer hidden behind that older draft pre-filled
+  in the composer (reproduced in real Chromium desktop + 390px
+  with workspace memory on; direct reload, draft-then-saved-chat,
+  saved-chat draft, tool-tab and phone journeys all show the
+  newest words after the fix). A draft chat gone from the list
+  falls back to the new-chat draft visibly; words typed during
+  boot are still never yanked away. The smoke design-preview
+  phone check now reloads at 390px instead of avoiding reload.
+  First-load 454,634/455,000 B gz (budget unchanged).
 - Round V lane A slide pictures shown, not named (2026-12-27,
   local lane branch `rv-a` only; no merge/push/ZIP/file):
   Markdown slides/documents exported to PowerPoint, OpenDocument

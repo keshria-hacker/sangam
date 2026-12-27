@@ -36,7 +36,7 @@ import { initPopovers } from './features/composer/popovers.js';
 // the banner guard below is a superset of its own exact check.
 import { initElements as initSidebarElements, initSidebar, openMobileSidebar, closeMobileSidebar, loadChatList as sidebarLoadChatList, renderChatHistory as sidebarRenderChatHistory, resetHistoryView as sidebarResetHistoryView, openChat as sidebarOpenChat, deleteChat as sidebarDeleteChat } from './features/sidebar/sidebar.js';
 import { showToast, initToasts } from './shared/toast.js';
-import { readRecoverableDraftChatId } from './features/chat/draft_recovery.js';
+import { readNewestRecoverableDraft } from './features/chat/draft_recovery.js';
 import { getApiBaseUrl } from './shared/http.js';
 import { injectMarkdownCSP } from './shared/markdown.js';
 import { $, copyTextToClipboard, prefersReducedMotion } from './shared/utils.js';
@@ -569,25 +569,27 @@ export async function startApplication() {
       }
     }
     if (canInitializeChat()) {
-      // FIX50-E: draft recovery is on by default, but a draft typed
-      // in a saved chat stayed invisible after reload (boot landed
-      // on a new chat; the words returned only on manual reopen).
-      // Reopen the chat holding the newest recoverable draft so
-      // the prompt is back in the composer, in its conversation.
-      const draftChat = rememberedChat ? null
-        : readRecoverableDraftChatId();
-      const reopenChat = rememberedChat
-        || (draftChat && getChats().some((c) => c.id === draftChat)
-          ? draftChat : null);
-      // P51B109-C: words typed (or a new-chat draft restored)
-      // while boot was still loading vanished from view when
-      // boot then reopened the draft chat over them. The saved
-      // draft stays in its chat; never yank the composer away
-      // from words already in it. Explicit #chat= links above
-      // still open what they name.
+      // FIX50-E/RW-B: the newest stored draft wins over the
+      // remembered chat — a new-chat draft (or a saved-chat draft
+      // newer than an older new-chat one) stayed hidden behind
+      // wherever boot landed, recoverable only by hand. Deciding
+      // from storage closes the restore-timing race. A draft chat
+      // no longer in the list falls back to the new-chat draft.
+      const newestDraft = readNewestRecoverableDraft();
+      const draftChat = newestDraft?.chatId;
+      const reopenChat = draftChat
+        ? (getChats().some((c) => c.id === draftChat) ? draftChat : null)
+        : (newestDraft ? null : rememberedChat);
+      // P51B109-C: words typed while boot was still loading must
+      // not vanish under a reopened chat; explicit #chat= links
+      // above still open what they name.
       const wordsInBox = elements.messageInput?.value?.trim();
       if (reopenChat && !wordsInBox) {
         await openDefaultChatConversation(reopenChat);
+      } else if (newestDraft && !wordsInBox) {
+        // New-chat draft not yet restored into the box (or its
+        // saved chat is gone): restore it visibly now.
+        await chatStartNewChat();
       } else await chatStartNewChat({ preserveDraft: true });
     }
     // SB-08: ?prompt= only prefills; &send=1 never auto-sends.
