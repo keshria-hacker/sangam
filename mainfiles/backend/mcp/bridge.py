@@ -8,7 +8,9 @@ closure that calls through to the MCP client.
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -51,6 +53,30 @@ def config_from_dict(d: dict) -> MCPServerConfig:
     )
 
 
+_MODEL_SAFE_NAME = re.compile(r"[^A-Za-z0-9_-]")
+
+
+def model_safe_tool_name(server_name: str, tool_name: str) -> str:
+    """Registered function name for one MCP tool (RAB-A).
+
+    MCP tool names may contain dots/slashes and run long, but
+    model APIs only accept [A-Za-z0-9_-] up to 64 chars — one
+    such tool registered verbatim broke the whole tool list.
+    An already-safe short name keeps its exact name; a changed
+    or truncated name gains a short hash of the original, so
+    ``search.web`` and ``search/web`` (and two long names
+    sharing a prefix) never collide. The handler still calls
+    the server's original name.
+    """
+    raw = f"mcp_{server_name}_{tool_name}"
+    safe = _MODEL_SAFE_NAME.sub("_", raw)
+    if safe == raw and len(safe) <= 64:
+        return safe
+    digest = hashlib.sha256(
+        f"{server_name}\0{tool_name}".encode()).hexdigest()[:8]
+    return f"{safe[:55]}_{digest}"
+
+
 def mcp_tool_to_definition(server_name: str, tool: MCPTool, client: MCPClient) -> ToolDefinition:
     """Convert an MCPTool into a ToolDefinition wired to ``client.call_tool``.
 
@@ -60,7 +86,7 @@ def mcp_tool_to_definition(server_name: str, tool: MCPTool, client: MCPClient) -
     ``definition.handler`` (see ``backend.tools.executor.ToolExecutor``), which
     is an async closure calling ``client.call_tool``.
     """
-    name = f"mcp_{server_name}_{tool.name}"
+    name = model_safe_tool_name(server_name, tool.name)
     schema = tool.input_schema if isinstance(tool.input_schema, dict) else {}
     parameters: dict[str, Any] = {
         "type": "object",
@@ -68,6 +94,9 @@ def mcp_tool_to_definition(server_name: str, tool: MCPTool, client: MCPClient) -
     }
     if "required" in schema:
         parameters["required"] = schema["required"]
+    if "additionalProperties" in schema:
+        parameters["additionalProperties"] = \
+            schema["additionalProperties"]
 
     async def _handler(**arguments: Any) -> Any:
         result = await client.call_tool(tool.name, arguments)
@@ -116,8 +145,20 @@ async def register_mcp_server(cfg: MCPServerConfig) -> int:
     tools = await client.list_tools()
     _clients[cfg.name] = client
     names: list[str] = []
+    seen_tool_names: set[str] = set()
     for tool in tools:
+        # RAB-A: a nameless tool can never be called, and a
+        # duplicate name would silently overwrite the first
+        # definition while the count claimed both.
+        if not tool.name or tool.name in seen_tool_names:
+            logger.warning(
+                "Skipping nameless/duplicate MCP tool %r from '%s'",
+                tool.name, cfg.name)
+            continue
+        seen_tool_names.add(tool.name)
         definition = mcp_tool_to_definition(cfg.name, tool, client)
+        if definition.name in names:
+            continue
         registry.register(definition)
         names.append(definition.name)
     _registered_tools[cfg.name] = names

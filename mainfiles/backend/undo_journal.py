@@ -2161,13 +2161,19 @@ def file_snapshot_payload(target: Path, root: Path, *,
     if previous_content is not None and \
             len(previous_content) > MAX_FILE_SNAPSHOT_CHARS:
         return None
+    # RAB-A: hash the newline-normalised text, exactly what
+    # _restore_file_sync hashes — a CRLF after-content hashed
+    # raw never matched, so undo of every Windows-line-ending
+    # write refused claiming the file had changed.
+    normalised = after_content.replace("\r\n", "\n").replace(
+        "\r", "\n")
     return {
         "path": str(target),
         "root": str(root),
         "existed": existed,
         "previous_content": previous_content or "",
         "after_sha256": hashlib.sha256(
-            after_content.encode("utf-8")).hexdigest(),
+            normalised.encode("utf-8")).hexdigest(),
     }
 
 

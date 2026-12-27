@@ -18,10 +18,10 @@ start.
 
 One table closes that gap: a conversation checkpoint is the loop's
 provider-visible message history for one run (system + user +
-assistant + tool messages, exactly as ``run_agent`` sends them —
-note the loop never stores the model's ``tool_calls`` objects, only
-the text + tool results, so the checkpoint mirrors the loop's own
-view). ``run_agent`` saves it per turn when ``persist_conversation``
+assistant + tool messages, exactly as ``run_agent`` sends them,
+including the assistant ``tool_calls`` each tool result answers —
+RAB-A; secret-file write contents are scrubbed). ``run_agent``
+saves it per turn when ``persist_conversation``
 is on, and a later run resumes from it via ``initial_messages``
 (consumed by the durable-task worker when it re-executes an
 interrupted task; the resume endpoint keeps re-run-from-start
@@ -69,6 +69,26 @@ _CONTENT_CAP = 8000
 _MESSAGES_JSON_CAP = 500000
 
 
+def _scrub_call_arguments(name: str, arguments: str) -> str:
+    """Drop secret-file contents from a checkpointed tool call."""
+    if name not in ("write_file", "edit_file"):
+        return arguments
+    try:
+        parsed = json.loads(arguments)
+    except (ValueError, TypeError):
+        return arguments
+    if not isinstance(parsed, dict):
+        return arguments
+    from .permission_policy import is_secret_file_path
+
+    if not is_secret_file_path(str(parsed.get("path") or "")):
+        return arguments
+    for key in ("content", "old_text", "new_text"):
+        if key in parsed:
+            parsed[key] = "[not stored]"
+    return json.dumps(parsed)
+
+
 def _sanitise_messages(messages: Any) -> list[dict]:
     """Keep a provider-visible history: dict messages with a role and
     string content, capped in count and per-message length. The first
@@ -90,6 +110,36 @@ def _sanitise_messages(messages: Any) -> list[dict]:
             value = message.get(key)
             if isinstance(value, str) and value:
                 entry[key] = value[:128]
+        # RAB-A: keep the assistant's tool_calls (bounded), or a
+        # resumed run replays orphan tool results strict
+        # providers reject. Secret-file write contents are never
+        # checkpointed.
+        raw_calls = message.get("tool_calls")
+        if role == "assistant" and isinstance(raw_calls, list):
+            calls = []
+            for call in raw_calls[:16]:
+                if not isinstance(call, dict):
+                    continue
+                function = call.get("function")
+                if not isinstance(function, dict):
+                    continue
+                name = function.get("name")
+                arguments = function.get("arguments")
+                if not isinstance(name, str) or not name:
+                    continue
+                if not isinstance(arguments, str):
+                    arguments = json.dumps(arguments or {},
+                                           default=str)
+                arguments = _scrub_call_arguments(name, arguments)
+                calls.append({
+                    "id": str(call.get("id") or "")[:128],
+                    "type": "function",
+                    "function": {"name": name[:128],
+                                 "arguments":
+                                     arguments[:_CONTENT_CAP]},
+                })
+            if calls:
+                entry["tool_calls"] = calls
         kept.append(entry)
     if len(kept) > _MESSAGES_CAP:
         kept = [kept[0]] + kept[-( _MESSAGES_CAP - 1):]
