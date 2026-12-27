@@ -1,5 +1,33 @@
 # Sangam changelog
 
+- Round AC lane E life/email/calendar/automations/knowledge
+  (2026-12-27, local `rac/e` only, unmerged; no
+  file/push/merge): reproduced first (6 new tests all failed),
+  then fixed — a life-data import silently cut long
+  titles/notes/categories, stringified wrong-shape values and
+  500'd on a list due date (unreadable rows now counted, good
+  rows still import); a naive life due time ("28 Jan 2027
+  9:00 am") was stored as 9am UTC so it showed/fired 2:30pm
+  in India (now wall time on this computer, API + agent tool;
+  explicit offsets unchanged); an automation end date ended
+  at end-of-day UTC, running until 5:29am IST next morning
+  (now end of day in the automation's timezone, badge/edit
+  date shown in that timezone; born off unchanged);
+  watched-folder name/kind/token, calendar-link name/url and
+  .ics text, and email account label/username/sender name/
+  app password were stringified ("['Notes']", a different
+  credential than given) or silently cut (plain 422, nothing
+  saved; watched-folder PATCH validates before mutating);
+  email search query/folder stringified and limit 0/1.9
+  silently became 100/1 (plain refusal before mailbox work;
+  no auto-send path touched). Evidence:
+  `tests/test_rac_e_journeys.py` 6 passed isolated
+  (/dev/shm/rac-e); neighbours 43 passed (RAA-E/RAB-E/life/
+  automations/natural-dates/G3) + 37 passed (email/calendar/
+  watched-folders/round Q+R); automations UI `node --check`
+  OK. Live mailbox/provider, Windows and owner retest owed;
+  gate not passed, not perfect.
+
 - Round AB seam (2026-12-27, local only, no file/push/merge):
   lanes A-F merged serially into development-one; RAB +
   docs-drift 44 passed isolated, browser release EXIT 0,

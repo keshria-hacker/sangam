@@ -207,6 +207,23 @@ def normalise_account_payload(payload: dict, *,
             "Choose whether this account is on or off — that choice "
             "was not understood, so nothing was saved.")
     cur = existing
+
+    def _text(key: str, limit: int, label: str) -> str:
+        # RAC-E: label/username/from-name were stringified
+        # ("['Home']") or silently cut; refuse plainly instead.
+        raw = payload.get(key, getattr(cur, key, "") if cur else "")
+        if raw is None:
+            return ""
+        if not isinstance(raw, str):
+            raise EmailError(
+                f"Write the {label} as plain text — nothing "
+                "was saved.")
+        if len(raw) > limit:
+            raise EmailError(
+                f"That {label} is too long — keep it to "
+                f"{limit} characters or fewer, so nothing "
+                "was saved.")
+        return raw
     email_address = _check_address(
         payload.get("email_address", cur.email_address if cur else ""),
         "account")
@@ -215,18 +232,19 @@ def normalise_account_payload(payload: dict, *,
         payload.get("imap_port", cur.imap_port if cur else 993),
         IMAP_PORTS, "IMAP")
     smtp_host_raw = payload.get("smtp_host", cur.smtp_host if cur else "")
+    if smtp_host_raw is not None and not isinstance(smtp_host_raw, str):
+        raise EmailError("SMTP host must be a plain hostname, "
+                         "e.g. smtp.example.com")
     smtp_host, smtp_port = "", 587
-    if str(smtp_host_raw or "").strip():
+    if (smtp_host_raw or "").strip():
         smtp_host, smtp_port = validate_mail_host(
             smtp_host_raw,
             payload.get("smtp_port", cur.smtp_port if cur else 587),
             SMTP_PORTS, "SMTP")
     return {
-        "label": str(payload.get("label",
-                                 cur.label if cur else "") or "")[:120],
+        "label": _text("label", 120, "account label"),
         "email_address": email_address,
-        "username": str(payload.get("username",
-                                    cur.username if cur else "") or "")[:320],
+        "username": _text("username", 320, "username"),
         "imap_host": imap_host,
         "imap_port": imap_port,
         "imap_security": _check_security(
@@ -238,10 +256,9 @@ def normalise_account_payload(payload: dict, *,
             payload.get("smtp_security",
                         cur.smtp_security if cur else None),
             "SMTP", "starttls"),
-        "smtp_username": str(payload.get(
-            "smtp_username", cur.smtp_username if cur else "") or "")[:320],
-        "from_name": _clean_header_text(payload.get(
-            "from_name", cur.from_name if cur else ""), 120),
+        "smtp_username": _text("smtp_username", 320, "SMTP username"),
+        "from_name": _clean_header_text(
+            _text("from_name", 120, "sender name"), 120),
         "enabled": payload.get("enabled",
                                bool(cur.enabled) if cur else True),
     }

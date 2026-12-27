@@ -648,6 +648,12 @@ async def add_life_entry_handler(kind: str, title: str, note: str = "",
             kind, title, amount, currency)
     except ValueError as exc:
         return {"error": str(exc)}
+    if note is not None and not isinstance(note, str):
+        return {"error": "Write the note as plain text."}
+    if len((note or "").strip()) > 2000:
+        return {"error": "That note is too long — keep it to "
+                         "2,000 characters or fewer, so nothing "
+                         "was saved."}
     due = None
     if due_at:
         try:
@@ -662,11 +668,12 @@ async def add_life_entry_handler(kind: str, title: str, note: str = "",
                 return {"error": "That due date and time was not "
                                  "understood. Try 21 Dec 2026 "
                                  "9:00 am."}
-        if due.tzinfo is not None:
-            due = due.astimezone(UTC).replace(tzinfo=None)
+        # RAC-E: naive = wall time on this computer (see
+        # life_routes._parse_due), never silently UTC.
+        due = due.astimezone(UTC).replace(tzinfo=None)
     async with AsyncSessionLocal() as db:
         entry = LifeEntry(user_id=owner_id, kind=clean_kind,
-                          title=clean_title, note=(note or "").strip()[:2000],
+                          title=clean_title, note=(note or "").strip(),
                           amount=clean_amount, currency=clean_currency,
                           due_at=due)
         db.add(entry)

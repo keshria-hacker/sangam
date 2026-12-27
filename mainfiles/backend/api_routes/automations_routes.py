@@ -109,7 +109,10 @@ def _validate(payload: AutomationIn) -> datetime | None:
         if err:
             raise HTTPException(status_code=422, detail=err)
     try:
-        expires_at = parse_expires_at(payload.expires_at)
+        expires_at = parse_expires_at(
+            payload.expires_at,
+            config_timezone(payload.config)
+            if isinstance(payload.config, dict) else None)
     except (ValueError, TypeError):
         raise HTTPException(
             status_code=422,

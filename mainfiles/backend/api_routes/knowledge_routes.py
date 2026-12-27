@@ -121,6 +121,45 @@ def _bool_or_422(payload: dict, key: str, plain: str) -> bool:
     return value
 
 
+def _watched_name_or_422(payload: dict, *, required: bool) -> str:
+    """RAC-E: a watched source name was stringified ("['Notes']")
+    or silently cut to 200; a blank rename silently kept the old
+    name. Plain refusal, nothing changed."""
+    raw = (payload or {}).get("name")
+    if raw is None:
+        return ""
+    if not isinstance(raw, str):
+        raise HTTPException(
+            status_code=422,
+            detail="Write the name as plain text — that name was "
+                   "not understood, so nothing was saved.")
+    name = raw.strip()
+    if len(name) > 200:
+        raise HTTPException(
+            status_code=422,
+            detail="That name is too long — keep it to 200 "
+                   "characters or fewer, so nothing was saved.")
+    if required and not name:
+        raise HTTPException(
+            status_code=422,
+            detail="Write a name first — the old name was kept.")
+    return name
+
+
+def _watched_token_or_422(payload: dict) -> str | None:
+    """RAC-E: a list token was stored as the literal text
+    "['secret']" — a different credential than the person gave."""
+    raw = (payload or {}).get("token")
+    if raw is None:
+        return None
+    if not isinstance(raw, str) or len(raw) > 500:
+        raise HTTPException(
+            status_code=422,
+            detail="Paste the access token as plain text — it "
+                   "was not understood, so nothing was saved.")
+    return raw
+
+
 async def _visible_memories(db: AsyncSession, user_id: str, limit: int, query: str = ""):
     scope = await visible_memory_filters(db, user_id)
     return await list_memories(limit=limit, text_query=query, **scope)
@@ -913,10 +952,17 @@ async def create_watched_folder(
     workspace root (422 otherwise); a second source for the same
     resolved path is a 409. Returns the source + its sync-status row
     and the initial sync summary."""
-    raw_kind = str((payload or {}).get("kind") or "folder").strip().lower()
+    kind_raw = (payload or {}).get("kind")
+    if kind_raw is not None and not isinstance(kind_raw, str):
+        raise HTTPException(
+            status_code=422,
+            detail="Choose what to watch — a folder, a web page, "
+                   "a feed or a GitHub repository.")
+    raw_kind = (kind_raw or "folder").strip().lower()
     raw_path = (payload or {}).get("path") or (payload or {}).get("url")
     raw_path = raw_path.strip() if isinstance(raw_path, str) else ""
-    name = str((payload or {}).get("name") or "").strip()[:200]
+    name = _watched_name_or_422(payload, required=False)
+    token = _watched_token_or_422(payload)
     if not raw_path:
         raise HTTPException(status_code=422, detail="Choose a folder or link first.")
     remote_branch = ""
@@ -970,8 +1016,8 @@ async def create_watched_folder(
         remote_branch=remote_branch,
         remote_path=remote_path,
     )
-    if kind == "github" and (payload or {}).get("token"):
-        set_source_token(source, str(payload["token"]))
+    if kind == "github" and token:
+        set_source_token(source, token)
     db.add(source)
     await db.commit()
     await db.refresh(source)
@@ -1117,27 +1163,36 @@ async def update_watched_folder(
             payload, "enabled",
             "Choose whether this watched folder is on or off — "
             "that choice was not understood, so nothing changed.")
-    if (payload or {}).get("name") is not None:
-        source.name = str(payload["name"]).strip()[:200] or source.name
+    # RAC-E: validate everything before mutating (the name used
+    # to change in-session before a later refusal).
+    name = _watched_name_or_422(payload, required=True) \
+        if (payload or {}).get("name") is not None else None
+    token = _watched_token_or_422(payload)
+    branch = remote = poll = None
+    try:
+        if source.kind == "github":
+            if (payload or {}).get("branch") is not None:
+                branch = validate_remote_branch(payload["branch"])
+            if (payload or {}).get("remote_path") is not None:
+                remote = validate_remote_path(payload["remote_path"])
+        if (payload or {}).get("poll_interval_minutes") is not None:
+            poll = validate_poll_interval(
+                payload["poll_interval_minutes"])
+    except WatchedFolderError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if name is not None:
+        source.name = name
     if enabled is not None:
         source.enabled = enabled
-    if source.kind == "github":
-        try:
-            if (payload or {}).get("branch") is not None:
-                source.remote_branch = validate_remote_branch(payload["branch"])
-            if (payload or {}).get("remote_path") is not None:
-                source.remote_path = validate_remote_path(payload["remote_path"])
-        except WatchedFolderError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        if (payload or {}).get("token") is not None:
-            # Write-only: empty string clears; value never returned.
-            set_source_token(source, str(payload["token"]))
-    if (payload or {}).get("poll_interval_minutes") is not None:
-        try:
-            source.poll_interval_minutes = validate_poll_interval(
-                payload["poll_interval_minutes"])
-        except WatchedFolderError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if branch is not None:
+        source.remote_branch = branch
+    if remote is not None:
+        source.remote_path = remote
+    if source.kind == "github" and token is not None:
+        # Write-only: empty string clears; value never returned.
+        set_source_token(source, token)
+    if poll is not None:
+        source.poll_interval_minutes = poll
     await db.commit()
     await db.refresh(source)
     return {"source": watched_folder_out(
