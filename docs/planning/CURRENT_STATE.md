@@ -1,6 +1,7 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round X merge seam; previously Round W;
+Updated 2026-12-27 (Round Y merge seam; previously Round X;
+previously Round W;
 previously Round V;
 previously Round U;
 previously Round T;
@@ -32,15 +33,43 @@ below still stand.
   gained Copilot commit `1c8d91587` on PR #25, reconciled
   locally best-of-both (see Exact next step 4). Local
   `development` is synced tree-equal to the
-  Round X merge seam below (tree-equal at the seam;
+  Round Y merge seam below (tree-equal at the seam;
   previous tip `f05a185a0`). Owner order 2026-12-26
   night: no file, no push, no merge — just fix
   everything; that order stands until he changes it. No push/merge without
   his fresh word; he said he is not merging PR #25.
 - **`development-one` — the internal working branch.** All new
   work starts and lands here (via short-lived lane branches
-  merged `--no-ff`); 4,551 commits at the Round X merge
-  seam (this commit). Round X lanes A-E, each one commit
+  merged `--no-ff`); 4,562 commits at the Round Y merge
+  seam (this commit). Round Y lanes A-E, each one commit
+  off `bc7eba124`, merged serially `--no-ff` (CHANGELOG
+  conflicts resolved keep-both), applying the owner's
+  given reference skill method (entry #123, mechanism
+  only, MIT credit A137 incl. pstack upstream, no
+  branding in Sangam; Muse's own
+  verified_engineering_receipts skill): RY-A rename/
+  rewrite-apply Back guard (busy refuses plainly, dirty
+  asks, finished apply never reopens closed note, chat
+  rename Back = Cancel not silent save, six chat panels
+  busy/dirty guard, code save/run snapshot); RY-B
+  publish picker beyond first 100 (owner-scoped search/
+  load-more/exact totals, publish confirm names item +
+  expiry, never Always), artifact KV delete-Undo,
+  honest no-undo words, 44px picker; RY-C always-visible
+  life/calendar/email/calculator forms keep words across
+  Back/reload/reopen (per-account drafts, submit/clear
+  forgets, passwords never stored); RY-D given #123
+  docs/credit, empty-export plain words, duplicate
+  package import asks first, own-file re-import plain;
+  RY-E routing editors phone Back dirty-ask, toasts
+  plain (no raw codes). Seam evidence below in
+  CHANGELOG/CURRENT_STATE update; first-load pin
+  452,961/455,000 B gz (2,039 B headroom, budget
+  unchanged). Residuals: live provider/mailbox/media/
+  mic unexercised, duplicate-import guard session-scoped
+  (reload re-import duplicates), one-click restore not
+  built, Windows/phone/owner retest owed, gate not
+  passed, not perfect. Before that, Round X lanes A-E, each one commit
   off `5728df047`, merged serially `--no-ff` (CHANGELOG
   conflicts resolved keep-both), applying the owner's new
   reference skill's method as mechanism only (testable
@@ -977,8 +1006,9 @@ full backup, automation trust.
 - **729 Implemented / 4 Partially / 0 Not implemented of 733**
   (`FEATURE_TRACEABILITY.json`). Companion inventory
   726 / 4 / 3 Not Verified (SG-0120, SG-0121, SG-0138).
-- **122 numbered given entries** in `ALL_GIVEN_LINKS.md`
-  (116 URL rows, 115 unique URLs, 6 name-only; never "122
+- **123 numbered given entries** in `ALL_GIVEN_LINKS.md`
+  (117 URL rows, 116 unique URLs, 6 name-only; #123
+  post-recount; never "123
   unique projects"). Same-rubric recount 2026-12-23 at
   `84258f4a9`: have 15, partial 84, missing 5, flagged 7,
   not-required 5, unverified 6. Earlier 93/18 figures retired.

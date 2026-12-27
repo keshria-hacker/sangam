@@ -106,9 +106,8 @@ function initNavHandlers() {
  * never set — palette/profile rows were dead. Hoisted here so
  * setupGlobalNamespace names the opener in its literal.
  */
-// SG-0175 (D-EXT-5): the help modal shows the effective bindings, so a
-// rebind is visible here. Rows carry data-shortcut-action; rows without
-// one (Send, Esc, slash menu, Inspector) are not rebindable and stay static.
+// Help modal shows effective bindings; rows without
+// data-shortcut-action are not rebindable.
 let releaseShortcutsTrap = null;
 function refreshShortcutsModal() {
   const overlay = elements.shortcutsOverlay;

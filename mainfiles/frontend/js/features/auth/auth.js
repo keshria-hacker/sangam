@@ -18,10 +18,8 @@ import { restoreWorkspaceSession } from '../tabs/tabs.js';
 import { clearDraftRecoveryForLogout, initDraftRecovery } from '../chat/draft_recovery.js';
 import { initTunePresetAccount } from '../composer/popovers.js';
 
-// RK-E speed: document-draft recovery is only needed after sign-in
-// (and when a document workspace opens), so it lazy-loads instead of
-// riding first load. One shared promise keeps init/disable ordered:
-// a logout queued after sign-in runs after init on the same chain.
+// Document-draft recovery lazy-loads after sign-in; one shared
+// promise keeps init/disable ordered.
 let _documentDrafts = null;
 function loadDocumentDrafts() {
   _documentDrafts ??= import('../create/document_drafts.js')
@@ -37,7 +35,7 @@ function setDocumentDraftRecoveryEnabled(enabled) {
   }
 }
 
-// RY-C: per-account always-visible form words, lazy like above.
+// Form words lazy-load like above.
 let _formDrafts = null;
 function initFormDraftAccount(username) {
   _formDrafts ??= import('../../shared/inline_editor_back.js').catch(() => null);
