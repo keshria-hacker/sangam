@@ -620,7 +620,9 @@ def test_ia_counts_match_architecture():
         # RAA-G re-pin (2026-12-27): measured 202 on the G tree.
         # RAA F+G merge seam: RAA-F lazy computer_control.js makes
         # 203 on the merged tree (1+3+123+69+7).
-        "frontend_js_files": 203,
+        # RAI seam re-pin (2026-12-28): measured 204 (shared 70;
+        # drift pre-existing on RAH seam, ARCHITECTURE updated).
+        "frontend_js_files": 204,
     }
     for key, want in expected.items():
         assert numbers[key] == want, (
