@@ -318,6 +318,41 @@ async def revoke_grant(
     return grant, journal_id
 
 
+def governing_grant(grants: Any, target: Path) -> Any | None:
+    """The grant that governs ``target``: longest matching folder.
+
+    RZ-F (re-judge 3): a revoked/read-only subfolder inside a
+    writable outer grant must govern its own subtree — undo
+    previously accepted ANY covering writable grant, so it
+    wrote back into a folder the owner had just unshared.
+    Revoked rows therefore count here (callers decide what a
+    revoked governing grant means); a tie at the longest path
+    fails closed (revoked/read-only wins over writable).
+    """
+    best: Any | None = None
+    best_len = -1
+    for grant in grants or []:
+        try:
+            root = Path(grant.path).resolve()
+        except (OSError, RuntimeError):
+            continue
+        if not _is_within(target, root):
+            continue
+        length = len(str(root))
+        if length > best_len:
+            best, best_len = grant, length
+        elif length == best_len and best is not None:
+            def _rank(row: Any) -> int:
+                if getattr(row, "revoked_at", None) is not None:
+                    return 0
+                return 1 if getattr(row, "permission", "") != "write" \
+                    else 2
+
+            if _rank(grant) < _rank(best):
+                best = grant
+    return best
+
+
 @dataclass(frozen=True)
 class ResolvedToolPath:
     target: Path
@@ -379,18 +414,22 @@ async def resolve_tool_path(
 
     try:
         async with AsyncSessionLocal() as db:
-            grants = await list_grants(db, owner_id)
+            # RZ-F: revoked rows included so a revoked subfolder
+            # governs its subtree instead of the writable outer
+            # grant silently covering it again.
+            grants = await list_grants(db, owner_id,
+                                       include_revoked=True)
     except Exception as exc:  # fail closed, plain words
         raise FolderGrantError(
             "Sangam could not check your shared folders just "
             "now, so nothing was opened. Try again in a moment."
         ) from exc
-    best: FolderGrant | None = None
-    for grant in grants:
-        root = Path(grant.path)
-        if _is_within(target, root) and (
-                best is None or len(grant.path) > len(best.path)):
-            best = grant
+    best = governing_grant(grants, target)
+    if best is not None and best.revoked_at is not None:
+        raise FolderGrantError(
+            f"You stopped sharing {best.label or Path(best.path).name} "
+            "with Sangam, so it was not opened. Share it again "
+            "in Settings if you want Sangam to use it.")
     if best is None:
         raise FolderGrantError(
             "That file is not in Sangam's workspace or in a "

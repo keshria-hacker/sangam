@@ -13,7 +13,9 @@
  * sent on both approval paths (chat tray + code-agent inbox /
  * run log), diff bounded, secret-shaped targets excluded.
  * Fallbacks (older steps): item.diff / item.summary.diff, or a
- * diff built from item.tool_args — a content-only write fallback
+ * diff built from item.tool_args — never when a server preview
+ * exists (it may be withholding a secret file's contents) and
+ * never for a secret-shaped path. A content-only write fallback
  * is labelled new-text-only, never shown as if everything were
  * an addition to an empty file. When no diff can be built the
  * preview says so plainly instead of letting a blind Allow look
@@ -34,7 +36,7 @@ export function isFileWriteTool(tool) {
   return WRITE_TOOLS.has(tail);
 }
 
-/** File writes/deletes always ask — the UI never offers Always. */
+/** The UI never offers Always on a file write/delete card. */
 export function canAlwaysAllow(tool, backendCanAlways) {
   if (isFileWriteTool(tool)) return false;
   return !!backendCanAlways;
@@ -156,10 +158,28 @@ export function diffCounts(diff) {
  * Normalise whatever the approval carries into one preview shape,
  * or null when this is not a file write/edit/delete at all.
  */
+const SECRET_BASENAME = /^(\.env(\..*)?|\.envrc|\.npmrc|\.netrc|\.git-credentials|credentials.*|id_(rsa|ed25519|ecdsa|dsa)(\..*)?|.*\.(pem|key|p12|pfx))$/i;
+
+function isSecretPath(path) {
+  const parts = String(path || '').replace(/\\/g, '/').split('/')
+    .filter((part) => part && part !== '.');
+  if (!parts.length) return false;
+  const name = parts[parts.length - 1];
+  if (/\.(example|sample|template|pub)$/i.test(name)) return false;
+  const lowered = parts.map((part) => part.toLowerCase());
+  if (lowered.includes('.ssh') || lowered.includes('.aws')
+      || lowered.includes('.gnupg') || lowered.includes('.kube')) {
+    return true;
+  }
+  return SECRET_BASENAME.test(name);
+}
+
 export function extractFileChange(item) {
   if (!item || typeof item !== 'object') return null;
   const tool = item.tool || item.tool_name || '';
-  const change = asObject(item.file_change) || asObject(item.change) || {};
+  const serverChange = asObject(item.file_change)
+    || asObject(item.change);
+  const change = serverChange || {};
   const args = asObject(item.tool_args) || asObject(item.args)
     || asObject(item.args_preview) || {};
   const summary = asObject(item.summary) || {};
@@ -178,11 +198,25 @@ export function extractFileChange(item) {
   let diff = firstString(change.diff, item.diff, summary.diff);
   let truncated = !!change.truncated;
   let snippetOnly = false;
-  if (!diff) {
-    const oldText = change.old_text ?? change.before ?? args.old_text
-      ?? args.old_string ?? (isDelete ? (change.content ?? args.content) : undefined);
-    const newText = change.new_text ?? change.after ?? args.new_text
-      ?? args.new_string ?? (isDelete ? '' : (change.content ?? args.content));
+  // RZ-F: a server-built preview is authoritative — when it
+  // says "secret file, no diff", never rebuild one from the
+  // raw tool arguments. Legacy steps with no server preview
+  // and a secret-shaped path get the same refusal.
+  const secretTarget = isSecretPath(path)
+    || isSecretPath(args.path || args.file_path);
+  if (secretTarget) diff = '';
+  if (!diff && !secretTarget) {
+    // With a server preview, only its own fields may build a
+    // diff; raw args are the legacy fallback only.
+    const argOld = serverChange ? undefined
+      : (args.old_text ?? args.old_string);
+    const argNew = serverChange ? undefined
+      : (args.new_text ?? args.new_string);
+    const argContent = serverChange ? undefined : args.content;
+    const oldText = change.old_text ?? change.before ?? argOld
+      ?? (isDelete ? (change.content ?? argContent) : undefined);
+    const newText = change.new_text ?? change.after ?? argNew
+      ?? (isDelete ? '' : (change.content ?? argContent));
     // A delete with no known content must not fake an empty diff:
     // it falls through to the plain no-preview warning instead.
     const known = isDelete ? typeof oldText === 'string'
@@ -207,7 +241,9 @@ export function extractFileChange(item) {
   return {
     tool, path, folder, mode, diff, truncated, isNew, isDelete,
     snippetOnly,
-    note: firstString(change.note),
+    note: firstString(change.note) || (secretTarget
+      ? 'This looks like a secret file, so Sangam does not show its contents here.'
+      : ''),
     counts: diffCounts(diff),
   };
 }
@@ -249,7 +285,8 @@ export function fileChangePreviewHtml(item) {
     ${change.snippetOnly ? '<p class="settings-hint">This shows the new text only — Sangam could not show what it replaces here.</p>' : ''}
     ${diffHtml}
     ${change.truncated ? '<p class="settings-hint">Preview shortened — it shows the first part of the change only.</p>' : ''}
-    <p class="settings-hint">Writing and deleting always ask you first.
-    There is no “Always” for this.</p>
+    <p class="settings-hint">This approval is for this one change.
+    There is no “Always” for this card, and writing in a folder
+    you added always asks you first.</p>
   </div>`;
 }

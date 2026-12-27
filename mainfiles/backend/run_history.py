@@ -231,6 +231,93 @@ def step_to_dict(step: Any) -> dict:
     return data
 
 
+_WRITE_CONTENT_KEYS = frozenset({
+    "content", "oldtext", "newtext", "oldstring", "newstring"})
+
+
+def _secret_write_target(tool: Any, tool_args: Any) -> bool:
+    """True when a write/edit call targets a secret-shaped file."""
+    if tool not in ("write_file", "edit_file") or \
+            not isinstance(tool_args, dict):
+        return False
+    try:
+        from .effect_kernel import _arg_values  # noqa: PLC0415
+        from .permission_policy import is_secret_file_path  # noqa: PLC0415
+
+        return any(
+            isinstance(path, str) and is_secret_file_path(path)
+            for path in _arg_values(tool_args, "path"))
+    except Exception:  # noqa: BLE001 — redaction must not break runs
+        return False
+
+
+def _redact_secret_write_args(tool: Any, tool_args: Any) -> Any:
+    """Copy of write/edit args with secret content removed.
+
+    RZ-F (re-judge 2): the recorded step stored the raw
+    ``tool_args`` of a secret-file write, and replay/run-log
+    then fell back to that content when the (dropped)
+    file_change preview said "secret, no diff" — the secret
+    rode back out. A secret-shaped target loses its content
+    fields entirely (any spelling/wrapper); labelled secret
+    shapes inside ordinary write content are scrubbed too.
+    """
+    if tool not in ("write_file", "edit_file"):
+        return tool_args
+    if isinstance(tool_args, str):
+        # Wrapper-as-string args: parse like the executor and
+        # judge the target inside before storing/replaying.
+        try:
+            from .effect_kernel import _parse_jsonish_dict  # noqa: PLC0415
+
+            parsed = _parse_jsonish_dict(tool_args)
+        except Exception:  # noqa: BLE001
+            parsed = None
+        if parsed is not None and _secret_write_target(tool, parsed):
+            return "***REDACTED***"
+        try:
+            from .response_events import redact_secrets  # noqa: PLC0415
+
+            return redact_secrets(tool_args)
+        except Exception:  # noqa: BLE001
+            return tool_args
+    if not isinstance(tool_args, dict):
+        return tool_args
+    secret_target = _secret_write_target(tool, tool_args)
+    try:
+        from .response_events import redact_secrets  # noqa: PLC0415
+    except Exception:  # noqa: BLE001
+        redact_secrets = None  # type: ignore[assignment]
+
+    def clean(value: Any) -> Any:
+        if isinstance(value, dict):
+            out = {}
+            for key, item in value.items():
+                norm = "".join(
+                    ch for ch in str(key).lower() if ch.isalnum())
+                if norm in _WRITE_CONTENT_KEYS and \
+                        isinstance(item, str):
+                    if secret_target:
+                        out[key] = "***REDACTED***"
+                    elif redact_secrets is not None:
+                        out[key] = redact_secrets(item)
+                    else:
+                        out[key] = item
+                elif secret_target and isinstance(item, str) and \
+                        norm in ("arguments", "input", "params",
+                                 "parameters"):
+                    # Wrapper-as-string holding the whole call.
+                    out[key] = "***REDACTED***"
+                else:
+                    out[key] = clean(item)
+            return out
+        if isinstance(value, list):
+            return [clean(item) for item in value]
+        return value
+
+    return clean(tool_args)
+
+
 def append_step(steps: list[dict], data: dict) -> None:
     """Append one streamed step to the in-memory record.
 
@@ -255,13 +342,24 @@ def append_step(steps: list[dict], data: dict) -> None:
     if data.get("tool"):
         entry["tool"] = data["tool"]
     if data.get("tool_args"):
-        entry["tool_args"] = data["tool_args"]
+        # RZ-F: never store secret write content in the record.
+        entry["tool_args"] = _redact_secret_write_args(
+            data.get("tool"), data["tool_args"])
     if data.get("approval_id"):
         entry["approval_id"] = data["approval_id"]
     if data.get("stage"):
         entry["stage"] = data["stage"]
     if data.get("stage_status"):
         entry["stage_status"] = data["stage_status"]
+    if isinstance(data.get("file_change"), dict):
+        # RZ-F (re-judge 2): step_to_dict carried the server
+        # preview but the recorder dropped it, so the run log /
+        # replay rebuilt a diff from raw tool_args instead.
+        change = dict(data["file_change"])
+        if _secret_write_target(data.get("tool"),
+                                data.get("tool_args")):
+            change["diff"] = ""
+        entry["file_change"] = change
     steps.append(entry)
 
 
@@ -621,6 +719,20 @@ _SECRET_KEY_SAFE = frozenset({
 def scrub_replay_value(value: Any, key: str = "") -> Any:
     """Deep-scrub one stored step value for replay emission."""
     from .response_events import redact_secrets  # noqa: PLC0415
+
+    # RZ-F: a legacy stored write step may carry raw secret
+    # content in tool_args with no file_change preview; replay
+    # must not hand it back (the run log fell back to it).
+    if isinstance(value, dict) and \
+            value.get("tool") in ("write_file", "edit_file") and \
+            isinstance(value.get("tool_args"), dict):
+        value = {**value, "tool_args": _redact_secret_write_args(
+            value.get("tool"), value["tool_args"])}
+        if _secret_write_target(value.get("tool"),
+                                value["tool_args"]) and \
+                isinstance(value.get("file_change"), dict):
+            value = {**value, "file_change": {
+                **value["file_change"], "diff": ""}}
 
     lowered = key.lower()
     # P41: a boolean carries no secret material — secret_set /

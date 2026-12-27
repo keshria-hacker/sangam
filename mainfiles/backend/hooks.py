@@ -424,8 +424,10 @@ async def record_approval_row(db: Any, approval_id: str, tool: str,
                 workspace_root = None
         floor_kind = classify_tool_effect(
             tool, arguments, workspace_root)
-        if floor_kind is not None:
-            summary["floor_kind"] = floor_kind
+        # RZ-F: store the judgement explicitly — "none" means
+        # judged off-floor at the gate. A row with no floor_kind
+        # at all is a legacy row and fails closed in the inbox.
+        summary["floor_kind"] = floor_kind or "none"
     except Exception:  # noqa: BLE001 — metadata never blocks the gate
         pass
     if isinstance(file_change, dict):

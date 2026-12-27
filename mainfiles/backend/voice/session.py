@@ -675,7 +675,21 @@ def is_sensitive_approval(tool: str | None,
         if classify_tool_effect(
                 name, {"path": path}, workspace_root) == "write":
             return True
-    return False
+    if paths:
+        return False
+    # RZ-F (re-judge 7): no path and no stored evidence — a
+    # legacy pending row (recorded before floor_kind/file_change
+    # were stored) fails closed tap-only. Fresh evidence that
+    # the gate judged this call off-floor / inside the workspace
+    # keeps it voice-approvable.
+    if isinstance(parsed, dict) and (
+            parsed.get("floor_kind") == "none"
+            or isinstance(parsed.get("file_change"), dict)):
+        return False
+    if re.search(r'"floor_kind"\s*:\s*"none"', text) or \
+            '"file_change"' in text:
+        return False
+    return True
 
 
 def voice_tool_manifest(enabled_tool_names) -> dict:
