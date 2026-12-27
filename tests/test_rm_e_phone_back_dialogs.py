@@ -39,7 +39,7 @@ def test_single_entry_stack_and_central_dialog_registration():
     assert "new Event('cancel', { cancelable: true })" in trap
     assert "addEventListener('close', () => popOverlayHistory(close))" in trap
     # Tabs still own popstate and ask the helper first.
-    assert "if (overlayHistoryBack()) return;" in _read(
+    assert "if (overlayHistoryBack()) {" in _read(
         "js/features/tabs/tabs.js")
     confirm = _read("js/shared/confirm_dialog.js")
     assert "pushOverlayHistory(backClose)" in confirm

@@ -7,6 +7,7 @@ import { apiFetch, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { copyTextToClipboard, setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
 import { finishJob, startJob, stopJob } from '../../core/jobs.js';
+import { wireFormDraft } from '../../shared/inline_editor_back.js';
 // P27-UI20: mark + focus the blamed field (toast/status words stay);
 // typing or picking clears it. Copied per lazy module, as rounds 17-19.
 function markInvalid(field) {
@@ -25,7 +26,7 @@ export function renderVoiceStudio(bodyEl) {
 
       <section class="vs-section">
         <h3>Read text aloud</h3>
-        <textarea id="vsTtsText" rows="4" aria-label="Text to read aloud" placeholder="Type the words to hear them spoken…"></textarea>
+        <textarea id="vsTtsText" name="ttsText" rows="4" aria-label="Text to read aloud" placeholder="Type the words to hear them spoken…"></textarea>
         <div class="vs-controls">
           <label class="settings-hint">Reading voice
             <select id="vsVoice" class="provider-key-input" aria-label="Reading voice"><option value="">Default voice</option></select></label>
@@ -117,6 +118,13 @@ export function renderVoiceStudio(bodyEl) {
       : `${n.toLocaleString()} of 8,000 characters.`;
   };
   textEl.addEventListener('input', () => { syncDraft(); syncCount(); syncStaleAudio(); });
+  // RAAD: words typed to be read aloud vanished on reload with no
+  // warning (measured in Chromium). Keep them on this device,
+  // account-scoped like chat drafts; voice/speed start at defaults.
+  wireFormDraft(textEl.closest('.vs-section'), 'voice-tts', {
+    only: '#vsTtsText',
+    onRestore: () => { syncDraft(); syncCount(); },
+  });
   syncCount();
   bodyEl.querySelector('#vsClean').addEventListener('click', async (event) => {
     const btn = event.currentTarget;

@@ -57,7 +57,7 @@ def test_overlay_history_helper_contract():
     assert "let entryLive = false;" in TRAP
     assert "consumeTimer ??= setTimeout" in TRAP
     # Tabs own popstate and ask the helper first.
-    assert "if (overlayHistoryBack()) return;" in TABS
+    assert "if (overlayHistoryBack()) {" in TABS
     # Choosing a destination replaces the overlay entry.
     assert "history.replaceState({ sangamTab: tabId }, '');" in TABS
 

@@ -1766,7 +1766,16 @@ export function initTabs() {
     // RL-E: Back closes the top registered overlay (drawer, picker,
     // model/More/profile/notifications/palette) or was our own
     // manual-close consumption — either way it is not a tab switch.
-    if (overlayHistoryBack()) return;
+    if (overlayHistoryBack()) {
+      // RAAD: async overlay destination raced the manual-close
+      // back(); next Back left Sangam. Re-push the showing tab.
+      const landed = history.state;
+      if (landed?.sangamTab && !landed.sangamOverlay
+          && landed.sangamTab !== activeTabId) {
+        history.pushState({ sangamTab: activeTabId }, '');
+      }
+      return;
+    }
     // RI-E fallback for an unregistered picker/drawer: Back closes
     // it first; it must not
     // switch the tab underneath (or leave Sangam) while they cover it.

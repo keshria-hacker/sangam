@@ -62,11 +62,15 @@ below still stand.
   (routing delete asks, persistent duplicate-import
   guard, bounded Ollama probe, hub pins), RZ-D journeys
   (diagram labels/error bomb, prompt save-in-place, night
-  plain limits, compare real count). Seam evidence:
+  plain limits, compare real count). RAA-D journeys
+  (lane, unmerged): Back no longer leaves Sangam after a
+  palette destination; code/research/voice/image/media
+  prompt words survive reload, permission/keys never
+  stored. Seam evidence:
   RZ tests 46 passed isolated,
   browser release exact CI EXIT 0, 562 PASS, PoC
   changed-files PASS no new HIGH, secret 0, first-load
-  453,179/455,000 B gz. Residuals: shell/code unconfined
+  453,278/455,000 B gz. Residuals: shell/code unconfined
   under Always (stated), hardlink aliasing, TOCTOU,
   live provider/mailbox/media/mic unexercised, one-click
   restore not built, Windows/phone/owner retest owed,

@@ -1,5 +1,30 @@
 # Sangam changelog
 
+- Round AA lane D (2026-12-27, local lane branch
+  `raa/d-journeys` only; no file/push/merge): deep customer
+  journeys desktop 1280 + phone 390 in real Chromium (chat/
+  code/model/voice, research/documents/design/media).
+  Fixed: (1) Back left Sangam (blank page, chat draft
+  stranded) after choosing an async destination from the
+  command palette — the palette's manual-close history.back()
+  raced the destination replacing the overlay entry; the
+  tabs popstate owner now re-pushes the showing tab when an
+  overlay Back lands on a different tab. (2) Typed prompt
+  words vanished on reload in Code (file name + code, coding
+  task), Research (question + site limit), Voice (read-aloud
+  text), Image (prompt) and Media (job words + kind); they
+  now persist on-device, account-scoped like chat drafts,
+  via wireFormDraft with an exact field list — code
+  permission mode, approval gates, provider keys and
+  born-default switches are never stored, and a successful
+  code save forgets the kept words. Chat send/export
+  contents, document unsaved guard, design brief and 390px
+  44px targets exercised already honest. Regression tests
+  `tests/test_raa_d_journeys.py`. First-load
+  453,278/455,000 B gz. Live provider/mailbox/media/mic,
+  real phone, Windows and owner retest owed; gate not
+  passed, not perfect.
+
 - Round Z seam (2026-12-27, local only, no file/push/merge):
   lanes A-G merged serially --no-ff. Chosen-folder workspace:
   owner grants a computer folder read or read+write in

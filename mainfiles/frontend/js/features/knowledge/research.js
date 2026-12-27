@@ -5,7 +5,7 @@ import { plural, setWorkspaceDraftStatus, webLink } from '../../shared/utils.js'
 import { pushOverlayHistory } from '../../shared/focus_trap.js';
 import {
   armInlineEditorBack, disarmInlineEditorBack, editorVisible,
-  wireDetailsBack,
+  wireDetailsBack, wireFormDraft,
 } from '../../shared/inline_editor_back.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
@@ -91,7 +91,7 @@ export async function renderResearchWorkspace(body) {
       <h3>Research</h3>
       <p class="settings-hint">Ask a question, and Sangam searches the web and writes a report with sources you can check.</p>
       <form class="field-stack" data-research-form>
-        <label>Research question <textarea class="provider-key-input" rows="3" maxlength="2000" required></textarea></label>
+        <label>Research question <textarea name="question" class="provider-key-input" rows="3" maxlength="2000" required></textarea></label>
         <fieldset data-depth-fieldset>
           <legend>Search depth</legend>
           <label><input type="radio" name="research-depth" value="speed"> Speed</label>
@@ -155,6 +155,14 @@ export async function renderResearchWorkspace(body) {
     selectedFocus()]);
   const syncDraft = () => setWorkspaceDraftStatus(form, Boolean(question.value.trim()) && signature() !== lastSaved);
   form.addEventListener('input', syncDraft);
+  // RAAD: the typed question (and site limit) vanished on reload
+  // with no warning (measured in Chromium). Keep the words on this
+  // device, account-scoped like chat drafts. Depth/screenshot
+  // switches are not persisted — they start at their defaults.
+  wireFormDraft(form, 'research', {
+    only: 'textarea[name="question"], [data-domains], [data-focus]',
+    onRestore: syncDraft,
+  });
   let clarifyRevision = 0;
   let clarifiedText = '';
   question.addEventListener('input', () => { clarifyRevision += 1; });
