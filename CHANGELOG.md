@@ -1,5 +1,39 @@
 # Sangam changelog
 
+- Round Y lane F capability audit (2026-12-27, local lane
+  branch `ry-f` only; no file/package/link/push/merge):
+  judge-style audit of file editing, tool calling, MCP and
+  model calling through the real API with the mock model.
+  Worked already: chat/code create+edit+read in the
+  workspace, visible tool loop, ask/accept-edits/auto/
+  bypass approvals, delete floor asks even in bypass,
+  traversal refused, undo journal, MCP born-off + exact-
+  confirm enable, chat MCP call, Auto routing in chat.
+  Defects fixed: Agent mode could not write/edit files
+  (tools never offered) — now offered, ask-tier + undo,
+  shell/git stay code-only; enabled MCP/OpenAPI tools were
+  chat-only — now offered in Agent and Code (not plan
+  mode), per-call approval for non-read-only dynamic
+  tools unchanged; picker Auto/combo/alias failed in
+  Agent ("Unknown model") and Code (generic error) — both
+  resolve to a concrete model like chat, plain 400 when
+  unresolvable; ollama::<name> ids died bare in litellm —
+  normalised to ollama/<name>, and an unreachable Ollama
+  now says so instead of "does not support tool calling";
+  MCP enable failure detail was scrubbed generic — plain
+  authored sentence (missing launcher named as the fix).
+  Limits unchanged, honestly: files live in Sangam's
+  workspace folder only (no whole-computer folder pick;
+  traversal stays refused), computer control not built
+  (flagged), live provider/Ollama legs unexercised (no
+  key/engine here), tool selection still narrows to the
+  5 most relevant per turn. Tests: new
+  test_ry_f_capability_audit 5 passed; with test_mcp,
+  bb-flows, auto-routing, permission-matrix, p47-surface
+  51 passed isolated; agent-engine + ry-f 15 passed.
+  No frontend change; first-load pin unchanged. Not
+  perfect; Windows/owner retest owed.
+
 - Round Y lane A chat/code/model/voice (2026-12-27, local
   lane branch `ry-a` only; no file/package/link/push/
   merge): rename/rewrite-apply Back residual closed.

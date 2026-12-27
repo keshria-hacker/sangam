@@ -592,6 +592,15 @@ def _resolve_model(model_id: str) -> tuple[str, str]:
     provider_id, litellm_id = model_id.split("::", 1)
     if not provider_id or not litellm_id:
         raise InvalidModelIdError(f"Invalid model ID format: {model_id}")
+    # RY-F: Ollama ids exist in two shapes — catalogue
+    # ollama::ollama/<name> and the ollama::<name> shape llm.py
+    # itself mints. Chat tolerated both; the agent adapter passed
+    # the bare name to litellm, which failed "provider NOT
+    # provided" and surfaced as a generic Sangam error. Normalise
+    # here so every surface calls the same model.
+    if provider_id == "ollama" and not litellm_id.startswith(
+            ("ollama/", "ollama_chat/")):
+        litellm_id = f"ollama/{litellm_id}"
     if provider_id == "mock":
         from .mock_provider import mock_enabled
 
