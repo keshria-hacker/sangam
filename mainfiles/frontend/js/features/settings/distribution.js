@@ -23,6 +23,11 @@ import { showConfirmDialog } from '../../shared/confirm.js';
 // response retried by hand re-shows the original instead of
 // spending again. Copied per lazy module (learn.js precedent).
 const intentKeys = new Map();
+// RY-D: checksums imported in this session. Re-importing the
+// same package silently duplicated every agent/prompt/notebook;
+// ask first so a deliberate second copy is a choice, not a
+// surprise.
+const importedPackageChecksums = new Set();
 function intentKey(slot, scope) {
   const current = intentKeys.get(slot);
   if (!current || current.scope !== scope) {
@@ -465,11 +470,25 @@ export async function renderDistributionSection(container, notice = '', focusSel
       if (pkg.kind === 'sangam-theme') {
         throw new Error('That is a theme file, not a package. Import it in Settings, under Design your Sangam, with “Import theme”. Nothing was imported.');
       }
+      if (pkg.checksum && importedPackageChecksums.has(pkg.checksum)) {
+        const again = await showConfirmDialog({
+          title: 'Import this package again?',
+          message: 'You already imported this package in this session. '
+            + 'Importing it again creates a second copy of everything '
+            + 'in it — nothing is merged or replaced.',
+          confirmLabel: 'Import again', danger: false,
+        });
+        if (!again) {
+          say('Not imported again. Nothing was changed.');
+          return;
+        }
+      }
       const data = await jsonOrThrow(await apiPost('/distribution/packages/import', {
         package: pkg,
         idempotency_key: intentKey('pkg-import', pkg.checksum || JSON.stringify(pkg)),
       }));
       intentSettled('pkg-import');
+      if (pkg.checksum) importedPackageChecksums.add(pkg.checksum);
       say(data.deduplicated
         ? 'Already imported — not imported twice.'
         : `Imported ${plural(data.created.length, 'item')}${data.skipped.length ? `, skipped ${data.skipped.length}` : ''}${data.checksum_verified ? ' (checksum verified)' : ''}.`);

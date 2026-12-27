@@ -1075,7 +1075,17 @@ async def export_package(payload: PackageExportIn,
                  + await _notebook_items(db, notebooks)
                  + [_note_item(n) for n in notes])
     if not items:
-        raise HTTPException(status_code=422, detail="Choose at least one agent, prompt, notebook or note to export.")
+        # RY-D: the Sharing screen's Export button exports "all"
+        # with no chooser, so a fresh account was told to choose
+        # something it cannot choose. Name the real state.
+        detail = (
+            "You have no agents, prompts or notebooks yet, so "
+            "there is nothing to export. Create one first, then "
+            "export your package."
+            if payload.all else
+            "Choose at least one agent, prompt, notebook or note "
+            "to export.")
+        raise HTTPException(status_code=422, detail=detail)
     if len(items) > 100:
         raise HTTPException(status_code=422, detail="A package holds at most 100 items.")
     package = build_package(items, exported_at=_now().isoformat())
