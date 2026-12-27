@@ -1,5 +1,26 @@
 # Sangam changelog
 
+- Round AC lane B beginner UX (2026-12-27, local `rac/b`
+  only; no file/push/merge): reproduced in real Chromium
+  desktop 1280 + phone 390 on this worktree, then fixed —
+  first-run Step 2 phone Back returns to Step 1 instead of
+  leaving Sangam (busy key/Ollama check refuses and stays
+  armed, Settings jump suspends), forgot/reset password Back
+  returns to sign-in instead of being dead then leaving,
+  Temporary chat Back turns Temporary off and brings the
+  draft back (entering with a draft now says it is kept),
+  plain Show/Hide beside every password box (sign-in,
+  confirm, reset), and both sign-out dialogs warn when an
+  unsent draft will be cleared. Evidence:
+  `tests/test_rac_b_beginner_ux.py` 5 passed; neighbours
+  67 passed + 1 pre-existing base failure (coldstart routes
+  hash, also red on base bf88e453c); frontend 203 modules
+  parse+link; first-load 454,423/455,000 B gz (pins
+  updated, budget not raised); browser before/after both
+  sizes, no page errors, no horizontal overflow. Windows
+  GUI / owner laptop still owed; gate not passed, not
+  perfect.
+
 - Round AB seam (2026-12-27, local only, no file/push/merge):
   lanes A-F merged serially into development-one; RAB +
   docs-drift 44 passed isolated, browser release EXIT 0,

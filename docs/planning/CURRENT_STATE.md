@@ -1,6 +1,15 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round AB seam complete, local only, no
+Updated 2026-12-27 (Round AC lane B on `rac/b`, unmerged,
+local only, no file/push/merge: beginner UX judge pass —
+first-run Step 2 and forgot/reset Back return instead of
+leaving/dead, Temporary Back restores the draft with a
+kept-draft signpost, Show/Hide on password boxes, sign-out
+warns about the unsent draft; 5 new tests passed, neighbours
+67 passed + 1 pre-existing base failure, first-load
+454,423/455,000 B gz, Chromium desktop + 390px before/after.
+Windows/owner retest owed; gate not passed, not perfect.
+Previously Round AB seam complete, local only, no
 file/push/merge: lanes A-F merged serially -- A controller/
 agent/MCP/model/file floors, B beginner folder UX, C
 defensive self-test owner-session floors, D create drafts +

@@ -53,6 +53,7 @@ import { WELCOME_LANGUAGES, applyWelcomeLang, storedWelcomeLang,
          firstPromptFor, greetingFor } from '../auth/welcome.js';
 import { getModels, getProviders } from '../../core/state.js';
 import { getModelCatalogState } from '../models/models.js';
+import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
 
 
 // P29-UI22: validation marks and focuses the blamed field, clearing
@@ -137,7 +138,10 @@ async function providerReady() {
   return Array.isArray(models) && models.length > 0;
 }
 
+let setupStepBack = null;
 function removeSetup() {
+  // RAC-B: panel gone (skip/done/tour) — its Step-2 Back entry too.
+  if (setupStepBack) popOverlayHistory(setupStepBack);
   document.getElementById('firstRunSetup')?.remove();
   document.getElementById('setupBanner')?.remove();
   // Q1-CALM: setup stopped being the one "no model" message — let
@@ -408,10 +412,27 @@ async function showFirstRunSetup() {
     return `<button type="button" class="btn-secondary setup-back" id="setupBack">← Back</button>`;
   }
 
+  // RAC-B: phone Back on Step 2 used to leave Sangam entirely
+  // (no history entry); it now returns to Step 1, like the
+  // on-screen Back. Busy (key test / Ollama check) refuses Back
+  // and stays armed; a jump to Settings suspends until chat is
+  // showing again, so Back there still switches tabs.
+  let stepBusy = false;
+  const stepBack = () => {
+    if (stepBusy) { pushOverlayHistory(stepBack); return; }
+    if (!panel.isConnected) return;
+    if (panel.offsetParent === null) return 'suspend';
+    popOverlayHistory(stepBack);
+    stepped = true;
+    renderStep1();
+  };
+  setupStepBack = stepBack;
+
   // --- Step 1: one choice, three buttons, each the only action on it.
   // RM-B: free on this computer first (the no-money beginner path);
   // online was primary and defaulted to a paid provider.
   function renderStep1() {
+    popOverlayHistory(stepBack); // manual Back consumes the entry
     setStep(1, 'Step 1 of 2 — choose how to connect');
     body.innerHTML = `
       <div class="setup-paths">
@@ -433,6 +454,7 @@ async function showFirstRunSetup() {
 
   // --- Step 2: only the chosen path's single action.
   function renderStep2(path) {
+    pushOverlayHistory(stepBack); // RAC-B: Back returns to Step 1
     setStep(2, `Step 2 of 2 — ${path === 'cloud' ? 'paste one API key' : path === 'ollama' ? 'check Ollama' : 'start exploring'}`);
     if (path === 'cloud') {
       const labelFor = (pid) => providerOptions.find((k) => k.provider_id === pid)?.label || pid;
@@ -483,7 +505,7 @@ async function showFirstRunSetup() {
         if (!key) { status.textContent = 'Paste a key first.'; markInvalid(keyInput); return; }
         // One test + save at a time; Back is disabled too, so a
         // late reply cannot finish setup after the person left.
-        saveBtn.disabled = true;
+        saveBtn.disabled = true; stepBusy = true;
         body.querySelector('#setupBack').disabled = true;
         status.textContent = 'Testing the key…';
         try {
@@ -530,7 +552,7 @@ async function showFirstRunSetup() {
         } catch (err) {
           status.textContent = err?.message || String(err);
         } finally {
-          saveBtn.disabled = false;
+          saveBtn.disabled = false; stepBusy = false;
           const back = body.querySelector('#setupBack');
           if (back) back.disabled = false;
         }
@@ -558,7 +580,7 @@ async function showFirstRunSetup() {
       const ollamaBtn = body.querySelector('#setupOllama');
       ollamaBtn.addEventListener('click', async () => {
         if (ollamaBtn.disabled) return;
-        ollamaBtn.disabled = true;
+        ollamaBtn.disabled = true; stepBusy = true;
         body.querySelector('#setupBack').disabled = true;
         const status = body.querySelector('#setupOllamaStatus');
         status.textContent = 'Checking…';
@@ -583,7 +605,7 @@ async function showFirstRunSetup() {
         } catch {
           status.textContent = 'Ollama is not reachable on this machine. If it is not installed yet, get it free from ollama.com/download and open it once. If it is installed, open the Ollama app (or start it with `ollama serve`), then check again — or use a cloud key instead.';
         } finally {
-          ollamaBtn.disabled = false;
+          ollamaBtn.disabled = false; stepBusy = false;
           const back = body.querySelector('#setupBack');
           if (back) back.disabled = false;
         }

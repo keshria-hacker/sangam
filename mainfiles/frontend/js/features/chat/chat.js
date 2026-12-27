@@ -487,6 +487,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     chatUsesSavedMemory = true;
     replyMediaChoice = undefined;
     temporaryMode = false; // P7-1: opening a saved chat leaves temporary mode
+    popOverlayHistory(temporaryBack); // RAC-B: its Back entry too
     // FIX4-CHAT-VOICE: queued follow-ups are typed words — switching
     // chats returns them to the composer (remembered as this chat's
     // draft by switchComposerDraft below), never discards them.
@@ -2677,12 +2678,24 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (elements.temporaryBanner) elements.temporaryBanner.hidden = !temporaryMode;
   }
 
+  // RAC-B: phone Back in a temporary chat left Sangam; it now
+  // turns Temporary off, which brings the saved draft back.
+  function temporaryBack() {
+    popOverlayHistory(temporaryBack);
+    void setTemporaryMode(false).then(() => {
+      if (temporaryMode) pushOverlayHistory(temporaryBack);
+    });
+  }
+
   async function setTemporaryMode(on) {
     if (on === temporaryMode) return;
     if (getIsGenerating()) {
       showToast({ type: 'info', title: 'Wait for this reply to finish first' });
       return;
     }
+    // RAC-B: the draft is kept while Temporary is on and returns
+    // when it goes off — say so, or it looks lost.
+    const hadDraft = Boolean(elements.messageInput?.value.trim());
     clearQueue({ restore: true });
     if (on) {
       // Start a fresh, unsaved conversation; any saved chat stays in
@@ -2692,11 +2705,16 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       if (elements.messageInput) elements.messageInput.value = '';
       autoResizeTextarea();
     } else {
+      popOverlayHistory(temporaryBack); // RAC-B: manual off spends it
       // Keep temporaryMode on during the reset so the temporary
       // composer text is discarded, not remembered as a draft.
       await startNewChat({ restoreDraft: false });
       temporaryMode = false;
       restoreComposerDraft(null);
+    }
+    if (on && hadDraft) {
+      showToast({ type: 'info', title: 'Your draft is kept',
+        message: 'It comes back when Temporary is off.' });
     }
     syncTemporaryUi();
     // FIX26-A: Temporary starts a fresh chat; close More
@@ -6653,7 +6671,14 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     autoscroll = elements.chatScroll ? createAutoscroll(elements) : null;
     // Send button — always sends a message.
     elements.sendBtn?.addEventListener('click', handleSend, { signal });
-    elements.temporaryBtn?.addEventListener('click', () => void setTemporaryMode(!temporaryMode), { signal });
+    elements.temporaryBtn?.addEventListener('click', () => {
+      const turningOn = !temporaryMode;
+      void setTemporaryMode(turningOn).then(() => {
+        // RAC-B: only a person's own tap arms Back (a default-on
+        // temporary chat is the home state, not a step to undo).
+        if (turningOn && temporaryMode) pushOverlayHistory(temporaryBack);
+      });
+    }, { signal });
     elements.backgroundBtn?.addEventListener('click', () => void sendBackgroundTurn(), { signal });
     elements.branchesBtn?.addEventListener('click', () => void openBranchTree(), { signal });
     syncTemporaryUi();
