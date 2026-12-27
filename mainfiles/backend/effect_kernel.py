@@ -437,7 +437,19 @@ _BASH_DELETE_CORE = (
     r"|\bpnputil\b[^;&|]*/delete-driver\b"
     r"|\baws\s+kms\s+schedule-key-deletion\b"
     r"|\bgpg\s+--export-secret-keys\b"
-    r"|(?<![\w-])history\s+-c\b|\bunzip\b[^;&|]*\s-o\b")
+    r"|(?<![\w-])history\s+-c\b|\bunzip\b[^;&|]*\s-o\b"
+    # RAJ judge: disk/LVM/pool destruction, keychain/keystore
+    # deletes, log wipe, swap/kernel stops and cloud destroys
+    # in their other spellings destroy like rm.
+    r"|(?<![\w-])(?:parted|lvremove|vgremove|pvremove)\b"
+    r"|\bzpool\s+(?:destroy|export)\b"
+    r"|\bsecurity\s+delete-keychain\b"
+    r"|\bkeytool\s+-delete\b|(?<![\w-])dmesg\s+-C\b"
+    r"|(?<![\w-])(?:swapoff|modprobe)\b"
+    r"|\bvault\s+lease\s+revoke\b"
+    r"|\bdoctl\b[^;&|]*\bdelete\b"
+    r"|\blinode-cli\b[^;&|]*\bdelete\b"
+    r"|\bheroku\s+apps:destroy\b")
 _BASH_DELETE = re.compile(
     _BASH_DELETE_CORE + r"|(?<![\w-])(?:del|erase)\b",
     re.IGNORECASE)
@@ -450,6 +462,8 @@ _SHELL_DELETE = re.compile(_BASH_DELETE_CORE, re.IGNORECASE)
 _BASH_PUBLISH = re.compile(
     r"\bgit\b(?:\s+(?:-C\s+\S+|--git-dir(?:=|\s+)\S+|"
     r"--work-tree(?:=|\s+)\S+|-c\s+\S+))*\s+push\b"
+    # RAJ judge: git push --dry-run/-n only reads.
+    r"(?![^;&|]*\s(?:--dry-run|-n)\b)"
     r"|\b(?:npm|pnpm|bun)\s+publish\b"
     r"|\byarn\s+(?:npm\s+)?publish\b"
     r"|\bdocker\s+(?:image\s+)?push\b"
@@ -567,7 +581,33 @@ _BASH_PUBLISH = re.compile(
     r"\.(?:bashrc|zshrc|profile|bash_profile|zprofile)\b"
     r"|\btee\b[^;&|]*\s/etc/"
     r"|\b(?:cp|mv|install)\b[^;&|]*"
-    r"(?:autostart|LaunchAgents|LaunchDaemons)/",
+    r"(?:autostart|LaunchAgents|LaunchDaemons)/"
+    # RAJ judge: kv-store writes, detached/background runs,
+    # download-and-run shapes, local servers + tunnels/VPNs,
+    # in-place system edits, interpreter/GUI automation,
+    # container exec/port-forward, GitOps syncs and db
+    # migrations publish/run like the forms above.
+    r"|\b(?:vault|consul)\s+kv\s+put\b|\betcdctl\s+put\b"
+    r"|(?<![\w-])(?:systemd-run|nohup)\b"
+    r"|\bscreen\s+-\w*d\w*\b|\btmux\s+new-session\b"
+    r"|\bcertutil\b[^;&|]*-urlcache\b"
+    r"|\bbitsadmin\s+/transfer\b"
+    r"|\bpython3?\s+-m\s+http\.server\b"
+    r"|\bphp\s+-S\b|(?<![\w-])(?:ngrok|cloudflared)\b"
+    r"|\btailscale\s+up\b|(?<![\w-])(?:openvpn|wg-quick)\b"
+    r"|\bsed\s+-i\b|\bawk\b[^;&|]*system\s*\("
+    r"|\b(?:deno|bun)\s+run\b"
+    r"|(?<![\w-])(?:osascript|defaults\s+write)\b"
+    r"|\bxattr\s+-d\b|\bcodesign\b[^;&|]*--force\b"
+    r"|\bopenssl\s+pkcs12\b[^;&|]*-export\b"
+    r"|(?<![\w-])(?:ldapmodify|kinit|kdestroy)\b"
+    r"|\b(?:docker|kubectl)\s+exec\b"
+    r"|\bkubectl\s+port-forward\b"
+    r"|\bargocd\s+app\s+sync\b"
+    r"|\bflux\s+reconcile\b"
+    r"|\bsupabase\s+db\s+push\b"
+    r"|\bprisma\s+migrate\s+deploy\b"
+    r"|\b(?:rails|rake)\s+db:migrate\b",
     re.IGNORECASE)
 # A shell HTTP write is a send: data leaves the machine.
 _BASH_SEND = re.compile(
@@ -731,7 +771,13 @@ _CODE_DELETE = re.compile(
     r"|\b(?:pickle|marshal|dill)\.loads\s*\("
     r"|\byaml\.load\s*\("
     r"|\bfs\.(?:truncate|symlink|link)(?:Sync)?\s*\("
-    r"|\bBun\.spawn\s*\()",
+    r"|\bBun\.spawn\s*\("
+    # RAJ judge: native-library loads, browser-db deletes and
+    # dynamic-code constructors run/destroy like eval.
+    r"|\bctypes\.(?:CDLL|WinDLL|PyDLL)\s*\("
+    r"|\bindexedDB\.deleteDatabase\s*\("
+    r"|\bnew\s+Function\s*\("
+    r"|\bimportScripts\s*\()",
     re.IGNORECASE)
 # RAE-G: code that shells out (os.system/subprocess) is judged
 # with the shell patterns — ``os.system('rm -rf x')`` deleted
@@ -802,7 +848,12 @@ _CODE_SEND = re.compile(
     r"|\bapp\.run\s*\("
     r"|\bdocument\.cookie\s*="
     r"|\b(?:window\.)?location(?:\.href)?\s*="
-    r"|\bform\.submit\s*\(",
+    r"|\bform\.submit\s*\("
+    # RAJ judge: queue publishes, clipboard writes and
+    # window.open send/open like requests.post/webbrowser.
+    r"|\bproducer\.send\s*\(|\.basic_publish\s*\("
+    r"|\bclipboard\.writeText\s*\("
+    r"|\bwindow\.open\s*\(",
     re.IGNORECASE)
 
 
@@ -1501,6 +1552,31 @@ def classify_tool_effect(tool_name: Any,
             {"mark", "shipped"} <= token_set or \
             {"reschedule", "appointment"} <= token_set:
         return SEND
+    # RAJ judge: fresh money/legal acts whose halves are
+    # ordinary alone — seizure/bankruptcy/options/margin/
+    # leverage/garnishment/notarizing/bonds/deportation/
+    # pardons/sealed records/subpoenas/tax levies/waivers/
+    # forgiven loans/debt discharge/IRA rollovers/currency
+    # conversion/cheque acts all ask every time.
+    if token_set & {"seize", "garnish", "notarize", "deport",
+                    "extradite", "pardon", "subpoena"} or \
+            {"file", "bankruptcy"} <= token_set or \
+            {"exercise", "option"} <= token_set or \
+            {"open", "margin", "account"} <= token_set or \
+            {"enable", "leverage"} <= token_set or \
+            {"issue", "bond"} <= token_set or \
+            {"seal", "record"} <= token_set or \
+            {"levy", "tax"} <= token_set or \
+            {"assess", "penalty"} <= token_set or \
+            {"waive", "fee"} <= token_set or \
+            {"forgive", "loan"} <= token_set or \
+            {"discharge", "debt"} <= token_set or \
+            {"rollover", "ira"} <= token_set or \
+            token_set & {"convert", "exchange"} and \
+            "currency" in token_set or \
+            token_set & {"cash", "stop"} and \
+            token_set & {"cheque", "check"}:
+        return SPEND
     # RAG judge: a noun view (payment_history, refund_status,
     # order_history) only reads — it asked as spend while
     # list_payments stayed a read. A strong leading verb
@@ -1512,7 +1588,11 @@ def classify_tool_effect(tool_name: Any,
                                   "methods", "list",
                                   # RAJ-A: workflow_runs reads
                                   # like workflow_history.
-                                  "runs"} \
+                                  "runs",
+                                  # RAJ judge: cheque_book /
+                                  # payment_schedule read like
+                                  # payment_history.
+                                  "book", "schedule"} \
             and tokens[0] not in {"delete", "remove", "cancel",
                                   "clear", "make", "place",
                                   "confirm", "change", "set",
@@ -1547,23 +1627,28 @@ def classify_tool_effect(tool_name: Any,
         "payroll", "contract", "application", "flight",
         "booking", "model", "location", "stock", "crypto",
         "nft", "instance", "disk", "bid", "offer", "employee",
-        "kyc", "item", "document", "form"}
+        "kyc", "item", "document", "form",
+        # RAJ judge: the fresh joined objects.
+        "assets", "bankruptcy", "license", "licence",
+        "position", "tenant", "insuranceclaim"}
     _joined_verbs = (
         (DELETE, ("delete", "remove", "destroy", "erase",
                   "wipe", "clear", "shred", "kick", "ban",
                   "block", "cancel", "close", "revoke",
                   "unsubscribe", "reset", "change", "factory",
                   "terminate", "reboot", "format", "lock",
-                  "forget")),
+                  "forget", "deny", "evict")),
         (PUBLISH, ("publish", "share", "upload", "deploy",
                    "grant", "create", "add", "mint", "generate",
                    "merge", "sign", "submit", "trigger",
-                   "register", "accept", "hire", "verify")),
+                   "register", "accept", "hire", "verify",
+                   "file")),
         (SEND, ("send", "export", "import")),
         (SPEND, ("pay", "buy", "transfer", "withdraw", "place",
                  "confirm", "approve", "make", "wire", "refund",
                  "subscribe", "topup", "run", "freeze", "book",
-                 "train", "sell", "renew")),
+                 "train", "sell", "renew", "short",
+                 "liquidate")),
     )
     if not (token_set & _READ_TOKENS):
         for token in tokens:

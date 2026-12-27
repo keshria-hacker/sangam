@@ -720,11 +720,17 @@ def consequential_action(action: dict) -> dict | None:
         # the view word, or (no name) the selector is only
         # order/book + view words.
         _view_words = {"history", "list",
-                       "details", "methods", "settings"}
+                       "details", "methods", "settings",
+                       # RAJ judge: Cheque book / Order book
+                       # read (a bare Book button still asks —
+                       # guarded by the two-word check below).
+                       "book"}
         _name_words = [t for t in re.split(
             r"[^a-z0-9]+",
             str((a11y or {}).get("name") or "").lower()) if t]
         if _name_words and _name_words[-1] in _view_words \
+                and not (_name_words[-1] == "book"
+                         and len(_name_words) < 2) \
                 and _name_words[0] in ("order", "orders",
                                        "book", "booking",
                                        "bookings", "payment",
@@ -737,10 +743,14 @@ def consequential_action(action: dict) -> dict | None:
                                        # RAJ-A: Offer/Bid history
                                        # reads like Order history.
                                        "offer", "offers",
-                                       "bid", "bids"):
+                                       "bid", "bids",
+                                       # RAJ judge: Wire history
+                                       # / Cheque book read.
+                                       "wire", "wires", "cheque",
+                                       "check"):
             tokens -= {"order", "book", "payment", "trade",
                        "bill", "credit", "debit", "archive",
-                       "offer", "bid"}
+                       "offer", "bid", "wire"}
         elif a11y is None and tokens \
                 and tokens <= {"order", "book", "booking",
                                "payment", "payments"} | _view_words \
@@ -820,7 +830,9 @@ def consequential_action(action: dict) -> dict | None:
                   # RAH judge: lease/hire commit money.
                   "lease", "hire",
                   # RAI-A: burn/stake/swap move crypto money.
-                  "burn", "stake", "swap"},
+                  "burn", "stake", "swap",
+                  # RAJ judge: foreclosing seizes the home.
+                  "foreclose"},
                  "purchase"),
                 ({"publish", "share", "upload", "grant", "deploy",
                   "merge",
@@ -1143,7 +1155,26 @@ def consequential_action(action: dict) -> dict | None:
                 ({"encrypt", "file"}, "form"),
                 ({"close", "ticket"}, "form"),
                 ({"assign", "task"}, "form"),
-                ({"refill", "prescription"}, "purchase")):
+                ({"refill", "prescription"}, "purchase"),
+                # RAJ judge: fresh money/legal pairs in
+                # button spelling (the dynamic floor).
+                ({"file", "bankruptcy"}, "purchase"),
+                ({"seize", "assets"}, "form"),
+                ({"short", "stock"}, "purchase"),
+                ({"exercise", "option"}, "purchase"),
+                ({"open", "margin"}, "purchase"),
+                ({"enable", "leverage"}, "purchase"),
+                ({"evict", "tenant"}, "form"),
+                ({"garnish", "wages"}, "purchase"),
+                ({"notarize", "document"}, "form"),
+                ({"issue", "bond"}, "purchase"),
+                ({"stop", "cheque"}, "purchase"),
+                ({"release", "escrow"}, "purchase"),
+                ({"cash", "cheque"}, "purchase"),
+                ({"pledge", "collateral"}, "purchase"),
+                ({"seal", "record"}, "form"),
+                ({"waive", "fee"}, "purchase"),
+                ({"forgive", "loan"}, "purchase")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,

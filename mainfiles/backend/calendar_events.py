@@ -193,6 +193,13 @@ _PLAIN_ZONES = {
     "singapore": "Asia/Singapore", "tokyo": "Asia/Tokyo",
     "sydney": "Australia/Sydney", "new york": "America/New_York",
     "los angeles": "America/Los_Angeles",
+    # RAJ judge: Beijing (no IANA city of that name) and the
+    # unambiguous clock abbreviations refused beside IST.
+    "beijing": "Asia/Shanghai",
+    "pst": "America/Los_Angeles", "pdt": "America/Los_Angeles",
+    "bst": "Europe/London", "jst": "Asia/Tokyo",
+    "aest": "Australia/Sydney", "aedt": "Australia/Sydney",
+    "nzst": "Pacific/Auckland", "sast": "Africa/Johannesburg",
 }
 
 
@@ -272,6 +279,29 @@ def canonical_zone_name(name: str | None) -> str:
     # "(UTC+05:30) Kolkata", "Kolkata, India", "Asia-Kolkata",
     # "asia kolkata", a bare "+05:30" — were all refused while
     # the same zone written the IANA way worked.
+    # RAJ judge: "Kolkata time" / "Delhi time" — the trailing
+    # word is how a person says it, like "India time".
+    if text.lower().endswith(" time"):
+        found = _resolve_zone(text[:-5].strip())
+        if found is not None:
+            return found
+    # RAJ judge: a decimal offset (UTC+5.5) from a clock app.
+    decimal = re.fullmatch(
+        r"(?:utc|gmt)?\s*([+-])(\d{1,2})\.(\d+)",
+        text, re.IGNORECASE)
+    if decimal:
+        sign = 1 if decimal.group(1) == "+" else -1
+        total_minutes = int(decimal.group(2)) * 60 + round(
+            float("0." + decimal.group(3)) * 60)
+        hours, minutes = divmod(total_minutes, 60)
+        fixed = {(5, 30): "Asia/Kolkata",
+                 (5, 45): "Asia/Kathmandu",
+                 (6, 30): "Asia/Yangon"}
+        if sign > 0 and (hours, minutes) in fixed:
+            return fixed[(hours, minutes)]
+        if minutes == 0 and hours <= 14:
+            return f"Etc/GMT{-sign * hours:+d}"
+        return text
     offset = _OFFSET_RE.match(text)
     if offset:
         sign = 1 if offset.group(1) == "+" else -1

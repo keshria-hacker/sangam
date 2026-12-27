@@ -1961,6 +1961,12 @@ _SECRET_FILE_BASENAMES = frozenset({
     "bot_token.txt", ".flaskenv", "keytab", "seed.txt",
     "mnemonic.txt", "recovery_phrase.txt", "private_key.txt",
     "serviceaccountkey.json",
+    # RAJ judge: heroku netrc, browser Cookies, keyring/
+    # kwallet stores and token/session/cookie files read
+    # whole beside .netrc/cookies.sqlite.
+    "netrc", "cookies", "login.keyring", "kwalletrc",
+    "private.json", "tokens.json", "session.json",
+    "cookies.txt", ".session",
 })
 _SECRET_FILE_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".kdbx",
                          ".keystore", ".jks",
@@ -2022,6 +2028,13 @@ def is_secret_file_path(path: str) -> bool:
     if {".example.", ".sample.", ".template."} & {
             f".{part}." for part in name.split(".")}:
         return False
+    # RAJ judge: a guide/policy/howto document about secrets
+    # is reading material, not credential material.
+    if name.endswith((".md", ".markdown", ".rst")) and any(
+            word in name for word in (
+                "guide", "policy", "howto", "how-to", "readme",
+                "notes", "design", "economics")):
+        return False
     if ".git" in lowered[:-1] and "hooks" in lowered:
         return True
     # SAFE-0 14a: .git/config is a persistence hook by another name
@@ -2032,6 +2045,10 @@ def is_secret_file_path(path: str) -> bool:
     if len(lowered) >= 2 and lowered[-2] == ".git" and name == "config":
         return True
     if any(part in _SECRET_DIR_PARTS for part in lowered[:-1]):
+        return True
+    # RAJ judge: 1Password keeps its settings two levels down
+    # (.config/1Password/settings/settings.json).
+    if "1password" in lowered[:-1]:
         return True
     if len(lowered) >= 2 and (
             # RAI-A: .aws/config, .azure/*, gh hosts.yml,
@@ -2057,13 +2074,15 @@ def is_secret_file_path(path: str) -> bool:
             # HuggingFace/Kaggle and fly/render credential
             # stores by location, like gh hosts.yml.
             or (lowered[-2] in ("op", "bitwarden", "rclone",
+                                "1password", "stripe", "twilio",
                                 "github-copilot", ".gemini",
                                 "huggingface", ".kaggle", "fly",
                                 "render", "remmina", ".putty",
                                 "sessions")
                 and name.startswith((
                     "config", "data", "hosts", "oauth", "token",
-                    "kaggle", "work", "cli", "rclone")))):
+                    "kaggle", "work", "cli", "rclone",
+                    "settings")))):
         return True
     if name in _SECRET_FILE_BASENAMES:
         return True
@@ -2074,7 +2093,11 @@ def is_secret_file_path(path: str) -> bool:
     if name.endswith(".env") or name.startswith("env."):
         return True
     if name.startswith(("id_rsa", "id_ed25519", "id_ecdsa",
-                        "id_dsa", "credentials")):
+                        "id_dsa", "credentials",
+                        # RAJ judge: firebase adminsdk keys and
+                        # api-key list files by name.
+                        "firebase-adminsdk", "api_key",
+                        "api-key", "apikey")):
         return True
     if name.endswith(_SECRET_FILE_SUFFIXES):
         return True

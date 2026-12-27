@@ -976,9 +976,27 @@ def clean_pasted_code(code: str) -> str:
     # aloud ("123-456" / "123.456") refused; only the space
     # grouping cleaned. Digits only — recovery codes keep their
     # own dash shape via normalize_recovery_code.
-    grouped = re.fullmatch(r"\s*(\d{3})[-. ](\d{3})\s*", code or "")
+    # RAJ judge: fullwidth digits from a phone keyboard, a
+    # label/sentence around the code ("code: 123456", "Your
+    # code is 123456") and a sentence full stop glued on are
+    # paste shape, not part of the code. A wrong code still
+    # refuses; recovery codes keep their own shape below.
+    import unicodedata
+
+    normalised = unicodedata.normalize("NFKC", code or "")
+    labelled = re.fullmatch(
+        r"\s*(?:your\s+)?(?:code|otp|one[- ]time code)"
+        r"\s*(?:is|:|=)?\s*(\d{6})\.?\s*",
+        normalised, re.IGNORECASE)
+    if labelled:
+        return labelled.group(1)
+    grouped = re.fullmatch(
+        r"\s*(\d{3})[-. ](\d{3})\.?\s*", normalised)
     if grouped:
         return grouped.group(1) + grouped.group(2)
+    bare = re.fullmatch(r"\s*(\d{6})\.?\s*", normalised)
+    if bare:
+        return bare.group(1)
     # RAH judge: invisible characters and (code)/[code] wrapping.
     text = re.sub(r"[\s\u200b\ufeff\u2060\u00ad]+", "", code or "")
     changed = True

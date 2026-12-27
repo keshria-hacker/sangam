@@ -557,7 +557,12 @@ def clean_username_paste(value: str) -> str:
     # Edge dots/commas are wrapping; internal dots stay. A
     # legacy account literally named with edge dots still signs
     # in via the exact-name fallback in _user_by_username.
-    return text.strip(".,;:")
+    # RAJ judge: a mention paste ("@beginner") and a sentence
+    # exclamation ("beginner!") are wrapping too; an email
+    # shape (user@example.com) is left whole to refuse plainly.
+    if text.startswith("@") and "@" not in text[1:]:
+        text = text[1:]
+    return text.strip(".,;:!?")
 
 
 class AuthCredentialsIn(BaseModel):

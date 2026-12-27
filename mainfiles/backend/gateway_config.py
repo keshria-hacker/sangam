@@ -183,7 +183,13 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                    "/embeddings", "/messages",
                    # RAJ-B: the newer responses endpoint copied
                    # from API docs means the same /v1 base.
-                   "/responses"):
+                   "/responses",
+                   # RAJ judge: audio/images/moderations
+                   # endpoints copied from API docs likewise.
+                   "/audio/transcriptions",
+                   "/audio/translations",
+                   "/images/generations", "/images/edits",
+                   "/moderations"):
         if ep.lower().endswith(suffix):
             ep = ep[: -len(suffix)].rstrip("/")
             break
@@ -197,6 +203,14 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                       ep, re.IGNORECASE)
     if ollama:
         ep = ollama.group(1) + "/v1"
+    # RAJ judge: a Gemini generateContent address copied from
+    # its docs — the base Sangam probes is …/v1beta.
+    gemini = re.match(
+        r"^(https?://[^/]+/v1(?:beta|alpha)?)/models/[^/]+:"
+        r"(?:generateContent|streamGenerateContent)$",
+        ep, re.IGNORECASE)
+    if gemini:
+        ep = gemini.group(1)
     return ep
 
 

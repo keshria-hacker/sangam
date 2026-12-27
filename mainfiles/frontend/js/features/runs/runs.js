@@ -20,6 +20,7 @@
  */
 import { apiDelete, apiFetch, apiGet, apiPost, getApiBaseUrl, parseSSE, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
+import { wireGuardedDownloadLinks } from '../../shared/downloads.js';
 import { copyTextToClipboard, escapeHtml, formatBytes, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
@@ -1635,8 +1636,12 @@ function attachBrowserDownloadsToggles(wrap) {
         if (!panel.isConnected) return;
         const files = data.downloads || [];
         panel.innerHTML = files.length
-          ? `<ul>${files.map((f) => `<li><a href="${getApiBaseUrl()}/security/runs/${encodeURIComponent(runId)}/downloads/${encodeURIComponent(f.filename)}" download="${escapeHtml(f.filename)}">${escapeHtml(f.filename)}</a> · ${Number(f.size_bytes).toLocaleString()} bytes</li>`).join('')}</ul>`
+          ? `<ul>${files.map((f) => `<li><a class="media-download-link" href="${getApiBaseUrl()}/security/runs/${encodeURIComponent(runId)}/downloads/${encodeURIComponent(f.filename)}" download="${escapeHtml(f.filename)}">${escapeHtml(f.filename)}</a> · ${Number(f.size_bytes).toLocaleString()} bytes</li>`).join('')}</ul>`
           : '<p class="settings-hint">No downloads saved for this run yet.</p>';
+        // RAJ judge: a gone file / ended sign-in saved the
+        // error reply as the download (the RAJ-D media fix).
+        wireGuardedDownloadLinks(panel, (message) => showToast(
+          { type: 'error', title: 'Download failed', message }));
       } catch (err) {
         if (panel.isConnected) panel.innerHTML = `<p class="settings-hint">Could not load downloads: ${escapeHtml(err?.message || String(err))}</p>`;
       }
