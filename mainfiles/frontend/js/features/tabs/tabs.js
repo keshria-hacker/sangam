@@ -1575,6 +1575,13 @@ function closeSplit() {
 }
 
 let savedChatTitle = null;
+// RP-A: chat titles land here — shown only while Chat is active,
+// otherwise remembered, so a finishing reply cannot rename Settings.
+export function setChatTitle(title) {
+  if (!title) return;
+  savedChatTitle = title;
+  if (activeTabId === 'main') document.title = title;
+}
 let savedTypingFocus = null;
 let historyNav = false; // G5: popstate-driven switch must not push
 // FIX5-SCREENS: caret place per tab, not only the composer. Typing
