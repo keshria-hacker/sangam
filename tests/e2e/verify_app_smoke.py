@@ -79,30 +79,76 @@ def _open_composer_more(scope):
     tool selection, background, temporary, activity, token counter)
     live behind the More pill, collapsed on load. Open it (only if
     closed) exactly as a user reaching those controls would."""
-    more = scope.get_by_role('button', name=re.compile(r'^More message options'))
+    # RAA seam: page scope means the MAIN composer's More, by id and
+    # only while visible. The first role match could be a hidden
+    # workspace pane's More (aria-expanded already true there), so
+    # the old loop never clicked anything, returned silently after
+    # 10 s, and #modeBtn stayed invisible for its 30 s timeout
+    # (469 PASS, then failure). A momentary count of 0 during a
+    # chat re-render likewise broke out instead of waiting.
+    page = scope if hasattr(scope, 'wait_for_timeout') else scope.page
+    if page is scope:
+        more = scope.locator('#composerMoreBtn').filter(visible=True)
+    else:
+        more = scope.get_by_role(
+            'button', name=re.compile(r'^More message options'),
+        ).filter(visible=True)
     # P51-FIX: a chat load finishing after the click can reset the
     # menu closed; retry until it is actually open, as a user would.
     # PPT merge seam: check this scope's own panel — a workspace
-    # pane's More is not the main composer's #composerMore.
-    page = scope if hasattr(scope, 'wait_for_timeout') else scope.page
+    # pane's More is not the main composer's #composerMore. Open
+    # means really on screen (getClientRects), not merely
+    # hidden=false inside a hidden tab view.
     def _is_open():
-        if more.first.get_attribute('aria-expanded') != 'true':
+        if not more.count():
+            return False
+        if more.first.get_attribute(
+                'aria-expanded', timeout=2000) != 'true':
             return False
         if page is scope:
             return page.evaluate(
-                "document.querySelector('#composerMore')?.hidden === false")
+                "(() => { const el = document.querySelector("
+                "'#composerMore'); return !!el && !el.hidden "
+                "&& el.getClientRects().length > 0; })()")
         panel = scope.locator('[data-chat-field="composerMore"]')
         return bool(panel.count()) and panel.first.evaluate(
-            'el => el.hidden === false')
-    for _ in range(20):
-        page.wait_for_timeout(500)
-        if not more.count():
-            break
+            'el => !el.hidden && el.getClientRects().length > 0')
+    for _ in range(40):
         if _is_open():
-            break
-        if more.first.get_attribute('aria-expanded') != 'true':
-            more.first.click()
-    return more
+            return more
+        if more.count() and more.first.get_attribute(
+                'aria-expanded', timeout=2000) != 'true':
+            try:
+                more.first.click(timeout=2000)
+            except Exception:
+                pass  # view switched mid-click; loop re-checks
+        page.wait_for_timeout(500)
+    state = page.evaluate('''() => {
+        const btn = document.querySelector('#composerMoreBtn');
+        const panel = document.querySelector('#composerMore');
+        const rect = btn?.getBoundingClientRect();
+        const hit = rect && document.elementFromPoint(
+            rect.x + rect.width / 2, rect.y + rect.height / 2);
+        return {
+            btnAria: btn?.getAttribute('aria-expanded'),
+            btnRect: rect && [rect.x, rect.y, rect.width, rect.height],
+            hit: hit && (hit.id || hit.className || hit.tagName),
+            panelHidden: panel?.hidden,
+            panelRects: panel?.getClientRects().length,
+            chatViewHidden: document.querySelector('#chatView')?.hidden,
+            activeTab: document.querySelector(
+                '[data-tab-id][aria-selected="true"]')?.dataset.tabId,
+            openDialogs: [...document.querySelectorAll('dialog[open]')]
+                .map((d) => d.id || d.className),
+            historyState: history.state,
+            moreButtons: [...document.querySelectorAll(
+                '.composer-more-btn')].map((b) => [
+                    b.id || b.dataset.chatField,
+                    b.getAttribute('aria-expanded'),
+                    b.getClientRects().length]),
+        };
+    }''')
+    raise AssertionError(f'composer More menu did not open: {state}')
 
 def _open_chat_tools(page):
     """Find/Instructions/Branches/Compare live in the Chat tools menu;
@@ -3742,6 +3788,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             # under the grouped model is the Create tab's Documents section
             # (renderDocumentsView mounts there) — not the per-document
             # editor tab, which stays open as its own instance tab.
+            # RAA seam: Mode lives in the main Chat composer; make
+            # Chat the showing tab first (a late async tab switch
+            # could otherwise leave #modeBtn in a hidden view).
+            page.locator('#mainTab').click()
             for mode, destination in [('write', 'tool-create'), ('create', 'tool-create'),
                                       ('code', 'tool-work')]:
                 _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More

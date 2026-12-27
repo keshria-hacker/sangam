@@ -74,7 +74,7 @@ instruction; earlier push/delivery orders have expired.
 7. Requirements: [docs/planning/requirements/](docs/planning/requirements/README.md)
    (REQ-A…REQ-L), [EPICS.md](docs/planning/EPICS.md),
    [ALL_GIVEN_LINKS.md](docs/planning/ALL_GIVEN_LINKS.md)
-   (123 numbered given entries), 733-row truth in
+   (124 numbered given entries), 733-row truth in
    [FEATURE_TRACEABILITY.json](docs/planning/FEATURE_TRACEABILITY.json).
 8. [docs/README.md](docs/README.md) — map of every document.
    `HANDOVER.md` / `CHANGELOG.md` are dated history.
@@ -138,8 +138,8 @@ instruction; earlier push/delivery orders have expired.
 
    Test the built/frozen app first-open and main journeys
    before any ZIP or ready claim. First-load budget
-   455,000 B gz (453,179 B gz after RZ-D
-   lane 2026-12-27, 1,821 B headroom; never
+   455,000 B gz (453,390 B gz after RAA F+G
+   merge 2026-12-27, 1,610 B headroom; never
    raise it to pass).
 5. Update CURRENT_STATE / NEXT_AGENT / this file / CHANGELOG
    when behaviour or evidence changes; scoped commit after

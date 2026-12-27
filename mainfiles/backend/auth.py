@@ -34,6 +34,31 @@ from .schemas import (    AuthCredentialsIn,
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 tool_owner_id: ContextVar[str | None] = ContextVar("tool_owner_id", default=None)
+# RAA-F: how the current request authenticated ("session" | "pat" |
+# "paired_device" | None). Owner-session-only tool handlers (computer
+# control) read this: a paired-phone chat reaches tools as the owner
+# account, so tool_owner_id alone must never authorise them. Unattended
+# runs (automations/workflows) have no request and stay None — refused.
+tool_auth_kind: ContextVar[str | None] = ContextVar(
+    "tool_auth_kind", default=None)
+
+
+from contextlib import contextmanager as _contextmanager
+
+
+@_contextmanager
+def unattended_tool_context():
+    """RAA-F+G judge fix: an automation/delegated/durable/night run
+    must never inherit the owner-session kind of the request that
+    started it (run-now executes inline in the owner's request;
+    a delegated background task copies its context). Inside this
+    scope the kind is None — owner-session-only tools (computer
+    control) refuse — and the caller's kind is restored after."""
+    token = tool_auth_kind.set(None)
+    try:
+        yield
+    finally:
+        tool_auth_kind.reset(token)
 # P48-DELEGATE: how deep delegation nesting is in this execution
 # context (0 = the user's own chat/voice turn). A delegated agent
 # runs at depth 1 and may not delegate further — one hand-off is
@@ -474,12 +499,17 @@ async def get_current_user(
     return user
 
 
-async def bind_tool_owner(user: User = Depends(get_current_user)) -> AsyncIterator[None]:
+async def bind_tool_owner(request: Request,
+                          user: User = Depends(get_current_user)
+                          ) -> AsyncIterator[None]:
     """Make the authenticated account available during tool execution and streaming."""
     token = tool_owner_id.set(user.id)
+    kind_token = tool_auth_kind.set(
+        getattr(request.state, "auth_kind", None))
     try:
         yield
     finally:
+        tool_auth_kind.reset(kind_token)
         tool_owner_id.reset(token)
 
 

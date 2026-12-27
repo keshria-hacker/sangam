@@ -154,6 +154,43 @@ UNDO_SPECS: dict[str, tuple[str, str | None, str | None]] = {
     "cancel_delegation": ("none", None,
                           "A stopped delegation cannot be restarted; "
                           "delegate the task again if needed."),
+    # RAA-F: a computer action already happened on the real
+    # desktop; there is no journal inverse (restore quarantine
+    # and stop remove authority, they do not undo clicks).
+    "computer_screen": ("none", None,
+                      "That computer action already happened "
+                      "and cannot be undone from here."),
+    "computer_screenshot": ("none", None,
+                      "That computer action already happened "
+                      "and cannot be undone from here."),
+    "computer_move": ("none", None,
+                      "That computer action already happened "
+                      "and cannot be undone from here."),
+    "computer_click": ("none", None,
+                      "That computer action already happened "
+                      "and cannot be undone from here."),
+    "computer_scroll": ("none", None,
+                      "That computer action already happened "
+                      "and cannot be undone from here."),
+    "computer_drag": ("none", None,
+                      "That computer action already happened "
+                      "and cannot be undone from here."),
+    "computer_type": ("none", None,
+                      "That computer action already happened "
+                      "and cannot be undone from here."),
+    "computer_keys": ("none", None,
+                      "That computer action already happened "
+                      "and cannot be undone from here."),
+    "computer_open_app": ("none", None,
+                      "That computer action already happened "
+                      "and cannot be undone from here."),
+    "computer_focus_window": ("none", None,
+                      "That computer action already happened "
+                      "and cannot be undone from here."),
+    "computer_stop": ("none", None,
+                      "Computer control stays off; turn it back "
+                      "on in Settings if you want it."),
+
     # P50-JARVIS: journaled inverses — re-queue the night task
     # (while its start is still ahead) / restore telling prefs.
     "cancel_night_item": ("restore", None,

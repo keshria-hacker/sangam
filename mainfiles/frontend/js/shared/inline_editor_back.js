@@ -111,11 +111,17 @@ export function initFormDraftAccount(username) {
   }
 }
 
-function formDraftFields(root) {
-  return [...root.querySelectorAll('input, select, textarea')]
+function formDraftFields(rec) {
+  return [...rec.root.querySelectorAll('input, select, textarea')]
     .filter((el) => !['password', 'file', 'hidden'].includes(el.type)
       && !el.readOnly && !el.hasAttribute('data-no-form-draft')
-      && (el.name || Object.keys(el.dataset).length));
+      && (el.name || Object.keys(el.dataset).length)
+      // RAAD: a prompt box often shares its panel with switches
+      // that must be born at their default (code permission mode,
+      // provider keys, approval gates). Callers name the exact
+      // fields whose words may persist; everything else in the
+      // panel is never read into storage.
+      && (!rec.only || el.matches(rec.only)));
 }
 const formDraftId = (el) => el.name || Object.keys(el.dataset)[0];
 const formDraftDefault = (el) => (el.type === 'checkbox'
@@ -124,7 +130,7 @@ const formDraftDefault = (el) => (el.type === 'checkbox'
 function saveFormDraft(rec) {
   if (!formDraftScope) return;
   const words = {};
-  for (const el of formDraftFields(rec.root)) {
+  for (const el of formDraftFields(rec)) {
     const value = el.type === 'checkbox' ? el.checked : el.value;
     if (value !== formDraftDefault(el) && value !== '') {
       words[formDraftId(el)] = value;
@@ -132,7 +138,7 @@ function saveFormDraft(rec) {
   }
   try {
     const raw = JSON.stringify(words);
-    if (!Object.keys(words).length || raw.length > FORM_DRAFT_MAX) {
+    if (!Object.keys(words).length || raw.length > (rec.max || FORM_DRAFT_MAX)) {
       localStorage.removeItem(formDraftScope + rec.key);
     } else {
       localStorage.setItem(formDraftScope + rec.key, raw);
@@ -150,7 +156,7 @@ function restoreFormDraft(rec) {
   } catch { words = null; }
   if (!words || typeof words !== 'object') return;
   let changed = false;
-  for (const el of formDraftFields(rec.root)) {
+  for (const el of formDraftFields(rec)) {
     const value = words[formDraftId(el)];
     if (value === undefined) continue;
     if (el.type === 'checkbox') {
@@ -166,10 +172,31 @@ function restoreFormDraft(rec) {
   if (changed) rec.onRestore?.();
 }
 
-export function wireFormDraft(root, key, { onRestore } = {}) {
+/* RAA seam: a workspace whose unsaved draft the person confirmed
+   discarding on tab close must forget its kept words too.
+   Otherwise reopening resurrects the discarded prompt, marks the
+   fresh workspace dirty again, and every close asks forever
+   (measured: image prompt discarded, Write mode reopened Create
+   dirty, Delete raised the confirm instead of closing, and the
+   main Chat composer stayed unreachable behind it). Only drafts
+   flagged data-workspace-draft are forgotten — always-visible
+   search/filter words (Round Y) still survive close/reopen. */
+export function discardWorkspaceFormDrafts(mount) {
+  if (!mount || !formDraftScope) return;
+  for (const rec of [...formDraftRoots]) {
+    if (!mount.contains(rec.root)) continue;
+    const flagged = rec.root.closest('[data-workspace-draft="true"]')
+      || rec.root.querySelector('[data-workspace-draft="true"]');
+    if (!flagged) continue;
+    try { localStorage.removeItem(formDraftScope + rec.key); } catch {}
+    formDraftRoots.delete(rec);
+  }
+}
+
+export function wireFormDraft(root, key, { onRestore, only, max } = {}) {
   if (!root || root.dataset.formDraftWired) return;
   root.dataset.formDraftWired = key;
-  const rec = { root, key, onRestore, restoredFor: null };
+  const rec = { root, key, onRestore, only, max, restoredFor: null };
   formDraftRoots.add(rec);
   root.addEventListener('input', () => saveFormDraft(rec));
   root.addEventListener('change', () => saveFormDraft(rec));

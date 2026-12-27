@@ -1,4 +1,4 @@
-# Sangam — all given links/projects (123)
+# Sangam — all given links/projects (124)
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); re-verified batches
 19–22 (agent F), swarm H, swarm I, batch 24 (agent F) and
@@ -90,7 +90,7 @@ honestly, not reconstructed.
   what genuinely improves Sangam (mechanism/design, or code only
   after understanding it and only where the licence allows).
 - **Credit** what was taken in `docs/planning/ADAPTED_CODE_REGISTER.md`
-  (rows A1–A137, 135 rows — A9/A10 never assigned) and
+  (rows A1–A139, 137 rows — A9/A10 never assigned) and
   `THIRD_PARTY_NOTICES.md` §5 /
   `THIRD_PARTY_CREDITS.md`; **no other project name or branding
   appears inside Sangam** (UI, copy, or code identifiers).
@@ -300,6 +300,16 @@ honestly, not reconstructed.
 | 115 | @theopenstack post | https://www.instagram.com/reel/Dg0WiJ6yRqf/ | @theopenstack, "ULTRON" — verified real: FatihMakes Mark-series Jarvis, CC BY-NC 4.0 personal/non-commercial only, Gemini Live default with optional local engine, Gmail/Calendar are paid Academy plugins not in free repo; NOT the unrelated Apache-2.0 codeWithNitish01/OpenUltron; see docs/planning/requirements/REQ-L-OPEN-ULTRON.md. Requirements: `requirements/REQ-L-OPEN-ULTRON.md`. Credit position: REQ-L only, plus notices §5 Phase 47 row (verification recorded, no code taken); no register A-row. CC BY-NC 4.0 — personal/non-commercial only. |
 | 116 | Mark-LVIII | https://github.com/FatihMakes/Mark-LVIII | Repo for #115. Requirements: `requirements/REQ-L-OPEN-ULTRON.md`. Credit position: same as #115 (REQ-L; no register A-row, no code taken). |
 
+> **Direct repo given 2026-12-27 (no new number, not double-counted):**
+> the owner gave https://github.com/codeWithNitish01/OpenUltron directly
+> for the computer controller (verified live, Apache-2.0, commit
+> `79ee7b0c`). This is the same Open Ultron reference already recorded
+> in `requirements/REQ-L-OPEN-ULTRON.md` — it is **not** #115/#116
+> (FatihMakes Mark-LVIII, a different project) and it does not raise
+> the given count. Its safety mechanisms were adapted in Round AA
+> Lane F (credit A138 + notices §5 RAA-F row); installer/scripts were
+> not run, no code or branding taken.
+
 ## #117–#122 — UI-reference posts given 2026-12-19 (name-only)
 
 Six Instagram posts, verified and adapted in fix round 46
@@ -322,6 +332,12 @@ re-sends a post link, add it here verbatim.
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
 | 123 | 100x-engineer-skill | https://github.com/DeadInternetStudios/100x-engineer-skill | Owner order 2026-12-27: Muse itself must use this and every given skill as its own builder toolkit, not only put them inside Sangam. Verified read-only (public, MIT, Copyright (c) 2026 Dead Internet Studios, commit `34b7ad35d6720ff07f96c878fab83cf2f52150c2`; its NOTICE credits pstack, MIT, Lauren Tan). Mechanism adapted in Muse's own words into Muse's builder skill `verified_engineering_receipts` (testable brief + invariants, reproduce-first, checks that can fail, independent judge lane, evidence ledger/receipt with unchecked list); credit A137 + notices §5. No code, installer or scripts taken or run; no name or branding inside Sangam. Post-recount: not covered by the 2026-12-23 recount figures. |
+
+## #124 — given 2026-12-27
+
+| # | Name | Link | Note / used & credited |
+|---:|---|---|---|
+| 124 | Decepticon | https://github.com/BitterSecurity/Decepticon | Autonomous red-team agent (parent-verified 2026-12-27: Apache-2.0; operator-approved target/rules of engagement, plan mode, blue-team investigation, MCP/skill, benchmark). **Defensive-only adaptation (RAA-G, credit A139 + notices §5):** engagement discipline for Sangam's own security self-test — RoE confirmation (own/authorised only, no third party, defensive only) + plan shown and approved (hash-bound, born unapproved) before any probe stage, owner-session only (paired phone/API key cannot authorise), blue-team fix-verify record. Sangam checks only code the owner pastes in; **no exploit/C2/lateral-movement/privilege-escalation/credential-theft tooling was built or will be**, no installer/scripts run, no code copied, no name/branding inside Sangam. Boundary recorded in `SECURITY.md` §15. Post-recount: not covered by the 2026-12-23 recount figures. |
 
 ## Duplicates — counted once
 
@@ -347,6 +363,9 @@ re-sends a post link, add it here verbatim.
   not a new numbered link.
 - Superset = Paradev (inside #122): one product, renamed; counted
   once, record-only (A136).
+- **OpenUltron direct repo (2026-12-27)** = the REQ-L Open Ultron
+  reference already recorded; not a new numbered entry, not
+  #115/#116 Mark-LVIII. Counted zero extra times; credit A138.
 
 ## Count check
 
@@ -356,9 +375,9 @@ re-sends a post link, add it here verbatim.
   #97–#99 Instagram lists + icon design 2026-12-14; #100–#105
   @python4dev post + 5 repos 2026-12-15 (#101 duplicate);
   #106–#116 single references 2026-12-17. Total numbered: **116**.
-- #117–#122 UI-reference posts 2026-12-19; #123 given
-  2026-12-27 (post-recount). **Grand total given: 123**
-  (117 URL rows, 116 unique URLs, 6 name-only).
+- #117–#122 UI-reference posts 2026-12-19; #123 and #124 given
+  2026-12-27 (post-recount). **Grand total given: 124**
+  (118 URL rows, 117 unique URLs, 6 name-only).
 - The list is not closed: when the owner gives more, append the
   next number here verbatim, verify live, credit in the register,
   and update the count in this file, `HANDOVER.md` and `RESUME.md`

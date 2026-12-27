@@ -10,6 +10,7 @@ import { ApiError, apiFetch, apiPost, getApiBaseUrl } from '../../shared/http.js
 import { getFeatures } from '../../shared/features.js';
 import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
+import { wireFormDraft } from '../../shared/inline_editor_back.js';
 
 // P38-AUTO-AGENT: one idempotency key per user intent, scoped to
 // the exact form content, kept only while the outcome is unknown
@@ -425,7 +426,7 @@ export async function renderImageTab(bodyEl) {
   bodyEl.innerHTML = `
     <div class="image-studio">
       <div class="image-studio-form">
-        <textarea id="studioPrompt" rows="3" maxlength="2000" placeholder="Describe the image…" aria-label="Image prompt"></textarea>
+        <textarea id="studioPrompt" name="prompt" rows="3" maxlength="2000" placeholder="Describe the image…" aria-label="Image prompt"></textarea>
         <div class="image-gen-row image-gen-controls">
         <select id="studioEngine" class="provider-key-input" aria-label="Where the image is made" disabled aria-describedby="studioAvailability" title="Checking if image making is ready…">
           <option value="configured">Sangam's image maker</option>
@@ -590,6 +591,12 @@ export async function renderImageTab(bodyEl) {
     differs(generationDraft(), savedGeneration) || differs(operationDraft(), savedOperation));
   bodyEl.querySelector('.image-studio-form').addEventListener('input', updateDraft);
   bodyEl.querySelector('.image-studio-form').addEventListener('change', updateDraft);
+  // RAAD: the image prompt vanished on reload with no warning
+  // (measured in Chromium). Keep only the prompt words on this
+  // device, account-scoped like chat drafts — the API-key field in
+  // the same form is a password and is never stored.
+  wireFormDraft(bodyEl.querySelector('.image-studio-form'),
+    'image-prompt', { only: '#studioPrompt', onRestore: updateDraft });
   bodyEl.querySelector('.image-ops').addEventListener('input', updateDraft);
   bodyEl.querySelector('.image-ops').addEventListener('change', updateDraft);
   const updatePending = () => bodyEl.toggleAttribute('data-workspace-pending-action', generating || operationSubmitted);

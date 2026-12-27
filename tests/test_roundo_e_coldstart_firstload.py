@@ -89,7 +89,7 @@ def test_cold_start_defers_heavy_first_chat_modules():
     assert proc.returncode == 0, proc.stderr[-2000:]
     lines = proc.stdout.splitlines()
     assert lines[0] == "[]", proc.stdout
-    assert lines[1] == "188", proc.stdout
+    assert lines[1] == "192"  # base 189 (pin was stale) + RAA-F 3 tables, proc.stdout
     assert lines[-1] == "lazy-ok"
 
 
@@ -161,8 +161,12 @@ def test_tab_css_deferred_with_cascade_preserved():
 def test_first_load_real_headroom():
     # Was 454,812 (188 B headroom); reclaim is real, budget same.
     total = _first_load_gz()
-    assert total == 453_910, total  # RU seam: RU-A model no-store fetch
-    assert 455_000 - total >= 1_000  # RU seam: 1,090 B headroom, budget unchanged
+    # RAA-F measured 453,278 on base and lane alike (computer
+    # control UI is lazy); the RAA seam browser fix (tabs.js
+    # discard-drafts) added 112 B gz eager, so the merged
+    # F+G tree measures 453,390. Budget unchanged.
+    assert total == 453_390, total
+    assert 455_000 - total >= 1_000  # 1,610 B headroom, budget unchanged
 
 
 def test_composer_chunk_failure_is_plain_not_silent():

@@ -606,7 +606,10 @@ def test_security_review_and_skills_scan_off_loop(monkeypatch, tmp_path):
 
     monkeypatch.setattr(review, "scan_code", fake_scan)
     out = asyncio.run(review.scan_code_review(
-        review.ScanIn(code="x = 1"), user=SimpleNamespace(id="u1")))
+        review.ScanIn(code="x = 1"),
+        request=SimpleNamespace(
+            state=SimpleNamespace(auth_kind="session")),
+        user=SimpleNamespace(id="u1")))
     assert out == {"findings": []}
     assert seen["scan"] != main_thread
 

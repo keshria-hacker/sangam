@@ -4954,18 +4954,23 @@ async def _execute_trigger_target(db: Any, trigger: RunTrigger,
         run_id = await begin_run(
             user_id=trigger_user_id, kind="agent",
             title=f"{prefix}{task[:150]}", model=model_id)
-        async for step in run_agent(
-                task, model_id, db, user_id=trigger_user_id,
-                max_iterations=5, run_id=run_id,
-                on_usage_detail=lambda snap: latest_usage.update(snap)):
-            from .run_history import append_step
+        # RAA-F+G judge F1: unattended run — clear any
+        # inherited owner-session tool context.
+        from .auth import unattended_tool_context
 
-            append_step(steps, {"kind": step.kind, "content": step.content,
-                                **({"tool": step.tool_name} if step.tool_name else {}),
-                                **({"approval_id": step.approval_id} if step.approval_id else {})})
-            if step.kind == "error":
-                status = "error"
-                error = step.content
+        with unattended_tool_context():
+            async for step in run_agent(
+                    task, model_id, db, user_id=trigger_user_id,
+                    max_iterations=5, run_id=run_id,
+                    on_usage_detail=lambda snap: latest_usage.update(snap)):
+                from .run_history import append_step
+
+                append_step(steps, {"kind": step.kind, "content": step.content,
+                                    **({"tool": step.tool_name} if step.tool_name else {}),
+                                    **({"approval_id": step.approval_id} if step.approval_id else {})})
+                if step.kind == "error":
+                    status = "error"
+                    error = step.content
     except Exception as exc:  # noqa: BLE001 — the run record keeps the failure
         status = "error"
         error = str(exc)

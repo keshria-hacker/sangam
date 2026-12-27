@@ -1,5 +1,220 @@
 # Sangam changelog
 
+- Round AA F+G judge REJECT fix lane (2026-12-27, local
+  `development-one` only; no file/push/merge): F1 automation
+  (incl. run-now/night/trigger), delegated, durable and
+  pipeline runs clear the inherited owner-session tool context
+  (`unattended_tool_context`) and `run_agent`/agent-MCP do not
+  offer `computer_*` outside an owner session. F2 click/drag
+  labels are verified against the element at the coordinates
+  (Windows `element_at`; floor/mismatch asks every time,
+  password element refuses) and unverifiable session-scope
+  clicks ask every time; floor variants widened (stems/plurals,
+  de-lete split spellings, fullwidth/accented, order/bin/
+  sending etc.). F3 refusals widened (command prompt, python/
+  node/deno, bitwarden.exe, PayPal/netbanking/Google Pay/
+  PhonePe/PIN/OTP/CVV/bank names, focus-window target judged);
+  password-focus errors and unknown front window fail closed
+  for every action. F4 an approved approval_id accompanying
+  any execution is consumed (dead approval refuses), and
+  granting a session cancels outstanding approvals. F5 typed
+  previews are scrubbed from the stored summary on
+  decide/expire/stop/session-end/grant/use. G6 standalone
+  security-review scan/poc-run are owner-session only with
+  paired/PAT refused at handler + auth floors; the G test
+  eval fixture is built dynamically (security gate PASS, no
+  baseline growth). Defers done: restore quarantine drops an
+  approved engagement plan back to planned, reads count
+  toward the 8-step cap with honest ask wording, paired phone
+  may pull the computer-control kill switch. Tool-audit
+  registration for computer_* x11 completed. Evidence:
+  `tests/test_raa_fg_judge_fix.py` 16 passed isolated
+  (/dev/shm/raa-fgfix); F+G + neighbours 91 passed with 1
+  pre-existing failure (fix12 notebook cascade, reproduced at
+  HEAD 5727a1d83). Windows element verification unproven
+  until owner laptop; gate not passed, not perfect.
+
+- Round AA seam browser fix (2026-12-27, local
+  `development-one` only; no file/push/merge): browser release
+  failed twice differently; neither was a plain flake to retry.
+  (1) Theme tokens: fixed 1500 ms sleeps stood in for the 800 ms
+  debounced settings save, so under load the Blue-swatch assert
+  read the previous amber PUT — `verify_theme_tokens` now polls
+  for the exact saved state (`wait_put`, same asserts). (2)
+  Smoke #modeBtn invisible after 469 PASS was deterministic and
+  real (RAAD): an image prompt discarded via the close confirm
+  stayed in form-draft storage, so Write mode reopened Create
+  already dirty, Delete raised the confirm instead of closing,
+  and Chat stayed hidden behind it. Confirmed close now forgets
+  flagged workspace form drafts (`discardWorkspaceFormDrafts`,
+  lazy import in tabs close; Round Y search words still survive
+  close/reopen). Smoke helper hardened too: visible main
+  #composerMoreBtn, on-screen panel rects, no silent break,
+  fail-fast with state. Evidence: failure reproduced twice at
+  469 PASS before, diagnostics named tool-create + confirm
+  overlay; after fix smoke 156 PASS and full browser release
+  EXIT 0, 562 PASS / 0 SKIP; new
+  `tests/test_raa_browser_flake_guards.py`. One masked
+  analytics chat-stream timeout seen once, green on rerun and
+  in the full release — residual flake, not hidden. Windows/
+  owner retest owed; gate not passed, not perfect.
+- Round AA lane F (2026-12-27, local lane branch
+  `raa/f-computer-control` only; no file/push/merge): safe full
+  computer controller, owner decision "build it safe + full
+  controller" + direct OpenUltron repo given (Apache-2.0,
+  `79ee7b0c`; same REQ-L reference, not double-counted, credit
+  A138). Screen text-first + screenshot, mouse move/click/
+  scroll/drag, keyboard type/keys, open apps, window list/focus
+  as agent tools + lazy Settings → Agents & Safety → Computer
+  control with visible pending approvals/activity. Born OFF;
+  owner-session only (paired/PAT refused at routes, auth floors
+  and inside tools via new `tool_auth_kind` context; automations
+  refused); per-action exact-hash approval or expiring
+  per-session scope; delete/send/post/publish/buy, Enter,
+  Delete/Backspace, newline typing and unknown click targets
+  ask every time; 8-step cap then ask to keep going; Stop now
+  kill switch (UI+API) cancels pending/queued (generation
+  check), Esc-twice/mouse-grab ends the session; password/
+  banking/terminal refusal where detectable; audit log without
+  typed text/screenshots; restore quarantine off + session
+  revoked; undo cannot revive. Windows ctypes layer (no new
+  dependency), honest unavailable state elsewhere, Windows GUI
+  unproven until owner laptop (labelled in UI). Evidence:
+  `tests/test_raa_f_computer_control.py` 15 passed (reproduced
+  absent first), affected suites passed except 1 pre-existing
+  base failure (settings-defaults audit browserVoice*), first
+  load unchanged 453,278/455,000 B gz, desktop+390px UI render
+  clean. Residuals: Windows paint/input proof owed; a click
+  label the model misnames cannot be detected; element text
+  covers classic controls only.
+- Round AA lane G (2026-12-27, local `raa/g-defensive` only; no
+  file/push/merge): given #124 adapted **defensive-only** (credit
+  A139). Hunt campaign gains engagement discipline: RoE
+  confirmation (own/authorised only, no third party, defensive
+  only) + plan shown and approved (hash-bound, born unapproved)
+  before any probe stage (surface/hunt/validate) runs;
+  owner-session only — paired phone/API key cannot authorise;
+  blue-team fix-verify before/after record (counts only, code
+  never stored); hunt-panel plan UI. No exploit/C2/lateral/
+  privilege-escalation/credential-theft tooling; boundary in
+  `SECURITY.md` §15. Given count 123 → 124.
+
+- Round AA seam judge fix (2026-12-27, local
+  `development-one` only; no file/push/merge): judge REJECT F1
+  fixed — RAA-B pre-approval validation checked raw model
+  arguments, breaking executor repair-then-validate, so
+  repairable weak-model shapes (`{"count": "5"}`,
+  `flag: "false"`, enum spelling, single value for a list,
+  invented extra key, null optional) were refused and counted
+  toward the error storm instead of executing. Repair now runs
+  first (executor order, bounds already checked); validation,
+  loop detection, intercepted tools, shell/policy, approval
+  card + diff preview, journal and executor all judge the
+  repaired shape; a disabled non-intercepted tool refuses
+  before approval instead of stalling on it. Enum error echo
+  bounded + secret-scrubbed (value and option list). Judge
+  defers same commit: knowledge wrong-shape booleans refuse
+  plainly before any effect (`approved`/`allow_local`/
+  `include_external`/`use_browser` — `"false"` approved a
+  crawl and bypassed the local-address guard — watched-folder
+  `enabled`, extract `save`); MCP `display_text` total cap
+  20,000 chars with URI credentials (userinfo + credential
+  query params) scrubbed before the cut. `ask_user`
+  `options: "Yes"` now repairs to `["Yes"]` (never
+  per-character; P18 expectation updated). Evidence: new
+  `tests/test_raa_seam_judge.py` 5 failed/1 passed before,
+  6 passed after; 100 affected tests passed (RAA-B/E, MCP,
+  extract, watched folders, P10/P18/agent cluster, crawl
+  endpoint), isolated scratch `/dev/shm/raa-fix`. Residuals:
+  artifact MCP endpoint still returns raw `result.text`
+  (capped 65,536, no display_text scrub); Windows/live
+  provider/owner retest owed; gate not passed, not perfect.
+- Round AA lane A (2026-12-27, local lane branch
+  `raa/a-folder-ux` only; no file/push/merge): chosen-folder
+  flow beginner-simple. The exact Windows "Copy as path"
+  paste (quoted, trailing slash) is now cleaned and accepted
+  in UI + server (refusals unchanged); plain errors name the
+  fix (missing backslash after drive letter, short name,
+  incomplete network path, Windows path on non-Windows
+  Sangam, file vs folder, missing folder) with no literal
+  example path in API details (raw-echo guard would
+  genericise them); 3-step how-to with D:\\projects example
+  and honest no-Browse words; common-folder suggestions
+  checked on this computer (owner session only, tap fills
+  the box, nothing shared); removed folders listed under
+  "Removed earlier" with Add-again fill at read-only;
+  in-place Allow writing / Make read only; read+write add
+  asks one plain confirm; re-add says "Already added —
+  updated". Paired/PAT floor, restore quarantine, never-
+  Always grant writes unchanged. Tests
+  `tests/test_raa_a_folder_ux.py` (5). Residual: Windows
+  paint/owner retest owed; no native picker (honest).
+- Round AA lane B (2026-12-27, local lane branch
+  `raa/b-agent-loop` only; no file/push/merge): agent/tool/MCP
+  loop reliability, reproduced with a scripted model + a real
+  local MCP server through `run_agent`. (1) MCP tools returning
+  only `structuredContent` or image/audio/resource blocks came
+  back as an empty success (`{"result": ""}`) — the data now
+  reaches the model (structured as bounded JSON, media/files
+  described honestly, no base64 dump, empty results say so).
+  (2) Schema-invalid tool calls raised an approval card (a full
+  approval-timeout stall in unattended runs) before the executor
+  rejected them; arguments are now schema-checked before the
+  policy/approval gate, refused at once in plain words with the
+  exact problem handed to the model so it can self-correct.
+  Safety floors unchanged: MCP/file writes still ask per call,
+  never Always. Evidence: new `tests/test_raa_b_agent_loop.py`
+  3 defect tests failed on old code / 5 passed after; 48 passed
+  with MCP/RY-F/mock-loop/agent-engine; 187 passed across
+  auto-agent/guardrails/grants/judge-fix suites, isolated.
+  Residuals: live provider/Ollama quality, Windows/phone/owner
+  retest owed; not perfect, gate not passed.
+- Round AA lane D (2026-12-27, local lane branch
+  `raa/d-journeys` only; no file/push/merge): deep customer
+  journeys desktop 1280 + phone 390 in real Chromium (chat/
+  code/model/voice, research/documents/design/media).
+  Fixed: (1) Back left Sangam (blank page, chat draft
+  stranded) after choosing an async destination from the
+  command palette — the palette's manual-close history.back()
+  raced the destination replacing the overlay entry; the
+  tabs popstate owner now re-pushes the showing tab when an
+  overlay Back lands on a different tab. (2) Typed prompt
+  words vanished on reload in Code (file name + code, coding
+  task), Research (question + site limit), Voice (read-aloud
+  text), Image (prompt) and Media (job words + kind); they
+  now persist on-device, account-scoped like chat drafts,
+  via wireFormDraft with an exact field list — code
+  permission mode, approval gates, provider keys and
+  born-default switches are never stored, and a successful
+  code save forgets the kept words. Chat send/export
+  contents, document unsaved guard, design brief and 390px
+  44px targets exercised already honest. Regression tests
+  `tests/test_raa_d_journeys.py`. First-load
+  453,278/455,000 B gz. Live provider/mailbox/media/mic,
+  real phone, Windows and owner retest owed; gate not
+  passed, not perfect.
+
+- Round AA lane E (2026-12-27, local lane branch
+  `raa/e-journeys` only; no file/push/merge): deep journeys
+  (automation/calendar/life/email, settings/backup/import/
+  share, phone/a11y). Wrong-shape booleans did the opposite
+  of what was asked (`"false"` is truthy): calendar
+  `all_day:"false"` made a timed event all-day and shifted
+  its dates; email account `enabled:"false"` came on;
+  message flags, triage/reply `use_model:"false"` (model
+  spend), bulk `all:"false"`; life `done:"yes"`, import
+  `done:"false"`, money `amount:true` became 1.0. All now
+  refuse plainly (422 / counted invalid row) before any
+  effect; real booleans unchanged. Undoing a toggle no
+  longer revives a backup automation (file-write authority;
+  agent/chat/briefing already quarantined). Email-account
+  edit onto a duplicate answers plain 422, not a raw 500.
+  Evidence: new `tests/test_raa_e_journeys.py` 5 failed
+  before, 5 passed after; affected calendar/email/life/
+  undo suites 49 passed, isolated scratch `/dev/shm/raa-e`.
+  Desktop 1280 + phone 390 first-open screenshots clean.
+  Live provider/mailbox, real phone, Windows, owner retest
+  owed; gate not passed, not perfect.
 - Round Z seam (2026-12-27, local only, no file/push/merge):
   lanes A-G merged serially --no-ff. Chosen-folder workspace:
   owner grants a computer folder read or read+write in

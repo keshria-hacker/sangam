@@ -200,6 +200,12 @@ def normalise_account_payload(payload: dict, *,
     separately by the caller (write-only); empty on update = keep."""
     if not isinstance(payload, dict):
         raise EmailError("Account payload must be an object")
+    # RAA-E: bool("false") is True — an account asked to stay off
+    # came on (sync/send authority). Only a real true/false counts.
+    if "enabled" in payload and not isinstance(payload["enabled"], bool):
+        raise EmailError(
+            "Choose whether this account is on or off — that choice "
+            "was not understood, so nothing was saved.")
     cur = existing
     email_address = _check_address(
         payload.get("email_address", cur.email_address if cur else ""),
@@ -236,8 +242,8 @@ def normalise_account_payload(payload: dict, *,
             "smtp_username", cur.smtp_username if cur else "") or "")[:320],
         "from_name": _clean_header_text(payload.get(
             "from_name", cur.from_name if cur else ""), 120),
-        "enabled": bool(payload.get("enabled",
-                                    cur.enabled if cur else True)),
+        "enabled": payload.get("enabled",
+                               bool(cur.enabled) if cur else True),
     }
 
 

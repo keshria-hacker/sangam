@@ -30,6 +30,7 @@ from ..feature_flags import is_enabled
 from .calculator import arithmetic_tool
 from .feature_tools import FEATURE_TOOLS
 from .surface_tools import SURFACE_TOOLS
+from .computer_tools import COMPUTER_TOOLS
 from .undo_tools import UNDO_TOOLS
 from .charts import bar_chart_tool, line_chart_tool
 from .registry import registry
@@ -798,6 +799,8 @@ def register_builtin_tools() -> None:
         *SURFACE_TOOLS,
         # P48-UNDO: list/undo from the persistent journal.
         *UNDO_TOOLS,
+        # RAA-F: safe full computer controller (handler-enforced floors).
+        *COMPUTER_TOOLS,
     )
     present = set(registry.list_all())
     for tool in builtin_tools:

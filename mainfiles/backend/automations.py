@@ -1725,8 +1725,16 @@ async def execute_automation(auto: Any, db: Any,
                 heartbeat = asyncio.create_task(
                     _lease_heartbeat(bind, auto_id, lease_token))
     try:
-        return await _execute_automation_once(
-            auto, db, due_at=due_at, scheduled_now=scheduled_now)
+        # RAA-F+G judge F1: run-now executes inline in the owner
+        # request and would inherit its session tool context;
+        # an automation is unattended, so clear it (night and
+        # trigger runs come through here too).
+        from .auth import unattended_tool_context
+
+        with unattended_tool_context():
+            return await _execute_automation_once(
+                auto, db, due_at=due_at,
+                scheduled_now=scheduled_now)
     finally:
         if heartbeat is not None:
             heartbeat.cancel()

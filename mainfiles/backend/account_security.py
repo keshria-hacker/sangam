@@ -98,6 +98,8 @@ _PAT_ALWAYS_BLOCKED_PREFIXES = (
     # RZ-A: shared-folder grants are owner-session only for every
     # scope — a token must not list, create, widen or revoke them.
     "/folder-grants",
+    # RAA-F: computer control is owner-session only for every scope.
+    "/computer-control",
 )
 # FIX11-SEC: "safe method" is not "safe". These GETs disclose or
 # mint credential material, so they are session-only for every
@@ -190,6 +192,9 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     # compute, not a stored read — a read PAT could trigger it
     # repeatedly. Taxonomy/stored reads unchanged.
     re.compile(r"^/security-review/routing-benchmark$"),
+    # RAA-G judge fix: scan/poc-run are engagement-gated checks;
+    # no PAT scope may run them (poc-run also in mutation list).
+    re.compile(r"^/security-review/(scan|poc-run)$"),
     # P51B5-C: two more GETs that probe/build, so a read PAT
     # could trigger them — /models/ollama/{model}/modelfile
     # POSTs to the local Ollama server (the local-engines

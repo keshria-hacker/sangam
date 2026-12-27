@@ -2093,7 +2093,7 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,  # noqa: PLR
                          budget_reservation_ids: tuple = (),
                          claim_id: str | None = None,
                          max_cost_usd: float | None = None) -> None:
-    from ..auth import delegation_depth, tool_owner_id
+    from ..auth import delegation_depth, tool_auth_kind, tool_owner_id
     from ..database import AsyncSessionLocal
     from ..ledgers import record_agent_run_egress
     from ..run_guardrails import settle_budget_reservations, tightest_token_cap
@@ -2103,6 +2103,9 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,  # noqa: PLR
     # (so the agent cannot delegate further — see auth.py).
     _owner_token = tool_owner_id.set(user_id)
     _depth_token = delegation_depth.set(1)
+    # RAA-F+G judge F1: a delegated run is unattended — it must
+    # not inherit the owner-session kind (computer control).
+    _kind_token = tool_auth_kind.set(None)
 
     steps: list[dict] = []
     status, error = "done", None
@@ -2231,6 +2234,7 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,  # noqa: PLR
                 detail=error or ""))
         finally:
             delegation_depth.reset(_depth_token)
+            tool_auth_kind.reset(_kind_token)
             tool_owner_id.reset(_owner_token)
 
 @router.post("/agents/{agent_id}/delegate", status_code=202)

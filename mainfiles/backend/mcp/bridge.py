@@ -71,9 +71,13 @@ def mcp_tool_to_definition(server_name: str, tool: MCPTool, client: MCPClient) -
 
     async def _handler(**arguments: Any) -> Any:
         result = await client.call_tool(tool.name, arguments)
+        # Round AA-B: structured/non-text results must reach the
+        # model; ``result.text`` alone made them an empty success.
+        text = result.display_text
         if result.is_error:
-            return {"error": result.text or "MCP tool reported an error"}
-        return result.text
+            return {"error": text or "MCP tool reported an error"}
+        return text or ("The tool finished but returned nothing "
+                        "Sangam can show.")
 
     # SB-07: external MCP tools are untrusted definitions — never
     # read-only by assertion. A destructiveHint raises the tier to

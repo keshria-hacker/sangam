@@ -448,6 +448,21 @@ stripping model safety, or ignoring licences, and a locally
 installed model the owner chose remains the owner's
 responsibility under §3.
 
+The boundary is plain: Sangam will not build or run exploit,
+command-and-control, lateral-movement, privilege-escalation or
+credential-theft tooling, and it will not attack another person's
+system, account or data — whoever asks. What it does instead is
+engagement discipline for checking the owner's own setup: before
+any security check stage runs, the owner confirms the rules in
+plain words (my own Sangam/code or a system I am allowed to test;
+nobody else's; only to find and fix problems), sees the plan,
+and approves that exact plan. A plan starts unapproved, changing
+it voids the approval, and a paired phone or an API key can
+never give that approval. Checks run only over code the owner
+pastes in, and fixing is verified with an honest before/after
+record. Given reference #124 was adapted on exactly this
+defensive basis (credit A139).
+
 ---
 
 *See also: [ARCHITECTURE.md](ARCHITECTURE.md) for how the pieces

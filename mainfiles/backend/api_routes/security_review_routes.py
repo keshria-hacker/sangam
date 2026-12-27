@@ -34,6 +34,7 @@ import asyncio
 
 from backend.api_routes.common import router
 from backend.auth import get_current_user
+from fastapi import Request
 from backend.security_poc import get_taxonomy, run_poc_review
 from backend.security_scan import scan_code
 from backend.skills.routing_benchmark import run_routing_benchmark
@@ -54,8 +55,23 @@ class ScanIn(BaseModel):
     filename: str | None = Field(default=None, max_length=256)
 
 
+def _require_owner_session(request: Request) -> None:
+    """RAA-G judge fix: scan/poc-run are the same defensive
+    checks the engagement plan gates — they must not bypass it
+    from a paired phone or an access key. Owner session only
+    (paired/PAT also refused at the auth floors)."""
+    if getattr(request.state, "auth_kind", None) != "session":
+        raise HTTPException(
+            status_code=403,
+            detail="Security checks can only be run from your "
+                   "signed-in session on this computer — not from "
+                   "a paired phone or an access key.")
+
+
 @router.post("/security-review/scan")
-async def scan_code_review(payload: ScanIn, user=Depends(get_current_user)):
+async def scan_code_review(payload: ScanIn, request: Request,
+                           user=Depends(get_current_user)):
+    _require_owner_session(request)
     """Defensive static scan of pasted/imported code (on-demand)."""
     language = (payload.language or "").strip().lower() or None
     if language is not None and language not in (
@@ -72,8 +88,9 @@ async def scan_code_review(payload: ScanIn, user=Depends(get_current_user)):
 
 
 @router.post("/security-review/poc-run")
-async def run_poc_validated_review(payload: ScanIn,
+async def run_poc_validated_review(payload: ScanIn, request: Request,
                                    user=Depends(get_current_user)):
+    _require_owner_session(request)
     """PoC-validated review (P3-14): recon -> exploit -> validate ->
     report. Only validated findings are reported as findings;
     unvalidated candidates are listed separately with reasons. The

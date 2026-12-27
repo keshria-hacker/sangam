@@ -79,7 +79,11 @@ def agent_allowed_tools(agent: Any) -> list[str]:
     """
     from .code_agent import CHAT_AGENT_TOOLS, CODE_AGENT_TOOLS  # noqa: PLC0415 — lazy: keeps this module importable without the loop
 
-    allowed_all = set(CHAT_AGENT_TOOLS) | set(CODE_AGENT_TOOLS)
+    # RAA-F+G judge F1: an external MCP client is never the
+    # owner session — computer_* tools are not offered at all.
+    allowed_all = {t for t in set(CHAT_AGENT_TOOLS)
+                   | set(CODE_AGENT_TOOLS)
+                   if not t.startswith("computer_")}
     try:
         names = json.loads(agent.tool_names) if agent.tool_names else []
     except (ValueError, TypeError):

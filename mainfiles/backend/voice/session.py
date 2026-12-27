@@ -71,6 +71,12 @@ _SENSITIVE_EXPLICIT = frozenset({
     # FIX22-SEC: switching model can move spend to a paid model;
     # the settings/model write pair was only half tap-only.
     "switch_model",
+    # RAA-F: computer control is tap-only by voice (a misheard
+    # yes must not click/type); computer_stop stays spoken.
+    "computer_screen", "computer_screenshot", "computer_move",
+    "computer_click", "computer_scroll", "computer_drag",
+    "computer_type", "computer_keys", "computer_open_app",
+    "computer_focus_window",
 })
 _SENSITIVE_PREFIXES = ("delete_", "publish_", "send_")
 

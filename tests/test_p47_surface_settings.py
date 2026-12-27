@@ -86,7 +86,7 @@ def test_manifest_pins_registry_modes_and_frontend():
     from backend.tools.registry import registry
 
     names = set(registry.list_all())
-    assert len(names) == 94  # 65 + workflow x7 + surface/settings x5 + what_needs_me + P48 undo x2 + delegate x4 + night x2 (merged) + P50-JARVIS x4 + P51-JARVIS x4
+    assert len(names) == 105  # 94 + RAA-F computer controller x11
     assert names >= P47_TOOLS
     # Every tool has exactly one manifest row; no dead rows.
     assert set(TOOL_SURFACE) == names
@@ -239,7 +239,7 @@ def test_open_surface_handler_directive():
     one = asyncio.run(st.list_surface_actions_handler("poster"))
     assert one["surface_id"] == "create.poster"
     whole = asyncio.run(st.list_surface_actions_handler())
-    assert whole["ok"] is True and len(whole["surfaces"]) == 37  # P49-NIGHT
+    assert whole["ok"] is True and len(whole["surfaces"]) == 38  # +RAA-F settings.computer
     assert "open_surface" in whole["core_actions"]
 
 

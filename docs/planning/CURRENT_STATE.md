@@ -1,6 +1,52 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-27 (Round Z merge seam; previously Round Y;
+Updated 2026-12-27 (Round AA seam complete, local only, no
+file/push/merge: lanes A/B/D/E/F/G merged serially, Lane C
+confinement BLOCKED on flagged worktree sangam-raa-c needing
+owner yes — hardlink/TOCTOU/shell-confinement residuals stand,
+honestly stated in UI. A folder UX beginner-simple, B agent/
+MCP loop, D palette Back + form drafts, E wrong-shape booleans,
+F safe full computer controller (owner yes 20:26 IST; OpenUltron
+same REQ-L entry, not double-counted, A138), G given #124
+defensive-only engagement RoE/plan/fix-verify (A139). Two
+independent judge REJECTs fixed (repair-then-validate; F+G
+blockers). Seam evidence on final tree: RAA tests 25 passed,
+F+G judge-fix combined 88 passed, browser release EXIT 0
+562 PASS, PoC changed-files PASS no new HIGH (83 files),
+secret grep 0, first-load 453,390/455,000 B gz. Residuals:
+Lane C blocked, Windows computer-control/GUI, live provider/
+mailbox/media/mic, real phone, owner laptop retest, CI green
+post-push; gate not passed, not perfect. Previously Round AA
+F+G judge REJECT fix lane on
+`development-one`, local only: unattended runs cannot inherit
+owner-session computer control, click labels verified or ask,
+refusals/fail-closed widened, approval single-use across
+session grants, typed previews scrubbed, security-review
+scan/poc-run owner-session only; 16 new tests passed isolated,
+Windows unproven. Previously lanes F + G merged on
+`development-one`, local only, no file/push/merge to owner
+branch: lane F safe full computer controller — born off,
+owner-session only, per-action/session approval, never-Always
+floor, 8-step cap, kill switch + Esc-twice/mouse-grab stop,
+password/banking refusal, audit, restore quarantine; Windows
+ctypes unproven until owner laptop; 15 new tests passed.
+Lane G given #124 adapted defensive-only (A139) —
+hunt-campaign engagement plan: RoE confirmation + hash-bound
+plan approval (born unapproved, owner-session only,
+paired/PAT refused) before probe stages, blue-team fix-verify
+record, plan UI; boundary in SECURITY.md §15; given 124;
+12 new + 82 hunt/effect-kernel + 16 drift/docs tests passed
+isolated. Credit renumber at merge: F keeps A138, G is A139.
+First load 453,390/455,000 B gz merged (1,610 B headroom;
++112 B gz from the seam browser fix in tabs.js, already on
+HEAD before this merge; both lanes' UIs are lazy).
+Detail in CHANGELOG top entries. Previously Round AA lane A on
+`raa/a-folder-ux`, unmerged; Round Z merge seam; previously Round Y;
+Updated 2026-12-27 (Round AA lane E on `raa/e-journeys`:
+wrong-shape booleans in calendar/email/life refuse plainly,
+undo never revives backup automations, duplicate email edit
+is plain 422; 5 new + 49 affected tests passed isolated.
+Round Z merge seam; previously Round Y;
 previously Round X;
 previously Round W;
 previously Round V;
@@ -62,11 +108,15 @@ below still stand.
   (routing delete asks, persistent duplicate-import
   guard, bounded Ollama probe, hub pins), RZ-D journeys
   (diagram labels/error bomb, prompt save-in-place, night
-  plain limits, compare real count). Seam evidence:
+  plain limits, compare real count). RAA-D journeys
+  (lane, unmerged): Back no longer leaves Sangam after a
+  palette destination; code/research/voice/image/media
+  prompt words survive reload, permission/keys never
+  stored. Seam evidence:
   RZ tests 46 passed isolated,
   browser release exact CI EXIT 0, 562 PASS, PoC
   changed-files PASS no new HIGH, secret 0, first-load
-  453,179/455,000 B gz. Residuals: shell/code unconfined
+  453,278/455,000 B gz. Residuals: shell/code unconfined
   under Always (stated), hardlink aliasing, TOCTOU,
   live provider/mailbox/media/mic unexercised, one-click
   restore not built, Windows/phone/owner retest owed,

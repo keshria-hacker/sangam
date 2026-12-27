@@ -43,6 +43,7 @@ folders, so this is documented, not faked as defended.
 """
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -79,23 +80,107 @@ def _is_within(target: Path, root: Path) -> bool:
         return False
 
 
+def clean_folder_path_input(raw: Any) -> str:
+    """Clean a pasted folder path the way a beginner pastes it.
+
+    RAA-A: Windows Explorer's "Copy as path" wraps the path in
+    double quotes (``"D:\\projects\\my app"``) — that exact paste
+    was refused. Matching surrounding quotes (single or double)
+    and trailing slashes are removed here; every safety check in
+    ``validate_grant_path`` still runs on the cleaned path.
+    """
+    if not isinstance(raw, str):
+        return ""
+    text = raw.strip()
+    while len(text) >= 2 and text[0] == text[-1] \
+            and text[0] in "\"'":
+        text = text[1:-1].strip()
+    # Trailing slash is fine to paste; keep a bare root ("/",
+    # "D:\\") intact so the whole-computer refusal can name it.
+    trimmed = text.rstrip("/\\")
+    if trimmed and not re.fullmatch(r"[A-Za-z]:", trimmed):
+        text = trimmed
+    return text
+
+
+def _expand_known_home_prefix(text: str) -> str:
+    """Expand only the home shortcuts a beginner may paste.
+
+    ``%USERPROFILE%\\Documents``, ``$HOME/Documents`` and
+    ``${HOME}/Documents`` mean the owner's home folder. No other
+    environment variable is expanded — the result still passes
+    every refusal below (home itself, system, data home...).
+    """
+    home = str(Path.home())
+    for prefix in ("%USERPROFILE%", "%HOME%"):
+        if text.upper().startswith(prefix):
+            rest = text[len(prefix):]
+            if rest == "" or rest[0] in "/\\":
+                return home + rest.replace("\\", os.sep)
+    for prefix in ("${HOME}", "$HOME"):
+        if text.startswith(prefix):
+            rest = text[len(prefix):]
+            if rest == "" or rest[0] in "/\\":
+                return home + rest.replace("\\", os.sep)
+    return text
+
+
 def validate_grant_path(raw: Any) -> Path:
     """Validate an owner-picked folder; return its resolved path.
 
-    Raises FolderGrantError with plain words for every refusal.
+    Raises FolderGrantError with plain words for every refusal,
+    naming the fix (RAA-A: quoted paste, drive-relative path,
+    Windows path on a non-Windows Sangam, file instead of
+    folder, typo/moved folder).
     """
+    # RAA-A: these sentences travel as API error details, where
+    # literal example paths are treated as raw echoes and
+    # replaced with a generic message (contracts.py) — so they
+    # name the fix in words, with no example path, and stay
+    # short. The Settings UI shows the examples locally.
     if not isinstance(raw, str) or not raw.strip():
         raise FolderGrantError(
             "Choose a folder first, then share it with Sangam.")
-    text = raw.strip()
-    if "\x00" in text:
-        raise FolderGrantError("That folder path is not valid.")
+    text = clean_folder_path_input(raw)
+    if not text or "\x00" in text or "\n" in text or "\r" in text:
+        raise FolderGrantError(
+            "That folder path is not valid. Paste one folder "
+            "path on one line.")
+    if os.name != "nt" and (_WINDOWS_DRIVE.match(text)
+                            or text.startswith("\\\\")):
+        raise FolderGrantError(
+            "That looks like a Windows folder path, with a "
+            "drive letter, but Sangam is running on a computer "
+            "that does not use drive letters. Paste a folder "
+            "path from the computer Sangam is running on.")
+    if os.name == "nt" and text.startswith("/") \
+            and not text.startswith("//"):
+        raise FolderGrantError(
+            "That looks like a Linux or Mac folder path, but "
+            "Sangam is running on Windows. Paste the Windows "
+            "path for the folder instead, starting with its "
+            "drive letter.")
+    if re.fullmatch(r"[A-Za-z]:[^\\/].*", text) or \
+            re.fullmatch(r"[A-Za-z]:", text):
+        raise FolderGrantError(
+            "That path is missing a backslash after the drive "
+            "letter. Add the backslash, then the folder name, "
+            "and try again.")
+    if text.startswith("\\\\") and len(
+            [part for part in text.split("\\") if part]) < 2:
+        raise FolderGrantError(
+            "That network path is incomplete. It needs the "
+            "computer name and the shared folder name, with a "
+            "backslash between them.")
+    text = _expand_known_home_prefix(text)
     expanded = str(Path(text).expanduser())
     if not Path(expanded).is_absolute():
         raise FolderGrantError(
-            "Give the full path of the folder, starting from the "
-            "top of this computer (for example your Documents "
-            "folder's full address), not a short relative name.")
+            "Give the full path of the folder, starting from "
+            "the top of this computer, not a short relative "
+            "name. In File Explorer, Shift and right-click "
+            "the folder, choose Copy as path, then paste it "
+            "here; the quotes are fine.")
     try:
         resolved = Path(expanded).resolve()
     except (OSError, RuntimeError) as exc:
@@ -107,11 +192,14 @@ def validate_grant_path(raw: Any) -> Path:
             "it to share, not everything.")
     if not resolved.exists():
         raise FolderGrantError(
-            "That folder does not exist on this computer. Check "
-            "the path and try again.")
+            "Sangam could not find that folder on this "
+            "computer; it does not exist here. Check the "
+            "spelling, or copy the path again with Copy as "
+            "path. It may have been moved or renamed.")
     if not resolved.is_dir():
         raise FolderGrantError(
-            "That is a file, not a folder. Choose the folder "
+            "That is a file, not a folder. Remove the file "
+            "name at the end of the path and use the folder "
             "that contains it.")
     # Sangam's own data: the database, saved keys and uploads.
     # The data home itself, anything inside it, and anything
@@ -165,6 +253,45 @@ def validate_grant_path(raw: Any) -> Path:
             "That is your whole home folder. Choose one folder "
             "inside it (like Documents) to share instead.")
     return resolved
+
+
+def common_folder_suggestions() -> list[dict[str, str]]:
+    """Common folders that really exist on this computer (RAA-A).
+
+    Honest starting points, not a fake picker: the browser
+    cannot browse the owner's computer, but Sangam itself can
+    check a short list of usual places. Only folders that pass
+    ``validate_grant_path`` are offered, and tapping one in the
+    UI only fills the path box — nothing is shared until the
+    owner checks and adds it. Owner-session only at the route,
+    so a paired phone/PAT never sees these paths.
+    """
+    candidates: list[Path] = []
+    try:
+        home = Path.home()
+    except (OSError, RuntimeError):
+        home = None
+    if home is not None:
+        candidates += [home / name for name in (
+            "Documents", "Desktop", "Downloads", "Pictures",
+            "projects", "Projects")]
+    if os.name == "nt":
+        candidates += [Path("D:/projects"), Path("C:/projects")]
+    out: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        try:
+            resolved = validate_grant_path(str(candidate))
+        except FolderGrantError:
+            continue
+        key = str(resolved)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({"label": resolved.name, "path": key})
+        if len(out) >= 6:
+            break
+    return out
 
 
 def grant_out(grant: FolderGrant) -> dict[str, Any]:

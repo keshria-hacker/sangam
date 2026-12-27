@@ -245,7 +245,15 @@ CHAT_AGENT_TOOLS = ["web_search", "read_file", "list_files", "execute_code",
                     "list_undoable", "undo_action",
                     # P48-DELEGATE: delegation in agent mode too.
                     "list_agents", "delegate_to_agent",
-                    "get_delegation", "cancel_delegation"]
+                    "get_delegation", "cancel_delegation",
+                    # RAA-F: computer controller in agent mode too
+                    # (handler approval floors apply in every mode).
+                    "computer_screen", "computer_screenshot",
+                    "computer_move", "computer_click",
+                    "computer_scroll", "computer_drag",
+                    "computer_type", "computer_keys",
+                    "computer_open_app", "computer_focus_window",
+                    "computer_stop"]
 
 
 @dataclass
@@ -884,6 +892,15 @@ async def run_agent(task: str, model_id: str, db: Any,
     )
 
     allowed_tools = CHAT_AGENT_TOOLS if tool_names is None else tool_names
+    # RAA-F+G judge F1: computer control is owner-session only.
+    # Any other context (automation/delegated/durable/night —
+    # cleared to None — paired phone, PAT) does not even get the
+    # tools offered; the handler refusal is the second lock.
+    from .auth import tool_auth_kind as _tool_auth_kind
+
+    if _tool_auth_kind.get() != "session":
+        allowed_tools = [t for t in allowed_tools
+                         if not str(t).startswith("computer_")]
     # P3-59 (pi layering, D-P59-1): the offered schemas come from the
     # SAME registry the contract is built from — before this fix
     # they came from the default registry even when a restricted
@@ -1648,6 +1665,29 @@ async def run_agent(task: str, model_id: str, db: Any,
                     yield AgentStep(kind="error", content=trip)
                     return
                 continue
+            # RAA seam (judge F1): repair FIRST, like the executor's
+            # P10 weak-model repair — the RAA-B pre-approval check
+            # validated the raw shape, so repairable calls
+            # ({"count": "5"}, flag: "false", enum spelling, a
+            # single value for a list, an invented extra key, a
+            # null optional) that previously executed were refused
+            # and counted toward the error storm. From here on
+            # fargs IS the repaired shape: loop detection, the
+            # intercepted tools, shell/policy evaluation, the
+            # approval card + diff preview, the journal and the
+            # executor all judge what will actually run. Bounds
+            # were already checked in parse_tool_arguments, so
+            # repair never sees oversized/deep arguments. A
+            # disabled tool is not repaired (executor order); a
+            # non-intercepted one is refused plainly below,
+            # before any approval.
+            _definition = core.registry.definition(fname)
+            if _definition is not None \
+                    and core.registry.is_enabled(fname):
+                from .tools.schemas import repair_tool_arguments
+
+                fargs, _repair_notes = repair_tool_arguments(
+                    _definition.parameters, dict(fargs))
             # Loop detection (P3-3 circuit breaker): 5 identical
             # consecutive calls stop the run and ask the user — never
             # auto-retry with a new strategy. P17-AUTO-AGENT: checked
@@ -1924,6 +1964,49 @@ async def run_agent(task: str, model_id: str, db: Any,
                 if fname not in _used_tools:
                     _used_tools.append(fname)
                 continue
+            # Round AA-B: schema-check the arguments BEFORE the
+            # policy/approval gate. The executor always rejected an
+            # invalid call, but only after the user was asked to
+            # approve it — in an unattended run that meant a full
+            # approval-timeout stall for a call that could never
+            # execute, and the model could not self-correct until
+            # then. Refuse at once, in plain words, with the exact
+            # problem handed back to the model. RAA seam: fargs is
+            # already the REPAIRED shape (repair ran above, executor
+            # order), so only a call still invalid after repair is
+            # refused here; a disabled tool likewise refuses now
+            # instead of stalling on an approval it can never use.
+            if _definition is not None:
+                from .tools.schemas import validate_tool_arguments
+
+                if not core.registry.is_enabled(fname):
+                    _valid, _validation_error = False, (
+                        f"Tool '{fname}' is disabled")
+                else:
+                    _valid, _validation_error = validate_tool_arguments(
+                        _definition, fargs)
+                if not _valid:
+                    detail = {"error": "Validation error: "
+                              f"{_validation_error}"}
+                    yield AgentStep(
+                        kind="tool_result",
+                        content=("One step was not carried out because "
+                                 "the model gave it the wrong details "
+                                 f"({_validation_error}). Sangam told "
+                                 "the model, so it can try again "
+                                 "correctly."),
+                        tool_name=fname)
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": _field(tc, "id", ""),
+                        "name": fname,
+                        "content": json.dumps(detail),
+                    })
+                    storm = breaker.record_error()
+                    if storm is not None:
+                        yield AgentStep(kind="error", content=storm)
+                        return
+                    continue
             # P3-3 shell guard: classify the command BEFORE the policy
             # evaluation. A `block` verdict is never executed and never
             # gated, under ANY policy. The policy-deny branch below
