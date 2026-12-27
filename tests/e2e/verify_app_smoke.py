@@ -6374,6 +6374,10 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             page.reload(wait_until='domcontentloaded')
             expect(page.locator('#chatHistory [data-test-id="chat-item"]').filter(
                 has=page.get_by_text('Smoke test hello', exact=True))).to_be_visible(timeout=30000)
+            # RY-H: boot's reopen decision lands after the chat
+            # list; an immediate empty check race-passed while a
+            # held draft was still reopening the left chat.
+            page.wait_for_timeout(2500)
             expect(page.locator('#messages')).to_be_empty()
             print('PASS: workspace memory restores the active conversation and respects an explicit New Chat', flush=True)
             verify_workspace_browser_zoom(page)

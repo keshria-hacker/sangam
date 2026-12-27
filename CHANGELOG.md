@@ -1,5 +1,18 @@
 # Sangam changelog
 
+- Round Y lane H (2026-12-27, local only, no push): CI
+  browser-release failed late at the workspace-memory
+  restart journey (New Chat, reload, old conversation
+  back). Root cause pre-existing, not Round Y: boot's
+  newest-draft rule reopened the chat just left for its
+  held draft, and the empty check only passed when that
+  reopen rendered slowly. Explicit New Chat now stamps
+  the new-chat home as newest (opening a saved chat
+  clears it; a later saved draft still wins; the held
+  draft is kept), and the smoke empty check settles
+  before asserting. Reproduced and verified in real
+  Chromium under CPU throttling; first-load pin
+  452,972/455,000 B gz.
 - Round Y seam (2026-12-27, local only, no push): lanes
   A-G merged, independent judge findings fixed, entry
   #123 credited (A137), capability audit truth recorded

@@ -232,7 +232,41 @@ function newestDraft(savedOnly) {
     const t = versions.get(idKey(id))?.t || 0;
     if (t >= bestT) { best = { chatId: id }; bestT = t; }
   }
+  // RY-H marker wins unless a saved draft is newer.
+  const markerT = versions.get('')?.t || 0;
+  if (!savedOnly && best?.chatId !== null && markerT > 0 && markerT > bestT) {
+    return { chatId: null };
+  }
   return best;
+}
+
+// RY-H: explicit New Chat is the newest draft home.
+export function markExplicitNewChat() {
+  if (!enabled || !storageKey) return;
+  const saved = readSnapshot();
+  if (!saved) return;
+  const versions = metaFor(saved.draftVersions, 'main');
+  const newest = Math.max(0, ...[...versions.values()].map((v) => v.t));
+  const t = Math.max(stamp(), newest + 1);
+  lastStamp = Math.max(lastStamp, t);
+  saved.draftVersions = [
+    ...(saved.draftVersions || []).filter(
+      ([scope, id]) => !(scope === 'main' && id === null)),
+    ['main', null, t, writerId],
+  ].slice(-128);
+  writeSnapshot(saved);
+}
+
+// Opening a saved chat clears the marker (RY-H).
+export function clearExplicitNewChatMarker() {
+  if (!enabled || !storageKey) return;
+  const saved = readSnapshot();
+  if (!saved || saved.drafts.some(([id]) => id === null)) return;
+  const before = saved.draftVersions || [];
+  saved.draftVersions = before.filter(
+    ([scope, id]) => !(scope === 'main' && id === null));
+  if (saved.draftVersions.length === before.length) return;
+  writeSnapshot(saved);
 }
 
 export function readNewestRecoverableDraft() {
@@ -492,6 +526,10 @@ export function saveRecoverableDrafts(drafts, workspace = null) {
         const t = before && before[1] === entry[1] && known ? known.t : stamp();
         return [scope, entry[0], t, writerId];
       }),
+      ...(scope === 'main' && versions.has('')
+        && !next.some((entry) => entry[0] === null)
+        ? [['main', null, versions.get('').t, versions.get('').writer]]
+        : []),
     ].slice(-128);
     saved.draftTombstones = [
       ...(saved.draftTombstones || []).filter(([entryScope]) => entryScope !== scope),

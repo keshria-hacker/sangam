@@ -11,7 +11,9 @@ import { createResponseController } from './response_controller.js';
 import { clearPendingSubmittedDraft, clearPendingSubmittedDraftsForChat, getDraftRecoveryPreference,
   readInterruptedReply, readPendingSubmittedDraft, readWorkspaceDrafts, saveInterruptedReply,
   savePendingSubmittedDraft, clearInterruptedReply, saveRecoverableDrafts, readRecoverableDrafts,
-  readNewestRecoverableDraft, serialiseInterruptedRecovery } from './draft_recovery.js';
+  readNewestRecoverableDraft, markExplicitNewChat,
+  clearExplicitNewChatMarker,
+  serialiseInterruptedRecovery } from './draft_recovery.js';
 import {
   createChatWorkspaceState, pinnedChatWorkspaceState, getSelectedModel, selectModel, getModels, subscribeModels, getProviders, subscribeProviders,
   subscribeSelectedModel, getMaxTokens, subscribeMaxTokens, getReasoningEffort, subscribeReasoningEffort, getTemperature, getThinkingDisplay,
@@ -463,6 +465,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
     load = load ?? beginChatHistoryLoad();
     if (getChatHistoryLoad() !== load) return;
+    if (isPinned) clearExplicitNewChatMarker(); // RY-H
     // SG-0249: populate the file-link registry (once per page
     // session, fire-and-forget) so generated file mentions in this
     // chat's replies render as links; streaming re-renders pick
@@ -6136,6 +6139,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         message: 'Starting a new chat now would lose this reply. Press Stop first if you want to leave.' });
       return false;
     }
+    if (!preserveDraft && isPinned) markExplicitNewChat();
     releaseInlineChatAudio(findRoot());
     showFailedTurn(null);
     rememberConversationScroll();
