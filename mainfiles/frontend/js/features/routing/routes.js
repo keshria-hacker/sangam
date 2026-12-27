@@ -294,7 +294,7 @@ function renderRouteList(bodyEl) {
       ${iconAction('edit', 'Edit rule', 'fa-pen')}
       ${iconAction('earlier', 'Move rule earlier', 'fa-arrow-up', i === 0)}
       ${iconAction('later', 'Move rule later', 'fa-arrow-down', i === rules.length - 1)}
-      ${iconAction('delete', 'Delete rule', 'fa-trash')}
+      ${iconAction('delete', `Delete rule for ${escapeHtml(r.keywords)}`, 'fa-trash')}
     </div>`).join('')
     : '<p class="settings-hint" role="listitem">No routing rules yet.</p>';
   const currentRules = () => {
@@ -310,7 +310,7 @@ function renderRouteList(bodyEl) {
       || row?.querySelector('[data-route-action="edit"]') || bodyEl.querySelector('#routeAdd');
     next.focus();
   };
-  list.onclick = (event) => {
+  list.onclick = async (event) => {
     const button = event.target.closest('[data-route-action]');
     if (!button || button.disabled) return;
     const latest = currentRules();
@@ -322,14 +322,34 @@ function renderRouteList(bodyEl) {
       showRouteForm(bodyEl, { rule, index, snapshot });
       return;
     }
-    latest.splice(index, 1);
     if (action === 'delete') {
-      setRoutes(latest);
+      // RZ-C: rule delete was the last instant delete here
+      // (combo/alias ask since RY-G) — ask first, naming the
+      // rule; Cancel keeps it, and a change while deciding
+      // deletes nothing.
+      const approved = await showConfirmDialog({
+        title: `Delete routing rule “${rule.keywords}”?`,
+        message: `Messages with “${rule.keywords}” will no longer `
+          + `go to ${humanModelName(rule.model_id)}. `
+          + 'The model itself stays.',
+        confirmLabel: 'Delete rule',
+      });
+      if (!approved) return;
+      const fresh = currentRules();
+      if (!fresh) {
+        showToast({ type: 'info', title: 'That rule changed',
+          message: 'Nothing was deleted. Review the refreshed list.' });
+        bodyEl.querySelector('#routeAdd').focus();
+        return;
+      }
+      fresh.splice(index, 1);
+      setRoutes(fresh);
       renderRouteList(bodyEl);
       status.textContent = 'Routing rule removed.';
-      focusRule(Math.min(index, latest.length - 1), 'edit');
+      focusRule(Math.min(index, fresh.length - 1), 'edit');
       return;
     }
+    latest.splice(index, 1);
     const next = index + (action === 'earlier' ? -1 : 1);
     latest.splice(next, 0, rule);
     setRoutes(latest);

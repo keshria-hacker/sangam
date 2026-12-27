@@ -89,7 +89,8 @@ def test_export_all_empty_names_real_state(tmp_path, monkeypatch):
 
 def test_package_reimport_asks_first():
     js = (_FE / "distribution.js").read_text(encoding="utf-8")
-    assert "importedPackageChecksums" in js
+    # RZ-C: persistent per-account record, not a session Set.
+    assert "sangam:package-imports:" in js
     assert "Import this package again?" in js
     assert "second copy of everything" in js
     assert "Not imported again. Nothing was changed." in js

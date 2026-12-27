@@ -20,7 +20,7 @@ from .gemini import gemini_chat_output_limit, gemini_has_separate_output_budget,
 from .groq_models import GROQ_GPT_OSS_CONTEXT_WINDOW, groq_gpt_oss_capabilities, groq_gpt_oss_slug
 from .inaccessible import is_inaccessible
 from .mistral_models import mistral_chat_capabilities, mistral_chat_profile
-from .ollama import ollama_models_from_tags
+from .ollama import OLLAMA_PROBE_TIMEOUT_SECONDS, ollama_models_from_tags, probe_ollama
 from .openai_models import openai_chat_profile
 from .resilience import (
     CATALOG_FETCH_TIMEOUT_SECONDS,
@@ -590,17 +590,10 @@ def _derive_name(model_id: str, entry: dict, config: ProviderConfig) -> str:
 
 
 async def _ollama_reachable(base_url: str | None = None) -> bool:
-    """Check if Ollama server is reachable."""
-    try:
-        async with async_client(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as client:
-            base = clean_base_url(base_url) or clean_base_url(
-                settings.OLLAMA_BASE_URL)
-            response = await client.get(f"{base}/api/tags")
-            return response.status_code == 200
-    except (httpx.HTTPError, httpx.InvalidURL):
-        # InvalidURL (malformed configured base) is not an
-        # HTTPError subclass; a probe reports, never raises.
-        return False
+    """Check if Ollama server is reachable (bounded probe, RZ-C)."""
+    base = clean_base_url(base_url) or clean_base_url(
+        settings.OLLAMA_BASE_URL)
+    return await probe_ollama(base, require_ok=True)
 
 
 async def fetch_ollama_models(
@@ -617,7 +610,8 @@ async def fetch_ollama_models(
     endpoint = f"{base}/api/tags"
 
     async def _fetch_and_process() -> list[ModelInfo]:
-        async with async_client(timeout=2.5) as client:
+        # RZ-C: bounded probe timeout, not 2.5 s per retry.
+        async with async_client(timeout=OLLAMA_PROBE_TIMEOUT_SECONDS) as client:
             response = await client.get(endpoint)
             response.raise_for_status()
             try:
@@ -646,28 +640,25 @@ async def fetch_ollama_models(
             return unavailable()
         logger.debug("Ollama not reachable at %s (%s); attempting auto-start", endpoint, exc)
 
-    # Auto-start Ollama and retry with backoff
+    # Auto-start Ollama (itself a bounded readiness poll, RZ-C)
+    # and retry once — the old 1+2+3+5 s backoff stacked ~11 s
+    # onto every model-list load while Ollama was down.
     from .ollama import _try_start_ollama as _async_ollama_start
     if not await _async_ollama_start():
         _note_ollama_failure()
         return unavailable()
 
-    backoff_delays = [1.0, 2.0, 3.0, 5.0]
-    for delay in backoff_delays:
-        await asyncio.sleep(delay)
-        try:
-            result = await _fetch_and_process()
-            _note_ollama_success()
-            return result
-        except (httpx.HTTPError, httpx.InvalidURL) as exc:
-            logger.debug("Ollama retry failed (delay=%ss): %s", delay, exc)
-            continue
+    try:
+        result = await _fetch_and_process()
+        _note_ollama_success()
+        return result
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
+        logger.debug("Ollama retry after auto-start failed: %s", exc)
 
     _note_ollama_failure()
     logger.warning(
-        "Ollama unreachable at %s after %d retries; returning empty model list",
+        "Ollama unreachable at %s after auto-start; returning empty model list",
         endpoint,
-        len(backoff_delays),
     )
     return unavailable()
 

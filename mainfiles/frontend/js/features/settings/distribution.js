@@ -15,6 +15,7 @@ import { apiDelete, apiGet, apiPost, apiPut } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { copyTextToClipboard, escapeHtml, syncRovingTabStops, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
+import { getSettingsAccount } from '../../shared/settings_store.js';
 
 // P38-AUTO-AGENT: one idempotency key per user intent, scoped to
 // the exact form content, kept only while the outcome is unknown
@@ -23,11 +24,80 @@ import { showConfirmDialog } from '../../shared/confirm.js';
 // response retried by hand re-shows the original instead of
 // spending again. Copied per lazy module (learn.js precedent).
 const intentKeys = new Map();
-// RY-D: checksums imported in this session. Re-importing the
-// same package silently duplicated every agent/prompt/notebook;
-// ask first so a deliberate second copy is a choice, not a
-// surprise.
-const importedPackageChecksums = new Set();
+// RY-D/RZ-C: re-importing the same package silently duplicated
+// every agent/prompt/notebook. The guard was session-only, so a
+// reload duplicated again; it is now a bounded per-account
+// record on this device (content hash + when + whether the file
+// was exported from this account), so the ask survives reload.
+// Only hashes are kept — never package contents. If storage is
+// blocked, the in-memory mirror still guards this session.
+const PACKAGE_RECORD_LIMIT = 50;
+const packageRecordMirror = new Map();
+function packageRecordKey() {
+  const account = getSettingsAccount();
+  return account?.cacheKey
+    ? `sangam:package-imports:${account.cacheKey}` : null;
+}
+function readPackageRecords() {
+  const key = packageRecordKey();
+  if (key) {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(key) || '[]');
+      if (Array.isArray(parsed)) {
+        return parsed.filter((r) => r && typeof r.hash === 'string');
+      }
+    } catch { /* blocked/corrupt storage: mirror below */ }
+  }
+  return [...packageRecordMirror.values()];
+}
+function writePackageRecords(records) {
+  const bounded = records.slice(-PACKAGE_RECORD_LIMIT);
+  packageRecordMirror.clear();
+  for (const record of bounded) packageRecordMirror.set(record.hash, record);
+  const key = packageRecordKey();
+  if (!key) return;
+  try {
+    localStorage.setItem(key, JSON.stringify(bounded));
+  } catch { /* storage full/blocked: mirror still guards */ }
+}
+function rememberPackage(hash, kind) {
+  if (!hash) return;
+  const records = readPackageRecords()
+    .filter((r) => r.hash !== hash);
+  records.push({ hash, kind, at: new Date().toISOString() });
+  writePackageRecords(records);
+}
+function packageRecord(hash) {
+  return hash
+    ? readPackageRecords().find((r) => r.hash === hash) || null
+    : null;
+}
+async function packageContentHash(pkg) {
+  if (typeof pkg.checksum === 'string' && pkg.checksum) return pkg.checksum;
+  // No checksum in the file: hash the items ourselves so the
+  // same content is still recognised after reload.
+  const stable = (value) => (Array.isArray(value)
+    ? `[${value.map(stable).join(',')}]`
+    : value && typeof value === 'object'
+      ? `{${Object.keys(value).sort()
+        .map((k) => `${JSON.stringify(k)}:${stable(value[k])}`).join(',')}}`
+      : JSON.stringify(value) ?? 'null');
+  const text = stable(pkg.items ?? pkg);
+  try {
+    const digest = await crypto.subtle.digest(
+      'SHA-256', new TextEncoder().encode(text));
+    return [...new Uint8Array(digest)]
+      .map((b) => b.toString(16).padStart(2, '0')).join('');
+  } catch {
+    // Plain-HTTP LAN has no crypto.subtle; a simple content
+    // hash still recognises the same file on this device.
+    let hash = 5381;
+    for (let i = 0; i < text.length; i += 1) {
+      hash = ((hash * 33) ^ text.charCodeAt(i)) >>> 0;
+    }
+    return `local-${text.length}-${hash.toString(16)}`;
+  }
+}
 function intentKey(slot, scope) {
   const current = intentKeys.get(slot);
   if (!current || current.scope !== scope) {
@@ -520,6 +590,13 @@ export async function renderDistributionSection(container, notice = '', focusSel
       const response = await apiPost('/distribution/packages/export', { all: true });
       if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || 'Export failed');
       const blob = await response.blob();
+      // RZ-C: remember this account exported the file, so
+      // importing it back here asks with own-file words instead
+      // of silently doubling everything already present.
+      try {
+        const exported = JSON.parse(await blob.text());
+        rememberPackage(await packageContentHash(exported), 'own-export');
+      } catch { /* export itself still succeeds */ }
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url; link.download = 'sangam-package.json'; link.click();
@@ -552,14 +629,27 @@ export async function renderDistributionSection(container, notice = '', focusSel
       if (pkg.kind === 'sangam-theme') {
         throw new Error('That is a theme file, not a package. Import it in Settings, under Design your Sangam, with “Import theme”. Nothing was imported.');
       }
-      if (pkg.checksum && importedPackageChecksums.has(pkg.checksum)) {
-        const again = await showConfirmDialog({
-          title: 'Import this package again?',
-          message: 'You already imported this package in this session. '
-            + 'Importing it again creates a second copy of everything '
-            + 'in it — nothing is merged or replaced.',
-          confirmLabel: 'Import again', danger: false,
-        });
+      const contentHash = await packageContentHash(pkg);
+      const seen = packageRecord(contentHash);
+      if (seen) {
+        const when = seen.at
+          ? ` on ${new Date(seen.at).toLocaleDateString()}` : '';
+        const again = await showConfirmDialog(seen.kind === 'own-export'
+          ? {
+            title: 'Import your own package back?',
+            message: `This package was exported from this account${when}, `
+              + 'so its agents, prompts and notebooks are already here. '
+              + 'Importing it creates a second copy of everything in it '
+              + '— nothing is merged or replaced.',
+            confirmLabel: 'Import anyway', danger: false,
+          }
+          : {
+            title: 'Import this package again?',
+            message: `You already imported this package${when}. `
+              + 'Importing it again creates a second copy of everything '
+              + 'in it — nothing is merged or replaced.',
+            confirmLabel: 'Import again', danger: false,
+          });
         if (!again) {
           say('Not imported again. Nothing was changed.');
           return;
@@ -570,7 +660,7 @@ export async function renderDistributionSection(container, notice = '', focusSel
         idempotency_key: intentKey('pkg-import', pkg.checksum || JSON.stringify(pkg)),
       }));
       intentSettled('pkg-import');
-      if (pkg.checksum) importedPackageChecksums.add(pkg.checksum);
+      rememberPackage(contentHash, 'imported');
       say(data.deduplicated
         ? 'Already imported — not imported twice.'
         : `Imported ${plural(data.created.length, 'item')}${data.skipped.length ? `, skipped ${data.skipped.length}` : ''}${data.checksum_verified ? ' (checksum verified)' : ''}.`);
