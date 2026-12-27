@@ -38,6 +38,30 @@ export const PROVIDER_KEY_LABELS = {
   gateway: 'Smart gateway', azure: 'Azure OpenAI',
 };
 
+// RQ-B: same free-first order as the setup wizard — Gemini, then
+// Groq (both offer a free starter key), then the rest in their
+// listed order. Settings used to follow the backend list, which
+// put paid providers first and Gemini ninth, so a no-money
+// beginner met ten paid key boxes before the free ones.
+const FREE_STARTER_PROVIDERS = ['gemini', 'groq'];
+
+function freeFirst(entries) {
+  const rank = (pid) => {
+    const i = FREE_STARTER_PROVIDERS.indexOf(pid);
+    return i < 0 ? FREE_STARTER_PROVIDERS.length : i;
+  };
+  return entries
+    .map((entry, i) => [rank(entry.provider_id), i, entry])
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1])
+    .map(([, , entry]) => entry);
+}
+
+// RQ-B: one plain cost word per row, matching the wizard's words.
+function providerKindLabel(pid) {
+  return FREE_STARTER_PROVIDERS.includes(pid)
+    ? 'Free starter key' : 'Paid provider';
+}
+
 function providerLabel(pid) {
   return Object.hasOwn(PROVIDER_KEY_LABELS, pid) ? PROVIDER_KEY_LABELS[pid] : pid;
 }
@@ -76,7 +100,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-key" aria-hidden="true"></i> Provider API keys</h3>
-    <p class="settings-hint">Add a key only for a cloud provider you want to use — one provider is enough to start, and the rest can stay empty. Ollama needs no key (free, on this computer, in Local models). Saving a key does not test it; Connection check proves it works. Azure OpenAI also needs its endpoint set on the server, so a key alone cannot connect it.</p>
+    <p class="settings-hint">Add a key only for a cloud provider you want to use — one provider is enough to start, and the rest can stay empty. Gemini and Groq are listed first: both offer a free starter key. Ollama needs no key (free, on this computer, in Local models). Saving a key does not test it; Connection check proves it works. Azure OpenAI also needs its endpoint set on the server, so a key alone cannot connect it.</p>
     <div class="sp-section-body" data-pk-list><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
   if (drafts.size) setWorkspaceDraftStatus(wrap, true);
@@ -95,10 +119,10 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
 
   // Gateway's one home is the Gateway section — listing it here too
   // was a duplicate whose Save the backend refuses (local runtime).
-  const entries = keys.length ? keys : Object.entries(PROVIDER_KEY_LABELS)
+  const entries = freeFirst(keys.length ? keys : Object.entries(PROVIDER_KEY_LABELS)
     .filter(([pid]) => pid !== 'gateway').map(([pid, label]) => ({
       provider_id: pid, label, linked: false, masked_key: null,
-    }));
+    })));
 
   // RM-B: the free, no-key option first — it was last, under
   // ten paid-provider key boxes a beginner had to scroll past.
@@ -106,6 +130,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
       <div class="provider-status-row" data-provider="ollama">
         <span class="provider-dot" style="--dot-color:${PROVIDER_COLORS.ollama}"></span>
         <span class="provider-label">Ollama</span>
+        <span class="settings-hint">Local · free</span>
         <span class="provider-state">No key needed — free models on this computer, when Ollama is running</span>
         <span class="settings-hint">Choose or download one in Models &amp; providers › Local models.</span>
       </div>`;
@@ -150,14 +175,17 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
         <button class="icon-btn remove-pool-key-btn" title="Remove this key" aria-label="Remove this ${escapeHtml(providerLabel(pid))} key" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       </div>`;
     }).join('');
+    // RQ-B: the get-a-key link stays even with a saved key — a
+    // rejected or empty key is exactly when a fresh one is needed.
     return `
       <div class="provider-status-row" data-provider="${escapeHtml(pid)}">
         <span class="provider-dot" style="--dot-color:${color}"></span>
         <span class="provider-label">${escapeHtml(k.label || providerLabel(pid))}</span>
+        <span class="settings-hint">${providerKindLabel(pid)}</span>
         <span class="provider-state ${linked ? '' : 'offline'}" style="font-family:var(--font-mono);">${escapeHtml(state)}</span>
         <input type="password" autocomplete="off" class="provider-key-input" placeholder="${linked ? 'Paste a new key to replace it…' : 'Paste API key (optional)'}"
                data-provider="${escapeHtml(pid)}" aria-label="${escapeHtml(providerLabel(pid))} API key">
-        ${(!linked && PROVIDER_KEY_LINKS[pid]) ? `<a class="settings-hint" href="${PROVIDER_KEY_LINKS[pid]}" target="_blank" rel="noopener noreferrer">Get ${/^[aeiou]/i.test(providerLabel(pid)) ? 'an' : 'a'} ${escapeHtml(providerLabel(pid))} key</a>` : ''}
+        ${PROVIDER_KEY_LINKS[pid] ? `<a class="settings-hint" href="${PROVIDER_KEY_LINKS[pid]}" target="_blank" rel="noopener noreferrer">Get ${/^[aeiou]/i.test(providerLabel(pid)) ? 'an' : 'a'} ${escapeHtml(providerLabel(pid))} key</a>` : ''}
         <button class="btn-secondary btn-sm save-key-btn" title="${linked ? 'Replace primary key' : 'Save key'}" aria-label="${linked ? `Replace the main ${providerLabel(pid)} key` : `Save the ${providerLabel(pid)} key`}" data-provider="${escapeHtml(pid)}">${linked ? 'Replace' : 'Save'}</button>
         ${(linked && !legacy) ? `<button class="btn-secondary btn-sm add-key-btn" title="Keep this as an extra key — Sangam switches to it when the main key hits its limit" aria-label="Add key: an extra ${escapeHtml(providerLabel(pid))} key" data-provider="${escapeHtml(pid)}">Add key</button>` : ''}
         ${linked ? `<button class="icon-btn remove-key-btn" title="Remove key" aria-label="Remove the ${escapeHtml(providerLabel(pid))} key" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>` : ''}
@@ -1564,7 +1592,19 @@ export async function renderBackupsSection(container, keep = {}) {
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
     <h3 class="sp-section-title"><i class="fa-solid fa-box-archive" aria-hidden="true"></i> Backups</h3>
-    <p class="settings-hint">Save a copy of your data into a folder, then check it can be restored. Schedule it with a Backup automation, or run one now here. Older copies beyond the number you keep are removed (only Sangam backup folders). Restoring is not a button here yet. To restore by hand: 1) Close Sangam fully. 2) Find your current database file — it is sangam.db inside the history folder of Sangam's data folder (SangamData/history/sangam.db for the desktop app) — and move it aside as your safety copy, along with sangam.db-wal and sangam.db-shm if they sit beside it. 3) Copy the backup folder's sangam.db into that history folder, and do not leave old sangam.db-wal or sangam.db-shm files beside it — they can replay newer data over the restored copy. 4) Start Sangam again. Anything created after the backup was taken will not be in the restored copy; it stays in the safety copy you moved aside. When you restore a copy, connections that can send, sync or spend come back switched off until you review and turn them on again — your saved keys are kept. Public links you published are revoked and public embed widgets come back switched off, and paired phones and personal API tokens are revoked, so nothing old can reach Sangam again until you deliberately set it up or turn it back on.</p>
+    <p class="settings-hint">Save a copy of your data into a folder, then check it can be restored.</p>
+    <p class="settings-hint">Schedule it with a Backup automation, or run one now here. Older copies beyond the number you keep are removed (only Sangam backup folders).</p>
+    <details class="sg-disclosure" data-backup-restore-guide>
+      <summary>How to restore a backup by hand</summary>
+      <p class="settings-hint">Restoring is not a button here yet. To restore by hand:</p>
+      <ol class="settings-hint">
+        <li>Close Sangam fully.</li>
+        <li>Find your current database file — it is sangam.db inside the history folder of Sangam's data folder (SangamData/history/sangam.db for the desktop app) — and move it aside as your safety copy, along with sangam.db-wal and sangam.db-shm if they sit beside it.</li>
+        <li>Copy the backup folder's sangam.db into that history folder, and do not leave old sangam.db-wal or sangam.db-shm files beside it — they can replay newer data over the restored copy.</li>
+        <li>Start Sangam again.</li>
+      </ol>
+      <p class="settings-hint">Anything created after the backup was taken will not be in the restored copy; it stays in the safety copy you moved aside. When you restore a copy, connections that can send, sync or spend come back switched off until you review and turn them on again — your saved keys are kept. Public links you published are revoked and public embed widgets come back switched off, and paired phones and personal API tokens are revoked, so nothing old can reach Sangam again until you deliberately set it up or turn it back on.</p>
+    </details>
     <div class="sp-section-body" data-backups-body><p class="settings-hint">Loading…</p></div>
     <p role="status" data-backups-status></p>`;
   container.appendChild(wrap);
@@ -1612,6 +1652,7 @@ export async function renderBackupsSection(container, keep = {}) {
     <div class="provider-status-row"><label>Keep newest
       <input type="number" class="provider-key-input" data-backup-retention min="1" max="100" value="${escapeHtml(keep.retention || '7')}" aria-label="Backup retention count"></label></div>
     <div class="qp-actions"><button class="btn-primary btn-sm" type="button" data-backup-run>Back up now</button></div>
+    <p class="settings-hint">Leave Destination folder blank to use Sangam's own backup folder, or type the full path of a folder. “Keep newest” is how many backup copies to keep.</p>
     <h4>Recent backups</h4>
     ${data.backups.length ? `<ul>${data.backups.map((b) => `<li>
       <strong>${escapeHtml(statusLabel(b))}</strong>${b.status === 'succeeded' ? verifyLabel(b) : ''}

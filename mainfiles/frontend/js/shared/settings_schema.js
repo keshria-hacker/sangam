@@ -609,7 +609,18 @@ export function settingsWordStem(word) {
 
 const SEARCH_FILLER = new Set(['about', 'the', 'a', 'an', 'to', 'of',
   'for', 'in', 'on', 'my', 'your', 'how', 'what', 'is', 'do', 'i',
-  'make', 'turn', 'please', 'can', 'where', 'want', 'need', 'get', 'set']);
+  'make', 'turn', 'please', 'can', 'where', 'want', 'need', 'get', 'set',
+  // RQ-E: natural phrases measured dead in Chromium — "change
+  // colour/language", "make it dark", "sign me out", "text too
+  // small", "import from …", "clear all data", "backup every day".
+  // These words carry no place; the remaining word names it.
+  'change', 'it', 'me', 'too', 'from', 'all', 'every']);
+
+/** The words in a search that name a place (filler dropped). */
+export function settingsSearchWords(query) {
+  return query.trim().toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+    .filter((w) => !SEARCH_FILLER.has(w));
+}
 
 export function matchesSettingsQuery(query, fields) {
   // P51B86-C: word-start match, not substring — "reset" matched
@@ -671,6 +682,8 @@ const SEARCH_SYNONYMS = {
   // P51B104-C: 'encryption'/'secure' were dead ends; the rows say
   // encrypted (TLS) and the section says Security.
   encryption: ['encrypted'], secure: ['encrypted', 'security'],
+  // RQ-E: stopping a share is revoking its public link.
+  unshare: ['share', 'revoke', 'public'],
 };
 
 export function searchSettings(query) {

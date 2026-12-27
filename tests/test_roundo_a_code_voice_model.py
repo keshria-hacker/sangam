@@ -130,4 +130,4 @@ def test_first_load_unchanged_lazy_modules():
         "js/vendor/purify.min.js",
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0)) for p in files)
-    assert total == 453228, total  # RP-A shell + RP-E Back registration
+    assert total == 453627, total  # RQ-B visible mode guidance

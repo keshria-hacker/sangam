@@ -609,7 +609,6 @@ async def update_email_draft(draft_id: str, request: Request,
     payload = await json_body(request)
     if payload.get("account_id"):
         await _own_account(db, user, payload["account_id"])
-        draft.account_id = payload["account_id"]
     try:
         values = normalise_draft_payload(payload)
         # RO-C: append/remove-aware merge (see email_inbox);
@@ -623,6 +622,16 @@ async def update_email_draft(draft_id: str, request: Request,
                 payload)
     except EmailError as exc:
         _bad(exc)
+    # Round Q-C: an edit save journals its undo like the delete
+    # (Round P-D) and life/calendar edits do — a mistyped save
+    # used to overwrite the previous draft, attachments and all,
+    # for good. Snapshot before any field changes; no change, no
+    # journal entry. Undo never sends.
+    from ..undo_journal import (  # noqa: PLC0415 — lazy, startup weight
+        email_draft_snapshot, journal_add, state_fingerprint)
+    previous = email_draft_snapshot(draft)
+    if payload.get("account_id"):
+        draft.account_id = payload["account_id"]
     draft.to_json = json.dumps(values["to"])
     draft.cc_json = json.dumps(values["cc"])
     draft.subject = values["subject"]
@@ -632,9 +641,22 @@ async def update_email_draft(draft_id: str, request: Request,
     if draft.status == "failed":
         draft.status = "draft"
         draft.send_error = None
+    journal_entry = None
+    if email_draft_snapshot(draft) != previous:
+        journal_entry = await journal_add(
+            db, user.id, action="edit_email_draft", surface="email",
+            label=f"Edited draft '{previous['subject'] or '(no subject)'}'",
+            inverse_kind="email_draft_restore",
+            payload={"mode": "edit", "draft": previous,
+                     "after_fingerprint": state_fingerprint(
+                         email_draft_snapshot(draft))},
+            actor="user")
     await db.commit()
     await db.refresh(draft)
-    return draft_out(draft)
+    out = draft_out(draft)
+    if journal_entry is not None:
+        out["undo_journal_id"] = journal_entry.id
+    return out
 
 
 @router.delete("/email/drafts/{draft_id}")

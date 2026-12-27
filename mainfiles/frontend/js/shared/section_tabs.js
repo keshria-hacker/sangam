@@ -1,3 +1,5 @@
+import { popOverlayHistory, pushOverlayHistory } from './focus_trap.js';
+
 let nextSectionTabListId = 0;
 
 /* FIX25-SCREENS: a scrolling strip must show where you are. Opening
@@ -169,9 +171,19 @@ export function wireMoreGroup(tabList, moreBtn, getId) {
   // not activate it. Keep the owner's base name and prefix the
   // visible text when it changes.
   const baseName = moreBtn.getAttribute('aria-label') || 'More sections';
+  // RQ-A: expanding More is an overlay-like state (Escape already
+  // closed it), so phone Back closes only the expansion and returns
+  // focus to More — before, Back left the whole destination with the
+  // strip still expanded. Every close path funnels through here.
+  const closeForBack = () => {
+    setExpanded(false);
+    moreBtn.focus({ preventScroll: true });
+  };
   const setExpanded = (open) => {
     tabList.dataset.expanded = String(open);
     moreBtn.setAttribute('aria-expanded', String(open));
+    if (open) pushOverlayHistory(closeForBack);
+    else popOverlayHistory(closeForBack);
   };
   setExpanded(false);
   moreBtn.addEventListener('click', () => {

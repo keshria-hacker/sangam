@@ -3072,10 +3072,6 @@ async def _restore_email_draft(db: AsyncSession, user_id: str,
     draft_id = str(snap.get("id") or "")
     if not draft_id:
         raise UndoError("That journal entry has no draft to restore.")
-    if await db.get(EmailDraft, draft_id) is not None:
-        raise UndoError(
-            "A draft with that identity exists again, so undo "
-            "will not overwrite it. Nothing was changed.")
     account_id = snap.get("account_id")
     if account_id:
         account = await db.get(EmailAccount, str(account_id))
@@ -3100,6 +3096,46 @@ async def _restore_email_draft(db: AsyncSession, user_id: str,
     status = str(snap.get("status") or "draft")
     if status not in ("draft", "sent", "failed"):
         status = "draft"
+    if payload.get("mode") == "edit":
+        # Round Q-C: undoing an edit save puts the previous draft
+        # back exactly (attachments included), only over the exact
+        # state that save left. A draft since sent/sending is newer
+        # work — its fingerprint differs, so undo refuses and
+        # nothing is unsent or re-sent.
+        existing = await db.get(EmailDraft, draft_id)
+        if existing is None or existing.user_id != user_id:
+            raise UndoError("That draft is gone, so its previous "
+                            "state cannot be put back.")
+        expected = str(payload.get("after_fingerprint") or "")
+        if expected and state_fingerprint(
+                email_draft_snapshot(existing)) != expected:
+            raise _changed_since("Draft",
+                                 existing.subject or "(no subject)")
+        existing.account_id = account_id
+        existing.reply_to_message_id = reply_id
+        existing.to_json = str(snap.get("to_json") or "[]")
+        existing.cc_json = str(snap.get("cc_json") or "[]")
+        existing.subject = str(snap.get("subject") or "")[:500]
+        existing.body = str(snap.get("body") or "")
+        existing.attachments_json = json.dumps(attachments)
+        existing.in_reply_to = str(snap.get("in_reply_to") or "")[:500]
+        existing.references = str(snap.get("references") or "")
+        existing.source = str(snap.get("source") or "manual")[:16]
+        # An edit only ever ran on a draft/failed row; never let
+        # undo turn it into a sent record.
+        existing.status = status if status in ("draft", "failed") \
+            else "draft"
+        existing.sent_at = None
+        existing.send_error = snap.get("send_error") \
+            if existing.status == "failed" else None
+        await db.flush()
+        subject = existing.subject or "(no subject)"
+        return (f"Draft '{subject}' is back as it was. "
+                "Nothing was sent.")
+    if await db.get(EmailDraft, draft_id) is not None:
+        raise UndoError(
+            "A draft with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
     draft = EmailDraft(
         id=draft_id, user_id=user_id, account_id=account_id,
         reply_to_message_id=reply_id,

@@ -1,5 +1,163 @@
 # Sangam changelog
 
+- Round Q merge seam (2026-12-27, local only; no file/push/merge):
+  lanes A-E merged serially `--no-ff` into `development-one`
+  (CHANGELOG keep-both). RQ-A create-hub/section-More Back +
+  decision notification Open; RQ-B Settings free-first provider
+  order + visible mode guidance; RQ-C email draft edit Undo +
+  calendar skip Undo; RQ-D plain research status/linked citations,
+  media plain-word search, slide exports keep content, gallery
+  Cancel/Delete+Undo; RQ-E settings phrase search, visible backup
+  restore steps, plain import refusals. Seam evidence: RQ + pin
+  tests 42 passed isolated; browser release exact CI command
+  EXIT 0, 561 PASS (stale e2e wording updated to RQ-D plain
+  research status and linked source-note citations — count+href
+  asserted, no check weakened); PoC changed-files PASS, no new
+  HIGH (27 files, 0 known baseline); secret scan 0 in 2,967
+  files; first-load 453,627/455,000 B gz (1,373 B headroom,
+  budget unchanged). `development` synced tree-equal. Residuals:
+  live provider/mailbox/media/mic unexercised, Windows/phone/
+  owner retest owed, gate not passed, not perfect.
+
+- Round Q lane A create-hub Back + notification Open + phone/a11y
+  sweep (2026-12-27, local lane branch `roundq-a` only; no
+  merge/push/ZIP/file): real Chromium desktop 1280 + phone 390/320
+  (coarse touch pointer, stubbed API). (1) Create-hub menus (New
+  blank, editor History, editor Export) and the section-strip More
+  expansion were never Back-registered — phone/browser Back left
+  Create/the editor for Chat instead of closing the top menu only.
+  Now one stable closer per surface (RP-E pattern): Back closes only
+  the menu/expansion, focus returns to its button, chat and editor
+  drafts kept; item pick, outside tap, Escape, focus-out, menu
+  switch and editor re-render all unregister, so no dead Back entry
+  (verified: second Back leaves to Chat, outside-tap close then
+  Back leaves at once, History->Export switch Back closes Export
+  only). (2) Decision notifications ("A typed decision needs you")
+  gain Open activity — Work > Activity, where the waiting approval
+  and its typed-decision panel live (verified navigating to the
+  "Needs you" section). Ingress notifications (sent in from outside
+  Sangam) have no in-app destination and now say so plainly with
+  the source named, no fake button. (3) Fresh sweep 390/320:
+  drawer, tabs, composer, Create menus, editor, notifications —
+  no overflow, no unnamed controls, all visible controls >=44px
+  with a coarse pointer, drawer focus/Escape/Tab-cycle correct,
+  reduced-motion zeroes drawer/menu transitions, sampled contrast
+  AA in light+dark x all three colour-vision modes; no further
+  genuine defect found, nothing changed for the sweep. Proof:
+  tests/test_roundq_a_create_back_notifications.py + Round P E/C +
+  RK-D notifications 23 passed isolated, ruff clean, frontend 199
+  modules parse+link. First-load unchanged 453,228/455,000 B gz
+  (lazy surfaces only; budget unchanged). Windows/phone/owner
+  retest still owed; not perfect, gate not passed.
+
+- Round Q lane B provider order + mode guidance
+  (2026-12-27, local lane branch `roundq-b` only; no
+  merge/push/ZIP/file): real Chromium desktop + 390px journeys
+  (fresh account, mock provider, fake keys only). Fixed:
+  (1) Settings provider key list followed the backend order —
+  paid providers first, Gemini ninth — while the setup wizard
+  is free-first; now Ollama (Local · free), Gemini, Groq (Free
+  starter key), then the rest (Paid provider), saved-key state
+  untouched, and the get-a-key link stays visible with a saved
+  key (a rejected/empty key is when a fresh one is needed).
+  (2) /analyze and the other modes set silently — the typed
+  command vanished, only a dot on More remained; now plain
+  guidance shows outside More in both composers ("Analyze is
+  on — type what to look closely at, then Send. Type /chat to
+  turn it off."), on its own full row so phone mic/Send are
+  never pushed off. Verified good as-is: long reply, code
+  labels/Run/save actions, Thinking real timed steps, chips
+  hidden for generic replies, model picker plain words, mic
+  visible/editable dictation, provider errors naming bad key /
+  no credits / rate limit. First-load 453,735/455,000 B gz
+  (1,265 B headroom, budget unchanged). Live provider/mic and
+  Windows/owner retest owed; not perfect, gate not passed.
+- Round Q lane C email/calendar/automation/life
+  (2026-12-27, local lane branch `roundq-c` only; no
+  merge/push/ZIP/file): real Chromium desktop + 390px
+  (Asia/Kolkata) journeys. Fixed: (1) saving an edit to an
+  email draft had no Undo (delete got one in Round P) — the
+  previous draft, attachments included, was overwritten for
+  good; the edit now journals it and Undo on the "Draft
+  saved" toast restores it exactly, fingerprint-guarded
+  against newer work, never sending (no-change saves journal
+  nothing). (2) Skipping one occurrence of a repeating
+  calendar event was irreversible from the screen; skipping
+  now journals an Undo that brings the occurrence back.
+  Sweep verified good, unchanged: workflow templates and
+  automations born off/paused, Run now disabled while off
+  with the plain reason visible, "09:00 India time (IST)"
+  labels, email send approval names subject/From/To/Cc/
+  attachments and impossible sends (no account, no SMTP)
+  are refused before approval, all-day + timed IST events,
+  grouped money, life/habit edit Undo. Proof: new
+  tests/test_roundq_c_email_calendar_automation_life.py
+  7 passed isolated; browser re-verified both widths (edit
+  -> Undo -> original back with attachment, no overflow, no
+  page errors). First-load unchanged 453,228/455,000 B gz
+  (email/calendar are lazy; budget unchanged). Live
+  mailbox/provider, Windows and owner retest still owed;
+  not perfect, gate not passed.
+- Round Q lane D research/documents/design/media sweep
+  (2026-12-27, local lane branch `roundq-d` only; no
+  merge/push/ZIP/file): real Chromium desktop + 390px journeys
+  (isolated backend, mock provider, no media engines). Fixed:
+  (1) past-research list/status showed raw codes ("planned",
+  "done") — plain words now, and source-note/per-question
+  [S#] citations link to real safe sources like the report;
+  (2) media gallery search matched nothing for the plain kind
+  words its own cards show ("Text to speech", "Generate
+  image") and hid every card — plain kind/status phrases now
+  match; (3) PowerPoint/OpenDocument slide exports silently
+  dropped code blocks and second headings (verified in the
+  downloaded file at both widths) — every line is kept;
+  (4) multi-step media gallery showed raw status codes, hid
+  the failure reason, and had no Cancel or Delete+Undo —
+  plain status, error on the card, Cancel while live,
+  Delete with Undo when finished. Verified good, unchanged:
+  research plan review/reject + failed-search plain note,
+  document create/edit/save + other export formats, design
+  brief/guide persistence + CSS download after reload,
+  colour-vision set + reload, media delete+Undo, no phone
+  overflow. Proof: tests/test_roundq_d_*.py; browser
+  re-verified both widths. Windows/phone/owner retest owed;
+  not perfect, gate not passed.
+
+- Round Q lane E settings/backup/share/plain-errors sweep
+  (2026-12-27, local lane branch `roundq-e` only; no
+  merge/push/ZIP/file): real Chromium desktop 1280 + phone
+  390 (isolated backend, mock provider). Natural phrase
+  queries dead-ended at 0 matches — "change colour/language",
+  "make it dark", "sign me out", "stop sharing", "unshare",
+  "remove public link", "who can see my chats", "automatic
+  backup", "backup every day", "bigger buttons", "text too
+  small", "easy to read", "notifications off", "stop
+  notifications", "reset everything", "factory reset",
+  "clear all data", "import from chatgpt" — now each lands
+  first on its one clear place (filler words change/it/me/
+  too/from/all/every, place terms, ranking on place words so
+  Accent colour leads "change colour"); the empty state now
+  gives a plain next step. Backup restore guidance was one
+  paragraph collapsed behind generic "Show details" — now a
+  named "How to restore a backup by hand" expander with
+  numbered steps, quarantine words kept verbatim (one-click
+  restore still honestly not built), and the destination/
+  keep-newest fields explain themselves. Import settings
+  picked with the my-data or theme file read as "No settings
+  to change. Skipped 4 unknown values." — now plainly names
+  the file and the one place it belongs, nothing changed.
+  Verified already-good: accent/colour-blind/delete-account
+  landings, backup create + relative-path refusal, public-
+  link revoke landing. Cold start measured honestly on the
+  loaded VM (import backend.main 2.0-5.3s wall, 967 modules;
+  no safe slice taken). First-load unchanged 453,228/455,000
+  B gz (settings files are lazy; budget unchanged; one stale
+  453,115 pin re-based to the Round P seam truth). Proof:
+  tests/test_roundq_e_settings_backup_share.py + affected
+  settings/backup suites 51 + 20 passed isolated, frontend
+  199 modules parse+link, Chromium desktop+390 re-verified
+  (no page errors, no overflow). Windows/phone/owner retest
+  still owed; not perfect, gate not passed.
 - Round P lane A shell residuals + welcome/chat/code/analyze
   (2026-12-27, local lane branch `roundp-a` only; no
   merge/push/ZIP/file): real Chromium desktop + 390px journeys
