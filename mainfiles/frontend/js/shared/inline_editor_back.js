@@ -172,6 +172,27 @@ function restoreFormDraft(rec) {
   if (changed) rec.onRestore?.();
 }
 
+/* RAA seam: a workspace whose unsaved draft the person confirmed
+   discarding on tab close must forget its kept words too.
+   Otherwise reopening resurrects the discarded prompt, marks the
+   fresh workspace dirty again, and every close asks forever
+   (measured: image prompt discarded, Write mode reopened Create
+   dirty, Delete raised the confirm instead of closing, and the
+   main Chat composer stayed unreachable behind it). Only drafts
+   flagged data-workspace-draft are forgotten — always-visible
+   search/filter words (Round Y) still survive close/reopen. */
+export function discardWorkspaceFormDrafts(mount) {
+  if (!mount || !formDraftScope) return;
+  for (const rec of [...formDraftRoots]) {
+    if (!mount.contains(rec.root)) continue;
+    const flagged = rec.root.closest('[data-workspace-draft="true"]')
+      || rec.root.querySelector('[data-workspace-draft="true"]');
+    if (!flagged) continue;
+    try { localStorage.removeItem(formDraftScope + rec.key); } catch {}
+    formDraftRoots.delete(rec);
+  }
+}
+
 export function wireFormDraft(root, key, { onRestore, only, max } = {}) {
   if (!root || root.dataset.formDraftWired) return;
   root.dataset.formDraftWired = key;

@@ -1251,6 +1251,11 @@ async function closeTabs(requested, keep = 'main') {
   const mounts = [...mountIds].map((id) => document.getElementById(id));
   const documentDrafts = await import('../create/document_drafts.js')
     .catch(() => null);
+  // RAA seam: confirmed-discard close also forgets kept prompt
+  // words (see discardWorkspaceFormDrafts); lazy like the
+  // document drafts so first load does not grow.
+  const formDrafts = await import('../../shared/inline_editor_back.js')
+    .catch(() => null);
   const documentsDirty = mounts.some(hasUnsavedDocument)
     || [...mountIds].some((id) => documentDrafts?.hasWorkspaceDocumentDrafts(id));
   const notesDirty = mounts.some(hasUnsavedNote);
@@ -1293,6 +1298,8 @@ async function closeTabs(requested, keep = 'main') {
     if (tab.tool) sectionActivators.delete(tab.tool);
     const mountId = `tabbody-${tab.id}`;
     documentDrafts?.discardWorkspaceDocumentDrafts(mountId);
+    formDrafts?.discardWorkspaceFormDrafts(
+      document.getElementById(mountId));
     document.getElementById(mountId)?.remove();
     openTabs.splice(index, 1);
   }

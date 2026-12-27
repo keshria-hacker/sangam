@@ -14578,6 +14578,22 @@ def verify_theme_tokens(page, url):
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
     puts = []
 
+    def wait_put(predicate, description):
+        # RAA seam: settings saves debounce 800 ms, but a fixed
+        # 1500 ms sleep is not proof the PUT landed — under load
+        # the timer fired late and the Blue-swatch assert read the
+        # previous amber PUT. Poll for the exact saved state the
+        # assert below checks (same check, honest wait).
+        for _ in range(150):
+            try:
+                if predicate():
+                    return
+            except Exception:
+                pass
+            page.wait_for_timeout(100)
+        raise AssertionError(f'settings save never landed: {description}; '
+                             f'last PUT: {puts[-1] if puts else None}')
+
     def apply_saved(locator):
         # P51B121-F: batch 120-C made saved-theme apply ask first
         # when hand-set colours differ; confirm the ask like a user.
@@ -14665,7 +14681,10 @@ def verify_theme_tokens(page, url):
         page.wait_for_function(
             "document.documentElement.style.getPropertyValue('--accent-soft') === '#7A4212'")
         print('PASS: explicit --accent-soft override wins over the derived value')
-        page.wait_for_timeout(1500)  # settings save debounce (800 ms)
+        wait_put(lambda: puts and json.loads(
+            puts[-1]['settings']['customThemeTokens']) == {
+                '--accent': '#2F6FB3', '--accent-soft': '#7A4212'},
+            'token overrides')
         assert puts, 'no settings PUT captured after token override'
         saved = puts[-1]['settings']['customThemeTokens']
         assert json.loads(saved) == {'--accent': '#2F6FB3', '--accent-soft': '#7A4212'}, saved
@@ -14707,7 +14726,10 @@ def verify_theme_tokens(page, url):
         # Saved theme: create from current settings, then apply restores it.
         root.locator('[data-saved-name]').fill('Probe theme')
         root.locator('[data-saved-create]').click()
-        page.wait_for_timeout(1500)  # settings save debounce (800 ms)
+        wait_put(lambda: puts and len(json.loads(
+            puts[-1]['settings']['savedThemes'])['themes']) == 1
+            and json.loads(puts[-1]['settings']['savedThemes'])
+            ['themes'][0]['name'] == 'Probe theme', 'Probe theme saved')
         assert puts, 'no settings PUT captured after saving a theme'
         saved = json.loads(puts[-1]['settings']['savedThemes'])
         assert len(saved['themes']) == 1 and saved['themes'][0]['name'] == 'Probe theme', saved
@@ -14737,14 +14759,19 @@ def verify_theme_tokens(page, url):
         assert root.locator('[data-accent-swatch="blue"]').get_attribute('aria-pressed') == 'true'
         assert root.locator('[data-accent-swatch="amber"]').get_attribute('aria-pressed') == 'false'
         assert 'Preset: Blue' in root.locator('[data-accent-state]').inner_text()
-        page.wait_for_timeout(1500)  # settings save debounce (800 ms)
+        wait_put(lambda: any(
+            p['settings'].get('accentColor') == 'blue' for p in puts),
+            'Blue accent preset')
         assert any(p['settings'].get('accentColor') == 'blue' for p in puts), puts[-1]
         print('PASS: Blue swatch selects the preset and clears the custom accent (computed #255C9E)')
 
         # Save the blue-preset theme, switch to Teal, apply it back.
         root.locator('[data-saved-name]').fill('Blue preset')
         root.locator('[data-saved-create]').click()
-        page.wait_for_timeout(1500)
+        wait_put(lambda: puts and len(json.loads(
+            puts[-1]['settings']['savedThemes'])['themes']) >= 2
+            and json.loads(puts[-1]['settings']['savedThemes'])
+            ['themes'][1]['name'] == 'Blue preset', 'Blue preset saved')
         saved = json.loads(puts[-1]['settings']['savedThemes'])
         assert saved['themes'][1]['name'] == 'Blue preset', saved
         assert saved['themes'][1]['accent'] == 'blue', saved
@@ -14863,7 +14890,11 @@ def verify_theme_tokens(page, url):
             'theme': 'dark', 'tokens': {'--accent': '#2F6FB3'}}))
         root.locator('[data-import-paste-btn]').click()
         expect(root.locator('[data-saved-row]')).to_have_count(4)
-        page.wait_for_timeout(1500)
+        wait_put(lambda: puts and {
+            t['name'] for t in json.loads(
+                puts[-1]['settings']['savedThemes'])['themes']} == {
+                    'Probe theme', 'Blue preset', 'Legacy plain',
+                    'Imported theme'}, 'Imported theme saved')
         saved = json.loads(puts[-1]['settings']['savedThemes'])
         assert {t['name'] for t in saved['themes']} == {'Probe theme', 'Blue preset', 'Legacy plain', 'Imported theme'}, saved
         print('PASS: theme import refuses an unknown field by name and accepts a valid theme')
@@ -14898,7 +14929,9 @@ def verify_theme_tokens(page, url):
         page.locator('[data-confirm-ok]').click()
         page.wait_for_function(
             "document.documentElement.style.getPropertyValue('--accent') === ''")
-        page.wait_for_timeout(1500)
+        wait_put(lambda: puts and json.loads(
+            puts[-1]['settings']['customThemeTokens']) == {},
+            'whole-theme reset saved')
         assert json.loads(puts[-1]['settings']['customThemeTokens']) == {}, puts[-1]
         print('PASS: whole-theme reset clears all token overrides after confirming')
 

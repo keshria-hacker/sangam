@@ -1,5 +1,29 @@
 # Sangam changelog
 
+- Round AA seam browser fix (2026-12-27, local
+  `development-one` only; no file/push/merge): browser release
+  failed twice differently; neither was a plain flake to retry.
+  (1) Theme tokens: fixed 1500 ms sleeps stood in for the 800 ms
+  debounced settings save, so under load the Blue-swatch assert
+  read the previous amber PUT — `verify_theme_tokens` now polls
+  for the exact saved state (`wait_put`, same asserts). (2)
+  Smoke #modeBtn invisible after 469 PASS was deterministic and
+  real (RAAD): an image prompt discarded via the close confirm
+  stayed in form-draft storage, so Write mode reopened Create
+  already dirty, Delete raised the confirm instead of closing,
+  and Chat stayed hidden behind it. Confirmed close now forgets
+  flagged workspace form drafts (`discardWorkspaceFormDrafts`,
+  lazy import in tabs close; Round Y search words still survive
+  close/reopen). Smoke helper hardened too: visible main
+  #composerMoreBtn, on-screen panel rects, no silent break,
+  fail-fast with state. Evidence: failure reproduced twice at
+  469 PASS before, diagnostics named tool-create + confirm
+  overlay; after fix smoke 156 PASS and full browser release
+  EXIT 0, 562 PASS / 0 SKIP; new
+  `tests/test_raa_browser_flake_guards.py`. One masked
+  analytics chat-stream timeout seen once, green on rerun and
+  in the full release — residual flake, not hidden. Windows/
+  owner retest owed; gate not passed, not perfect.
 - Round AA seam judge fix (2026-12-27, local
   `development-one` only; no file/push/merge): judge REJECT F1
   fixed — RAA-B pre-approval validation checked raw model
