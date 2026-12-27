@@ -1,5 +1,21 @@
 # Sangam changelog
 
+- Round U lane A model picker stale label (2026-12-27,
+  local lane branch `round-u-a` only; no merge/push/ZIP/
+  file): reproduced in real Chromium (mock model) — past
+  the catalogue's 30 s fresh window the picker showed
+  "Showing the last loaded models while they refresh."
+  forever, even after force refresh. Root cause: /models
+  answered `Cache-Control: private, no-cache`, so the
+  browser stored the stale-labelled 200 and HTTP-cache
+  304 header merging retained X-Sangam-Models-Stale
+  (default-cache fetch read stale=1; no-store read none).
+  /models now answers `private, no-store` (manual ETag
+  conditional still earns 304/0 B) and readModelCatalog
+  fetches `cache: 'no-store'`. Chat/code/voice journeys
+  re-walked desktop + 390px with no other defect found.
+  Live provider/mic legs unexercised; not perfect.
+
 - Round T merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially `--no-ff`
   into development-one (CHANGELOG keep-both), first-load

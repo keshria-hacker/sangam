@@ -35,7 +35,8 @@ export async function readModelCatalog(previous, options) {
     ...(options?.force ? { 'X-Sangam-Refresh': '1' } : {}),
     ...(catalogEtag && catalogSnapshot && !options?.force
       ? { 'X-Sangam-If-None-Match': catalogEtag } : {}) };
-  const response = await apiFetch('/models', { ...options, headers });
+  // no-store: HTTP cache would retain a stale label through 304s.
+  const response = await apiFetch('/models', { ...options, headers, cache: 'no-store' });
   let entries;
   if (response.status === 304 && catalogSnapshot) {
     entries = catalogSnapshot;
