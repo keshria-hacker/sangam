@@ -2425,6 +2425,18 @@ _PAIRED_REFUSALS = (
      "inspect model downloads"),
     (_MUT, re.compile(r"^/runs/[^/]+/verify$"),
      "verify runs"),
+    # RAK-C: wider doors than a PAT in the same classes —
+    # decision confirm / abstention verdict / memory review
+    # are attestation twins of proposal approve, and a
+    # research-job run is bulk engine spend like
+    # deep-research. Ordinary chat stays ordinary.
+    (_MUT, re.compile(
+        r"^/(decisions/[^/]+/confirm|"
+        r"ledgers/abstention/[^/]+/verdict|"
+        r"memory/[^/]+/review)$"),
+     "confirm decisions or record verdicts"),
+    (_MUT, re.compile(r"^/research/jobs/[^/]+/run$"),
+     "run bulk research work"),
 )
 
 

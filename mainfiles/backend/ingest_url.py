@@ -103,10 +103,28 @@ async def get_capped(url: str, *, max_bytes: int,
         return resp.status_code, resp.headers, await read_capped(resp, max_bytes)
 
 
+# RAK-C: special ranges Python's is_global still calls public
+# but the browser driver's isPublicIp refuses (the two are
+# meant to mirror): PCP anycast 192.0.0.9/10, ORCHIDv2
+# 2001:20::/28 and documentation 3fff::/20. One judgement.
+_NON_PUBLIC_NETWORKS = tuple(ipaddress.ip_network(net) for net in (
+    "192.0.0.0/24", "2001:20::/28", "3fff::/20"))
+
+
 def _is_public_ip(ip_str: str) -> bool:
     try:
         ip = ipaddress.ip_address(ip_str)
     except ValueError:
+        return False
+    # RAK-C: an IPv4-mapped IPv6 address is the IPv4 host it
+    # embeds — ::ffff:8.8.8.8 read private here while the
+    # driver judged it public (and ::ffff:127.0.0.1 stays
+    # refused by the embedded judgement).
+    mapped = getattr(ip, "ipv4_mapped", None)
+    if mapped is not None:
+        ip = mapped
+    if any(ip.version == net.version and ip in net
+           for net in _NON_PUBLIC_NETWORKS):
         return False
     # P13-STRESS: is_global is the IANA special-registry test — the
     # old flag list let CGNAT shared space (100.64.0.0/10, where ISP /
@@ -227,6 +245,12 @@ def resolve_url(url: str, *, allow_private: bool = False) -> PinnedTarget:  # no
     if allow_private:
         for addr in addresses:
             ip = ipaddress.ip_address(addr)
+            # RAK-C: judge a mapped address by the IPv4 it
+            # embeds — ::ffff:8.8.8.8 was refused as reserved
+            # while ::ffff:169.254.x must stay refused.
+            mapped = getattr(ip, "ipv4_mapped", None)
+            if mapped is not None:
+                ip = mapped
             if ip.is_link_local or ip.is_reserved or ip.is_multicast \
                     or ip.is_unspecified:
                 raise IngestUrlError(
