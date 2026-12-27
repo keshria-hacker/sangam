@@ -40,7 +40,7 @@ below still stand.
   his fresh word; he said he is not merging PR #25.
 - **`development-one` — the internal working branch.** All new
   work starts and lands here (via short-lived lane branches
-  merged `--no-ff`); 4,567 commits at the Round Y merge
+  merged `--no-ff`); 4,568 commits at the Round Y merge
   seam (this commit). Round Y lanes A-E, each one commit
   off `bc7eba124`, merged serially `--no-ff` (CHANGELOG
   conflicts resolved keep-both), applying the owner's
