@@ -14,6 +14,7 @@ import { apiFetch } from '../../shared/http.js';
 import { escapeHtml, plainToolName, plainToolSubject } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 import { onLiveEvent } from '../../shared/live_events.js';
+import { canAlwaysAllow, extractFileChange, fileChangePreviewHtml } from '../../shared/file_diff_preview.js';
 
 
 const POLL_MS = 15000; // P39-MOBILE: live events push instantly; this poll is only a fallback (was 5s — 12 req/min on a phone forever)
@@ -65,10 +66,13 @@ function itemHtml(item) {
     item.summary?.reason ? escapeHtml(item.summary.reason) : '',
     item.summary?.stage ? `stage: ${escapeHtml(item.summary.stage)}` : '',
   ].filter(Boolean).join(' · ');
+  // Round Z Lane B: file write/edit/delete always asks — never
+  // offer Always for it, even if a backend flag says otherwise.
+  const mayAlways = canAlwaysAllow(item.tool, item.can_always);
   const actions = isQuestion
     ? `<button class="btn-primary btn-sm" data-strip-answer>Send answers</button>`
     : `<button class="btn-primary btn-sm" data-strip-decide="allow">Allow</button>
-       ${item.can_always ? '<button class="btn-secondary btn-sm" data-strip-always title="Allow this and always allow this tool (revoke in Agents, Approvals)">Always</button>' : ''}
+       ${mayAlways ? '<button class="btn-secondary btn-sm" data-strip-always title="Allow this and always allow this tool (revoke in Agents, Approvals)">Always</button>' : ''}
        <button class="btn-secondary btn-sm" data-strip-decide="deny">Deny</button>
        <button class="btn-secondary btn-sm" data-strip-voice title="${item.voice_sensitive
          ? 'This one needs your tap on Allow or Deny — voice alone cannot decide it'
@@ -79,7 +83,8 @@ function itemHtml(item) {
       <div class="approval-strip-main">
         <strong>${title}</strong>
         ${context ? `<span class="settings-hint">${context}</span>` : ''}
-      ${isQuestion ? '' : `<span class="settings-hint">Nothing runs until you allow it. Deny stops this step. ${item.can_always
+      ${isQuestion ? '' : fileChangePreviewHtml(item)}
+      ${isQuestion ? '' : `<span class="settings-hint">Nothing runs until you allow it. Deny stops this step. ${mayAlways
         ? 'Allow is this one time; Always also allows future calls of this tool until you revoke it in Agents, Approvals — except delete, publish, spend or send calls, which always ask.'
         : 'Allow covers this one call only — this kind always asks.'}</span>`}
         ${isQuestion ? questionHtml(item) : ''}
@@ -291,7 +296,11 @@ export function initApprovalStrip() {
       stripEtag = res.headers.get('etag') || stripEtag;
       const data = await res.json();
       const items = data.pending || [];
-      const signature = items.map((i) => `${i.id}:${i.can_always ? 1 : 0}:${(i.questions || []).length}`).join(',');
+      const signature = items.map((i) => {
+        const change = extractFileChange(i);
+        return `${i.id}:${i.can_always ? 1 : 0}:${(i.questions || []).length}`
+          + `:${change ? `${change.folder}|${change.path}|${change.diff.length}` : ''}`;
+      }).join(',');
       // Forced refreshes (live events) with the same items used to
       // re-render anyway: picked answers, focus, and in-flight
       // disabled state were all wiped, so a second click could

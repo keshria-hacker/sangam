@@ -136,6 +136,15 @@ const CUSTOM_SECTIONS = [
   { id: 'actions-filters', category: 'agents', label: 'Your actions & filters', render: renderActionsFiltersSection,
     description: 'Your own reply buttons and privacy filters that hide text before it reaches a model.',
     terms: 'actions filters buttons redact privacy hide pattern regex prompt template valves custom safety' },
+  // Round Z Lane B: chosen computer folders (lazy module; the
+  // section itself never widens access from a paired phone).
+  { id: 'folder-grants', category: 'agents', label: 'Folders on this computer',
+    render: async (host) => {
+      const { renderFolderGrantsSection } = await import('./folder_grants.js');
+      await renderFolderGrantsSection(host);
+    },
+    description: 'Let Sangam read, or read and change with your approval, files in folders you choose on this computer.',
+    terms: 'folder folders computer local files directory path grant grants permission permissions access read only read write project workspace agent code choose chosen add remove revoke' },
   { id: 'features', category: 'agents', label: 'Features', render: renderFeatureTogglesSection,
     description: 'Enable or disable optional capabilities.', terms: 'feature flags toggles enable disable' },
   // REF-5 (D-REF-5-A3): Usage is its own entry now, not a section of Agents & Safety.

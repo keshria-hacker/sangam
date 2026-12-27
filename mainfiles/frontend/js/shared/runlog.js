@@ -7,6 +7,7 @@
  */
 import { escapeHtml, plainToolName, plainToolSubject } from './utils.js';
 import { onLiveEvent } from './live_events.js';
+import { fileChangePreviewHtml } from './file_diff_preview.js';
 
 
 /**
@@ -221,6 +222,7 @@ export function appendStep(logEl, step, { signal } = {}) {
       <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
       <span class="rl-approval-main"><strong>Allow Sangam to ${escapeHtml(plainToolName(step.tool))}${subject ? ` — ${escapeHtml(subject)}` : ''}?</strong>
       <span class="settings-hint">Nothing runs until you approve it. Deny stops this step; approving covers this one call only.</span>
+      ${fileChangePreviewHtml(step)}
       ${argsText ? `<details class="rl-detail"><summary>See details</summary><pre>${escapeHtml(argsText.slice(0, 1000))}</pre></details>` : ''}</span>
       ${decisionText ? `<div class="rl-decision-line"><i class="fa-solid fa-gauge-high" aria-hidden="true"></i> ${escapeHtml(decisionText)}</div>` : ''}
       <span class="rl-approval-btns">
