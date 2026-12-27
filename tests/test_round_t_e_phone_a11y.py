@@ -104,7 +104,7 @@ def test_toast_never_shows_raw_runtime_wording():
     seg = src[src.index("function plainToastText(value) {"):]
     seg = seg[:seg.index("export function showToast")]
     for shape in ("Cannot (?:read|set|access)", "is not (?:a function",
-                  "Failed to (?:fetch|load)", "Something went wrong in Sangam. Try again."):
+                  "Failed to (?:fetch|load|execute)", "Something went wrong in Sangam. Try again."):
         assert shape in seg
 
 

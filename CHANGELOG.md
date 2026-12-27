@@ -1,5 +1,45 @@
 # Sangam changelog
 
+- Round Y lane E phone/accessibility/speed/plain errors
+  (2026-12-27, local lane branch `ry-e` only; no
+  file/push/merge): deep Chromium journeys (390/320px
+  coarse touch + desktop 1280, isolated backend)
+  reproduced and fixed two defects. (1) The four
+  Automatic-model-choice editors (routing rule, combo,
+  alias, evaluation task) had no phone Back layer and
+  dirty Cancel discarded silently: Back hid the dirty
+  form unseen, Cancel removed it with no question. All
+  four now share one guard — Back is Cancel, dirty
+  asks "Discard your unsaved words?" (Keep editing
+  keeps words and re-arms Back, newer-words guard), a
+  save in flight refuses, manual close disarms (Backs
+  leave Settings in the same count as with no form),
+  focus returns to the Add button, chat draft
+  untouched; the combo default strategy is not dirt,
+  so clean Cancel does not ask. (2) Toasts showed raw
+  codes/jargon verbatim (device_revoked, "HTTP 500: …",
+  "422 Unprocessable Entity", abort/network/quota/
+  runtime wording): the central toast filter now turns
+  them into the plain sentence, or keeps a plain
+  sentence and drops a stuck-on code; authored plain
+  sentences pass through unchanged. Audited clean:
+  390/320 overflow and 44px targets across chat,
+  settings and seven destinations (calendar day
+  buttons 36px at 320 are the deliberate whole-cell
+  design), colour-vision palettes in all modes
+  (status 5.87-15.63:1 vs surface), reduced motion
+  (0 animated), focus ring. Speed measured before/
+  after; machine-load variance dominates, no
+  improvement claimed; first load byte-identical at
+  453,003/455,000 B gz (toast hardening offset by
+  removing the no-op initToasts and stale comments;
+  routing editors are lazy). Proof: browser 19/19 +
+  judge 3/3 checks, isolated tests 32 passed in the
+  lane subset. Residuals: evaluation save-in-flight
+  refusal not browser-proven, live provider/mailbox/
+  media/mic, Windows and owner phone retest owed;
+  not perfect.
+
 - Round X merge seam (2026-12-27, local only; no
   file/push/merge): lanes A-E merged serially `--no-ff`
   (CHANGELOG keep-both), owner's reference-skill method

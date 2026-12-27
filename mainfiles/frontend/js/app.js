@@ -35,7 +35,7 @@ import { initPopovers } from './features/composer/popovers.js';
 // Inspector and the LAN http banner are lazy-loaded on first use;
 // the banner guard below is a superset of its own exact check.
 import { initElements as initSidebarElements, initSidebar, openMobileSidebar, closeMobileSidebar, loadChatList as sidebarLoadChatList, renderChatHistory as sidebarRenderChatHistory, resetHistoryView as sidebarResetHistoryView, openChat as sidebarOpenChat, deleteChat as sidebarDeleteChat } from './features/sidebar/sidebar.js';
-import { showToast, initToasts } from './shared/toast.js';
+import { showToast } from './shared/toast.js';
 import { readNewestRecoverableDraft } from './features/chat/draft_recovery.js';
 import { getApiBaseUrl } from './shared/http.js';
 import { injectMarkdownCSP } from './shared/markdown.js';
@@ -540,8 +540,6 @@ export async function startApplication() {
   scheduleSurfaceStyles();
   initDeviceAuthPanel();
 
-  // Initialize toast system
-  initToasts();
   if (!startApplication.popoversReady) { startApplication.popoversReady = true; initPopovers(); }
 
   // Set up global namespace for inline handlers

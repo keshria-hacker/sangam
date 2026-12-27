@@ -54,7 +54,7 @@ def test_error_wording_uses_could_not_only():
                         continue
                     # RT-E: the plainToastText matcher for raw browser
                     # wording is a filter, never shown to the person.
-                    if pattern == "Failed to" and "Failed to (?:fetch|load)" in line:
+                    if pattern == "Failed to" and "Failed to (?:fetch|load|execute)" in line:
                         continue
                     offenders.append(f"{path.relative_to(ROOT).as_posix()}:{lineno}: {stripped}")
     assert not offenders, (
