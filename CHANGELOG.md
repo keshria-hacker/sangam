@@ -1,5 +1,11 @@
 # Sangam changelog
 
+- Round AC seam (2026-12-27, local only; no file/push/merge):
+  lanes A-F + judge merged serially, evidence on final tree:
+  RAC tests 59 passed isolated, browser release EXIT 0
+  562 PASS, PoC PASS no new HIGH, secret grep 0, first-load
+  454,374/455,000 B gz. Blocked sangam-raa-c untouched.
+  Gate not passed, not perfect.
 - Round AC judge (2026-12-27, local `rac/judge` only; no
   file/push/merge): independent break pass over the merged
   A-F tree. Fixed, each failing-test-first

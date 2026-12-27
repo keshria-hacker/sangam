@@ -1,5 +1,21 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-27 (Round AC seam complete, local only, no
+file/push/merge: lanes A-F + independent judge merged
+serially -- A controller/agent/MCP/browser floors, B beginner
+Back/password/draft UX, C defensive/browser/PAT floors, D
+create drafts + research download whole, E life/email/
+calendar/automation no-cut + IST, F colour-vision first
+paint/boot/44px/settings typo, judge 7 breaks fixed.
+Blocked sangam-raa-c untouched, confinement residuals stand.
+Seam evidence final tree: RAC A-F + judge + docs-drift 59
+passed isolated, first-load 454,374/455,000 B gz (626
+headroom, budget unchanged), browser release exact CI EXIT 0
+562 PASS (one routing-status flake rerun green), PoC
+changed-files PASS no new HIGH (65 files, 4 baseline),
+secret grep 0. Residuals: Windows GUI/controller, live
+provider/mailbox/media/mic, real phone, owner laptop, CI
+green post-push; gate not passed, not perfect. Previously
 Updated 2026-12-27 (Round AC judge on `rac/judge`, local only,
 no file/push/merge; blocked sangam-raa-c untouched): merged
 tree breaks fixed — restore quarantine tab/newline automatic
