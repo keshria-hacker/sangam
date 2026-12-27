@@ -1,5 +1,11 @@
 # Sangam changelog
 
+- Round AD seam (2026-12-27, local only; no file/push/merge):
+  lanes B/C/E/F + judge merged; A and D blocked awaiting owner
+  yes for flagged worktrees sangam-rad-a/sangam-rad-d.
+  First-load 447,713/455,000 B gz (7,287 headroom). Seam
+  evidence: RAD tests 24 passed isolated, browser 562 PASS,
+  PoC PASS no new HIGH, secret 0. Gate not passed.
 - Round AD judge (2026-12-27, local `rad/judge` only; no
   file/push/merge): independent breaks in merged B/C/E/F,
   reproduced first (Chromium desktop + 390px, own inputs),

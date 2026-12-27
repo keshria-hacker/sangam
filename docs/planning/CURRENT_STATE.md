@@ -1,5 +1,21 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-27 (Round AD seam complete, local only, no
+file/push/merge: lanes B/C/E/F + independent judge merged
+serially -- B beginner Back/setup/password, C defensive/
+browser/PAT floors, E life/email/calendar/automation IST
+no-cut, F first-load reclaim, judge 6 breaks fixed. Lanes
+A (controller/agent/MCP/model/file) and D (create journeys)
+BLOCKED: system flagged worktrees sangam-rad-a/sangam-rad-d,
+need owner plain yes; blocked sangam-raa-c untouched,
+confinement residuals stand. Seam evidence final tree: RAD
+B/C/E/F + judge 24 passed isolated, first-load
+447,713/455,000 B gz (7,287 headroom, was 626, budget
+unchanged), browser release exact CI EXIT 0 562 PASS, PoC
+changed-files PASS no new HIGH (49 files, 1 baseline),
+secret grep 0. Residuals: Windows GUI/controller, live
+provider/mailbox/media/mic, real phone, owner laptop, CI
+green post-push; gate not passed, not perfect. Previously
 Updated 2026-12-27 (Round AD judge on `rad/judge` from
 merged tip `0cb42b9ca`, local only, no file/push/merge;
 blocked sangam-raa-c/rad-a/rad-d untouched): 6 accepted
