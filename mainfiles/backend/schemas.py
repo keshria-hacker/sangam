@@ -615,6 +615,10 @@ def clean_username_paste(value: str) -> str:
             ("\u2019", "\u2019"), ("\u201d", "\u201d"),
             # RAV-B: opening quotes on both sides too.
             ("\u2018", "\u2018"), ("\u201c", "\u201c"),
+            # RAW-B: reversed guillemets, mixed smart/straight
+            # and low quotes on both sides too.
+            ("»", "«"), ("›", "‹"), ("‘", '"'), ('"', "‘"),
+            ("“", "'"), ("'", "”"), ("‚", "‚"), ("„", "„"),
             ("\u2018", "\u2019")):
         text = text[1:-1].strip()
     text = re.sub(r"^\[(?:username|user\s+name|user|login\s+id"
@@ -658,7 +662,11 @@ def clean_username_paste(value: str) -> str:
         # customer/owner-name labels copied from a note too.
         r"|login\s+username|account\s+username|member\s+id"
         r"|profile\s+id|customer\s+name|owner\s+name"
-        r"|name)\s*"
+        # RAW-B: user-login/login-handle/profile-username/
+        # person-name/account-holder/registered-name/login-user.
+        r"|user\s+login|login\s+handle|profile\s+username"
+        r"|person\s+name|account\s+holder|registered\s+name"
+        r"|login\s+user|name)\s*"
         # RAO-B: a fullwidth colon or en/em dash label too.
         # RAP-B: a semicolon, arrow or spreadsheet-tab label too.
         # RAP judge: label|value, label>value and unicode
@@ -684,7 +692,7 @@ def clean_username_paste(value: str) -> str:
              "\u2019": "\u2019", "\u201d": "\u201d",
              # RAR judge: ~name~ wrapping (tilde is not a
              # username character; _name_ stays a real name).
-             "~": "~",
+             "~": "~", "»": "«", "›": "‹",  # RAW-B
              # RAQ-B: CJK corner brackets.
              "「": "」", "『": "』", "〈": "〉"}
     while len(text) >= 2:
@@ -692,6 +700,10 @@ def clean_username_paste(value: str) -> str:
                 and text.endswith(text[:2]):
             # RAO judge: strikethrough/highlight wrapping.
             text = text[2:-2].strip()
+        elif (text[0], text[-1]) in (("‘", '"'), ('"', "‘"),
+                ("“", "'"), ("'", "”"), ("‚", "‚"),
+                ("„", "„")):  # RAW-B mixed/low-both quotes
+            text = text[1:-1].strip()
         elif text[0] in "\u2018\u201c" and text[-1] == text[0]:
             # RAV-B: opening quotes on both sides (the dict
             # holds the normal open/close pair for these).

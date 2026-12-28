@@ -1137,6 +1137,9 @@ def clean_pasted_code(code: str) -> str:
             # RAV-B: opening quotes on both sides.
             ("\u2018", "\u2018"), ("\u201c", "\u201c"),
             ("\u201c", "\u201d"), ("\u2018", "\u2019"),
+            # RAW-B fresh whole-label wraps.
+            ("»", "«"), ("›", "‹"), ("‘", '"'), ('"', "‘"),
+            ("“", "'"), ("'", "”"), ("‚", "‚"), ("„", "„"),
             # RAU judge: "(code: 123456)" bracketed label.
             ("(", ")"), ("[", "]")):
         normalised = normalised[1:-1].strip()
@@ -1180,7 +1183,12 @@ def clean_pasted_code(code: str) -> str:
         # two-factor pin labels copied from a note too.
         r"|authenticator\s+pin|app\s+pin|sms\s+pin"
         r"|email\s+pin|2fa\s+pin|mfa\s+pin|otp\s+pin"
-        r"|two\s+factor\s+pin)"
+        r"|two\s+factor\s+pin"
+        # RAW-B: login-otp, sign-in/two-step/google/auth/
+        # confirm pin, mobile-otp, phone-verification labels.
+        r"|login\s+otp|sign\s+in\s+pin|two\s+step\s+pin"
+        r"|google\s+pin|auth\s+pin|confirm\s+pin"
+        r"|mobile\s+otp|phone\s+verification\s+code)"
         r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
         r"|\s*>\s*|\s+[-–—]\s+)?((?:\d[-._ ]?){5}\d)"
         r"(?:\s*[.!?…;:,]+)?\s*",
@@ -1225,6 +1233,11 @@ def clean_pasted_code(code: str) -> str:
                                # RAV-B: opening quotes both sides.
                                ("\u2018", "\u2018"),
                                ("\u201c", "\u201c"),
+                               # RAW-B fresh wraps.
+                               ("»", "«"), ("›", "‹"),
+                               ("‘", '"'), ('"', "‘"),
+                               ("“", "'"), ("'", "”"),
+                               ("‚", "‚"), ("„", "„"),
                                # RAT judge: TeX and
                                # low-open/high-close wraps.
                                ("``", "''"),

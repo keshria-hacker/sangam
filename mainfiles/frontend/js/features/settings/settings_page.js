@@ -840,6 +840,13 @@ const CUSTOM_CONTROLS = {
       '[data-camera-guide]', 'exam result hall ticket admit card bonafide certificate transfer certificate migration certificate provisional certificate'],
     ['Salary slip, payslip, ITR & share market', 'There is no salary-slip, payslip, itr or share-market switch in Sangam — ask in chat to explain a slip or a tax word, and filing, paying or investing itself stays with your employer, the tax website or your broker. This guide is in Data overview.',
       '[data-camera-guide]', 'salary slip payslip itr share market income tax return'],
+    // RAW-B: everyday words that dead-ended; honest guides.
+    ['Hotel booking, passport renewal & resume maker', 'There is no hotel-booking, passport-renewal or resume-maker switch in Sangam — ask in chat to draft a resume or explain a step, make documents in Create, and booking or applying itself stays with the service. Never paste document numbers into chat. This guide is in Data overview.',
+      '[data-camera-guide]', 'hotel booking passport renewal resume maker cv maker'],
+    ['Calorie, blood pressure & medicine reminder', 'There is no calorie, blood-pressure or medicine-reminder switch in Sangam — ask in chat to explain a reading or a meal, set a reminder by asking Sangam, and medical advice itself stays with your doctor. This guide is in Data overview.',
+      '[data-camera-guide]', 'calorie blood pressure medicine reminder bp sugar level'],
+    ['Weather forecast, cricket score & recharge plan', 'There is no weather-forecast, cricket-score or recharge-plan switch in Sangam — ask in chat and Sangam will search the web when a search provider is connected; without one it will say so plainly. Recharging itself stays with your provider. This guide is in Data overview.',
+      '[data-camera-guide]', 'weather forecast cricket score recharge plan live score'],
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],

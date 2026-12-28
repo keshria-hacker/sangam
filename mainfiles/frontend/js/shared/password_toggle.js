@@ -25,11 +25,17 @@ export function addPasswordShowHide(input, noun = 'password') {
   btn.setAttribute('aria-pressed', 'false');
   btn.addEventListener('click', () => {
     const show = input.type === 'password';
+    // RAW-B: keep caret/selection (focus alone dropped it).
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
     input.type = show ? 'text' : 'password';
     btn.textContent = show ? 'Hide' : 'Show';
     btn.setAttribute('aria-label', show ? `Hide ${noun}` : `Show ${noun}`);
     btn.setAttribute('aria-pressed', String(show));
     input.focus({ preventScroll: true });
+    if (typeof start === 'number' && typeof end === 'number') {
+      try { input.setSelectionRange(start, end); } catch { /* ok */ }
+    }
   });
   wrap.append(btn);
   // RAQ-B: Caps Lock hint only existed on sign-in; Settings

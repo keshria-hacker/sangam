@@ -226,6 +226,11 @@ def clean_pair_code(presented: str | None) -> str:
                                # RAV-B: opening quotes both sides.
                                ("\u2018", "\u2018"),
                                ("\u201c", "\u201c"),
+                               # RAW-B fresh wraps.
+                               ("»", "«"), ("›", "‹"),
+                               ("‘", '"'), ('"', "‘"),
+                               ("“", "'"), ("'", "”"),
+                               ("‚", "‚"), ("„", "„"),
                                # RAS judge: ~code~ wrapping.
                                ("~", "~")):
             if text.startswith(opener) \
@@ -269,6 +274,10 @@ def clean_pair_code(presented: str | None) -> str:
         r"|phone\s+pairing\s+pin|connect\s+pin|scan\s+pin"
         r"|qr\s+number|pairing\s+otp|device\s+otp"
         r"|phone\s+otp|connect\s+device\s+code"
+        # RAW-B: linking/mobile-pairing pin, sangam code,
+        # pair/link otp labels copied from a note too.
+        r"|linking\s+pin|mobile\s+pairing\s+pin"
+        r"|sangam\s+code|pair\s+otp|link\s+otp"
         # RAV judge: linking-code label too.
         r"|linking\s+code"
         # RAQ judge: sms/email/login/sign-in code labels.
