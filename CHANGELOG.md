@@ -1,5 +1,17 @@
 # Sangam changelog
 
+- Round AZ lane F (2026-12-28, local `raz/f`, base
+  development `560c9320e`; no file/push/merge):
+  tweaks-panel coarse 44px floor, checkbox boundary AA
+  (border-control >=3:1), pressed Speak + selected
+  poster layer inset line, everyday settings guides
+  (backlog/counselling, bijli/cyber-crime, mehndi/
+  recipe, pension/trademark), tool/settings CSS
+  deferred to lazy sheet. Failing-first 5/1, then lane +
+  neighbours 74 passed isolated. First-load 419,958 ->
+  419,490/455,000 B gz (35,510 headroom), budget
+  unchanged. Rejects in test docstring. Gate not passed,
+  not perfect.
 - Round AY judge (2026-12-28, local `ray/judge`, seam
   `fb6c1afeb`; no file/push/merge): fresh benign stranger
   variants fixed failing-first (test_ray_judge 10 failed/
