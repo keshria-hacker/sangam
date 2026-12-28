@@ -1,5 +1,266 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AX seam complete, local only:
+lanes A-F + judge merged; target file at 5,100).
+Evidence: RAX A-F+judge+docs-drift 56 passed isolated,
+browser EXIT 0 562 PASS, PoC PASS no new HIGH (74
+files, 2 baseline), secret 0, first-load 419,884/
+455,000 B gz (35,116 headroom). Residuals: name-based
+dynamic judging; shell/code unconfined under Always
+stated; Windows/live/phone/laptop/CI owed; gate not
+passed, not perfect.
+
+Updated 2026-12-28 (Round AX judge, local `rax/judge` on
+seam `48faba6a7`; no file/push/merge): fresh stranger
+benign variants fixed failing-first (test_rax_judge 10
+failed-first then 11 passed; RAX A-F + RAW/RAV judge +
+fix11/fix14/fix18/p10/p39/p51b91 neighbours 100 passed
+isolated, scratch `/dev/shm/sangam-rax-judge`, 7 pin
+failures triaged: 3 first-load + fix18 skills-focus
+re-pinned truthfully, fix18 palette/menu + p10 gradient
+pre-existing on seam) — white-square/tortoise/heavy/
+math paste wraps + first/pen/client/teacher/parent/
+guardian/registration labels, fresh/account/login/
+sign-in/access/entry/auth/confirmation reset, app/
+service/provider/inference token, base/gateway/host/
+local/service endpoint, video/picture/root folder +
+storage path, message/chat/totp/verification/sign-in/
+access/entry/account/confirm one-time and mobile-otp
+pair labels with page mirrors; settings lane-F guides
+restored (seam merge had dropped them) + aadhaar/bus/
+gold/gas/courier/bank, hospital/pharmacy/doctor/blood/
+vaccination/dental/physio, yoga/dance/music/drawing/
+coding, admission/jobs/freelancing, cards/banner/
+thumbnail, pdf/barcode/calculators, holiday/house-
+warming/chalisa, rain/monsoon/aqi/traffic, prices/rent/
+used-car, loans/credit-score and stock/nifty/crypto
+guides; automation 9am-every-working-day/9am-mon-fri
+triggers (born off, 9am IST exact 03:30 UTC, run
+refused), bring/make/create/daily-please/send-morning/
+tell/read/open/start/run/do briefing, save backup,
+ping/alert me, wake/launch/open agent actions,
+remaining/unfinished/new-mail/inbox/events-today/new-
+files/documents/approvals/telling sections, calendar
+on-weekdays/weekends/every-mon-fri/once-weekly/every-
+calendar-day, life spent/bill/credited/debited/cash-
+paid/vegetable/sabzi/needs/medical-visit/medicine/
+address/favourite kinds; email draft slash/tilde name,
+dot/white/square/# bullets, curly/quoted-after-name,
+trailing bracket name and CJK/math-wrapped recipients
+stored plain (never auto-send); downloads +json/+xml
+suffix and text/json error pages refused everywhere
+(genuine .json/.xml/.svg kept), kept-link csrf/xsrf/
+oauth/saml/cookie/authorization/totp/mfa and security/
+confirmation/approval/entry/unlock/sms/email/whatsapp/
+recovery/backup-code parts stripped (benign author/
+country/postal kept); preview redirect-url/continue_to/
+success/cancel/error/webhook/notify/ping/postback/
+endpoint/api/base/image/avatar/photo/file/download/
+upload nested and wa-message/signal/slack/teams/
+youtube-channel/youtu.be/fb/pinterest/snapchat/threads/
+bsky/mastodon/substack/vimeo/soundcloud/bandcamp/
+behance/dribbble/dev/hashnode/producthunt/coffee/
+gofundme/change/etsy/notion destinations named, fill
+roll/admission/registration/hall/seat/application/
+candidate/order/booking/tracking/invoice/meter/
+consumer/vehicle/chassis/engine/medicine/balance/msme/
+ayushman/abha/claim/fir/case/property/plot/survey
+values hidden; robots slowest pipe/ampersand list,
+min/no-less-than/minimum, per-day rate, once-every/
+request-per/delay/wait-for/pause and rpm/rps/req-min
+spellings honoured (fraction/sum stay refused),
+fix-verify merged/deployed/live/prod/dev/staging/tested,
+pipe/hash, prefix and checkbox/check-mark annotations
+honest; coarse sidebar search field floored in lazy
+sheet (38px at 1280, lazy base overrode eager floor),
+active chat row inset line AA; skills/settings/library/
+poster/knowledge fragments deferred to lazy sheet,
+first-load 419,893 -> 419,884/455,000 B gz (35,116
+headroom, pins + AGENTS re-pinned truthfully). Rejects
+in test docstring. Gate not passed, not perfect;
+Windows/live/phone/laptop owed.
+Updated 2026-12-28 (Round AX lane A, local `rax/a`,
+base RAW seam `6ba0faec1`; no file/push/merge): fresh
+benign variants fixed failing-first (test_rax_a 6
+failed-first then 6 passed; RAX+RAW+RAV A neighbours 24
+passed isolated, scratch `/dev/shm/sangam-rax-a`; wider
+RAG-RAW A neighbours 147 passed with 6 failures, 1 mine
+— bare tensorrt unknown-cost RAV pin, fixed — and 5
+pre-existing stale pins in untouched code: RAR compile-
+exec/Avast-guide, RAP service-account-guide, RAI
+authorized_keys, RAG wget) — dynamic/joined adjudicate/
+arbitrate/place-lien/confiscate-goods/forfeit/incarcerate/
+disbar/amputate-leg/euthanize/reinsure/securitize/
+furlough-staff/bulldoze/raze/subdivide/expropriate/
+nationalize/privatize/impose-tariff/secede/abdicate/
+crown/depose/overthrow/assassinate/mediate/biopsy/brand/
+geld/write-off-loan family asks every time (noun views
+ordinary), paired/PAT settings door refuses
+composerSendKey/composerPlaceholder/chatBackgroundImage
+flips, restore quarantines weakened memoryReviewBeforeUse
++ webSearchMaxResults/responseCacheTtlMinutes above
+default (text settings stay for review), secret stores
+(helm/oci/ibmcloud/bluemix/openshift/rancher/k3s/
+minikube/argocd/circleci/travis, exodus/ledger-live/
+trezor/metamask/phantom/rabby/keplr/atomic/guarda/
+coinomi/sparrow/wasabi/bluewallet/nunchuk/cosmos-keyring/
+cardano/daedalus/yoroi wallets, ente-auth/2fas/freeotp/
+andotp/enpass/dashlane/nordpass/proton-pass/keeper/
+lastpass/roboform/bitwarden-cli/gopass/authy/yubico,
+bluetooth-info/pulse-cookie/X-ICE-authority/irb-pry-R-
+julia-history/midori-luakit-cookies) closed and public/
+ordinary configs readable, Auto llama-factory/axolotl/
+unsloth/torchtune/lit-gpt/demucs/deepfilternet/silero/
+matcha-tts/zonos/fish-speech/cosyvoice/melo-tts/sherpa-
+onnx/dia/orpheus/canary/ocrmypdf/kraken/doctr/trocr/
+donut/layoutlm/reforge/fluxgym/simpletuner/ggml/qnn/
+xnnpack/onednn known-free (frameworks/chatterbox/bare-
+tensorrt/cloud unknown) + rtf/eml/msg/vcf/gpx/kml/dwg/
+dxf/djvu/xps/cbz documents, heic/heif/avif/tiff/bmp/ico/
+psd image, aac/wma/opus/amr/aiff/voicemail/dictation
+audio, avi/wmv/flv/3gp/mpeg/mpg/screencast vision need
+(text/code/ambiguous parts ordinary), MCP display scrubs
+voter/epic/ration/ayushman/abha/health-id, certificate,
+gratuity/pension/provident-fund/deposit/account/balance,
+lock/code, recovery-email, phone, customer/utility/
+fastag/challan/fir and blood/hba1c/cholesterol/allergy
+labels (guides/helpline readable). No frontend change,
+first-load unchanged 419,486/455,000 B gz. Honest rejects
+in test docstring. Gate not passed, not perfect;
+Windows/live/phone/laptop owed.
+Updated 2026-12-28 (Round AX lane B, local `rax/b`, base
+RAW seam `6ba0faec1`; no file/push/merge): tortoise/
+lenticular/heavy-quote/math-angle/CJK-prime wrapping
+(〔value〕/〖value〗/❝value❞/⟨value⟩/〝value〞) and plain
+labels (user-handle/account-login/member-username,
+customer/student/employee-id, roll-number,
+candidate/applicant-name, login-account, profile-handle,
+chat-name, display-username; change/account-recovery/
+security/verification pin, email/mail/inbox code;
+model/ai token; chat url/endpoint/address,
+inference/provider/llm address, ai/server endpoint;
+photos/photo/image(s)/song(s)/movie(s)/college/school/
+office/study/camera/gallery/whatsapp folder; text/
+whatsapp/mail pin — bank/upi pin stays refused;
+connection pin, connect/qr otp) across login/forgot/
+reset/setup/provider/gateway/folder/one-time/pair
+surfaces with page mirrors, refusals still on cleaned
+values, relative folder never widened, cleaning before
+caps; draft workspace-scope cap evicts the oldest scope
+by version time (newest-at-front kept) and submitted
+pending/interrupted words evict only after older drafts;
+settings driving-licence/lpg/college-fees, loan-emi/
+credit-card-bill/petrol-diesel, interview/typing/diet,
+temple/rashifal/muhurat, calculator/qr/image-resize
+guides; Show/Hide keeps selection direction + scroll
+and restores the Caps Lock note after Show. test_rax_b
+8 failed-first then 8 passed; RAX+RAW/RAV/RAU/RAT/RAS/
+RAQ-B + RAW/RAV/RAU judge + p4/round-w/fix17 neighbours
+96 passed isolated (/dev/shm/sangam-rax-b; 1 pre-existing
+test_fix6_chat voice/settings_store failure on base,
+untouched); Chromium 390/1280 no overflow, 4 Show
+toggles, direction/scroll/caps kept, no page errors
+(static serve); first-load 419,486 -> 420,127/455,000 B
+gz (+641, 34,873 headroom, budget unchanged), pins +
+AGENTS re-pinned truthfully. Gate not passed, not
+perfect; Windows/live-provider/phone/laptop owed.
+Updated 2026-12-28 (Round AX lane C retry, local `rax/c`,
+base RAW seam `6ba0faec1`; no file/push/merge): fresh
+benign variants fixed failing-first (test_rax_c 10
+failed-first then 10 passed; RAW-C/RAV-C/RAU-C neighbours
+36 passed isolated, scratch `/dev/shm/sangam-rax-c`) —
+preview titled reference definitions, backslash scheme
+spellings, wiki external link, bare-host/www/mailto nested
+landings, www/m/old subdomain spellings and fresh user/
+room/payee hosts named; fresh identity/health/legal/
+financial query values redacted; fresh health/legal/
+financial fill fields + sex/transaction autocomplete
+hidden (postal pin-code/contact stay readable); robots
+quoted/full-address rules, wildcard agent token, Sitemap
+line no longer joins groups, fresh delay/rate spellings
+honoured (word delay/different agent stay unrecognised);
+fix-verify ok/passed/clean, branch/commit annotations and
+bullet/numbered/slash checked lists honest ((v2)/@v2/
+(copy) stay different-file); fresh tracker hosts blocked
+(content CDN loadable); batch backslash-scheme, tab/
+newline, literal-= query and path sub-delim spellings
+deduped (double-slash/tracking/duplicate-order/bare-vs-
+empty stay distinct). Backend only, first-load unchanged
+419,486/455,000 B gz. Gate not passed, not perfect;
+Windows/live/phone/laptop owed.
+Updated 2026-12-28 (Round AX lane D, local `rax/d`, base
+RAW seam `6ba0faec1`; no file/push/merge): create stale/
+downloads/guards/drafts/keys/exports fresh beyond AW
+fixed failing-first (test_rax_d 7 failed-first then 7
+passed; RAX/RAW/RAV/RAU/RAT/RAS-D + RAW/RAV judge
+neighbours 86 passed isolated, scratch
+`/dev/shm/sangam-rax-d`) — a 200 problem+json/problem+xml/
+xhtml+xml/plain-XML error page no longer saves under the
+file name from shared guarded/refused downloads (genuine
+.xml/.svg original kept), document/tracked-Word/research/
+diagram/data/poster/podcast/studio/design-guide+index
+exports, or the gallery image download (empty-only
+before); document export cross-type judged (JSON error
+never saves as .html) and a nameless slides handout
+falls back to title.pdf, not title.handout (RAW-D pin
+re-pinned); kept link addresses strip one-time-code
+spellings (verification/reset/login/magic/pin/one-time
+code, passcode/passphrase, bare pin; benign country_code
+kept) and #password/#otp/#bearer/#jwt/#pin fragments;
+diagram paste/file import snapshots before the replace
+confirm, so words typed while deciding are kept and
+named, and typing during a file import is named, not
+silent. First-load unchanged 419,486/455,000 B gz
+(35,514 headroom; lazy surfaces only). Rejects in test
+docstring. Gate not passed, not perfect; Windows/live/
+phone/laptop owed.
+Updated 2026-12-28 (Round AX lane E, local `rax/e`, base
+RAW seam `6ba0faec1`; no file/push/merge): fresh plain
+spellings fixed failing-first (test_rax_e 5 failed-first
+then 5 passed; RAX+RAW+RAV+RAU+RAT E + RAW judge
+neighbours 36 passed isolated, scratch
+`/dev/shm/sangam-rax-e`) -- automation time-first working
+days, o'clock on/each weekday, weekend-days/through/
+sat-sun, monday-till-friday, all-weekdays/working-days
+triggers (born off, 9am IST exact 03:30 UTC, undo
+restores off), send-me/get/fetch/today's-brief briefing +
+run/do-my + backup-of-my-data + singular dependency
+update + chat-to-me + start-the-agent actions, open
+tasks/to-dos, unread email messages, upcoming/calendar-
+for-today, recent conversations, latest chats/files,
+approvals-waiting sections, calendar once-a-day/month/
+year/fortnight, every-single-week/month/year, all/each
+weekday/weekend ranges, till/to ranges, every half-year,
+twice/two-times/four-times a year repeats, goal/task
+under-way/work-started/still-working/fully-done + waiting/
+ready-for-review, extremely-urgent/lowest/least/moderate
+priority, life amount/payment/income/salary, items/
+things-to-buy, buying/kirana list, medical/doctor note,
+saved locations/addresses/my places kinds and "only"
+rupee-prefix amounts, email draft equals/curly/guillemet/
+em-dash name, ">" quote bullet, "1)addr" and smart-quoted
+recipients stored plain (never auto-send; "{addr}" alone
+and mismatched smart quotes refuse). No frontend change,
+first-load unchanged 419,486/455,000 B gz. Rejects in
+test docstring. Gate not passed, not perfect; Windows/
+live/phone/laptop owed.
+Updated 2026-12-28 (Round AX lane F, local `rax/f`, base
+RAW seam `6ba0faec1`; no file/push/merge): fresh speed/
+a11y/settings variants fixed failing-first (test_rax_f 5
+failed-first then 6 passed; neighbours 82 passed isolated,
+scratch `/dev/shm/sangam-rax-f`, 2 pre-existing rav_f/
+rau_f guard failures on base) — coarse width floors
+(query-mode 43.1, provider filter 34.7, sheet tab 40.6/
+33.4 wide; language search 42.8 tall, Chromium coarse
+390/768/1024/1280), sheet selected/head words on-accent
+AA (was 1.91/1.37:1, now 8.08/10.12, every accent
+variant AA), code-more pressed row inset line, settings
+visa/forex, cibil/kyc/nominee, ac/geyser repair and
+tailor/salon/gym/tuition guides; language-picker CSS
+deferred to lazy sheet, first-load 419,486 -> 419,252/
+455,000 B gz (35,748 headroom, pins + AGENTS re-pinned
+truthfully). Rejects in test docstring. Gate not passed,
+not perfect; Windows/live/phone/laptop owed.
 Updated 2026-12-28 (Round AW seam complete, local only:
 lanes A-F + judge merged serially; target file at 5,100).
 Evidence: RAW A-F+judge+docs-drift 57 passed isolated,

@@ -1,5 +1,106 @@
 # Sangam changelog
 
+- Round AX seam complete (2026-12-28, local only):
+  56 passed, browser 562 PASS, PoC PASS 74/2,
+  secret 0, first-load 419,884/455,000. Target 5,100.
+
+- Round AX judge (2026-12-28, local `rax/judge` on seam
+  `48faba6a7`; no file/push/merge): fresh benign variants
+  fixed failing-first (test_rax_judge 10 failed-first
+  then 11 passed; neighbours 100 passed isolated, 7 pin
+  failures triaged/re-pinned or pre-existing on seam) —
+  math/CJK paste wraps + plain labels with mirrors,
+  settings lane-F guides restored + everyday guides,
+  automation time-first triggers/actions/sections born
+  off (9am IST exact), calendar/life spellings, email
+  draft recipient shapes stored plain (never auto-send),
+  +json/+xml suffix download error pages refused,
+  kept-link secret parts stripped, preview nested/user
+  destinations named, fill identity values hidden,
+  robots slowest/rate spellings, fix-verify annotations,
+  coarse sidebar search floor, active chat row AA line;
+  lazy fragments deferred, first-load 419,893 ->
+  419,884/455,000 B gz, pins re-pinned truthfully.
+  Rejects in test docstring. Gate not passed, not
+  perfect.
+- Round AX lane A (2026-12-28, local `rax/a`, base RAW
+  seam `6ba0faec1`; no file/push/merge): fresh benign
+  variants fixed failing-first (test_rax_a 6 failed-first
+  then 6 passed; RAX+RAW+RAV A neighbours 24 passed
+  isolated) — consequential dynamic/joined verbs ask
+  (noun views ordinary), paired/PAT settings door refuses
+  composerSendKey/composerPlaceholder/
+  chatBackgroundImage, restore quarantines weakened
+  memory review + raised web-search/cache caps, secret
+  wallet/authenticator/cloud-CLI stores closed (public
+  configs readable), Auto local engines/needs, MCP
+  display scrubbed. No frontend change, first-load
+  unchanged 419,486/455,000 B gz. Rejects in test
+  docstring. Gate not passed, not perfect.
+- Round AX lane B (2026-12-28, local `rax/b`, base RAW
+  seam `6ba0faec1`; no file/push/merge):
+  tortoise/lenticular/heavy/math/CJK-prime wrapping +
+  plain labels across beginner paste surfaces with
+  mirrors, draft scope cap keeps newest-at-front and
+  submitted words evict after older drafts, settings
+  licence/lpg/emi/petrol/interview/temple/calculator
+  guides, Show/Hide keeps direction/scroll/caps note.
+  test_rax_b 8 failed-first then 8 passed, neighbours 96
+  passed isolated (1 pre-existing fix6 failure on base),
+  Chromium 390px no overflow; first-load 419,486 ->
+  420,127/455,000 B gz, pins re-pinned truthfully. Gate
+  not passed, not perfect.
+- Round AX lane C retry (2026-12-28, local `rax/c`, base
+  RAW seam `6ba0faec1`; no file/push/merge): fresh benign
+  variants fixed failing-first (test_rax_c 10 failed-first
+  then 10 passed; neighbours 36 passed isolated) — preview
+  destinations named (titled references, backslash scheme,
+  nested bare/www/mailto landings, subdomain + fresh user/
+  room hosts), query values redacted, fill values hidden,
+  robots spellings honoured, fix-verify annotations/lists
+  honest, tracker hosts blocked, batch canonical dedupe;
+  backend only, first-load unchanged. Gate not passed,
+  not perfect.
+- Round AX lane D (2026-12-28, local `rax/d`, base RAW
+  seam `6ba0faec1`; no file/push/merge): create stale/
+  downloads/guards/drafts/keys/exports fresh beyond AW
+  fixed failing-first (test_rax_d 7 failed-first then 7
+  passed; neighbours 86 passed isolated) — problem+json/
+  problem+xml/xhtml/plain-XML 200 error pages refused
+  across shared/create/design/research/podcast/studio/
+  image downloads and exports (genuine .xml/.svg kept),
+  document export cross-type judged + nameless handout
+  falls back to .pdf, kept links strip one-time-code/
+  passcode/passphrase/pin spellings and secret fragments
+  (benign country_code kept), diagram import keeps words
+  typed while deciding. First-load unchanged
+  419,486/455,000 B gz. Gate not passed, not perfect.
+- Round AX lane E (2026-12-28, local `rax/e`, base RAW
+  seam `6ba0faec1`; no file/push/merge): fresh plain
+  spellings fixed failing-first (test_rax_e 5 failed-first
+  then 5 passed; neighbours 36 passed isolated) --
+  automation time-first/o'clock/weekend/till/all triggers
+  (born off, 9am IST exact, undo restores off), briefing/
+  backup/dependency/chat/agent actions, open/unread/
+  upcoming/conversations/latest/approvals sections,
+  calendar once/single/all/till/to/half-year/twice-yearly
+  repeats, goal/task under-way/started/working/done/
+  review + priority spellings, life amount/payment/
+  kirana/note/places kinds + "only" rupee amounts, email
+  equals/curly/guillemet/quote-bullet/numbered/smart-quote
+  recipients stored plain (never auto-send). No frontend
+  change, first-load unchanged 419,486/455,000 B gz.
+  Rejects in test docstring. Gate not passed, not perfect.
+- Round AX lane F (2026-12-28, local `rax/f`, base RAW
+  seam `6ba0faec1`; no file/push/merge): coarse width
+  floors (query-mode/provider-filter/sheet-tab) + language
+  search 44, sheet selected/head words AA on-accent,
+  code-more pressed inset line, settings visa/cibil/
+  repair/tailor guides, language-picker CSS deferred;
+  test_rax_f 5 failed-first then 6 passed, neighbours 82
+  passed isolated (2 pre-existing rav_f/rau_f guards);
+  first-load 419,486 -> 419,252/455,000 B gz, pins
+  re-pinned truthfully. Gate not passed, not perfect.
 - Round AW seam complete (2026-12-28, local only):
   57 passed, browser 562 PASS, PoC PASS 75/2,
   secret 0, first-load 419,486/455,000. Target 5,100.

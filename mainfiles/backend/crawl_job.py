@@ -411,10 +411,25 @@ def _parse_robots_groups(
                         part.strip().strip("\"'()[]{}<>").lower(),
                         maxsplit=1)[0].strip(
                             "\"'()[]{}<>").rstrip(".")
+                    # RAX-C: a wildcard-suffix token
+                    # (Sangam*) names this crawler; a
+                    # different token (SangamBot) stays
+                    # different.
+                    token = token.rstrip("*") or token
                     if token:
                         current_agents.append(token)
         elif key in ("allow", "disallow"):
             seen_rule = True
+            # RAX-C: a quoted/angle-wrapped rule, a rule
+            # spelled as the full address, and a trailing
+            # "; comment" state the same path — dropping
+            # them read as allowed.
+            value = value.strip("\"'<>").strip()
+            value = re.split(r"\s+;\s*", value)[0].strip()
+            _full = re.match(
+                r"(?i)(?:https?://|//)[^/\s]+(/\S*)?$", value)
+            if _full:
+                value = _full.group(1) or "/"
             if value:  # empty Disallow/Allow restricts nothing
                 current_rules.append((value, key == "allow"))
         elif key in ("crawl-delay", "request-rate"):
@@ -434,6 +449,13 @@ def _parse_robots_groups(
             # them read as no pause asked for. Request-rate
             # (1/5, 10/1m) states the same pause as a rate:
             # period/count seconds between reads.
+            # RAX-C: thousands spellings (5_000ms,
+            # 1,000ms) state the same pause; a decimal
+            # comma (2,5) and a list comma (5, 10) are
+            # not thousands separators.
+            value = re.sub(r"(?<=\d)_(?=\d)", "", value)
+            value = re.sub(r"(?<=\d),(?=\d{3}(?:\D|$))",
+                           "", value)
             unit_seconds = {
                 "": 1.0, "s": 1.0, "sec": 1.0, "secs": 1.0,
                 "second": 1.0, "seconds": 1.0,
@@ -443,11 +465,13 @@ def _parse_robots_groups(
                 "minute": 60.0, "minutes": 60.0,
                 "h": 3600.0, "hr": 3600.0, "hrs": 3600.0,
                 "hour": 3600.0, "hours": 3600.0,
+                # RAX judge: a per-day rate states a pause.
+                "day": 86400.0, "days": 86400.0,
             }
             number = (r"(\d+(?:[.,]\d*)?(?:e[+-]?\d+)?"
                       r"|[.,]\d+)")
             unit = (r"(milliseconds?|ms|seconds?|secs?|s|"
-                    r"minutes?|mins?|m|hours?|hrs?|h)?")
+                    r"minutes?|mins?|m|hours?|hrs?|h|days?)?")
             delay = -1.0
             if key == "request-rate":
                 # RAR-C: "1 per 5 seconds" states the same
@@ -463,7 +487,10 @@ def _parse_robots_groups(
                         value.strip().lower()):
                     match = re.match(
                         rf"[\"']?\+?{number}\s*"
-                        rf"(?:/|per)\s*\+?{number}"
+                        # RAX-C: "1 request per 5 seconds" /
+                        # "10 in 1 minute" state the rate.
+                        rf"(?:requests?\s*)?"
+                        rf"(?:/|per|every|in)\s*\+?{number}"
                         # RAS-C: "// comment" / "/* comment */"
                         # state the same rate.
                         rf"\s*{unit}\.?(?:\s*(?:;|//|/\*|--|[|]).*)?"
@@ -482,8 +509,11 @@ def _parse_robots_groups(
                     # "1 every 5s" state the same rate.
                     bare = re.match(
                         rf"[\"']?\+?{number}\s*"
-                        rf"(?:/|per|every)\s*"
-                        rf"(?:\+?{number}\s*)?{unit}"
+                        # RAX-C: "10 requests per minute" /
+                        # "10 requests in a minute" likewise.
+                        rf"(?:requests?\s*)?"
+                        rf"(?:/|per|every|in)\s*"
+                        rf"(?:\+?{number}\s*|an?\s+)?{unit}"
                         rf"\.?;?[\"']?$",
                         rate.strip())
                     if bare and bare.group(3):
@@ -508,12 +538,24 @@ def _parse_robots_groups(
                 # pauses like "5, 10" — honour the slowest.
                 listed = re.match(
                     rf"[\"']?\+?{number}\s*{unit}"
-                    rf"(?:,\s+|;\s*|\s+or\s+)"
+                    rf"(?:,\s+|;\s*|\s+or\s+|\s*\|\s*|\s+&\s+)"
                     rf"\+?{number}\s*{unit}\.?;?[\"']?$",
                     value.strip().lower())
                 match = None if listed else re.match(
-                    rf"[\"']?\+?{number}\s*{unit}\.?"
+                    rf"[\"']?\+?{number}\s*\+?\s*{unit}\.?"
+                    # RAX-C: "5+", "5 or more", "5s/page",
+                    # "5 seconds per page" and "5 seconds
+                    # between requests" state the pause.
+                    rf"(?:\+|\s+or\s+more|\s+minimum|/page"
+                    rf"|\s+per\s+page"
+                    rf"|\s+between\s+requests)?"
                     rf"(?:\s*(?:;|,|\(|\[|//|/\*|--|[|]).*)?[\"']?$",
+                    value.strip().lower())
+                # RAX-C: a colon duration (1:30, 00:05)
+                # states the same pause in minutes:seconds.
+                colon = re.fullmatch(
+                    r"[\"']?(\d+):(\d{2})"
+                    r"(?::(\d{2}))?[\"']?",
                     value.strip().lower())
                 if listed:
                     delay = max(
@@ -521,7 +563,15 @@ def _parse_robots_groups(
                         * unit_seconds[listed.group(2) or ""],
                         float(listed.group(3).replace(",", "."))
                         * unit_seconds[listed.group(4) or ""])
-                if match:
+                if colon:
+                    delay = (
+                        int(colon.group(1)) * 3600
+                        + int(colon.group(2)) * 60
+                        + int(colon.group(3))
+                        if colon.group(3) else
+                        int(colon.group(1)) * 60
+                        + int(colon.group(2)))
+                elif match:
                     delay = float(
                         match.group(1).replace(",", ".")) \
                         * unit_seconds[match.group(2) or ""]
@@ -554,7 +604,15 @@ def _parse_robots_groups(
                         rf"[\"']?(?:~|\u2248|>=?|approx\.?"
                         rf"|approximately|at\s+least|minimum"
                         # RAW judge: "up to 10" / "wait 5".
-                        rf"|every|up\s+to|wait)\s*"
+                        # RAX-C: about/around/roughly/max/
+                        # maximum/at most likewise.
+                        rf"|every|up\s+to|wait|about|around"
+                        # RAX judge: min/no-less-than/once-
+                        # every/delay/wait-for/pause prefixes.
+                        rf"|min|no\s+less\s+than|once\s+every"
+                        rf"|delay|wait\s+for|pause"
+                        rf"|roughly|max|maximum"
+                        rf"|at\s+most)\s*"
                         rf"\+?{number}\s*{unit}"
                         rf"\.?;?[\"']?$",
                         value.strip().lower())
@@ -585,7 +643,7 @@ def _parse_robots_groups(
                     # the same pause as Request-rate.
                     rate = re.match(
                         rf"[\"']?\+?{number}\s*"
-                        rf"(?:per|/)\s*"
+                        rf"(?:requests?\s*)?(?:per|/)\s*"
                         rf"(?:\+?{number}\s*)?{unit}"
                         rf"\.?;?[\"']?$",
                         value.strip().lower())
@@ -599,10 +657,47 @@ def _parse_robots_groups(
                         if _count > 0:
                             delay = max(delay,
                                         _period / _count)
+                    # RAX judge: rpm/rps and req/min state
+                    # the same rate ("5/10" stays refused —
+                    # fraction or rate).
+                    abbrev = re.match(
+                        rf"[\"']?\+?{number}\s*"
+                        rf"(rpm|rps|req(?:uests?)?\s*/\s*min)"
+                        rf"\.?;?[\"']?$",
+                        value.strip().lower())
+                    if abbrev:
+                        _count = float(
+                            abbrev.group(1).replace(",", "."))
+                        if _count > 0:
+                            delay = max(
+                                delay,
+                                (1.0 if abbrev.group(2) == "rps"
+                                 else 60.0) / _count)
+                    # RAX judge: "1 request per 5 seconds"
+                    # under Crawl-delay states the pause.
+                    per_pause = re.match(
+                        rf"[\"']?\+?{number}\s*"
+                        rf"requests?\s+per\s+\+?{number}"
+                        rf"\s*{unit}\.?;?[\"']?$",
+                        value.strip().lower())
+                    if per_pause and per_pause.group(3):
+                        _count = float(
+                            per_pause.group(1).replace(",", "."))
+                        _period = float(
+                            per_pause.group(2).replace(",", ".")
+                        ) * unit_seconds[per_pause.group(3)]
+                        if _count > 0:
+                            delay = max(delay,
+                                        _period / _count)
             if delay >= 0:
                 clamped = min(delay, 3600.0)
                 current_delay = (clamped if current_delay is None
                                  else max(current_delay, clamped))
+        else:
+            # RAX-C: a non-group directive (Sitemap:/Host:)
+            # ends the User-agent run — it joined the
+            # Sangam group to the next agent's Disallow.
+            seen_rule = True
     if current_agents or current_rules or current_delay is not None:
         groups.append((current_agents, current_rules, current_delay))
     return groups

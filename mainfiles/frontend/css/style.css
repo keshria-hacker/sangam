@@ -2659,7 +2659,6 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   .msg-actions{opacity:1;}
   .msg-meta{flex-wrap:wrap; gap:var(--space-3);}
   .msg-response-time{margin-left:0; order:9999; width:100%; text-align:right; padding-top:var(--space-1);}
-  .skills-search-wrap{flex:1; min-width:160px;}
 }
 
 /* ---------- Forced colors (Windows High Contrast) ---------- */
@@ -2727,7 +2726,6 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 @media (max-width:900px){
   /* Side panels stack full-width on mobile instead of crushing content */
   .workspace-content{flex-direction:column;}
-  .kn-detail{width:100%; min-width:0;}
   /* Composer popovers become bottom sheets that can't overflow the viewport */
   /* RAL-F: popover bottom-sheet rules moved with their base. */
 }
@@ -2988,7 +2986,6 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
   .sg-preset-grid{grid-template-columns:repeat(2,1fr);}
   .sg-prompt-row .btn-primary{margin-left:0; flex:1;}
   .sg-segment{min-height:44px;}
-  .sp-subnav-chip{min-height:44px;}
   .sg-toolbar .sg-segmented{width:100%;}
 }
 
@@ -3266,7 +3263,6 @@ a.btn-secondary,a.btn-primary{display:inline-flex; align-items:center;}
 .pill-control{min-height:32px;}
 
 .token-counter{min-height:32px;}
-.sp-cat{min-height:40px;}
 /* The sources-only toggle joins the pill family instead of a raw
    checkbox floating beside pills; the box itself takes the accent. */
 .query-mode-toggle{
@@ -3334,18 +3330,6 @@ html[data-script="olchiki"]{--font-body:'Noto Sans Ol Chiki','Ol Chiki',ui-sans-
 /* Nastaliq needs breathing room; keep controls comfortable, not cramped. */
 html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-height:1.8;}
 
-.lang-picker{max-width:720px;}
-.lang-picker-search{width:100%;box-sizing:border-box;padding:var(--space-4) var(--space-5);margin:var(--space-4) 0;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-surface);color:var(--text-primary);}
-.lang-picker-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:var(--space-3);}
-.lang-picker-item{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-1);text-align:start;padding:var(--space-4) var(--space-5);border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-surface);color:var(--text-primary);cursor:pointer;min-height:44px;}
-.lang-picker-item:hover{border-color:var(--border-strong);}
-.lang-picker-item.is-current{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);}
-.lang-picker-native{font-size:var(--text-title);font-weight:600;line-height:1.5;}
-.lang-picker-english{color:var(--text-secondary);font-size:var(--text-sm);}
-.lang-picker-greeting{color:var(--text-secondary);font-size:var(--text-sm);line-height:1.6;}
-.lang-picker-coverage{color:var(--text-tertiary,var(--text-secondary));font-size:var(--text-xs);margin-top:var(--space-2);}
-.lang-picker-item[hidden]{display:none;}
-@media (max-width:640px){.lang-picker-list{grid-template-columns:1fr 1fr;}}
 
 /* ---------- P10-UI round 3: comfort, no overlap, plain first ----------
    Fresh-eyes audit fixes. Tokens only; every rule earns its place. */
@@ -3374,14 +3358,8 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
 /* Shortcut hints on the empty chat: readable, not 10px. */
 .welcome-keyhints kbd{font-size:var(--text-xs);}
 /* Exact developer name under an extension's plain name. */
-.lib-exact-name{font-family:var(--font-mono); font-size:var(--text-meta);
-  color:var(--text-tertiary); overflow-wrap:anywhere;}
 /* Poster on a phone: the page first — opening a saved poster waits
    below the canvas instead of pushing it off the first screen. */
-@media (max-width:760px){
-  .poster-open-row{order:2;}
-  .poster-layout{order:1;}
-}
 /* Slide reorder arrows: real targets, not 24x22. */
 .slide-thumb-move button{min-width:36px; min-height:36px; cursor:pointer;}
 
@@ -3545,20 +3523,12 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .tab-list:has(>:only-child) .tab{max-width:44vw;}
   /* Settings: one calm column of full-width rows; group labels get
      their own line instead of sitting inline beside a button. */
-  .sp-cat{width:100%;}
-  .sp-quick-label{display:block;width:100%;}
   /* Divider stretches between its side margins; width:100% plus
      those margins overflowed the page by one margin (merge seam). */
-  .sp-cats-divider{align-self:stretch;}
   /* Section tab rows scroll sideways with a visible fade cue and
      never cut a word without signalling more. */
-  .library-tabs{overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;
-    mask-image:linear-gradient(90deg,black calc(100% - 28px),transparent);}
-  .library-tabs::-webkit-scrollbar{display:none;}
   /* Everyday forms: label + control rows stack instead of squeezing
      the control into a sliver (email drafts search, artifacts). */
-  .sp-setting-right{flex-wrap:wrap;}
-  .sp-setting-right input[type="text"],.sp-setting-right select{min-width:0;width:100%;}
   img,video,canvas,table{max-width:100%;}
 }
 
@@ -4077,7 +4047,6 @@ i.fa-solid,i.fa-regular,i.fa-brands{width:1.25em;text-align:center;}
 .library>label>select.provider-key-input{min-width:14rem;}
 /* Skills: search status arriving shrank the toolbar and pulled
    the card grid up 62px (fresh CLS 0.024). Reserve its height. */
-.lib-toolbar{min-height:2.8rem;align-items:center;}
 [data-search-status]{min-height:1.2em;}
 /* Touch screens: 12px field text is hard to read and makes
    phones zoom on focus. Fields use 16px on coarse pointers;
@@ -4227,7 +4196,9 @@ input[type="range"]{accent-color:var(--accent);}
 .create-new-menu button.selected,.trigger-menu .slash-item.active,
 .slash-menu .slash-item.active,
 .palette-item.selected,.model-option.selected,
-.sg-segment[aria-pressed="true"]{
+.sg-segment[aria-pressed="true"],
+.code-more-menu .copy-code-btn[aria-pressed="true"],
+.chat-item.active{  /* RAX judge */
   box-shadow:inset 0 0 0 1px var(--border-control,var(--border-strong));}
 /* FIX11-UI: sidebar resize focus was a 2px 55%-accent line
    (~2.2:1 on paper); full accent, 3px, like the panel divider. */
@@ -4879,10 +4850,9 @@ input[type="range"]{accent-color:var(--accent);}
 
 /* FIX18-UI: search-row focus, chat-tools row (docs/planning/fix18/). */
 .model-dropdown-search input:focus-visible,.palette-input-wrap input:focus-visible,
-.tab-picker-search input:focus-visible,.sidebar-search input:focus-visible,
-.skills-search-wrap input:focus-visible{outline:none;}
+.tab-picker-search input:focus-visible,.sidebar-search input:focus-visible{outline:none;}
 .model-dropdown-search:focus-within,.palette-input-wrap:focus-within,
-.tab-picker-search:focus-within,.skills-search-wrap:focus-within{
+.tab-picker-search:focus-within{
   box-shadow:inset 0 0 0 2px var(--focus-ring);}
 .chat-history .no-results{text-align:left;
   padding-inline:var(--space-7);}
@@ -5872,3 +5842,10 @@ label.btn-secondary{min-height:44px;display:inline-flex;align-items:center;justi
    (source-picker rows 26.6 at every coarse width). Last. */
 @media (pointer:coarse){
 .nb-source-picker label.settings-hint:has(>input[type="checkbox"]){min-height:44px}}
+
+/* RAX-F: coarse width floor measured sub-44 at every coarse
+   width (query-mode toggle "Web" 43.1 wide, height already
+   44). Last in the eager sheet, coarse only. */
+@media (pointer:coarse){
+.query-mode-toggle{min-width:44px}}
+

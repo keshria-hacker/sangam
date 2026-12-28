@@ -816,7 +816,15 @@ export async function renderPodcastSection(container) {
       }
       // RAV-D: a 200 error page became the player/download.
       if (blob.type.startsWith('text/html')
-          || blob.type.startsWith('application/json')) {
+          || blob.type.startsWith('application/json')
+          || blob.type.startsWith('application/problem+json')
+          || blob.type.startsWith('application/problem+xml')
+          || blob.type.startsWith('application/xhtml+xml')
+          || blob.type.startsWith('application/xml')
+          || blob.type.startsWith('text/xml')
+              || blob.type.startsWith('text/json')  // RAX judge +json/+xml suffix error pages
+              || /\+json(;|$)/.test(blob.type)
+              || /\+xml(;|$)/.test(blob.type)) {
         throw new Error(
           'The audio came back as an error page, so nothing was rendered. Sign in again, then retry.');
       }

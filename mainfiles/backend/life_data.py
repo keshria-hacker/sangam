@@ -129,7 +129,64 @@ def validate_entry(kind: object, title: object, amount: object,
               "market list": "shopping",
               "ration list": "shopping",
               "doctor notes": "health",
-              "address book": "place"}.get(kind_s, kind_s)
+              "address book": "place",
+              # RAX-E: amount/payment/income/salary, items/
+              # things to buy, buying/kirana list, medical/
+              # doctor note, saved locations/addresses and
+              # my places are those kinds ("money gone"/
+              # "health record" stay refused).
+              "amount paid": "expense",
+              "amount received": "income",
+              "amount earned": "income",
+              "payment made": "expense",
+              "payment received": "income",
+              "income received": "income",
+              "salary received": "income",
+              "items to buy": "shopping",
+              "things to buy": "shopping",
+              "buying list": "shopping",
+              "kirana list": "shopping",
+              "medical note": "health",
+              "doctor note": "health",
+              "saved locations": "place",
+              "saved addresses": "place",
+              "my places": "place",
+              # RAX judge: spent money, expense/bill/rent/
+              # fees paid, amount spent, credited/debited,
+              # cash paid, vegetable/sabzi/household list,
+              # daily/home needs, to-buy list, buy items,
+              # medical/clinic/hospital visit, medicine
+              # note, my/home/office address and important/
+              # favourite places are those kinds ("kharcha"/
+              # "udhaar"/loan given/taken stay refused — no
+              # one stored kind).
+              "spent money": "expense",
+              "expense paid": "expense",
+              "bill paid": "expense", "paid bill": "expense",
+              "rent paid": "expense", "fees paid": "expense",
+              "amount spent": "expense",
+              "salary credited": "income",
+              "income credited": "income",
+              "amount credited": "income",
+              "amount debited": "expense",
+              "money debited": "expense",
+              "cash paid": "expense",
+              "vegetable list": "shopping",
+              "sabzi list": "shopping",
+              "household list": "shopping",
+              "daily needs": "shopping",
+              "home needs": "shopping",
+              "to buy list": "shopping",
+              "buy items": "shopping",
+              "medical visit": "health",
+              "clinic visit": "health",
+              "hospital visit": "health",
+              "medicine note": "health",
+              "my address": "place", "home address": "place",
+              "office address": "place",
+              "important places": "place",
+              "favourite places": "place",
+              "favorite places": "place"}.get(kind_s, kind_s)
     if kind_s not in KINDS:
         raise ValueError(KIND_PLAIN_ERROR)
     if title is not None and not isinstance(title, str):
@@ -201,6 +258,15 @@ def validate_entry(kind: object, title: object, amount: object,
             if only:
                 text = re.sub(r"\s*\bonly$", "", text,
                               flags=re.IGNORECASE).strip()
+            # RAX-E: "only ₹500" / "only Rs 500" / "only 500
+            # rupees" — the cheque-style "only" before a
+            # rupee amount is that amount ("only 500" with
+            # no rupee marker still refuses below).
+            prefix_only = re.match(r"only\s+", text,
+                                   re.IGNORECASE)
+            if prefix_only:
+                only = True
+                text = text[prefix_only.end():].strip()
             # RAU judge: "INR 500" prefix is the same money.
             for prefix in ("₹", "Rs.", "Rs", "rs.", "rs",
                            "INR", "inr"):

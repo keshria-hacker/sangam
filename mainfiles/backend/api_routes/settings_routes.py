@@ -250,6 +250,15 @@ _PAT_SENSITIVE_SETTINGS = frozenset({
     # paired phone/PAT could still flip in the blob.
     "promptAutocomplete", "autoCopyResponse",
     "renderUserMarkdown", "insertFollowUpToInput",
+    # RAX-A: composerSendKey rebinds Send (the
+    # customShortcuts twin — Enter vs modifier decides
+    # accidental sends), composerPlaceholder plants plain
+    # text in the composer (the announcementBanner twin),
+    # and chatBackgroundImage plants an external image
+    # address the owner's browser fetches. A paired phone
+    # or PAT could flip all three in the blob.
+    "composerSendKey", "composerPlaceholder",
+    "chatBackgroundImage",
 })
 
 

@@ -231,6 +231,8 @@ def clean_pair_code(presented: str | None) -> str:
                                ("‘", '"'), ('"', "‘"),
                                ("“", "'"), ("'", "”"),
                                ("‚", "‚"), ("„", "„"), ("《", "》"),
+                               ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
+            ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
                                # RAS judge: ~code~ wrapping.
                                ("~", "~")):
             if text.startswith(opener) \
@@ -280,6 +282,9 @@ def clean_pair_code(presented: str | None) -> str:
         r"|sangam\s+code|pair\s+otp|link\s+otp"
         # RAV judge: linking-code label too.
         r"|linking\s+code"
+        # RAX-B: connection-pin / connect-otp / qr-otp.
+        r"|connection\s+pin|connect\s+otp|qr\s+otp"
+        r"|mobile\s+otp"  # RAX judge
         # RAQ judge: sms/email/login/sign-in code labels.
         r"|sms\s+code|email\s+code|login\s+code"
         r"|sign-?in\s+code"

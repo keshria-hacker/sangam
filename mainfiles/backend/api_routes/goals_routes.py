@@ -97,7 +97,13 @@ _PRIORITY_WORDS = {"urgent": "high", "important": "high",
                    "most urgent": "high", "critical": "high",
                    "first priority": "high",
                    "very high": "high", "very low": "low",
-                   "moderate priority": "medium"}
+                   "moderate priority": "medium",
+                   # RAX-E: plain priority spellings
+                   # ("highest"/"lowest" alone name no scale).
+                   "extremely urgent": "high",
+                   "lowest priority": "low",
+                   "least urgent": "low",
+                   "moderate": "medium"}
 # RAS-E: the refusal's own words ("being worked on",
 # "waiting to start", "being checked") and plain "doing" /
 # "not started" refused ("paused"/"waiting"/"open" name no
@@ -129,7 +135,13 @@ _GOAL_STATUS_WORDS = {"in progress": "active", "in_progress": "active",
                       "working on it": "active",
                       "yet to do": "planned",
                       "left to do": "planned",
-                      "all done": "done"}
+                      "all done": "done",
+                      # RAX-E: plain status spellings
+                      # ("remaining to do" names no one state).
+                      "under way": "active",
+                      "work started": "active",
+                      "still working": "active",
+                      "fully done": "done"}
 _TASK_STATUS_WORDS = {"in progress": "in_progress",
                       "in review": "in_review", "to do": "todo",
                       "completed": "done", "complete": "done",
@@ -159,7 +171,15 @@ _TASK_STATUS_WORDS = {"in progress": "in_progress",
                       "left to do": "todo",
                       "being reviewed": "in_review",
                       "for review": "in_review",
-                      "all done": "done"}
+                      "all done": "done",
+                      # RAX-E: plain status spellings
+                      # ("not done yet" names no one state).
+                      "under way": "in_progress",
+                      "work started": "in_progress",
+                      "still working": "in_progress",
+                      "waiting for review": "in_review",
+                      "ready for review": "in_review",
+                      "fully done": "done"}
 
 
 # P51B113-F: choices in words, never an echo of the typed

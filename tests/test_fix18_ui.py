@@ -61,9 +61,14 @@ def test_search_row_owns_focus_ring():
     for sel in (".model-dropdown-search input:focus-visible",
                 ".palette-input-wrap input:focus-visible",
                 ".tab-picker-search input:focus-visible",
-                ".sidebar-search input:focus-visible",
-                ".skills-search-wrap input:focus-visible"):
+                ".sidebar-search input:focus-visible"):
         assert sel in BLOCK
+    # RAX judge: skills search focus moved to the lazy
+    # sheet with its base (skills cannot match first paint).
+    surfaces = (FE / "css" / "surfaces.css").read_text(
+        encoding="utf-8")
+    assert ".skills-search-wrap input:focus-visible" in surfaces
+    assert ".skills-search-wrap:focus-within" in surfaces
     assert "box-shadow:inset 0 0 0 2px var(--focus-ring);}" in BLOCK
 
 

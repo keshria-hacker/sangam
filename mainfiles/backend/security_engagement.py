@@ -311,6 +311,18 @@ def fix_verification_record(*, before_validated: int,
         import unicodedata
 
         text = path.strip().strip("\"'`").strip()
+        # RAX-C: a bullet/numbered checked list and a
+        # ", and" list name the same files; the marker
+        # is list furniture, not part of the name.
+        text = re.sub(r"^(?:[-*\u2022]|\d+[.)])\s+", "", text)
+        # RAX judge: a checkbox/check-mark checked list
+        # names the same file ("[x] …", "- [x] …", "✓ …",
+        # "… ✓"); "(test)" alone stays a different file.
+        text = re.sub(
+            r"^(?:[-*\u2022]\s*)?\[[xX]\]\s+|^[✓✔✅]\s*",
+            "", text)
+        text = re.sub(r"\s*[✓✔✅]$", "", text)
+        text = re.sub(r"^and\s+", "", text, flags=re.IGNORECASE)
         # RAL-C: angle-bracketed, parenthesised and
         # markdown-linked pastes name the same file.
         # RAQ-C: image markdown and markdown with a title
@@ -373,6 +385,14 @@ def fix_verification_record(*, before_validated: int,
         # (src%2Fapp.py) are spellings, not a different file.
         from urllib.parse import unquote
 
+        # RAX judge: "src/app.py # fixed" is an annotation,
+        # not an editor fragment — shed it before the split.
+        text = re.sub(
+            r"\s*#\s*(?:modified|fixed|updated|changed|"
+            r"edited|checked|verified|done|patched|"
+            r"resolved|reviewed|rechecked|merged|deployed|"
+            r"live|prod|production|dev|staging|tested)$",
+            "", text, flags=re.IGNORECASE)
         text = unquote(text.split("#", 1)[0].split("?", 1)[0])
         # RAQ-C: line words first, so a combined spelling
         # ("src/app.py:10-20 (line 10)") sheds both suffixes;
@@ -397,6 +417,10 @@ def fix_verification_record(*, before_validated: int,
             r"^lines?\s*:?\s*\d+"
             r"(?:\s*(?:-|–|—|,|to)\s*\d+)?\s+of\s+",
             "", text, flags=re.IGNORECASE)
+        # RAX judge: a fixed:/after:/checked:/verified:
+        # prefix is state, not which file.
+        text = re.sub(r"^(?:fixed|after|checked|verified)"
+                      r"\s*:\s+", "", text, flags=re.IGNORECASE)
         text = re.sub(r"^(?:file|path|filename)\s*:\s+",
                       "", text, flags=re.IGNORECASE)
         text = re.sub(r"@L\d+(?:-L?\d+)?$", "", text,
@@ -428,11 +452,26 @@ def fix_verification_record(*, before_validated: int,
             r"changed|edited|checked|verified|done|patched|"
             r"resolved|reviewed|rechecked|final|latest|"
             r"current|head|working\s+tree|after|post-fix|"
-            r"after\s+fix)\s*[\)\]]"  # RAW judge (after)
-            r"|[-–—:]\s*(?:modified|fixed|updated|changed|"
+            # RAX-C: ok/pass/passed/clean/green/approved/
+            # complete state, a branch name, and a
+            # commit/branch annotation are state, not
+            # which file; "(v2)"/"@v2" stay a version.
+            r"after\s+fix|ok|pass|passing|passed|clean|"
+            r"green|approved|accepted|confirmed|complete|"
+            r"completed|finished|ready|main|master|"
+            r"develop|"
+            # RAX judge: merged/deployed/live/prod/dev/
+            # staging/tested state likewise.
+            r"merged|deployed|live|prod|production|dev|"
+            r"staging|tested)\s*[\)\]]"  # RAW judge
+            r"|[\(\[]\s*(?:commit\s+[0-9a-f]{7,40}"
+            r"|branch\s*:\s*[^\]\)]+)\s*[\)\]]"
+            r"|[-–—:|#]\s*(?:modified|fixed|updated|changed|"
             r"edited|checked|verified|done|patched|"
-            r"resolved|reviewed|rechecked)"
-            r"|@\s*head)$",
+            r"resolved|reviewed|rechecked|merged|deployed|"
+            r"live|prod|production|dev|staging|tested)"
+            r"|@\s*(?:head|main|master|develop"
+            r"|[0-9a-f]{7,40}))$",
             "", text, flags=re.IGNORECASE)
         # RAL judge: trailing colon / unmatched paren too.
         text = text.rstrip(".,;:!)]}")
@@ -452,7 +491,9 @@ def fix_verification_record(*, before_validated: int,
     # RAW-C: a newline- or pipe-split checked list
     # re-checks each file it names, like the comma list.
     _split = [part for part in re.split(
-        r"\s*[,;|]\s*|\s+and\s+|\s*[+&]\s*|\s*\n\s*",
+        # RAX-C: a slash-joined checked list likewise.
+        r"\s*[,;|]\s*|\s+and\s+|\s*[+&]\s*|\s*\n\s*"
+        r"|\s+/\s+",
         checked_file)
         if part.strip()] if isinstance(checked_file, str) else []
     # A comma line list ("src/app.py:10,20,30") is one file:

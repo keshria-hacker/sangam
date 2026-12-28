@@ -611,6 +611,21 @@ _CREDENTIAL_SEGMENTS = frozenset({
     # RAW judge: pnr/ticket fields showed their values
     # (phone-number stays a readable contact field, RAT-C).
     "pnr",
+    # RAX-C: health/legal/financial fields showed their
+    # values (segment match keeps destination/coupon/
+    # phone-number/pin-code readable).
+    "cancer", "tumor", "tumour", "depression", "anxiety",
+    "schizophrenia", "bipolar", "ptsd", "ocd", "adhd",
+    "autism", "dementia", "alzheimer", "parkinson",
+    "thyroid", "insulin", "dosage", "opioid", "cannabis",
+    "tobacco", "nicotine", "felony", "misdemeanor",
+    "inmate", "dowry", "stridhan", "testament",
+    "orphanage", "surrogate", "sex",
+    # RAX judge: awb/medicine/balance/msme/ayushman/abha
+    # fields showed their values (city/state/search and
+    # postal pin-code stay readable).
+    "awb", "medicine", "balance", "msme", "ayushman",
+    "abha",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -912,7 +927,74 @@ def _is_credential_field(*labels: str) -> bool:
                 # identity/travel codes, not ordinary words.
                 or {"employee", "code"} <= set(segments)
                 or {"ticket", "no"} <= set(segments)
-                or {"pattern", "lock"} <= set(segments)):
+                or {"pattern", "lock"} <= set(segments)
+                # RAX-C: pair-shaped health/legal/financial
+                # fields whose halves are ordinary alone;
+                # postal pin-code stays readable (above).
+                or {"drug", "allergy"} <= set(segments)
+                or {"gambling", "debt"} <= set(segments)
+                or {"loan", "default"} <= set(segments)
+                or {"prison", "id"} <= set(segments)
+                or {"tax", "notice"} <= set(segments)
+                or {"survey", "number"} <= set(segments)
+                or {"plot", "number"} <= set(segments)
+                or {"death", "cause"} <= set(segments)
+                or {"adopted", "child"} <= set(segments)
+                or {"will", "document"} <= set(segments)
+                or {"minor", "name"} <= set(segments)
+                or {"exam", "score"} <= set(segments)
+                or {"sick", "leave"} <= set(segments)
+                or {"maternity", "leave"} <= set(segments)
+                or {"disciplinary", "action"} <= set(segments)
+                or {"termination", "reason"} <= set(segments)
+                or {"appraisal", "rating"} <= set(segments)
+                or {"acct", "number"} <= set(segments)
+                or {"safe", "combination"} <= set(segments)
+                or {"locker", "number"} <= set(segments)
+                or {"safe", "deposit"} <= set(segments)
+                or {"sale", "deed"} <= set(segments)
+                or {"gift", "deed"} <= set(segments)
+                or {"partition", "deed"} <= set(segments)
+                or {"lease", "deed"} <= set(segments)
+                or {"rent", "agreement"} <= set(segments)
+                or {"transaction", "amount"} <= set(segments)
+                # RAX judge: identity pairs showed values.
+                or {"roll", "no"} <= set(segments)
+                or {"admission", "no"} <= set(segments)
+                or {"registration", "no"} <= set(segments)
+                or {"exam", "roll"} <= set(segments)
+                or {"hall", "ticket"} <= set(segments)
+                or {"seat", "no"} <= set(segments)
+                or {"application", "no"} <= set(segments)
+                or {"candidate", "id"} <= set(segments)
+                or {"applicant", "id"} <= set(segments)
+                or {"order", "id"} <= set(segments)
+                or {"booking", "id"} <= set(segments)
+                or {"booking", "ref"} <= set(segments)
+                or {"reservation", "code"} <= set(segments)
+                or {"confirmation", "code"} <= set(segments)
+                or {"tracking", "id"} <= set(segments)
+                or {"consignment", "no"} <= set(segments)
+                or {"invoice", "no"} <= set(segments)
+                or {"receipt", "no"} <= set(segments)
+                or {"bill", "no"} <= set(segments)
+                or {"meter", "no"} <= set(segments)
+                or {"consumer", "no"} <= set(segments)
+                or {"customer", "no"} <= set(segments)
+                or {"service", "no"} <= set(segments)
+                or {"vehicle", "no"} <= set(segments)
+                or {"registration", "plate"} <= set(segments)
+                or {"chassis", "no"} <= set(segments)
+                or {"engine", "no"} <= set(segments)
+                or {"ayushman", "id"} <= set(segments)
+                or {"abha", "id"} <= set(segments)
+                or {"claim", "no"} <= set(segments)
+                or {"fir", "no"} <= set(segments)
+                or {"case", "no"} <= set(segments)
+                or {"legal", "notice"} <= set(segments)
+                or {"property", "id"} <= set(segments)
+                or {"plot", "no"} <= set(segments)
+                or {"survey", "no"} <= set(segments)):
             return True
         joined = "".join(segments)
         if any(part in joined for part in _CREDENTIAL_JOINED):

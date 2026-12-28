@@ -638,6 +638,33 @@ def _quarantine_scheduled_runs(conn, tables, counts):
             counts["agent_max_steps_restored"] = \
                 counts.get("agent_max_steps_restored", 0) + 1
             changed = True
+        # RAX-A: a weakened memory review (saved memory used
+        # without the owner reviewing it first) is a lowered
+        # human gate in the same blob (the requireApproval
+        # twin), and web-search results / response-cache
+        # retention above the default are spend/retention
+        # authority (the agentMaxSteps twin). Restore the
+        # default gate/caps; at/below the default and text
+        # settings (placeholder/background image) stay as
+        # the owner left them, for review.
+        if blob.get("memoryReviewBeforeUse") is False:
+            blob["memoryReviewBeforeUse"] = True
+            counts["memory_review_restored"] = \
+                counts.get("memory_review_restored", 0) + 1
+            changed = True
+        for _key, _default, _count_key in (
+                ("webSearchMaxResults", 5,
+                 "web_search_max_results_restored"),
+                ("responseCacheTtlMinutes", 60,
+                 "response_cache_ttl_restored")):
+            _value = blob.get(_key)
+            if isinstance(_value, (int, float)) \
+                    and not isinstance(_value, bool) \
+                    and _value > _default:
+                blob[_key] = _default
+                counts[_count_key] = \
+                    counts.get(_count_key, 0) + 1
+                changed = True
         if blob.get("defaultUploadMode") == "full":
             blob["defaultUploadMode"] = "relevant"
             counts["default_upload_mode_relevant"] = \
@@ -882,6 +909,12 @@ def plain_quarantine_summary(counts: dict[str, int]) -> str:
             "approval gate restored to asking",
         "engine_urls_cleared":
             "engine address(es) cleared",
+        "memory_review_restored":
+            "saved-memory review restored to asking first",
+        "web_search_max_results_restored":
+            "web-search results per search back to the default",
+        "response_cache_ttl_restored":
+            "saved-reply retention back to the default",
     }
     parts = [f"{count} {labels[key]}" for key, count in counts.items()
              if key in labels]
