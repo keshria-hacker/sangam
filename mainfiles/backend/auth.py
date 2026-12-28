@@ -239,6 +239,12 @@ def _clean_reset_code(raw: str) -> str:
         # and the hyphen label ("reset-code: …") are paste too.
         # RAO-B: heading/checkbox/emoji-bullet lines and an
         # italic/underscore-bold label are the same shape.
+        # RAP-B: a markdown table row ("| Reset code | … |")
+        # — the code is the last cell.
+        table = re.fullmatch(r"\|(?:[^|]*\|)?\s*([^|]+?)\s*\|",
+                             text)
+        if table:
+            text = table.group(1).strip()
         text = re.sub(r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
                       r"|[-*+•·→➜>]|\d+[.)]"
                       r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+",
@@ -246,10 +252,15 @@ def _clean_reset_code(raw: str) -> str:
         text = re.sub(r"^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*",
                       r"\1 ", text, flags=re.DOTALL)
         text = re.sub(
-            r"^(?:your\s+)?(?:password\s+)?reset[\s-]+code\s*"
-            r"(?:is\s+|[:=：]\s*|\s+[-–—]\s+)", "", text,
-            flags=re.IGNORECASE)
-        text = re.sub(r"^code\s*(?:[:=：]\s*|\s+[-–—]\s+)", "", text,
+            # RAP judge: "My reset code is …" likewise.
+            r"^(?:(?:your|my)\s+)?(?:password\s+)?reset[\s-]+code\s*"
+            # RAP-B: semicolon/arrow labels, "Your code is …".
+            r"(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
+            r"|\s*>\s*|\s+[-–—]\s+)",
+            "", text, flags=re.IGNORECASE)
+        text = re.sub(r"^(?:your\s+)?code\s*"
+                      r"(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
+                      r"|\s*>\s*|\s+[-–—]\s+)", "", text,
                       flags=re.IGNORECASE)
         text = text.strip()
         for opener, closer in (("**", "**"), ("__", "__"),

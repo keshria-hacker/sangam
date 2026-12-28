@@ -233,12 +233,13 @@ def test_docs_current_to_batch103():
     assert "development-one" in readme
     assert "Not perfect yet" in readme
     assert "docs/planning/CURRENT_STATE.md" in readme
-    assert "All 122 given projects/links" in readme
+    assert "All 125 given entries" in readme
     arch = read("ARCHITECTURE.md")
     assert "Canonical freeze 2026-12-23" in arch
     assert "development-one` at `c3ba7a53" in arch
-    assert "122 numbered given entries (116 URL rows, " \
-        "115 unique URLs, 6 name-only)" in arch
+    # RAP-E: the count truth moved to AGENTS.md (125);
+    # ARCHITECTURE no longer carries a stale 122 line.
+    assert "125 numbered given entries" in read("AGENTS.md")
     index = read("docs/README.md")
     assert "planning/CURRENT_STATE.md" in index
     assert "planning/ALL_GIVEN_LINKS.md" in index
@@ -248,7 +249,7 @@ def test_docs_current_to_batch103():
     assert "CURRENT_STATE wins" in index
     state = read("docs/planning/CURRENT_STATE.md")
     assert "development-one` — the working branch" in state
-    assert "122 numbered given entries" in state
+    assert "125 given entries" in state
     assert "454,508 / 455,000" in state
     assert "1,624 `tests/test_*.py` / 3,055 tracked files" \
         in state
@@ -256,9 +257,9 @@ def test_docs_current_to_batch103():
     links = read("docs/planning/ALL_GIVEN_LINKS.md")
     nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|",
                                        links, re.M)]
-    assert nums == list(range(1, 123))
-    assert "count stays 122" in links
-    assert "122 given =" in links
+    assert nums == list(range(1, 126))
+    assert "Grand total given: 125" in links
+    assert "125 given =" in links
     rows = json.loads(read(
         "docs/planning/FEATURE_TRACEABILITY.json"))
     assert Counter(r["observed_status"] for r in rows) == {

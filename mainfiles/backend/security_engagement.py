@@ -349,8 +349,9 @@ def fix_verification_record(*, before_validated: int,
 
         text = unquote(text.split("#", 1)[0].split("?", 1)[0])
         # RAO-C: a :10-20 line range is where, not which,
-        # like the :42[:7] suffix.
-        text = re.sub(r":\d+(?:-\d+)?(?::\d+)?$", "", text)
+        # like the :42[:7] suffix. RAP-C: the comma spelling
+        # :10,20 likewise.
+        text = re.sub(r":\d+(?:[-,]\d+)?(?::\d+)?$", "", text)
         # RAO judge: "src/app.py (line 10)" / "src/app.py,
         # line 10" — the line words are where, not which.
         text = re.sub(

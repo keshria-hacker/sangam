@@ -332,7 +332,7 @@ def test_docs_current_to_batch113():
     assert "729 Implemented / 4 Partially" in readme
     assert "`development` branch" in readme
     assert "not perfect, and never claimed perfect" in readme
-    assert "122 given entries" in readme
+    assert "125 given entries" in readme
     assert "31bcd7742" not in readme
     assert "d0802e031" not in readme
     index = read("docs/README.md")
@@ -341,7 +341,7 @@ def test_docs_current_to_batch113():
     assert "0 Not implemented, of 733" in index
     assert "not perfect, and never claimed perfect" in index
     assert "that file wins" in index
-    assert "122 given" in index
+    assert "125 given" in index
     assert "31bcd7742" not in index
     assert "d0802e031" not in index
     arch = read("ARCHITECTURE.md")
@@ -374,8 +374,8 @@ def test_docs_current_to_batch113():
     links = read("docs/planning/ALL_GIVEN_LINKS.md")
     nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|",
                                        links, re.M)]
-    assert nums == list(range(1, 123))
-    assert "count stays 122" in links
+    assert nums == list(range(1, 126))
+    assert "Grand total given: 125" in links
     assert "116 numbered links" in links
     assert "#117–#122 name-only" in links
     assert "batches 19–126" in links

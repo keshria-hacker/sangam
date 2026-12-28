@@ -8114,7 +8114,15 @@ async def extract_urls(urls: list[str], *,
         # like /a/../b in a browser — fetched beside /b.
         path = re.sub(r"(?i)%2e", ".", path)
         trailing = path.endswith(("/", "/.", "/.."))
-        path = _posixpath.normpath(path)
+        # RAP-C: normpath collapses /a//b to /a/b, merging a
+        # page a server may answer differently. Protect the
+        # empty segment(s) with a placeholder normpath keeps
+        # (and a following .. still pops, like a browser).
+        double_trailing = path.endswith("//")
+        path = re.sub(r"/(?=/)", "/\x00", path)
+        path = _posixpath.normpath(path).replace("\x00", "")
+        if double_trailing and not path.endswith("//"):
+            path += "/"
         if trailing and not path.endswith("/"):
             path += "/"
         path = re.sub(

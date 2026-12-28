@@ -42,6 +42,22 @@ from ..everyday import (
 from .common import refuse_duplicate_body_keys, refuse_unknown_query, router
 
 
+async def _refuse_stray_details(request: Request) -> None:
+    # RAP-E: the stateless everyday tools silently dropped
+    # unknown/misspelt body keys, repeated JSON keys and
+    # unknown query keys, so a misspelt detail was believed
+    # used. Refuse plainly like every neighbouring door.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+    await refuse_duplicate_body_keys(
+        request,
+        "That detail repeats, so it was not understood "
+        "— reload the page and try again, so nothing "
+        "was changed.")
+
+
 @router.post("/everyday/pdf")
 async def everyday_pdf(
         operation: str = Form(...), pages: str = Form(""),
@@ -74,19 +90,28 @@ async def everyday_pdf(
 
 
 class FormatIn(BaseModel):
+    # RAP-E: unknown/misspelt keys refuse plainly instead
+    # of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     kind: str = Field(max_length=8)
     action: str = Field(max_length=16)
     text: str = Field(default="", max_length=2_100_000)
 
 
 @router.post("/everyday/format")
-async def everyday_format(payload: FormatIn,
+async def everyday_format(request: Request, payload: FormatIn,
                           user=Depends(get_current_user)):
+    await _refuse_stray_details(request)
     return await asyncio.to_thread(
         format_data, payload.kind, payload.action, payload.text)
 
 
 class PasswordIn(BaseModel):
+    # RAP-E: unknown/misspelt keys refuse plainly instead
+    # of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     length: int = Field(default=16, ge=1, le=512)
     lower: StrictBool = True  # FIX50-B
     upper: StrictBool = True  # FIX50-B
@@ -96,8 +121,9 @@ class PasswordIn(BaseModel):
 
 
 @router.post("/everyday/password")
-async def everyday_password(payload: PasswordIn,
+async def everyday_password(request: Request, payload: PasswordIn,
                             user=Depends(get_current_user)):
+    await _refuse_stray_details(request)
     try:
         return make_password(
             length=payload.length, lower=payload.lower, upper=payload.upper,
@@ -108,13 +134,19 @@ async def everyday_password(payload: PasswordIn,
 
 
 class SplitIn(BaseModel):
+    # RAP-E: unknown/misspelt keys refuse plainly instead
+    # of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     people: list = Field(default_factory=list, max_length=60)
     expenses: list = Field(default_factory=list, max_length=220)
     currency: str = Field(default="INR", max_length=8)
 
 
 @router.post("/everyday/split")
-async def everyday_split(payload: SplitIn, user=Depends(get_current_user)):
+async def everyday_split(request: Request, payload: SplitIn,
+                         user=Depends(get_current_user)):
+    await _refuse_stray_details(request)
     try:
         return split_expenses(payload.people, payload.expenses,
                               payload.currency)
@@ -432,6 +464,10 @@ async def delete_habit(request: Request, habit_id: str,
 
 # ------------------------------------------- P18-EVERYDAY depth
 class MoneyIn(BaseModel):
+    # RAP-E: unknown/misspelt keys refuse plainly instead
+    # of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     action: str = Field(max_length=16)
     amount: float = 0
     rate_percent: float = 0
@@ -442,7 +478,9 @@ class MoneyIn(BaseModel):
 
 
 @router.post("/everyday/money")
-async def everyday_money(payload: MoneyIn, user=Depends(get_current_user)):
+async def everyday_money(request: Request, payload: MoneyIn,
+                         user=Depends(get_current_user)):
+    await _refuse_stray_details(request)
     from ..everyday import money_tool
     try:
         return money_tool(payload.action, payload.amount,
@@ -454,6 +492,10 @@ async def everyday_money(payload: MoneyIn, user=Depends(get_current_user)):
 
 
 class DatesIn(BaseModel):
+    # RAP-E: unknown/misspelt keys refuse plainly instead
+    # of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     action: str = Field(max_length=16)
     # P51B20-B: plain dates ("20 December 2026") are longer
     # than ISO; the 10-char cap refused them before parsing.
@@ -466,7 +508,9 @@ class DatesIn(BaseModel):
 
 
 @router.post("/everyday/dates")
-async def everyday_dates(payload: DatesIn, user=Depends(get_current_user)):
+async def everyday_dates(request: Request, payload: DatesIn,
+                         user=Depends(get_current_user)):
+    await _refuse_stray_details(request)
     from ..everyday import date_tool
     try:
         return date_tool(payload.action, payload.start, payload.end,
@@ -477,6 +521,10 @@ async def everyday_dates(payload: DatesIn, user=Depends(get_current_user)):
 
 
 class TextIn(BaseModel):
+    # RAP-E: unknown/misspelt keys refuse plainly instead
+    # of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     action: str = Field(max_length=16)
     text: str = Field(default="", max_length=2_100_000)
     mode: str = Field(default="", max_length=16)
@@ -485,7 +533,9 @@ class TextIn(BaseModel):
 
 
 @router.post("/everyday/text")
-async def everyday_text(payload: TextIn, user=Depends(get_current_user)):
+async def everyday_text(request: Request, payload: TextIn,
+                        user=Depends(get_current_user)):
+    await _refuse_stray_details(request)
     from ..everyday import text_tool
     try:
         return await asyncio.to_thread(
@@ -496,13 +546,18 @@ async def everyday_text(payload: TextIn, user=Depends(get_current_user)):
 
 
 class ColourIn(BaseModel):
+    # RAP-E: unknown/misspelt keys refuse plainly instead
+    # of being silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     colour: str = Field(max_length=40)
     background: str = Field(default="#ffffff", max_length=40)
 
 
 @router.post("/everyday/colour")
-async def everyday_colour(payload: ColourIn,
+async def everyday_colour(request: Request, payload: ColourIn,
                           user=Depends(get_current_user)):
+    await _refuse_stray_details(request)
     from ..everyday import colour_tool
     try:
         return colour_tool(payload.colour, payload.background)

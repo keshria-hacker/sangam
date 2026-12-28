@@ -557,6 +557,14 @@ _CREDENTIAL_SEGMENTS = frozenset({
     "upi",
     # RAO-C: ein (employer tax id) showed its value, like ssn.
     "ein",
+    # RAP-C: tin/gstin/esn/iccid/vpa fields showed values
+    # (segment match keeps destination/tint readable).
+    "tin", "gstin", "esn", "iccid", "vpa",
+    # RAP judge: recovery/biometric/health/financial fields
+    # showed their values (segment match keeps destination/
+    # tint/coupon readable).
+    "recovery", "biometric", "diagnosis", "prescription",
+    "imei", "salary",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -653,7 +661,16 @@ def _is_credential_field(*labels: str) -> bool:
                 or {"drivers", "license"} <= set(segments)
                 or {"driver", "license"} <= set(segments)
                 or {"2fa", "code"} <= set(segments)
-                or {"birth", "date"} <= set(segments)):
+                or {"birth", "date"} <= set(segments)
+                # RAP judge: pair-shaped health/identity/
+                # financial fields whose halves are ordinary.
+                or {"medical", "record"} <= set(segments)
+                or {"blood", "type"} <= set(segments)
+                or {"voter", "id"} <= set(segments)
+                or {"bank", "balance"} <= set(segments)
+                or {"credit", "score"} <= set(segments)
+                or {"home", "address"} <= set(segments)
+                or {"precise", "location"} <= set(segments)):
             return True
         joined = "".join(segments)
         if any(part in joined for part in _CREDENTIAL_JOINED):
@@ -784,7 +801,9 @@ def consequential_action(action: dict) -> dict | None:
                        "offers",
                        # RAK judge: Refund policy reads like
                        # Order history.
-                       "policy"}
+                       "policy",
+                       # RAP-A: Credit score reads.
+                       "score"}
         _name_words = [t for t in re.split(
             r"[^a-z0-9]+",
             str((a11y or {}).get("name") or "").lower()) if t]
@@ -853,7 +872,9 @@ def consequential_action(action: dict) -> dict | None:
                          "insurance", "ride",
                          # RAO-A: cancelling a policy/hotel
                          # ends a paid thing likewise.
-                         "policy", "hotel"}
+                         "policy", "hotel",
+                         # RAP-A: cancelling a flight likewise.
+                         "flight"}
         # RAG-A: Make/Confirm payment, Deactivate/Disable/Block,
         # Deploy/Merge, Upgrade/Renew/Make offer spend or end
         # access exactly like Pay/Delete/Publish — they clicked
@@ -1400,7 +1421,75 @@ def consequential_action(action: dict) -> dict | None:
                 ({"stop", "sip"}, "form"),
                 ({"pause", "sip"}, "form"),
                 ({"rotate", "api"}, "form"),
-                ({"drop", "course"}, "form")):
+                ({"drop", "course"}, "form"),
+                # RAP-A: fresh authority pairs in button
+                # spelling (the dynamic/computer floor).
+                ({"unfreeze", "card"}, "form"),
+                ({"place", "fraud", "alert"}, "form"),
+                ({"complete", "kyc"}, "form"),
+                ({"export", "workspace"}, "form"),
+                ({"restore", "workspace"}, "form"),
+                ({"enable", "firewall"}, "form"),
+                ({"reroute", "package"}, "form"),
+                ({"schedule", "pickup"}, "form"),
+                ({"apply", "job"}, "form"),
+                ({"schedule", "interview"}, "form"),
+                ({"onboard", "employee"}, "form"),
+                ({"offboard", "employee"}, "form"),
+                ({"claim", "benefit"}, "purchase"),
+                ({"create", "will"}, "form"),
+                ({"sign", "will"}, "form"),
+                ({"prepay", "loan"}, "purchase"),
+                ({"place", "bet"}, "purchase"),
+                ({"cast", "vote"}, "form"),
+                ({"delegate", "vote"}, "form"),
+                ({"appeal", "claim"}, "form"),
+                ({"resolve", "complaint"}, "form"),
+                ({"provision", "user"}, "form"),
+                ({"scale", "service"}, "form"),
+                ({"e", "sign"}, "form"),
+                ({"update", "billing"}, "purchase"),
+                ({"start", "trial"}, "purchase"),
+                ({"end", "trial"}, "form"),
+                ({"reschedule", "appointment"}, "form"),
+                ({"join", "meeting"}, "form"),
+                ({"start", "meeting"}, "form"),
+                ({"end", "meeting"}, "form"),
+                ({"record", "meeting"}, "form"),
+                ({"turn", "microphone"}, "form"),
+                ({"enable", "location"}, "form"),
+                ({"allow", "notifications"}, "form"),
+                ({"discard", "draft"}, "form"),
+                ({"export", "chat"}, "form"),
+                ({"tip"}, "purchase"),
+                ({"backup", "now"}, "form"),
+                ({"restore", "defaults"}, "form"),
+                # RAP judge: fresh authority pairs in button
+                # spelling (the dynamic/computer floor).
+                ({"enroll", "now"}, "form"),
+                ({"lock", "screen"}, "form"),
+                ({"airplane", "mode"}, "form"),
+                ({"enable", "bluetooth"}, "form"),
+                ({"forget", "network"}, "form"),
+                ({"join", "network"}, "form"),
+                ({"connect", "vpn"}, "form"),
+                ({"disconnect", "vpn"}, "form"),
+                ({"allow", "camera"}, "form"),
+                ({"add", "participant"}, "form"),
+                ({"end", "call"}, "form"),
+                ({"add", "baggage"}, "purchase"),
+                ({"add", "driver"}, "form"),
+                ({"register", "vote"}, "form"),
+                ({"open", "demat"}, "form"),
+                ({"apply", "ipo"}, "purchase"),
+                ({"switch", "fund"}, "purchase"),
+                ({"apply", "now"}, "form"),
+                ({"call"}, "form"), ({"video", "call"}, "form"),
+                ({"accept", "call"}, "form"),
+                ({"close", "issue"}, "form"),
+                ({"generate", "token"}, "form"),
+                ({"branch", "protection"}, "form"),
+                ({"revert", "commit"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,

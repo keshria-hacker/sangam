@@ -366,7 +366,9 @@ export async function renderMotionSection(bodyEl) {
   };
   const onSteps = (next) => {
     steps = next; sceneDirty = true; stepsTouched = true;
-    saveStepsDraft(); syncDraft();
+    // RAP-D: removing a step (not typing in one) skipped the
+    // earlier-scene note beside the shown video.
+    saveStepsDraft(); syncDraft(); syncStaleNote();
   };
   stepsBox.addEventListener('input', () => {
     sceneDirty = true; stepsTouched = true;
@@ -612,7 +614,7 @@ export async function renderMotionSection(bodyEl) {
     steps.push({ title: '', t: 0 });
     sceneDirty = true; stepsTouched = true;
     renderStepsEditor(stepsBox, steps, onSteps);
-    saveStepsDraft(); syncDraft();
+    saveStepsDraft(); syncDraft(); syncStaleNote();
     const titles = stepsBox.querySelectorAll('[data-motion-step-title]');
     titles[titles.length - 1]?.focus();
   });
@@ -633,6 +635,10 @@ export async function renderMotionSection(bodyEl) {
     resultBox.innerHTML = '';
     currentResult = null;
     setSendChatDisabled(true);
+    // RAP-D: snapshot before the POST — taking it after the
+    // reply folded edits made while the render started into
+    // the rendered scene, so they were never named earlier.
+    const submittedScene = sceneSnapshot();
     try {
       const created = await (await apiPost('/media-jobs', {
         kind: 'motion',
@@ -643,7 +649,7 @@ export async function renderMotionSection(bodyEl) {
         title: titleInput.value.trim() || undefined,
       })).json();
       const job = { id: created.id, status: created.status, title: titleInput.value.trim() };
-      renderedScene = sceneSnapshot();
+      renderedScene = submittedScene;
       renderedJobId = job.id;
       history.unshift(job);
       await refreshHistory();

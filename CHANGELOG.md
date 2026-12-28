@@ -1,5 +1,236 @@
 # Sangam changelog
 
+- Round AP seam (2026-12-28, local only, no file/push/
+  merge): lanes A-F + independent judge merged serially,
+  blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/
+  sangam-ram-c untouched. Evidence final tree: RAP A-F +
+  judge + docs-drift 51 passed isolated; browser release
+  exact CI command EXIT 0, 562 PASS (fixtures copied from
+  RAO seam after CDN 403, first run killed, rerun green);
+  PoC changed-files PASS no new HIGH (168 files, 2 known
+  baseline); secret grep 0; first-load 422,433/455,000
+  B gz (32,567 headroom, budget unchanged). Gate not
+  passed, not perfect; Windows/live/phone/laptop/CI
+  proof owed.
+- Round AP judge (2026-12-28, local `rap/judge`, base merged
+  seam `c0f7d357e` lanes A-F; no file/push/merge; blocked
+  sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
+  untouched): fresh stranger variants fixed failing-first
+  (test_rap_judge 7) — dynamic/joined vaccination/company/
+  salary/policy/card/SIM/roaming/topup/licence/flight/
+  baggage/wheelchair/stay/tip/cab/car/bridge/queue/demat/
+  fund/IPO/vote/participant/mic/network/camera/bluetooth/
+  wifi/airplane/shutdown/backup acts ask (credit score/
+  track package/balance/policy list stay reads), shell
+  flyctl/wrangler/dokku/tmutil/wbadmin/OCI/OpenStack/nix/
+  emerge/xbps/pkg destroys, cap/kamal/make-install/task-
+  runner deploy, bazel/buck run, eval/exec, curl -o/wget/
+  axel/yt-dlp downloads ask (git status/docker ps/plain
+  curl/make test stay ordinary), code __import__/redis/
+  elastic/ORM/bulk/archive/dump/task/submit/clipboard/
+  playwright/storage/location/share/LDAP writes ask;
+  browser/computer labels aligned (enroll/lock/airplane/
+  bluetooth/network/VPN/camera/participant/call/baggage/
+  driver/vote/demat/IPO/fund/apply/token/branch/revert),
+  refusal RMM/MDM/cloud-console/hosting/db-admin/security/
+  vault/authenticator/crypto/payment/accounting/payroll/HR
+  apps plus already-open windows (short names Wise/SAP/
+  Sage/HTX/OKX/MEXC/PayU/Deel refused on open, not title-
+  matched, so "Wise words" stays ordinary); MCP mnemonic/
+  recovery/JWT/hash/biometric/health/identity/financial/
+  location labels, hijack env pointers, query keys; PAT
+  eval-suite/run export refused (suite read/chat ordinary,
+  security-run reads stay ordinary per RAC-C pin); secret
+  signing/master-key, health/identity/financial JSON,
+  database/dump/users/customers/employees/payroll stores
+  (notes/export.csv/settings/seed-guide/public cert stay
+  ordinary); Auto LM Studio/llama.cpp/textgen/kobold/GPT4All/
+  on-device/WebLLM/MLC/transformers.js/ONNX/TF.js/MediaPipe/
+  Apple Intelligence/model-local spellings + picture/camera/
+  recording/microphone/clip part needs (edge-ai/device-ai
+  stay unknown, code/table stay plain text); beginner
+  bracketed/parenthesised/bullet/numbered labels and
+  |, >, unicode-arrow separators across username/reset/key/
+  gateway/folder/codes, "my reset code is", underscore-
+  grouped and "is your code" codes, page mirrors auth +
+  folder (relative/env folder names never widened);
+  approval preview names bare phone, wa.me number, tg user,
+  UPI payee, bitcoin/ethereum address, both recipients in
+  a list, redacts medical/diagnosis/prescription/salary/
+  blood-type/bank-balance/credit-score/home-address/
+  precise-location; fill plan hides recovery/biometric/
+  diagnosis/prescription/IMEI/salary/medical/blood-type/
+  voter/balance/score/address/location selectors; tracker
+  vwo/omtrdc/crwdcntrl/sharethrough/3lift/teads/gumgum/
+  connatix/primis/pub.network/ezojs/sortable/revcontent/
+  mgid/sessioncam/quantummetric/medallia/freshworks/en25/
+  umami/piwik/kissmetrics/piano blocked; SSRF translated/
+  private forms refused in Python and driver alike;
+  automation daily@09:00:00 + mon-fri@09:00 triggers and
+  morning/daily briefing action stored plainly, born off,
+  next run 09:00 Asia/Kolkata, run refused while off
+  (summary stays ambiguous 422); calendar/email unknown
+  keys and confirm-yes send refused, draft never auto-
+  sends; settings guides location/GPS, about phone, erase/
+  factory reset, pattern/screen lock, double-tap/raise,
+  one-hand, dual/clone apps, wellbeing, unknown apps,
+  bootloader/root, safe mode/diagnostics, battery, data
+  limit, VoLTE/Wi-Fi calling, 5G/APN, IMEI/serial/model,
+  build/Android/patch. Rejected with reasons in the test
+  docstring (add-to-cart/save-for-later, monitoring/CRM
+  apps, urlopen read, export.csv, edge/device-ai, code/
+  table parts, relative folder names, summary/brief,
+  inaccessible-clear, eval temperature-fit, security-run
+  PAT reads, short-name title matching). Judge + RAP A-F
+  + RAO judge 58 passed, docs/pin neighbours 21 passed
+  isolated. First-load re-pinned truthfully 422,433/
+  455,000 B gz (32,567 headroom, budget unchanged; seam
+  pin files still said 422,956). Gate not passed, not
+  perfect; Windows GUI/controller, live provider/mailbox/
+  media/mic, real phone/screen-reader and owner laptop
+  proof still owed.
+
+- Round AP lane A (2026-12-28, local `rap/a`, base RAO seam
+  `35ad17781`; no file/push/merge; blocked rai-d/raj-c/
+  ral-a/ral-b/ram-c untouched): controller/agent/browser/
+  MCP/model/file safety fresh variants fixed failing-first
+  (test_rap_a 9) — dynamic + joined fraud/travel/KYC/
+  biometric/workspace/device/firewall/domain/flight/
+  package/job/HR/benefit/will/document/license/car/loan/
+  bet/vote/agreement/tenant/rental/property/claim/data/
+  user/queue/service/database/plugin acts ask (credit
+  score/track package stay reads), shell IaC/migration/
+  VM/container/package/filesystem destroys and code file/
+  db/task/thread/archive/export writes ask, browser/
+  computer labels aligned (E-sign/tip/trial/meeting/
+  location/billing/draft/chat-export/defaults), refusal
+  RMM/vault/cloud-console/domain/crypto/broker/bank/
+  accounting/payroll/identity/system hosts plus already-
+  open refused windows, MCP identity/financial query keys,
+  hijack env pointers and display labels, PAT eval-suite
+  edit + case/proposal add/edit refused (suite create/
+  reads ordinary), restore quarantines promptAutocomplete
+  + autoCopyResponse, secret infra/provider/wallet/
+  identity stores, Auto local spellings + office/scan/
+  chart/signature/podcast/movie part needs. Neighbours:
+  RAO/RAN/RAK/RAJ lanes 66 passed with 1 pre-existing
+  lane-B failure (test_ran_judge beginner paste "123456,",
+  in code this lane did not touch), MCP/auto/
+  restore/computer 41 passed isolated. Gate not passed,
+  not perfect.
+
+- Round AP lane B (2026-12-28, local `rap/b` only, base
+  `35ad17781`; no file/push/merge; blocked sangam-rai-d/
+  raj-c/sangam-ral-a/ral-b/sangam-ram-c untouched):
+  beginner fresh variants fixed failing-first (test_rap_b
+  6) — markdown table rows, semicolon/arrow labels across
+  login/reset/setup-key/gateway/folder/one-time/pair codes
+  with page mirrors (auth, folder), spreadsheet-tab and
+  "Sign in as" username, "Your code is" reset, "Paste/Use
+  this key", "Gateway URL/API address/Use this address/
+  My server is", "Folder is/Use this folder/open/cd … &&
+  ls" (relative names never widened), "Enter (this) code"
+  and pair-grouped digits on both code boxes; server raw
+  caps no longer refuse a labelled paste before cleaning
+  (username/forgot 256 raw, cleaned still 64; totp/pair/
+  account codes 128 raw, cleaned still exact, plain words
+  on a genuinely over-long name); interrupted-reply draft
+  cap drops oldest until the snapshot fits, newest never
+  lost; settings guides for change email / forgot PIN /
+  new phone / data saver. Neighbours 105 passed + the
+  first-load pin test (re-pinned 422,956/455,000 B gz,
+  32,044 headroom, budget unchanged) isolated. Gate not
+  passed, not perfect.
+- Round AP lane C (2026-12-28, local `rap/c` only, base
+  `35ad17781`; no file/push/merge; blocked rai-d/raj-c/
+  ral-a/ral-b/ram-c untouched): defensive/browser fresh
+  variants fixed failing-first — approval preview unwraps
+  [email]/[[email]] recipients and names the tel/sms/
+  whatsapp destination number (prose stays ordinary),
+  tin/upi/upi_id/vpa/esn/iccid redacted; fill plan hides
+  #tin/#gstin/#esn/#iccid/#vpa (destination/tint readable);
+  batch read keeps /a//b distinct from /a/b (/a/./b still
+  one page); fix-verify accepts :10,20 line ranges; paired
+  phone cannot export eval suites/runs (reads/create/chat
+  ordinary); tracker hosts rudderlabs/snowplowanalytics/
+  statcounter/getclicky/woopra/evergage/blueconic/
+  webengage/moengage/clevertap/useinsider/optimove/
+  goatcounter/simpleanalyticscdn blocked; SSRF driver
+  judges hex mapped IPv6 (::ffff:808:808 public,
+  ::ffff:7f00:1 refused) like Python. test_rap_c 8
+  failed-first then passed; lane-C neighbours + RAO judge
+  96 passed isolated. Gate not passed, not perfect.
+- Round AP lane D (2026-12-28, local `rap/d` only, base
+  `35ad17781`, no file/push/merge; blocked
+  rai-d/raj-c/ral-a/ral-b/ram-c untouched): create journeys
+  fresh variants fixed failing-first — writing clean polish
+  check named earlier after edits + stale Copy feedback,
+  data edit-back clears false stale + CSV/name edit names
+  earlier run, motion snapshot before render POST +
+  step add/remove stale note, diagram name typed while
+  saving kept/named, poster delete-undo keeps post-delete
+  edits unsaved + title-only download named earlier title,
+  research plan draft keep-failure said + double-check
+  re-run labels earlier check, studio generation edited
+  after landing named, slides picture/artwork onto a
+  since-filled slide refused + block-delete owner captured
+  before confirm. test_rap_d 8 failed-first then passed;
+  lane + prior D neighbours 54 passed, broader neighbours
+  70 passed isolated; first-load unchanged 422,667/455,000
+  B gz (32,333 headroom). Gate not passed, not perfect.
+- Round AP lane E (2026-12-28, local `rap/e`, base
+  `35ad17781`; no file/push/merge; blocked untouched):
+  life/email/calendar/automations fresh variants fixed
+  failing-first (test_rap_e 3 failed on base, then 4 passed;
+  neighbours ram/ran_e + 2 pin tests 15 passed isolated in
+  total, rao_e 6 passed in the prior run) — automation
+  action plain spellings (" Briefing ") stored plainly on
+  create/edit/agent-tool, trigger stored trimmed, misspelt
+  action still refuses; stateless everyday tools (format/
+  password/split/money/dates/text/colour) refuse unknown/
+  misspelt body keys, repeated JSON keys and unknown query
+  keys plainly; life calculator reads a leading space and
+  the converter echoes units plainly. Invariants re-checked:
+  daily 9am Asia/Kolkata automation born off, next run 9am
+  IST, run refused until on, undo-delete restores OFF; draft
+  never auto-sent (typed yes is not confirm), undo-delete
+  restores unsent; draft/automation totals+paging exact.
+  Stale test_p51b* given-entries pins updated to truth in
+  104 files (rows sequential 1..125, "Grand total given:
+  125", README/AGENTS/state/index 125; dated 122 registry/
+  recount history untouched, nothing weakened). Other
+  historical batch pins in those files (seam hashes, tracked
+  counts, CHANGELOG prose link examples) remain as found.
+  Gate not passed, not perfect.
+
+- Round AP lane F (2026-12-28, local `rap/f`, base RAO seam
+  `35ad17781`; no file/push/merge; blocked rai-d/raj-c/
+  ral-a/ral-b/ram-c untouched): coarse 44px floors
+  (approval-strip option + plan skip-step checkbox rows,
+  sheet fill-handle hit area 9->45px, paint unchanged),
+  workflow skipped/pending/reuse node words AA (opacity
+  dimming 2.73-4.38:1 removed, dashed/dotted border state),
+  knowledge search headings AA secondary text + colour dot
+  (raw type hex was 1.94-4.41:1) and graph/chip type
+  colours follow the colour-vision mode palette, settings
+  beginner plain words (screensaver/gaming/frame-rate/
+  second-screen/calculator/default-app/startup/task-manager/
+  drivers/firmware/microphone-test/stylus/smartwatch/
+  health/screen-time/offline/flight/private-folder/vault/
+  speed-test/proxy/port-forwarding/work/exam/backup-codes/
+  security-key/free-up-space/disk-usage/trash families) as
+  honest guides, disclosure/tab-picker/Library tab+form CSS
+  deferred to lazy sheet (chat/home/composer eager, coarse
+  + 40px disclosure + lib-form label overrides re-asserted);
+  test_rap_f 6 failed-first then passed, lane+prior-F+pins
+  98 passed, settings/a11y/knowledge neighbours 115 passed
+  + 2 pre-existing fin4 hex/rgba total pins (identical
+  counts on base) isolated. First-load 422,073/455,000
+  B gz (32,927 headroom, budget unchanged; 594 B reclaimed
+  from RAO seam 422,667). Windows GUI/controller, live
+  provider/mailbox/media/mic, real phone/screen-reader,
+  owner laptop, CI green post-push owed; gate not passed,
+  not perfect.
 - Round AO seam complete (2026-12-28, local only): lanes
   A-F + judge merged serially, evidence 56/browser 562
   PASS/PoC/secret 0, first-load 422,667/455,000 B gz.

@@ -133,8 +133,24 @@ def clean_folder_path_input(raw: Any) -> str:
     for _shape in (r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
                    r"|[-*+•·→➜>]|\d+[.)]"
                    r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+(.+)$",
-                   r"^(?:your|my)\s+(?:folder|directory|path)"
+                   # RAP-B: a markdown table row, "Folder is …",
+                   # "Use this folder: …" and "open /path" —
+                   # only when a full path follows, as before.
+                   r"^\|(?:[^|]*\|)?\s*([^|]+?)\s*\|$",
+                   r"^(?:(?:your|my)\s+)?(?:folder|directory|path)"
                    r"\s+is\s+(.+)$",
+                   r"^use\s+this\s+(?:folder|directory|path)"
+                   r"\s*(?:\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*)(.+)$",
+                   r"^open\s+(.+)$",
+                   # RAP judge: "(Folder: /path)", a bullet/
+                   # numbered label line and label|/arrow
+                   # shapes — full path must still follow.
+                   r"^\((?:folder(?:\s+path)?|path|directory"
+                   r"|dir|location)\s*[:=：;|]?\s*(.+)\)$",
+                   r"^(?:[-*+•·→➜>]|\d+[.)])\s+"
+                   r"(?:folder(?:\s+path)?|path|directory|dir"
+                   r"|location)\s*(?:[:=：;|]\s*|\s*"
+                   r"(?:->|=>|→|➜|⇒)\s*)(.+)$",
                    r"^(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*_PATH"
                    r"\s*=\s*(.+)$"):
         _match = re.match(_shape, text,
@@ -144,7 +160,12 @@ def clean_folder_path_input(raw: Any) -> str:
             if _inner[:1] in ("/", "\\", "~", "%", "$") \
                     or _WINDOWS_DRIVE.match(_inner):
                 text = _match.group(1).strip()
-            break
+                break
+            # RAP judge: a list line whose capture is itself
+            # a labelled path ("• Folder: /path") must fall
+            # through to the label shapes below, not stop at
+            # the first shape that matched. A relative name
+            # still never widens (no shape accepts it).
     # RAK-B: a terminal line copied from instructions
     # ("cd /path" / 'cd "C:\\my docs"') was "not found" — the
     # folder is what follows, only when a full path follows, so
@@ -152,10 +173,17 @@ def clean_folder_path_input(raw: Any) -> str:
     cd_line = re.match(r"^cd\s+(.+)$", text,
                        re.IGNORECASE | re.DOTALL)
     if cd_line:
-        inner = cd_line.group(1).strip().strip("\"'")
+        # RAP-B: "cd /path && ls" copied from instructions —
+        # the folder is the first command's path, only when
+        # that path has no spaces of its own to guess at.
+        candidate = cd_line.group(1).strip()
+        head = candidate.split(" && ", 1)[0].strip()
+        if head != candidate and " " not in head.strip("\"'"):
+            candidate = head
+        inner = candidate.strip("\"'")
         if inner[:1] in ("/", "\\", "~", "%", "$") \
                 or _WINDOWS_DRIVE.match(inner):
-            text = cd_line.group(1).strip()
+            text = candidate
     # RAI judge: a label copied with the path from a chat/note
     # (path: /… / folder: C:\…) — only when a full path
     # follows, so a relative name is never widened.
@@ -163,7 +191,9 @@ def clean_folder_path_input(raw: Any) -> str:
         # RAN judge: a "Location: /path" label copied from a
         # file manager/note; a full path must still follow.
         r"^(?:folder\s+path|path|folder|directory|dir|location)"
-        r"(?:\s*[:=：]\s*|\s+[-–—]\s+)(.+)$",
+        # RAP-B: semicolon/arrow labels are the same shape.
+        r"\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*"
+        r"|[-–—]\s+)(.+)$",
         text, re.IGNORECASE | re.DOTALL)
     if label:
         inner = label.group(1).strip()

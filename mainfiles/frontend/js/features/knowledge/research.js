@@ -447,6 +447,20 @@ export async function renderResearchWorkspace(body) {
         if (check.disabled) return;
         check.disabled = true;
         doubleCheckBusy = true;
+        // RAP-D: re-running left the earlier verdicts standing
+        // unlabelled while the new check ran.
+        const earlierBlock = results.querySelector('[data-double-check]');
+        if (earlierBlock && doubleCheckLines) {
+          let note = earlierBlock.querySelector(
+            '[data-double-check-stale]');
+          if (!note) {
+            note = document.createElement('p');
+            note.className = 'settings-hint';
+            note.dataset.doubleCheckStale = '';
+            earlierBlock.append(note);
+          }
+          note.textContent = 'Checking again — this is the earlier check until the new one finishes.';
+        }
         try {
           const data = await (await apiPost('/research/double-check',
             { text: job.report, job_id: job.id })).json();
@@ -465,6 +479,11 @@ export async function renderResearchWorkspace(body) {
         } catch (error) {
           if (displayedJobId === job.id) {
             status.textContent = `Double-check failed: ${error.message || error}`;
+            const note = results.querySelector(
+              '[data-double-check-stale]');
+            if (note) {
+              note.textContent = 'The new check failed — this earlier check is still shown.';
+            }
           }
         } finally { check.disabled = false; doubleCheckBusy = false; }
       });
@@ -1005,11 +1024,20 @@ export async function renderResearchWorkspace(body) {
     const isChanged = () => rows.some(rowChanged);
     const syncLabel = () => {
       planDirty = isChanged();
-      saveExtraDraft(planDraftKey, planDirty ? rows.map(
+      // RAP-D: plan edits that could not be kept on this
+      // device were silent, unlike poster/motion drafts — a
+      // reload then brought the plan back unedited unnamed.
+      const planKept = saveExtraDraft(planDraftKey, planDirty ? rows.map(
         ({ step, text, comment, skip }) => ({
           step_id: step.id, text: text.value,
           comment: comment.value, skipped: skip.checked,
         })) : null);
+      if (planDirty && !planKept) {
+        cardStatus.textContent = 'Your plan edits could not be kept on this device — approve or reject before you leave, or they will be lost on reload.';
+      } else if (cardStatus.textContent.startsWith(
+          'Your plan edits could not be kept')) {
+        cardStatus.textContent = '';
+      }
       approveBtn.textContent = isChanged()
         ? (failed ? 'Approve with changes and run again' : 'Approve with changes and run')
         : (failed ? 'Approve and run again' : 'Approve and run');

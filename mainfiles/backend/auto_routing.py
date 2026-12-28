@@ -109,7 +109,33 @@ LOCAL_PROVIDERS = frozenset({
     "marytts", "bark", "tortoise", "styletts", "openvoice",
     "rvc", "sovits", "stable-diffusion-webui", "diffusers",
     "controlnet", "ip-adapter", "animate-diff", "svd",
-    "zeroscope"})
+    "zeroscope",
+    # RAP-A: the same local engines in their local-ai/hf/
+    # transformers/apple/pytorch/whisper/coqui/tortoise/sdxl
+    # and -local spellings are known-free too. A cloud twin
+    # (whisper-cloud) is not known-free.
+    "local-ai", "hf-local", "transformers-local",
+    "apple-mlx", "pytorch-local", "torch-local", "whisper",
+    "openai-whisper-local", "coqui-tts", "tortoise-tts",
+    "sdxl-local", "jan-local", "gpt4all-local",
+    "localai-local", "mlx-local", "onnx-local",
+    "piper-local", "coqui-local", "comfyui-local",
+    "automatic1111-local", "invokeai-local",
+    "fooocus-local",
+    # RAP judge: the same local engines/models in their
+    # -local/on-device/web spellings are known-free too.
+    # Edge/device/embedded/wasm-ai could be a cloud edge
+    # and stay unknown; a cloud twin is not known-free.
+    "lmstudio-local", "llamacpp-local", "llama-cpp-local",
+    "textgen-local", "koboldcpp-local", "gpt4all-ai",
+    "local-llm", "offline-llm", "on-device", "webllm",
+    "mlc-llm", "transformers-js", "onnxruntime-web",
+    "tensorflow-js", "mediapipe-local", "apple-intelligence",
+    "phi-local", "gemma-local", "llama-local",
+    "mistral-local", "qwen-local", "deepseek-local",
+    "smollm-local", "controlnet-local", "whisperx",
+    "vosk-local", "bark-local", "xtts-local",
+    "musicgen-local"})
 
 AUTO_MODELS: dict[str, dict[str, Any]] = {
     "auto": {
@@ -1040,7 +1066,12 @@ def _needs_from_request(
                                          # documents too.
                                          "docx", "xlsx", "pptx",
                                          "epub", "mobi", "odt",
-                                         "ods", "odp")
+                                         "ods", "odp",
+                                         # RAP-A: office
+                                         # name parts are
+                                         # documents too.
+                                         "excel", "word",
+                                         "powerpoint")
                    for p in parts):
                 needs.append("documents")
             # RAO-A: screenshot/photo and voice/speech parts
@@ -1050,7 +1081,22 @@ def _needs_from_request(
                                          # RAO judge: image
                                          # file parts.
                                          "png", "jpg", "jpeg",
-                                         "gif", "webp", "svg")
+                                         "gif", "webp", "svg",
+                                         # RAP-A: scan/
+                                         # handwriting/chart/
+                                         # diagram/signature
+                                         # parts need image
+                                         # input too.
+                                         "scan", "handwriting",
+                                         "chart", "diagram",
+                                         "signature",
+                                         # RAP judge: picture/
+                                         # camera/screen/webcam/
+                                         # graph parts need
+                                         # image input too.
+                                         "picture", "camera",
+                                         "screen", "webcam",
+                                         "graph")
                    for p in parts):
                 needs.append("chat_image_input")
             if any(isinstance(p, dict)
@@ -1058,7 +1104,18 @@ def _needs_from_request(
                                          # RAO judge: audio
                                          # file parts.
                                          "mp3", "wav", "ogg",
-                                         "m4a", "flac")
+                                         "m4a", "flac",
+                                         # RAP-A: podcast/
+                                         # audiobook/song/music
+                                         # parts need audio
+                                         # input too.
+                                         "podcast", "audiobook",
+                                         "song", "music",
+                                         # RAP judge: recording/
+                                         # microphone parts need
+                                         # audio input too.
+                                         "recording",
+                                         "microphone")
                    for p in parts):
                 needs.append("chat_audio_input")
             # RAK-A: an audio/video part added no need, so
@@ -1072,7 +1129,14 @@ def _needs_from_request(
                                          # RAO judge: video
                                          # file parts.
                                          "mp4", "mov", "webm",
-                                         "mkv")
+                                         "mkv",
+                                         # RAP-A: movie/
+                                         # animation parts
+                                         # need vision too.
+                                         "movie", "animation",
+                                         # RAP judge: clip
+                                         # parts need vision.
+                                         "clip")
                    for p in parts):
                 needs.append("vision")
     return list(dict.fromkeys(needs)), prefer

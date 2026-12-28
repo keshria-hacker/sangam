@@ -92,16 +92,27 @@ export function cleanFolderPathInput(raw) {
     // RAN judge: mirror the server — quote marker and a
     // "Location: /path" label; a full path must follow.
     /^(?:#{1,6}|[-*+]\s+\[[ xX]\]|[-*+•·→➜>]|\d+[.)]|[\u{1f300}-\u{1faff}\u2600-\u27ff]\ufe0f?)\s+(.+)$/su,
-    /^(?:your|my)\s+(?:folder|directory|path)\s+is\s+(.+)$/is,
+    // RAP-B: table row, "Folder is …", "Use this folder: …",
+    // "open /path", "cd /path && ls" and semicolon/arrow
+    // labels mirror the server; a full path must follow.
+    /^\|(?:[^|]*\|)?\s*([^|]+?)\s*\|$/s,
+    /^(?:(?:your|my)\s+)?(?:folder|directory|path)\s+is\s+(.+)$/is,
+    /^use\s+this\s+(?:folder|directory|path)\s*(?:\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*)(.+)$/is,
+    // RAP judge: "(Folder: /path)" and bullet/numbered
+    // label lines mirror the server.
+    /^\((?:folder(?:\s+path)?|path|directory|dir|location)\s*[:=：;|]?\s*(.+)\)$/is,
+    /^(?:[-*+•·→➜>]|\d+[.)])\s+(?:folder(?:\s+path)?|path|directory|dir|location)\s*(?:[:=：;|]\s*|\s*(?:->|=>|→|➜|⇒)\s*)(.+)$/is,
+    /^open\s+(.+)$/is,
     /^(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*_PATH\s*=\s*(.+)$/s,
+    /^cd\s+(\S+)\s+&&\s+.+$/is,
     /^cd\s+(.+)$/is,
-    /^(?:folder\s+path|path|folder|directory|dir|location)(?:\s*[:=：]\s*|\s+[-–—]\s+)(.+)$/is,
+    /^(?:folder\s+path|path|folder|directory|dir|location)\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*|[-–—]\s+)(.+)$/is,
   ]) {
     const match = path.match(shape);
     if (match) {
       const inner = match[1].trim().replace(/^["']|["']$/g, '');
-      if (fullish(inner)) path = match[1].trim();
-      break;
+      if (fullish(inner)) { path = match[1].trim(); break; }
+      // RAP judge: fall through to label shapes (server).
     }
   }
   // RAI-B: markdown link paste ([Docs](/path)) mirrors server.

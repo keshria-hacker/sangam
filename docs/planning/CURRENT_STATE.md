@@ -1,6 +1,127 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AP seam complete, local only, no
+file/push/merge: lanes A-F + independent judge merged
+serially; blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/
+sangam-ram-c untouched -- A controller/agent/MCP/model/
+file floors; B beginner table/arrow paste/caps/draft/
+settings words; C defensive preview/hiding/batch/fix-
+verify/paired/tracker/SSRF; D create stale/download
+honesty; E plain action/everyday key guards/p51b given-
+125 pins truthful; F 44px/AA/colour-vision/settings
+words/CSS deferred; judge fresh breaks fixed failing-
+first, reads ordinary. Seam evidence final tree: RAP
+A-F+judge+docs-drift 51 passed isolated, browser release
+exact CI EXIT 0 562 PASS (fixtures copied from RAO seam
+after CDN 403; first run killed, rerun green), PoC
+changed-files PASS no new HIGH (168 files, 2 baseline),
+secret grep 0, first-load 422,433/455,000 B gz (32,567
+headroom, budget unchanged). Residuals: rai-d/raj-c/
+ral-a/ral-b/ram-c blocked pending owner yes; Windows
+GUI/controller, live provider/mailbox/media/mic, real
+phone/screen-reader, owner laptop, CI green post-push;
+gate not passed, not perfect.
+
+Round AP judge (2026-12-28, local `rap/judge`, base merged
+seam c0f7d357e lanes A-F; no file/push/merge; blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
+untouched): fresh stranger variants fixed failing-first
+across dynamic/shell/code floors, labels, refusal apps +
+already-open windows, MCP, PAT eval export, secret stores,
+Auto local/needs, beginner bracket/bullet/arrow paste,
+approval preview destinations + health/financial redaction,
+fill-plan selectors, tracker hosts, SSRF agreement,
+automation daily@09:00:00/mon-fri/morning-briefing plain
+spellings born off at 09:00 IST, calendar/email unknown
+keys + never-auto-send, settings device-word guides;
+ordinary reads pinned, rejects reasoned in test_rap_judge
+docstring. Judge + RAP A-F + RAO judge 58 passed, docs/pin
+neighbours 21 passed isolated. First-load re-pinned
+422,433/455,000 B gz (32,567 headroom). Details in
+CHANGELOG. Gate not passed, not perfect.
+
+Round AP lane A (2026-12-28, local `rap/a`, base RAO seam
+35ad17781; no file/push/merge; blocked rai-d/raj-c/ral-a/
+ral-b/ram-c untouched): controller/agent/browser/MCP/
+model/file safety fresh variants fixed failing-first
+(dynamic/joined, shell/code, label alignment, refusal
+apps + already-open windows, MCP junk/env/display, PAT
+eval attestation doors, restore autocomplete/auto-copy
+quarantine, secret stores, Auto local/needs; reads
+ordinary); test_rap_a 9 passed, neighbours 66+41 passed
+isolated with 1 pre-existing lane-B failure
+(test_ran_judge beginner paste, untouched here). Details
+in CHANGELOG. Gate not passed, not perfect.
+
+Round AP lane B (2026-12-28, local `rap/b`, base
+`35ad17781`, unmerged, no file/push/merge; blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
+untouched): beginner fresh variants — table-row/
+semicolon/arrow paste across login/setup/folder/codes/
+gateway/key with page mirrors, sign-in-as/tab username,
+your-code reset, paste-this-key, gateway-url/my-server,
+folder-is/use-this/open/cd-&&, enter-code + pair-grouped
+digits; server raw caps leave room for the label (cleaned
+limits unchanged, plain errors); interrupted-draft cap
+keeps newest; settings change-email/forgot-pin/new-phone/
+data-saver guides. test_rap_b 6 failed-first then passed;
+neighbours 105 passed + first-load pin re-pinned
+422,956/455,000 B gz (32,044 headroom) isolated. Details
+in CHANGELOG. Gate not passed, not perfect.
+Updated 2026-12-28 (Round AP lane C, local `rap/c`, base
+35ad17781; no file/push/merge; blocked sangam-rai-d/raj-c/
+ral-a/ral-b/ram-c untouched): defensive only — approval
+preview unwraps [email]/[[email]] recipients, names the
+tel/sms/whatsapp number, redacts tin/upi/vpa/esn/iccid;
+fill plan hides tin/gstin/esn/iccid/vpa; batch read no
+longer merges /a//b with /a/b; fix-verify accepts :10,20;
+paired phone cannot export eval suites/runs; tracker hosts
+rudderlabs/snowplowanalytics/statcounter/getclicky/woopra/
+evergage/blueconic/webengage/moengage/clevertap/useinsider/
+optimove/goatcounter/simpleanalyticscdn blocked; SSRF
+driver judges hex mapped IPv6 by its embedded IPv4.
+test_rap_c 8 failed-first then passed, lane-C neighbours
+96 passed isolated. Gate not passed, not perfect.
+Updated 2026-12-28 (Round AP lane D, local `rap/d` only,
+base `35ad17781`, unmerged, no file/push/merge; blocked
+rai-d/raj-c/ral-a/ral-b/ram-c untouched: create journeys
+fresh variants -- writing clean-check/stale-copy honesty,
+data edit-back/CSV stale words, motion pre-POST snapshot
++ step add/remove note, diagram save-time name kept,
+poster delete-undo/title download honesty, research plan
+draft keep-failure + double-check re-run label, studio
+generation post-landing edits named, slides full-slide
+picture refusal + block-delete owner. test_rap_d 8
+failed-first then passed; neighbours 54 + 70 passed
+isolated; first-load unchanged 422,667/455,000 B gz.
+Details in CHANGELOG. Gate not passed, not perfect.)
+
+Updated 2026-12-28 (Round AP lane F, local `rap/f`, base
+RAO seam `35ad17781`, unmerged, no file/push/merge;
+blocked rai-d/raj-c/ral-a/ral-b/ram-c untouched):
+speed/a11y — coarse 44px approval-option/plan-skip rows
++ sheet fill-handle hit area, workflow node opacity AA
+(border-style state), knowledge heading AA + type colours
+follow colour-vision mode, settings beginner plain words,
+disclosure/tab-picker/Library CSS deferred (chat/home
+eager); test_rap_f 6 failed-first then passed, lane+
+prior-F+pins 98, neighbours 115 + 2 pre-existing fin4
+pins isolated, first-load 422,073/455,000 B gz (32,927
+headroom, budget unchanged). Details in CHANGELOG. Gate
+not passed, not perfect.
 Updated 2026-12-28 (Round AO seam complete, local only, no
+Updated 2026-12-28 (Round AP lane E, local `rap/e`, base
+`35ad17781`, unmerged, no file/push/merge; blocked
+untouched): life/email/calendar/automations — automation
+action plain spellings stored plainly, everyday stateless
+tools refuse unknown/misspelt/repeated keys, life calc/
+convert plain spellings; born-off/IST-9am/never-auto-send/
+undo-OFF/exact totals re-checked. Stale test_p51b*
+given-entries pins truthfully 125 in 104 files. test_rap_e
+3 failed-first then 4 passed; neighbours 15 passed isolated
+in total. Details in CHANGELOG. Gate not passed, not
+perfect.
+Round AO seam complete (local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially; blocked sangam-rai-d/raj-c/ral-a/ral-b/ram-c
 untouched -- A controller/agent/MCP/model/file floors;

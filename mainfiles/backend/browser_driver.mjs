@@ -290,6 +290,17 @@ function isPublicIp(ip) {
       groups = lower.split(':');
     }
     const nums = groups.map((g) => parseInt(g || '0', 16));
+    // RAP-C: the hex mapped spelling (::ffff:808:808 is
+    // 8.8.8.8) read non-public here while Python judged the
+    // embedded IPv4 — judge it the same way (mapped
+    // private, ::ffff:7f00:1, stays refused).
+    if (nums.length === 8
+        && nums.slice(0, 5).every((n) => n === 0)
+        && nums[5] === 0xffff) {
+      return isPublicIp(
+        `${nums[6] >> 8}.${nums[6] & 255}.`
+        + `${nums[7] >> 8}.${nums[7] & 255}`);
+    }
     const first = nums[0] || 0;
     const second = nums[1] || 0;
     if ((first & 0xfe00) === 0xfc00) return false; // ULA fc00::/7
@@ -394,6 +405,24 @@ const TRACKER_HOST_SUFFIXES = [
   'posthog.com', 'raygun.io', 'trackjs.com', 'pendo.io',
   'appcues.com', 'qualtrics.com', 'doubleverify.com',
   'integralads.com', 'liveramp.com',
+  // RAP-C: more well-known tracker/analytics subresource
+  // hosts that still loaded.
+  'rudderlabs.com', 'snowplowanalytics.com',
+  'statcounter.com', 'getclicky.com', 'woopra.com',
+  'evergage.com', 'blueconic.net', 'webengage.com',
+  'moengage.com', 'clevertap.com', 'useinsider.com',
+  'optimove.com', 'goatcounter.com',
+  'simpleanalyticscdn.com',
+  // RAP judge: more well-known tracker/analytics/ad
+  // subresource hosts that still loaded.
+  'vwo.com', 'omtrdc.net', 'crwdcntrl.net',
+  'sharethrough.com', '3lift.com', 'teads.tv',
+  'gumgum.com', 'connatix.com', 'primis.tech',
+  'pub.network', 'ezojs.com', 'sortable.com',
+  'revcontent.com', 'mgid.com', 'sessioncam.com',
+  'quantummetric.com', 'medallia.com', 'freshworks.com',
+  'en25.com', 'umami.is', 'piwik.pro', 'kissmetrics.com',
+  'piano.io',
 ];
 function isTrackerHost(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');

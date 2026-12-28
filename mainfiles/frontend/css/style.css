@@ -901,17 +901,6 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
 .tab-list[data-overflow-right="1"]{mask-image:linear-gradient(90deg, black, black calc(100% - 24px), transparent);}
 .tab-list[data-overflow-left="1"][data-overflow-right="1"]{mask-image:linear-gradient(90deg, transparent, black 24px, black calc(100% - 24px), transparent);}
 .tab-context-menu{position:fixed; min-width:140px; max-height:70vh; overflow-y:auto;}
-.tab-picker-menu{
-  position:fixed; min-width:min(260px, calc(100vw - 16px)); max-width:min(340px, calc(100vw - 16px)); max-height:70vh;
-  overflow-y:auto; overscroll-behavior:contain;
-  mask-image:linear-gradient(180deg,black calc(100% - 24px),transparent);
-}
-.tab-picker-group{
-  display:block; padding:var(--space-4) var(--space-5) var(--space-2); font-size:var(--text-label); font-weight:700;
-  letter-spacing:.08em; text-transform:uppercase; color:var(--text-tertiary);
-}
-.tab-picker-group:first-child{padding-top:var(--space-2);}
-
 .tool-picker-menu{
   animation:popIn var(--dur-fast) var(--ease); transform-origin:top left;
   background:var(--surface-raised); border:1px solid var(--border); border-radius:var(--radius-sm);
@@ -3487,44 +3476,8 @@ body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
 
 /* P8-UI-1 plain-language shell: quiet disclosure + comfortable nav rows.
    No gradients/glow/glass; one calm surface, plain labels first. */
-.sg-disclosure{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4) var(--space-6); margin-top:var(--space-6); background:var(--surface-raised);}
-.sg-disclosure > summary{cursor:pointer; font-size:var(--text-sm); font-weight:600; color:var(--text-secondary); min-height:32px; display:flex; align-items:center;}
-.sg-disclosure > summary:hover{color:var(--text-primary);}
-.sg-disclosure[open] > summary{margin-bottom:var(--space-5); color:var(--text-primary);}
-.library-tab{min-height:40px;}
-.tab-picker-menu{min-width:min(320px, calc(100vw - 16px));
-  border-radius:var(--radius-md);}
-.tab-picker-search{display:flex; align-items:center; gap:var(--space-4); padding:var(--space-4) var(--space-5); border-bottom:1px solid var(--border-soft);}
-.tab-picker-search i{color:var(--text-tertiary);}
-.tab-picker-search input{flex:1; min-width:0; background:transparent; border:none; outline:none; font-size:var(--text-body); color:var(--text-primary); min-height:40px;}
-@media (pointer:coarse){.tab-picker-search input,.palette-input-wrap input{min-height:44px;}}
-.tab-picker-list{overflow-y:auto; display:flex; flex-direction:column; gap:var(--space-1);}
-.tab-picker-menu .tab-picker-list button{min-height:40px;}
-.tab-picker-menu .tab-picker-all{color:var(--text-tertiary); font-weight:600;}
-.tab-picker-menu .tab-picker-all[aria-expanded="true"] i{transform:rotate(180deg);}
-.tab-picker-empty{padding:var(--space-6); font-size:var(--text-sm); color:var(--text-tertiary); margin:0;}
-/* Q2 beginner discovery: Start-here shortcuts sit in the list flow, and
-   each Pages row names the plain features inside it (was tooltip-only). */
-[data-picker-start-group]{display:contents;}
-[data-picker-start-group][hidden]{display:none;}
-.tab-picker-page-text{display:flex; flex-direction:column; gap:var(--space-1); min-width:0;}
-.tab-picker-page-text small{font-size:var(--text-meta); color:var(--text-tertiary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
-.tab-picker-menu button[hidden],.tab-picker-group[hidden]{display:none;}
-
-@media (pointer: coarse){
-  .library-tab,.tab-picker-menu .tab-picker-list button{min-height:44px;}
-  .sg-disclosure > summary{min-height:44px;}
-}
-
-.tab-picker-group{text-transform:none; letter-spacing:normal; font-size:var(--text-meta);}
-/* P8-BIG-1 MCP catalogue + delegate */
-.lib-subhead{font-size:var(--text-base); font-weight:700; margin:var(--space-10) 0 var(--space-4);}
-.lib-form{display:flex; flex-direction:column; gap:var(--space-4); padding:var(--space-6) var(--space-7); margin:var(--space-3) 0; background:var(--surface-raised); border:1px solid var(--border-soft); border-radius:var(--radius-sm);}
-.lib-form label{display:flex; flex-direction:column; gap:var(--space-2); font-size:var(--text-sm); color:var(--text-secondary);}
-.lib-form input,.lib-form select,.lib-form textarea{min-height:40px; padding:var(--space-3) var(--space-5); border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--surface); color:var(--text-primary); font:inherit;}
-.lib-form button{align-self:flex-start;}
-.lib-details{margin-top:var(--space-8);}
-.lib-details summary{cursor:pointer; font-size:var(--text-sm); font-weight:600; padding:var(--space-4) 0;}
+/* RAP-F: disclosure/tab-picker/Library tab+form CSS moved
+   to surfaces.css (sign-in + interaction only). */
 /* P8-PREF-1 personalization + profile fields: calm stacked layout,
    logical properties so RTL mirrors cleanly. */
 .settings-field{display:flex;flex-direction:column;gap:var(--space-2);margin:var(--space-4) 0;max-width:560px;text-align:start;}

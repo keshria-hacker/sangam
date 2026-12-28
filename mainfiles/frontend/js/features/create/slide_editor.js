@@ -926,6 +926,13 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
             message: 'That slide is gone, so the artwork was not added anywhere.' });
           return;
         }
+        // RAP-D: the slide filled to the cap while it loaded —
+        // pushing anyway broke the 100-block limit in silence.
+        if (target.blocks.length >= 100) {
+          showToast({ type: 'info', title: 'Artwork not added',
+            message: 'That slide filled up while the artwork loaded, so it was not added anywhere.' });
+          return;
+        }
         const canvas = document.createElement('canvas');
         canvas.width = img.width; canvas.height = img.height;
         canvas.getContext('2d').drawImage(img, 0, 0);
@@ -977,6 +984,11 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
       if (!target) {
         showToast({ type: 'info', title: 'Picture not added',
           message: 'That slide is gone, so the picture was not added anywhere.' });
+        return;
+      }
+      if (target.blocks.length >= 100) {
+        showToast({ type: 'info', title: 'Picture not added',
+          message: 'That slide filled up while the picture loaded, so it was not added anywhere.' });
         return;
       }
       // Resize in the browser so decks stay small enough to save/export.
@@ -1044,13 +1056,17 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
       } else if (act === 'reset-crop' && block.kind === 'image') {
         delete block.crop;
       } else if (act === 'delete') {
+        // RAP-D: read the owning slide before the confirm — a
+        // slide change meanwhile deleted nothing yet said
+        // "Block deleted", and Undo copied it elsewhere.
+        const ownerSlide = slide();
         const approved = await showConfirmDialog({
           title: 'Delete this block?',
           message: 'This block will be removed from the slide. You can undo straight after deleting.',
           confirmLabel: 'Delete block',
         });
-        if (!approved || destroyed) return;
-        const ownerSlide = slide();
+        if (!approved || destroyed
+            || !ownerSlide.blocks.includes(block)) return;
         const removedAt = ownerSlide.blocks.indexOf(block);
         ownerSlide.blocks = ownerSlide.blocks.filter((b) => b.id !== block.id);
         selectedId = null;

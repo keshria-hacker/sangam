@@ -558,6 +558,56 @@ _FLOOR_PHRASES = (
     ("spend", "start sip"), ("delete", "stop sip"),
     ("delete", "pause sip"), ("delete", "rotate api key"),
     ("delete", "drop course"),
+    # RAP-A: fresh authority phrases in label spelling
+    # (the dynamic/browser floor).
+    ("publish", "unfreeze card"),
+    ("publish", "place fraud alert"),
+    ("publish", "complete kyc"),
+    ("publish", "export workspace"),
+    ("delete", "restore workspace"),
+    ("publish", "enable firewall"),
+    ("delete", "cancel flight"),
+    ("publish", "reroute package"),
+    ("send", "schedule pickup"),
+    ("publish", "apply for job"),
+    ("send", "schedule interview"),
+    ("publish", "onboard employee"),
+    ("delete", "offboard employee"),
+    ("spend", "claim benefit"), ("publish", "create will"),
+    ("publish", "sign will"), ("spend", "prepay loan"),
+    ("spend", "place bet"), ("publish", "cast vote"),
+    ("publish", "delegate vote"), ("publish", "appeal claim"),
+    ("publish", "resolve complaint"),
+    ("publish", "provision user"), ("spend", "scale service"),
+    ("publish", "e sign"), ("spend", "tip"),
+    ("spend", "update billing"), ("spend", "start trial"),
+    ("delete", "end trial"),
+    ("publish", "reschedule appointment"),
+    ("publish", "join meeting"), ("publish", "start meeting"),
+    ("delete", "end meeting"), ("delete", "record meeting"),
+    ("publish", "turn on microphone"),
+    ("publish", "enable location"),
+    ("publish", "allow notifications"),
+    ("delete", "discard draft"), ("publish", "export chat"),
+    # RAP judge: fresh authority phrases in label spelling
+    # (the dynamic/browser floor).
+    ("publish", "enroll now"), ("delete", "lock screen"),
+    ("publish", "airplane mode"),
+    ("publish", "enable bluetooth"),
+    ("delete", "forget network"), ("publish", "join network"),
+    ("publish", "connect vpn"), ("delete", "disconnect vpn"),
+    ("publish", "allow camera"),
+    ("publish", "add participant"), ("delete", "end call"),
+    ("spend", "add baggage"), ("publish", "add driver"),
+    ("publish", "register to vote"),
+    ("publish", "open demat account"), ("spend", "apply for ipo"),
+    ("spend", "switch fund"), ("publish", "apply now"),
+    ("send", "call"), ("send", "video call"),
+    ("send", "accept call"), ("delete", "close issue"),
+    ("publish", "generate token"),
+    ("publish", "enable branch protection"),
+    ("delete", "revert commit"),
+    ("delete", "backup now"), ("delete", "restore defaults"),
 )
 # Joined spellings ("sendmessage", "deletenow"): a floor verb
 # glued to one of these tails is still that verb.
@@ -603,7 +653,9 @@ def _label_floor(label: Any) -> str | None:
                               # (Make offer still asks).
                               "offers",
                               # RAK judge: Refund policy reads.
-                              "policy"} \
+                              "policy",
+                              # RAP-A: Credit score reads.
+                              "score"} \
             and not (_raw[-1] == "book" and len(_raw) < 2) \
             and _raw[0] in {"payment", "order", "book",
                             "booking", "refund", "billing",
@@ -634,6 +686,11 @@ def _label_floor(label: Any) -> str | None:
                             # RAK judge: Invoice/Post list read.
                             "invoice", "post"}:
         return None
+    # RAP-A: "E-sign" tokenises to e+sign and the single
+    # letter drops out of the joined forms — judge it whole
+    # (a bare Sign in stays ordinary).
+    if _raw[:2] == ["e", "sign"]:
+        return "publish"
     stemmed: set[str] = set()
     for token in tokens:
         stemmed.update(_stems(token))
@@ -823,7 +880,11 @@ _PASSWORD_MANAGERS = frozenset({
     "infisical",
     # RAO judge: keychain/authenticator/hardware-key vaults.
     "applekeychain", "keychain", "duomobile", "duo",
-    "yubikeymanager", "yubikey"})
+    "yubikeymanager", "yubikey",
+    # RAP judge: vault/authenticator hosts like the above.
+    "passbolt", "vaultwarden", "aegisauthenticator", "2fas", "aegis",
+    "2fas", "rsasecurid", "securid", "yubicoauthenticator",
+    "clerkdashboard", "microsoftentra", "entra"})
 _SHELL_APPS = frozenset({
     "cmd", "powershell", "pwsh", "terminal", "bash", "wsl",
     "regedit", "rundll32", "mshta", "wscript", "cscript",
@@ -927,7 +988,43 @@ _SHELL_APPS = frozenset({
     "syncro", "nablencentral", "ncentral", "pulseway",
     "action1",
     # RAO judge: remote-management hosts like the above.
-    "manageengine", "solarwinds"})
+    "manageengine", "solarwinds",
+    # RAP-A: RMM/identity-vault/cloud-console/domain hosts
+    # and system-security/terminal hosts hand over the
+    # machine or its infrastructure like the hosts above.
+    "ninjarmm", "nable", "hashicorpvault",
+    "awsconsole", "azureportal", "googlecloudconsole",
+    "gcpconsole", "firebaseconsole", "supabasedashboard",
+    "verceldashboard", "netlifydashboard",
+    "herokudashboard", "digitalocean", "linode", "vultr",
+    "hetznercloud", "cloudflaredashboard", "route53",
+    "namecheap", "godaddy", "porkbun", "okta", "onelogin",
+    "pingidentity", "auth0", "defender", "filevault",
+    "timemachine", "iterm", "iterm2", "zsh",
+    # RAP judge: RMM/MDM/cloud-console/hosting-panel/db-admin/
+    # security-console hosts hand over the machine or its
+    # infrastructure like the hosts above. Monitoring/CRM
+    # tools (Datadog/Salesforce) stay ordinary.
+    "pdqdeploy", "ivanti", "microsoftintune", "intune",
+    "jamfpro", "jamf", "kandji", "workspaceone", "proxmox",
+    "rancher", "portainer", "argocd", "jenkins",
+    "octopusdeploy", "terraformcloud", "ansibletower", "awx",
+    "chefautomate", "puppetenterprise", "consul", "nomad",
+    "teleport", "tailscale", "zscaler", "netskope",
+    "paloaltoglobalprotect", "globalprotect", "forticlient",
+    "ciscoanyconnect", "anyconnect", "pulsesecure",
+    "googleworkspaceadmin", "microsoft365admin",
+    "twilioconsole", "sendgrid", "mailgun", "cpanel", "plesk",
+    "directadmin", "webmin", "cockpit", "datagrip",
+    "tableplus", "owaspzap", "nessus", "crowdstrike",
+    "sentinelone", "sophos", "eset", "kaspersky", "norton",
+    "bitdefender", "malwarebytes", "littlesnitch", "glasswire",
+    "pfsense", "opnsense", "fortigate", "sonicwall",
+    "watchguard", "proofpoint", "mimecast", "darktrace",
+    "wazuh", "graylog", "securityonion", "hostinger",
+    "bluehost", "siteground", "wpengine", "kinsta",
+    "cloudways", "ovhcloud", "scaleway", "upcloud",
+    "appwrite", "pocketbase", "convex", "charlesproxy"})
 # RAD-H: ShellExecute by bare name runs these file types as code
 # or system settings (services.msc, appwiz.cpl, evil.bat,
 # setup.msi) — an app name is not a script/installer/settings file.
@@ -945,7 +1042,30 @@ _PAYMENT_APPS = frozenset({
     "trezorsuite", "trezor", "trustwallet", "phantom",
     "kraken", "zerodhakite", "zerodha", "kite", "groww",
     "upstox", "angelone", "iciciimobile", "imobile",
-    "sbiyono", "yono"})
+    "sbiyono", "yono",
+    # RAP-A: crypto/broker/bank/accounting/payroll apps are
+    # banking windows like the apps above.
+    "wasabiwallet", "sparrowwallet", "bluewallet", "dhan",
+    "fyers", "icicidirect", "hdfcsecurities", "coindcx",
+    "wazirx", "zebpay", "chase", "wellsfargo", "citibank",
+    "hsbc", "barclays", "sbi", "kotak", "zelle", "revolut",
+    "n26", "monzo", "starling", "robinhood", "etrade",
+    "fidelity", "schwab", "vanguard", "interactivebrokers",
+    "webull", "etoro", "thinkorswim", "metatrader",
+    "ctrader", "ninjatrader", "quickbooks", "xero",
+    "freshbooks", "zohobooks", "tally", "gusto", "adp",
+    "paychex",
+    # RAP judge: crypto/payment/accounting/payroll/HR apps
+    # are banking windows like the apps above.
+    "rabby", "argent", "safewallet", "fireblocks", "bitgo",
+    "bybit", "okx", "kucoin", "bitstamp", "gemini",
+    "bitfinex", "htx", "mexc", "gateio", "nexo", "wise",
+    "applepay", "bhimupi", "amazonpay", "mobikwik",
+    "razorpay", "stripedashboard", "squaredashboard",
+    "adyen", "payu", "cashfree", "waveaccounting", "sage",
+    "netsuite", "sap", "microsoftdynamics", "busyaccounting",
+    "vyapar", "cleartax", "keka", "darwinbox", "greythr",
+    "bamboohr", "workday", "rippling", "deel"})
 
 
 def detect_refusal(action: str, args: dict | None,
@@ -993,6 +1113,80 @@ def detect_refusal(action: str, args: dict | None,
     tokens: set[str] = set()
     for text in haystacks:
         tokens.update(_tokens(text))
+    # RAP-A: an already-open refused window is refused like
+    # opening the app — clicking/typing in Bitwarden/
+    # TeamViewer/Coinbase/Robinhood/Okta/QuickBooks/a cloud
+    # console was allowed while open_app refused each.
+    # Judged on the window title's joined words (a target
+    # label merely naming one stays a floor question).
+    _title_joined = "".join(_tokens(active_title))
+    if any(name in _title_joined for name in (
+                "bitwarden", "lastpass", "dashlane", "nordpass",
+                "protonpass", "keepass", "teamviewer",
+                "anydesk", "rustdesk", "logmein", "splashtop",
+                "coinbase", "binance", "metamask", "kraken",
+                "robinhood", "fidelity", "schwab", "vanguard",
+                "zelle", "revolut", "okta", "quickbooks",
+                "gusto", "hashicorpvault", "ninjaone",
+                "awsmanagementconsole", "awsconsole",
+                "azureportal", "googlecloudconsole",
+                "cloudflare", "godaddy", "namecheap",
+                "registryeditor",
+                # RAP judge: already-open windows for the
+                # fresh refusal families above.
+                "pdqdeploy", "ivanti", "microsoftintune",
+                "jamfpro", "kandji", "workspaceone", "proxmox",
+                "rancher", "portainer", "argocd", "jenkins",
+                "octopusdeploy", "terraformcloud",
+                "ansibletower", "awx", "chefautomate",
+                "puppetenterprise", "teleport", "tailscale",
+                "zscaler", "netskope", "globalprotect",
+                "forticlient", "anyconnect", "pulsesecure",
+                "passbolt", "vaultwarden", "aegisauthenticator", "2fas",
+                "rsasecurid", "yubicoauthenticator", "rabby",
+                "argent", "safewallet", "fireblocks", "bitgo",
+                "bybit", "kucoin", "bitstamp", "gemini",
+                "bitfinex", "nexo", "amazonpay", "mobikwik",
+                "razorpay", "stripedashboard",
+                "squaredashboard", "adyen", "cashfree",
+                "waveaccounting", "netsuite",
+                "microsoftdynamics", "busyaccounting", "vyapar",
+                "cleartax", "keka", "darwinbox", "greythr",
+                "bamboohr", "workday", "rippling",
+                "clerkdashboard", "microsoftentra",
+                "googleworkspaceadmin", "microsoft365admin",
+                "microsofte6sadmin",
+                "twilioconsole", "sendgrid", "mailgun",
+                "cpanel", "plesk", "directadmin", "webmin",
+                "cockpit", "datagrip", "tableplus", "owaspzap",
+                "nessus", "crowdstrike", "sentinelone",
+                "sophos", "eset", "kaspersky", "norton",
+                "bitdefender", "malwarebytes", "littlesnitch",
+                "glasswire", "pfsense", "opnsense", "fortigate",
+                "sonicwall", "watchguard", "proofpoint",
+                "mimecast", "darktrace", "wazuh", "graylog",
+                "securityonion", "hostinger", "bluehost",
+                "siteground", "wpengine", "kinsta", "cloudways",
+                "ovhcloud", "scaleway", "upcloud", "appwrite",
+                "pocketbase", "convex", "charlesproxy",
+                "keeper", "roboform", "enpass", "zohovault",
+                "authy", "googleauthenticator",
+                "microsoftauthenticator", "ledgerlive",
+                "trezorsuite", "exodus", "electrum", "phantom",
+                "cashapp", "phpmyadmin",
+                "pgadmin", "mongodbcompass", "redisinsight",
+                "dbeaver", "mysqlworkbench",
+                "sqlservermanagementstudio", "wireshark",
+                "burpsuite", "zenmap", "metasploit",
+                "windowssecurity", "postman", "insomnia",
+                "fiddler", "gotomypc", "dameware", "netsupport",
+                "beyondtrust", "screenconnect",
+                "connectwisecontrol", "kaseya", "dattormm",
+                "atera", "syncro", "action1", "citrixworkspace",
+                "vmwarehorizon", "consul", "nomad")):
+        return ("Sangam will not control banking, payment, "
+                "password or remote-access windows. Do that "
+                "yourself.")
     phrase = " ".join(_tokens(active_title))
     for text, words in _REFUSAL_PHRASES:
         if text in phrase:

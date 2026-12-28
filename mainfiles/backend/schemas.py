@@ -550,20 +550,42 @@ def clean_username_paste(value: str) -> str:
     # RAN judge: a quote marker ("> beginner") is paste too.
     # RAO-B: heading/checkbox/emoji-bullet lines and an
     # italic/underscore-bold label are the same paste shape.
+    # RAP-B: a markdown table row ("| Username | beginner |")
+    # copied from a note/chat — the name is the last cell.
+    table = re.fullmatch(r"\|(?:[^|]*\|)?\s*([^|]+?)\s*\|", text)
+    if table:
+        text = table.group(1).strip()
+    # RAP judge: "(Username: beginner)" / "[Username] beginner"
+    # — a bracketed label is the same paste shape.
+    if len(text) >= 2 and text[0] == "(" and text[-1] == ")":
+        text = text[1:-1].strip()
+    text = re.sub(r"^\[(?:username|user\s+name|user|login\s+id"
+                  r"|login|account|handle|id)\]\s*", "",
+                  text, flags=re.IGNORECASE)
     text = re.sub(r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
                   r"|[-*+•·→➜>]|\d+[.)]"
                   r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+",
                   "", text)
     text = re.sub(r"^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*",
                   r"\1 ", text, flags=re.DOTALL)
+    # RAP-B: "Sign in as beginner" from a note is a label too.
+    text = re.sub(r"^(?:sign\s+in|log\s+in|login)\s+as\s+", "",
+                  text, flags=re.IGNORECASE)
     text = re.sub(
         # RAN judge: "My username is …" and an "ID: …" label
         # copied from a note are the same known label shapes.
         r"^(?:(?:your|my)\s+)?(?:username|user\s+name|user|login\s+id"
         r"|login|account|handle|id)\s*"
         # RAO-B: a fullwidth colon or en/em dash label too.
-        r"(?:is\s+|[:=：]\s*|\s+[-–—]\s+)", "", text,
-        flags=re.IGNORECASE)
+        # RAP-B: a semicolon, arrow or spreadsheet-tab label too.
+        # RAP judge: label|value, label>value and unicode
+        # arrows are the same label shape.
+        r"(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*"
+        r"|\s+[-–—]\s+|\t\s*)",
+        "", text, flags=re.IGNORECASE)
+    # RAP-B: a list comma glued after a quoted name
+    # ("'beginner',") kept the quotes on.
+    text = text.rstrip(",;").strip()
     pairs = {'"': '"', "'": "'", "`": "`",
              "\u201c": "\u201d", "\u2018": "\u2019",
              # RAI judge: bracket/bold wrapping from a chat
@@ -607,7 +629,10 @@ def clean_username_paste(value: str) -> str:
 
 
 class AuthCredentialsIn(BaseModel):
-    username: str = Field(min_length=3, max_length=64)
+    # RAP-B: the raw cap must leave room for the paste label
+    # ("| Username | … |") — the validator below still holds
+    # the cleaned name to 64; a raw 64 refused it first.
+    username: str = Field(min_length=3, max_length=256)
 
     @field_validator("username")
     @classmethod
@@ -627,7 +652,9 @@ class AuthCredentialsIn(BaseModel):
     # P7-2: authenticator (TOTP) or recovery code, required at login
     # only when the account has two-factor authentication enabled.
     # Ignored at registration.
-    totp_code: str | None = Field(default=None, max_length=32)
+    # RAP-B: room for a labelled code paste; the cleaned
+    # code is still checked exactly.
+    totp_code: str | None = Field(default=None, max_length=128)
 
 
 class AuthStatusOut(BaseModel):
@@ -648,7 +675,9 @@ class AuthTokenOut(BaseModel):
 
 
 class ForgotPasswordIn(BaseModel):
-    username: str = Field(min_length=1, max_length=64)
+    # RAP-B: same labelled-paste room as sign-in (cleaned in
+    # the handler before any lookup).
+    username: str = Field(min_length=1, max_length=256)
 
 
 class ForgotPasswordOut(BaseModel):

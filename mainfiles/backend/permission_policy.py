@@ -2222,7 +2222,64 @@ def is_secret_file_path(path: str) -> bool:
                  "passphrase.txt", "ansible-vault.yml",
                  "ansible-vault.yaml", ".vault-pass",
                  "htpasswd", ".htpasswd", "shadow", "passwd",
-                 "authenticator-backup.json") or \
+                 "authenticator-backup.json",
+                 # RAP-A: passwd/shadow/token text, vault
+                 # stores, bare infra/db configs, provider/
+                 # wallet JSON, chain-tool configs, password-
+                 # manager/authenticator/auth0 JSON and
+                 # identity/financial JSON stores are
+                 # credential material by exact name; guides
+                 # and public certs beside them stay readable.
+                 "passwd.txt", "shadow.txt", "token.txt",
+                 "vault.json", "vault.yaml", ".vault_pass",
+                 "consul.hcl", "nomad.hcl", "etcd.conf",
+                 "redis.conf", "mongod.conf", "my.cnf",
+                 "pgpass", "sqliterc", "duckdbrc",
+                 "snowflake.toml", "airflow.cfg",
+                 "dagster.yaml", "twilio.json", "square.json",
+                 "stripe.json", "paypal.json", "razorpay.json",
+                 "coinbase.json", "binance.json", "kraken.json",
+                 "metamask.json", "phantom.json", "ledger.json",
+                 "trezor.json", "exodus.json",
+                 "hardhat.config.js", "truffle-config.js",
+                 "brownie-config.yaml", "foundry.toml",
+                 "1password.json", "lastpass.json",
+                 "dashlane.json", "nordpass.json",
+                 "protonpass.json", "authenticator.json",
+                 "auth0.json", "csrf.json", "mfa.json",
+                 "security-answers.json", "maiden-name.json",
+                 "pan.json", "voter.json", "ssn.json",
+                 "tax.json", "bank.json", "card.json",
+                 "credit-card.json", "debit-card.json",
+                 "iban.json", "swift.json", "routing.json",
+                 "account.json", "signing.json",
+                 "encryption.json", "master.json", "root.json",
+                 "admin.json", "aws-key.json",
+                 "azure-key.json",
+                 # RAP judge: signing/master/verification/
+                 # biometric/health/identity/financial stores
+                 # and database/dump/people files are sensitive
+                 # material by exact name; export.csv and the
+                 # guides beside them stay readable.
+                 "signing-key.json", "master-key.json",
+                 "verification-code.txt", "biometric.json",
+                 "fingerprint.json", "diagnosis.json",
+                 "blood-type.json", "tax-id.json", "imei.json",
+                 "mother-maiden.json", "security-answer.json",
+                 "date-of-birth.json", "salary.json",
+                 "bank-balance.json", "credit-score.json",
+                 "home-address.json", "location.json",
+                 "database.sqlite3", "app.db", "dump.sql",
+                 "backup.sql", "users.csv", "customers.json",
+                 "employees.json", "payroll.xlsx",
+                 "salary.xlsx") or \
+        (name.startswith("pulumi.") and
+         name.endswith((".yaml", ".yml")) and
+         name not in ("pulumi.yaml", "pulumi.yml")) or \
+        (len(lowered) >= 2 and lowered[-2] == "dbt" and
+         name == "profiles.yml") or \
+        (len(lowered) >= 2 and lowered[-2] == "electrum" and
+         name == "wallet") or \
         name.endswith(("-keys.txt", "-key.txt", "-token.txt",
                        "_keys.txt", "_key.txt", "_token.txt")) or \
         name in (
@@ -2240,7 +2297,9 @@ def is_secret_file_path(path: str) -> bool:
             "voter_id", "ration-card", "ration_card",
             "birth-certificate", "birth_certificate",
             "marriage-certificate", "marriage_certificate",
-            "marksheet"))
+            "marksheet",
+            # RAP judge: pan/medical-report documents by name.
+            "pan.", "medical-report", "medical_report"))
 
 
 def is_git_config_path(path: str) -> bool:

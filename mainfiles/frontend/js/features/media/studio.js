@@ -717,8 +717,30 @@ export async function renderStudioSection(container) {
   const readGenDraft = () => JSON.stringify(genDraftFields.map((f) => f.value));
   let savedGenDraft = readGenDraft();
   const syncGenDraft = () => setWorkspaceDraftStatus(genSection, readGenDraft() !== savedGenDraft);
-  genSection.addEventListener('input', syncGenDraft);
-  genSection.addEventListener('change', syncGenDraft);
+  // RAP-D: words edited after the result landed never gained
+  // the earlier-words note (only edits during the run were
+  // named, at landing). Keep the result's draft and refresh
+  // the note on every later edit; editing back clears it.
+  let genResultDraft = null;
+  const syncGenStaleNote = () => {
+    if (genResultDraft === null) return;
+    const note = genResult.querySelector('[data-gen-stale-note]');
+    if (readGenDraft() !== genResultDraft) {
+      if (!note) {
+        const el = document.createElement('p');
+        el.className = 'settings-hint';
+        el.dataset.genStaleNote = '';
+        el.textContent = 'This is for the earlier words — your newer edits were not included. Generate again for the words now on screen.';
+        genResult.prepend(el);
+      }
+    } else if (note) note.remove();
+  };
+  genSection.addEventListener('input', () => {
+    syncGenDraft(); syncGenStaleNote();
+  });
+  genSection.addEventListener('change', () => {
+    syncGenDraft(); syncGenStaleNote();
+  });
   void apiFetch('/media-gen/status').then((r) => r.json()).then((st) => {
     if (!container.isConnected) return;
     const line = (label, v) => v?.configured
@@ -751,6 +773,7 @@ export async function renderStudioSection(container) {
     const btn = select('#genCreate');
     if (btn.disabled) return;
     btn.disabled = true;
+    genResultDraft = null;
     const submittedGenDraft = readGenDraft();
     container.setAttribute('data-workspace-pending-action', '');
     genResult.innerHTML = '<p class="settings-hint">Sending to your provider…</p>';
@@ -809,12 +832,8 @@ export async function renderStudioSection(container) {
             // stay live; a result for the earlier words stood as
             // current, and its download landed in silence.
             const genStale = () => readGenDraft() !== submittedGenDraft;
-            genResult.innerHTML = (genStale()
-              ? '<p class="settings-hint">This is for the earlier '
-                + 'words — your newer edits were not included. '
-                + 'Generate again for the words now on screen.</p>'
-              : '')
-              + (kind === 'video'
+            genResultDraft = submittedGenDraft;
+            genResult.innerHTML = (kind === 'video'
                 ? `<video class="media-result-video" controls src="${url}" aria-label="Your generated video"></video>`
                 : `<audio class="media-result-audio" controls src="${url}" aria-label="Your generated music"></audio>`)
               + `<br><a class="media-download-link" href="${url}" download="generated-${kind === 'video' ? 'video.mp4' : 'music.mp3'}">Download ${kind === 'video' ? 'video' : 'music'}</a>`;
@@ -827,6 +846,7 @@ export async function renderStudioSection(container) {
                     + 'for the words now on screen.'
                   : undefined,
               }));
+            syncGenStaleNote();
             btn.disabled = false;
             container.removeAttribute('data-workspace-pending-action');
             return;
